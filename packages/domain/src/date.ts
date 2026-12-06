@@ -12,7 +12,7 @@ export function createBusinessDate(date: Date | string): BusinessDate {
   if (Number.isNaN(d.getTime())) {
     throw new Error('Invalid date');
   }
-  const iso = d.toISOString().split('T')[0];
+  const iso = d.toISOString().split('T')[0] ?? '';
   if (!ISO_DATE_REGEX.test(iso)) {
     throw new Error('Invalid business date format');
   }

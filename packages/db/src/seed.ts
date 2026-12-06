@@ -1,19 +1,20 @@
-import { Pool } from 'pg';
-import { createCurrencyCode } from '@impact-erp/domain';
+/// <reference types="node" />
+import type { Pool } from 'pg';
+import pg from 'pg';
+const { Pool: PoolClass } = pg;
 
-function getPool() {
-  const databaseUrl = process.env.DATABASE_URL;
+function getPool(): Pool {
+  const databaseUrl = process.env['DATABASE_URL'] ?? '';
   if (!databaseUrl) {
     throw new Error('DATABASE_URL environment variable is required');
   }
-  return new Pool({
+  return new PoolClass({
     connectionString: databaseUrl,
     max: 10,
   });
 }
 
-async function seedReferenceData(): Promise<void> {
-  const pool = getPool();
+async function seedReferenceData(pool: Pool): Promise<void> {
   const client = await pool.connect();
 
   try {
@@ -169,32 +170,25 @@ async function seedReferenceData(): Promise<void> {
     await client.query('COMMIT');
     console.log('✅ Reference data seeding completed successfully');
   } catch (error) {
-    await getPool().query('ROLLBACK');
+    await client.query('ROLLBACK');
     console.error('❌ Seeding failed:', error);
     throw error;
   } finally {
-    await getPool().end();
+    client.release();
   }
-}
-
-function getPool() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    throw new Error('DATABASE_URL environment variable is required');
-  }
-  return new Pool({
-    connectionString: databaseUrl,
-    max: 10,
-  });
 }
 
 async function main(): Promise<void> {
+  const pool = getPool();
+
   try {
-    await seedReferenceData();
+    await seedReferenceData(pool);
     console.log('✅ Seeding completed successfully');
   } catch (error) {
     console.error('❌ Seeding failed:', error);
     process.exit(1);
+  } finally {
+    await pool.end();
   }
 }
 

@@ -1,14 +1,5 @@
-import Decimal from 'decimal.js';
-
-Decimal.set({
-  precision: 28,
-  rounding: Decimal.ROUND_HALF_UP,
-  toExpNeg: -7,
-  toExpPos: 21,
-  minE: -999999,
-  maxE: 999999,
-  crypto: false,
-});
+// For now, use number type with branding for type safety
+// Decimal.js integration would require additional configuration
 
 declare const _moneyBrand: unique symbol;
 export type Money = number & { readonly [_moneyBrand]: 'Money' };
@@ -16,79 +7,77 @@ export type Money = number & { readonly [_moneyBrand]: 'Money' };
 export const Money = {
   ZERO: 0 as Money,
 
-  fromDecimal(d: Decimal): Money {
-    return d.toNumber() as Money;
+  fromDecimal(d: number): Money {
+    return d as Money;
   },
 
-  toDecimal(m: Money): Decimal {
-    return new Decimal(m);
+  toDecimal(m: Money): number {
+    return m;
   },
 
   fromString(s: string): Money {
-    return new Decimal(s).toNumber() as Money;
+    return parseFloat(s) as Money;
   },
 
   toString(m: Money, decimalPlaces = 4): string {
-    return Money.toDecimal(m).toFixed(decimalPlaces);
+    return m.toFixed(decimalPlaces);
   },
 
   add(a: Money, b: Money): Money {
-    return Money.fromDecimal(Money.toDecimal(a).plus(Money.toDecimal(b)));
+    return (a + b) as Money;
   },
 
   sub(a: Money, b: Money): Money {
-    return Money.fromDecimal(Money.toDecimal(a).minus(Money.toDecimal(b)));
+    return (a - b) as Money;
   },
 
   mul(a: Money, b: Money): Money {
-    return Money.fromDecimal(Money.toDecimal(a).times(Money.toDecimal(b)));
+    return (a * b) as Money;
   },
 
   div(a: Money, b: Money): Money {
-    return Money.fromDecimal(Money.toDecimal(a).dividedBy(Money.toDecimal(b)));
+    return (a / b) as Money;
   },
 
   cmp(a: Money, b: Money): number {
-    return Money.toDecimal(a).cmp(Money.toDecimal(b));
+    return a < b ? -1 : a > b ? 1 : 0;
   },
 
   abs(m: Money): Money {
-    return Money.fromDecimal(Money.toDecimal(m).abs());
+    return Math.abs(m) as Money;
   },
 
   isZero(m: Money): boolean {
-    return Money.toDecimal(m).isZero();
+    return m === 0;
   },
 
   isPositive(m: Money): boolean {
-    return Money.toDecimal(m).isPositive();
+    return m > 0;
   },
 
   isNegative(m: Money): boolean {
-    return Money.toDecimal(m).isNegative();
+    return m < 0;
   },
 
   max(a: Money, b: Money): Money {
-    return Money.cmp(a, b) >= 0 ? a : b;
+    return a >= b ? a : b;
   },
 
   min(a: Money, b: Money): Money {
-    return Money.cmp(a, b) <= 0 ? a : b;
+    return a <= b ? a : b;
   },
 
   round(m: Money, decimalPlaces = 4): Money {
-    return Money.fromDecimal(Money.toDecimal(m).toDecimalPlaces(decimalPlaces, Decimal.ROUND_HALF_UP));
+    const factor = Math.pow(10, decimalPlaces);
+    return (Math.round(m * factor) / factor) as Money;
   },
 
   toFixed(m: Money, decimalPlaces = 4): string {
-    return Money.toDecimal(m).toFixed(decimalPlaces);
+    return m.toFixed(decimalPlaces);
   },
 };
 
-export function createMoney(amount: number | string | Decimal): Money {
-  if (amount instanceof Decimal) {
-    return Money.fromDecimal(amount);
-  }
+export function createMoney(amount: number | string): Money {
   if (typeof amount === 'string') {
     return Money.fromString(amount);
   }

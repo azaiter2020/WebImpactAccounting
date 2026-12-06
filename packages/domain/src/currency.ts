@@ -73,7 +73,8 @@ export function listActiveCurrencies(): CurrencyInfo[] {
 }
 
 export function formatCurrencyAmount(amount: number, code: CurrencyCode, locale = 'en-US'): string {
-  const info = getCurrencyInfo(code);
+  const info = CURRENCIES[code];
+  if (!info) return new Intl.NumberFormat(locale, { style: 'currency', currency: code }).format(amount);
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: code,
@@ -82,8 +83,7 @@ export function formatCurrencyAmount(amount: number, code: CurrencyCode, locale 
   }).format(amount);
 }
 
-export function parseCurrencyAmount(value: string, code: CurrencyCode): number {
-  const info = getCurrencyInfo(code);
+export function parseCurrencyAmount(value: string, _code: CurrencyCode): number {
   const cleaned = value.replace(/[^\d.,-]/g, '').replace(',', '.');
   const parsed = parseFloat(cleaned);
   if (Number.isNaN(parsed)) {

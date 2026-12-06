@@ -1,5 +1,8 @@
-import { Pool } from 'pg';
-import { readFileSync, readdirSync, statSync } from 'fs';
+/// <reference types="node" />
+import type { Pool } from 'pg';
+import pg from 'pg';
+const { Pool: PoolClass } = pg;
+import { readFileSync, readdirSync } from 'fs';
 import { join, extname, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -34,11 +37,11 @@ interface MigrationRecord {
 }
 
 function getPool(): Pool {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = process.env['DATABASE_URL'] ?? '';
   if (!databaseUrl) {
     throw new Error('DATABASE_URL environment variable is required');
   }
-  return new Pool({
+  return new PoolClass({
     connectionString: databaseUrl,
     max: 10,
     idleTimeoutMillis: 30000,
@@ -53,8 +56,13 @@ function computeChecksum(up: string, down: string): string {
 function parseMigrationFile(filePath: string): Migration {
   const content = readFileSync(filePath, 'utf-8');
   const fileName = basename(filePath);
-  const [version, ...nameParts] = fileName.split('_');
-  const name = nameParts.join('_').replace('.sql', '');
+  const fileNameParts = fileName.split('_');
+  const version = fileNameParts[0] ?? '';
+  const name = fileNameParts.slice(1).join('_').replace('.sql', '');
+
+  if (!version) {
+    throw new Error(`Migration ${fileName} must have a version prefix`);
+  }
 
   // Split content by -- DOWN separator
   const parts = content.split('-- DOWN');
@@ -62,8 +70,8 @@ function parseMigrationFile(filePath: string): Migration {
     throw new Error(`Migration ${fileName} must have exactly one '-- DOWN' separator`);
   }
 
-  const up = parts[0].trim();
-  const down = parts[1].trim();
+  const up = parts[0]!;
+  const down = parts[1]!.trim();
   const checksum = computeChecksum(up, down);
 
   return {
@@ -135,7 +143,6 @@ async function applyMigration(pool: Pool, migration: Migration): Promise<void> {
     console.log(`✅ Applied migration ${migration.version}: ${migration.name} (${executionTime}ms)`);
   } catch (error) {
     await client.query('ROLLBACK');
-    const executionTime = Date.now() - startTime;
     console.error(`❌ Failed migration ${migration.version}: ${error}`);
     throw error;
   } finally {
@@ -228,7 +235,9 @@ export async function migrateDown(version?: string): Promise<void> {
       return;
     }
 
-    const targetVersion = version || applied[applied.length - 1].version;
+    const lastAppliedIndex = applied.length - 1;
+    const lastApplied = applied[lastAppliedIndex]!;
+    const targetVersion = version || lastApplied.version;
     const targetIndex = migrations.findIndex(m => m.version === targetVersion);
 
     if (targetIndex === -1) {
@@ -236,10 +245,11 @@ export async function migrateDown(version?: string): Promise<void> {
     }
 
     // Rollback in reverse order
-    for (let i = applied.length - 1; i >= targetIndex; i--) {
-      const migration = migrations.find(m => m.version === applied[i].version);
+    for (let i = lastAppliedIndex; i >= targetIndex; i--) {
+      const appliedRecord = applied[i]!;
+      const migration = migrations.find(m => m.version === appliedRecord.version);
       if (!migration) {
-        throw new Error(`Migration ${applied[i].version} not found in migration files`);
+        throw new Error(`Migration ${appliedRecord.version} not found in migration files`);
       }
       await rollbackMigration(pool, migration);
     }
