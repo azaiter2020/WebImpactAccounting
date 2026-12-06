@@ -89,3 +89,8 @@ dist/
 *.crt
 *.p12
 *.pfx
+# Package lock files (generated)
+package-lock.json
+packages/*/package-lock.json
+node_modules/
+dist/
