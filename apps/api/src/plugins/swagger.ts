@@ -1,7 +1,7 @@
 import fp from 'fastify-plugin';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
-import { getEnv } from '../config';
+import { getEnv } from '../config/index.js';
 
 async function swaggerPlugin(fastify: any) {
   const env = getEnv();

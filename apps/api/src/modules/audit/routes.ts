@@ -1,7 +1,7 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { authenticateToken, requirePermission } from '../../middleware/auth';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context';
+import { authenticateToken, requirePermission } from '../../middleware/auth.js';
+import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
 
 const AuditQuerySchema = z.object({
   limit: z.coerce.number().min(1).max(100).default(50),

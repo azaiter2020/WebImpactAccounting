@@ -1,6 +1,6 @@
 import fp from 'fastify-plugin';
-import PgBoss from 'pg-boss';
-import { getEnv } from '../config';
+import { PgBoss } from 'pg-boss';
+import { getEnv } from '../config/index.js';
 
 declare module 'fastify' {
   interface FastifyInstance {

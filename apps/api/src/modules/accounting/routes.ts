@@ -1,14 +1,17 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { UUID, Money, BusinessDate, CurrencyCode } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context';
+import { authenticateToken, requirePermission } from '../../middleware/auth.js';
+import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const optionalDateSchema = dateSchema.optional();
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const Decimal = require('decimal.js');
 
 const CreateJournalSchema = z.object({
-  accountingDate: z.string().date(),
-  documentDate: z.string().date().optional(),
+  accountingDate: dateSchema,
+  documentDate: dateSchema.optional(),
   transactionCurrency: z.string().length(3),
   exchangeRate: z.number().positive(),
   description: z.string().min(1).max(500),
@@ -50,8 +53,8 @@ const JournalQuerySchema = z.object({
   limit: z.coerce.number().min(1).max(100).default(50),
   cursor: z.string().uuid().optional(),
   status: z.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED']).optional(),
-  accountingDateFrom: z.string().date().optional(),
-  accountingDateTo: z.string().date().optional(),
+  accountingDateFrom: dateSchema.optional(),
+  accountingDateTo: dateSchema.optional(),
   accountId: z.string().uuid().optional(),
 });
 
@@ -68,7 +71,7 @@ const PostJournalSchema = z.object({
 });
 
 const ReverseJournalSchema = z.object({
-  reversalDate: z.string().date(),
+  reversalDate: dateSchema,
   reversalReason: z.string().min(1).max(500),
   reversalType: z.enum(['FULL', 'PARTIAL', 'ADJUSTMENT']).default('FULL'),
   lines: z.array(z.object({
@@ -80,14 +83,14 @@ const ReverseJournalSchema = z.object({
 
 const TrialBalanceQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
-  accountingDate: z.string().date().optional(),
+  accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
   includeZeroBalances: z.boolean().default(false),
 });
 
 const FinancialStatementQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
-  accountingDate: z.string().date().optional(),
+  accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
   framework: z.enum(['IFRS', 'IFRS_SMES', 'LOCAL_GAAP']).optional(),
 });
@@ -95,8 +98,8 @@ const FinancialStatementQuerySchema = z.object({
 const CreatePostingRuleSchema = z.object({
   eventType: z.string().min(1).max(100),
   version: z.string().min(1).max(20),
-  effectiveFrom: z.string().date(),
-  effectiveTo: z.string().date().optional().nullable(),
+  effectiveFrom: dateSchema,
+  effectiveTo: dateSchema.optional().nullable(),
   conditions: z.array(z.object({
     field: z.string(),
     operator: z.enum(['EQ', 'NE', 'GT', 'LT', 'GTE', 'LTE', 'IN', 'NOT_IN']),
@@ -128,7 +131,7 @@ const PostingRuleParamsSchema = z.object({
 
 const ReconciliationQuerySchema = z.object({
   accountCode: z.string(),
-  asOfDate: z.string().date(),
+  asOfDate: dateSchema,
   currency: z.string().length(3).optional(),
 });
 
@@ -152,8 +155,8 @@ export async function accountingRoutes(fastify: any) {
         normalBalance: z.enum(['DEBIT', 'CREDIT']),
         isControlAccount: z.boolean().default(false),
         isActive: z.boolean().default(true),
-        activeFrom: z.string().date(),
-        activeTo: z.string().date().optional().nullable(),
+        activeFrom: dateSchema,
+        activeTo: dateSchema.optional().nullable(),
         blockedForPosting: z.boolean().default(false),
         reconciliationRequired: z.boolean().default(false),
         currencyRestriction: z.string().length(3).optional().nullable(),

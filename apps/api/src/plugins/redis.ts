@@ -1,6 +1,6 @@
 import fp from 'fastify-plugin';
 import { createClient, RedisClientType } from 'redis';
-import { getEnv } from '../config';
+import { getEnv } from '../config/index.js';
 
 declare module 'fastify' {
   interface FastifyInstance {

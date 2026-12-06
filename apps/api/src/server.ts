@@ -1,17 +1,17 @@
-import Fastify from 'fastify';
-import { getEnv } from './config';
-import databasePlugin from './plugins/database';
-import redisPlugin from './plugins/redis';
-import queuePlugin from './plugins/queue';
-import swaggerPlugin from './plugins/swagger';
-import { platformRoutes } from './modules/platform/routes';
-import { organizationRoutes } from './modules/organization/routes';
-import { identityRoutes } from './modules/identity/routes';
-import { masterdataRoutes } from './modules/masterdata/routes';
-import { accountingRoutes } from './modules/accounting/routes';
-import { auditRoutes } from './modules/audit/routes';
-import { authenticateToken } from './middleware/auth';
-import { requireTenantContext } from './middleware/tenant-context';
+import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
+import { getEnv } from './config/index.js';
+import databasePlugin from './plugins/database.js';
+import redisPlugin from './plugins/redis.js';
+import queuePlugin from './plugins/queue.js';
+import swaggerPlugin from './plugins/swagger.js';
+import { platformRoutes } from './modules/platform/routes.js';
+import { organizationRoutes } from './modules/organization/routes.js';
+import { identityRoutes } from './modules/identity/routes.js';
+import { masterdataRoutes } from './modules/masterdata/routes.js';
+import { accountingRoutes } from './modules/accounting/routes.js';
+import { auditRoutes } from './modules/audit/routes.js';
+import { authenticateToken } from './middleware/auth.js';
+import { requireTenantContext } from './middleware/tenant-context.js';
 
 async function main() {
   const env = getEnv();
@@ -66,7 +66,7 @@ async function main() {
 
   // Health checks
   fastify.get('/health', async () => ({ status: 'healthy', timestamp: new Date().toISOString() }));
-  fastify.get('/health/ready', async (request, reply) => {
+  fastify.get('/health/ready', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       await request.server.pg.query('SELECT 1');
       await request.server.redis.ping();

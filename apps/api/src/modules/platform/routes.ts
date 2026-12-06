@@ -1,8 +1,8 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { UUID } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth';
-import { requireTenantContext } from '../../middleware/tenant-context';
+import { authenticateToken, requirePermission } from '../../middleware/auth.js';
+import { requireTenantContext } from '../../middleware/tenant-context.js';
 
 const CreateTenantSchema = z.object({
   name: z.string().min(1).max(255),

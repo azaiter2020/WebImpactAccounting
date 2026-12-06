@@ -1,6 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
-import { getEnv } from '../config';
+import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
 
 interface UserContext {
@@ -120,9 +120,13 @@ export function optionalAuth(request: FastifyRequest, reply: FastifyReply) {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return;
   }
-  try {
-    await authenticateToken(request, reply);
-  } catch {
-    // Ignore - optional auth
-  }
+  (async () => {
+    try {
+      await authenticateToken(request, reply);
+    } catch {
+      // Ignore - optional auth
+    }
+  })().catch(() => {
+    // Ignore errors in optional auth
+  });
 }

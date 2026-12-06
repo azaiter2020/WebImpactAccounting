@@ -1,8 +1,11 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { CurrencyCode } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context';
+import { authenticateToken, requirePermission } from '../../middleware/auth.js';
+import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const optionalDateSchema = dateSchema.optional();
 
 const CreateCurrencySchema = z.object({
   code: z.string().length(3).toUpperCase(),
@@ -61,8 +64,8 @@ const CreateTaxCodeSchema = z.object({
   type: z.enum(['VAT', 'WHT', 'INCOME', 'CUSTOM']),
   recoverability: z.enum(['FULL', 'PARTIAL', 'NONE']).optional(),
   calculationBasis: z.string().max(50).optional(),
-  effectiveFrom: z.string().date(),
-  effectiveTo: z.string().date().optional().nullable(),
+  effectiveFrom: dateSchema,
+  effectiveTo: dateSchema.optional().nullable(),
   reportingBox: z.string().max(50).optional(),
   isActive: z.boolean().default(true),
 });
@@ -73,8 +76,8 @@ const UpdateTaxCodeSchema = z.object({
   rate: z.number().min(0).max(100).optional(),
   recoverability: z.enum(['FULL', 'PARTIAL', 'NONE']).optional().nullable(),
   calculationBasis: z.string().max(50).optional().nullable(),
-  effectiveFrom: z.string().date().optional(),
-  effectiveTo: z.string().date().optional().nullable(),
+  effectiveFrom: dateSchema.optional(),
+  effectiveTo: dateSchema.optional().nullable(),
   reportingBox: z.string().max(50).optional().nullable(),
   isActive: z.boolean().optional(),
 });
@@ -86,7 +89,7 @@ const TaxCodeParamsSchema = z.object({
 const TaxCodeQuerySchema = z.object({
   type: z.enum(['VAT', 'WHT', 'INCOME', 'CUSTOM']).optional(),
   isActive: z.boolean().optional(),
-  effectiveAt: z.string().date().optional(),
+  effectiveAt: dateSchema.optional(),
   limit: z.coerce.number().min(1).max(100).default(50),
   cursor: z.string().uuid().optional(),
 });

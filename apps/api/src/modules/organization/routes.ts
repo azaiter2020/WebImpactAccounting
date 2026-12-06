@@ -1,8 +1,10 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { UUID, CurrencyCode, BusinessDate } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context';
+import { authenticateToken, requirePermission } from '../../middleware/auth.js';
+import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
 const CreateEntitySchema = z.object({
   name: z.string().min(1).max(255),
@@ -73,8 +75,8 @@ const CreatePeriodSchema = z.object({
   fiscalCalendarId: z.string().uuid(),
   periodNumber: z.number().int().min(1).max(13),
   name: z.string().max(100).optional(),
-  startDate: z.string().date(),
-  endDate: z.string().date(),
+  startDate: dateSchema,
+  endDate: dateSchema,
 });
 
 const PeriodParamsSchema = z.object({

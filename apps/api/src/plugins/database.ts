@@ -1,6 +1,6 @@
 import fp from 'fastify-plugin';
 import { Pool, PoolClient, QueryResult } from 'pg';
-import { getEnv } from '../config';
+import { getEnv } from '../config/index.js';
 
 declare module 'fastify' {
   interface FastifyInstance {

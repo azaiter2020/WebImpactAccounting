@@ -1,8 +1,8 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { UUID, Email } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth';
-import { requireTenantContext } from '../../middleware/tenant-context';
+import { authenticateToken, requirePermission } from '../../middleware/auth.js';
+import { requireTenantContext } from '../../middleware/tenant-context.js';
 import argon2 from 'argon2';
 import { SignJWT, jwtVerify } from 'jose';
 import { getEnv } from '../../config';
