@@ -15,7 +15,9 @@
   "dependencies": {
     "@faker-js/faker": "^10.6.0",
     "@impact-erp/domain": "file:../domain",
-    "fast-check": "^3.15.0"
+    "decimal.js": "^10.6.0",
+    "fast-check": "^3.15.0",
+    "impact-erp": "file:../.."
   },
   "devDependencies": {
     "@fast-check/vitest": "^0.6.1",
