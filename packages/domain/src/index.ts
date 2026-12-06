@@ -4,3 +4,4 @@ export * from './uuid.js';
 export * from './result.js';
 export * from './email.js';
 export * from './currency.js';
+export * from './journal.js';

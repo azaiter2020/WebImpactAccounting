@@ -13,9 +13,9 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@impact-erp/domain": "workspace:*",
-    "@impact-erp/ui": "workspace:*",
-    "@impact-erp/api-contracts": "workspace:*",
+    "@impact-erp/domain": "file:../../packages/domain",
+    "@impact-erp/ui": "file:../../packages/ui",
+    "@impact-erp/api-contracts": "file:../../packages/api-contracts",
     "next": "^15.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -31,9 +31,9 @@
     "tailwind-merge": "^2.2.0"
   },
   "devDependencies": {
-    "@impact-erp/eslint-config": "workspace:*",
-    "@impact-erp/tsconfig": "workspace:*",
-    "@impact-erp/testing": "workspace:*",
+    "@impact-erp/eslint-config": "file:../../packages/eslint-config",
+    "@impact-erp/tsconfig": "file:../../packages/tsconfig",
+    "@impact-erp/testing": "file:../../packages/testing",
     "@types/node": "^20.10.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",

@@ -1,0 +1,128 @@
+import { FastifyRequest, FastifyReply } from 'fastify';
+import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
+import { getEnv } from '../config';
+import { UUID } from '@impact-erp/domain';
+
+interface UserContext {
+  userId: UUID;
+  tenantId: UUID;
+  entityId: UUID | null;
+  roles: string[];
+  permissions: string[];
+  email: string;
+  mfaVerified: boolean;
+}
+
+interface JWTPayloadExtended extends JWTPayload {
+  sub: string;
+  tenant_id: string;
+  entity_id?: string;
+  roles: string[];
+  permissions: string[];
+  email: string;
+  mfa_verified: boolean;
+}
+
+let JWKS: ReturnType<typeof createRemoteJWKSet> | null = null;
+
+function getJWKS() {
+  if (!JWKS) {
+    const env = getEnv();
+    const jwksUrl = `${env.CORS_ORIGIN}/.well-known/jwks.json`; // Adjust for your OIDC provider
+    JWKS = createRemoteJWKSet(new URL(jwksUrl));
+  }
+  return JWKS;
+}
+
+export async function authenticateToken(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<UserContext> {
+  const authHeader = request.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    reply.code(401).send({ error: 'Missing or invalid Authorization header' });
+    throw new Error('Unauthorized');
+  }
+
+  const token = authHeader.slice(7);
+  const env = getEnv();
+
+  try {
+    let payload: JWTPayloadExtended;
+
+    // Try local JWT first
+    try {
+      const { payload: localPayload } = await jwtVerify(token, new TextEncoder().encode(env.JWT_SECRET), {
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE,
+      });
+      payload = localPayload as JWTPayloadExtended;
+    } catch {
+      // Fallback to OIDC JWKS
+      const jwks = getJWKS();
+      const { payload: oidcPayload } = await jwtVerify(token, jwks, {
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE,
+      });
+      payload = oidcPayload as JWTPayloadExtended;
+    }
+
+    const userContext: UserContext = {
+      userId: payload.sub as UUID,
+      tenantId: payload.tenant_id as UUID,
+      entityId: payload.entity_id as UUID | null,
+      roles: payload.roles || [],
+      permissions: payload.permissions || [],
+      email: payload.email,
+      mfaVerified: payload.mfa_verified || false,
+    };
+
+    // Attach to request for downstream use
+    (request as any).user = userContext;
+
+    return userContext;
+  } catch (error) {
+    request.log.warn({ error }, 'Token verification failed');
+    reply.code(401).send({ error: 'Invalid or expired token' });
+    throw new Error('Unauthorized');
+  }
+}
+
+export function requireAuth() {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    await authenticateToken(request, reply);
+  };
+}
+
+export function requirePermission(permission: string) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const user = await authenticateToken(request, reply);
+    if (!user.permissions.includes(permission) && !user.roles.includes('platform_operator')) {
+      reply.code(403).send({ error: 'Insufficient permissions' });
+      throw new Error('Forbidden');
+    }
+  };
+}
+
+export function requireRole(role: string) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const user = await authenticateToken(request, reply);
+    if (!user.roles.includes(role) && !user.roles.includes('platform_operator')) {
+      reply.code(403).send({ error: 'Insufficient role' });
+      throw new Error('Forbidden');
+    }
+  };
+}
+
+export function optionalAuth(request: FastifyRequest, reply: FastifyReply) {
+  const authHeader = request.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return;
+  }
+  try {
+    await authenticateToken(request, reply);
+  } catch {
+    // Ignore - optional auth
+  }
+}
