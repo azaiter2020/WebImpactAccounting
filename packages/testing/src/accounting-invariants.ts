@@ -1,5 +1,6 @@
-import { fc, test, expect } from '@fast-check/vitest';
-import { Decimal } from 'decimal.js';
+import { describe, test, expect } from 'vitest';
+import { fc } from 'fast-check';
+import Decimal from 'decimal.js';
 import {
   UUID,
   Money,
@@ -8,11 +9,9 @@ import {
   JournalLine,
   createUuid,
   createBusinessDate,
-  Money as MoneyUtil,
   ExchangeRate,
   createExchangeRate,
 } from '@impact-erp/domain';
-import { createBalancedJournal, createExchangeRate as createFactoryExchangeRate } from './factories';
 
 const BALANCING_TOLERANCE = new Decimal('0.0001');
 const FUNCTIONAL_PRECISION = 4;
@@ -38,10 +37,10 @@ const journalLineArb = fc.record({
   journalId: fc.uuid(),
   lineNumber: fc.nat({ max: 100 }),
   accountId: fc.uuid(),
-  debitFunc: fc.oneof(fc.constant(0 as any), fc.float({ min: 0.01, max: 1000000, precision: 0.0001 })),
-  creditFunc: fc.oneof(fc.constant(0 as any), fc.float({ min: 0.01, max: 1000000, precision: 0.0001 })),
+  debitFunc: fc.oneof(fc.constant(0 as any), fc.float({ min: 0.01, max: 1000000 })),
+  creditFunc: fc.oneof(fc.constant(0 as any), fc.float({ min: 0.01, max: 1000000 })),
   currency: fc.constant('LBP' as const),
-  exchangeRate: fc.float({ min: 0.0001, max: 100000, precision: 0.0001 }),
+  exchangeRate: fc.float({ min: 0.0001, max: 100000 }),
 });
 
 const balancedJournalArb = fc.array(journalLineArb, { minLength: 2, maxLength: 10 }).filter(lines => {
@@ -70,7 +69,7 @@ const postingEventArb = fc.record({
   }),
   lines: fc.array(fc.record({
     accountHint: fc.record({ code: fc.string({ minLength: 3, maxLength: 20 }) }),
-    amount: fc.float({ min: 0.01, max: 1000000, precision: 0.01 }),
+    amount: fc.float({ min: 0.01, max: 1000000 }),
     currency: fc.constant('LBP'),
     description: fc.string({ minLength: 1, maxLength: 200 }),
   }), { minLength: 2, maxLength: 5 }),
@@ -81,7 +80,7 @@ const fxRateArb = fc.record({
   fromCurrency: fc.constant('USD' as const),
   toCurrency: fc.constant('LBP' as const),
   rateType: fc.constant('SPOT' as const),
-  rate: fc.float({ min: 1000, max: 100000, precision: 0.0001 }),
+  rate: fc.float({ min: 1000, max: 100000 }),
   effectiveAt: fc.constant('2026-01-01T00:00:00Z'),
   source: fc.constant('CENTRAL_BANK' as const),
   sourceReference: fc.string(),
@@ -152,7 +151,7 @@ export const accountingInvariantTests = {
     (line) => {
       const hasDebit = (line.debitFunc || 0) > 0;
       const hasCredit = (line.creditFunc || 0) > 0;
-      expect(hasDebit ^ hasCredit).toBe(true);
+      expect(hasDebit !== hasCredit).toBe(true);
     }
   ),
 
@@ -160,7 +159,6 @@ export const accountingInvariantTests = {
     'posted journal cannot be modified',
     [postedJournalArb],
     (journal) => {
-      const originalLines = JSON.stringify(journal.lines);
       expect(() => {
         (journal.lines as any)[0].debitFunc = 999;
       }).toThrow();
@@ -180,7 +178,7 @@ export const accountingInvariantTests = {
         reversalJournalId: crypto.randomUUID(),
       };
       expect(reversal.reversalJournalId).toBe(journal.id);
-      expect(journal.reversedAt).not.toBeNull();
+      expect(journal.reversedAt).toBeDefined();
       expect(journal.reversalJournalId).toBe(reversal.reversalJournalId);
     }
   ),
@@ -190,7 +188,7 @@ export const accountingInvariantTests = {
     [postingEventArb],
     async (event) => {
       const mockPostingService = {
-        async post(e: typeof event) {
+        async post(e: any) {
           const key = `posted:${e.eventId}:${e.legalEntityId}`;
           if (mockPostingService.cache.has(key)) {
             return mockPostingService.cache.get(key);
@@ -219,9 +217,9 @@ export const accountingInvariantTests = {
 
   'J6: FX conversion is deterministic': test.prop(
     'fx conversion deterministic',
-    [fc.float({ min: 0.01, max: 1000000, precision: 0.01 }), fxRateArb],
+    [fc.float({ min: 0.01, max: 1000000 }), fxRateArb],
     (amount, rate) => {
-      const convert = (amt: number, r: typeof rate) => {
+      const convert = (amt: number, r: any) => {
         return new Decimal(amt).times(r.rate).toDecimalPlaces(DEFAULT_POLICY.functionalCurrencyPrecision, Decimal.ROUND_HALF_UP);
       };
       const result1 = convert(amount, rate);

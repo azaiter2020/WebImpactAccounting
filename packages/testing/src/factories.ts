@@ -1,5 +1,4 @@
 import { faker } from '@faker-js/faker';
-import { Decimal } from 'decimal.js';
 import {
   UUID,
   Money,
@@ -12,7 +11,6 @@ import {
   createUtcDateTime,
   createCurrencyCode,
   createEmail,
-  Money as MoneyUtil,
 } from '@impact-erp/domain';
 
 export interface Tenant {
@@ -233,7 +231,7 @@ export const createAccount = (chartOfAccountsId: UUID, overrides: Partial<Accoun
     intercompanyDesignation: false,
     dimensionRequirements: [],
     taxReportingMappings: {},
-    openingBalance: 0 as any,
+    openingBalance: 0 as Money,
     openingBalanceCurrency: createCurrencyCode('LBP'),
     sortOrder: faker.number.int({ min: 1, max: 1000 }),
     createdAt: createUtcDateTime(new Date('2026-01-01T00:00:00Z')),
@@ -249,7 +247,7 @@ export const createExchangeRate = (overrides: Partial<ExchangeRate> = {}): Excha
   fromCurrency: createCurrencyCode(faker.helpers.arrayElement(['USD', 'EUR', 'GBP', 'SAR'])),
   toCurrency: createCurrencyCode('LBP'),
   rateType: faker.helpers.arrayElement(['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL']),
-  rate: faker.number.float({ min: 1000, max: 100000, precision: 0.0001 }),
+  rate: faker.number.float({ min: 1000, max: 100000 }),
   effectiveAt: createUtcDateTime(new Date()),
   source: 'CENTRAL_BANK',
   sourceReference: null,
@@ -301,23 +299,23 @@ export const createBalancedJournal = (
   lineCount: number = 2
 ): { header: JournalHeader; lines: JournalLine[] } => {
   const lines: JournalLine[] = [];
-  let totalDebit = new Decimal(0);
-  let totalCredit = new Decimal(0);
+  let totalDebit = 0;
+  let totalCredit = 0;
 
   for (let i = 0; i < lineCount - 1; i++) {
     const isDebit = faker.datatype.boolean();
-    const amount = new Decimal(faker.number.float({ min: 1, max: 10000, precision: 0.01 }));
+    const amount = faker.number.float({ min: 1, max: 10000 });
     if (isDebit) {
-      totalDebit = totalDebit.plus(amount);
+      totalDebit += amount;
       lines.push({
         id: createUuid(),
         journalId: createUuid(),
         lineNumber: i + 1,
         accountId: createUuid(),
-        debitTxn: amount.toNumber(),
+        debitTxn: amount,
         creditTxn: null,
-        debitFunc: amount.toNumber(),
-        creditFunc: 0 as any,
+        debitFunc: amount as Money,
+        creditFunc: 0 as Money,
         currency: createCurrencyCode('LBP'),
         exchangeRate: 1,
         customerId: null,
@@ -337,16 +335,16 @@ export const createBalancedJournal = (
         sourceLineReference: null,
       });
     } else {
-      totalCredit = totalCredit.plus(amount);
+      totalCredit += amount;
       lines.push({
         id: createUuid(),
         journalId: createUuid(),
         lineNumber: i + 1,
         accountId: createUuid(),
         debitTxn: null,
-        creditTxn: amount.toNumber(),
-        debitFunc: 0 as any,
-        creditFunc: amount.toNumber(),
+        creditTxn: amount,
+        debitFunc: 0 as Money,
+        creditFunc: amount as Money,
         currency: createCurrencyCode('LBP'),
         exchangeRate: 1,
         customerId: null,
@@ -368,18 +366,18 @@ export const createBalancedJournal = (
     }
   }
 
-  const balance = totalDebit.minus(totalCredit);
+  const balance = totalDebit - totalCredit;
   const lastLineNum = lineCount;
-  if (balance.gt(0)) {
+  if (balance > 0) {
     lines.push({
       id: createUuid(),
       journalId: createUuid(),
       lineNumber: lastLineNum,
       accountId: createUuid(),
       debitTxn: null,
-      creditTxn: balance.toNumber(),
-      debitFunc: 0 as any,
-      creditFunc: balance.toNumber(),
+      creditTxn: balance,
+      debitFunc: 0 as Money,
+      creditFunc: balance as Money,
       currency: createCurrencyCode('LBP'),
       exchangeRate: 1,
       customerId: null,
@@ -398,16 +396,16 @@ export const createBalancedJournal = (
       descriptionAr: null,
       sourceLineReference: null,
     });
-  } else if (balance.lt(0)) {
+  } else if (balance < 0) {
     lines.push({
       id: createUuid(),
       journalId: createUuid(),
       lineNumber: lastLineNum,
       accountId: createUuid(),
-      debitTxn: balance.abs().toNumber(),
+      debitTxn: Math.abs(balance),
       creditTxn: null,
-      debitFunc: balance.abs().toNumber(),
-      creditFunc: 0 as any,
+      debitFunc: Math.abs(balance) as Money,
+      creditFunc: 0 as Money,
       currency: createCurrencyCode('LBP'),
       exchangeRate: 1,
       customerId: null,
@@ -501,16 +499,16 @@ export const createJournalHeader = (legalEntityId: UUID, overrides: Partial<Jour
 
 export const createJournalLine = (journalId: UUID, accountId: UUID, overrides: Partial<JournalLine> = {}): JournalLine => {
   const isDebit = faker.datatype.boolean();
-  const amount = new Decimal(faker.number.float({ min: 1, max: 10000, precision: 0.01 }));
+  const amount = faker.number.float({ min: 1, max: 10000 });
   return {
     id: createUuid(),
     journalId,
     lineNumber: 1,
     accountId,
-    debitTxn: isDebit ? amount.toNumber() : null,
-    creditTxn: isDebit ? null : amount.toNumber(),
-    debitFunc: isDebit ? amount.toNumber() : 0 as any,
-    creditFunc: isDebit ? 0 as any : amount.toNumber(),
+    debitTxn: isDebit ? amount : null,
+    creditTxn: isDebit ? null : amount,
+    debitFunc: isDebit ? amount as Money : 0 as Money,
+    creditFunc: isDebit ? 0 as Money : amount as Money,
     currency: createCurrencyCode('LBP'),
     exchangeRate: 1,
     customerId: null,
