@@ -1,0 +1,190 @@
+# 06_SECURITY_VERIFICATION.md — Impact Erp Phase 1 Security & Authorization Verification
+
+**Status:** Phase 1 living document  
+**Source:** Phase 0 security model, ADR-003, ADR-004, ADR-011, test strategy  
+**Date:** 2026-12-06  
+**Updated:** Per sprint / security review
+
+---
+
+## 1. Security Verification Overview
+
+This document tracks the verification of all security requirements from Phase 0. Each requirement must be implemented, tested, and evidenced before Phase 1 closure.
+
+---
+
+## 2. Authentication Verification (ADR-004)
+
+| Req ID | Requirement | Implementation | Test | Evidence | Status |
+|--------|-------------|----------------|------|----------|--------|
+| AUTH-01 | Email/password with Argon2id | `packages/modules/identity/src/auth/password.ts` | Unit: hash/verify; Integration: login flow | Test coverage | 🟡 Planned |
+| AUTH-02 | Min 12 chars, breach check | Password policy validator | Unit: policy tests | Test coverage | 🟡 Planned |
+| AUTH-03 | OIDC/OAuth2 integration | Keycloak/Auth0 adapter | Integration: SSO flow | Test coverage | 🔴 Spike needed |
+| AUTH-04 | Local IdP fallback | JWT + refresh tokens | Integration: login/refresh | Test coverage | 🟡 Planned |
+| AUTH-05 | JWT access token (15 min) | Short-lived, in memory | Unit: expiry; Integration: auto-refresh | Test coverage | 🟡 Planned |
+| AUTH-06 | Refresh token (7d, HttpOnly) | Rotating, secure cookie | Integration: rotation; Security: cookie flags | Test coverage | 🟡 Planned |
+| AUTH-07 | MFA: TOTP (RFC 6238) | `packages/modules/identity/src/auth/mfa/totp.ts` | Unit: verify; Integration: challenge | Test coverage | 🟡 Planned |
+| AUTH-08 | MFA: WebAuthn/FIDO2 | `@simplewebauthn` integration | Integration: registration/auth | Test coverage | 🟡 Planned |
+| AUTH-09 | Recovery codes (10 single-use) | Generated at MFA setup | Unit: generation/use | Test coverage | 🟡 Planned |
+| AUTH-10 | Session management | Redis store, TTL, revocation | Integration: concurrent limit, revoke | Test coverage | 🟡 Planned |
+| AUTH-11 | Device fingerprinting | Track UA/IP, anomaly alert | Integration: login logging | Test coverage | 🟡 Planned |
+| AUTH-12 | Platform operator separation | Separate realm/IdP | Integration: no tenant access | Test coverage | 🟡 Planned |
+| AUTH-13 | Break-glass procedure | Time-limited, audited | Integration: approval flow | Test coverage | 🟡 Planned |
+| AUTH-14 | Audit all auth events | Login, logout, MFA, token refresh, revocation | Audit log entries | Audit log verification | 🟡 Planned |
+
+---
+
+## 3. Authorization Verification (ADR-003, Security Model)
+
+| Req ID | Requirement | Implementation | Test | Evidence | Status |
+|--------|-------------|----------------|------|----------|--------|
+| AUTHZ-01 | Deny by default | `AuthorizationService.authorize()` default false | Unit: default deny | Test coverage | 🟡 Planned |
+| AUTHZ-02 | Tenant scope enforcement | Middleware extracts `tenant_id` from JWT | Negative test: cross-tenant read | RLS test harness | 🟡 Planned |
+| AUTHZ-03 | Legal entity scope enforcement | Middleware extracts `entity_id` from JWT | Negative test: cross-entity read | RLS test harness | 🟡 Planned |
+| AUTHZ-04 | Branch scope enforcement | Permission scope `BRANCH` | Negative test: cross-branch write | RLS test harness | 🟡 Planned |
+| AUTHZ-05 | Department scope enforcement | Permission scope `DEPARTMENT` | Negative test: cross-dept payroll | RLS test harness | 🟡 Planned |
+| AUTHZ-06 | Module scope enforcement | Permission scope `MODULE` | Unit: module permission check | Test coverage | 🟡 Planned |
+| AUTHZ-07 | Record ownership | Permission scope `RECORD_OWNER` | Integration: owner-only access | Test coverage | 🟡 Planned |
+| AUTHZ-08 | Role-based permissions | `role_permission` + `role_assignment` tables | Integration: role matrix | Test coverage | 🟡 Planned |
+| AUTHZ-09 | Separation of Duties | `sod_rule` table + `checkSoDConflicts()` | Unit: conflict detection; Integration: block | Test coverage | 🟡 Planned |
+| AUTHZ-10 | RLS on all tenant tables | Migration 10: RLS policies | Negative test: 100% cross-tenant denied | RLS test harness | 🟡 Planned |
+| AUTHZ-11 | Application role `NOBYPASSRLS` | `impact_erp_app` role | Negative test: direct DB query | RLS test harness | 🟡 Planned |
+| AUTHZ-12 | Maintenance role `BYPASSRLS` | `impact_erp_maintenance` role | Audit: break-glass only | Audit log verification | 🟡 Planned |
+| AUTHZ-13 | Idempotency on mutating ops | `Idempotency-Key` header required | Integration: duplicate returns original | Test coverage | 🟡 Planned |
+
+---
+
+## 4. RLS Negative Test Suite (F-36)
+
+### 4.1 Test Matrix (Must Pass 100%)
+
+| Test ID | Scenario | Setup | Action | Expected | Table Coverage |
+|---------|----------|-------|--------|----------|----------------|
+| RLS-T01 | Cross-tenant read | Tenant A user, Tenant A entity | Read Tenant B data | 403 / 0 rows | All tenant tables |
+| RLS-T02 | Cross-entity read | Tenant A user, Entity 1 | Read Entity 2 (same tenant) | 403 / 0 rows | All entity tables |
+| RLS-T03 | Cross-entity write | Tenant A user, Entity 1 | Write Entity 2 (same tenant) | 403 / 0 rows | All entity tables |
+| RLS-T04 | Platform operator financial access | Platform operator user | Read any tenant financial data | 403 | All financial tables |
+| RLS-T05 | Cross-tenant user creation | Tenant A admin | Create user in Tenant B | 403 | `user`, `membership` |
+| RLS-T06 | Direct DB query (no RLS context) | Direct psql connection | `SELECT * FROM journal_entry` | 0 rows | All tenant tables |
+| RLS-T07 | SQL injection in tenant_id | App context Tenant A | `WHERE tenant_id = 'x' OR 1=1` | 0 rows | All tenant tables |
+| RLS-T08 | Cross-branch read | User with Branch A scope | Read Branch B data | 403 | `branch`, `warehouse`, `cashbox` |
+| RLS-T09 | Cross-department payroll | User with Dept A scope | Read Dept B payroll | 403 | `employee`, `payroll_run` |
+| RLS-T10 | No RLS context returns empty | No `SET LOCAL` | `SELECT * FROM account` | 0 rows | All tenant tables |
+
+### 4.2 Test Harness (`packages/testing/src/rls-test-harness.ts`)
+- Automated for ALL tenant-scoped tables (23 tables)
+- Runs in CI on every PR
+- Must pass 100% for merge
+
+---
+
+## 5. Data Protection & Encryption Verification
+
+| Req ID | Requirement | Implementation | Test | Evidence | Status |
+|--------|-------------|----------------|------|----------|--------|
+| ENCR-01 | TLS 1.3 in transit | ALB/Reverse proxy config | Security scan: TLS version | Cert verification | 🟡 Planned |
+| ENCR-02 | mTLS service-to-service | Service mesh / mutual TLS | Integration: service calls | Cert verification | 🟡 Planned |
+| ENCR-03 | AES-256-GCM at rest (DB) | PostgreSQL TDE / volume encryption | Cloud provider config | Config verification | 🟡 Planned |
+| ENCR-04 | AES-256 at rest (Files) | S3 SSE-KMS / MinIO SSE | Cloud provider config | Config verification | 🟡 Planned |
+| ENCR-05 | Secrets never in code/config | Vault/Doppler injection; gitignored `secrets.yaml` | Git scan: TruffleHog | CI scan log | 🟡 Planned |
+| ENCR-06 | Field-level encryption (PII/Payroll) | `EncryptedValue` envelope; DEK per tenant | Unit: encrypt/decrypt; Integration: field access | Test coverage | 🟡 Planned |
+| ENCR-07 | Key rotation (DEK annual, KEK per Vault) | Vault rotation policy | Operational: rotation drill | Rotation log | 🟡 Planned |
+| ENCR-08 | TLS cert auto-rotation | ACME / managed certs | Operational: expiry monitoring | Cert monitoring | 🟡 Planned |
+| ENCR-09 | JWT signing key rotation (quarterly) | JWKS endpoint; key rotation | Integration: key rotation | Rotation log | 🟡 Planned |
+
+---
+
+## 6. Audit Log Verification (ADR-011)
+
+| Req ID | Requirement | Implementation | Test | Evidence | Status |
+|--------|-------------|----------------|------|----------|--------|
+| AUDIT-01 | Append-only `audit_event` table | Migration 7: no UPDATE/DELETE | Unit: insert only; Integration: reject update | Schema verification | 🟡 Planned |
+| AUDIT-02 | Hash chaining (SHA-256) | `previous_hash` + `row_hash` columns | Property: chain integrity | Tamper detection test | 🟡 Planned |
+| AUDIT-03 | All audited actions logged | 7 categories (Auth, AuthZ, Accounting, AR/AP, Payroll, Master Data, Config, Security) | Integration: each action produces log | Audit log coverage report | 🟡 Planned |
+| AUDIT-04 | Before/after state captured | `before_state`, `after_state` JSONB | Unit: update logs both | Test coverage | 🟡 Planned |
+| AUDIT-05 | Correlation ID linking | `correlation_id` column | Integration: related events linked | Test coverage | 🟡 Planned |
+| AUDIT-06 | Tenant/entity scoping | `tenant_id`, `legal_entity_id` on every row | Negative test: cross-tenant audit read | RLS test harness | 🟡 Planned |
+| AUDIT-07 | Retention policy enforced | 7yr default, 10yr Lebanon; partition by month | Operational: purge job | Purge log | 🟡 Planned |
+| AUDIT-08 | Separate auditor read path | Dedicated read replica / view | Integration: auditor access | Access verification | 🟡 Planned |
+
+---
+
+## 7. Security Testing Verification
+
+### 7.1 Automated Security Gates (CI)
+
+| Scan | Tool | Frequency | Fail Threshold | Evidence | Status |
+|------|------|-----------|----------------|----------|--------|
+| SAST | Semgrep / CodeQL | Every PR | Any high/critical | CI log | 🟡 Planned |
+| Dependency | npm audit + OWASP DepCheck | Every PR | Critical/High | CI log | 🟡 Planned |
+| Container | Trivy / Grype | Every build | Critical/High | CI log | 🟡 Planned |
+| Secrets | TruffleHog / GitLeaks | Every commit | Any detected | CI log | 🟡 Planned |
+| License | FOSSA / ClearlyDefined | Every PR | Non-compliant | CI log | 🟡 Planned |
+
+### 7.2 Penetration Testing Scope
+
+| Area | Frequency | Scope | Evidence | Status |
+|------|-----------|-------|----------|--------|
+| Application | Annual (3rd party) | OWASP Top 10 + Financial app specifics | Pen test report | 🟡 Planned |
+| Infrastructure | Quarterly (automated) | CIS Benchmarks, Cloud config | Scan report | 🟡 Planned |
+| API | Per major release | AuthZ, injection, rate limiting | Test report | 🟡 Planned |
+| Mobile/Web | Annual | XSS, CSRF, storage, auth flows | Test report | 🟡 Planned |
+
+### 7.3 Vulnerability Management
+
+| Severity | Patch SLA | Process | Evidence | Status |
+|----------|-----------|---------|----------|--------|
+| Critical/High | 72 hours | Emergency patch | Patch log | 🟡 Planned |
+| Medium | 30 days | Scheduled patch | Patch log | 🟡 Planned |
+| Low | Next release | Scheduled patch | Patch log | 🟡 Planned |
+
+---
+
+## 8. Incident Response Verification
+
+| Req ID | Requirement | Implementation | Test | Evidence | Status |
+|--------|-------------|----------------|------|----------|--------|
+| IR-01 | P0 response: 1 hour | PagerDuty + Slack + runbook | Drill: simulated breach | Drill log | 🟡 Planned |
+| IR-02 | P1 response: 4 hours | Slack + runbook | Drill: simulated exploit | Drill log | 🟡 Planned |
+| IR-03 | Breach notification (Law 81/2018) | Template + process | Legal review | Legal sign-off | 🟡 Planned |
+| IR-04 | Forensic readiness | Log retention, correlation IDs | Drill: log analysis | Drill log | 🟡 Planned |
+
+---
+
+## 9. Support Bundle Verification (On-Prem)
+
+| Req ID | Requirement | Implementation | Test | Evidence | Status |
+|--------|-------------|----------------|------|----------|--------|
+| SB-01 | Generates sanitized bundle | `scripts/support-bundle.sh` | Integration: run + verify | Bundle contents | 🟡 Planned |
+| SB-02 | Redacts secrets | Redaction patterns (password, email, card, SSN) | Unit: redaction test | Test coverage | 🟡 Planned |
+| SB-03 | Includes diagnostics | Docker, PG, Redis, app, system, network | Integration: run + verify | Bundle contents | 🟡 Planned |
+| SB-04 | No PII/credentials | Verification scan | Scan: TruffleHog on bundle | Scan log | 🟡 Planned |
+
+---
+
+## 10. Security Verification Checklist (Phase 1 Closure)
+
+| Category | Requirement | Verified | Evidence Link |
+|----------|-------------|----------|---------------|
+| **Authentication** | All 14 auth requirements implemented & tested | ☐ | — |
+| **Authorization** | All 13 authz requirements implemented & tested | ☐ | — |
+| **RLS** | 100% negative tests pass on all 23 tenant tables | ☐ | — |
+| **Encryption** | All 9 encryption requirements verified | ☐ | — |
+| **Audit Log** | All 8 audit requirements verified | ☐ | — |
+| **Security Gates** | All 5 CI scans pass (zero critical/high) | ☐ | — |
+| **Pen Testing** | Annual pen test scheduled; quarterly infra scans | ☐ | — |
+| **Vuln Mgmt** | SLA process documented; critical patch < 72h | ☐ | — |
+| **Incident Response** | Runbooks documented; quarterly drills | ☐ | — |
+| **Support Bundle** | On-prem bundle generates, sanitizes, redacts | ☐ | — |
+
+---
+
+## 11. Verification Evidence Log
+
+| Verification | Date | Verifier | Result | Evidence |
+|--------------|------|----------|--------|----------|
+| — | — | — | — | — |
+
+---
+
+*This document is updated each sprint as security features are implemented and verified. At Phase 1 closure, all checklist items must be verified with evidence links.*
