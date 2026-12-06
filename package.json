@@ -1,0 +1,46 @@
+{
+  "name": "impact-erp",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev:api": "npm run dev --workspace=apps/api",
+    "build": "npm run build --workspaces",
+    "build:web": "npm run build --workspace=apps/web",
+    "build:api": "npm run build --workspace=apps/api",
+    "lint": "npm run lint --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
+    "test:unit": "npm run test:unit --workspaces",
+    "test:integration": "npm run test:integration --workspaces",
+    "test:property": "npm run test:property --workspaces",
+    "test:rls": "npm run test:rls --workspaces",
+    "test:contracts": "npm run test:contracts --workspaces",
+    "test:e2e": "npm run test:e2e --workspace=apps/web",
+    "db:migrate": "npm run migrate --workspace=packages/db",
+    "db:migrate:up": "npm run migrate:up --workspace=packages/db",
+    "db:migrate:down": "npm run migrate:down --workspace=packages/db",
+    "db:seed": "npm run seed --workspace=packages/db",
+    "prepare": "husky install",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "release": "changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.27.1",
+    "@types/node": "^20.10.0",
+    "concurrently": "^8.2.2",
+    "husky": "^8.0.3",
+    "typescript": "^5.3.2"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "packageManager": "npm@10.9.4"
+}

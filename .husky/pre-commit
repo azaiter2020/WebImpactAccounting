@@ -1,0 +1,30 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+echo "🔍 Running pre-commit checks..."
+
+# Get staged files
+STAGED_FILES=$(git diff --cached --name-only -- '*.ts' '*.tsx' '*.js' '*.json' '*.css' '*.scss' '*.md' | grep -E '\.(ts|tsx|js|json|css|scss|md)$' || true)
+
+if [ -z "$STAGED_FILES" ]; then
+  echo "ℹ️  No relevant staged files, skipping lint/format"
+  exit 0
+fi
+
+echo "📝 Checking staged files..."
+echo "$STAGED_FILES" | head -20
+
+# Run prettier on staged files
+echo "$STAGED_FILES" | xargs npx prettier --write --ignore-unknown 2>/dev/null || true
+
+# Run eslint on staged files
+echo "$STAGED_FILES" | xargs npx eslint --fix --max-warnings=0 2>/dev/null || {
+  echo "❌ ESLint failed. Please fix the errors above."
+  exit 1
+}
+
+# Re-add files that may have been modified by prettier/eslint
+echo "$STAGED_FILES" | xargs git add 2>/dev/null || true
+
+echo "✅ Pre-commit checks passed"
+exit 0

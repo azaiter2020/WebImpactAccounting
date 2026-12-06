@@ -1,0 +1,91 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.secrets/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Docker
+docker-compose.override.yml
+
+# Build artifacts
+*.tsbuildinfo
+.eslintcache
+
+# Turbo
+.turbo/
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Database
+migrations/*.sql
+
+# IDE specific
+*.swp
+*.swo
+.vscode/*
+!.vscode/extensions.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Turbo
+.turbo
+
+# Vercel
+.vercel
+
+# Next.js
+.next/
+out/
+
+# Production
+build/
+dist/
+
+# Misc
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
