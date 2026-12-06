@@ -194,9 +194,7 @@ export async function identityRoutes(fastify: any) {
     });
   });
 
-  fastify.post<{
-    Body: z.infer<typeof RefreshTokenSchema>;
-  }>('/refresh', {
+  fastify.post('/refresh', {
     schema: {
       body: RefreshTokenSchema,
       response: {
@@ -405,9 +403,7 @@ export async function identityRoutes(fastify: any) {
   });
 
   // Change password
-  fastify.post<{
-    Body: z.infer<typeof ChangePasswordSchema>;
-  }>('/me/password', {
+  fastify.post('/me/password', {
     schema: {
       body: ChangePasswordSchema,
       response: {
@@ -447,9 +443,7 @@ export async function identityRoutes(fastify: any) {
   });
 
   // MFA Setup
-  fastify.post<{
-    Body: z.infer<typeof MfaSetupSchema>;
-  }>('/me/mfa', {
+  fastify.post('/me/mfa', {
     schema: {
       body: MfaSetupSchema,
       response: {
@@ -507,9 +501,7 @@ export async function identityRoutes(fastify: any) {
   });
 
   // User management (tenant_admin+)
-  fastify.post<{
-    Body: z.infer<typeof CreateUserSchema>;
-  }>('/users', {
+  fastify.post('/users', {
     schema: {
       body: CreateUserSchema,
       response: {
@@ -829,12 +821,7 @@ export async function identityRoutes(fastify: any) {
     });
   });
 
-  fastify.post<{
-    Body: z.object({
-      name: z.string().min(1).max(100),
-      description: z.string().optional(),
-    });
-  }>('/roles', {
+  fastify.post('/roles', {
     schema: {
       body: z.object({
         name: z.string().min(1).max(100),
