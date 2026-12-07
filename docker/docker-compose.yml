@@ -46,7 +46,7 @@ services:
       dockerfile: docker/Dockerfile.app
     container_name: impact-erp-app
     environment:
-      DATABASE_URL: postgresql://impact_erp:FILE__/run/secrets/db_password@postgres:5432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
       NODE_ENV: development
       JWT_SECRET_FILE: /run/secrets/jwt_secret
@@ -84,7 +84,7 @@ services:
       dockerfile: docker/Dockerfile.worker
     container_name: impact-erp-worker
     environment:
-      DATABASE_URL: postgresql://impact_erp:FILE__/run/secrets/db_password@postgres:5432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
       NODE_ENV: development
     depends_on:
@@ -110,7 +110,7 @@ services:
     image: edoburu/pgbouncer:latest
     container_name: impact-erp-pgbouncer
     environment:
-      DATABASE_URL: postgresql://impact_erp:FILE__/run/secrets/db_password@postgres:5432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:6432/impact_erp
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 10000
       DEFAULT_POOL_SIZE: 100

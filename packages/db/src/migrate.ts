@@ -64,14 +64,20 @@ function parseMigrationFile(filePath: string): Migration {
     throw new Error(`Migration ${fileName} must have a version prefix`);
   }
 
-  // Split content by -- DOWN separator
-  const parts = content.split('-- DOWN');
-  if (parts.length !== 2) {
+  // Split at the exact rollback separator line. An explanatory
+  // "-- DOWN migration" line must not be treated as a separator.
+  const separatorMatches = [...content.matchAll(/^-- DOWN\s*$/gm)];
+  if (separatorMatches.length !== 1) {
     throw new Error(`Migration ${fileName} must have exactly one '-- DOWN' separator`);
   }
 
-  const up = parts[0]!;
-  const down = parts[1]!.trim();
+  const separatorIndex = separatorMatches[0]!.index ?? -1;
+  if (separatorIndex < 0) {
+    throw new Error(`Migration ${fileName} is missing a '-- DOWN' separator`);
+  }
+
+  const up = content.slice(0, separatorIndex);
+  const down = content.slice(separatorIndex).replace(/^-- DOWN\s*$/m, '').trim();
   const checksum = computeChecksum(up, down);
 
   return {

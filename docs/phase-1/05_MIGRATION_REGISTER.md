@@ -41,6 +41,10 @@
 | 11 | 20261206101000 | `create_indexes_and_constraints` | FKs, unique constraints, performance indexes | — | 2min | 1 | PLANNED |
 | 12 | 20261206101100 | `seed_reference_data` | ISO currencies, default plans, system roles | — | 30s | 1 | PLANNED |
 | 13 | 20261206101200 | `create_reporting_tables` | report_definition, financial_statement_layout, account_mapping | 3 | 1min | 4 | PLANNED |
+| 14 | 20261206101300 | `create_ar_ap_cash_tables` | customers, suppliers, AR/AP invoices and payments, cash accounts, statements | 14 | 2min | Phase 2 | IMPLEMENTED |
+| 15 | 20261206101400 | `create_sales_procurement_inventory_tables` | items, warehouses, inventory movements, sales/purchase orders, goods receipts | 13 | 2min | Phase 3 | IMPLEMENTED |
+| 16 | 20261206101500 | `create_phase4_assets_tax_payroll_projects_tables` | assets, depreciation, tax, payroll, projects, budgets | 13 | 2min | Phase 4 | IMPLEMENTED |
+| 17 | 20261206101600 | `create_phase5_consolidation_reporting_integrations_tables` | consolidation, eliminations, reports, webhooks, imports and exports | 14 | 2min | Phase 5 | IMPLEMENTED |
 
 ---
 

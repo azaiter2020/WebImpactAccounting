@@ -3,11 +3,10 @@ import { z } from 'zod';
 import { UUID, Money, BusinessDate, CurrencyCode } from '@impact-erp/domain';
 import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+import { Decimal } from 'decimal.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const optionalDateSchema = dateSchema.optional();
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const Decimal = require('decimal.js');
 
 const CreateJournalSchema = z.object({
   accountingDate: dateSchema,
@@ -201,7 +200,7 @@ export async function accountingRoutes(fastify: any) {
     }
 
     // Get or create chart of accounts
-    let coaResult = await fastify.pg.query(
+    const coaResult = await fastify.pg.query(
       'SELECT id FROM chart_of_accounts WHERE legal_entity_id = $1 AND is_active = true ORDER BY created_at DESC LIMIT 1',
       [entityId]
     );

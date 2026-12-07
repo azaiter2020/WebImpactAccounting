@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #f5f7fb;
+  color: #172033;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+button, input, select { font: inherit; }
+
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.sidebar { background: #10243e; color: white; padding: 24px 16px; }
+.brand { font-size: 20px; font-weight: 800; margin-bottom: 28px; }
+.nav { display: grid; gap: 6px; }
+.nav a { color: #cfdaea; text-decoration: none; padding: 10px 12px; border-radius: 8px; }
+.nav a.active, .nav a:hover { background: #1b3a60; color: white; }
+.main { padding: 28px; min-width: 0; }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+.topbar h1 { margin: 0; font-size: 24px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.card { background: white; border: 1px solid #dde4ef; border-radius: 12px; padding: 18px; box-shadow: 0 4px 16px rgba(35, 55, 86, .05); }
+.card h2 { margin: 0 0 8px; font-size: 14px; color: #68758a; }
+.card strong { font-size: 28px; }
+.panel { background: white; border: 1px solid #dde4ef; border-radius: 12px; padding: 18px; margin-top: 16px; }
+.panel h2 { margin-top: 0; }
+.form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { display: grid; gap: 6px; }
+.field.full { grid-column: 1 / -1; }
+.field label { font-size: 13px; font-weight: 700; color: #4c5a70; }
+.field input, .field select { border: 1px solid #ccd5e3; border-radius: 8px; padding: 10px 12px; background: white; }
+.actions { display: flex; justify-content: flex-end; grid-column: 1 / -1; }
+.button { border: 0; border-radius: 8px; padding: 10px 14px; background: #1769aa; color: white; cursor: pointer; }
+.button.secondary { background: #e8eef7; color: #20324d; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border-bottom: 1px solid #edf0f5; padding: 12px 10px; text-align: start; }
+th { color: #68758a; font-size: 12px; text-transform: uppercase; }
+.status { border-radius: 999px; background: #e7f5ec; color: #23683d; padding: 4px 8px; font-size: 12px; }
+.error { color: #b42318; }
+.success { color: #237a43; }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar { display: grid; grid-template-columns: 1fr; }
+  .nav { grid-template-columns: repeat(3, 1fr); }
+  .cards { grid-template-columns: 1fr; }
+  .form { grid-template-columns: 1fr; }
+  .field.full { grid-column: auto; }
+}

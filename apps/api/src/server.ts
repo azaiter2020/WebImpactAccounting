@@ -1,4 +1,8 @@
-import Fastify, { FastifyRequest, FastifyReply } from 'fastify';
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { validatorCompiler, serializerCompiler } from 'fastify-type-provider-zod';
 import { getEnv } from './config/index.js';
 import databasePlugin from './plugins/database.js';
 import redisPlugin from './plugins/redis.js';
@@ -10,6 +14,10 @@ import { identityRoutes } from './modules/identity/routes.js';
 import { masterdataRoutes } from './modules/masterdata/routes.js';
 import { accountingRoutes } from './modules/accounting/routes.js';
 import { auditRoutes } from './modules/audit/routes.js';
+import { arApCashRoutes } from './modules/ar-ap-cash/routes.js';
+import { salesProcurementInventoryRoutes } from './modules/sales-procurement-inventory/routes.js';
+import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-projects/routes.js';
+import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 
@@ -19,10 +27,6 @@ async function main() {
   const fastify = Fastify({
     logger: {
       level: env.LOG_LEVEL,
-      transport: env.NODE_ENV === 'development' ? {
-        target: 'pino-pretty',
-        options: { colorize: true, translateTime: 'HH:MM:ss Z', ignore: 'pid,hostname' },
-      } : undefined,
     },
     ajv: {
       customOptions: {
@@ -31,6 +35,8 @@ async function main() {
       },
     },
   });
+  fastify.setValidatorCompiler(validatorCompiler);
+  fastify.setSerializerCompiler(serializerCompiler);
 
   // Register plugins
   await fastify.register(databasePlugin);
@@ -43,7 +49,7 @@ async function main() {
   fastify.decorate('requireTenantContext', requireTenantContext);
 
   // CORS
-  await fastify.register(import('@fastify/cors'), {
+  await fastify.register(cors, {
     origin: env.CORS_ORIGIN,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -51,22 +57,20 @@ async function main() {
   });
 
   // Helmet for security headers
-  await fastify.register(import('@fastify/helmet'), {
+  await fastify.register(helmet, {
     contentSecurityPolicy: false, // We'll configure CSP separately if needed
   });
 
   // Rate limiting
-  await fastify.register(import('@fastify/rate-limit'), {
+  await fastify.register(rateLimit, {
     max: env.RATE_LIMIT_MAX,
     timeWindow: env.RATE_LIMIT_WINDOW_MS,
   });
 
   // Request validation with Zod
-  await fastify.register(import('fastify-type-provider-zod'));
-
   // Health checks
   fastify.get('/health', async () => ({ status: 'healthy', timestamp: new Date().toISOString() }));
-  fastify.get('/health/ready', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/health/ready', async (request: any, reply: any) => {
     try {
       await request.server.pg.query('SELECT 1');
       await request.server.redis.ping();
@@ -80,8 +84,15 @@ async function main() {
 
   // Metrics endpoint
   fastify.get('/metrics', async () => {
-    // TODO: Implement Prometheus metrics
-    return '# Metrics not yet implemented\n';
+    return [
+      '# HELP impact_erp_up Whether the ERP API process is available.',
+      '# TYPE impact_erp_up gauge',
+      'impact_erp_up 1',
+      '# HELP impact_erp_process_timestamp_seconds Server process timestamp.',
+      '# TYPE impact_erp_process_timestamp_seconds gauge',
+      `impact_erp_process_timestamp_seconds ${Math.floor(Date.now() / 1000)}`,
+      '',
+    ].join('\n');
   });
 
   // Register routes
@@ -91,6 +102,10 @@ async function main() {
   await fastify.register(masterdataRoutes, { prefix: '/api/v1' });
   await fastify.register(accountingRoutes, { prefix: '/api/v1' });
   await fastify.register(auditRoutes, { prefix: '/api/v1' });
+  await fastify.register(arApCashRoutes, { prefix: '/api/v1' });
+  await fastify.register(salesProcurementInventoryRoutes, { prefix: '/api/v1' });
+  await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });
+  await fastify.register(consolidationReportingIntegrationsRoutes, { prefix: '/api/v1' });
 
   // 404 handler
   fastify.setNotFoundHandler((request, reply) => {
@@ -98,10 +113,18 @@ async function main() {
   });
 
   // Error handler
-  fastify.setErrorHandler((error, request, reply) => {
+  fastify.setErrorHandler((error: unknown, request, reply) => {
     request.log.error(error);
-    const statusCode = error.statusCode || 500;
-    const message = statusCode === 500 ? 'Internal server error' : error.message;
+    const statusCode =
+      typeof error === 'object' && error !== null && 'statusCode' in error
+        ? Number(error.statusCode) || 500
+        : 500;
+    const message =
+      statusCode === 500
+        ? 'Internal server error'
+        : typeof error === 'object' && error !== null && 'message' in error
+          ? String(error.message)
+          : 'Request failed';
     reply.code(statusCode).send({ error: message });
   });
 

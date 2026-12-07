@@ -15,7 +15,7 @@ const UpdateTenantSchema = z.object({
   legalName: z.string().max(255).optional().nullable(),
   plan: z.enum(['STARTER', 'PROFESSIONAL', 'ENTERPRISE']).optional(),
   status: z.enum(['ACTIVE', 'SUSPENDED', 'CANCELLED']).optional(),
-  settings: z.record(z.unknown()).optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 
 const TenantParamsSchema = z.object({
@@ -150,7 +150,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
           legalName: z.string().nullable(),
           plan: z.string(),
           status: z.string(),
-          settings: z.record(z.unknown()),
+          settings: z.record(z.string(), z.unknown()),
           createdAt: z.string(),
           updatedAt: z.string(),
         }),
@@ -201,7 +201,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
           legalName: z.string().nullable(),
           plan: z.string(),
           status: z.string(),
-          settings: z.record(z.unknown()),
+          settings: z.record(z.string(), z.unknown()),
           updatedAt: z.string(),
         }),
         404: z.object({ error: z.string() }),

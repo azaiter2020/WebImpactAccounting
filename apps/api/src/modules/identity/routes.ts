@@ -5,7 +5,7 @@ import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import { requireTenantContext } from '../../middleware/tenant-context.js';
 import argon2 from 'argon2';
 import { SignJWT, jwtVerify } from 'jose';
-import { getEnv } from '../../config';
+import { getEnv } from '../../config/index.js';
 import { randomBytes } from 'crypto';
 
 const CreateUserSchema = z.object({

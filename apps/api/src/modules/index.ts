@@ -1,6 +1,10 @@
-export { platformRoutes } from './platform/routes';
-export { organizationRoutes } from './organization/routes';
-export { identityRoutes } from './identity/routes';
-export { masterdataRoutes } from './masterdata/routes';
-export { accountingRoutes } from './accounting/routes';
-export { auditRoutes } from './audit/routes';
+export { platformRoutes } from './platform/routes.js';
+export { organizationRoutes } from './organization/routes.js';
+export { identityRoutes } from './identity/routes.js';
+export { masterdataRoutes } from './masterdata/routes.js';
+export { accountingRoutes } from './accounting/routes.js';
+export { auditRoutes } from './audit/routes.js';
+export { arApCashRoutes } from './ar-ap-cash/routes.js';
+export { salesProcurementInventoryRoutes } from './sales-procurement-inventory/routes.js';
+export { assetsTaxPayrollProjectsRoutes } from './assets-tax-payroll-projects/routes.js';
+export { consolidationReportingIntegrationsRoutes } from './consolidation-reporting-integrations/routes.js';

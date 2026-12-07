@@ -32,16 +32,6 @@ export async function setTenantContext(
   // This would check against membership table in real implementation
   // For now, we trust the JWT
 
-  // Set tenant context for RLS
-  const pg = (request as any).server.pg;
-  if (pg && pg.pool) {
-    await pg.pool.query('SET LOCAL app.current_tenant_id = $1', [tenantId]);
-    if (entityId) {
-      await pg.pool.query('SET LOCAL app.current_entity_id = $1', [entityId]);
-    }
-    await pg.pool.query('SET LOCAL app.current_user_id = $1', [user.userId]);
-  }
-
   const context: TenantContext = { tenantId, entityId, userId };
   request.tenantContext = context;
   (request as any).tenantContext = context;

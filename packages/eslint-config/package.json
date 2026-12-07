@@ -2,19 +2,19 @@
   "name": "@impact-erp/eslint-config",
   "version": "0.0.0",
   "main": "index.js",
-  "files": ["index.js", "base.js", "react.js", "nextjs.js"],
+  "files": [
+    "index.js",
+    "base.js",
+    "react.js",
+    "nextjs.js"
+  ],
   "dependencies": {
-    "eslint": "^8.55.0",
-    "@typescript-eslint/eslint-plugin": "^6.13.0",
-    "@typescript-eslint/parser": "^6.13.0",
-    "eslint-plugin-import": "^2.29.0",
-    "eslint-plugin-jsx-a11y": "^6.8.0",
-    "eslint-plugin-react": "^7.33.2",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "eslint-plugin-tailwindcss": "^0.2.0"
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1"
   },
   "peerDependencies": {
-    "eslint": "^8.55.0",
     "typescript": "^5.3.0"
   }
 }

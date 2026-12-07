@@ -1,0 +1,12 @@
+.git
+.github
+.next
+node_modules
+apps/*/node_modules
+packages/*/node_modules
+dist
+coverage
+playwright-report
+.env
+.env.*
+!.env.example

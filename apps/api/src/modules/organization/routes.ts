@@ -14,7 +14,7 @@ const CreateEntitySchema = z.object({
   baseCurrency: z.string().length(3),
   fiscalYearStart: z.number().int().min(1).max(12).default(1),
   coaTemplate: z.string().max(50).optional(),
-  settings: z.record(z.unknown()).optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 
 const UpdateEntitySchema = z.object({
@@ -26,7 +26,7 @@ const UpdateEntitySchema = z.object({
   fiscalYearStart: z.number().int().min(1).max(12).optional(),
   coaTemplate: z.string().max(50).optional().nullable(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
-  settings: z.record(z.unknown()).optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 
 const EntityParamsSchema = z.object({
@@ -36,13 +36,13 @@ const EntityParamsSchema = z.object({
 const CreateBranchSchema = z.object({
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
-  address: z.record(z.unknown()).optional(),
+  address: z.record(z.string(), z.unknown()).optional(),
 });
 
 const UpdateBranchSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   nameAr: z.string().max(255).optional().nullable(),
-  address: z.record(z.unknown()).optional().nullable(),
+  address: z.record(z.string(), z.unknown()).optional().nullable(),
   isActive: z.boolean().optional(),
 });
 
@@ -218,7 +218,7 @@ export async function organizationRoutes(fastify: any) {
           fiscalYearStart: z.number(),
           coaTemplate: z.string().nullable(),
           status: z.string(),
-          settings: z.record(z.unknown()),
+          settings: z.record(z.string(), z.unknown()),
           createdAt: z.string(),
           updatedAt: z.string(),
         }),
@@ -273,7 +273,7 @@ export async function organizationRoutes(fastify: any) {
           legalName: z.string(),
           baseCurrency: z.string(),
           status: z.string(),
-          settings: z.record(z.unknown()),
+          settings: z.record(z.string(), z.unknown()),
           updatedAt: z.string(),
         }),
         404: z.object({ error: z.string() }),
@@ -457,7 +457,7 @@ export async function organizationRoutes(fastify: any) {
           id: z.string().uuid(),
           name: z.string(),
           nameAr: z.string().nullable(),
-          address: z.record(z.unknown()),
+          address: z.record(z.string(), z.unknown()),
           isActive: z.boolean(),
           createdAt: z.string(),
           updatedAt: z.string(),

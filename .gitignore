@@ -58,6 +58,7 @@ docker-compose.override.yml
 
 # Database
 migrations/*.sql
+!migrations/*.sql
 
 # IDE specific
 *.swp
