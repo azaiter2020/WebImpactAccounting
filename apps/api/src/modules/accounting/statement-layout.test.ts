@@ -4,7 +4,8 @@ import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import {
-  addLayoutComparison, buildLayoutStatement, layoutStatementBody, validateLayout, type StatementLayoutLine,
+  addEquityLayoutComparison, addLayoutComparison, buildEquityLayout, buildLayoutStatement, cashReconciliation, layoutStatementBody,
+  validateLayout, type EquityComponentBody, type StatementLayoutLine,
 } from './statement-layout.js';
 
 const accountsLine = (code: string, balance: 'DEBIT' | 'CREDIT', ranges: Array<[string, string]>, extra: Partial<StatementLayoutLine> = {}): StatementLayoutLine =>
@@ -15,7 +16,7 @@ const heading = (code: string): StatementLayoutLine => ({ code, label: code, kin
 
 describe('validateLayout', () => {
   it('accepts a sound layout', () => {
-    expect(validateLayout([heading('H'), accountsLine('A', 'DEBIT', [['1000', '1999']]), total('T', ['A', 1])], new Set())).toEqual([]);
+    expect(validateLayout([heading('H'), accountsLine('A', 'DEBIT', [['1000', '1999']]), total('T', ['A', 1])], new Set(), 'BALANCE_SHEET')).toEqual([]);
   });
 
   it('lists every problem', () => {
@@ -28,7 +29,7 @@ describe('validateLayout', () => {
       accountsLine('D', 'DEBIT', [], { accountIds: ['known'] }),
       total('T', ['H', 1], ['Z', -1]),
       { code: 'U', label: 'U', kind: 'TOTAL' },
-    ], new Set(['known']));
+    ], new Set(['known']), 'PROFIT_AND_LOSS');
     expect(problems).toEqual([
       'Line code A is used twice',
       'Line A needs a balance side (DEBIT or CREDIT)',
@@ -45,7 +46,35 @@ describe('validateLayout', () => {
 
   it('refuses totals that refer to each other in a loop', () => {
     const lines = [accountsLine('A', 'DEBIT', [['1', '2']]), total('T1', ['A', 1], ['T3', 1]), total('T2', ['T1', 1]), total('T3', ['T2', -1])];
-    expect(validateLayout(lines, new Set())).toEqual(['Totals refer to each other in a loop: T1 -> T3 -> T2 -> T1']);
+    expect(validateLayout(lines, new Set(), 'BALANCE_SHEET')).toEqual(['Totals refer to each other in a loop: T1 -> T3 -> T2 -> T1']);
+  });
+
+  it('holds each statement to its own kinds of line', () => {
+    const cashLine = (code: string, cash?: 'OPENING' | 'CLOSING'): StatementLayoutLine => ({ code, label: code, kind: 'CASH_BALANCE', ...(cash ? { cash } : {}) });
+    expect(validateLayout([
+      accountsLine('A', 'DEBIT', [['1', '2']]), cashLine('O', 'OPENING'), cashLine('C'),
+      { code: 'E', label: 'E', kind: 'ACCOUNTS', unclosedEarnings: true },
+      { code: 'X', label: 'X', kind: 'HEADING', cash: 'CLOSING' },
+    ], new Set(), 'CASH_FLOW')).toEqual([
+      'Line A shows the cash effect of its accounts (credit - debit); leave balance out',
+      'Line C needs cash (OPENING or CLOSING)',
+      'Line E: only a changes in equity column of accounts takes unclosedEarnings',
+      'Line X: only a CASH_BALANCE line takes cash',
+    ]);
+    expect(validateLayout([cashLine('O', 'OPENING')], new Set(), 'BALANCE_SHEET'))
+      .toEqual(['Line O: CASH_BALANCE lines belong on a cash flow layout']);
+    expect(validateLayout([
+      heading('H'),
+      accountsLine('A', 'CREDIT', [['3000', '3999']]),
+      { code: 'E1', label: 'E1', kind: 'ACCOUNTS', unclosedEarnings: true },
+      { code: 'E2', label: 'E2', kind: 'ACCOUNTS', unclosedEarnings: true },
+    ], new Set(), 'CHANGES_IN_EQUITY')).toEqual([
+      'Changes in equity lines are columns, so heading H has no place',
+      'Column A shows equity movements (credit - debit); leave balance out',
+      'Unclosed earnings can go in one column only, not E1 and E2',
+    ]);
+    // A column of unclosed earnings alone needs no accounts.
+    expect(validateLayout([{ code: 'E', label: 'E', kind: 'ACCOUNTS', unclosedEarnings: true }], new Set(), 'CHANGES_IN_EQUITY')).toEqual([]);
   });
 });
 
@@ -98,6 +127,77 @@ describe('buildLayoutStatement', () => {
   });
 });
 
+describe('cash flow layouts', () => {
+  const bal = (id: string, code: string, net: number) => ({ accountId: id, accountCode: code, accountName: code, net });
+  const cash = { accounts: [{ accountId: 'bank', accountCode: '1010', accountName: '1010', opening: 100, closing: 130 }, { accountId: 'till', accountCode: '1000', accountName: '1000', opening: 0, closing: 0 }] };
+  const layout: StatementLayoutLine[] = [
+    { code: 'P', label: 'P', kind: 'ACCOUNTS', accountRanges: [{ from: '4000', to: '6999' }] },
+    { code: 'INV', label: 'INV', kind: 'ACCOUNTS', accountRanges: [{ from: '1500', to: '1599' }] },
+    total('NET', ['P', 1], ['INV', 1]),
+    { code: 'O', label: 'O', kind: 'CASH_BALANCE', cash: 'OPENING' },
+    { code: 'C', label: 'C', kind: 'CASH_BALANCE', cash: 'CLOSING', showAccounts: false },
+  ];
+  // Sales 80 and rent 20 (net profit 60), equipment bought for 40, a loan of 10 that no line takes.
+  const balances = [bal('s', '4000', -80), bal('r', '6000', 20), bal('e', '1500', 40), bal('l', '2500', -10)];
+
+  it('shows the cash effect of movements and the cash at each end', () => {
+    const s = buildLayoutStatement(layout, balances, cash);
+    expect(Object.fromEntries(s.lines.map((l) => [l.code, Money.toNumber(l.amount!)]))).toEqual({ P: 60, INV: -40, NET: 20, O: 100, C: 130 });
+    expect(s.lines.find((l) => l.code === 'O')!.accounts!.map((a) => a.accountCode)).toEqual(['1010']);
+    expect(s.lines.find((l) => l.code === 'C')).not.toHaveProperty('accounts');
+    expect(s.unmappedAccounts.map((u) => u.accountCode)).toEqual(['2500']);
+  });
+
+  it('checks every non-cash movement against the change in cash', () => {
+    const r = cashReconciliation(balances, cash);
+    expect([r.opening, r.netChange, r.closing, r.difference].map((m) => Money.toNumber(m))).toEqual([100, 30, 130, 0]);
+    expect(r.balanced).toBe(true);
+    expect(cashReconciliation(balances.slice(1), cash).balanced).toBe(false);
+  });
+});
+
+describe('changes in equity layouts', () => {
+  const m = (opening: number, profit: number, contributions: number) => ({
+    opening, profit, otherComprehensiveIncome: 0, comprehensiveIncome: profit, contributions, distributions: 0, transfers: 0,
+    closing: opening + profit + contributions,
+  });
+  const component = (id: string | null, code: string | null, name: string, movements: ReturnType<typeof m>): EquityComponentBody =>
+    ({ accountId: id, accountCode: code, name, ...movements });
+  const components = [
+    component('cap', '3000', 'Capital', m(1000, 0, 500)),
+    component('prem', '3050', 'Premium', m(0, 0, 50)),
+    component('res', '3200', 'Reserve', m(20, 0, 0)),
+    component(null, null, 'Unclosed earnings', m(300, 100, 0)),
+    component('idle', '3900', 'Idle', m(0, 0, 0)),
+  ];
+  const layout: StatementLayoutLine[] = [
+    { code: 'SC', label: 'Share capital', kind: 'ACCOUNTS', accountRanges: [{ from: '3000', to: '3099' }] },
+    { code: 'RE', label: 'Retained earnings', kind: 'ACCOUNTS', unclosedEarnings: true, showAccounts: false },
+    total('TOT', ['SC', 1], ['RE', 1]),
+  ];
+
+  it('groups components into columns and lists those no column takes', () => {
+    const s = buildEquityLayout(layout, components);
+    const [sc, re, tot] = s.columns;
+    expect(sc).toMatchObject({ code: 'SC', kind: 'ACCOUNTS', opening: 1000, contributions: 550, closing: 1550 });
+    expect(sc!.components!.map((c) => c.name)).toEqual(['Capital', 'Premium']);
+    expect(re).toMatchObject({ opening: 300, profit: 100, closing: 400 });
+    expect(re).not.toHaveProperty('components');
+    expect(tot).toMatchObject({ kind: 'TOTAL', opening: 1300, profit: 100, contributions: 550, closing: 1950 });
+    expect(s.unmappedComponents.map((c) => c.name)).toEqual(['Reserve']);
+    expect(s.complete).toBe(false);
+  });
+
+  it('compares each column movement by movement', () => {
+    const now = buildEquityLayout(layout, components);
+    const then = buildEquityLayout(layout, [component('cap', '3000', 'Capital', m(0, 0, 1000))]);
+    const [sc, re] = addEquityLayoutComparison(now, then).columns;
+    expect(sc).toMatchObject({ comparative: { opening: 0, contributions: 1000, closing: 1000 }, variance: { contributions: { amount: -450, percent: -45 }, opening: { amount: 1000, percent: null } } });
+    expect(sc!.components![1]).toMatchObject({ name: 'Premium', comparative: { contributions: 0 }, variance: { contributions: { amount: 50, percent: null } } });
+    expect(re).toMatchObject({ comparative: { closing: 0 }, variance: { closing: { amount: 400, percent: null } } });
+  });
+});
+
 describe.skipIf(!integrationEnabled)('statement layouts', () => {
   let app: FastifyInstance;
   let data: TestData;
@@ -136,9 +236,9 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
       ['3000', 'EQUITY', 'CREDIT'], ['4000', 'REVENUE', 'CREDIT'], ['6000', 'EXPENSE', 'DEBIT'], ['6100', 'EXPENSE', 'DEBIT'],
     ]) {
       accounts[code!] = (await data.owner.query(
-        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
-         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`,
-        [coa, code, type, normal]
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from, cash_flow_classification)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01', $5) RETURNING id`,
+        [coa, code, type, normal, code === '1000' ? 'CASH' : null]
       )).rows[0].id;
     }
 
@@ -319,5 +419,74 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect((await save({ ...balanceSheet, code: 'CLERK' }, clerkToken)).status).toBe(403);
     await expect(data.owner.query(`UPDATE statement_layout SET name = 'changed' WHERE code = 'BS-MGMT'`))
       .rejects.toThrow('statement layout versions cannot be changed; save a new version instead');
+  });
+  it('runs a cash flow layout: the cash effect of movements, reconciled to the cash accounts', async () => {
+    const saved = await save({
+      code: 'CF-MGMT', statement: 'CASH_FLOW', name: 'Management cash flow', lines: [
+        { code: 'PROFIT', label: 'Profit', kind: 'ACCOUNTS', showAccounts: false, accountRanges: [{ from: '4000', to: '6999' }] },
+        { code: 'DEPADD', label: 'Depreciation added back', kind: 'ACCOUNTS', accountIds: [accounts['1590']] },
+        { code: 'WC', label: 'Working capital', kind: 'ACCOUNTS', accountRanges: [{ from: '2000', to: '2999' }] },
+        { code: 'OPS', label: 'Operating', kind: 'TOTAL', formula: [{ line: 'PROFIT', sign: 1 }, { line: 'DEPADD', sign: 1 }, { line: 'WC', sign: 1 }] },
+        // Holds the cash account 1000 too, which never counts as a flow.
+        { code: 'INV', label: 'Investing', kind: 'ACCOUNTS', accountRanges: [{ from: '1000', to: '1599' }] },
+        { code: 'FIN', label: 'Financing', kind: 'ACCOUNTS', accountRanges: [{ from: '3000', to: '3999' }] },
+        { code: 'NET', label: 'Net change', kind: 'TOTAL', formula: [{ line: 'OPS', sign: 1 }, { line: 'INV', sign: 1 }, { line: 'FIN', sign: 1 }] },
+        { code: 'OPEN', label: 'Cash at start', kind: 'CASH_BALANCE', cash: 'OPENING' },
+        { code: 'CLOSE', label: 'Cash at end', kind: 'CASH_BALANCE', cash: 'CLOSING' },
+        { code: 'CHECK', label: 'Check', kind: 'TOTAL', formula: [{ line: 'NET', sign: 1 }, { line: 'OPEN', sign: 1 }, { line: 'CLOSE', sign: -1 }] },
+      ],
+    });
+    expect(saved.status).toBe(201);
+
+    const res = await run('CF-MGMT', `periodId=${T.periodId}&compareTo=PREVIOUS_PERIOD`);
+    expect(res.status).toBe(200);
+    // December: profit 500 - 150 - 50; depreciation back 50; payables 30; equipment -600.
+    expect(amounts(res.body.lines)).toEqual({
+      PROFIT: 300, DEPADD: 50, WC: 30, OPS: 380, INV: -600, FIN: 0, NET: -220, OPEN: 1300, CLOSE: 1080, CHECK: 0,
+    });
+    expect(res.body.lines.find((l: any) => l.code === 'INV').accounts.map((a: any) => a.accountCode)).toEqual(['1500']);
+    expect(res.body.lines.find((l: any) => l.code === 'CLOSE').accounts).toEqual([
+      expect.objectContaining({ accountCode: '1000', amount: 1080, comparativeAmount: 1300, variance: -220 }),
+    ]);
+    expect(res.body).toMatchObject({ complete: true, cash: { opening: 1300, netChange: -220, closing: 1080, difference: 0, balanced: true } });
+    // November: capital 1000 in, sales 300.
+    expect(amounts(res.body.comparative.lines)).toMatchObject({ PROFIT: 300, FIN: 1000, NET: 1300, OPEN: 0, CLOSE: 1300, CHECK: 0 });
+    expect(res.body.lines.find((l: any) => l.code === 'NET')).toMatchObject({ comparativeAmount: 1300, variance: -1520, variancePercent: -116.92 });
+  });
+
+  it('runs a changes in equity layout: columns of components, unclosed earnings in one', async () => {
+    const saved = await save({
+      code: 'SOCE-MGMT', statement: 'CHANGES_IN_EQUITY', name: 'Equity', lines: [
+        { code: 'CAP', label: 'Share capital', kind: 'ACCOUNTS', accountRanges: [{ from: '3000', to: '3099' }] },
+        { code: 'RE', label: 'Retained earnings', kind: 'ACCOUNTS', unclosedEarnings: true, accountRanges: [{ from: '3100', to: '3199' }] },
+        { code: 'TOT', label: 'Total equity', kind: 'TOTAL', formula: [{ line: 'CAP', sign: 1 }, { line: 'RE', sign: 1 }] },
+      ],
+    });
+    expect(saved.status).toBe(201);
+
+    const res = await run('SOCE-MGMT', `periodId=${T.periodId}&compareTo=PREVIOUS_PERIOD`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ layout: { statement: 'CHANGES_IN_EQUITY', version: 1 }, fromDate: '2026-12-01', toDate: '2026-12-31', complete: true, unmappedComponents: [] });
+    const [cap, re, tot] = res.body.columns;
+    expect(cap).toMatchObject({ code: 'CAP', opening: 1000, contributions: 0, closing: 1000, comparative: { opening: 0, contributions: 1000, closing: 1000 } });
+    expect(cap.variance.contributions).toEqual({ amount: -1000, percent: -100 });
+    expect(cap.components.map((c: any) => c.accountCode)).toEqual(['3000']);
+    // December's profit: 500 - 150 - 50.
+    expect(re).toMatchObject({ opening: 300, profit: 300, closing: 600 });
+    expect(re.components).toEqual([expect.objectContaining({ accountId: null, name: 'Unclosed earnings', closing: 600 })]);
+    expect(tot).toMatchObject({ kind: 'TOTAL', opening: 1300, closing: 1600, variance: { closing: { amount: 300, percent: 23.08 } } });
+    expect(tot).not.toHaveProperty('components');
+    expect(res.body.total).toMatchObject({ opening: 1300, closing: 1600 });
+    expect(res.body.comparative.columns[2]).toMatchObject({ opening: 0, closing: 1300 });
+  });
+
+  it('refuses lines a statement cannot take', async () => {
+    const cf = await save({ code: 'CF-BAD', statement: 'CASH_FLOW', name: 'Bad', lines: [
+      { code: 'A', label: 'A', kind: 'ACCOUNTS', balance: 'DEBIT', accountRanges: [{ from: '1', to: '9' }] },
+    ] });
+    expect(cf.status).toBe(400);
+    expect(cf.body.problems).toEqual(['Line A shows the cash effect of its accounts (credit - debit); leave balance out']);
+    const soce = await save({ code: 'SOCE-BAD', statement: 'CHANGES_IN_EQUITY', name: 'Bad', lines: [{ code: 'H', label: 'H', kind: 'HEADING' }] });
+    expect(soce.body.problems).toEqual(['Changes in equity lines are columns, so heading H has no place']);
   });
 });

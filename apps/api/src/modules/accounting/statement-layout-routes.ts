@@ -3,8 +3,9 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
 import {
-  addLayoutComparison, buildLayoutStatement, layoutBalances, layoutStatementBody, validateLayout,
-  LAYOUT_STATEMENTS, type LayoutStatementKind, type StatementLayoutLine,
+  addEquityLayoutComparison, addLayoutComparison, buildLayoutStatement, cashReconciliation, cashReconciliationBody,
+  equityLayoutBody, layoutBalances, layoutStatementBody, validateLayout,
+  EQUITY_MOVEMENTS, LAYOUT_LINE_KINDS, LAYOUT_STATEMENTS, type LayoutStatementKind, type StatementLayoutLine,
 } from './statement-layout.js';
 import { comparisonDate, comparisonWindow, POINT_COMPARISONS, type Query } from './statements.js';
 
@@ -15,13 +16,17 @@ const LayoutLineSchema = z.object({
   code: z.string().min(1).max(100),
   label: z.string().min(1).max(255),
   labelAr: z.string().max(255).nullable().optional(),
-  kind: z.enum(['HEADING', 'ACCOUNTS', 'TOTAL']),
+  kind: z.enum(LAYOUT_LINE_KINDS),
   level: z.number().int().min(0).max(5).optional(),
   balance: z.enum(['DEBIT', 'CREDIT']).optional(),
   accountRanges: z.array(z.object({ from: z.string().min(1).max(50), to: z.string().min(1).max(50) })).max(100).optional(),
   accountIds: z.array(z.string().uuid()).max(1000).optional(),
   showAccounts: z.boolean().optional(),
   formula: z.array(z.object({ line: z.string().min(1).max(100), sign: z.union([z.literal(1), z.literal(-1)]) })).max(200).optional(),
+  // Cash flow: a CASH_BALANCE line's cash at the start or the end of the window.
+  cash: z.enum(['OPENING', 'CLOSING']).optional(),
+  // Changes in equity: the column also takes the unclosed earnings.
+  unclosedEarnings: z.boolean().optional(),
 });
 
 const LayoutSummarySchema = z.object({
@@ -46,7 +51,7 @@ const ReportLineSchema = z.object({
   code: z.string(),
   label: z.string(),
   labelAr: z.string().nullable(),
-  kind: z.enum(['HEADING', 'ACCOUNTS', 'TOTAL']),
+  kind: z.enum(LAYOUT_LINE_KINDS),
   level: z.number().int(),
   // Null on a heading.
   amount: z.number().nullable(),
@@ -63,6 +68,42 @@ const LayoutReportBodySchema = z.object({
   // Accounts with a balance that no line picks up (balance: debit - credit).
   unmappedAccounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), balance: z.number() })),
   complete: z.boolean(),
+  // Cash flow: the cash effect of every non-cash account against the change in cash.
+  cash: z.object({
+    opening: z.number(), netChange: z.number(), closing: z.number(), difference: z.number(), balanced: z.boolean(),
+  }).optional(),
+});
+
+// Changes in equity: the layout's lines are columns, each with the statement's movements.
+const MovementsShape = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, z.number()])) as Record<(typeof EQUITY_MOVEMENTS)[number], z.ZodNumber>;
+const VarianceSchema = z.object({ amount: z.number(), percent: z.number().nullable() });
+const EquityComponentSchema = z.object({
+  accountId: z.string().uuid().nullable(),
+  accountCode: z.string().nullable(),
+  name: z.string(),
+  ...MovementsShape,
+  comparative: z.object(MovementsShape).optional(),
+  variance: z.record(z.string(), VarianceSchema).optional(),
+});
+const EquityLayoutBodySchema = z.object({
+  fromDate: z.string(),
+  toDate: z.string(),
+  columns: z.array(z.object({
+    code: z.string(),
+    label: z.string(),
+    labelAr: z.string().nullable(),
+    kind: z.enum(['ACCOUNTS', 'TOTAL']),
+    level: z.number().int(),
+    ...MovementsShape,
+    comparative: z.object(MovementsShape).optional(),
+    variance: z.record(z.string(), VarianceSchema).optional(),
+    components: z.array(EquityComponentSchema).optional(),
+  })),
+  // Components with movements that no column takes.
+  unmappedComponents: z.array(EquityComponentSchema),
+  complete: z.boolean(),
+  // The whole statement, whatever the columns hold.
+  total: z.object(MovementsShape),
 });
 
 const ErrorSchema = z.object({ error: z.string() });
@@ -114,7 +155,7 @@ export async function statementLayoutRoutes(fastify: any) {
       `SELECT a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1`,
       [entityId]
     );
-    const problems = validateLayout(body.lines, new Set(accounts.rows.map((r: { id: string }) => r.id)));
+    const problems = validateLayout(body.lines, new Set(accounts.rows.map((r: { id: string }) => r.id)), body.statement);
     if (problems.length > 0) {
       reply.code(400).send({ error: `The layout has ${problems.length} problem${problems.length === 1 ? '' : 's'}: ${problems.join('; ')}`, problems });
       return;
@@ -200,9 +241,9 @@ export async function statementLayoutRoutes(fastify: any) {
     reply.send({ ...summary(row), lines: row.lines });
   });
 
-  // The balance sheet or P&L on a layout: its latest version, or the version
-  // given. A balance sheet layout takes the balance sheet's date options, a
-  // P&L layout the P&L's window options; compareTo as on those statements.
+  // A statement on a layout: its latest version, or the version given. A
+  // balance sheet layout takes the balance sheet's date options, the others
+  // the P&L's window options; compareTo as on those statements.
   // The response names the layout version, so the report can be run again.
   fastify.get('/entities/:entityId/reports/statement-layouts/:code', {
     schema: {
@@ -219,11 +260,18 @@ export async function statementLayoutRoutes(fastify: any) {
         compareTo: z.enum(POINT_COMPARISONS).optional(),
       }),
       response: {
-        200: LayoutReportBodySchema.extend({
-          layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
-          currency: z.string(),
-          comparative: LayoutReportBodySchema.optional(),
-        }),
+        200: z.union([
+          LayoutReportBodySchema.extend({
+            layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
+            currency: z.string(),
+            comparative: LayoutReportBodySchema.optional(),
+          }),
+          EquityLayoutBodySchema.extend({
+            layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
+            currency: z.string(),
+            comparative: EquityLayoutBodySchema.optional(),
+          }),
+        ]),
         400: ErrorSchema,
         404: ErrorSchema,
       },
@@ -255,8 +303,11 @@ export async function statementLayoutRoutes(fastify: any) {
     }
 
     const q: Query = (sql, params) => fastify.pg.query(sql, params);
-    const run = async (window: { fromDate?: string; toDate: string }) =>
-      layoutStatementBody(buildLayoutStatement(layout.lines, await layoutBalances(q, entityId, layout.statement, window)));
+    const run = async (window: { fromDate?: string; toDate: string }) => {
+      const { balances, cash } = await layoutBalances(q, entityId, layout.statement, window);
+      const body = layoutStatementBody(buildLayoutStatement(layout.lines, balances, cash));
+      return cash ? { ...body, cash: cashReconciliationBody(cashReconciliation(balances, cash)) } : body;
+    };
     const { id, code: layoutCode, version: layoutVersion, statement, name, name_ar, framework } = layout;
     const head = { layout: { id, code: layoutCode, version: layoutVersion, statement, name, nameAr: name_ar, framework }, currency: baseCurrency };
 
@@ -288,6 +339,21 @@ export async function statementLayoutRoutes(fastify: any) {
     const window = await resolveStatementWindow(fastify, entityId, { periodId, accountingDate, yearToDate, fromDate, toDate });
     if ('error' in window) {
       reply.code(400).send({ error: window.error });
+      return;
+    }
+    if (statement === 'CHANGES_IN_EQUITY') {
+      const equity = await equityLayoutBody(q, entityId, layout.lines, window.fromDate, window.toDate);
+      if (!compareTo) {
+        reply.send({ ...head, ...equity });
+        return;
+      }
+      const other = await comparisonWindow(q, entityId, window.fromDate, window.toDate, compareTo);
+      if ('error' in other) {
+        reply.code(400).send({ error: other.error });
+        return;
+      }
+      const comparative = await equityLayoutBody(q, entityId, layout.lines, other.fromDate, other.toDate);
+      reply.send({ ...head, ...addEquityLayoutComparison(equity, comparative), comparative });
       return;
     }
     const body = { fromDate: window.fromDate, toDate: window.toDate, ...(await run(window)) };
