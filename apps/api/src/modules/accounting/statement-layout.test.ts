@@ -641,4 +641,50 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(res.status).toBe(400);
     expect(res.body.problems).toEqual(['effectiveTo 2026-01-01 is before effectiveFrom 2026-12-31']);
   });
+  it('copies a template into the entity’s own layout, to adapt it', async () => {
+    const lines = [
+      { code: 'CASH', label: 'Cash', labelAr: 'النقد', kind: 'ACCOUNTS', balance: 'DEBIT', accountRanges: [{ from: '1000', to: '1099' }] },
+      { code: 'TOT', label: 'Total', kind: 'TOTAL', formula: [{ line: 'CASH', sign: 1 }] },
+    ];
+    const template = await call(app, 'POST', '/statement-layout-templates', { token, body: {
+      code: 'BS-COPY', statement: 'BALANCE_SHEET', name: 'Group', nameAr: 'المجموعة', framework: 'IFRS', effectiveFrom: '2026-01-01', lines,
+    } });
+    expect(template.status).toBe(201);
+    const copy = (body: object, as = token) => call(app, 'POST', `/entities/${T.entityId}/statement-layouts/from-template`, { token: as, body });
+
+    const copied = await copy({ templateId: template.body.id });
+    expect(copied.status).toBe(201);
+    expect(copied.body).toMatchObject({
+      scope: 'ENTITY', code: 'BS-COPY', version: 1, statement: 'BALANCE_SHEET', name: 'Group', nameAr: 'المجموعة', framework: 'IFRS',
+      effectiveFrom: '2026-01-01', effectiveTo: null, copiedFromTemplateId: template.body.id,
+    });
+    expect(copied.body.lines).toEqual(template.body.lines);
+    // The copy takes the template's place for this entity.
+    expect((await run('BS-COPY', 'accountingDate=2026-12-31')).body.layout).toMatchObject({ id: copied.body.id, scope: 'ENTITY' });
+
+    // Adapting it: the next version can pick accounts by id.
+    const adapted = await save({
+      code: 'BS-COPY', statement: 'BALANCE_SHEET', name: 'Ours', lines: [
+        { code: 'CASH', label: 'Cash', kind: 'ACCOUNTS', balance: 'DEBIT', accountIds: [accounts['1000']] },
+      ],
+    });
+    expect(adapted.body).toMatchObject({ version: 2, copiedFromTemplateId: null });
+
+    // Under another code, with other names and dates.
+    const renamed = await copy({ templateId: template.body.id, code: 'BS-COPY-2', name: 'Adapted', nameAr: null, effectiveFrom: null });
+    expect(renamed.body).toMatchObject({ code: 'BS-COPY-2', version: 1, name: 'Adapted', nameAr: null, effectiveFrom: null, copiedFromTemplateId: template.body.id });
+  });
+
+  it('copies only templates of the tenant, into a code of the same statement, for account managers', async () => {
+    const own = (await call(app, 'GET', `/entities/${T.entityId}/statement-layouts?code=BS-MGMT`, { token })).body.layouts[0];
+    const copy = (body: object, as = token) => call(app, 'POST', `/entities/${T.entityId}/statement-layouts/from-template`, { token: as, body });
+    expect((await copy({ templateId: own.id })).status).toBe(404);
+    expect((await copy({ templateId: randomUUID() })).body.error).toBe('Statement layout template not found');
+
+    const template = (await call(app, 'GET', '/statement-layout-templates?code=BS-COPY', { token })).body.layouts[0];
+    const clash = await copy({ templateId: template.id, code: 'PL-MGMT' });
+    expect(clash.status).toBe(400);
+    expect(clash.body.error).toBe('Layout PL-MGMT is a PROFIT_AND_LOSS layout; its versions cannot change statement');
+    expect((await copy({ templateId: template.id, code: 'CLERK-COPY' }, clerkToken)).status).toBe(403);
+  });
 });

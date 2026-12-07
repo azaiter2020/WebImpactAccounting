@@ -42,6 +42,8 @@ const LayoutSummarySchema = z.object({
   // The dates the version is in force (null: open-ended).
   effectiveFrom: z.string().nullable(),
   effectiveTo: z.string().nullable(),
+  // An entity layout copied from a template: the template version it came from.
+  copiedFromTemplateId: z.string().uuid().nullable(),
   createdBy: z.string().uuid(),
   createdAt: z.string(),
 });
@@ -116,13 +118,15 @@ const ErrorSchema = z.object({ error: z.string() });
 type LayoutRow = {
   id: string; legal_entity_id: string | null; code: string; version: number; statement: LayoutStatementKind; name: string; name_ar: string | null;
   framework: (typeof FRAMEWORKS)[number] | null; effective_from: string | null; effective_to: string | null;
+  copied_from_template_id: string | null;
   lines?: StatementLayoutLine[]; created_by: string; created_at: Date;
 };
 const LAYOUT_COLUMNS = `id, legal_entity_id, code, version, statement, name, name_ar, framework,
-  effective_from::text AS effective_from, effective_to::text AS effective_to, created_by, created_at`;
+  effective_from::text AS effective_from, effective_to::text AS effective_to, copied_from_template_id, created_by, created_at`;
 const summary = (r: LayoutRow) => ({
   id: r.id, scope: (r.legal_entity_id === null ? 'TENANT' : 'ENTITY') as 'TENANT' | 'ENTITY', code: r.code, version: r.version, statement: r.statement, name: r.name, nameAr: r.name_ar,
-  framework: r.framework, effectiveFrom: r.effective_from, effectiveTo: r.effective_to, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
+  framework: r.framework, effectiveFrom: r.effective_from, effectiveTo: r.effective_to,
+  copiedFromTemplateId: r.copied_from_template_id, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
 });
 
 const SaveLayoutSchema = z.object({
@@ -161,10 +165,9 @@ export async function statementLayoutRoutes(fastify: any) {
    * Saves a layout as the next version of its code: an entity's (entityId) or
    * the tenant's template (entityId null). A code stays on one statement
    * across the template and the entities' layouts, since an entity's layout
-   * takes the template's place.
+   * takes the template's place. `copiedFrom`: the template it was copied from.
    */
-  async function saveLayout(request: any, reply: any, entityId: string | null) {
-    const body = request.body as SaveLayout;
+  async function saveLayout(request: any, reply: any, entityId: string | null, body: SaveLayout, copiedFrom: string | null = null) {
     const tenantId = request.tenantContext!.tenantId as string;
 
     const known = entityId === null ? null : new Set<string>((await fastify.pg.query(
@@ -196,15 +199,15 @@ export async function statementLayoutRoutes(fastify: any) {
     try {
       const saved = await fastify.pg.query(
         `INSERT INTO statement_layout (tenant_id, legal_entity_id, code, version, statement, name, name_ar, framework, lines, created_by,
-           effective_from, effective_to)
-         SELECT $1::uuid, $2::uuid, $3::varchar, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10::date, $11::date
+           effective_from, effective_to, copied_from_template_id)
+         SELECT $1::uuid, $2::uuid, $3::varchar, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10::date, $11::date, $12::uuid
          FROM statement_layout
          WHERE tenant_id = $1::uuid AND legal_entity_id IS NOT DISTINCT FROM $2::uuid AND code = $3::varchar
          RETURNING ${LAYOUT_COLUMNS}, lines`,
         [
           tenantId, entityId, body.code, body.statement, body.name, body.nameAr ?? null,
           body.framework ?? null, JSON.stringify(body.lines), request.user.userId,
-          body.effectiveFrom ?? null, body.effectiveTo ?? null,
+          body.effectiveFrom ?? null, body.effectiveTo ?? null, copiedFrom,
         ]
       );
       const row = saved.rows[0] as LayoutRow;
@@ -230,7 +233,7 @@ export async function statementLayoutRoutes(fastify: any) {
   fastify.post('/statement-layout-templates', {
     schema: { body: SaveLayoutSchema, response: SaveResponses, tags: ['Reporting'], security: [{ bearerAuth: [] }] },
     preHandler: [requireTenantContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => saveLayout(request, reply, null));
+  }, async (request: any, reply: any) => saveLayout(request, reply, null, request.body));
 
   // The latest version of each template, or every version of one code.
   fastify.get('/statement-layout-templates', {
@@ -286,7 +289,52 @@ export async function statementLayoutRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => saveLayout(request, reply, request.params.entityId));
+  }, async (request: any, reply: any) => saveLayout(request, reply, request.params.entityId, request.body));
+
+  // Copies a tenant template into the entity's own layout, to adapt it: its
+  // lines, statement, names and framework, as the entity's next version of
+  // the code (the template's own by default, so the copy takes the
+  // template's place for the entity). Effective dates are the template's
+  // unless given. The copy names the template version it came from.
+  fastify.post('/entities/:entityId/statement-layouts/from-template', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid() }),
+      body: z.object({
+        templateId: z.string().uuid(),
+        code: SaveLayoutSchema.shape.code.optional(),
+        name: SaveLayoutSchema.shape.name.optional(),
+        nameAr: SaveLayoutSchema.shape.nameAr,
+        effectiveFrom: SaveLayoutSchema.shape.effectiveFrom,
+        effectiveTo: SaveLayoutSchema.shape.effectiveTo,
+      }),
+      response: { ...SaveResponses, 404: ErrorSchema },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
+  }, async (request: any, reply: any) => {
+    const { templateId, code, name, nameAr, effectiveFrom, effectiveTo } = request.body;
+    const found = await fastify.pg.query(
+      `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND tenant_id = $2 AND legal_entity_id IS NULL`,
+      [templateId, request.tenantContext!.tenantId]
+    );
+    if (found.rows.length === 0) {
+      reply.code(404).send({ error: 'Statement layout template not found' });
+      return;
+    }
+    const t = found.rows[0] as LayoutRow & { lines: StatementLayoutLine[] };
+    const pick = <V>(given: V | undefined, template: V) => (given === undefined ? template : given);
+    await saveLayout(request, reply, request.params.entityId, {
+      code: code ?? t.code,
+      statement: t.statement,
+      name: name ?? t.name,
+      nameAr: pick(nameAr, t.name_ar),
+      framework: t.framework,
+      effectiveFrom: pick(effectiveFrom, t.effective_from),
+      effectiveTo: pick(effectiveTo, t.effective_to),
+      lines: t.lines,
+    }, t.id);
+  });
 
   // The layouts the entity can run: the latest version of each of its own,
   // and of each template it has no layout of its own for. With code: every
