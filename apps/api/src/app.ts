@@ -132,6 +132,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.code(403).send({ error: String((error as { message?: unknown }).message) });
       return;
     }
+    // The journal status-transition trigger (migration 20261207150000) raises JST01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JST01') {
+      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
     request.log.error(error);
     const statusCode =
       typeof error === 'object' && error !== null && 'statusCode' in error

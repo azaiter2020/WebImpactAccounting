@@ -666,6 +666,12 @@ export async function accountingRoutes(fastify: any) {
           reversalJournalId: z.string().uuid().nullable(),
           reversalReason: z.string().nullable(),
           reversesJournalId: z.string().uuid().nullable(),
+          rejectedBy: z.string().uuid().nullable(),
+          rejectedAt: z.string().nullable(),
+          rejectionReason: z.string().nullable(),
+          cancelledBy: z.string().uuid().nullable(),
+          cancelledAt: z.string().nullable(),
+          cancellationReason: z.string().nullable(),
           lines: z.array(z.object({
             id: z.string().uuid(),
             lineNumber: z.number(),
@@ -754,6 +760,12 @@ export async function accountingRoutes(fastify: any) {
       reversalJournalId: header.reversal_journal_id,
       reversalReason: header.reversal_reason,
       reversesJournalId: header.reverses_journal_id,
+      rejectedBy: header.rejected_by,
+      rejectedAt: header.rejected_at,
+      rejectionReason: header.rejection_reason,
+      cancelledBy: header.cancelled_by,
+      cancelledAt: header.cancelled_at,
+      cancellationReason: header.cancellation_reason,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,
@@ -803,14 +815,15 @@ export async function accountingRoutes(fastify: any) {
 
     const result = await fastify.pg.query(
       `UPDATE journal_header
-       SET status = 'SUBMITTED', submitted_by = $1, submitted_at = NOW()
-       WHERE id = $2 AND status = 'DRAFT' AND tenant_id = $3
+       SET status = 'SUBMITTED', submitted_by = $1, submitted_at = NOW(),
+           rejected_by = NULL, rejected_at = NULL, rejection_reason = NULL
+       WHERE id = $2 AND status IN ('DRAFT', 'REJECTED') AND tenant_id = $3
        RETURNING id, status, submitted_at`,
       [(request as any).user.userId, id, request.tenantContext!.tenantId]
     );
 
     if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Journal not found or not in DRAFT status' });
+      reply.code(400).send({ error: 'Journal not found or not in DRAFT or REJECTED status' });
       return;
     }
 
@@ -863,6 +876,91 @@ export async function accountingRoutes(fastify: any) {
     const approved = result.rows[0];
     reply.send({ id: approved.id, status: approved.status, approvedAt: approved.approved_at });
   });
+
+  // A reviewer sends a submitted (or approved, not yet posted) journal back.
+  // The preparer can resubmit it or cancel it.
+  fastify.post('/journals/:id/reject', {
+    schema: {
+      params: JournalParamsSchema,
+      body: z.object({ reason: z.string().trim().min(1).max(500) }),
+      response: {
+        200: z.object({
+          id: z.string().uuid(),
+          status: z.string(),
+          rejectedAt: z.string(),
+        }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+      },
+      tags: ['Journals'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.journal.approve')],
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const result = await fastify.pg.query(
+      `UPDATE journal_header
+       SET status = 'REJECTED', rejected_by = $1, rejected_at = NOW(), rejection_reason = $2,
+           approved_by = NULL, approved_at = NULL
+       WHERE id = $3 AND tenant_id = $4 AND status IN ('SUBMITTED', 'APPROVED')
+       RETURNING id, status, rejected_at`,
+      [(request as any).user.userId, request.body.reason, id, request.tenantContext!.tenantId]
+    );
+    if (result.rows.length === 0) {
+      await sendStatusError(reply, id, request.tenantContext!.tenantId, 'Only SUBMITTED or APPROVED journals can be rejected');
+      return;
+    }
+    const rejected = result.rows[0];
+    reply.send({ id: rejected.id, status: rejected.status, rejectedAt: rejected.rejected_at });
+  });
+
+  // The preparer withdraws a journal that has not been posted. A posted
+  // journal can only be undone by a reversal.
+  fastify.post('/journals/:id/cancel', {
+    schema: {
+      params: JournalParamsSchema,
+      body: z.object({ reason: z.string().trim().min(1).max(500).optional() }).nullish(),
+      response: {
+        200: z.object({
+          id: z.string().uuid(),
+          status: z.string(),
+          cancelledAt: z.string(),
+        }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+      },
+      tags: ['Journals'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.journal.delete')],
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const result = await fastify.pg.query(
+      `UPDATE journal_header
+       SET status = 'CANCELLED', cancelled_by = $1, cancelled_at = NOW(), cancellation_reason = $2
+       WHERE id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SUBMITTED', 'REJECTED')
+       RETURNING id, status, cancelled_at`,
+      [(request as any).user.userId, request.body?.reason ?? null, id, request.tenantContext!.tenantId]
+    );
+    if (result.rows.length === 0) {
+      await sendStatusError(reply, id, request.tenantContext!.tenantId, 'Only DRAFT, SUBMITTED or REJECTED journals can be cancelled');
+      return;
+    }
+    const cancelled = result.rows[0];
+    reply.send({ id: cancelled.id, status: cancelled.status, cancelledAt: cancelled.cancelled_at });
+  });
+
+  /** 404 if the journal isn't in this tenant, else 400 naming its current status. */
+  async function sendStatusError(reply: any, id: string, tenantId: string, rule: string) {
+    const found = await fastify.pg.query('SELECT status FROM journal_header WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+    if (found.rows.length === 0) {
+      reply.code(404).send({ error: 'Journal not found' });
+      return;
+    }
+    const status = found.rows[0].status as string;
+    const hint = status === 'POSTED' ? '; reverse a posted journal instead' : '';
+    reply.code(400).send({ error: `${rule}; this journal is ${status}${hint}` });
+  }
 
   fastify.post('/journals/:id/post', {
     schema: {

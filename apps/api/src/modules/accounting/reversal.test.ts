@@ -334,7 +334,7 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     const first = await reverse(id, { reversalType: 'FULL' });
     expect(first.status).toBe(201);
     expect((await reverse(id, { reversalType: 'FULL' })).status).toBe(400);
-    await data.owner.query(`UPDATE journal_header SET status = 'CANCELLED' WHERE id = $1`, [first.body.id]);
+    expect((await call(app, 'POST', `/journals/${first.body.id}/cancel`, { token: alice, body: { reason: 'redo' } })).status).toBe(200);
     const second = await reverse(id, { reversalType: 'FULL' });
     expect(second.status).toBe(201);
     await postJournal(second.body.id);

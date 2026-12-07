@@ -35,6 +35,12 @@ export interface JournalHeader {
   reversalJournalId: UUID | null;
   /** Set on a reversal journal: the journal it reverses. */
   reversesJournalId: UUID | null;
+  rejectedBy: UUID | null;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  cancelledBy: UUID | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
   reversalReason: string | null;
 }
 
