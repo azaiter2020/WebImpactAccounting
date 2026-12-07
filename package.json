@@ -18,7 +18,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:unit": "npm run test --workspaces --if-present",
-    "test:integration": "npm run test --workspace=@impact-erp/api -- --run src/integration.test.ts",
+    "test:integration": "npm run test --workspace=@impact-erp/api",
     "test:property": "npm run test --workspaces --if-present",
     "test:rls": "npm run test --workspaces --if-present",
     "test:contracts": "npm run test --workspaces --if-present",

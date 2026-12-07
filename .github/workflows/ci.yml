@@ -80,7 +80,7 @@ jobs:
         run: npm run test:property
 
   integration-tests:
-    name: Integration Tests
+    name: Integration & Tenant Isolation Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -99,6 +99,14 @@ jobs:
         image: redis:${{ env.REDIS_VERSION }}
         ports: [6379:6379]
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+    env:
+      # Throwaway CI-only credentials for the service containers above.
+      DATABASE_URL: postgresql://test:test@localhost:5432/impact_erp_test
+      DATABASE_APP_URL: postgresql://impact_api:ci-api-password@localhost:5432/impact_erp_test
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
+      ENCRYPTION_KEK: ci-only-encryption-kek-not-used-anywhere
+      NODE_ENV: test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -109,59 +117,26 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # Install scripts are needed here: argon2 ships a native binding.
       - name: Install dependencies
-        run: npm install --ignore-scripts
+        run: npm install
 
-      - name: Wait for services
+      - name: Build migration runner
+        run: npm run build --workspace=packages/db
+
+      - name: Apply migrations
+        run: node packages/db/dist/migrate.js up
+
+      - name: Create the API database role (subject to RLS)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v api_password=ci-api-password -f scripts/create-api-db-role.sql
+
+      - name: Roll back and re-apply migrations
         run: |
-          sleep 5
-          pg_isready -h localhost -p 5432 -U test -d impact_erp_test
-          redis-cli -h localhost -p 6379 ping
+          node packages/db/dist/migrate.js down 20261206100000
+          node packages/db/dist/migrate.js up
 
-      - name: Run integration tests
+      - name: Run API integration and tenant isolation tests
         run: npm run test:integration
-        env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/impact_erp_test
-          REDIS_URL: redis://localhost:6379
-
-  rls-tests:
-    name: RLS & Tenant Isolation Tests
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:${{ env.POSTGRES_VERSION }}
-        env:
-          POSTGRES_DB: impact_erp_test
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-        ports: [5432:5432]
-        options: >-
-          --health-cmd="pg_isready -U test -d impact_erp_test"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm install --ignore-scripts
-
-      - name: Wait for PostgreSQL
-        run: |
-          sleep 5
-          pg_isready -h localhost -p 5432 -U test -d impact_erp_test
-
-      - name: Run RLS tests
-        run: npm run test:rls
-        env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/impact_erp_test
 
   boundary-tests:
     name: Architecture Boundary Tests
@@ -204,7 +179,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [lint-and-typecheck, unit-tests, property-tests, integration-tests, rls-tests, boundary-tests, contract-tests]
+    needs: [lint-and-typecheck, unit-tests, property-tests, integration-tests, boundary-tests, contract-tests]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
