@@ -21,7 +21,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 
 1. ~~No audit events are written.~~ Fixed 2026-12-07 (G-1).
 2. ~~Five permissions used by routes are not seeded.~~ Fixed 2026-12-07 (G-2).
-3. **CI has never run.** The repo has no git remote, and three jobs would fail as written (§13).
+3. **CI has never run.** The repo has no git remote. The known breakages (G-4 to G-7) were fixed 2026-12-07 and every job's steps pass when replayed on a fresh clone, but the workflow itself is unproven until it runs on GitHub.
 
 
 
@@ -46,14 +46,14 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
 | T-001 | F-01 | Git repo init, branching strategy, branch protection | Tech Lead | IN_PROGRESS | — | 8 | — | Repo and feature branches exist. No remote is configured, so branch protection can't be set up yet | N |
-| T-002 | F-01 | CI pipeline: lint, typecheck, test, build, security | DevOps | IN_PROGRESS | T-001 | 8 | — | `.github/workflows/ci.yml` has never run. The integration job migrates a real DB (`b67dcc9`). Known breakages: §13 | N |
+| T-002 | F-01 | CI pipeline: lint, typecheck, test, build, security | DevOps | IN_PROGRESS | T-001 | 8 | — | `.github/workflows/ci.yml`: lint/typecheck, unit, boundaries, integration (real DB), backup rehearsal, build (3 images), security. Fixed 2026-12-07 (`fdb6443`..`fc089e4`); steps verified on a fresh clone. Not yet run on GitHub (no remote) | N |
 | T-003 | F-02 | Configure ESLint, Prettier, TypeScript strict, Husky | Tech Lead | DONE | T-001 | 8 | — | `eslint.config.js`, `.prettierrc`, strict TS (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`), `.husky/pre-commit`. Typecheck clean; lint 0 errors (≈140 warnings) | Y |
-| T-004 | F-03 | Testcontainers + Vitest + Playwright config | Backend Lead | IN_PROGRESS | T-002 | 8 | — | Vitest 1.6 in every workspace. CI uses service containers instead of Testcontainers. Playwright is a dependency but there are no specs | N |
+| T-004 | F-03 | Testcontainers + Vitest + Playwright config | Backend Lead | IN_PROGRESS | T-002 | 8 | — | Vitest 5.1 in every workspace. CI uses service containers instead of Testcontainers. Playwright is a dependency but there are no specs (E2E job removed until there are) | N |
 | T-005 | F-04 | Configure pg-boss, migration runner, pgBackRest | DevOps | IN_PROGRESS | T-001 | 8 | — | pg-boss: `apps/api/src/plugins/queue.ts`. Runner with up/down/status/baseline plus tests (`d3ddcb5`); all migrations roll back and re-apply. No pgBackRest | N |
 | T-006 | F-05 | Implement Money, Date, UUID, Result, Email, Currency types | Tech Lead | IN_PROGRESS | — | 8 | — | `packages/domain`, 56 tests (`60dd674`). Open: `Money` does arithmetic on JS numbers rather than decimals | N |
 | T-007 | F-06 | Property test helpers, fast-check integration | Tech Lead | DONE | T-006 | 5 | — | `packages/testing/src/accounting-invariants.ts` (arbitraries, J1/J2 checks, FX policy), 9 property tests (`aa33909`) | Y |
 | T-008 | F-38 | i18n foundation: next-intl, EN/AR locales, RTL CSS | Frontend Lead | NOT_STARTED | T-001 | 8 | — | next-intl is not a web dependency. No locale files and no RTL support. Duplicate of T-023 | N |
-| T-009 | F-05 | Architecture test (Madge boundaries) | Tech Lead | NOT_STARTED | T-006 | 1 | — | No Madge. The `test:boundaries` script that CI calls does not exist | N |
+| T-009 | F-05 | Architecture test (Madge boundaries) | Tech Lead | IN_PROGRESS | T-006 | 1 | — | `scripts/check-boundaries.mjs` (no Madge dependency): packages never import apps, domain stays pure, web stays off the DB layer, no workspace cycles, declared internal imports. Verified against planted violations; pending first CI run | N |
 
 ---
 
@@ -117,7 +117,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
 | T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | IN_PROGRESS | T-041 | 13 | — | Balance sheet endpoint only (untested). No P&L, cash flow or equity statement | N |
 | T-044 | F-33 | Report versioning, parameters recorded, reproducibility | Backend | IN_PROGRESS | T-043 | 8 | — | Report definition/schedule/run routes in `modules/consolidation-reporting-integrations`. Reproducibility unverified | N |
-| T-045 | F-45 | pgBackRest config, PITR test, restore rehearsal script | DevOps | NOT_STARTED | T-005 | 8 | — | `scripts/backup-restore-rehearsal.sh`, which CI calls, does not exist | N |
+| T-045 | F-45 | pgBackRest config, PITR test, restore rehearsal script | DevOps | IN_PROGRESS | T-005 | 8 | — | `scripts/backup-restore-rehearsal.sh`: pg_dump/restore with table, sequence and audit-chain verification, run in CI on a seeded database. No pgBackRest or PITR yet | N |
 | T-046 | F-08 | Subscription management, feature flags | Backend | IN_PROGRESS | T-010 | 5 | — | Entitlement/feature-flag tables in the platform migration. No management API beyond tenant configure | N |
 | T-047 | F-12 | Period close/reopen workflow with approvals | Backend | IN_PROGRESS | T-013 | 8 | — | Close/reopen routes. No approval step; untested | N |
 | T-048 | F-22 | COA templates (Lebanese, IFRS, Generic), import/export | Backend | NOT_STARTED | T-017 | 8 | — | The legal entity stores a `coa_template` name, but no template is applied and there is no import/export | N |
@@ -219,10 +219,11 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 | G-1 | ~~No audit events are ever written~~ | T-019, T-037, M2 | **Fixed 2026-12-07**: DB triggers + hash chain (migration `20261207110100`), auth events, audit API fixes (it was mounted at `/api/v1` instead of `/api/v1/audit`, and its paging was broken) |
 | G-2 | ~~Route permissions missing from seed~~ | T-010, T-013, T-017, T-019 | **Fixed 2026-12-07**: migration `20261207110000`. A test now fails if any route requires an unseeded permission |
 | G-3 | `Money` uses JS number arithmetic | T-006 | Decide on a decimal representation before more posting code depends on it |
-| G-4 | CI: `cache: 'npm'` needs a lockfile, but `package-lock.json` is gitignored | T-002 | Commit the lockfile (recommended) or drop the cache option |
-| G-5 | CI: the `test:boundaries` script is missing | T-002, T-009 | The boundary-tests job fails as written |
-| G-6 | CI: `scripts/backup-restore-rehearsal.sh` is missing | T-002, T-045 | The rehearsal job fails on main |
-| G-7 | CI: `test:unit`, `test:property`, `test:rls` and `test:contracts` all alias the full test run | T-002 | Separate jobs add no signal. Merge them or give each its own filter |
+| G-4 | ~~CI: no committed lockfile~~ | T-002 | **Fixed 2026-12-07**: root lockfile committed, `npm ci` everywhere |
+| G-5 | ~~CI: `test:boundaries` missing~~ | T-002, T-009 | **Fixed 2026-12-07**: `scripts/check-boundaries.mjs` |
+| G-6 | ~~CI: backup rehearsal script missing~~ | T-002, T-045 | **Fixed 2026-12-07**: self-contained rehearsal job |
+| G-7 | ~~CI: test aliases re-ran the full suite~~ | T-002 | **Fixed 2026-12-07**: `test:unit` / `test:integration`. Also fixed: fresh checkouts couldn't typecheck or build (unbuilt packages), coverage upload needed an uninstalled provider, high/critical `npm audit` findings (vitest 1.6), install failed under npm's default peer handling, worker image crashed at startup, no API image |
+| G-12 | Docker builds can't download packages on networks that intercept TLS (seen on the dev machine) | T-002 | Dockerfiles keep TLS verification on. To build locally there, trust the proxy's CA in the build (e.g. a build secret) rather than disabling verification |
 | G-8 | ~~No self-approval check on journals~~ | T-030 | **Fixed 2026-12-07**: journal approver ≠ creator/submitter; invoice approver ≠ creator. Configurable `sod_rule` rules still not enforced |
 | G-9 | Consolidation routes have no `:entityId`, so they get no entity-ownership check | T-021 | RLS still applies. Add a group-ownership check |
 | G-10 | ~~Every system role is granted every permission~~ | T-030 | **Fixed 2026-12-07**: per-role bundles (migration `20261207120000`); platform operator bypass removed |
