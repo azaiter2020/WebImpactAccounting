@@ -36,6 +36,9 @@ describe.skipIf(!integrationEnabled)('account current / non-current classificati
   const classify = (accountId: string, balanceSheetClassification: string | null, tok = token, entityId = T.entityId) =>
     call(app, 'PATCH', `/entities/${entityId}/accounts/${accountId}/classification`, { token: tok, body: { balanceSheetClassification } });
 
+  const classify2 = (accountId: string, body: object) =>
+    call(app, 'PATCH', `/entities/${T.entityId}/accounts/${accountId}/classification`, { token, body });
+
   const listed = async (code: string) => {
     const res = await call(app, 'GET', `/entities/${T.entityId}/accounts?limit=100`, { token });
     expect(res.status).toBe(200);
@@ -105,6 +108,65 @@ describe.skipIf(!integrationEnabled)('account current / non-current classificati
     expect((await classify(id, 'CURRENT', outsiderToken)).status).toBe(404);
     expect((await classify(randomUUID(), 'CURRENT')).status).toBe(404);
     expect((await listed('1600')).balanceSheetClassification).toBeNull();
+  });
+
+  describe('P&L classification', () => {
+    const PL_ERROR = 'Revenue accounts take REVENUE, OTHER_INCOME or FINANCE_INCOME; expense accounts COST_OF_SALES, DISTRIBUTION, ADMINISTRATIVE, OTHER_EXPENSES, FINANCE_COSTS or INCOME_TAX; other accounts none';
+
+    it('creates revenue and expense accounts with a P&L classification and lists it', async () => {
+      const cogs = await create('5100', 'EXPENSE', { plClassification: 'COST_OF_SALES' });
+      expect(cogs.status).toBe(201);
+      expect(cogs.body).toMatchObject({ accountType: 'EXPENSE', plClassification: 'COST_OF_SALES', balanceSheetClassification: null });
+      const interest = await create('4510', 'REVENUE', { plClassification: 'FINANCE_INCOME' });
+      expect(interest.body.plClassification).toBe('FINANCE_INCOME');
+      expect((await listed('5100')).plClassification).toBe('COST_OF_SALES');
+      expect((await listed('4510')).plClassification).toBe('FINANCE_INCOME');
+      expect((await create('6010', 'EXPENSE')).body.plClassification).toBeNull();
+    });
+
+    it.each([
+      ['ASSET', 'COST_OF_SALES'], ['EQUITY', 'REVENUE'], ['REVENUE', 'COST_OF_SALES'], ['EXPENSE', 'OTHER_INCOME'],
+    ])('refuses a %s account classified %s', async (type, plClassification) => {
+      const res = await create(`8${type.slice(0, 2)}${plClassification.slice(0, 2)}`, type, { plClassification });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain(PL_ERROR);
+    });
+
+    it('sets each classification without touching the other', async () => {
+      const expense = (await create('6020', 'EXPENSE')).body.id as string;
+      const set = await classify2(expense, { plClassification: 'DISTRIBUTION' });
+      expect(set.status).toBe(200);
+      expect(set.body).toMatchObject({ plClassification: 'DISTRIBUTION', balanceSheetClassification: null });
+      expect((await classify2(expense, { plClassification: null })).body.plClassification).toBeNull();
+
+      const asset = (await create('1800', 'ASSET', { balanceSheetClassification: 'NON_CURRENT' })).body.id as string;
+      // Clearing a P&L classification that was never set leaves the balance sheet one alone.
+      expect((await classify2(asset, { plClassification: null })).body).toMatchObject({ balanceSheetClassification: 'NON_CURRENT', plClassification: null });
+      // And the reverse: classifying current/non-current leaves the P&L one alone.
+      const cogs = (await create('5200', 'EXPENSE', { plClassification: 'COST_OF_SALES' })).body.id as string;
+      expect((await classify2(cogs, { balanceSheetClassification: null })).body.plClassification).toBe('COST_OF_SALES');
+    });
+
+    it('refuses a P&L classification that does not fit, or an empty request', async () => {
+      const revenue = (await create('4520', 'REVENUE')).body.id as string;
+      const res = await classify2(revenue, { plClassification: 'ADMINISTRATIVE' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(PL_ERROR);
+      expect((await classify2(revenue, {})).status).toBe(400);
+      expect((await classify2(revenue, { plClassification: 'SELLING' })).status).toBe(400);
+      expect((await listed('4520')).plClassification).toBeNull();
+    });
+
+    it('is enforced by the database too', async () => {
+      const revenue = (await create('4530', 'REVENUE')).body.id as string;
+      await expect(
+        data.owner.query(`UPDATE account SET pl_classification = 'COST_OF_SALES' WHERE id = $1`, [revenue])
+      ).rejects.toThrow(/account_pl_classification_type/);
+      const asset = (await create('1900', 'ASSET')).body.id as string;
+      await expect(
+        data.owner.query(`UPDATE account SET pl_classification = 'REVENUE' WHERE id = $1`, [asset])
+      ).rejects.toThrow(/account_pl_classification_type/);
+    });
   });
 
   it('is enforced by the database too', async () => {

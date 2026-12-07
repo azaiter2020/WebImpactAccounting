@@ -59,6 +59,11 @@ export interface Account {
   cashFlowClassification: 'OPERATING' | 'INVESTING' | 'FINANCING';
   /** Assets and liabilities only; null when not classified yet. */
   balanceSheetClassification: 'CURRENT' | 'NON_CURRENT' | null;
+  /** Revenue and expense accounts only; null on an expense account when not classified yet. */
+  plClassification:
+    | 'REVENUE' | 'OTHER_INCOME' | 'FINANCE_INCOME'
+    | 'COST_OF_SALES' | 'DISTRIBUTION' | 'ADMINISTRATIVE' | 'OTHER_EXPENSES' | 'FINANCE_COSTS' | 'INCOME_TAX'
+    | null;
   intercompanyDesignation: boolean;
   dimensionRequirements: Array<{ dimension: string; required: boolean }>;
   taxReportingMappings: Record<string, unknown>;
@@ -243,6 +248,7 @@ export const createAccount = (chartOfAccountsId: UUID, overrides: Partial<Accoun
     currencyRestriction: null,
     cashFlowClassification: 'OPERATING',
     balanceSheetClassification: null,
+    plClassification: null,
     intercompanyDesignation: false,
     dimensionRequirements: [],
     taxReportingMappings: {},
