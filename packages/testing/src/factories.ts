@@ -65,6 +65,8 @@ export interface Account {
     | 'REVENUE' | 'OTHER_INCOME' | 'FINANCE_INCOME'
     | 'COST_OF_SALES' | 'DISTRIBUTION' | 'ADMINISTRATIVE' | 'OTHER_EXPENSES' | 'FINANCE_COSTS' | 'INCOME_TAX'
     | null;
+  /** Equity reserves holding other comprehensive income only; null otherwise. */
+  ociClassification: 'NOT_RECLASSIFIED' | 'MAY_BE_RECLASSIFIED' | null;
   intercompanyDesignation: boolean;
   dimensionRequirements: Array<{ dimension: string; required: boolean }>;
   taxReportingMappings: Record<string, unknown>;
@@ -250,6 +252,7 @@ export const createAccount = (chartOfAccountsId: UUID, overrides: Partial<Accoun
     cashFlowClassification: 'OPERATING',
     balanceSheetClassification: null,
     plClassification: null,
+    ociClassification: null,
     intercompanyDesignation: false,
     dimensionRequirements: [],
     taxReportingMappings: {},

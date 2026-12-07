@@ -4,6 +4,14 @@ export const INCOME_CLASSIFICATIONS = ['REVENUE', 'OTHER_INCOME', 'FINANCE_INCOM
 export const EXPENSE_CLASSIFICATIONS = [
   'COST_OF_SALES', 'DISTRIBUTION', 'ADMINISTRATIVE', 'OTHER_EXPENSES', 'FINANCE_COSTS', 'INCOME_TAX',
 ] as const;
+export const OCI_CLASSIFICATIONS = ['NOT_RECLASSIFIED', 'MAY_BE_RECLASSIFIED'] as const;
+export type OciClassification = (typeof OCI_CLASSIFICATIONS)[number];
+
+/** Whether an OCI classification fits an account type (null always does): equity reserves only. */
+export function ociClassificationFits(accountType: string, classification: string | null | undefined): boolean {
+  return classification == null || (accountType === 'EQUITY' && (OCI_CLASSIFICATIONS as readonly string[]).includes(classification));
+}
+
 export type PlClassification = (typeof INCOME_CLASSIFICATIONS)[number] | (typeof EXPENSE_CLASSIFICATIONS)[number];
 
 /** Whether a P&L classification fits an account type (null always does). */
@@ -21,6 +29,8 @@ export interface ProfitAndLossRow {
   account_name: string;
   account_type: 'REVENUE' | 'EXPENSE' | string;
   pl_classification?: PlClassification | string | null;
+  /** On an equity reserve: its movements (from journals that touch anything outside equity) are OCI. */
+  oci_classification?: OciClassification | string | null;
   debit: MoneyInput;
   credit: MoneyInput;
 }
@@ -58,11 +68,20 @@ export interface ProfitAndLoss {
   profitBeforeTax: Money;
   incomeTax: ProfitAndLossSection;
   netProfit: Money;
+  /** IAS 1.82A: OCI grouped by whether it will be reclassified to profit or loss. */
+  otherComprehensiveIncome: {
+    notReclassified: ProfitAndLossSection;
+    mayBeReclassified: ProfitAndLossSection;
+    total: Money;
+  };
+  /** netProfit + otherComprehensiveIncome.total */
+  totalComprehensiveIncome: Money;
 }
 
 type SectionKey =
   | 'revenue' | 'costOfSales' | 'otherIncome' | 'distributionCosts' | 'administrativeExpenses'
-  | 'otherExpenses' | 'unclassifiedExpenses' | 'financeIncome' | 'financeCosts' | 'incomeTax';
+  | 'otherExpenses' | 'unclassifiedExpenses' | 'financeIncome' | 'financeCosts' | 'incomeTax'
+  | 'ociNotReclassified' | 'ociMayBeReclassified';
 
 const SECTION: Record<PlClassification, SectionKey> = {
   REVENUE: 'revenue',
@@ -81,6 +100,10 @@ function sectionOf(row: ProfitAndLossRow): SectionKey | null {
   const fits = plClassificationFits(row.account_type, row.pl_classification);
   if (row.account_type === 'REVENUE') return fits && row.pl_classification ? SECTION[row.pl_classification as PlClassification] : 'revenue';
   if (row.account_type === 'EXPENSE') return fits && row.pl_classification ? SECTION[row.pl_classification as PlClassification] : 'unclassifiedExpenses';
+  if (row.account_type === 'EQUITY' && ociClassificationFits(row.account_type, row.oci_classification)) {
+    if (row.oci_classification === 'NOT_RECLASSIFIED') return 'ociNotReclassified';
+    if (row.oci_classification === 'MAY_BE_RECLASSIFIED') return 'ociMayBeReclassified';
+  }
   return null;
 }
 
@@ -90,7 +113,7 @@ function sectionOf(row: ProfitAndLossRow): SectionKey | null {
  * Income is credit - debit and expenses debit - credit, so an account on the
  * other side (sales returns booked to revenue, an expense refund) shows as a
  * negative amount in its section instead of being dropped. Accounts whose
- * movements net to zero are left out. Balance sheet accounts are ignored.
+ * movements net to zero are left out. Other balance sheet accounts are ignored.
  *
  * Revenue accounts without a classification count as revenue; expense
  * accounts without one go to unclassifiedExpenses, inside operating profit.
@@ -102,18 +125,25 @@ function sectionOf(row: ProfitAndLossRow): SectionKey | null {
  *
  * netProfit for a window equals the change in the balance sheet's unclosed
  * earnings over the same dates, whatever the classification.
+ *
+ * Other comprehensive income is the movement (credit - debit) of equity
+ * reserves with an OCI classification; the caller passes only movements from
+ * journals that touch something outside equity, so transfers between equity
+ * components are not OCI. totalComprehensiveIncome = netProfit + OCI.
  */
 export function buildProfitAndLoss(rows: ProfitAndLossRow[]): ProfitAndLoss {
   const lines: Record<SectionKey, ProfitAndLossLine[]> = {
     revenue: [], costOfSales: [], otherIncome: [], distributionCosts: [], administrativeExpenses: [],
     otherExpenses: [], unclassifiedExpenses: [], financeIncome: [], financeCosts: [], incomeTax: [],
+    ociNotReclassified: [], ociMayBeReclassified: [],
   };
 
   for (const row of rows) {
     const key = sectionOf(row);
     if (!key) continue;
     const debitBalance = Money.sub(row.debit, row.credit);
-    const amount = row.account_type === 'REVENUE' ? Money.neg(debitBalance) : debitBalance;
+    // Income and OCI are credit - debit; expenses debit - credit.
+    const amount = row.account_type === 'EXPENSE' ? debitBalance : Money.neg(debitBalance);
     if (Money.isZero(amount)) continue;
     lines[key].push({ accountId: row.account_id, accountCode: row.account_code, accountName: row.account_name, amount });
   }
@@ -129,6 +159,7 @@ export function buildProfitAndLoss(rows: ProfitAndLossRow[]): ProfitAndLoss {
   );
   const profitBeforeTax = Money.sub(Money.add(operatingProfit, s.financeIncome.total), s.financeCosts.total);
   const netProfit = Money.sub(profitBeforeTax, s.incomeTax.total);
+  const ociTotal = Money.add(s.ociNotReclassified.total, s.ociMayBeReclassified.total);
 
   return {
     revenue: s.revenue,
@@ -145,5 +176,11 @@ export function buildProfitAndLoss(rows: ProfitAndLossRow[]): ProfitAndLoss {
     profitBeforeTax,
     incomeTax: s.incomeTax,
     netProfit,
+    otherComprehensiveIncome: {
+      notReclassified: s.ociNotReclassified,
+      mayBeReclassified: s.ociMayBeReclassified,
+      total: ociTotal,
+    },
+    totalComprehensiveIncome: Money.add(netProfit, ociTotal),
   };
 }

@@ -221,7 +221,7 @@ describe.skipIf(!integrationEnabled)('POST /entities/:entityId/fiscal-years/:fis
   it('shows the close as a transfer from unclosed earnings to retained earnings', async () => {
     const soce = await report('changes-in-equity', `periodId=${T.periodId}&yearToDate=true`);
     const table = Object.fromEntries(soce.components.map((c: any) =>
-      [c.name, [c.opening, c.profit, c.increases, c.decreases, c.transfers, c.closing]]));
+      [c.name, [c.opening, c.profit, c.contributions, c.distributions, c.transfers, c.closing]]));
     expect(table).toEqual({
       3000: [0, 0, 1000, 0, 0, 1000],
       3200: [0, 0, 0, 0, 420, 420],
@@ -260,7 +260,7 @@ describe.skipIf(!integrationEnabled)('POST /entities/:entityId/fiscal-years/:fis
   it('starts the next year with the profit in retained earnings and nothing unclosed', async () => {
     const soce = await report('changes-in-equity', `periodId=${january}`);
     const table = Object.fromEntries(soce.components.map((c: any) =>
-      [c.name, [c.opening, c.profit, c.increases, c.decreases, c.transfers, c.closing]]));
+      [c.name, [c.opening, c.profit, c.contributions, c.distributions, c.transfers, c.closing]]));
     expect(table).toEqual({
       3000: [1000, 0, 0, 0, 0, 1000],
       3200: [400, 0, 0, 0, 0, 400],

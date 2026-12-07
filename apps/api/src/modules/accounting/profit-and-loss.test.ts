@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { buildProfitAndLoss, plClassificationFits, type ProfitAndLossRow } from './profit-and-loss.js';
+import { buildProfitAndLoss, ociClassificationFits, plClassificationFits, type ProfitAndLossRow } from './profit-and-loss.js';
 
 const row = (code: string, type: string, debit: string, credit: string, classification: string | null = null): ProfitAndLossRow =>
   ({ account_id: code, account_code: code, account_name: code, account_type: type, pl_classification: classification, debit, credit });
@@ -82,6 +82,23 @@ describe('buildProfitAndLoss', () => {
     expect(str(pl.netProfit)).toBe('60.0000');
   });
 
+  it('adds other comprehensive income from OCI reserves, grouped by reclassification', () => {
+    const oci = (code: string, debit: string, credit: string, classification: string): ProfitAndLossRow =>
+      ({ ...row(code, 'EQUITY', debit, credit), oci_classification: classification });
+    const pl = buildProfitAndLoss([
+      row('4000', 'REVENUE', '0', '100'),
+      oci('3400', '20', '300', 'NOT_RECLASSIFIED'),     // revaluation 300, less 20 deferred tax
+      oci('3500', '40', '0', 'MAY_BE_RECLASSIFIED'),    // translation loss
+      row('3200', 'EQUITY', '0', '50'),                 // not an OCI reserve: ignored
+      { ...row('3600', 'EQUITY', '0', '70'), oci_classification: 'BOGUS' },
+    ]);
+    expect(amounts(pl.otherComprehensiveIncome.notReclassified.accounts)).toEqual([['3400', '280.0000']]);
+    expect(amounts(pl.otherComprehensiveIncome.mayBeReclassified.accounts)).toEqual([['3500', '-40.0000']]);
+    expect(str(pl.otherComprehensiveIncome.total)).toBe('240.0000');
+    expect(str(pl.netProfit)).toBe('100.0000');
+    expect(str(pl.totalComprehensiveIncome)).toBe('340.0000');
+  });
+
   it('is exact: no float drift across many small amounts', () => {
     const rows = Array.from({ length: 10 }, (_, i) => row(`40${i}`, 'REVENUE', '0', '0.1'));
     expect(str(buildProfitAndLoss(rows).netProfit)).toBe('1.0000');
@@ -95,6 +112,15 @@ describe('plClassificationFits', () => {
     ['ASSET', 'COST_OF_SALES', false], ['ASSET', null, true], ['EQUITY', 'REVENUE', false],
   ])('%s with %s: %s', (type, classification, fits) => {
     expect(plClassificationFits(type as string, classification as string | null)).toBe(fits);
+  });
+});
+
+describe('ociClassificationFits', () => {
+  it.each([
+    ['EQUITY', 'NOT_RECLASSIFIED', true], ['EQUITY', 'MAY_BE_RECLASSIFIED', true], ['EQUITY', null, true],
+    ['EQUITY', 'OTHER', false], ['REVENUE', 'NOT_RECLASSIFIED', false], ['ASSET', 'MAY_BE_RECLASSIFIED', false],
+  ])('%s with %s: %s', (type, classification, fits) => {
+    expect(ociClassificationFits(type as string, classification as string | null)).toBe(fits);
   });
 });
 
@@ -297,5 +323,38 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/profit-and
     expect(lines(after.costOfSales)).toEqual([['5000', 120], ['6300', 7]]);
     expect(after.unclassifiedExpenses).toEqual({ accounts: [], total: 0 });
     expect(results(after)).toEqual([260, 127, 133, 18, 13, 3]);
+  });
+
+  // Last: it adds accounts and journals.
+  it('adds other comprehensive income and total comprehensive income', async () => {
+    const before = (await pl(`periodId=${T.periodId}`)).body;
+    expect(before.otherComprehensiveIncome).toEqual({
+      notReclassified: { accounts: [], total: 0 }, mayBeReclassified: { accounts: [], total: 0 }, total: 0,
+    });
+    expect(before.totalComprehensiveIncome).toBe(before.netProfit);
+
+    const coa = (await data.owner.query('SELECT chart_of_accounts_id FROM account WHERE id = $1', [accounts['1000']])).rows[0].chart_of_accounts_id;
+    for (const [code, type, normal, oci] of [
+      ['1500', 'ASSET', 'DEBIT', null], ['3200', 'EQUITY', 'CREDIT', null],
+      ['3400', 'EQUITY', 'CREDIT', 'NOT_RECLASSIFIED'], ['3500', 'EQUITY', 'CREDIT', 'MAY_BE_RECLASSIFIED'],
+    ]) {
+      accounts[code!] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from, oci_classification)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01', $5) RETURNING id`,
+        [coa, code, type, normal, oci]
+      )).rows[0].id;
+    }
+    await journal('2026-12-21', T.periodId, '1500', '3400', 300, 'POSTED');   // revaluation
+    await journal('2026-12-23', T.periodId, '3400', '3200', 50, 'POSTED');    // realised surplus to retained: a transfer
+    await journal('2026-12-24', T.periodId, '3500', '1000', 40, 'POSTED');    // translation loss
+
+    const after = (await pl(`periodId=${T.periodId}`)).body;
+    expect(after.netProfit).toBe(before.netProfit);
+    expect(after.otherComprehensiveIncome).toEqual({
+      notReclassified: { accounts: [{ accountId: accounts['3400'], accountCode: '3400', accountName: '3400', amount: 300 }], total: 300 },
+      mayBeReclassified: { accounts: [{ accountId: accounts['3500'], accountCode: '3500', accountName: '3500', amount: -40 }], total: -40 },
+      total: 260,
+    });
+    expect(after.totalComprehensiveIncome).toBe(before.netProfit + 260);
   });
 });

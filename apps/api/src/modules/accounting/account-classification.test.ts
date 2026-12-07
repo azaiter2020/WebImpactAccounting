@@ -212,6 +212,45 @@ describe.skipIf(!integrationEnabled)('account current / non-current classificati
     });
   });
 
+  describe('OCI classification', () => {
+    const OCI_ERROR = 'Only equity accounts (OCI reserves) can have an OCI classification';
+
+    it('marks an equity reserve as OCI, set on create or later, and lists it', async () => {
+      const reval = await create('3410', 'EQUITY', { ociClassification: 'NOT_RECLASSIFIED' });
+      expect(reval.status).toBe(201);
+      expect(reval.body.ociClassification).toBe('NOT_RECLASSIFIED');
+      expect((await listed('3410')).ociClassification).toBe('NOT_RECLASSIFIED');
+
+      const hedge = (await create('3510', 'EQUITY')).body.id as string;
+      const set = await classify2(hedge, { ociClassification: 'MAY_BE_RECLASSIFIED', cashFlowClassification: 'FINANCING' });
+      expect(set.status).toBe(200);
+      expect(set.body).toMatchObject({ ociClassification: 'MAY_BE_RECLASSIFIED', cashFlowClassification: 'FINANCING' });
+      expect((await classify2(hedge, { cashFlowClassification: null })).body.ociClassification).toBe('MAY_BE_RECLASSIFIED');
+      expect((await classify2(hedge, { ociClassification: null })).body.ociClassification).toBeNull();
+    });
+
+    it.each(['ASSET', 'LIABILITY', 'REVENUE', 'EXPENSE'])('refuses it on a %s account', async (type) => {
+      const res = await create(`5${type.slice(0, 3)}`, type, { ociClassification: 'NOT_RECLASSIFIED' });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain(OCI_ERROR);
+      const id = (await create(`6${type.slice(0, 3)}`, type)).body.id as string;
+      const patched = await classify2(id, { ociClassification: 'MAY_BE_RECLASSIFIED' });
+      expect(patched.status).toBe(400);
+      expect(patched.body.error).toBe(OCI_ERROR);
+    });
+
+    it('is enforced by the database too', async () => {
+      const revenue = (await create('4540', 'REVENUE')).body.id as string;
+      await expect(
+        data.owner.query(`UPDATE account SET oci_classification = 'NOT_RECLASSIFIED' WHERE id = $1`, [revenue])
+      ).rejects.toThrow(/account_oci_classification_valid/);
+      const equity = (await create('3420', 'EQUITY')).body.id as string;
+      await expect(
+        data.owner.query(`UPDATE account SET oci_classification = 'RECYCLED' WHERE id = $1`, [equity])
+      ).rejects.toThrow(/account_oci_classification_valid/);
+    });
+  });
+
   it('is enforced by the database too', async () => {
     const id = (await create('3100', 'EQUITY')).body.id as string;
     await expect(
