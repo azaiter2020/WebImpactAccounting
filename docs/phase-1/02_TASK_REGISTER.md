@@ -190,8 +190,8 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 
 | Status | Count |
 |--------|-------|
-| NOT_STARTED | 9 |
-| IN_PROGRESS | 36 |
+| NOT_STARTED | 7 |
+| IN_PROGRESS | 38 |
 | IN_REVIEW | 0 |
 | DONE | 3 |
 | BLOCKED | 0 |
