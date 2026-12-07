@@ -130,6 +130,56 @@ const TrialBalanceQuerySchema = z.object({
   includeZeroBalances: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
 });
 
+/**
+ * The trial balance window. periodId: that period; with accountingDate too,
+ * the period up to that date. accountingDate alone (or today): the period
+ * containing it, up to that date. Opening balances are everything before it.
+ */
+async function resolveReportWindow(
+  fastify: any,
+  entityId: string,
+  periodId: string | undefined,
+  accountingDate: string | undefined
+): Promise<{ fromDate: string; toDate: string } | { error: string }> {
+  const asOf = accountingDate ?? new Date().toISOString().slice(0, 10);
+  const periodResult = periodId
+    ? await fastify.pg.query(
+      `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
+       JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+       WHERE p.id = $1 AND fc.legal_entity_id = $2`,
+      [periodId, entityId]
+    )
+    : await fastify.pg.query(
+      `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
+       JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+       WHERE fc.legal_entity_id = $1 AND $2::date BETWEEN p.start_date AND p.end_date
+       ORDER BY p.start_date DESC LIMIT 1`,
+      [entityId, asOf]
+    );
+  if (periodResult.rows.length === 0) {
+    return {
+      error: periodId
+        ? 'Period not found for this entity'
+        : `No fiscal period covers ${asOf}; pass a periodId or a date inside a fiscal period`,
+    };
+  }
+  const { start_date: fromDate, end_date: periodEnd } = periodResult.rows[0] as { start_date: string; end_date: string };
+  if (periodId && accountingDate && (accountingDate < fromDate || accountingDate > periodEnd)) {
+    return { error: `${accountingDate} is outside the period (${fromDate} to ${periodEnd})` };
+  }
+  return { fromDate, toDate: accountingDate ?? periodEnd };
+}
+
+const TrialBalanceLinesQuerySchema = z.object({
+  periodId: z.string().uuid().optional(),
+  accountingDate: dateSchema.optional(),
+  currency: z.string().length(3).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(200),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const DebitCreditSchema = z.object({ debit: z.number(), credit: z.number() });
+
 const FinancialStatementQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
@@ -1618,38 +1668,12 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    // The report window. periodId: that period; with accountingDate too, the
-    // period up to that date. accountingDate alone (or today): the period
-    // containing it, up to that date. Opening is everything before the window.
-    const asOf = accountingDate ?? new Date().toISOString().slice(0, 10);
-    const periodResult = periodId
-      ? await fastify.pg.query(
-        `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
-         JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
-         WHERE p.id = $1 AND fc.legal_entity_id = $2`,
-        [periodId, entityId]
-      )
-      : await fastify.pg.query(
-        `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
-         JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
-         WHERE fc.legal_entity_id = $1 AND $2::date BETWEEN p.start_date AND p.end_date
-         ORDER BY p.start_date DESC LIMIT 1`,
-        [entityId, asOf]
-      );
-    if (periodResult.rows.length === 0) {
-      reply.code(400).send({
-        error: periodId
-          ? 'Period not found for this entity'
-          : `No fiscal period covers ${asOf}; pass a periodId or a date inside a fiscal period`,
-      });
+    const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
+    if ('error' in window) {
+      reply.code(400).send({ error: window.error });
       return;
     }
-    const { start_date: fromDate, end_date: periodEnd } = periodResult.rows[0] as { start_date: string; end_date: string };
-    const toDate = accountingDate ?? periodEnd;
-    if (periodId && accountingDate && (accountingDate < fromDate || accountingDate > periodEnd)) {
-      reply.code(400).send({ error: `${accountingDate} is outside the period (${fromDate} to ${periodEnd})` });
-      return;
-    }
+    const { fromDate, toDate } = window;
 
     // Every journal that reached the ledger: posted_at stays set when a posted
     // journal is later REVERSED (its posted reversal offsets it).
@@ -1698,6 +1722,150 @@ export async function accountingRoutes(fastify: any) {
         totalClosingDebit: n(tb.totals.totalClosingDebit),
         totalClosingCredit: n(tb.totals.totalClosingCredit),
       },
+    });
+  });
+
+  // Drill-down: the posted lines behind one account's trial balance row, in
+  // the same window, with the same opening, movements and closing.
+  fastify.get('/entities/:entityId/reports/trial-balance/accounts/:accountId/lines', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), accountId: z.string().uuid() }),
+      querystring: TrialBalanceLinesQuerySchema,
+      response: {
+        200: z.object({
+          account: z.object({
+            accountId: z.string().uuid(),
+            accountCode: z.string(),
+            accountNameEn: z.string(),
+            accountNameAr: z.string(),
+            accountType: z.string(),
+          }),
+          fromDate: z.string(),
+          toDate: z.string(),
+          currency: z.string(),
+          opening: DebitCreditSchema,
+          period: DebitCreditSchema,
+          closing: DebitCreditSchema,
+          lines: z.array(z.object({
+            journalId: z.string().uuid(),
+            journalNumber: z.string(),
+            journalStatus: z.string(),
+            source: z.string(),
+            accountingDate: z.string(),
+            journalDescription: z.string().nullable(),
+            lineNumber: z.number(),
+            description: z.string().nullable(),
+            transactionCurrency: z.string(),
+            debit: z.number(),
+            credit: z.number(),
+            /** Opening plus every line up to this one, as debit minus credit. */
+            runningBalance: z.number(),
+          })),
+          pagination: z.object({ limit: z.number(), offset: z.number(), total: z.number(), hasMore: z.boolean() }),
+        }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+      },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request, reply) => {
+    const { entityId, accountId } = request.params;
+    const { periodId, accountingDate, currency, limit, offset } = request.query;
+
+    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const baseCurrency = entity.rows[0].base_currency as string;
+    if (currency && currency !== baseCurrency) {
+      reply.code(400).send({ error: `The trial balance is only available in the entity's functional currency (${baseCurrency})` });
+      return;
+    }
+
+    const accountResult = await fastify.pg.query(
+      `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name_en,
+              a.name_ar AS account_name_ar, a.account_type
+       FROM account a
+       JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
+       JOIN legal_entity le ON le.id = coa.legal_entity_id
+       WHERE a.id = $1 AND coa.legal_entity_id = $2 AND le.tenant_id = $3`,
+      [accountId, entityId, request.tenantContext!.tenantId]
+    );
+    if (accountResult.rows.length === 0) {
+      reply.code(404).send({ error: 'Account not found' });
+      return;
+    }
+    const account = accountResult.rows[0];
+
+    const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
+    if ('error' in window) {
+      reply.code(400).send({ error: window.error });
+      return;
+    }
+    const { fromDate, toDate } = window;
+
+    // Same ledger filter as the trial balance: posted (posted_at stays set on
+    // a REVERSED journal), on or before the window end.
+    const ledger = `FROM journal_line jl
+       JOIN journal_header jh ON jh.id = jl.journal_id
+       WHERE jl.account_id = $1 AND jh.legal_entity_id = $2 AND jh.posted_at IS NOT NULL`;
+    const summary = (await fastify.pg.query(
+      `SELECT COALESCE(SUM(jl.debit_func) FILTER (WHERE jh.accounting_date < $3::date), 0)::text AS before_debit,
+              COALESCE(SUM(jl.credit_func) FILTER (WHERE jh.accounting_date < $3::date), 0)::text AS before_credit,
+              COALESCE(SUM(jl.debit_func) FILTER (WHERE jh.accounting_date >= $3::date), 0)::text AS period_debit,
+              COALESCE(SUM(jl.credit_func) FILTER (WHERE jh.accounting_date >= $3::date), 0)::text AS period_credit,
+              COUNT(*) FILTER (WHERE jh.accounting_date >= $3::date)::int AS line_count
+       ${ledger} AND jh.accounting_date <= $4::date`,
+      [accountId, entityId, fromDate, toDate]
+    )).rows[0];
+    const row = buildTrialBalance([{ ...account, ...summary }], true).accounts[0]!;
+    const openingNet = Money.sub(row.openingDebit, row.openingCredit);
+
+    // The running sum is taken over the whole window before LIMIT/OFFSET, so
+    // every page carries the right balance.
+    const lines = await fastify.pg.query(
+      `SELECT jh.id AS journal_id, jh.journal_number, jh.status, jh.source, jh.accounting_date::text AS accounting_date,
+              jh.description AS journal_description, jl.line_number, jl.description, jl.currency,
+              jl.debit_func::text AS debit, jl.credit_func::text AS credit,
+              SUM(jl.debit_func - jl.credit_func) OVER (
+                ORDER BY jh.accounting_date, jh.posted_at, jh.journal_number, jl.line_number, jl.id
+                ROWS UNBOUNDED PRECEDING
+              )::text AS running
+       ${ledger} AND jh.accounting_date BETWEEN $3::date AND $4::date
+       ORDER BY jh.accounting_date, jh.posted_at, jh.journal_number, jl.line_number, jl.id
+       LIMIT $5 OFFSET $6`,
+      [accountId, entityId, fromDate, toDate, limit, offset]
+    );
+
+    const n = Money.toNumber;
+    reply.send({
+      account: {
+        accountId: account.account_id,
+        accountCode: account.account_code,
+        accountNameEn: account.account_name_en,
+        accountNameAr: account.account_name_ar,
+        accountType: account.account_type,
+      },
+      fromDate,
+      toDate,
+      currency: baseCurrency,
+      opening: { debit: n(row.openingDebit), credit: n(row.openingCredit) },
+      period: { debit: n(row.periodDebit), credit: n(row.periodCredit) },
+      closing: { debit: n(row.closingDebit), credit: n(row.closingCredit) },
+      lines: lines.rows.map((l: any) => ({
+        journalId: l.journal_id,
+        journalNumber: l.journal_number,
+        journalStatus: l.status,
+        source: l.source,
+        accountingDate: l.accounting_date,
+        journalDescription: l.journal_description,
+        lineNumber: l.line_number,
+        description: l.description,
+        transactionCurrency: l.currency,
+        debit: n(Money.of(l.debit)),
+        credit: n(Money.of(l.credit)),
+        runningBalance: n(Money.add(openingNet, l.running)),
+      })),
+      pagination: { limit, offset, total: summary.line_count, hasMore: offset + lines.rows.length < summary.line_count },
     });
   });
 

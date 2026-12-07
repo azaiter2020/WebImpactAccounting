@@ -56,6 +56,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
   let november: string;
   let token: string;
   let outsiderToken: string;
+  let otherAccount: string;
   const accounts: Record<string, string> = {};
 
   // Books (posted unless noted):
@@ -71,6 +72,13 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
     const other = await data.tenant('tbal-other');
     token = (await login(app, (await data.user('tb-user', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
     outsiderToken = (await login(app, (await data.user('tb-outsider', { tenant: other, role: 'tenant_admin' })).email)).accessToken;
+    const otherCoa = (await data.owner.query(
+      `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Other') RETURNING id`, [other.entityId]
+    )).rows[0].id;
+    otherAccount = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '1000', 'x', 'x', 'ASSET', 'DEBIT', '2026-01-01') RETURNING id`, [otherCoa]
+    )).rows[0].id;
 
     november = (await data.owner.query(
       `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state)
@@ -106,12 +114,12 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
     await app?.close();
   });
 
-  async function journal(date: string, periodId: string, dr: string, cr: string, amount: number, status: string) {
+  async function journal(date: string, periodId: string, dr: string, cr: string, amount: number, status: string): Promise<string> {
     const number = `TB-${randomUUID().slice(0, 8)}`;
     const id = (await data.owner.query(
       `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date,
          period_id, transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, posted_at)
-       VALUES ($1, $2, $3, 'MANUAL', $4, $4, $5, 'USD', 1, 'USD', $3, $6, $7, ${status === 'POSTED' ? 'NOW()' : 'NULL'})
+       VALUES ($1, $2, $3, 'MANUAL', $4, $4, $5, 'USD', 1, 'USD', $3, $6, $7, ${status === 'POSTED' || status === 'REVERSED' ? 'NOW()' : 'NULL'})
        RETURNING id`,
       [T.tenantId, T.entityId, number, date, periodId, randomUUID(), status]
     )).rows[0].id;
@@ -120,6 +128,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
        VALUES ($1, 1, $2, $4, 0, 'USD', 1, 'dr'), ($1, 2, $3, 0, $4, 'USD', 1, 'cr')`,
       [id, accounts[dr], accounts[cr], amount]
     );
+    return id;
   }
 
   const tb = (query: string, tok = token) =>
@@ -193,5 +202,106 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
 
   it("can't be read by another tenant", async () => {
     expect((await tb(`periodId=${T.periodId}`, outsiderToken)).status).toBe(404);
+  });
+
+  describe('drill-down to journal lines', () => {
+    const lines = (code: string, query: string, tok = token, accountId = accounts[code]) =>
+      call(app, 'GET', `/entities/${T.entityId}/reports/trial-balance/accounts/${accountId}/lines?${query}`, { token: tok });
+    /** [date, debit, credit, running balance] per line */
+    const rows = (body: any) => body.lines.map((l: any) => [l.accountingDate, l.debit, l.credit, l.runningBalance]);
+
+    it("lists an account's posted lines in the window, from its opening balance", async () => {
+      const res = await lines('1000', `periodId=${T.periodId}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        account: { accountId: accounts['1000'], accountCode: '1000', accountType: 'ASSET' },
+        fromDate: '2026-12-01',
+        toDate: '2026-12-31',
+        currency: 'USD',
+        opening: { debit: 1200, credit: 0 },
+        period: { debit: 80, credit: 150 },
+        closing: { debit: 1130, credit: 0 },
+        pagination: { limit: 200, offset: 0, total: 2, hasMore: false },
+      });
+      // The 20 Dec draft is not in the ledger.
+      expect(rows(res.body)).toEqual([['2026-12-05', 0, 150, 1050], ['2026-12-15', 80, 0, 1130]]);
+      expect(res.body.lines[0]).toMatchObject({ journalStatus: 'POSTED', source: 'MANUAL', lineNumber: 2, description: 'cr', transactionCurrency: 'USD' });
+      expect(res.body.lines[0].journalNumber).toMatch(/^TB-/);
+    });
+
+    it('matches every row of the trial balance, and its lines add up to the period columns', async () => {
+      for (const query of [`periodId=${T.periodId}`, `periodId=${november}`, 'accountingDate=2026-12-10']) {
+        const report = (await tb(query)).body;
+        for (const a of report.accounts) {
+          const res = await lines(a.accountCode, query);
+          expect(res.body.opening).toEqual({ debit: a.openingDebit, credit: a.openingCredit });
+          expect(res.body.period).toEqual({ debit: a.periodDebit, credit: a.periodCredit });
+          expect(res.body.closing).toEqual({ debit: a.closingDebit, credit: a.closingCredit });
+          const sum = (k: 'debit' | 'credit') => res.body.lines.reduce((t: number, l: any) => t + l[k], 0);
+          expect([sum('debit'), sum('credit')]).toEqual([a.periodDebit, a.periodCredit]);
+          const last = res.body.lines.at(-1);
+          if (last) expect(last.runningBalance).toBe(a.closingDebit - a.closingCredit);
+        }
+      }
+    });
+
+    it('shows a credit balance as a negative running balance', async () => {
+      const res = await lines('4000', `periodId=${T.periodId}`);
+      expect(res.body.opening).toEqual({ debit: 0, credit: 200 });
+      expect(rows(res.body)).toEqual([['2026-12-15', 0, 80, -280]]);
+    });
+
+    it('stops at the as-of date', async () => {
+      const res = await lines('1000', 'accountingDate=2026-12-10');
+      expect(res.body).toMatchObject({ fromDate: '2026-12-01', toDate: '2026-12-10', closing: { debit: 1050, credit: 0 } });
+      expect(rows(res.body)).toEqual([['2026-12-05', 0, 150, 1050]]);
+    });
+
+    it('pages, keeping the running balance from the start of the window', async () => {
+      const first = await lines('1000', `periodId=${T.periodId}&limit=1`);
+      expect(rows(first.body)).toEqual([['2026-12-05', 0, 150, 1050]]);
+      expect(first.body.pagination).toEqual({ limit: 1, offset: 0, total: 2, hasMore: true });
+      const second = await lines('1000', `periodId=${T.periodId}&limit=1&offset=1`);
+      expect(rows(second.body)).toEqual([['2026-12-15', 80, 0, 1130]]);
+      expect(second.body.pagination).toEqual({ limit: 1, offset: 1, total: 2, hasMore: false });
+      const past = await lines('1000', `periodId=${T.periodId}&offset=5`);
+      expect(past.body.lines).toEqual([]);
+      expect(past.body.closing).toEqual({ debit: 1130, credit: 0 });
+    });
+
+    it('shows an idle account with its opening balance and no lines', async () => {
+      const res = await lines('3000', `periodId=${T.periodId}`);
+      expect(res.body).toMatchObject({ opening: { debit: 0, credit: 1000 }, closing: { debit: 0, credit: 1000 }, lines: [] });
+    });
+
+    it.each([
+      ['a date outside the period', () => `periodId=${T.periodId}&accountingDate=2026-11-15`, '2026-11-15 is outside the period (2026-12-01 to 2026-12-31)'],
+      ["another entity's period", () => `periodId=${randomUUID()}`, 'Period not found for this entity'],
+      ['another currency', () => `periodId=${T.periodId}&currency=EUR`, "The trial balance is only available in the entity's functional currency (USD)"],
+    ])('refuses %s', async (_label, query, error) => {
+      const res = await lines('1000', query());
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(error);
+    });
+
+    it("can't reach another entity's account, an unknown one, or another tenant's books", async () => {
+      expect((await lines('1000', `periodId=${T.periodId}`, token, otherAccount)).status).toBe(404);
+      expect((await lines('1000', `periodId=${T.periodId}`, token, randomUUID())).status).toBe(404);
+      expect((await lines('1000', `periodId=${T.periodId}`, outsiderToken)).status).toBe(404);
+    });
+
+    // Last: it adds journals to the books.
+    it('lists a reversed journal and its reversal', async () => {
+      const original = await journal('2026-12-20', T.periodId, '1000', '4000', 50, 'REVERSED');
+      const reversal = await journal('2026-12-21', T.periodId, '4000', '1000', 50, 'POSTED');
+      const res = await lines('1000', `periodId=${T.periodId}`);
+      expect(res.body.lines.map((l: any) => [l.journalId, l.journalStatus, l.runningBalance])).toEqual([
+        [expect.any(String), 'POSTED', 1050],
+        [expect.any(String), 'POSTED', 1130],
+        [original, 'REVERSED', 1180],
+        [reversal, 'POSTED', 1130],
+      ]);
+      expect(res.body.closing).toEqual({ debit: 1130, credit: 0 });
+    });
   });
 });
