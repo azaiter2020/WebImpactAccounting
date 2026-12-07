@@ -81,6 +81,10 @@ const CreateJournalSchema = z.object({
   idempotencyKey: z.string().uuid(),
 });
 
+/** Editing a draft replaces its header fields and all its lines. */
+const UpdateJournalSchema = CreateJournalSchema.omit({ idempotencyKey: true });
+type JournalDraft = z.infer<typeof UpdateJournalSchema>;
+
 const JournalParamsSchema = z.object({
   id: z.string().uuid(),
 });
@@ -348,6 +352,109 @@ export async function accountingRoutes(fastify: any) {
 
   // ==================== JOURNAL ENTRIES ====================
 
+  /**
+   * The checks a manual journal must pass to be saved, whether created or
+   * edited. Amounts are rounded to storage precision (NUMERIC(19,4)) here, and
+   * those rounded values are both checked and stored, so a journal is accepted
+   * only if it balances exactly as it will sit in the ledger.
+   */
+  async function checkJournalDraft(
+    entityId: string,
+    draft: JournalDraft
+  ): Promise<{ error: string } | { amounts: Array<{ debitFunc: Money; creditFunc: Money }>; periodId: string }> {
+    const { lines, accountingDate } = draft;
+    const amounts = lines.map((line) => ({
+      debitFunc: Money.round(line.debitFunc ?? 0),
+      creditFunc: Money.round(line.creditFunc ?? 0),
+    }));
+
+    for (const amount of amounts) {
+      if (Money.isPositive(amount.debitFunc) && Money.isPositive(amount.creditFunc)) {
+        return { error: 'Line cannot have both debit and credit' };
+      }
+      if (Money.isZero(amount.debitFunc) && Money.isZero(amount.creditFunc)) {
+        return { error: 'Line must have either debit or credit amount' };
+      }
+    }
+
+    // Exact, no tolerance.
+    const totalDebitFunc = Money.sum(amounts.map((a) => a.debitFunc));
+    const totalCreditFunc = Money.sum(amounts.map((a) => a.creditFunc));
+    if (!Money.eq(totalDebitFunc, totalCreditFunc)) {
+      return { error: `Journal unbalanced: DR ${Money.toString(totalDebitFunc)} ≠ CR ${Money.toString(totalCreditFunc)}` };
+    }
+
+    for (const line of lines) {
+      const accountCheck = await fastify.pg.query(
+        `SELECT a.id, a.is_active, a.blocked_for_posting, a.active_from, a.active_to
+         FROM account a
+         JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
+         WHERE a.id = $1 AND coa.legal_entity_id = $2`,
+        [line.accountId, entityId]
+      );
+      if (accountCheck.rows.length === 0) return { error: `Account ${line.accountId} not found` };
+      const account = accountCheck.rows[0];
+      if (!account.is_active || account.blocked_for_posting) return { error: `Account ${line.accountId} is not postable` };
+      const accountingDateObj = new Date(accountingDate);
+      if (accountingDateObj < new Date(account.active_from) || (account.active_to && accountingDateObj > new Date(account.active_to))) {
+        return { error: `Account ${line.accountId} not active on accounting date` };
+      }
+    }
+
+    const periodResult = await fastify.pg.query(
+      `SELECT p.id, p.state FROM period p
+       JOIN fiscal_calendar fc ON p.fiscal_calendar_id = fc.id
+       WHERE fc.legal_entity_id = $1 AND $2 BETWEEN p.start_date AND p.end_date`,
+      [entityId, accountingDate]
+    );
+    if (periodResult.rows.length === 0) return { error: 'No open period for accounting date' };
+    const period = periodResult.rows[0];
+    if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) return { error: `Period is ${period.state}, cannot post` };
+
+    return { amounts, periodId: period.id };
+  }
+
+  async function insertJournalLines(
+    client: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
+    journalId: string,
+    lines: JournalDraft['lines'],
+    amounts: Array<{ debitFunc: Money; creditFunc: Money }>
+  ): Promise<void> {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      await client.query(
+        `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+        [
+          journalId,
+          i + 1,
+          line.accountId,
+          line.debitTxn || null,
+          line.creditTxn || null,
+          Money.toString(amounts[i]!.debitFunc),
+          Money.toString(amounts[i]!.creditFunc),
+          line.currency,
+          line.exchangeRate,
+          line.customerId || null,
+          line.supplierId || null,
+          line.employeeId || null,
+          line.assetId || null,
+          line.projectId || null,
+          line.costCenterId || null,
+          line.departmentId || null,
+          line.profitCenterId || null,
+          line.branchId || null,
+          line.taxCodeId || null,
+          line.taxAmountFunc || null,
+          line.taxClassification || null,
+          line.description,
+          line.descriptionAr || null,
+          line.sourceLineReference || null,
+        ]
+      );
+    }
+  }
+
   fastify.post('/entities/:entityId/journals', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
@@ -394,74 +501,12 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    // Validate lines. Amounts are rounded to storage precision (NUMERIC(19,4))
-    // here, and those rounded values are both checked and stored, so a journal
-    // is accepted only if it balances exactly as it will sit in the ledger.
-    const amounts = lines.map((line) => ({
-      debitFunc: Money.round(line.debitFunc ?? 0),
-      creditFunc: Money.round(line.creditFunc ?? 0),
-    }));
-
-    for (const amount of amounts) {
-      if (Money.isPositive(amount.debitFunc) && Money.isPositive(amount.creditFunc)) {
-        reply.code(400).send({ error: 'Line cannot have both debit and credit' });
-        return;
-      }
-      if (Money.isZero(amount.debitFunc) && Money.isZero(amount.creditFunc)) {
-        reply.code(400).send({ error: 'Line must have either debit or credit amount' });
-        return;
-      }
-    }
-
-    // Check balance: exact, no tolerance.
-    const totalDebitFunc = Money.sum(amounts.map((a) => a.debitFunc));
-    const totalCreditFunc = Money.sum(amounts.map((a) => a.creditFunc));
-    if (!Money.eq(totalDebitFunc, totalCreditFunc)) {
-      reply.code(400).send({ error: `Journal unbalanced: DR ${Money.toString(totalDebitFunc)} ≠ CR ${Money.toString(totalCreditFunc)}` });
+    const checked = await checkJournalDraft(entityId, request.body);
+    if ('error' in checked) {
+      reply.code(400).send({ error: checked.error });
       return;
     }
-
-    // Validate accounts
-    for (const line of lines) {
-      const accountCheck = await fastify.pg.query(
-        `SELECT a.id, a.is_active, a.blocked_for_posting, a.active_from, a.active_to, a.account_type, a.normal_balance
-         FROM account a
-         JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
-         WHERE a.id = $1 AND coa.legal_entity_id = $2`,
-        [line.accountId, entityId]
-      );
-      if (accountCheck.rows.length === 0) {
-        reply.code(400).send({ error: `Account ${line.accountId} not found` });
-        return;
-      }
-      const account = accountCheck.rows[0];
-      if (!account.is_active || account.blocked_for_posting) {
-        reply.code(400).send({ error: `Account ${line.accountId} is not postable` });
-        return;
-      }
-      const accountingDateObj = new Date(accountingDate);
-      if (accountingDateObj < new Date(account.active_from) || (account.active_to && accountingDateObj > new Date(account.active_to))) {
-        reply.code(400).send({ error: `Account ${line.accountId} not active on accounting date` });
-        return;
-      }
-    }
-
-    // Validate period
-    const periodResult = await fastify.pg.query(
-      `SELECT p.id, p.state FROM period p
-       JOIN fiscal_calendar fc ON p.fiscal_calendar_id = fc.id
-       WHERE fc.legal_entity_id = $1 AND $2 BETWEEN p.start_date AND p.end_date`,
-      [entityId, accountingDate]
-    );
-    if (periodResult.rows.length === 0) {
-      reply.code(400).send({ error: 'No open period for accounting date' });
-      return;
-    }
-    const period = periodResult.rows[0];
-    if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) {
-      reply.code(400).send({ error: `Period is ${period.state}, cannot post` });
-      return;
-    }
+    const { amounts, periodId } = checked;
 
     // Create journal
     const journal = await fastify.pg.transaction(async (client) => {
@@ -489,7 +534,7 @@ export async function accountingRoutes(fastify: any) {
           null,
           accountingDate,
           documentDate || accountingDate,
-          period.id,
+          periodId,
           transactionCurrency,
           exchangeRate,
           functionalCurrency,
@@ -502,39 +547,7 @@ export async function accountingRoutes(fastify: any) {
         ]
       );
 
-      // Insert lines
-      for (let i = 0; i < lines.length; i++) {
-        await client.query(
-          `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
-          [
-            headerResult.rows[0].id,
-            i + 1,
-            lines[i].accountId,
-            lines[i].debitTxn || null,
-            lines[i].creditTxn || null,
-            Money.toString(amounts[i]!.debitFunc),
-            Money.toString(amounts[i]!.creditFunc),
-            lines[i].currency,
-            lines[i].exchangeRate,
-            lines[i].customerId || null,
-            lines[i].supplierId || null,
-            lines[i].employeeId || null,
-            lines[i].assetId || null,
-            lines[i].projectId || null,
-            lines[i].costCenterId || null,
-            lines[i].departmentId || null,
-            lines[i].profitCenterId || null,
-            lines[i].branchId || null,
-            lines[i].taxCodeId || null,
-            lines[i].taxAmountFunc || null,
-            lines[i].taxClassification || null,
-            lines[i].description,
-            lines[i].descriptionAr || null,
-            lines[i].sourceLineReference || null,
-          ]
-        );
-      }
+      await insertJournalLines(client, headerResult.rows[0].id, lines, amounts);
 
       return headerResult.rows[0];
     });
@@ -544,6 +557,99 @@ export async function accountingRoutes(fastify: any) {
       journalNumber: journal.journal_number,
       status: journal.status,
       accountingDate: journal.accounting_date,
+    });
+  });
+
+  // Edit a DRAFT or REJECTED manual journal: the header fields and all lines
+  // are replaced, and the result must pass the same checks as a new journal.
+  // The number, creator and idempotency key stay. A rejected journal stays
+  // REJECTED until it is resubmitted.
+  fastify.put('/journals/:id', {
+    schema: {
+      params: JournalParamsSchema,
+      body: UpdateJournalSchema,
+      response: {
+        200: z.object({
+          id: z.string().uuid(),
+          journalNumber: z.string(),
+          status: z.string(),
+          accountingDate: z.string(),
+        }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+      },
+      tags: ['Journals'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.journal.update')],
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const tenantId = request.tenantContext!.tenantId;
+    const userId = (request as any).user.userId as string;
+
+    const found = await fastify.pg.query(
+      'SELECT legal_entity_id, source FROM journal_header WHERE id = $1 AND tenant_id = $2',
+      [id, tenantId]
+    );
+    if (found.rows.length === 0) {
+      reply.code(404).send({ error: 'Journal not found' });
+      return;
+    }
+    const { legal_entity_id: entityId, source } = found.rows[0];
+    // Reversal and subledger journals are generated from other records; edit those instead.
+    if (source !== 'MANUAL') {
+      reply.code(400).send({ error: `Only manual journals can be edited; this is a ${source} journal` });
+      return;
+    }
+
+    const checked = await checkJournalDraft(entityId, request.body);
+    if ('error' in checked) {
+      reply.code(400).send({ error: checked.error });
+      return;
+    }
+    const { amounts, periodId } = checked;
+    const body = request.body;
+
+    const updated = await fastify.pg.transaction(async (client) => {
+      // Lock, then check the status: it may have been submitted meanwhile.
+      const current = await client.query('SELECT status FROM journal_header WHERE id = $1 FOR UPDATE', [id]);
+      if (!['DRAFT', 'REJECTED'].includes(current.rows[0].status)) return null;
+
+      const header = await client.query(
+        `UPDATE journal_header
+         SET accounting_date = $1, document_date = $2, period_id = $3, transaction_currency = $4,
+             exchange_rate = $5, description = $6, description_ar = $7, attachment_ids = $8,
+             posting_rule_version = $9, last_edited_by = $10, last_edited_at = NOW()
+         WHERE id = $11
+         RETURNING id, journal_number, status, accounting_date`,
+        [
+          body.accountingDate,
+          body.documentDate || body.accountingDate,
+          periodId,
+          body.transactionCurrency,
+          body.exchangeRate,
+          body.description,
+          body.descriptionAr || null,
+          body.attachmentIds || [],
+          body.postingRuleVersion || '1.0.0',
+          userId,
+          id,
+        ]
+      );
+      await client.query('DELETE FROM journal_line WHERE journal_id = $1', [id]);
+      await insertJournalLines(client, id, body.lines, amounts);
+      return header.rows[0];
+    });
+
+    if (!updated) {
+      await sendStatusError(reply, id, tenantId, 'Only DRAFT or REJECTED journals can be edited');
+      return;
+    }
+    reply.send({
+      id: updated.id,
+      journalNumber: updated.journal_number,
+      status: updated.status,
+      accountingDate: updated.accounting_date,
     });
   });
 
@@ -672,6 +778,8 @@ export async function accountingRoutes(fastify: any) {
           cancelledBy: z.string().uuid().nullable(),
           cancelledAt: z.string().nullable(),
           cancellationReason: z.string().nullable(),
+          lastEditedBy: z.string().uuid().nullable(),
+          lastEditedAt: z.string().nullable(),
           lines: z.array(z.object({
             id: z.string().uuid(),
             lineNumber: z.number(),
@@ -766,6 +874,8 @@ export async function accountingRoutes(fastify: any) {
       cancelledBy: header.cancelled_by,
       cancelledAt: header.cancelled_at,
       cancellationReason: header.cancellation_reason,
+      lastEditedBy: header.last_edited_by,
+      lastEditedAt: header.last_edited_at,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,
@@ -851,12 +961,16 @@ export async function accountingRoutes(fastify: any) {
 
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
     const current = await fastify.pg.query(
-      `SELECT created_by, submitted_by FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
+      `SELECT created_by, submitted_by, last_edited_by FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
       [id, request.tenantContext!.tenantId]
     );
     const journal = current.rows[0];
     if (journal && (journal.created_by === userId || journal.submitted_by === userId)) {
       reply.code(403).send({ error: 'Segregation of duties: you cannot approve a journal you created or submitted' });
+      return;
+    }
+    if (journal && journal.last_edited_by === userId) {
+      reply.code(403).send({ error: 'Segregation of duties: you cannot approve a journal you edited' });
       return;
     }
 

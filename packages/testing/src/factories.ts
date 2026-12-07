@@ -107,6 +107,8 @@ export interface JournalHeader {
   cancelledBy: UUID | null;
   cancelledAt: UtcDateTime | null;
   cancellationReason: string | null;
+  lastEditedBy: UUID | null;
+  lastEditedAt: UtcDateTime | null;
   reversalReason: string | null;
 }
 
@@ -475,6 +477,8 @@ export const createBalancedJournal = (
       cancelledBy: null,
       cancelledAt: null,
       cancellationReason: null,
+      lastEditedBy: null,
+      lastEditedAt: null,
       reversalReason: null,
     },
     lines,
@@ -518,6 +522,8 @@ export const createJournalHeader = (legalEntityId: UUID, overrides: Partial<Jour
   cancelledBy: null,
   cancelledAt: null,
   cancellationReason: null,
+  lastEditedBy: null,
+  lastEditedAt: null,
   reversalReason: null,
   ...overrides,
 });

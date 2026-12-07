@@ -41,6 +41,8 @@ export interface JournalHeader {
   cancelledBy: UUID | null;
   cancelledAt: string | null;
   cancellationReason: string | null;
+  lastEditedBy: UUID | null;
+  lastEditedAt: string | null;
   reversalReason: string | null;
 }
 
