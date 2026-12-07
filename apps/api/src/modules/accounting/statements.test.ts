@@ -357,4 +357,61 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
     expect(res.body.components[0]).not.toHaveProperty('comparativeAmount');
     expect(res.body.comparative.components[0]).not.toHaveProperty('variance');
   });
+  it('saves runs of the fixed statements with the dates they came to, and reproduces them', async () => {
+    const saveRun = (statement: string, body: object) =>
+      call(app, 'POST', `/entities/${T.entityId}/reports/${statement}/runs`, { token, body });
+
+    const pl = await saveRun('profit-and-loss', { periodId: T.periodId, compareTo: 'PREVIOUS_YEAR' });
+    expect(pl.status).toBe(201);
+    expect(pl.body.report).toEqual((await report('profit-and-loss', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body);
+    expect(pl.body.run).toMatchObject({
+      statement: 'PROFIT_AND_LOSS', layoutId: null, layoutCode: null, layoutVersion: null, layoutScope: null, currency: 'USD',
+      parameters: {
+        requested: { periodId: T.periodId, compareTo: 'PREVIOUS_YEAR' },
+        window: { fromDate: '2026-12-01', toDate: '2026-12-31' },
+        comparison: { fromDate: '2025-12-01', toDate: '2025-12-31' },
+      },
+    });
+
+    const bs = await saveRun('balance-sheet', { accountingDate: '2026-06-30', compareTo: 'PREVIOUS_YEAR_END' });
+    expect(bs.body.run.parameters).toMatchObject({ window: { toDate: '2026-06-30' }, comparison: { toDate: '2025-12-31' } });
+    expect(bs.body.report).toEqual((await report('balance-sheet', 'accountingDate=2026-06-30&compareTo=PREVIOUS_YEAR_END')).body);
+    const cf = await saveRun('cash-flow', { periodId: T.periodId });
+    expect(cf.body.run.parameters.comparison).toBeNull();
+    const soce = await saveRun('changes-in-equity', { periodId: T.periodId, yearToDate: true });
+    expect(soce.body.run.parameters.window).toEqual({ fromDate: '2026-01-01', toDate: '2026-12-31' });
+
+    const list = await call(app, 'GET', `/entities/${T.entityId}/statement-runs?standard=true`, { token });
+    expect(list.body.runs.map((r: any) => r.statement).sort()).toEqual(['BALANCE_SHEET', 'CASH_FLOW', 'CHANGES_IN_EQUITY', 'PROFIT_AND_LOSS']);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs?statement=BALANCE_SHEET`, { token })).body.runs).toHaveLength(1);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs?standard=false`, { token })).body.runs).toEqual([]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs/${bs.body.run.id}`, { token })).body).toEqual(bs.body);
+
+    const reproduce = (id: string) => call(app, 'POST', `/entities/${T.entityId}/statement-runs/${id}/reproduce`, { token });
+    for (const run of [pl, bs, cf, soce]) expect((await reproduce(run.body.run.id)).body).toMatchObject({ matches: true, differences: [] });
+
+    // Rent reclassified from administrative to distribution: the fixed P&L moves it.
+    const reclassify = (to: string) => call(app, 'PATCH', `/entities/${T.entityId}/accounts/${accounts['6000']}/classification`, { token, body: { plClassification: to } });
+    expect((await reclassify('DISTRIBUTION')).status).toBe(200);
+    try {
+      const changed = await reproduce(pl.body.run.id);
+      expect(changed.body.matches).toBe(false);
+      expect(changed.body.differences).toEqual(expect.arrayContaining(['administrativeExpenses.total', 'distributionCosts.total']));
+      expect((await reproduce(bs.body.run.id)).body.matches).toBe(true);
+    } finally {
+      await reclassify('ADMINISTRATIVE');
+    }
+  });
+
+  it('refuses a run the statement cannot take', async () => {
+    const saveRun = (statement: string, body: object) =>
+      call(app, 'POST', `/entities/${T.entityId}/reports/${statement}/runs`, { token, body });
+    const bs = await saveRun('balance-sheet', { fromDate: '2026-12-01', toDate: '2026-12-31' });
+    expect(bs.status).toBe(400);
+    expect(bs.body.error).toBe('The balance sheet reports as of a date: pass periodId or accountingDate');
+    expect((await saveRun('cash-flow', { periodId: T.periodId, currency: 'EUR' })).body.error)
+      .toBe("The cash flow statement is only available in the entity's functional currency (USD)");
+    expect((await saveRun('profit-and-loss', { periodId: T.periodId, compareTo: 'PREVIOUS_YEAR_END' })).status).toBe(400);
+    expect((await saveRun('trial-balance', {})).status).toBe(400);
+  });
 });

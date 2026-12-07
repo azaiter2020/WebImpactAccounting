@@ -10,14 +10,13 @@ import {
   OCI_CLASSIFICATIONS, type OciClassification, type PlClassification,
 } from './profit-and-loss.js';
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS, type CashFlowClassification } from './cash-flow.js';
-import {
-  addComparativeColumn, balanceSheetBody, cashFlowBody, changesInEquityBody, comparisonDate, comparisonWindow,
-  markProfitAndLossFavourable, profitAndLossBody, totalsVariance, FLOW_COMPARISONS, POINT_COMPARISONS, type Query, type Variance,
-} from './statements.js';
+import { FLOW_COMPARISONS, POINT_COMPARISONS } from './statements.js';
 import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 import { buildTrialBalance } from './trial-balance.js';
-import { resolveAsOf, resolveReportWindow, resolveStatementWindow } from './report-windows.js';
+import { resolveReportWindow } from './report-windows.js';
 import { statementLayoutRoutes } from './statement-layout-routes.js';
+import { statementRunRoutes } from './statement-run-routes.js';
+import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 
 /**
  * After reversal `reversalId` of journal `originalId` posts: if posted
@@ -2124,49 +2123,17 @@ export async function accountingRoutes(fastify: any) {
   // The flow statements (P&L, cash flow, changes in equity) share the window
   // options and the comparison: each is built for the report window and, with
   // compareTo, again for the comparison window.
-  const flowStatement = <T extends object>(
-    name: string,
-    build: (q: Query, entityId: string, from: string, to: string) => Promise<T>,
-    // Statement-specific marks on the merged body and the totals' variances.
-    annotate: (merged: T, variance: Record<string, Variance>) => { body: T; variance: Record<string, Variance> } =
-      (body, variance) => ({ body, variance })
-  ) =>
-    async (request: any, reply: any) => {
-      const { entityId } = request.params;
-      const { currency, compareTo } = request.query;
-
-      const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-      const baseCurrency = entity.rows[0].base_currency as string;
-      if (currency && currency !== baseCurrency) {
-        reply.code(400).send({ error: `The ${name} is only available in the entity's functional currency (${baseCurrency})` });
-        return;
-      }
-
-      const window = await resolveStatementWindow(fastify, entityId, request.query);
-      if ('error' in window) {
-        reply.code(400).send({ error: window.error });
-        return;
-      }
-      const q: Query = (sql, params) => fastify.pg.query(sql, params);
-      const body = await build(q, entityId, window.fromDate, window.toDate);
-      if (!compareTo) {
-        reply.send({ ...body, currency: baseCurrency });
-        return;
-      }
-      const other = await comparisonWindow(q, entityId, window.fromDate, window.toDate, compareTo);
-      if ('error' in other) {
-        reply.code(400).send({ error: other.error });
-        return;
-      }
-      const comparative = await build(q, entityId, other.fromDate, other.toDate);
-      const marked = annotate(addComparativeColumn(body, comparative), totalsVariance(body, comparative));
-      reply.send({
-        ...marked.body,
-        currency: baseCurrency,
-        comparative: { ...comparative, currency: baseCurrency },
-        variance: marked.variance,
-      });
-    };
+  // The fixed statements share how they run (standard-statements.ts) with
+  // their saved runs, so a saved run reproduces exactly.
+  const statementReport = (statement: StandardStatement) => async (request: any, reply: any) => {
+    const { entityId } = request.params;
+    const prepared = await prepareStandard(fastify, entityId, statement, request.query);
+    if ('error' in prepared) {
+      reply.code(400).send({ error: prepared.error });
+      return;
+    }
+    reply.send(await buildStandard(fastify, entityId, statement, prepared));
+  };
 
   const ProfitAndLossSchema = z.object({
     fromDate: z.string(),
@@ -2206,7 +2173,7 @@ export async function accountingRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, flowStatement('profit and loss statement', profitAndLossBody, markProfitAndLossFavourable));
+  }, statementReport('PROFIT_AND_LOSS'));
 
   // Cash flow statement, indirect method: net profit adjusted by the movements
   // of every non-cash account, grouped by each account's cash flow
@@ -2244,7 +2211,7 @@ export async function accountingRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, flowStatement('cash flow statement', cashFlowBody));
+  }, statementReport('CASH_FLOW'));
 
   // Statement of changes in equity: each equity account, and earnings not yet
   // closed to equity, from opening to closing. Same window options as the P&L.
@@ -2278,7 +2245,7 @@ export async function accountingRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, flowStatement('statement of changes in equity', changesInEquityBody));
+  }, statementReport('CHANGES_IN_EQUITY'));
 
   const BalanceSheetSchema = z.object({
     reportDate: z.string(),
@@ -2307,43 +2274,8 @@ export async function accountingRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-    const { periodId, accountingDate, currency, compareTo } = request.query;
-
-    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-    const baseCurrency = entity.rows[0].base_currency as string;
-    if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The balance sheet is only available in the entity's functional currency (${baseCurrency})` });
-      return;
-    }
-
-    const resolved = await resolveAsOf(fastify, entityId, periodId, accountingDate);
-    if ('error' in resolved) {
-      reply.code(400).send({ error: resolved.error });
-      return;
-    }
-    const asOf = resolved.asOf;
-
-    const q: Query = (sql, params) => fastify.pg.query(sql, params);
-    const body = await balanceSheetBody(q, entityId, asOf);
-    if (!compareTo) {
-      reply.send({ ...body, currency: baseCurrency });
-      return;
-    }
-    const other = await comparisonDate(q, entityId, asOf, compareTo);
-    if ('error' in other) {
-      reply.code(400).send({ error: other.error });
-      return;
-    }
-    const comparative = await balanceSheetBody(q, entityId, other.date);
-    reply.send({
-        ...addComparativeColumn(body, comparative),
-        currency: baseCurrency,
-        comparative: { ...comparative, currency: baseCurrency },
-        variance: totalsVariance(body, comparative),
-      });
-  });
+  }, statementReport('BALANCE_SHEET'));
 
   await statementLayoutRoutes(fastify);
+  await statementRunRoutes(fastify);
 }
