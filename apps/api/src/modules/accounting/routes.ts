@@ -662,8 +662,8 @@ export async function accountingRoutes(fastify: any) {
       `SELECT jh.*, le.base_currency as functional_currency
        FROM journal_header jh
        JOIN legal_entity le ON jh.legal_entity_id = le.id
-       WHERE jh.id = $1`,
-      [id]
+       WHERE jh.id = $1 AND jh.tenant_id = $2`,
+      [id, request.tenantContext!.tenantId]
     );
 
     if (headerResult.rows.length === 0) {
@@ -735,9 +735,9 @@ export async function accountingRoutes(fastify: any) {
     const result = await fastify.pg.query(
       `UPDATE journal_header
        SET status = 'SUBMITTED', submitted_by = $1, submitted_at = NOW()
-       WHERE id = $2 AND status = 'DRAFT'
+       WHERE id = $2 AND status = 'DRAFT' AND tenant_id = $3
        RETURNING id, status, submitted_at`,
-      [(request as any).user.userId, id]
+      [(request as any).user.userId, id, request.tenantContext!.tenantId]
     );
 
     if (result.rows.length === 0) {
@@ -768,9 +768,9 @@ export async function accountingRoutes(fastify: any) {
     const result = await fastify.pg.query(
       `UPDATE journal_header
        SET status = 'APPROVED', approved_by = $1, approved_at = NOW()
-       WHERE id = $2 AND status = 'SUBMITTED'
+       WHERE id = $2 AND status = 'SUBMITTED' AND tenant_id = $3
        RETURNING id, status, approved_at`,
-      [(request as any).user.userId, id]
+      [(request as any).user.userId, id, request.tenantContext!.tenantId]
     );
 
     if (result.rows.length === 0) {
@@ -806,8 +806,8 @@ export async function accountingRoutes(fastify: any) {
        FROM journal_header jh
        JOIN legal_entity le ON jh.legal_entity_id = le.id
        JOIN period p ON jh.period_id = p.id
-       WHERE jh.id = $1`,
-      [id]
+       WHERE jh.id = $1 AND jh.tenant_id = $2`,
+      [id, request.tenantContext!.tenantId]
     );
 
     if (journalResult.rows.length === 0) {
@@ -856,9 +856,9 @@ export async function accountingRoutes(fastify: any) {
     const postedResult = await fastify.pg.query(
       `UPDATE journal_header
        SET status = 'POSTED', posted_by = $1, posted_at = NOW()
-       WHERE id = $2 AND status = 'APPROVED'
+       WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3
        RETURNING id, journal_number, status, posted_at`,
-      [(request as any).user.userId, id]
+      [(request as any).user.userId, id, request.tenantContext!.tenantId]
     );
 
     if (postedResult.rows.length === 0) {
@@ -913,8 +913,8 @@ export async function accountingRoutes(fastify: any) {
       `SELECT jh.*, le.base_currency as functional_currency
        FROM journal_header jh
        JOIN legal_entity le ON jh.legal_entity_id = le.id
-       WHERE jh.id = $1`,
-      [id]
+       WHERE jh.id = $1 AND jh.tenant_id = $2`,
+      [id, request.tenantContext!.tenantId]
     );
 
     if (originalResult.rows.length === 0) {
@@ -1064,8 +1064,8 @@ export async function accountingRoutes(fastify: any) {
 
       // Update original journal
       await client.query(
-        `UPDATE journal_header SET status = 'REVERSED', reversed_by = $1, reversed_at = NOW(), reversal_journal_id = $2, reversal_reason = $3 WHERE id = $4`,
-        [(request as any).user.userId, headerResult.rows[0].id, reversalReason, id]
+        `UPDATE journal_header SET status = 'REVERSED', reversed_by = $1, reversed_at = NOW(), reversal_journal_id = $2, reversal_reason = $3 WHERE id = $4 AND tenant_id = $5`,
+        [(request as any).user.userId, headerResult.rows[0].id, reversalReason, id, request.tenantContext!.tenantId]
       );
 
       return headerResult.rows[0];
