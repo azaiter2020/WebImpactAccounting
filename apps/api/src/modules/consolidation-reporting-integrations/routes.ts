@@ -76,7 +76,26 @@ const DataJobSchema = z.object({
   idempotencyKey: z.string().min(1).max(255),
 });
 
+const GroupParams = z.object({ groupId: z.string().uuid() });
+const RunParams = z.object({ runId: z.string().uuid() });
+
 export async function consolidationReportingIntegrationsRoutes(fastify: any) {
+  // Consolidation routes carry no :entityId, so requireEntityContext checks
+  // nothing for them: each route checks that what it names (group, run, member
+  // entities, intercompany transaction) is the tenant's. Foreign keys don't
+  // apply RLS, so an unchecked id could point at another tenant's row.
+  async function tenantGroup(request: any, reply: any): Promise<string | null> {
+    const { groupId } = parseRequest(GroupParams, request.params, 'params');
+    const group = await fastify.pg.query(
+      'SELECT id FROM consolidation_group WHERE id = $1 AND tenant_id = $2', [groupId, request.tenantContext.tenantId]
+    );
+    if (group.rows.length === 0) {
+      reply.code(404).send({ error: 'Consolidation group not found' });
+      return null;
+    }
+    return groupId;
+  }
+
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -130,13 +149,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(ConsolidationMemberSchema, request.body);
-      const group = await fastify.pg.query(
-        'SELECT id FROM consolidation_group WHERE id = $1 AND tenant_id = $2',
-        [request.params.groupId, request.tenantContext.tenantId]
-      );
-      if (group.rows.length === 0) {
-        return reply.code(404).send({ error: 'Consolidation group not found' });
-      }
+      if (!(await tenantGroup(request, reply))) return reply;
       const entity = await fastify.pg.query(
         'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
         [body.legalEntityId, request.tenantContext.tenantId]
@@ -165,6 +178,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.run.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(ConsolidationRunSchema, request.body);
+      if (!(await tenantGroup(request, reply))) return reply;
       const existing = await fastify.pg.query(
         'SELECT id, run_number, status FROM consolidation_run WHERE tenant_id = $1 AND idempotency_key = $2',
         [request.tenantContext.tenantId, body.idempotencyKey]
@@ -173,7 +187,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
         return reply.code(200).send(existing.rows[0]);
       }
       const members = await fastify.pg.query(
-        'SELECT COUNT(*) AS count FROM consolidation_member WHERE group_id = $1 AND tenant_id = $2',
+        'SELECT COUNT(*) AS count FROM consolidation_member WHERE group_id = $1 AND tenant_id = $2 AND is_active',
         [request.params.groupId, request.tenantContext.tenantId]
       );
       if (Number(members.rows[0].count) === 0) {
@@ -200,12 +214,27 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(IntercompanySchema, request.body);
+      const groupId = await tenantGroup(request, reply);
+      if (!groupId) return reply;
       const existing = await fastify.pg.query(
         'SELECT id, status FROM intercompany_transaction WHERE tenant_id = $1 AND idempotency_key = $2',
         [request.tenantContext.tenantId, body.idempotencyKey]
       );
       if (existing.rows.length > 0) {
         return reply.code(200).send(existing.rows[0]);
+      }
+      if (body.sourceEntityId === body.counterpartyEntityId) {
+        return reply.code(400).send({ error: 'The source and counterparty entities must differ' });
+      }
+      const members = await fastify.pg.query(
+        `SELECT legal_entity_id FROM consolidation_member
+         WHERE group_id = $1 AND tenant_id = $2 AND is_active AND legal_entity_id = ANY($3::uuid[])`,
+        [groupId, request.tenantContext.tenantId, [body.sourceEntityId, body.counterpartyEntityId]]
+      );
+      const found = new Set(members.rows.map((row: any) => row.legal_entity_id));
+      const missing = [body.sourceEntityId, body.counterpartyEntityId].filter((id) => !found.has(id));
+      if (missing.length > 0) {
+        return reply.code(400).send({ error: `Not an active member of this consolidation group: ${missing.join(', ')}` });
       }
       const result = await fastify.pg.query(
         `INSERT INTO intercompany_transaction (
@@ -230,12 +259,22 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(EliminationSchema, request.body);
+      const { runId } = parseRequest(RunParams, request.params, 'params');
       const run = await fastify.pg.query(
-        'SELECT id FROM consolidation_run WHERE id = $1 AND tenant_id = $2',
-        [request.params.runId, request.tenantContext.tenantId]
+        'SELECT id, group_id FROM consolidation_run WHERE id = $1 AND tenant_id = $2',
+        [runId, request.tenantContext.tenantId]
       );
       if (run.rows.length === 0) {
         return reply.code(404).send({ error: 'Consolidation run not found' });
+      }
+      if (body.intercompanyTransactionId) {
+        const transaction = await fastify.pg.query(
+          'SELECT 1 FROM intercompany_transaction WHERE id = $1 AND tenant_id = $2 AND group_id = $3',
+          [body.intercompanyTransactionId, request.tenantContext.tenantId, run.rows[0].group_id]
+        );
+        if (transaction.rows.length === 0) {
+          return reply.code(400).send({ error: "Intercompany transaction not found in this run's consolidation group" });
+        }
       }
       const result = await fastify.pg.query(
         `INSERT INTO elimination_entry (
