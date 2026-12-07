@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
+import { buildProfitAndLoss, type ProfitAndLoss } from './profit-and-loss.js';
 import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildTrialBalance } from './trial-balance.js';
 
@@ -140,17 +141,17 @@ async function resolveReportWindow(
   entityId: string,
   periodId: string | undefined,
   accountingDate: string | undefined
-): Promise<{ fromDate: string; toDate: string } | { error: string }> {
+): Promise<{ fromDate: string; toDate: string; yearStart: string } | { error: string }> {
   const asOf = accountingDate ?? new Date().toISOString().slice(0, 10);
   const periodResult = periodId
     ? await fastify.pg.query(
-      `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
+      `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date, fc.start_date::text AS year_start FROM period p
        JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
        WHERE p.id = $1 AND fc.legal_entity_id = $2`,
       [periodId, entityId]
     )
     : await fastify.pg.query(
-      `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
+      `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date, fc.start_date::text AS year_start FROM period p
        JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
        WHERE fc.legal_entity_id = $1 AND $2::date BETWEEN p.start_date AND p.end_date
        ORDER BY p.start_date DESC LIMIT 1`,
@@ -163,12 +164,28 @@ async function resolveReportWindow(
         : `No fiscal period covers ${asOf}; pass a periodId or a date inside a fiscal period`,
     };
   }
-  const { start_date: fromDate, end_date: periodEnd } = periodResult.rows[0] as { start_date: string; end_date: string };
+  const { start_date: fromDate, end_date: periodEnd, year_start: yearStart } = periodResult.rows[0] as { start_date: string; end_date: string; year_start: string };
   if (periodId && accountingDate && (accountingDate < fromDate || accountingDate > periodEnd)) {
     return { error: `${accountingDate} is outside the period (${fromDate} to ${periodEnd})` };
   }
-  return { fromDate, toDate: accountingDate ?? periodEnd };
+  return { fromDate, toDate: accountingDate ?? periodEnd, yearStart };
 }
+
+const ProfitAndLossQuerySchema = z.object({
+  periodId: z.string().uuid().optional(),
+  accountingDate: dateSchema.optional(),
+  // From the start of the fiscal year instead of the start of the period.
+  yearToDate: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+  // A custom range, instead of the options above.
+  fromDate: dateSchema.optional(),
+  toDate: dateSchema.optional(),
+  currency: z.string().length(3).optional(),
+});
+
+const ProfitAndLossSectionSchema = z.object({
+  accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number() })),
+  total: z.number(),
+});
 
 const TrialBalanceLinesQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
@@ -1866,6 +1883,95 @@ export async function accountingRoutes(fastify: any) {
         runningBalance: n(Money.add(openingNet, l.running)),
       })),
       pagination: { limit, offset, total: summary.line_count, hasMore: offset + lines.rows.length < summary.line_count },
+    });
+  });
+
+  fastify.get('/entities/:entityId/reports/profit-and-loss', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid() }),
+      querystring: ProfitAndLossQuerySchema,
+      response: {
+        200: z.object({
+          fromDate: z.string(),
+          toDate: z.string(),
+          currency: z.string(),
+          revenue: ProfitAndLossSectionSchema,
+          expenses: ProfitAndLossSectionSchema,
+          netProfit: z.number(),
+        }),
+        400: z.object({ error: z.string() }),
+      },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request, reply) => {
+    const { entityId } = request.params;
+    const { periodId, accountingDate, yearToDate, currency } = request.query;
+
+    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const baseCurrency = entity.rows[0].base_currency as string;
+    if (currency && currency !== baseCurrency) {
+      reply.code(400).send({ error: `The profit and loss statement is only available in the entity's functional currency (${baseCurrency})` });
+      return;
+    }
+
+    // The window: a custom fromDate-toDate range, or the trial balance's
+    // period options (from the fiscal year start with yearToDate).
+    let fromDate: string;
+    let toDate: string;
+    if (request.query.fromDate || request.query.toDate) {
+      if (!request.query.fromDate || !request.query.toDate) {
+        reply.code(400).send({ error: 'Pass both fromDate and toDate' });
+        return;
+      }
+      if (periodId || accountingDate || yearToDate) {
+        reply.code(400).send({ error: 'Pass either fromDate and toDate, or periodId, accountingDate and yearToDate' });
+        return;
+      }
+      if (request.query.fromDate > request.query.toDate) {
+        reply.code(400).send({ error: 'fromDate is after toDate' });
+        return;
+      }
+      fromDate = request.query.fromDate;
+      toDate = request.query.toDate;
+    } else {
+      const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
+      if ('error' in window) {
+        reply.code(400).send({ error: window.error });
+        return;
+      }
+      fromDate = yearToDate ? window.yearStart : window.fromDate;
+      toDate = window.toDate;
+    }
+
+    // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).
+    const result = await fastify.pg.query(
+      `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type,
+              SUM(jl.debit_func)::text AS debit, SUM(jl.credit_func)::text AS credit
+       FROM journal_line jl
+       JOIN journal_header jh ON jh.id = jl.journal_id
+       JOIN account a ON a.id = jl.account_id
+       WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
+         AND jh.accounting_date BETWEEN $2::date AND $3::date
+         AND a.account_type IN ('REVENUE', 'EXPENSE')
+       GROUP BY a.id, a.code, a.name_en, a.account_type
+       ORDER BY a.code`,
+      [entityId, fromDate, toDate]
+    );
+
+    const pl = buildProfitAndLoss(result.rows);
+    const section = (sec: ProfitAndLoss['revenue']) => ({
+      accounts: sec.accounts.map((l) => ({ ...l, amount: Money.toNumber(l.amount) })),
+      total: Money.toNumber(sec.total),
+    });
+    reply.send({
+      fromDate,
+      toDate,
+      currency: baseCurrency,
+      revenue: section(pl.revenue),
+      expenses: section(pl.expenses),
+      netProfit: Money.toNumber(pl.netProfit),
     });
   });
 

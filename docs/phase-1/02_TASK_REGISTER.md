@@ -115,7 +115,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | IN_PROGRESS | T-041 | 13 | — | Balance sheet: Assets = Liabilities + Equity incl. unclosed earnings, contra balances kept, as of a date or period end, functional currency (`balance-sheet.ts`, `balance-sheet.test.ts`). Assets and liabilities grouped current / non-current / unclassified by account classification. No P&L, cash flow or equity statement | N |
+| T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | IN_PROGRESS | T-041 | 13 | — | Balance sheet: Assets = Liabilities + Equity incl. unclosed earnings, contra balances kept, as of a date or period end, functional currency (`balance-sheet.ts`, `balance-sheet.test.ts`). Assets and liabilities grouped current / non-current / unclassified by account classification. P&L (`profit-and-loss.ts`, `profit-and-loss.test.ts`): revenue and expenses per account, net profit tied to the balance sheet's unclosed earnings; a period, period- or year-to-date, or a custom range. No gross profit or expense analysis (G-20). No cash flow or equity statement | N |
 | T-044 | F-33 | Report versioning, parameters recorded, reproducibility | Backend | IN_PROGRESS | T-043 | 8 | — | Report definition/schedule/run routes in `modules/consolidation-reporting-integrations`. Reproducibility unverified | N |
 | T-045 | F-45 | pgBackRest config, PITR test, restore rehearsal script | DevOps | IN_PROGRESS | T-005 | 8 | — | `scripts/backup-restore-rehearsal.sh`: pg_dump/restore with table, sequence and audit-chain verification, run in CI on a seeded database. No pgBackRest or PITR yet | N |
 | T-046 | F-08 | Subscription management, feature flags | Backend | IN_PROGRESS | T-010 | 5 | — | Entitlement/feature-flag tables in the platform migration. No management API beyond tenant configure | N |
@@ -235,6 +235,7 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 | G-17 | ~~No route to edit a DRAFT or REJECTED journal~~ | T-034 | **Fixed 2026-12-07**: `PUT /journals/:id` (full replacement, `accounting.journal.update`), same checks as create, manual journals only. New SoD rule: the last editor can't approve (API + trigger) |
 | ~~G-18~~ | ~~Trial balance opening/period columns compare each journal's date with its own period, so opening is always 0 and a `periodId` filter shows that period only~~ | T-041 | Fixed 2026-12-07: opening is everything posted before the window start |
 | ~~G-19~~ | ~~Accounts have no current/non-current classification, so the balance sheet lists each section flat~~ | T-043, T-017 | Fixed 2026-12-07: `account.balance_sheet_classification`; the balance sheet groups by it |
+| G-20 | Expense accounts have no function / nature classification (cost of sales, distribution, admin), so the P&L shows revenue and expenses flat: no gross profit or operating profit lines (IAS 1.99) | T-043, T-017 | Add a P&L classification to accounts (or report layouts, F-32) |
 
 ### Built beyond the Phase 1 plan (commit `debab4e`)
 
