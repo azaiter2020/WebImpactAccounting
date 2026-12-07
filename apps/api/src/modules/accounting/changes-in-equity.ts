@@ -4,8 +4,8 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
  * One equity, revenue or expense account's posted totals (pg NUMERIC strings).
  * before_net is credit - debit before the window. In the window, increases
  * and decreases are the gross credits and debits of journals that touch
- * something outside equity; transfer_net is credit - debit of journals made
- * only of equity lines (moves between components).
+ * something outside equity; transfer_net is credit - debit of journals that
+ * move amounts between components: only equity lines, or a year-end close.
  */
 export interface ChangesInEquityRow {
   account_id: string;
@@ -56,8 +56,10 @@ const isZero = (m: EquityMovements) =>
  * the movements of the window, and the closing balance.
  *
  * Unclosed earnings are all revenue and expense accounts: opening is the
- * profit posted before the window, profit the window's net profit. There is
- * no year-end close yet, so they accumulate over every year.
+ * profit posted before the window and not yet closed, profit the window's net
+ * profit. A year-end close shows as a transfer out of unclosed earnings into
+ * retained earnings (its journal counts as a transfer, so transfer_net
+ * carries it).
  *
  * The total closing equals the balance sheet's equity at the window end, and
  * the total profit equals the P&L's net profit for the window. Components
@@ -70,8 +72,9 @@ export function buildChangesInEquity(rows: ChangesInEquityRow[]): ChangesInEquit
   for (const row of rows) {
     if (row.account_type === 'REVENUE' || row.account_type === 'EXPENSE') {
       earnings.opening = Money.add(earnings.opening, row.before_net);
-      const net = Money.add(Money.sub(row.increases, row.decreases), row.transfer_net);
-      earnings.profit = Money.add(earnings.profit, net);
+      earnings.profit = Money.add(earnings.profit, Money.sub(row.increases, row.decreases));
+      // A year-end close moves profit out of unclosed earnings into retained earnings.
+      earnings.transfers = Money.add(earnings.transfers, row.transfer_net);
       continue;
     }
     if (row.account_type !== 'EQUITY') continue;
@@ -87,7 +90,7 @@ export function buildChangesInEquity(rows: ChangesInEquityRow[]): ChangesInEquit
     if (!isZero(m)) components.push({ accountId: row.account_id, accountCode: row.account_code, name: row.account_name, ...m });
   }
 
-  earnings.closing = Money.add(earnings.opening, earnings.profit);
+  earnings.closing = Money.sum([earnings.opening, earnings.profit, earnings.transfers]);
   if (!isZero(earnings)) components.push({ accountId: null, accountCode: null, name: UNCLOSED_EARNINGS, ...earnings });
 
   const sumOf = (k: keyof EquityMovements) => Money.sum(components.map((c) => c[k]));

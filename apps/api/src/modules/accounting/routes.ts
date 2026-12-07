@@ -14,6 +14,7 @@ import {
   type CashFlowClassification, type CashFlowLine,
 } from './cash-flow.js';
 import { buildChangesInEquity, type EquityMovements } from './changes-in-equity.js';
+import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildTrialBalance } from './trial-balance.js';
 
@@ -1545,6 +1546,13 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
+    if (original.source === YEAR_END_CLOSE_SOURCE) {
+      // The statements treat closing journals specially; a reversal of one
+      // would read as income and expenses. Close again after adjusting instead.
+      reply.code(400).send({ error: "A year-end closing journal can't be reversed; post the adjustment and close the year again" });
+      return;
+    }
+
     // Validate reversal date period
     const periodResult = await fastify.pg.query(
       `SELECT p.id, p.state FROM period p
@@ -1724,6 +1732,162 @@ export async function accountingRoutes(fastify: any) {
     );
 
     reply.send({ rules: result.rows });
+  });
+
+  // ==================== YEAR-END CLOSE ====================
+
+  // Close a fiscal year: one posted journal, dated the year end, takes every
+  // revenue and expense balance of the year to zero against retained earnings.
+  // Closing again later (after a late adjustment) closes only what is left.
+  fastify.post('/entities/:entityId/fiscal-years/:fiscalYearId/close', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), fiscalYearId: z.string().uuid() }),
+      body: z.object({ retainedEarningsAccountId: z.string().uuid() }),
+      response: {
+        201: z.object({
+          journalId: z.string().uuid(),
+          journalNumber: z.string(),
+          fiscalYear: z.number().int(),
+          accountingDate: z.string(),
+          netProfit: z.number(),
+          accountsClosed: z.number().int(),
+        }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+        409: z.object({ error: z.string() }),
+      },
+      tags: ['Period Close'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.period.close')],
+  }, async (request, reply) => {
+    const { entityId, fiscalYearId } = request.params;
+    const { retainedEarningsAccountId } = request.body;
+    const tenantId = request.tenantContext!.tenantId;
+    const userId = (request as any).user.userId;
+
+    const yearResult = await fastify.pg.query(
+      `SELECT fc.year, fc.start_date::text AS start_date, fc.end_date::text AS end_date, le.base_currency
+       FROM fiscal_calendar fc JOIN legal_entity le ON le.id = fc.legal_entity_id
+       WHERE fc.id = $1 AND fc.legal_entity_id = $2 AND le.tenant_id = $3`,
+      [fiscalYearId, entityId, tenantId]
+    );
+    if (yearResult.rows.length === 0) {
+      reply.code(404).send({ error: 'Fiscal year not found' });
+      return;
+    }
+    const fy = yearResult.rows[0] as { year: number; start_date: string; end_date: string; base_currency: string };
+
+    const reAccount = await fastify.pg.query(
+      `SELECT a.account_type FROM account a JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
+       WHERE a.id = $1 AND coa.legal_entity_id = $2`,
+      [retainedEarningsAccountId, entityId]
+    );
+    if (reAccount.rows.length === 0 || reAccount.rows[0].account_type !== 'EQUITY') {
+      reply.code(400).send({ error: 'The retained earnings account must be an equity account of this entity' });
+      return;
+    }
+
+    const yearEndPeriod = await fastify.pg.query(
+      `SELECT id, state FROM period WHERE fiscal_calendar_id = $1 AND $2::date BETWEEN start_date AND end_date`,
+      [fiscalYearId, fy.end_date]
+    );
+    if (yearEndPeriod.rows.length === 0) {
+      reply.code(409).send({ error: `No period of FY${fy.year} covers its last day (${fy.end_date})` });
+      return;
+    }
+    if (!['OPEN', 'SOFT_CLOSE'].includes(yearEndPeriod.rows[0].state)) {
+      reply.code(409).send({ error: `The period containing ${fy.end_date} is ${yearEndPeriod.rows[0].state}; reopen it to close the year` });
+      return;
+    }
+
+    const label = `Year-end close FY${fy.year}`;
+    const outcome = await fastify.pg.transaction(async (client) => {
+      // One close of a year at a time, so two can't both close the same balances.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('year_end_close:' || $1))`, [fiscalYearId]);
+
+      // Every journal of the year must be posted, reversed or cancelled first:
+      // one posted later would be left open.
+      const pending = await client.query(
+        `SELECT COUNT(*)::int AS n FROM journal_header
+         WHERE legal_entity_id = $1 AND accounting_date BETWEEN $2::date AND $3::date
+           AND status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED')`,
+        [entityId, fy.start_date, fy.end_date]
+      );
+      if (pending.rows[0].n > 0) {
+        return { error: `${pending.rows[0].n} journal(s) dated in FY${fy.year} are not posted or cancelled yet` };
+      }
+
+      // Balances include earlier closing journals of the year.
+      const balances = await client.query(
+        `SELECT a.id AS account_id, a.code AS account_code,
+                SUM(jl.debit_func)::text AS debit, SUM(jl.credit_func)::text AS credit
+         FROM journal_line jl
+         JOIN journal_header jh ON jh.id = jl.journal_id
+         JOIN account a ON a.id = jl.account_id
+         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
+           AND jh.accounting_date BETWEEN $2::date AND $3::date
+           AND a.account_type IN ('REVENUE', 'EXPENSE')
+         GROUP BY a.id, a.code
+         ORDER BY a.code`,
+        [entityId, fy.start_date, fy.end_date]
+      );
+      const entry = buildClosingEntry(balances.rows, retainedEarningsAccountId, label);
+      if (entry.lines.length === 0) {
+        return { error: `Nothing to close: every revenue and expense account of FY${fy.year} is at zero` };
+      }
+
+      const earlier = await client.query(
+        `SELECT COUNT(*)::int AS n FROM journal_header
+         WHERE legal_entity_id = $1 AND source = $2 AND accounting_date BETWEEN $3::date AND $4::date`,
+        [entityId, YEAR_END_CLOSE_SOURCE, fy.start_date, fy.end_date]
+      );
+      const run = earlier.rows[0].n + 1;
+      const journalNumber = run === 1 ? `YEC-${fy.year}` : `YEC-${fy.year}-${run}`;
+
+      const header = await client.query(
+        `INSERT INTO journal_header (
+           tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+           transaction_currency, exchange_rate, functional_currency, description, status, idempotency_key,
+           created_by, posted_by, posted_at
+         ) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 1, $7, $8, 'POSTED', $9, $10, $10, NOW())
+         RETURNING id`,
+        [tenantId, entityId, journalNumber, YEAR_END_CLOSE_SOURCE, fy.end_date, yearEndPeriod.rows[0].id,
+          fy.base_currency, label, `year-end-close:${fiscalYearId}:${run}`, userId]
+      );
+      const journalId = header.rows[0].id as string;
+      for (const [i, line] of entry.lines.entries()) {
+        await client.query(
+          `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func,
+             currency, exchange_rate, description)
+           VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1, $7)`,
+          [journalId, i + 1, line.accountId, Money.toString(line.debit), Money.toString(line.credit), fy.base_currency, line.description]
+        );
+      }
+      await client.query(
+        `INSERT INTO outbox_event (aggregate_type, aggregate_id, event_type, payload, metadata, created_at)
+         VALUES ('journal_entry', $1, 'journal_posted', $2, $3, NOW())`,
+        [
+          journalId,
+          JSON.stringify({ journalId, journalNumber, legalEntityId: entityId, accountingDate: fy.end_date, postedBy: userId }),
+          JSON.stringify({ postedAt: new Date().toISOString(), yearEndClose: { fiscalYearId, fiscalYear: fy.year } }),
+        ]
+      );
+      return { journalId, journalNumber, entry };
+    });
+
+    if ('error' in outcome) {
+      reply.code(409).send({ error: outcome.error as string });
+      return;
+    }
+    reply.code(201).send({
+      journalId: outcome.journalId,
+      journalNumber: outcome.journalNumber,
+      fiscalYear: fy.year,
+      accountingDate: fy.end_date,
+      netProfit: Money.toNumber(outcome.entry.netProfit),
+      accountsClosed: outcome.entry.accountsClosed,
+    });
   });
 
   // ==================== REPORTING ====================
@@ -2036,6 +2200,8 @@ export async function accountingRoutes(fastify: any) {
        WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
          AND jh.accounting_date BETWEEN $2::date AND $3::date
          AND a.account_type IN ('REVENUE', 'EXPENSE')
+         -- The closing journal moves the year's profit to retained earnings; it is not income or expense.
+         AND jh.source <> '${YEAR_END_CLOSE_SOURCE}'
        GROUP BY a.id, a.code, a.name_en, a.account_type, a.pl_classification
        ORDER BY a.code`,
       [entityId, fromDate, toDate]
@@ -2130,6 +2296,9 @@ export async function accountingRoutes(fastify: any) {
        JOIN journal_header jh ON jh.id = jl.journal_id
        JOIN account a ON a.id = jl.account_id
        WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
+         -- A closing journal has no cash effect: leaving it out keeps net profit
+         -- the year's profit rather than zero.
+         AND jh.source <> '${YEAR_END_CLOSE_SOURCE}'
        GROUP BY a.id, a.code, a.name_en, a.account_type, a.cash_flow_classification
        ORDER BY a.code`,
       [entityId, fromDate, toDate]
@@ -2204,11 +2373,12 @@ export async function accountingRoutes(fastify: any) {
     const { fromDate, toDate } = window;
 
     // Posted journals (posted_at stays set on a REVERSED one; its reversal
-    // offsets it). A journal made only of equity lines moves amounts between
-    // equity components: a transfer.
+    // offsets it). A journal made only of equity lines, or a year-end close,
+    // moves amounts between equity components: a transfer.
     const result = await fastify.pg.query(
       `WITH j AS (
-         SELECT jh.id, jh.accounting_date, bool_and(a.account_type = 'EQUITY') AS transfer
+         SELECT jh.id, jh.accounting_date,
+                bool_and(a.account_type = 'EQUITY') OR bool_or(jh.source = '${YEAR_END_CLOSE_SOURCE}') AS transfer
          FROM journal_header jh
          JOIN journal_line jl ON jl.journal_id = jh.id
          JOIN account a ON a.id = jl.account_id
