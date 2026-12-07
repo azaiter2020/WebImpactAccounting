@@ -148,13 +148,7 @@ async function createPostedJournal(
 export async function salesProcurementInventoryRoutes(fastify: any) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
-    const user = (request as any).user;
-    request.tenantContext = {
-      tenantId: user.tenantId,
-      entityId: user.entityId,
-      userId: user.userId,
-    };
-    (request as any).tenantContext = request.tenantContext;
+    await fastify.requireTenantContext(request, reply);
   });
 
   fastify.post(

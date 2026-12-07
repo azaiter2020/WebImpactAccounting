@@ -193,14 +193,7 @@ async function createPostedJournal(
 export async function arApCashRoutes(fastify: any) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
-    const user = (request as any).user;
-    const tenantContext = {
-      tenantId: user.tenantId,
-      entityId: user.entityId,
-      userId: user.userId,
-    };
-    request.tenantContext = tenantContext;
-    (request as any).tenantContext = tenantContext;
+    await fastify.requireTenantContext(request, reply);
   });
 
   fastify.post(

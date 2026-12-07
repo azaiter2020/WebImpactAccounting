@@ -11,7 +11,10 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().default(3001),
   HOST: z.string().default('0.0.0.0'),
 
+  // Privileged owner connection: migrations, background jobs, auth lookups, platform admin.
   DATABASE_URL: z.string().url(),
+  // RLS-restricted role (no SUPERUSER/BYPASSRLS) used for all tenant requests.
+  DATABASE_APP_URL: z.string().url(),
   REDIS_URL: z.string().url(),
 
   JWT_SECRET: z.string().min(32),

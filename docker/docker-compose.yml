@@ -47,6 +47,9 @@ services:
     container_name: impact-erp-app
     environment:
       DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:5432/impact_erp
+      # RLS-restricted role (scripts/create-api-db-role.sql). Must connect directly or via a
+      # session-mode pooler: per-request tenant settings are session-level.
+      DATABASE_APP_URL: postgresql://impact_api:impact_api@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
       NODE_ENV: development
       JWT_SECRET_FILE: /run/secrets/jwt_secret
@@ -85,6 +88,9 @@ services:
     container_name: impact-erp-worker
     environment:
       DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:5432/impact_erp
+      # RLS-restricted role (scripts/create-api-db-role.sql). Must connect directly or via a
+      # session-mode pooler: per-request tenant settings are session-level.
+      DATABASE_APP_URL: postgresql://impact_api:impact_api@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
       NODE_ENV: development
     depends_on:

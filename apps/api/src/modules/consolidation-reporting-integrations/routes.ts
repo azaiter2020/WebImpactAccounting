@@ -77,14 +77,7 @@ const DataJobSchema = z.object({
 export async function consolidationReportingIntegrationsRoutes(fastify: any) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
-    const user = (request as any).user;
-    const tenantContext = {
-      tenantId: user.tenantId,
-      entityId: user.entityId,
-      userId: user.userId,
-    };
-    request.tenantContext = tenantContext;
-    (request as any).tenantContext = tenantContext;
+    await fastify.requireTenantContext(request, reply);
   });
 
   fastify.post(

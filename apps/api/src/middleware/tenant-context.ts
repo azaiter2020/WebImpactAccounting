@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { UUID } from '@impact-erp/domain';
+import { setDbTenantContext } from '../plugins/database.js';
 
 export interface TenantContext {
   tenantId: UUID;
@@ -41,6 +42,8 @@ export async function requireTenantContext(
   // Membership is checked when tokens are issued (login/refresh); access tokens
   // are short-lived, so it is not re-checked on every request.
   request.tenantContext = { tenantId: user.tenantId, entityId: user.entityId ?? null, userId: user.userId };
+  // Scope this request's database session to the tenant (enforced by RLS).
+  setDbTenantContext(user.tenantId, user.entityId ?? null);
 }
 
 /** @deprecated alias kept for existing imports; use requireTenantContext. */
@@ -76,4 +79,5 @@ export async function requireEntityContext(
     throw new Error('Entity not found');
   }
   ctx.entityId = entityId as UUID;
+  setDbTenantContext(ctx.tenantId, entityId);
 }

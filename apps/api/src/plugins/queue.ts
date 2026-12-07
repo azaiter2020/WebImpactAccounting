@@ -42,7 +42,7 @@ async function queuePlugin(fastify: any) {
   boss.work('journal_posted', { teamSize: 4 }, async (job) => {
     const { journalId, legalEntityId } = job.data;
     fastify.log.info({ journalId, legalEntityId }, 'Processing journal_posted event');
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       `INSERT INTO outbox_event (
         aggregate_type, aggregate_id, event_type, payload, metadata
       ) VALUES ('journal',$1,'journal_posted',$2,$3)
@@ -83,13 +83,13 @@ async function queuePlugin(fastify: any) {
 
   boss.work('report_run', { teamSize: 2 }, async (job) => {
     const { reportRunId, tenantId } = job.data;
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       `UPDATE report_run
        SET status = 'PROCESSING', started_at = NOW()
        WHERE id = $1 AND tenant_id = $2`,
       [reportRunId, tenantId]
     );
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       `UPDATE report_run
        SET status = 'COMPLETED', completed_at = NOW()
        WHERE id = $1 AND tenant_id = $2`,
@@ -99,7 +99,7 @@ async function queuePlugin(fastify: any) {
 
   boss.work('webhook_delivery', { teamSize: 4 }, async (job) => {
     const { deliveryId, tenantId } = job.data;
-    const delivery = await fastify.pg.query(
+    const delivery = await fastify.pg.system.query(
       `SELECT d.id, d.payload, d.event_type, s.endpoint_url
        FROM webhook_delivery d
        JOIN webhook_subscription s ON s.id = d.subscription_id
@@ -114,7 +114,7 @@ async function queuePlugin(fastify: any) {
         headers: { 'Content-Type': 'application/json', 'X-Impact-Event': row.event_type },
         body: JSON.stringify(row.payload),
       });
-      await fastify.pg.query(
+      await fastify.pg.system.query(
         `UPDATE webhook_delivery
          SET status = $1, attempts = attempts + 1, last_http_status = $2,
              delivered_at = CASE WHEN $3 THEN NOW() ELSE NULL END,
@@ -130,7 +130,7 @@ async function queuePlugin(fastify: any) {
         ]
       );
     } catch (error) {
-      await fastify.pg.query(
+      await fastify.pg.system.query(
         `UPDATE webhook_delivery
          SET status = 'FAILED', attempts = attempts + 1,
              last_error = $1, next_attempt_at = NOW() + interval '5 minutes'
@@ -141,7 +141,7 @@ async function queuePlugin(fastify: any) {
   });
 
   boss.work('data_import', { teamSize: 2 }, async (job) => {
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       `UPDATE data_import SET status = 'COMPLETED', summary = '{"queued":true}', updated_at = NOW()
        WHERE id = $1 AND tenant_id = $2`,
       [job.data.importId, job.data.tenantId]
@@ -149,7 +149,7 @@ async function queuePlugin(fastify: any) {
   });
 
   boss.work('data_export', { teamSize: 2 }, async (job) => {
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       `UPDATE data_export SET status = 'COMPLETED'
        WHERE id = $1 AND tenant_id = $2`,
       [job.data.exportId, job.data.tenantId]

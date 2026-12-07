@@ -235,6 +235,8 @@ function canAssignRoles(user: any): boolean {
 
 export async function identityRoutes(fastify: any) {
   // ==================== Public routes ====================
+  // These run before a tenant is known, so they use the privileged connection
+  // (fastify.pg.system) and must scope every query by user id explicitly.
 
   fastify.post('/login', {
     schema: {
@@ -261,7 +263,7 @@ export async function identityRoutes(fastify: any) {
   }, async (request, reply) => {
     const { email, password, tenantId, mfaCode, mfaRecoveryCode } = request.body;
 
-    const result = await fastify.pg.query(
+    const result = await fastify.pg.system.query(
       'SELECT id, email, password_hash, mfa_enabled, mfa_methods, recovery_codes, status, profile, locked_until FROM "user" WHERE email = $1',
       [email.toLowerCase()]
     );
@@ -278,7 +280,7 @@ export async function identityRoutes(fastify: any) {
       return;
     }
 
-    const recordFailure = () => fastify.pg.query(
+    const recordFailure = () => fastify.pg.system.query(
       `UPDATE "user" SET failed_login_attempts = failed_login_attempts + 1,
          locked_until = CASE WHEN failed_login_attempts + 1 >= ${MAX_FAILED_ATTEMPTS} THEN NOW() + INTERVAL '30 minutes' ELSE locked_until END
        WHERE id = $1`,
@@ -308,7 +310,7 @@ export async function identityRoutes(fastify: any) {
           reply.code(401).send({ error: 'Invalid recovery code' });
           return;
         }
-        await fastify.pg.query(
+        await fastify.pg.system.query(
           'UPDATE "user" SET recovery_codes = array_remove(recovery_codes, $1) WHERE id = $2',
           [hash, user.id]
         );
@@ -326,18 +328,18 @@ export async function identityRoutes(fastify: any) {
       mfaVerified = true;
     }
 
-    const claims = await resolveSessionClaims(fastify.pg, user.id, tenantId);
+    const claims = await resolveSessionClaims(fastify.pg.system, user.id, tenantId);
     if (!claims) {
       reply.code(403).send({ error: tenantId ? 'No active membership in this tenant' : 'No active tenant membership' });
       return;
     }
 
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       'UPDATE "user" SET failed_login_attempts = 0, locked_until = NULL, last_login_at = NOW() WHERE id = $1',
       [user.id]
     );
 
-    const tokens = await issueTokens(fastify.pg, user, claims, mfaVerified);
+    const tokens = await issueTokens(fastify.pg.system, user, claims, mfaVerified);
     const profile = profileFields(user.profile);
 
     reply.send({
@@ -385,7 +387,7 @@ export async function identityRoutes(fastify: any) {
       return;
     }
 
-    const result = await fastify.pg.query(
+    const result = await fastify.pg.system.query(
       'SELECT id, email, status, refresh_token_hash FROM "user" WHERE id = $1',
       [payload.sub]
     );
@@ -397,13 +399,13 @@ export async function identityRoutes(fastify: any) {
       return;
     }
 
-    const claims = await resolveSessionClaims(fastify.pg, user.id, payload.tenant_id);
+    const claims = await resolveSessionClaims(fastify.pg.system, user.id, payload.tenant_id);
     if (!claims) {
       reply.code(401).send({ error: 'No active tenant membership' });
       return;
     }
 
-    reply.send(await issueTokens(fastify.pg, user, claims, payload.mfa_verified === true));
+    reply.send(await issueTokens(fastify.pg.system, user, claims, payload.mfa_verified === true));
   });
 
   fastify.post('/logout', {
@@ -417,7 +419,7 @@ export async function identityRoutes(fastify: any) {
     preHandler: [authenticateToken],
   }, async (request, reply) => {
     const user = (request as any).user;
-    await fastify.pg.query(
+    await fastify.pg.system.query(
       'UPDATE "user" SET refresh_token_hash = NULL WHERE id = $1',
       [user.userId]
     );
@@ -685,7 +687,9 @@ export async function identityRoutes(fastify: any) {
         }
       }
 
-      const existing = await fastify.pg.query('SELECT id FROM "user" WHERE email = $1', [email.toLowerCase()]);
+      // The new user has no membership yet, so RLS would hide/forbid the row: create the
+      // user, membership and roles with the system connection, scoped to tenantId explicitly.
+      const existing = await fastify.pg.system.query('SELECT id FROM "user" WHERE email = $1', [email.toLowerCase()]);
       if (existing.rows.length > 0) {
         reply.code(400).send({ error: 'Email already registered' });
         return;
@@ -693,7 +697,7 @@ export async function identityRoutes(fastify: any) {
 
       const passwordHash = password ? await argon2.hash(password) : null;
 
-      const created = await fastify.pg.transaction(async (client: any) => {
+      const created = await fastify.pg.system.transaction(async (client: any) => {
         const result = await client.query(
           `INSERT INTO "user" (email, email_verified, password_hash, profile, status, created_at, updated_at)
            VALUES ($1, true, $2, $3, 'ACTIVE', NOW(), NOW())
