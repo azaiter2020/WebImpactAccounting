@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { addComparativeColumn, comparisonWindow, dayBefore, totalsVariance, varianceOf, yearBefore, type Query } from './statements.js';
+import { addComparativeColumn, comparisonWindow, markProfitAndLossFavourable, dayBefore, totalsVariance, varianceOf, yearBefore, type Query } from './statements.js';
 
 const noDb: Query = async () => { throw new Error('no database here'); };
 
@@ -83,6 +83,49 @@ describe('addComparativeColumn', () => {
   it('leaves lists that are not account lines alone', () => {
     const current = { components: [{ accountCode: '3000', opening: 1 }] };
     expect(addComparativeColumn(current, { components: [{ accountCode: '3000', opening: 9 }] })).toEqual(current);
+  });
+
+  it('gives each equity component its comparison movements and their variances', () => {
+    const c = (id: string | null, name: string, opening: number, closing: number) => ({ accountId: id, accountCode: id, name, opening, closing });
+    const current = { components: [c('cap', 'Capital', 1000, 1000), c(null, 'Unclosed earnings', 440, 770)] };
+    const before = { components: [c('cap', 'Capital', 0, 1000), c('res', 'Reserve', 5, 0)] };
+    expect(addComparativeColumn(current, before).components).toEqual([
+      { ...c('cap', 'Capital', 1000, 1000), comparative: { opening: 0, closing: 1000 },
+        variance: { opening: { amount: 1000, percent: null }, closing: { amount: 0, percent: 0 } } },
+      { ...c(null, 'Unclosed earnings', 440, 770), comparative: { opening: 0, closing: 0 },
+        variance: { opening: { amount: 440, percent: null }, closing: { amount: 770, percent: null } } },
+      { ...c('res', 'Reserve', 0, 0), comparative: { opening: 5, closing: 0 },
+        variance: { opening: { amount: -5, percent: -100 }, closing: { amount: 0, percent: null } } },
+    ]);
+  });
+});
+
+describe('markProfitAndLossFavourable', () => {
+  it('calls a change favourable when it raises profit', () => {
+    const line = (amount: number, variance: number) => ({ accountCode: 'x', amount, variance });
+    const merged = {
+      revenue: { accounts: [line(5, 2), line(1, -1)], total: 6 },
+      costOfSales: { accounts: [line(5, 2), line(1, -1), line(1, 0)], total: 7 },
+      otherComprehensiveIncome: { notReclassified: { accounts: [line(3, 3)], total: 3 }, total: 3 },
+      netProfit: 1,
+    };
+    const { body, variance } = markProfitAndLossFavourable(merged, {
+      'revenue.total': { amount: 1, percent: 20 },
+      'costOfSales.total': { amount: 1, percent: 20 },
+      netProfit: { amount: -1, percent: -50 },
+      'otherComprehensiveIncome.total': { amount: 0, percent: null },
+    });
+    const marks = (s: { accounts: Array<{ varianceFavourable?: boolean | null }> }) => s.accounts.map((l) => l.varianceFavourable);
+    expect(marks(body.revenue)).toEqual([true, false]);
+    expect(marks(body.costOfSales)).toEqual([false, true, null]);
+    expect(marks(body.otherComprehensiveIncome.notReclassified)).toEqual([true]);
+    expect(body.netProfit).toBe(1);
+    expect(variance).toEqual({
+      'revenue.total': { amount: 1, percent: 20, favourable: true },
+      'costOfSales.total': { amount: 1, percent: 20, favourable: false },
+      netProfit: { amount: -1, percent: -50, favourable: false },
+      'otherComprehensiveIncome.total': { amount: 0, percent: null, favourable: null },
+    });
   });
 });
 
@@ -217,6 +260,13 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
       'otherComprehensiveIncome.total': { amount: 0, percent: null },
     });
     expect(b.variance).not.toHaveProperty('fromDate');
+    // Favourable: by the effect on profit.
+    const marks = (section: any) => section.accounts.map((a: any) => a.varianceFavourable);
+    expect([marks(b.revenue), marks(b.costOfSales), marks(b.otherIncome), marks(b.administrativeExpenses)])
+      .toEqual([[true], [false], [false], [false]]);
+    expect(b.variance).toMatchObject({
+      netProfit: { favourable: true }, 'costOfSales.total': { favourable: false }, 'otherComprehensiveIncome.total': { favourable: null },
+    });
 
     const bs = (await report('balance-sheet', 'accountingDate=2026-12-31&compareTo=PREVIOUS_YEAR')).body;
     expect(bs.assets.current.accounts[0]).toMatchObject({ amount: 1770, comparativeAmount: 1240, variance: 530, variancePercent: 42.74 });
@@ -225,6 +275,16 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
 
     const soce = (await report('changes-in-equity', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
     expect(soce.variance).toMatchObject({ 'total.closing': { amount: 530, percent: 42.74 }, 'total.profit': { amount: 90, percent: 37.5 } });
+    // Each component: capital was contributed in December 2025, and earnings since stay unclosed.
+    const capital = soce.components.find((c: any) => c.accountCode === '3000');
+    expect(capital).toMatchObject({
+      opening: 1000, contributions: 0, closing: 1000,
+      comparative: { opening: 0, contributions: 1000, closing: 1000 },
+      variance: { contributions: { amount: -1000, percent: -100 }, closing: { amount: 0, percent: 0 } },
+    });
+    const earnings = soce.components.find((c: any) => c.accountId === null);
+    expect(earnings).toMatchObject({ comparative: { profit: 240 }, variance: { profit: { amount: 90, percent: 37.5 } } });
+    expect(bs.variance['equity.total']).not.toHaveProperty('favourable');
 
     const cf = (await report('cash-flow', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
     expect(cf.financing.accounts[0]).toMatchObject({ amount: 0, comparativeAmount: 1000, variance: -1000, variancePercent: -100 });
@@ -295,5 +355,6 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
     expect(res.body.comparative.total).toMatchObject({ opening: 0, profit: 240, contributions: 1000, closing: 1240 });
     expect(res.body.comparative.fromDate).toBe('2025-12-01');
     expect(res.body.components[0]).not.toHaveProperty('comparativeAmount');
+    expect(res.body.comparative.components[0]).not.toHaveProperty('variance');
   });
 });

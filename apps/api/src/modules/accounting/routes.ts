@@ -12,7 +12,7 @@ import {
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS, type CashFlowClassification } from './cash-flow.js';
 import {
   addComparativeColumn, balanceSheetBody, cashFlowBody, changesInEquityBody, comparisonDate, comparisonWindow,
-  profitAndLossBody, totalsVariance, FLOW_COMPARISONS, POINT_COMPARISONS, type Query,
+  markProfitAndLossFavourable, profitAndLossBody, totalsVariance, FLOW_COMPARISONS, POINT_COMPARISONS, type Query, type Variance,
 } from './statements.js';
 import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 import { buildTrialBalance } from './trial-balance.js';
@@ -223,7 +223,9 @@ const ComparisonColumnsSchema = {
   variancePercent: z.number().nullable().optional(),
 };
 // The variance of each total and subtotal, keyed by its path ("netProfit", "assets.current.total").
-const TotalsVarianceSchema = z.record(z.string(), z.object({ amount: z.number(), percent: z.number().nullable() }));
+// On the P&L, favourable says whether the change raises profit (null: no change).
+const VarianceSchema = z.object({ amount: z.number(), percent: z.number().nullable(), favourable: z.boolean().nullable().optional() });
+const TotalsVarianceSchema = z.record(z.string(), VarianceSchema);
 const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
 const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.number() });
 
@@ -239,7 +241,10 @@ const EquityMovementsSchema = {
 };
 
 const ProfitAndLossSectionSchema = z.object({
-  accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema })),
+  accounts: z.array(z.object({
+    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema,
+    varianceFavourable: z.boolean().nullable().optional(),
+  })),
   total: z.number(),
 });
 
@@ -2179,7 +2184,13 @@ export async function accountingRoutes(fastify: any) {
   // The flow statements (P&L, cash flow, changes in equity) share the window
   // options and the comparison: each is built for the report window and, with
   // compareTo, again for the comparison window.
-  const flowStatement = <T extends object>(name: string, build: (q: Query, entityId: string, from: string, to: string) => Promise<T>) =>
+  const flowStatement = <T extends object>(
+    name: string,
+    build: (q: Query, entityId: string, from: string, to: string) => Promise<T>,
+    // Statement-specific marks on the merged body and the totals' variances.
+    annotate: (merged: T, variance: Record<string, Variance>) => { body: T; variance: Record<string, Variance> } =
+      (body, variance) => ({ body, variance })
+  ) =>
     async (request: any, reply: any) => {
       const { entityId } = request.params;
       const { currency, compareTo } = request.query;
@@ -2208,11 +2219,12 @@ export async function accountingRoutes(fastify: any) {
         return;
       }
       const comparative = await build(q, entityId, other.fromDate, other.toDate);
+      const marked = annotate(addComparativeColumn(body, comparative), totalsVariance(body, comparative));
       reply.send({
-        ...addComparativeColumn(body, comparative),
+        ...marked.body,
         currency: baseCurrency,
         comparative: { ...comparative, currency: baseCurrency },
-        variance: totalsVariance(body, comparative),
+        variance: marked.variance,
       });
     };
 
@@ -2254,7 +2266,7 @@ export async function accountingRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, flowStatement('profit and loss statement', profitAndLossBody));
+  }, flowStatement('profit and loss statement', profitAndLossBody, markProfitAndLossFavourable));
 
   // Cash flow statement, indirect method: net profit adjusted by the movements
   // of every non-cash account, grouped by each account's cash flow
@@ -2307,6 +2319,9 @@ export async function accountingRoutes(fastify: any) {
       accountCode: z.string().nullable(),
       name: z.string(),
       ...EquityMovementsSchema,
+      // With compareTo: the component's movements in the comparison, and the variance of each.
+      comparative: z.object(EquityMovementsSchema).optional(),
+      variance: z.record(z.string(), VarianceSchema).optional(),
     })),
     total: z.object(EquityMovementsSchema),
   });

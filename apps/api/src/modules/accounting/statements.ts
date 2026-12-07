@@ -296,6 +296,8 @@ export interface Variance {
   amount: number;
   /** The change as a percentage of the comparative's size (2 decimals); null when the comparative is zero. */
   percent: number | null;
+  /** P&L only: whether the change raises profit; null when there is no change. */
+  favourable?: boolean | null;
 }
 
 /** current - comparative, and that as a percentage of |comparative|: positive is an increase. */
@@ -314,14 +316,22 @@ type Line = {
 };
 const isLine = (x: unknown): x is Line => !!x && typeof x === 'object' && 'accountCode' in x && 'amount' in x;
 
+/** A component of the statement of changes in equity: a name and its movements, no single amount. */
+type Component = { accountId: string | null; accountCode: string | null; name: string } & Record<string, unknown>;
+const isComponent = (x: unknown): x is Component => !!x && typeof x === 'object' && 'name' in x && 'closing' in x && !('amount' in x);
+const COMPONENT_LABELS = ['accountId', 'accountCode', 'name'];
+
 /**
  * Adds the comparison and variance columns to a statement body: every account
  * line gets comparativeAmount (zero when the account had no amount then),
  * variance and variancePercent, and accounts that appear only in the
  * comparison get a line with a zero amount, so both columns list the same
- * accounts. Totals and subtotals come from the comparative statement itself
- * (and their variances from totalsVariance). Lists of lines are matched by
- * path, so both bodies must be the same statement.
+ * accounts. A component of the statement of changes in equity gets
+ * comparative (its movements in the comparison, zero when it had none) and
+ * variance (one per movement), components only in the comparison included.
+ * Totals and subtotals come from the comparative statement itself (and their
+ * variances from totalsVariance). Lists of lines are matched by path, so both
+ * bodies must be the same statement.
  */
 export function addComparativeColumn<T>(current: T, comparative: T): T {
   return merge(current, comparative) as T;
@@ -329,6 +339,7 @@ export function addComparativeColumn<T>(current: T, comparative: T): T {
 
 function merge(cur: unknown, prev: unknown): unknown {
   if (Array.isArray(cur) && Array.isArray(prev)) {
+    if ([...cur, ...prev].some(isComponent)) return mergeComponents(cur as Component[], prev as Component[]);
     if (![...cur, ...prev].some(isLine)) return cur;
     const key = (l: Line) => l.accountId ?? l.accountCode;
     const before = new Map((prev as Line[]).map((l) => [key(l), l]));
@@ -347,6 +358,64 @@ function merge(cur: unknown, prev: unknown): unknown {
     return Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, merge(v, (prev as Record<string, unknown>)[k])]));
   }
   return cur;
+}
+
+function mergeComponents(cur: Component[], prev: Component[]): Component[] {
+  const key = (c: Component) => c.accountId ?? c.name;
+  const movements = (c: Component) =>
+    Object.fromEntries(Object.entries(c).filter(([k, v]) => !COMPONENT_LABELS.includes(k) && typeof v === 'number')) as Record<string, number>;
+  const zeroed = (m: Record<string, number>) => Object.fromEntries(Object.keys(m).map((k) => [k, 0])) as Record<string, number>;
+  const before = new Map(prev.map((c) => [key(c), c]));
+  const now = new Set(cur.map(key));
+  const withColumns = (c: Component, current: Record<string, number>, comparative: Record<string, number>) => ({
+    ...c,
+    ...current,
+    comparative,
+    variance: Object.fromEntries(Object.keys(current).map((k) => [k, varianceOf(current[k] ?? 0, comparative[k] ?? 0)])),
+  });
+  const shape = cur[0] ?? prev[0];
+  const empty = shape ? zeroed(movements(shape)) : {};
+  return [
+    ...cur.map((c) => {
+      const p = before.get(key(c));
+      return withColumns(c, movements(c), p ? movements(p) : empty);
+    }),
+    // Components only in the comparison (an account emptied since), in their order.
+    ...prev.filter((c) => !now.has(key(c))).map((c) => withColumns(c, empty, movements(c))),
+  ];
+}
+
+/** P&L sections whose amounts are expenses: an increase lowers profit. */
+const PL_EXPENSE_SECTIONS = ['costOfSales', 'distributionCosts', 'administrativeExpenses', 'otherExpenses', 'unclassifiedExpenses', 'financeCosts', 'incomeTax'];
+
+const favourable = (variance: number, expense: boolean): boolean | null =>
+  variance === 0 ? null : expense ? variance < 0 : variance > 0;
+
+/**
+ * Marks each P&L variance favourable or not, by its effect on profit: more
+ * income, profit or OCI is favourable, more of an expense section is not.
+ * Lines get varianceFavourable; totals get favourable in the variance record.
+ */
+export function markProfitAndLossFavourable<T extends object>(merged: T, variance: Record<string, Variance>): { body: T; variance: Record<string, Variance> } {
+  const isExpense = (path: string) => PL_EXPENSE_SECTIONS.includes(path.split('.')[0] ?? '');
+  const body = Object.fromEntries(
+    Object.entries(merged).map(([k, v]) => {
+      const section = v as { accounts?: Line[] };
+      if (!section || typeof section !== 'object' || Array.isArray(section)) return [k, v];
+      const mark = (s: { accounts?: Line[] }) =>
+        Array.isArray(s.accounts)
+          ? { ...s, accounts: s.accounts.map((l) => ({ ...l, varianceFavourable: favourable(l.variance ?? 0, isExpense(k)) })) }
+          : s;
+      // OCI nests its two sections one level down.
+      const nested = Object.fromEntries(Object.entries(mark(section)).map(([nk, nv]) =>
+        [nk, nv && typeof nv === 'object' && !Array.isArray(nv) ? mark(nv as { accounts?: Line[] }) : nv]));
+      return [k, nested];
+    })
+  ) as T;
+  const marked = Object.fromEntries(
+    Object.entries(variance).map(([path, v]) => [path, { ...v, favourable: favourable(v.amount, isExpense(path)) }])
+  );
+  return { body, variance: marked };
 }
 
 /**
