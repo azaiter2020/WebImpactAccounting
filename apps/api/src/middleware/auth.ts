@@ -68,6 +68,11 @@ export async function authenticateToken(
       payload = oidcPayload as JWTPayloadExtended;
     }
 
+    // Refresh tokens are signed with the same key; they must not work as access tokens.
+    if ((payload as JWTPayload & { type?: string }).type === 'refresh') {
+      throw new Error('Refresh token used as access token');
+    }
+
     const userContext: UserContext = {
       userId: payload.sub as UUID,
       tenantId: payload.tenant_id as UUID,
