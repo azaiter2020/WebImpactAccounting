@@ -11,6 +11,8 @@ const AssetCategorySchema = z.object({
   name: z.string().min(1).max(255),
   depreciationMethod: z.enum(['STRAIGHT_LINE', 'DECLINING_BALANCE', 'UNITS_OF_PRODUCTION']).default('STRAIGHT_LINE'),
   usefulLifeMonths: z.number().int().positive(),
+  // Declining balance: the multiple of the straight-line rate (2 = double declining). Defaults to 2.
+  decliningBalanceFactor: z.number().positive().max(10).optional(),
   residualValueMethod: z.enum(['NONE', 'FIXED', 'PERCENTAGE']).default('NONE'),
   assetAccountId: z.string().uuid().optional(),
   accumulatedDepreciationAccountId: z.string().uuid().optional(),
@@ -195,18 +197,22 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request: any, reply: any) => {
       const body = AssetCategorySchema.parse(request.body);
+      const declining = body.depreciationMethod === 'DECLINING_BALANCE';
+      if (!declining && body.decliningBalanceFactor !== undefined) {
+        return reply.code(400).send({ error: 'decliningBalanceFactor applies only to DECLINING_BALANCE' });
+      }
       const result = await fastify.pg.query(
         `INSERT INTO asset_category (
           tenant_id, legal_entity_id, code, name, depreciation_method,
           useful_life_months, residual_value_method, asset_account_id,
-          accumulated_depreciation_account_id, depreciation_expense_account_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        RETURNING id, code, name, depreciation_method, useful_life_months, is_active`,
+          accumulated_depreciation_account_id, depreciation_expense_account_id, declining_balance_factor
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, is_active`,
         [
           request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
           body.depreciationMethod, body.usefulLifeMonths, body.residualValueMethod,
           body.assetAccountId || null, body.accumulatedDepreciationAccountId || null,
-          body.depreciationExpenseAccountId || null,
+          body.depreciationExpenseAccountId || null, declining ? body.decliningBalanceFactor ?? 2 : null,
         ]
       );
       reply.code(201).send(result.rows[0]);

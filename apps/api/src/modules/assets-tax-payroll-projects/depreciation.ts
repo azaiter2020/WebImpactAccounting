@@ -13,6 +13,8 @@ export interface DepreciableAsset {
   accumulated: MoneyInput;
   inServiceDate: string;
   usefulLifeMonths: number;
+  /** Declining balance only: the multiple of the straight-line rate (2 = double declining). */
+  decliningFactor?: MoneyInput | null | undefined;
 }
 
 /** Calendar months from the in-service month through the run month, both counted. */
@@ -36,6 +38,50 @@ export function straightLineCharge(asset: DepreciableAsset, runDate: string, min
     : Money.round(Money.div(Money.mul(depreciable, months), asset.usefulLifeMonths), minorUnits);
   const remaining = Money.max(0, Money.sub(depreciable, asset.accumulated));
   return Money.max(0, Money.min(remaining, Money.sub(target, asset.accumulated)));
+}
+
+/**
+ * What declining balance has charged by the end of each month in service, up to
+ * `months`: each month, factor / life of the carrying amount (cost less what is
+ * charged so far), or, once it is more, straight-line of what is left over the
+ * months left, so the asset reaches its residual at the end of its life. Each
+ * month is rounded to the currency and never takes the asset below its residual.
+ */
+export function decliningBalanceSchedule(asset: DepreciableAsset, months: number, minorUnits: number): Money[] {
+  const life = asset.usefulLifeMonths;
+  const factor = Money.of(asset.decliningFactor ?? 2);
+  const schedule: Money[] = [];
+  let charged = Money.ZERO;
+  for (let month = 1; month <= Math.min(months, life); month++) {
+    const carrying = Money.sub(asset.cost, charged);
+    const left = Money.max(0, Money.sub(carrying, asset.residual));
+    const declining = Money.div(Money.mul(carrying, factor), life);
+    const straight = Money.div(left, life - month + 1);
+    const charge = Money.min(left, Money.round(Money.max(declining, straight), minorUnits));
+    charged = Money.add(charged, charge);
+    schedule.push(charged);
+  }
+  return schedule;
+}
+
+/**
+ * Declining-balance depreciation to charge in a run: the schedule's total to
+ * the end of the run's month, less what has been charged already. Like
+ * straight-line, a missed month is caught up by the next run.
+ */
+export function decliningBalanceCharge(asset: DepreciableAsset, runDate: string, minorUnits: number): Money {
+  const months = monthsInService(asset.inServiceDate, runDate);
+  const schedule = decliningBalanceSchedule(asset, months, minorUnits);
+  const target = schedule.length > 0 ? schedule[schedule.length - 1]! : Money.ZERO;
+  const remaining = Money.max(0, Money.sub(Money.sub(asset.cost, asset.residual), asset.accumulated));
+  return Money.max(0, Money.min(remaining, Money.sub(target, asset.accumulated)));
+}
+
+/** The charge for a run under the asset's method; null when the method is not supported. */
+export function depreciationCharge(asset: DepreciableAsset, runDate: string, minorUnits: number): Money | null {
+  if (asset.method === 'STRAIGHT_LINE') return straightLineCharge(asset, runDate, minorUnits);
+  if (asset.method === 'DECLINING_BALANCE') return decliningBalanceCharge(asset, runDate, minorUnits);
+  return null;
 }
 
 export interface ChargeLine {
@@ -153,7 +199,7 @@ export async function runDepreciation(fastify: any, input: DepreciationRunInput)
     return await fastify.pg.transaction(async (client: any) => {
       const assets = await client.query(
         `SELECT f.id, f.asset_number, f.acquisition_cost, f.residual_value, f.accumulated_depreciation,
-                f.in_service_date, c.depreciation_method, c.useful_life_months,
+                f.in_service_date, c.depreciation_method, c.useful_life_months, c.declining_balance_factor,
                 c.depreciation_expense_account_id, c.accumulated_depreciation_account_id
          FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
          WHERE f.legal_entity_id = $1 AND f.status = 'ACTIVE' AND f.in_service_date <= $2::date
@@ -165,15 +211,15 @@ export async function runDepreciation(fastify: any, input: DepreciationRunInput)
       const charges: Array<ChargeLine & { asset: any }> = [];
       for (const asset of assets.rows) {
         const skip = (reason: string) => skipped.push({ assetId: asset.id, assetNumber: asset.asset_number, reason });
-        if (asset.depreciation_method !== 'STRAIGHT_LINE') {
+        const amount = depreciationCharge({
+          method: asset.depreciation_method, cost: asset.acquisition_cost, residual: asset.residual_value,
+          accumulated: asset.accumulated_depreciation, inServiceDate: asset.in_service_date,
+          usefulLifeMonths: asset.useful_life_months, decliningFactor: asset.declining_balance_factor,
+        }, input.runDate, minorUnits);
+        if (amount === null) {
           skip(`${asset.depreciation_method} depreciation is not supported yet`);
           continue;
         }
-        const amount = straightLineCharge({
-          method: asset.depreciation_method, cost: asset.acquisition_cost, residual: asset.residual_value,
-          accumulated: asset.accumulated_depreciation, inServiceDate: asset.in_service_date,
-          usefulLifeMonths: asset.useful_life_months,
-        }, input.runDate, minorUnits);
         if (!Money.isPositive(amount)) continue;
         if (!asset.depreciation_expense_account_id || !asset.accumulated_depreciation_account_id) {
           skip('Its asset category has no depreciation expense or accumulated depreciation account');
