@@ -10,6 +10,11 @@ export interface TenantContext {
 declare module 'fastify' {
   interface FastifyRequest {
     tenantContext?: TenantContext;
+    user?: { userId: UUID; tenantId: UUID; entityId: UUID | null; roles: string[]; permissions: string[]; email: string; mfaVerified: boolean };
+  }
+  interface FastifyInstance {
+    authenticateToken: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+    requireTenantContext: () => (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   }
 }
 
