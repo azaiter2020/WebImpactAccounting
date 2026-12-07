@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { Money, type MoneyInput } from '@impact-erp/domain';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
@@ -99,6 +100,22 @@ const PaymentSchema = z.object({
   idempotencyKey: z.string().min(1).max(255),
 });
 
+/**
+ * Invoice totals in exact decimal arithmetic. Each line's net amount
+ * (quantity x unit price) and tax are rounded to storage precision first, so
+ * the header totals equal the sum of the stored line totals to the last digit.
+ */
+export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; taxAmount: MoneyInput }>) {
+  const lineAmounts = lines.map((line) => {
+    const net = Money.round(Money.mul(line.quantity, line.unitPrice));
+    const tax = Money.round(line.taxAmount);
+    return { net, tax, total: Money.add(net, tax) };
+  });
+  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
+  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
+  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
+}
+
 async function createPostedJournal(
   fastify: FastifyInstance,
   request: any,
@@ -110,7 +127,7 @@ async function createPostedJournal(
     idempotencyKey: string;
     source: string;
     documentReference: Record<string, unknown>;
-    lines: Array<{ accountId: string; debit: number; credit: number; customerId?: string; supplierId?: string }>;
+    lines: Array<{ accountId: string; debit: MoneyInput; credit: MoneyInput; customerId?: string; supplierId?: string }>;
   }
 ) {
   const existing = await fastify.pg.query(
@@ -136,9 +153,15 @@ async function createPostedJournal(
 
   const journalNumber = `${params.source}-${Date.now()}`;
   return fastify.pg.transaction(async (client) => {
-    const debit = params.lines.reduce((sum, line) => sum + line.debit, 0);
-    const credit = params.lines.reduce((sum, line) => sum + line.credit, 0);
-    if (Math.abs(debit - credit) > 0.0001) throw new Error('Journal is unbalanced');
+    // Round each line to storage precision first, so the check sees exactly what is stored.
+    const lines = params.lines.map((line) => ({
+      ...line,
+      debit: Money.round(line.debit),
+      credit: Money.round(line.credit),
+    }));
+    if (!Money.eq(Money.sum(lines.map((l) => l.debit)), Money.sum(lines.map((l) => l.credit)))) {
+      throw new Error('Journal is unbalanced');
+    }
 
     const header = await client.query(
       `INSERT INTO journal_header (
@@ -165,8 +188,8 @@ async function createPostedJournal(
       ]
     );
 
-    for (let index = 0; index < params.lines.length; index++) {
-      const line = params.lines[index]!;
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index]!;
       await client.query(
         `INSERT INTO journal_line (
           journal_id, line_number, account_id, debit_txn, credit_txn,
@@ -176,10 +199,10 @@ async function createPostedJournal(
           header.rows[0].id,
           index + 1,
           line.accountId,
-          line.debit || null,
-          line.credit || null,
-          line.debit,
-          line.credit,
+          Money.isZero(line.debit) ? null : Money.toString(line.debit),
+          Money.isZero(line.credit) ? null : Money.toString(line.credit),
+          Money.toString(line.debit),
+          Money.toString(line.credit),
           params.transactionCurrency,
           line.customerId || null,
           line.supplierId || null,
@@ -287,9 +310,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => {
       const body = ArInvoiceSchema.parse(request.body);
-      const subtotal = body.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
-      const taxAmount = body.lines.reduce((sum, line) => sum + line.taxAmount, 0);
-      const total = subtotal + taxAmount;
+      const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
 
       const invoice = await fastify.pg.transaction(async (client) => {
         const existing = await client.query(
@@ -307,13 +328,12 @@ export async function arApCashRoutes(fastify: any) {
           [
             request.tenantContext!.tenantId, request.params.entityId, body.customerId,
             body.invoiceNumber, body.invoiceDate, body.dueDate, body.currency,
-            subtotal, taxAmount, total, body.taxAccountId || null,
+            Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
             body.idempotencyKey, request.tenantContext!.userId,
           ]
         );
         for (let index = 0; index < body.lines.length; index++) {
           const line = body.lines[index]!;
-          const lineTotal = line.quantity * line.unitPrice + line.taxAmount;
           await client.query(
             `INSERT INTO ar_invoice_line (
               invoice_id, line_number, description, quantity, unit_price,
@@ -321,7 +341,8 @@ export async function arApCashRoutes(fastify: any) {
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
             [
               header.rows[0].id, index + 1, line.description || null, line.quantity,
-              line.unitPrice, line.taxCodeId || null, line.taxAmount, lineTotal, line.accountId,
+              line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
+              Money.toString(lineAmounts[index]!.total), line.accountId,
             ]
           );
         }
@@ -353,29 +374,29 @@ export async function arApCashRoutes(fastify: any) {
         'SELECT revenue_account_id, line_total, tax_amount FROM ar_invoice_line WHERE invoice_id = $1',
         [invoice.id]
       );
-      const journalLines: Array<{ accountId: string; debit: number; credit: number; customerId: string }> = [
+      const journalLines: Array<{ accountId: string; debit: MoneyInput; credit: MoneyInput; customerId: string }> = [
         {
           accountId: invoice.customer_account_id,
-          debit: Number(invoice.total_amount),
+          debit: Money.of(invoice.total_amount),
           credit: 0,
           customerId: invoice.customer_id,
         },
       ];
       for (const line of lines.rows) {
-        journalLines.push({ accountId: line.revenue_account_id, debit: 0, credit: Number(line.line_total) - Number(line.tax_amount), customerId: invoice.customer_id });
+        journalLines.push({ accountId: line.revenue_account_id, debit: 0, credit: Money.sub(line.line_total, line.tax_amount), customerId: invoice.customer_id });
       }
-      if (Number(invoice.tax_amount) > 0 && invoice.tax_account_id) {
+      if (Money.isPositive(invoice.tax_amount) && invoice.tax_account_id) {
         journalLines.push({
           accountId: invoice.tax_account_id,
           debit: 0,
-          credit: Number(invoice.tax_amount),
+          credit: Money.of(invoice.tax_amount),
           customerId: invoice.customer_id,
         });
-      } else if (Number(invoice.tax_amount) > 0 && lines.rows.length > 0) {
+      } else if (Money.isPositive(invoice.tax_amount) && lines.rows.length > 0) {
         journalLines.push({
           accountId: lines.rows[0].revenue_account_id,
           debit: 0,
-          credit: Number(invoice.tax_amount),
+          credit: Money.of(invoice.tax_amount),
           customerId: invoice.customer_id,
         });
       }
@@ -409,9 +430,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => {
       const body = ApInvoiceSchema.parse(request.body);
-      const subtotal = body.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
-      const taxAmount = body.lines.reduce((sum, line) => sum + line.taxAmount, 0);
-      const total = subtotal + taxAmount;
+      const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const invoice = await fastify.pg.transaction(async (client) => {
         const existing = await client.query(
           'SELECT id, invoice_number, status FROM ap_invoice WHERE legal_entity_id = $1 AND idempotency_key = $2',
@@ -428,7 +447,8 @@ export async function arApCashRoutes(fastify: any) {
           [
             request.tenantContext!.tenantId, request.params.entityId, body.supplierId,
             body.invoiceNumber, body.supplierReference || null, body.invoiceDate, body.dueDate,
-            body.currency, subtotal, taxAmount, total, body.taxAccountId || null,
+            body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total),
+            body.taxAccountId || null,
             body.idempotencyKey, request.tenantContext!.userId,
           ]
         );
@@ -441,8 +461,8 @@ export async function arApCashRoutes(fastify: any) {
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
             [
               header.rows[0].id, index + 1, line.description || null, line.quantity,
-              line.unitPrice, line.taxCodeId || null, line.taxAmount,
-              line.quantity * line.unitPrice + line.taxAmount, line.accountId,
+              line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
+              Money.toString(lineAmounts[index]!.total), line.accountId,
             ]
           );
         }
@@ -473,26 +493,26 @@ export async function arApCashRoutes(fastify: any) {
         'SELECT expense_account_id, line_total, tax_amount FROM ap_invoice_line WHERE invoice_id = $1',
         [invoice.id]
       );
-      const journalLines: Array<{ accountId: string; debit: number; credit: number; supplierId: string }> = [];
+      const journalLines: Array<{ accountId: string; debit: MoneyInput; credit: MoneyInput; supplierId: string }> = [];
       for (const line of lines.rows) {
-        journalLines.push({ accountId: line.expense_account_id, debit: Number(line.line_total) - Number(line.tax_amount), credit: 0, supplierId: invoice.supplier_id });
+        journalLines.push({ accountId: line.expense_account_id, debit: Money.sub(line.line_total, line.tax_amount), credit: 0, supplierId: invoice.supplier_id });
       }
-      if (Number(invoice.tax_amount) > 0 && invoice.tax_account_id) {
+      if (Money.isPositive(invoice.tax_amount) && invoice.tax_account_id) {
         journalLines.push({
           accountId: invoice.tax_account_id,
-          debit: Number(invoice.tax_amount),
+          debit: Money.of(invoice.tax_amount),
           credit: 0,
           supplierId: invoice.supplier_id,
         });
-      } else if (Number(invoice.tax_amount) > 0 && lines.rows.length > 0) {
+      } else if (Money.isPositive(invoice.tax_amount) && lines.rows.length > 0) {
         journalLines.push({
           accountId: lines.rows[0].expense_account_id,
-          debit: Number(invoice.tax_amount),
+          debit: Money.of(invoice.tax_amount),
           credit: 0,
           supplierId: invoice.supplier_id,
         });
       }
-      journalLines.push({ accountId: invoice.supplier_account_id, debit: 0, credit: Number(invoice.total_amount), supplierId: invoice.supplier_id });
+      journalLines.push({ accountId: invoice.supplier_account_id, debit: 0, credit: Money.of(invoice.total_amount), supplierId: invoice.supplier_id });
       // One transaction (the request's queries share a connection), so a
       // rejected status change can't leave a posted journal behind.
       const journal = await fastify.pg.transaction(async () => {
@@ -522,8 +542,9 @@ export async function arApCashRoutes(fastify: any) {
     async (request, reply) => {
       const body = ReceiptSchema.parse(request.body);
       const allocations = body.allocations || [];
-      const allocationTotal = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
-      if (allocationTotal > body.amount) {
+      const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
+      const amount = Money.round(body.amount);
+      if (Money.gt(allocationTotal, amount)) {
         return reply.code(400).send({ error: 'Allocation total exceeds receipt amount' });
       }
 
@@ -555,8 +576,8 @@ export async function arApCashRoutes(fastify: any) {
           RETURNING id, receipt_number, status`,
           [
             request.tenantContext!.tenantId, request.params.entityId, body.customerId,
-            body.receiptNumber, body.receiptDate, body.currency, body.amount,
-            body.amount - allocationTotal, body.paymentMethod, body.reference || null,
+            body.receiptNumber, body.receiptDate, body.currency, Money.toString(amount),
+            Money.toString(Money.sub(amount, allocationTotal)), body.paymentMethod, body.reference || null,
             body.idempotencyKey, request.tenantContext!.userId,
           ]
         );
@@ -568,15 +589,16 @@ export async function arApCashRoutes(fastify: any) {
             [allocation.invoiceId, body.customerId, request.params.entityId]
           );
           if (invoice.rows.length === 0) throw new Error('Receivable invoice not found');
-          const openAmount = Number(invoice.rows[0].total_amount) - Number(invoice.rows[0].paid_amount);
-          if (allocation.amount > openAmount) throw new Error('Receipt allocation exceeds open invoice amount');
+          const openAmount = Money.sub(invoice.rows[0].total_amount, invoice.rows[0].paid_amount);
+          const allocated = Money.round(allocation.amount);
+          if (Money.gt(allocated, openAmount)) throw new Error('Receipt allocation exceeds open invoice amount');
           await client.query(
             'INSERT INTO ar_receipt_allocation (receipt_id, invoice_id, amount, created_by) VALUES ($1,$2,$3,$4)',
-            [header.rows[0].id, allocation.invoiceId, allocation.amount, request.tenantContext!.userId]
+            [header.rows[0].id, allocation.invoiceId, Money.toString(allocated), request.tenantContext!.userId]
           );
           await client.query(
             'UPDATE ar_invoice SET paid_amount = paid_amount + $1, status = CASE WHEN paid_amount + $1 >= total_amount THEN $$PAID$$ ELSE $$POSTED$$ END, updated_at = NOW() WHERE id = $2',
-            [allocation.amount, allocation.invoiceId]
+            [Money.toString(allocated), allocation.invoiceId]
           );
         }
         return header.rows[0];
@@ -591,8 +613,8 @@ export async function arApCashRoutes(fastify: any) {
         source: 'AR_RECEIPT',
         documentReference: { receiptId: receipt.id, receiptNumber: body.receiptNumber },
         lines: [
-          { accountId: cashAccount.rows[0].gl_account_id, debit: body.amount, credit: 0 },
-          { accountId: customer.rows[0].account_id, debit: 0, credit: body.amount, customerId: body.customerId! },
+          { accountId: cashAccount.rows[0].gl_account_id, debit: amount, credit: 0 },
+          { accountId: customer.rows[0].account_id, debit: 0, credit: amount, customerId: body.customerId! },
         ],
       });
       await fastify.pg.query('UPDATE ar_receipt SET journal_id = $1 WHERE id = $2', [journal.id, receipt.id]);
@@ -606,8 +628,9 @@ export async function arApCashRoutes(fastify: any) {
     async (request, reply) => {
       const body = PaymentSchema.parse(request.body);
       const allocations = body.allocations || [];
-      const allocationTotal = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
-      if (allocationTotal > body.amount) {
+      const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
+      const amount = Money.round(body.amount);
+      if (Money.gt(allocationTotal, amount)) {
         return reply.code(400).send({ error: 'Allocation total exceeds payment amount' });
       }
 
@@ -639,8 +662,8 @@ export async function arApCashRoutes(fastify: any) {
           RETURNING id, payment_number, status`,
           [
             request.tenantContext!.tenantId, request.params.entityId, body.supplierId,
-            body.paymentNumber, body.paymentDate, body.currency, body.amount,
-            body.amount - allocationTotal, body.paymentMethod, body.reference || null,
+            body.paymentNumber, body.paymentDate, body.currency, Money.toString(amount),
+            Money.toString(Money.sub(amount, allocationTotal)), body.paymentMethod, body.reference || null,
             body.idempotencyKey, request.tenantContext!.userId,
           ]
         );
@@ -651,15 +674,16 @@ export async function arApCashRoutes(fastify: any) {
             [allocation.invoiceId, body.supplierId, request.params.entityId]
           );
           if (invoice.rows.length === 0) throw new Error('Payable invoice not found');
-          const openAmount = Number(invoice.rows[0].total_amount) - Number(invoice.rows[0].paid_amount);
-          if (allocation.amount > openAmount) throw new Error('Payment allocation exceeds open invoice amount');
+          const openAmount = Money.sub(invoice.rows[0].total_amount, invoice.rows[0].paid_amount);
+          const allocated = Money.round(allocation.amount);
+          if (Money.gt(allocated, openAmount)) throw new Error('Payment allocation exceeds open invoice amount');
           await client.query(
             'INSERT INTO ap_payment_allocation (payment_id, invoice_id, amount, created_by) VALUES ($1,$2,$3,$4)',
-            [header.rows[0].id, allocation.invoiceId, allocation.amount, request.tenantContext!.userId]
+            [header.rows[0].id, allocation.invoiceId, Money.toString(allocated), request.tenantContext!.userId]
           );
           await client.query(
             'UPDATE ap_invoice SET paid_amount = paid_amount + $1, status = CASE WHEN paid_amount + $1 >= total_amount THEN $$PAID$$ ELSE $$POSTED$$ END, updated_at = NOW() WHERE id = $2',
-            [allocation.amount, allocation.invoiceId]
+            [Money.toString(allocated), allocation.invoiceId]
           );
         }
         return header.rows[0];
@@ -674,8 +698,8 @@ export async function arApCashRoutes(fastify: any) {
         source: 'AP_PAYMENT',
         documentReference: { paymentId: payment.id, paymentNumber: body.paymentNumber },
         lines: [
-          { accountId: supplier.rows[0].account_id, debit: body.amount, credit: 0, supplierId: body.supplierId! },
-          { accountId: cashAccount.rows[0].gl_account_id, debit: 0, credit: body.amount },
+          { accountId: supplier.rows[0].account_id, debit: amount, credit: 0, supplierId: body.supplierId! },
+          { accountId: cashAccount.rows[0].gl_account_id, debit: 0, credit: amount },
         ],
       });
       await fastify.pg.query('UPDATE ap_payment SET journal_id = $1 WHERE id = $2', [journal.id, payment.id]);

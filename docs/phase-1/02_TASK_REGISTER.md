@@ -50,7 +50,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 | T-003 | F-02 | Configure ESLint, Prettier, TypeScript strict, Husky | Tech Lead | DONE | T-001 | 8 | — | `eslint.config.js`, `.prettierrc`, strict TS (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`), `.husky/pre-commit`. Typecheck clean; lint 0 errors (≈140 warnings) | Y |
 | T-004 | F-03 | Testcontainers + Vitest + Playwright config | Backend Lead | IN_PROGRESS | T-002 | 8 | — | Vitest 5.1 in every workspace. CI uses service containers instead of Testcontainers. Playwright is a dependency but there are no specs (E2E job removed until there are) | N |
 | T-005 | F-04 | Configure pg-boss, migration runner, pgBackRest | DevOps | IN_PROGRESS | T-001 | 8 | — | pg-boss: `apps/api/src/plugins/queue.ts`. Runner with up/down/status/baseline plus tests (`d3ddcb5`); all migrations roll back and re-apply. No pgBackRest | N |
-| T-006 | F-05 | Implement Money, Date, UUID, Result, Email, Currency types | Tech Lead | IN_PROGRESS | — | 8 | — | `packages/domain`, 56 tests (`60dd674`). Open: `Money` does arithmetic on JS numbers rather than decimals | N |
+| T-006 | F-05 | Implement Money, Date, UUID, Result, Email, Currency types | Tech Lead | IN_PROGRESS | — | 8 | — | `packages/domain`, 59 tests. `Money` is decimal-based (decimal.js, half-up to 4 dp, matching NUMERIC(19,4)) and the API's posting paths use it (journals, AR/AP invoices, receipts, payments, depreciation, payroll, orders); `money.test.ts` in the API covers it end to end. Pending first CI run | N |
 | T-007 | F-06 | Property test helpers, fast-check integration | Tech Lead | DONE | T-006 | 5 | — | `packages/testing/src/accounting-invariants.ts` (arbitraries, J1/J2 checks, FX policy), 9 property tests (`aa33909`) | Y |
 | T-008 | F-38 | i18n foundation: next-intl, EN/AR locales, RTL CSS | Frontend Lead | NOT_STARTED | T-001 | 8 | — | next-intl is not a web dependency. No locale files and no RTL support. Duplicate of T-023 | N |
 | T-009 | F-05 | Architecture test (Madge boundaries) | Tech Lead | IN_PROGRESS | T-006 | 1 | — | `scripts/check-boundaries.mjs` (no Madge dependency): packages never import apps, domain stays pure, web stays off the DB layer, no workspace cycles, declared internal imports. Verified against planted violations; pending first CI run | N |
@@ -99,8 +99,8 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-034 | F-24 | Journal draft/submit/approve/post/reverse lifecycle | Backend | IN_PROGRESS | T-011, T-013, T-017 | 13 | — | All routes exist. Submit → approve → post tested (`tenant-isolation.test.ts`). Create and reverse via the API are untested | N |
-| T-035 | F-25 | Journal invariants: balance, precision, period, account validation | Backend | IN_PROGRESS | T-034 | 13 | — | Create checks balance, open period, and active/unblocked accounts. Not covered by API tests | N |
+| T-034 | F-24 | Journal draft/submit/approve/post/reverse lifecycle | Backend | IN_PROGRESS | T-011, T-013, T-017 | 13 | — | All routes exist. Create tested (`money.test.ts`); submit → approve → post tested (`tenant-isolation.test.ts`). Create and reverse returned 500 on every call until 2026-12-07 (missing `$24` placeholder, `attachment_ids` sent as JSON); both fixed. Reverse still untested | N |
+| T-035 | F-25 | Journal invariants: balance, precision, period, account validation | Backend | IN_PROGRESS | T-034 | 13 | — | Create checks balance (exact, on amounts rounded to 4 dp, which are the amounts stored), open period, and active/unblocked accounts. Balance and precision covered by `money.test.ts`; period and account checks untested | N |
 | T-036 | F-26 | Idempotency, concurrency, outbox event on post | Backend | IN_PROGRESS | T-034 | 8 | — | Idempotency key on create; outbox row on post (tested, tenant-scoped). Concurrency behaviour untested | N |
 | T-037 | F-27 | Reversal (full/partial/adjustment), audit trail | Backend | IN_PROGRESS | T-034 | 8 | — | Reverse route accepts FULL/PARTIAL/ADJUSTMENT; changes are audited by the T-019 triggers. Reversal itself untested | N |
 | T-038 | F-28 | Event-driven posting: rules, account resolution, FX conversion | Backend | IN_PROGRESS | T-034, T-015 | 21 | — | Posting-rule create/list only. Subledger postings (AR/AP invoices) don't resolve accounts through rules | N |
@@ -218,7 +218,7 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 |---|-----|---------|-------|
 | G-1 | ~~No audit events are ever written~~ | T-019, T-037, M2 | **Fixed 2026-12-07**: DB triggers + hash chain (migration `20261207110100`), auth events, audit API fixes (it was mounted at `/api/v1` instead of `/api/v1/audit`, and its paging was broken) |
 | G-2 | ~~Route permissions missing from seed~~ | T-010, T-013, T-017, T-019 | **Fixed 2026-12-07**: migration `20261207110000`. A test now fails if any route requires an unseeded permission |
-| G-3 | `Money` uses JS number arithmetic | T-006 | Decide on a decimal representation before more posting code depends on it |
+| G-3 | ~~`Money` uses JS number arithmetic~~ | T-006 | **Fixed 2026-12-07**: decimal `Money` in the domain; API money maths and NUMERIC writes go through it; balance checks are exact (the old 0.0001 tolerance accepted unbalanced journals, and invoice headers could disagree with their lines) |
 | G-4 | ~~CI: no committed lockfile~~ | T-002 | **Fixed 2026-12-07**: root lockfile committed, `npm ci` everywhere |
 | G-5 | ~~CI: `test:boundaries` missing~~ | T-002, T-009 | **Fixed 2026-12-07**: `scripts/check-boundaries.mjs` |
 | G-6 | ~~CI: backup rehearsal script missing~~ | T-002, T-045 | **Fixed 2026-12-07**: self-contained rehearsal job |
@@ -228,6 +228,9 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 | G-9 | Consolidation routes have no `:entityId`, so they get no entity-ownership check | T-021 | RLS still applies. Add a group-ownership check |
 | G-10 | ~~Every system role is granted every permission~~ | T-030 | **Fixed 2026-12-07**: per-role bundles (migration `20261207120000`); platform operator bypass removed |
 | G-11 | Audit appends are serialized per tenant until commit (advisory lock for the hash chain) | T-019 | Fine at current volumes; revisit if write throughput per tenant becomes a bottleneck |
+| G-13 | Balance sheet `balanced` flag uses the wrong identity (adds liabilities to assets, ignores current-year profit, drops contra-balances) | T-043 | Arithmetic is now exact; the formula itself still needs fixing |
+| G-14 | Amounts travel as JSON numbers, which hold ~15-16 significant digits | T-006, API contracts | Fine below ~10^11 at 4 dp. To carry larger LBP amounts exactly, accept and return decimal strings (needs a web-app change) |
+| G-15 | Partial journal reversals take amounts from the request with no balance check, and don't swap debit/credit | T-034 | Validate like journal create |
 
 ### Built beyond the Phase 1 plan (commit `debab4e`)
 

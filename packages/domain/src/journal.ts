@@ -143,7 +143,7 @@ export function createExchangeRate(
 }
 
 export function convertAmount(amount: Money, rate: ExchangeRate): Money {
-  return (amount * rate.rate) as Money;
+  return Money.round(Money.mul(amount, rate.rate));
 }
 
 export function getExchangeRateId(er: ExchangeRate): UUID {

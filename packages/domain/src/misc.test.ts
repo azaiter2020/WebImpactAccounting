@@ -85,6 +85,7 @@ describe('exchange rates', () => {
   it('converts amounts at the rate', () => {
     const rate = createExchangeRate(createUuidV4(), 'USD' as CurrencyCode, 'LBP' as CurrencyCode, 89500, '2026-12-07T00:00:00.000Z');
     expect(rate.rateType).toBe('SPOT');
-    expect(convertAmount(createMoney(10), rate)).toBe(895000);
+    expect(convertAmount(createMoney(10), rate).toString()).toBe('895000');
+    expect(convertAmount(createMoney('0.1'), rate).toString()).toBe('8950');
   });
 });

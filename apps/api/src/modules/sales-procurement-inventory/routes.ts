@@ -1,6 +1,19 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { Money, type MoneyInput } from '@impact-erp/domain';
+
+/** Order totals in exact decimals; each line is rounded to storage precision first. */
+function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
+  const lineAmounts = lines.map((line) => {
+    const net = Money.round(Money.sub(Money.mul(line.quantity, line.unitPrice), line.discountAmount));
+    const tax = Money.round(line.taxAmount);
+    return { net, tax, total: Money.add(net, tax) };
+  });
+  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
+  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
+  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
+}
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -347,8 +360,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('sales.order.create')] },
     async (request: any, reply: any) => {
       const body = SalesOrderSchema.parse(request.body);
-      const subtotal = body.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice - line.discountAmount, 0);
-      const taxAmount = body.lines.reduce((sum, line) => sum + line.taxAmount, 0);
+      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       const order = await fastify.pg.transaction(async (client: any) => {
         const existing = await client.query(
           'SELECT id, order_number, status FROM sales_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
@@ -363,8 +375,8 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
           RETURNING id, order_number, status`,
           [
             request.tenantContext.tenantId, request.params.entityId, body.customerId,
-            body.orderNumber, body.orderDate, body.currency, subtotal, taxAmount,
-            subtotal + taxAmount, body.idempotencyKey, request.tenantContext.userId,
+            body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
+            Money.toString(total), body.idempotencyKey, request.tenantContext.userId,
           ]
         );
         for (let index = 0; index < body.lines.length; index++) {
@@ -376,8 +388,8 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
             [
               header.rows[0].id, index + 1, line.itemId, line.warehouseId || null,
-              line.quantity, line.unitPrice, line.discountAmount, line.taxAmount,
-              line.quantity * line.unitPrice - line.discountAmount + line.taxAmount,
+              line.quantity, line.unitPrice, line.discountAmount, Money.toString(lineAmounts[index]!.tax),
+              Money.toString(lineAmounts[index]!.total),
             ]
           );
         }
@@ -392,8 +404,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('purchase.order.create')] },
     async (request: any, reply: any) => {
       const body = PurchaseOrderSchema.parse(request.body);
-      const subtotal = body.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice - line.discountAmount, 0);
-      const taxAmount = body.lines.reduce((sum, line) => sum + line.taxAmount, 0);
+      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       const order = await fastify.pg.transaction(async (client: any) => {
         const existing = await client.query(
           'SELECT id, order_number, status FROM purchase_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
@@ -408,8 +419,8 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
           RETURNING id, order_number, status`,
           [
             request.tenantContext.tenantId, request.params.entityId, body.supplierId,
-            body.orderNumber, body.orderDate, body.currency, subtotal, taxAmount,
-            subtotal + taxAmount, body.idempotencyKey, request.tenantContext.userId,
+            body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
+            Money.toString(total), body.idempotencyKey, request.tenantContext.userId,
           ]
         );
         for (let index = 0; index < body.lines.length; index++) {
@@ -421,8 +432,8 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
             [
               header.rows[0].id, index + 1, line.itemId, line.warehouseId || null,
-              line.quantity, line.unitPrice, line.taxAmount,
-              line.quantity * line.unitPrice - line.discountAmount + line.taxAmount,
+              line.quantity, line.unitPrice, Money.toString(lineAmounts[index]!.tax),
+              Money.toString(lineAmounts[index]!.total),
             ]
           );
         }

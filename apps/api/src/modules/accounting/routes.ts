@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
+import { Money } from '@impact-erp/domain';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
@@ -354,27 +355,30 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    // Validate lines
-    let totalDebitFunc = new Decimal(0);
-    let totalCreditFunc = new Decimal(0);
+    // Validate lines. Amounts are rounded to storage precision (NUMERIC(19,4))
+    // here, and those rounded values are both checked and stored, so a journal
+    // is accepted only if it balances exactly as it will sit in the ledger.
+    const amounts = lines.map((line) => ({
+      debitFunc: Money.round(line.debitFunc ?? 0),
+      creditFunc: Money.round(line.creditFunc ?? 0),
+    }));
 
-    for (const line of lines) {
-      if ((line.debitFunc || 0) > 0 && (line.creditFunc || 0) > 0) {
+    for (const amount of amounts) {
+      if (Money.isPositive(amount.debitFunc) && Money.isPositive(amount.creditFunc)) {
         reply.code(400).send({ error: 'Line cannot have both debit and credit' });
         return;
       }
-      if ((line.debitFunc || 0) === 0 && (line.creditFunc || 0) === 0) {
+      if (Money.isZero(amount.debitFunc) && Money.isZero(amount.creditFunc)) {
         reply.code(400).send({ error: 'Line must have either debit or credit amount' });
         return;
       }
-      totalDebitFunc = totalDebitFunc.plus(line.debitFunc || 0);
-      totalCreditFunc = totalCreditFunc.plus(line.creditFunc || 0);
     }
 
-    // Check balance
-    const balanceTolerance = new Decimal('0.0001');
-    if (totalDebitFunc.minus(totalCreditFunc).abs().greaterThan(balanceTolerance)) {
-      reply.code(400).send({ error: `Journal unbalanced: DR ${totalDebitFunc.toFixed(4)} ≠ CR ${totalCreditFunc.toFixed(4)}` });
+    // Check balance: exact, no tolerance.
+    const totalDebitFunc = Money.sum(amounts.map((a) => a.debitFunc));
+    const totalCreditFunc = Money.sum(amounts.map((a) => a.creditFunc));
+    if (!Money.eq(totalDebitFunc, totalCreditFunc)) {
+      reply.code(400).send({ error: `Journal unbalanced: DR ${Money.toString(totalDebitFunc)} ≠ CR ${Money.toString(totalCreditFunc)}` });
       return;
     }
 
@@ -451,7 +455,7 @@ export async function accountingRoutes(fastify: any) {
           functionalCurrency,
           description,
           descriptionAr || null,
-          JSON.stringify(attachmentIds || []),
+          attachmentIds || [],
           postingRuleVersion || '1.0.0',
           idempotencyKey,
           (request as any).user.userId,
@@ -462,15 +466,15 @@ export async function accountingRoutes(fastify: any) {
       for (let i = 0; i < lines.length; i++) {
         await client.query(
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
           [
             headerResult.rows[0].id,
             i + 1,
             lines[i].accountId,
             lines[i].debitTxn || null,
             lines[i].creditTxn || null,
-            lines[i].debitFunc || 0,
-            lines[i].creditFunc || 0,
+            Money.toString(amounts[i]!.debitFunc),
+            Money.toString(amounts[i]!.creditFunc),
             lines[i].currency,
             lines[i].exchangeRate,
             lines[i].customerId || null,
@@ -882,9 +886,9 @@ export async function accountingRoutes(fastify: any) {
     );
     const totalDebit = new Decimal(linesResult.rows[0].total_debit || 0);
     const totalCredit = new Decimal(linesResult.rows[0].total_credit || 0);
-    const balanceTolerance = new Decimal('0.0001');
 
-    if (totalDebit.minus(totalCredit).abs().greaterThan(balanceTolerance)) {
+    // Stored amounts are exact NUMERIC(19,4) values, so they must balance exactly.
+    if (!totalDebit.equals(totalCredit)) {
       reply.code(400).send({ error: `Journal unbalanced: DR ${totalDebit.toFixed(4)} ≠ CR ${totalCredit.toFixed(4)}` });
       return;
     }
@@ -1010,7 +1014,7 @@ export async function accountingRoutes(fastify: any) {
           original.functional_currency,
           `Reversal of ${original.journal_number}: ${reversalReason}`,
           null,
-          JSON.stringify([]),
+          [],
           original.posting_rule_version,
           `reversal_${original.id}_${Date.now()}`,
           (request as any).user.userId,
@@ -1059,7 +1063,7 @@ export async function accountingRoutes(fastify: any) {
           profit_center_id: line.profit_center_id,
           branch_id: line.branch_id,
           tax_code_id: line.tax_code_id,
-          tax_amount_func: line.tax_amount_func ? -Number(line.tax_amount_func) : null,
+          tax_amount_func: line.tax_amount_func ? Money.toString(Money.neg(line.tax_amount_func)) : null,
           tax_classification: line.tax_classification,
           description: `Reversal: ${line.description}`,
           description_ar: line.description_ar,
@@ -1070,7 +1074,7 @@ export async function accountingRoutes(fastify: any) {
       for (const revLine of reversalLines) {
         await client.query(
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
           [
             headerResult.rows[0].id,
             reversalLines.indexOf(revLine) + 1,
@@ -1391,32 +1395,39 @@ export async function accountingRoutes(fastify: any) {
 
     const result = await fastify.pg.query(query, [entityId]);
 
+    // Totals are summed exactly as decimals and converted to numbers only for the response.
     const assets: any = { current: [], nonCurrent: [], total: 0 };
     const liabilities: any = { current: [], nonCurrent: [], total: 0 };
     const equity: any[] = [];
-    let totalEquity = 0;
+    let assetsTotal = Money.ZERO;
+    let liabilitiesTotal = Money.ZERO;
+    let totalEquity = Money.ZERO;
 
     for (const row of result.rows) {
-      const balance = Number(row.balance);
-      const account = { accountCode: row.account_code, accountName: row.account_name, amount: Math.abs(balance) };
+      const balance = Money.of(row.balance);
+      const account = { accountCode: row.account_code, accountName: row.account_name, amount: Money.toNumber(Money.abs(balance)) };
 
       if (row.account_type === 'ASSET') {
-        if (balance > 0) {
+        if (Money.isPositive(balance)) {
           assets.current.push(account);
-          assets.total += balance;
+          assetsTotal = Money.add(assetsTotal, balance);
         }
       } else if (row.account_type === 'LIABILITY') {
-        if (balance < 0) {
+        if (Money.isNegative(balance)) {
           liabilities.current.push(account);
-          liabilities.total += Math.abs(balance);
+          liabilitiesTotal = Money.add(liabilitiesTotal, Money.abs(balance));
         }
       } else if (row.account_type === 'EQUITY') {
         equity.push(account);
-        totalEquity += balance;
+        totalEquity = Money.add(totalEquity, balance);
       }
     }
+    assets.total = Money.toNumber(assetsTotal);
+    liabilities.total = Money.toNumber(liabilitiesTotal);
 
-    const balanced = Math.abs((assets.total + liabilities.total) - totalEquity) < 0.01;
+    // TODO(G-13): this comparison predates the Money fix and is not a correct
+    // balance sheet identity (see the task register); only the float maths changed.
+    const balanced = Money.isZero(Money.sub(Money.add(assetsTotal, liabilitiesTotal), totalEquity));
 
     reply.send({
       reportDate: new Date().toISOString().split('T')[0],
@@ -1424,7 +1435,7 @@ export async function accountingRoutes(fastify: any) {
       assets,
       liabilities,
       equity,
-      totalEquity,
+      totalEquity: Money.toNumber(totalEquity),
       balanced,
     });
   });

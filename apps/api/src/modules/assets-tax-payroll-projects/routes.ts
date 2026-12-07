@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { Money, type MoneyInput } from '@impact-erp/domain';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -116,10 +117,11 @@ async function createSimpleJournal(
     source: string;
     debitAccountId: string;
     creditAccountId: string;
-    amount: number;
+    amount: MoneyInput;
   }
 ) {
-  if (params.amount <= 0) return null;
+  const amount = Money.round(params.amount);
+  if (!Money.isPositive(amount)) return null;
   const existing = await fastify.pg.query(
     'SELECT id, journal_number, status FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2',
     [params.entityId, params.idempotencyKey]
@@ -173,7 +175,7 @@ async function createSimpleJournal(
         header.rows[0].id,
         params.debitAccountId,
         entity.rows[0].base_currency,
-        params.amount,
+        Money.toString(amount),
         params.creditAccountId,
       ]
     );
@@ -313,28 +315,30 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
             request.tenantContext.userId,
           ]
         );
-        let total = 0;
+        // Straight-line: one month of the depreciable amount, rounded to storage
+        // precision before it is used, so line, asset and run totals agree exactly.
+        let total = Money.ZERO;
         for (const asset of assets.rows) {
-          const depreciable = Math.max(0, Number(asset.current_book_value) - Number(asset.residual_value));
-          const amount = Math.min(depreciable, depreciable / Number(asset.useful_life_months));
-          if (amount <= 0) continue;
-          const closing = Number(asset.current_book_value) - amount;
+          const depreciable = Money.max(0, Money.sub(asset.current_book_value, asset.residual_value));
+          const amount = Money.min(depreciable, Money.round(Money.div(depreciable, asset.useful_life_months)));
+          if (!Money.isPositive(amount)) continue;
+          const closing = Money.sub(asset.current_book_value, amount);
           await client.query(
             'INSERT INTO depreciation_line (run_id, asset_id, amount, opening_book_value, closing_book_value) VALUES ($1,$2,$3,$4,$5)',
-            [header.rows[0].id, asset.id, amount, asset.current_book_value, closing]
+            [header.rows[0].id, asset.id, Money.toString(amount), asset.current_book_value, Money.toString(closing)]
           );
           await client.query(
             `UPDATE fixed_asset
              SET accumulated_depreciation = accumulated_depreciation + $1,
                  current_book_value = $2, updated_at = NOW()
              WHERE id = $3`,
-            [amount, closing, asset.id]
+            [Money.toString(amount), Money.toString(closing), asset.id]
           );
-          total += amount;
+          total = Money.add(total, amount);
         }
         const updated = await client.query(
           'UPDATE depreciation_run SET total_depreciation = $1 WHERE id = $2 RETURNING id, total_depreciation',
-          [total, header.rows[0].id]
+          [Money.toString(total), header.rows[0].id]
         );
         return updated.rows[0];
       });
@@ -350,7 +354,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
           source: 'DEPRECIATION',
           debitAccountId: firstAsset.depreciation_expense_account_id,
           creditAccountId: firstAsset.accumulated_depreciation_account_id,
-          amount: Number(run.total_depreciation),
+          amount: Money.of(run.total_depreciation),
         });
         if (journal) {
           journalId = journal.id;
@@ -443,9 +447,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
       );
       if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
-      let grossTotal = 0;
-      let deductionTotal = 0;
-      let employerCostTotal = 0;
+      let grossTotal = Money.ZERO;
+      let deductionTotal = Money.ZERO;
+      let employerCostTotal = Money.ZERO;
       const run = await fastify.pg.transaction(async (client: any) => {
         const header = await client.query(
           `INSERT INTO payroll_run (
@@ -464,19 +468,22 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
           ]
         );
         for (const line of body.lines) {
-          const netPay = line.grossPay - line.employeeDeductions;
-          if (netPay < 0) throw new Error('Employee net pay cannot be negative');
+          const grossPay = Money.round(line.grossPay);
+          const deductions = Money.round(line.employeeDeductions);
+          const contributions = Money.round(line.employerContributions);
+          const netPay = Money.sub(grossPay, deductions);
+          if (Money.isNegative(netPay)) throw new Error('Employee net pay cannot be negative');
           await client.query(
             `INSERT INTO payroll_line (
               run_id, employee_id, gross_pay, employee_deductions,
               employer_contributions, net_pay
             ) VALUES ($1,$2,$3,$4,$5,$6)`,
-            [header.rows[0].id, line.employeeId, line.grossPay, line.employeeDeductions,
-              line.employerContributions, netPay]
+            [header.rows[0].id, line.employeeId, Money.toString(grossPay), Money.toString(deductions),
+              Money.toString(contributions), Money.toString(netPay)]
           );
-          grossTotal += line.grossPay;
-          deductionTotal += line.employeeDeductions;
-          employerCostTotal += line.employerContributions;
+          grossTotal = Money.add(grossTotal, grossPay);
+          deductionTotal = Money.add(deductionTotal, deductions);
+          employerCostTotal = Money.add(employerCostTotal, contributions);
         }
         const result = await client.query(
           `UPDATE payroll_run
@@ -484,12 +491,12 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
                net_total=$1-$2, employer_cost_total=$3, status='POSTED', updated_at=NOW()
            WHERE id=$4
            RETURNING id, status, gross_total, deduction_total, net_total, employer_cost_total`,
-          [grossTotal, deductionTotal, employerCostTotal, header.rows[0].id]
+          [Money.toString(grossTotal), Money.toString(deductionTotal), Money.toString(employerCostTotal), header.rows[0].id]
         );
         return result.rows[0];
       });
       if (body.payrollExpenseAccountId && body.payrollLiabilityAccountId) {
-        const payrollAmount = Number(run.gross_total) + Number(run.employer_cost_total);
+        const payrollAmount = Money.add(run.gross_total, run.employer_cost_total);
         const journal = await createSimpleJournal(fastify, request, {
           entityId: request.params.entityId,
           accountingDate: body.payrollDate,
