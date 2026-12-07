@@ -13,6 +13,7 @@
     "migrate:up": "node dist/migrate.js up",
     "migrate:down": "node dist/migrate.js down",
     "migrate:create": "node dist/migrate.js create",
+    "migrate:baseline": "node dist/migrate.js baseline",
     "seed": "node dist/seed.js",
     "test": "vitest run",
     "test:watch": "vitest"

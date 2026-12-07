@@ -214,12 +214,22 @@ CREATE POLICY entity_isolation ON audit_event
   USING (legal_entity_id = get_current_entity_id());
 
 -- Application role (no BYPASSRLS)
-CREATE ROLE impact_erp_app NOINHERIT NOBYPASSRLS;
+-- Roles are cluster-wide: create only if missing, so other databases on the
+-- same server (tests, scratch copies) can run this migration too.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'impact_erp_app') THEN
+    CREATE ROLE impact_erp_app NOINHERIT NOBYPASSRLS;
+  END IF;
+END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO impact_erp_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO impact_erp_app;
 
 -- Maintenance role (audited, time-limited break-glass)
-CREATE ROLE impact_erp_maintenance BYPASSRLS;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'impact_erp_maintenance') THEN
+    CREATE ROLE impact_erp_maintenance BYPASSRLS;
+  END IF;
+END $$;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO impact_erp_maintenance;
 
 -- DOWN migration
@@ -272,8 +282,10 @@ DROP POLICY IF EXISTS entity_isolation ON template;
 DROP POLICY IF EXISTS entity_isolation ON generated_document;
 DROP POLICY IF EXISTS entity_isolation ON audit_event;
 
-DROP ROLE IF EXISTS impact_erp_app;
-DROP ROLE IF EXISTS impact_erp_maintenance;
+-- Roles are cluster-wide and may be used by other databases: revoke this
+-- database's grants instead of dropping them.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM impact_erp_app, impact_erp_maintenance;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM impact_erp_app;
 
 DROP FUNCTION IF EXISTS get_current_tenant_id();
 DROP FUNCTION IF EXISTS get_current_entity_id();

@@ -255,6 +255,7 @@ CREATE INDEX idx_budget_entity_year ON budget (legal_entity_id, fiscal_year);
 
 -- DOWN migration
 -- DOWN
+DROP INDEX IF EXISTS idx_project_entity_status;
 DROP TABLE IF EXISTS budget_line;
 DROP TABLE IF EXISTS budget;
 DROP TABLE IF EXISTS project_cost;
