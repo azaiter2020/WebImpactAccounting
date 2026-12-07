@@ -207,6 +207,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
   let T: TestTenant;
   let token: string;
   let clerkToken: string;
+  let executiveToken: string;
   let november: string;
   const accounts: Record<string, string> = {};
 
@@ -224,6 +225,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     T = await data.tenant('layouts');
     token = (await login(app, (await data.user('layout-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
     clerkToken = (await login(app, (await data.user('layout-clerk', { tenant: T, role: 'general_accountant' })).email)).accessToken;
+    executiveToken = (await login(app, (await data.user('layout-exec', { tenant: T, role: 'executive' })).email)).accessToken;
 
     const fy2026 = (await data.owner.query('SELECT fiscal_calendar_id FROM period WHERE id = $1', [T.periodId])).rows[0].fiscal_calendar_id;
     november = (await data.owner.query(
@@ -686,5 +688,67 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(clash.status).toBe(400);
     expect(clash.body.error).toBe('Layout PL-MGMT is a PROFIT_AND_LOSS layout; its versions cannot change statement');
     expect((await copy({ templateId: template.id, code: 'CLERK-COPY' }, clerkToken)).status).toBe(403);
+  });
+  // Last: it posts a journal into December, which later tests would see.
+  it('saves a run with its layout version and dates, and reproduces it', async () => {
+    const saveRun = (code: string, body: object, as = clerkToken) =>
+      call(app, 'POST', `/entities/${T.entityId}/reports/statement-layouts/${code}/runs`, { token: as, body });
+
+    const saved = await saveRun('BS-MGMT', { periodId: T.periodId, compareTo: 'PREVIOUS_PERIOD' });
+    expect(saved.status).toBe(201);
+    const bs = await run('BS-MGMT', `periodId=${T.periodId}&compareTo=PREVIOUS_PERIOD`);
+    expect(saved.body.report).toEqual(bs.body);
+    expect(saved.body.run).toMatchObject({
+      layoutId: bs.body.layout.id, layoutCode: 'BS-MGMT', layoutVersion: 1, layoutScope: 'ENTITY', statement: 'BALANCE_SHEET', currency: 'USD',
+      parameters: {
+        requested: { periodId: T.periodId, compareTo: 'PREVIOUS_PERIOD' },
+        window: { toDate: '2026-12-31' },
+        comparison: { toDate: '2026-11-30' },
+      },
+    });
+    expect(saved.body.run.outputHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const pl = await saveRun('PL-DATED', { fromDate: '2026-12-01', toDate: '2026-12-31' });
+    expect(pl.body.run).toMatchObject({ layoutVersion: 2, parameters: { window: { fromDate: '2026-12-01', toDate: '2026-12-31' }, comparison: null } });
+    const equity = await saveRun('SOCE-MGMT', { periodId: T.periodId, compareTo: 'PREVIOUS_PERIOD' });
+    expect(equity.body.run.parameters.comparison).toEqual({ fromDate: '2026-11-01', toDate: '2026-11-30' });
+
+    const list = await call(app, 'GET', `/entities/${T.entityId}/statement-runs`, { token: executiveToken });
+    expect(list.status).toBe(200);
+    expect(list.body.runs.map((r: any) => r.layoutCode).sort()).toEqual(['BS-MGMT', 'PL-DATED', 'SOCE-MGMT']);
+    expect(list.body.runs[0]).not.toHaveProperty('report');
+    expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs?code=PL-DATED`, { token })).body.runs).toHaveLength(1);
+
+    const read = await call(app, 'GET', `/entities/${T.entityId}/statement-runs/${saved.body.run.id}`, { token: executiveToken });
+    expect(read.body).toEqual(saved.body);
+
+    const reproduce = (id: string) => call(app, 'POST', `/entities/${T.entityId}/statement-runs/${id}/reproduce`, { token: executiveToken });
+    const same = await reproduce(saved.body.run.id);
+    expect(same.body).toMatchObject({ matches: true, differences: [], outputHash: saved.body.run.outputHash });
+    expect((await reproduce(equity.body.run.id)).body.matches).toBe(true);
+
+    // A sale of 25 posted into December afterwards: the saved run keeps what it showed, reproducing it shows what changed.
+    await journal('2026-12-15', T.periodId, '1000', '4000', 25);
+    const changed = await reproduce(saved.body.run.id);
+    expect(changed.body.matches).toBe(false);
+    expect(changed.body.differences).toEqual(expect.arrayContaining([
+      'lines[1].accounts[0].amount', 'lines[1].amount', 'lines[1].variance', 'lines[3].amount', 'lines[7].amount',
+    ]));
+    expect(changed.body.differences.every((d: string) => !d.startsWith('comparative'))).toBe(true);
+    expect(changed.body.report.lines[1].amount).toBe(1105);
+    const kept = await call(app, 'GET', `/entities/${T.entityId}/statement-runs/${saved.body.run.id}`, { token });
+    expect(kept.body.report.lines[1].amount).toBe(1080);
+
+    await expect(data.owner.query(`UPDATE statement_run SET currency = 'EUR' WHERE id = $1`, [saved.body.run.id]))
+      .rejects.toThrow('saved statement runs cannot be changed');
+  });
+
+  it('saves runs for those who may run reports, and finds runs of the entity only', async () => {
+    const res = await call(app, 'POST', `/entities/${T.entityId}/reports/statement-layouts/BS-MGMT/runs`, { token: executiveToken, body: {} });
+    expect(res.status).toBe(403);
+    const missing = await call(app, 'POST', `/entities/${T.entityId}/reports/statement-layouts/NOPE/runs`, { token, body: {} });
+    expect(missing.status).toBe(404);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs/${randomUUID()}`, { token })).status).toBe(404);
+    expect((await call(app, 'POST', `/entities/${T.entityId}/statement-runs/${randomUUID()}/reproduce`, { token })).status).toBe(404);
   });
 });

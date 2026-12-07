@@ -8,6 +8,7 @@ import {
   EQUITY_MOVEMENTS, LAYOUT_LINE_KINDS, LAYOUT_STATEMENTS, type LayoutStatementKind, type StatementLayoutLine,
 } from './statement-layout.js';
 import { comparisonDate, comparisonWindow, POINT_COMPARISONS, type Query } from './statements.js';
+import { outputDifferences, outputHash } from './statement-run.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const FRAMEWORKS = ['IFRS', 'IFRS_SMES', 'LOCAL_GAAP'] as const;
@@ -391,98 +392,62 @@ export async function statementLayoutRoutes(fastify: any) {
     reply.send({ ...summary(row), lines: row.lines });
   });
 
-  // A statement on a layout. Without a version: the latest version in force
-  // on the report's date (the balance sheet's date, or a window's last day),
-  // the entity's own when one is in force, else the tenant's template. With
-  // a version: that version of the entity's own layout of the code, else of
-  // the template, whatever its dates. The comparison uses the same version.
-  // A balance sheet layout takes the balance sheet's date options, the others
-  // the P&L's window options; compareTo as on those statements. The response
-  // names the layout version, so the report can be run again.
-  fastify.get('/entities/:entityId/reports/statement-layouts/:code', {
-    schema: {
-      params: z.object({ entityId: z.string().uuid(), code: z.string().min(1).max(50) }),
-      querystring: z.object({
-        version: z.coerce.number().int().positive().optional(),
-        periodId: z.string().uuid().optional(),
-        accountingDate: dateSchema.optional(),
-        // P&L layouts only.
-        yearToDate: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
-        fromDate: dateSchema.optional(),
-        toDate: dateSchema.optional(),
-        currency: z.string().length(3).optional(),
-        compareTo: z.enum(POINT_COMPARISONS).optional(),
-      }),
-      response: {
-        200: z.union([
-          LayoutReportBodySchema.extend({
-            layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
-            currency: z.string(),
-            comparative: LayoutReportBodySchema.optional(),
-          }),
-          EquityLayoutBodySchema.extend({
-            layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
-            currency: z.string(),
-            comparative: EquityLayoutBodySchema.optional(),
-          }),
-        ]),
-        400: ErrorSchema,
-        404: ErrorSchema,
-      },
-      tags: ['Reporting'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
-    const { entityId, code } = request.params;
-    const { version, periodId, accountingDate, yearToDate, fromDate, toDate, currency, compareTo } = request.query;
-    const tenantId = request.tenantContext!.tenantId;
+  type Window = { fromDate?: string; toDate: string };
+  type Options = {
+    version?: number; periodId?: string; accountingDate?: string; yearToDate?: boolean;
+    fromDate?: string; toDate?: string; currency?: string; compareTo?: (typeof POINT_COMPARISONS)[number];
+  };
+  type Prepared = {
+    layout: LayoutRow & { lines: StatementLayoutLine[] };
+    statement: LayoutStatementKind;
+    baseCurrency: string;
+    window: Window;
+    comparison: Window | null;
+  };
 
-    // A code is on one statement across the template and the entities' layouts.
+  /**
+   * Settles what a report runs on: its statement (a code is on one statement
+   * across the template and the entities' layouts), the date or window, the
+   * layout version, and the comparison's date or window. Without a version:
+   * the latest version in force on the report's date (the balance sheet's
+   * date, or a window's last day), the entity's own when one is in force,
+   * else the tenant's template. With a version: that version of the entity's
+   * own layout of the code, else of the template, whatever its dates.
+   */
+  async function prepareReport(request: any, entityId: string, code: string, o: Options): Promise<Prepared | { status: 400 | 404; error: string }> {
+    const tenantId = request.tenantContext!.tenantId;
     const kind = await fastify.pg.query(
       `SELECT statement FROM statement_layout
        WHERE tenant_id = $1 AND code = $2 AND (legal_entity_id = $3 OR legal_entity_id IS NULL) LIMIT 1`,
       [tenantId, code, entityId]
     );
-    if (kind.rows.length === 0) {
-      reply.code(404).send({ error: `No statement layout ${code}` });
-      return;
-    }
+    if (kind.rows.length === 0) return { status: 404, error: `No statement layout ${code}` };
     const statement = kind.rows[0].statement as LayoutStatementKind;
 
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
-    if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `Statements are only available in the entity's functional currency (${baseCurrency})` });
-      return;
+    if (o.currency && o.currency !== baseCurrency) {
+      return { status: 400, error: `Statements are only available in the entity's functional currency (${baseCurrency})` };
     }
 
-    // The report's date or window.
-    let window: { fromDate?: string; toDate: string };
+    let window: Window;
     if (statement === 'BALANCE_SHEET') {
-      if (yearToDate || fromDate || toDate) {
-        reply.code(400).send({ error: 'A balance sheet layout reports as of a date: pass periodId or accountingDate' });
-        return;
+      if (o.yearToDate || o.fromDate || o.toDate) {
+        return { status: 400, error: 'A balance sheet layout reports as of a date: pass periodId or accountingDate' };
       }
-      const resolved = await resolveAsOf(fastify, entityId, periodId, accountingDate);
-      if ('error' in resolved) {
-        reply.code(400).send({ error: resolved.error });
-        return;
-      }
+      const resolved = await resolveAsOf(fastify, entityId, o.periodId, o.accountingDate);
+      if ('error' in resolved) return { status: 400, error: resolved.error };
       window = { toDate: resolved.asOf };
     } else {
-      const resolved = await resolveStatementWindow(fastify, entityId, { periodId, accountingDate, yearToDate, fromDate, toDate });
-      if ('error' in resolved) {
-        reply.code(400).send({ error: resolved.error });
-        return;
-      }
+      const resolved = await resolveStatementWindow(fastify, entityId, o);
+      if ('error' in resolved) return { status: 400, error: resolved.error };
       window = resolved;
     }
 
-    const found = version
+    const found = o.version
       ? await fastify.pg.query(
         `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE ${APPLICABLE} AND version = $4`,
-        [tenantId, entityId, code, version])
+        [tenantId, entityId, code, o.version])
       : await fastify.pg.query(
         // The entity's own sort before the template.
         `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout
@@ -492,65 +457,260 @@ export async function statementLayoutRoutes(fastify: any) {
          ORDER BY legal_entity_id IS NULL, version DESC LIMIT 1`,
         [tenantId, entityId, code, window.toDate]);
     if (found.rows.length === 0) {
-      reply.code(404).send({
-        error: version ? `Layout ${code} has no version ${version}` : `No version of layout ${code} is in force on ${window.toDate}`,
-      });
-      return;
+      return { status: 404, error: o.version ? `Layout ${code} has no version ${o.version}` : `No version of layout ${code} is in force on ${window.toDate}` };
     }
-    const layout = found.rows[0] as LayoutRow & { lines: StatementLayoutLine[] };
 
+    let comparison: Window | null = null;
+    if (o.compareTo) {
+      const q: Query = (sql, params) => fastify.pg.query(sql, params);
+      const other = statement === 'BALANCE_SHEET'
+        ? await comparisonDate(q, entityId, window.toDate, o.compareTo)
+        : await comparisonWindow(q, entityId, window.fromDate!, window.toDate, o.compareTo);
+      if ('error' in other) return { status: 400, error: other.error };
+      comparison = 'date' in other ? { toDate: other.date } : other;
+    }
+    return { layout: found.rows[0], statement, baseCurrency, window, comparison };
+  }
+
+  /** The report body of a prepared run: the same inputs always give the same body for the same ledger. */
+  async function buildReport(entityId: string, p: Prepared) {
+    const { layout, statement, window, comparison } = p;
     const q: Query = (sql, params) => fastify.pg.query(sql, params);
-    const run = async (w: { fromDate?: string; toDate: string }) => {
+    const { createdBy: _by, createdAt: _at, ...layoutSummary } = summary(layout);
+    const head = { layout: layoutSummary, currency: p.baseCurrency };
+
+    if (statement === 'CHANGES_IN_EQUITY') {
+      const equity = await equityLayoutBody(q, entityId, layout.lines, window.fromDate!, window.toDate);
+      if (!comparison) return { ...head, ...equity };
+      const comparative = await equityLayoutBody(q, entityId, layout.lines, comparison.fromDate!, comparison.toDate);
+      return { ...head, ...addEquityLayoutComparison(equity, comparative), comparative };
+    }
+    const run = async (w: Window) => {
       const { balances, cash } = await layoutBalances(q, entityId, statement, w);
       const body = layoutStatementBody(buildLayoutStatement(layout.lines, balances, cash));
-      return cash ? { ...body, cash: cashReconciliationBody(cashReconciliation(balances, cash)) } : body;
+      const dates = statement === 'BALANCE_SHEET' ? { reportDate: w.toDate } : { fromDate: w.fromDate!, toDate: w.toDate };
+      return { ...dates, ...body, ...(cash ? { cash: cashReconciliationBody(cashReconciliation(balances, cash)) } : {}) };
     };
-    const { createdBy: _by, createdAt: _at, ...layoutSummary } = summary(layout);
-    const head = { layout: layoutSummary, currency: baseCurrency };
+    const body = await run(window);
+    if (!comparison) return { ...head, ...body };
+    const comparative = await run(comparison);
+    return { ...head, ...addLayoutComparison(body, comparative), comparative };
+  }
 
-    if (statement === 'BALANCE_SHEET') {
-      const body = { reportDate: window.toDate, ...(await run(window)) };
-      if (!compareTo) {
-        reply.send({ ...head, ...body });
-        return;
-      }
-      const other = await comparisonDate(q, entityId, window.toDate, compareTo);
-      if ('error' in other) {
-        reply.code(400).send({ error: other.error });
-        return;
-      }
-      const comparative = { reportDate: other.date, ...(await run({ toDate: other.date })) };
-      reply.send({ ...head, ...addLayoutComparison(body, comparative), comparative });
-      return;
-    }
+  const LayoutReportSchema = z.union([
+    LayoutReportBodySchema.extend({
+      layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
+      currency: z.string(),
+      comparative: LayoutReportBodySchema.optional(),
+    }),
+    EquityLayoutBodySchema.extend({
+      layout: LayoutSummarySchema.omit({ createdBy: true, createdAt: true }),
+      currency: z.string(),
+      comparative: EquityLayoutBodySchema.optional(),
+    }),
+  ]);
+  const ReportOptionsShape = {
+    version: z.coerce.number().int().positive().optional(),
+    periodId: z.string().uuid().optional(),
+    accountingDate: dateSchema.optional(),
+    fromDate: dateSchema.optional(),
+    toDate: dateSchema.optional(),
+    currency: z.string().length(3).optional(),
+    compareTo: z.enum(POINT_COMPARISONS).optional(),
+  };
 
-    const from = window.fromDate!;
-    if (statement === 'CHANGES_IN_EQUITY') {
-      const equity = await equityLayoutBody(q, entityId, layout.lines, from, window.toDate);
-      if (!compareTo) {
-        reply.send({ ...head, ...equity });
-        return;
-      }
-      const other = await comparisonWindow(q, entityId, from, window.toDate, compareTo);
-      if ('error' in other) {
-        reply.code(400).send({ error: other.error });
-        return;
-      }
-      const comparative = await equityLayoutBody(q, entityId, layout.lines, other.fromDate, other.toDate);
-      reply.send({ ...head, ...addEquityLayoutComparison(equity, comparative), comparative });
+  // A statement on a layout (see prepareReport for the version it runs). A
+  // balance sheet layout takes the balance sheet's date options, the others
+  // the P&L's window options; compareTo as on those statements, on the same
+  // layout version. The response names the layout version, so the report can
+  // be run again; POST .../runs saves the run.
+  fastify.get('/entities/:entityId/reports/statement-layouts/:code', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), code: z.string().min(1).max(50) }),
+      querystring: z.object({
+        ...ReportOptionsShape,
+        // Not on a balance sheet layout.
+        yearToDate: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+      }),
+      response: { 200: LayoutReportSchema, 400: ErrorSchema, 404: ErrorSchema },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const { entityId, code } = request.params;
+    const prepared = await prepareReport(request, entityId, code, request.query);
+    if ('error' in prepared) {
+      reply.code(prepared.status).send({ error: prepared.error });
       return;
     }
-    const body = { fromDate: from, toDate: window.toDate, ...(await run(window)) };
-    if (!compareTo) {
-      reply.send({ ...head, ...body });
+    reply.send(await buildReport(entityId, prepared));
+  });
+
+  // ---- Saved runs (F-33: parameters recorded, reproducibility) ----
+
+  const RunSummarySchema = z.object({
+    id: z.string().uuid(),
+    layoutId: z.string().uuid(),
+    layoutCode: z.string(),
+    layoutVersion: z.number().int(),
+    layoutScope: z.enum(['ENTITY', 'TENANT']),
+    statement: z.enum(LAYOUT_STATEMENTS),
+    parameters: z.object({
+      // The options as given.
+      requested: z.record(z.string(), z.unknown()),
+      // What they came to: the report's date or window, and the comparison's.
+      window: z.object({ fromDate: z.string().optional(), toDate: z.string() }),
+      comparison: z.object({ fromDate: z.string().optional(), toDate: z.string() }).nullable(),
+    }),
+    currency: z.string(),
+    // SHA-256 of the output's canonical JSON.
+    outputHash: z.string(),
+    createdBy: z.string().uuid(),
+    createdAt: z.string(),
+  });
+  type RunRow = {
+    id: string; layout_id: string; layout_code: string; layout_version: number; layout_entity_id: string | null;
+    statement: LayoutStatementKind; parameters: any; currency: string; output_hash: string; created_by: string; created_at: Date;
+    output?: unknown;
+  };
+  const RUN_COLUMNS = `r.id, r.layout_id, r.layout_code, r.layout_version, l.legal_entity_id AS layout_entity_id, r.statement,
+    r.parameters, r.currency, r.output_hash, r.created_by, r.created_at`;
+  const runSummary = (r: RunRow) => ({
+    id: r.id, layoutId: r.layout_id, layoutCode: r.layout_code, layoutVersion: r.layout_version,
+    layoutScope: (r.layout_entity_id === null ? 'TENANT' : 'ENTITY') as 'TENANT' | 'ENTITY',
+    statement: r.statement, parameters: r.parameters, currency: r.currency, outputHash: r.output_hash,
+    createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
+  });
+  const findRun = async (request: any, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
+    (await fastify.pg.query(
+      `SELECT ${RUN_COLUMNS}${withOutput ? ', r.output' : ''} FROM statement_run r JOIN statement_layout l ON l.id = r.layout_id
+       WHERE r.id = $1 AND r.legal_entity_id = $2 AND r.tenant_id = $3`,
+      [runId, entityId, request.tenantContext!.tenantId]
+    )).rows[0];
+
+  // Runs the report as GET .../reports/statement-layouts/:code would and
+  // saves the run: the layout version, the options and the dates they came
+  // to, and the output with its hash. Saved runs never change.
+  fastify.post('/entities/:entityId/reports/statement-layouts/:code/runs', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), code: z.string().min(1).max(50) }),
+      body: z.object({ ...ReportOptionsShape, yearToDate: z.boolean().optional() }).default({}),
+      response: { 201: z.object({ run: RunSummarySchema, report: LayoutReportSchema }), 400: ErrorSchema, 404: ErrorSchema },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('report.run.create')],
+  }, async (request: any, reply: any) => {
+    const { entityId, code } = request.params;
+    const options = request.body ?? {};
+    const prepared = await prepareReport(request, entityId, code, options);
+    if ('error' in prepared) {
+      reply.code(prepared.status).send({ error: prepared.error });
       return;
     }
-    const other = await comparisonWindow(q, entityId, from, window.toDate, compareTo);
-    if ('error' in other) {
-      reply.code(400).send({ error: other.error });
+    const report = await buildReport(entityId, prepared);
+    const parameters = { requested: options, window: prepared.window, comparison: prepared.comparison };
+    const saved = await fastify.pg.query(
+      `INSERT INTO statement_run (tenant_id, legal_entity_id, layout_id, layout_code, layout_version, statement, parameters,
+         currency, output, output_hash, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11)
+       RETURNING id`,
+      [
+        request.tenantContext!.tenantId, entityId, prepared.layout.id, prepared.layout.code, prepared.layout.version,
+        prepared.statement, JSON.stringify(parameters), prepared.baseCurrency, JSON.stringify(report), outputHash(report),
+        request.user.userId,
+      ]
+    );
+    const run = await findRun(request, entityId, saved.rows[0].id, false);
+    reply.code(201).send({ run: runSummary(run!), report });
+  });
+
+  // The entity's saved runs, newest first, without their output.
+  fastify.get('/entities/:entityId/statement-runs', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid() }),
+      querystring: z.object({
+        code: z.string().max(50).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+        offset: z.coerce.number().int().min(0).default(0),
+      }),
+      response: { 200: z.object({ runs: z.array(RunSummarySchema) }) },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const { entityId } = request.params;
+    const { code, limit, offset } = request.query;
+    const result = await fastify.pg.query(
+      `SELECT ${RUN_COLUMNS} FROM statement_run r JOIN statement_layout l ON l.id = r.layout_id
+       WHERE r.legal_entity_id = $1 AND r.tenant_id = $2 AND ($3::text IS NULL OR r.layout_code = $3)
+       ORDER BY r.created_at DESC, r.id LIMIT $4 OFFSET $5`,
+      [entityId, request.tenantContext!.tenantId, code ?? null, limit, offset]
+    );
+    reply.send({ runs: result.rows.map(runSummary) });
+  });
+
+  // A saved run with its output as it was produced.
+  fastify.get('/entities/:entityId/statement-runs/:runId', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), runId: z.string().uuid() }),
+      response: { 200: z.object({ run: RunSummarySchema, report: LayoutReportSchema }), 404: ErrorSchema },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const run = await findRun(request, request.params.entityId, request.params.runId, true);
+    if (!run) {
+      reply.code(404).send({ error: 'Statement run not found' });
       return;
     }
-    const comparative = { fromDate: other.fromDate, toDate: other.toDate, ...(await run(other)) };
-    reply.send({ ...head, ...addLayoutComparison(body, comparative), comparative });
+    reply.send({ run: runSummary(run), report: run.output });
+  });
+
+  // Runs a saved run again: the same layout version on the same dates (not
+  // re-resolved from periods). matches says whether the output is the same;
+  // differences lists where it is not (say, after a posting into a closed
+  // window). Nothing is saved.
+  fastify.post('/entities/:entityId/statement-runs/:runId/reproduce', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), runId: z.string().uuid() }),
+      response: {
+        200: z.object({
+          run: RunSummarySchema,
+          matches: z.boolean(),
+          outputHash: z.string(),
+          // Paths of the values that differ from the saved output (at most 50).
+          differences: z.array(z.string()),
+          report: LayoutReportSchema,
+        }),
+        404: ErrorSchema,
+      },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const { entityId, runId } = request.params;
+    const run = await findRun(request, entityId, runId, true);
+    if (!run) {
+      reply.code(404).send({ error: 'Statement run not found' });
+      return;
+    }
+    const layout = (await fastify.pg.query(`SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1`, [run.layout_id])).rows[0];
+    const report = await buildReport(entityId, {
+      layout, statement: run.statement, baseCurrency: run.currency,
+      window: run.parameters.window, comparison: run.parameters.comparison,
+    });
+    const hash = outputHash(report);
+    reply.send({
+      run: runSummary(run),
+      matches: hash === run.output_hash,
+      outputHash: hash,
+      differences: hash === run.output_hash ? [] : outputDifferences(run.output, report),
+      report,
+    });
   });
 }
