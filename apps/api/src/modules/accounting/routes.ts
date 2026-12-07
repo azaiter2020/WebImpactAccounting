@@ -6,6 +6,7 @@ import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
 import { buildBalanceSheet } from './balance-sheet.js';
+import { buildTrialBalance } from './trial-balance.js';
 
 /**
  * After reversal `reversalId` of journal `originalId` posts: if posted
@@ -125,7 +126,8 @@ const TrialBalanceQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
-  includeZeroBalances: z.boolean().default(false),
+  // Query strings are text: accept "true"/"false".
+  includeZeroBalances: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
 });
 
 const FinancialStatementQuerySchema = z.object({
@@ -1490,6 +1492,8 @@ export async function accountingRoutes(fastify: any) {
       response: {
         200: z.object({
           reportDate: z.string(),
+          fromDate: z.string(),
+          toDate: z.string(),
           currency: z.string(),
           accounts: z.array(z.object({
             accountId: z.string().uuid(),
@@ -1513,6 +1517,7 @@ export async function accountingRoutes(fastify: any) {
             totalClosingCredit: z.number(),
           }),
         }),
+        400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -1522,110 +1527,92 @@ export async function accountingRoutes(fastify: any) {
     const { entityId } = request.params;
     const { periodId, accountingDate, currency, includeZeroBalances } = request.query;
 
-    // Get base currency
-    const entityResult = await fastify.pg.query(
-      'SELECT base_currency FROM legal_entity WHERE id = $1',
-      [entityId]
-    );
-    const reportCurrency = currency || entityResult.rows[0]?.base_currency || 'LBP';
-
-    // Determine date range
-    let dateFilter = '';
-    const dateParams: unknown[] = [entityId];
-    if (periodId) {
-      dateParams.push(periodId);
-      dateFilter = `AND p.id = $${dateParams.length}`;
-    } else if (accountingDate) {
-      dateParams.push(accountingDate);
-      dateFilter = `AND jh.accounting_date <= $${dateParams.length}`;
+    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const baseCurrency = entity.rows[0].base_currency as string;
+    if (currency && currency !== baseCurrency) {
+      reply.code(400).send({ error: `The trial balance is only available in the entity's functional currency (${baseCurrency})` });
+      return;
     }
 
-    const query = `
-      WITH account_balances AS (
-        SELECT
-          a.id as account_id,
-          a.code as account_code,
-          a.name_en as account_name_en,
-          a.name_ar as account_name_ar,
-          a.account_type,
-          COALESCE(SUM(CASE WHEN jh.accounting_date < p.start_date THEN jl.debit_func ELSE 0 END), 0) as opening_debit,
-          COALESCE(SUM(CASE WHEN jh.accounting_date < p.start_date THEN jl.credit_func ELSE 0 END), 0) as opening_credit,
-          COALESCE(SUM(CASE WHEN jh.accounting_date BETWEEN p.start_date AND p.end_date THEN jl.debit_func ELSE 0 END), 0) as period_debit,
-          COALESCE(SUM(CASE WHEN jh.accounting_date BETWEEN p.start_date AND p.end_date THEN jl.credit_func ELSE 0 END), 0) as period_credit
-        FROM account a
-        JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
-        LEFT JOIN journal_line jl ON a.id = jl.account_id
-        LEFT JOIN journal_header jh ON jl.journal_id = jh.id
-        LEFT JOIN period p ON jh.period_id = p.id
-        WHERE coa.legal_entity_id = $1
-          -- posted_at stays set when a posted journal is later REVERSED; its
-          -- entries still count (the posted reversal offsets them).
-          AND jh.posted_at IS NOT NULL
-          ${dateFilter}
-        GROUP BY a.id, a.code, a.name_en, a.name_ar, a.account_type
+    // The report window. periodId: that period; with accountingDate too, the
+    // period up to that date. accountingDate alone (or today): the period
+    // containing it, up to that date. Opening is everything before the window.
+    const asOf = accountingDate ?? new Date().toISOString().slice(0, 10);
+    const periodResult = periodId
+      ? await fastify.pg.query(
+        `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
+         JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+         WHERE p.id = $1 AND fc.legal_entity_id = $2`,
+        [periodId, entityId]
       )
-      SELECT
-        account_id,
-        account_code,
-        account_name_en,
-        account_name_ar,
-        account_type,
-        opening_debit,
-        opening_credit,
-        period_debit,
-        period_credit,
-        (opening_debit + period_debit) as closing_debit,
-        (opening_credit + period_credit) as closing_credit
-      FROM account_balances
-      ${includeZeroBalances ? '' : 'WHERE (opening_debit != 0 OR opening_credit != 0 OR period_debit != 0 OR period_credit != 0)'}
-      ORDER BY account_code
-    `;
+      : await fastify.pg.query(
+        `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date FROM period p
+         JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+         WHERE fc.legal_entity_id = $1 AND $2::date BETWEEN p.start_date AND p.end_date
+         ORDER BY p.start_date DESC LIMIT 1`,
+        [entityId, asOf]
+      );
+    if (periodResult.rows.length === 0) {
+      reply.code(400).send({
+        error: periodId
+          ? 'Period not found for this entity'
+          : `No fiscal period covers ${asOf}; pass a periodId or a date inside a fiscal period`,
+      });
+      return;
+    }
+    const { start_date: fromDate, end_date: periodEnd } = periodResult.rows[0] as { start_date: string; end_date: string };
+    const toDate = accountingDate ?? periodEnd;
+    if (periodId && accountingDate && (accountingDate < fromDate || accountingDate > periodEnd)) {
+      reply.code(400).send({ error: `${accountingDate} is outside the period (${fromDate} to ${periodEnd})` });
+      return;
+    }
 
-    const params = dateParams; // already starts with entityId ($1)
-    const result = await fastify.pg.query(query, params);
+    // Every journal that reached the ledger: posted_at stays set when a posted
+    // journal is later REVERSED (its posted reversal offsets it).
+    const result = await fastify.pg.query(
+      `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name_en,
+              a.name_ar AS account_name_ar, a.account_type,
+              COALESCE(SUM(l.debit_func) FILTER (WHERE l.accounting_date < $2::date), 0)::text AS before_debit,
+              COALESCE(SUM(l.credit_func) FILTER (WHERE l.accounting_date < $2::date), 0)::text AS before_credit,
+              COALESCE(SUM(l.debit_func) FILTER (WHERE l.accounting_date >= $2::date), 0)::text AS period_debit,
+              COALESCE(SUM(l.credit_func) FILTER (WHERE l.accounting_date >= $2::date), 0)::text AS period_credit
+       FROM account a
+       JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
+       LEFT JOIN (
+         SELECT jl.account_id, jl.debit_func, jl.credit_func, jh.accounting_date
+         FROM journal_line jl
+         JOIN journal_header jh ON jh.id = jl.journal_id
+         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
+       ) l ON l.account_id = a.id
+       WHERE coa.legal_entity_id = $1
+       GROUP BY a.id, a.code, a.name_en, a.name_ar, a.account_type
+       ORDER BY a.code`,
+      [entityId, fromDate, toDate]
+    );
 
-    let totalOpeningDebit = new Decimal(0);
-    let totalOpeningCredit = new Decimal(0);
-    let totalPeriodDebit = new Decimal(0);
-    let totalPeriodCredit = new Decimal(0);
-
-    const accounts = result.rows.map(row => {
-      const openingDebit = new Decimal(row.opening_debit || 0);
-      const openingCredit = new Decimal(row.opening_credit || 0);
-      const periodDebit = new Decimal(row.period_debit || 0);
-      const periodCredit = new Decimal(row.period_credit || 0);
-
-      totalOpeningDebit = totalOpeningDebit.plus(openingDebit);
-      totalOpeningCredit = totalOpeningCredit.plus(openingCredit);
-      totalPeriodDebit = totalPeriodDebit.plus(periodDebit);
-      totalPeriodCredit = totalPeriodCredit.plus(periodCredit);
-
-      return {
-        accountId: row.account_id,
-        accountCode: row.account_code,
-        accountNameEn: row.account_name_en,
-        accountNameAr: row.account_name_ar,
-        accountType: row.account_type,
-        openingDebit: Number(openingDebit),
-        openingCredit: Number(openingCredit),
-        periodDebit: Number(periodDebit),
-        periodCredit: Number(periodCredit),
-        closingDebit: Number(openingDebit.plus(periodDebit)),
-        closingCredit: Number(openingCredit.plus(periodCredit)),
-      };
-    });
-
+    const tb = buildTrialBalance(result.rows, includeZeroBalances);
+    const n = Money.toNumber;
     reply.send({
-      reportDate: accountingDate || periodId || new Date().toISOString().split('T')[0],
-      currency: reportCurrency,
-      accounts,
+      reportDate: toDate,
+      fromDate,
+      toDate,
+      currency: baseCurrency,
+      accounts: tb.accounts.map((l) => ({
+        ...l,
+        openingDebit: n(l.openingDebit),
+        openingCredit: n(l.openingCredit),
+        periodDebit: n(l.periodDebit),
+        periodCredit: n(l.periodCredit),
+        closingDebit: n(l.closingDebit),
+        closingCredit: n(l.closingCredit),
+      })),
       totals: {
-        totalOpeningDebit: Number(totalOpeningDebit),
-        totalOpeningCredit: Number(totalOpeningCredit),
-        totalPeriodDebit: Number(totalPeriodDebit),
-        totalPeriodCredit: Number(totalPeriodCredit),
-        totalClosingDebit: Number(totalOpeningDebit.plus(totalPeriodDebit)),
-        totalClosingCredit: Number(totalOpeningCredit.plus(totalPeriodCredit)),
+        totalOpeningDebit: n(tb.totals.totalOpeningDebit),
+        totalOpeningCredit: n(tb.totals.totalOpeningCredit),
+        totalPeriodDebit: n(tb.totals.totalPeriodDebit),
+        totalPeriodCredit: n(tb.totals.totalPeriodCredit),
+        totalClosingDebit: n(tb.totals.totalClosingDebit),
+        totalClosingCredit: n(tb.totals.totalClosingCredit),
       },
     });
   });
