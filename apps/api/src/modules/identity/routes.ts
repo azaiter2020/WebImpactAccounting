@@ -1,9 +1,15 @@
 import { z } from 'zod';
 import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import argon2 from 'argon2';
-import { SignJWT } from 'jose';
+import { SignJWT, jwtVerify } from 'jose';
 import { getEnv } from '../../config/index.js';
-import { randomBytes } from 'crypto';
+import {
+  generateTotpSecret,
+  verifyTotp,
+  buildOtpauthUrl,
+  generateRecoveryCodes,
+  hashRecoveryCode,
+} from '../../utils/totp.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -14,7 +20,8 @@ const CreateUserSchema = z.object({
   lastNameAr: z.string().max(100).optional(),
   language: z.string().default('en-US'),
   timezone: z.string().default('Asia/Beirut'),
-  roles: z.array(z.string().uuid()).optional(),
+  // guid, not uuid: seeded system role ids aren't RFC 9562-valid UUIDs.
+  roles: z.array(z.guid()).optional(),
 });
 
 const UpdateUserSchema = z.object({
@@ -25,8 +32,11 @@ const UpdateUserSchema = z.object({
   language: z.string().optional(),
   timezone: z.string().optional(),
   status: z.enum(['ACTIVE', 'LOCKED', 'SUSPENDED']).optional(),
-  roles: z.array(z.string().uuid()).optional(),
+  // guid, not uuid: seeded system role ids aren't RFC 9562-valid UUIDs.
+  roles: z.array(z.guid()).optional(),
 });
+
+const UpdateMeSchema = UpdateUserSchema.omit({ status: true, roles: true });
 
 const UserParamsSchema = z.object({
   id: z.string().uuid(),
@@ -35,12 +45,18 @@ const UserParamsSchema = z.object({
 const LoginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
+  // Which tenant to sign in to. Defaults to the user's oldest active membership.
+  tenantId: z.string().uuid().optional(),
   mfaCode: z.string().optional(),
   mfaRecoveryCode: z.string().optional(),
 });
 
 const MfaSetupSchema = z.object({
   type: z.enum(['totp', 'webauthn']),
+});
+
+const MfaVerifySchema = z.object({
+  code: z.string().regex(/^\d{6}$/),
 });
 
 const ChangePasswordSchema = z.object({
@@ -59,8 +75,167 @@ const UserQuerySchema = z.object({
   email: z.string().email().optional(),
 });
 
+const ErrorSchema = z.object({ error: z.string() });
+
+const PLATFORM_OPERATOR = 'platform_operator';
+const MAX_FAILED_ATTEMPTS = 5;
+
+/** SQL fragment: the user's role names in tenant $<tenantParam>, as a text[]. */
+const userRolesSql = (tenantParam: number) => `COALESCE((
+  SELECT array_agg(DISTINCT r.name ORDER BY r.name)
+  FROM role_assignment ra JOIN role r ON r.id = ra.role_id
+  WHERE ra.user_id = u.id AND ra.tenant_id = $${tenantParam}
+    AND (ra.expires_at IS NULL OR ra.expires_at > NOW())
+), '{}') AS roles`;
+
+const USER_COLUMNS = 'u.id, u.email, u.status, u.mfa_enabled, u.profile, u.created_at';
+
+function toIso(value: unknown): string {
+  return new Date(value as string | Date).toISOString();
+}
+
+/** Names, language and timezone live in the profile JSONB column. */
+function profileFields(profile: any) {
+  const p = profile || {};
+  return {
+    firstName: p.firstName ?? '',
+    lastName: p.lastName ?? '',
+    firstNameAr: p.firstNameAr ?? null,
+    lastNameAr: p.lastNameAr ?? null,
+    language: p.language || 'en-US',
+    timezone: p.timezone || 'Asia/Beirut',
+  };
+}
+
+/** Builds the JSONB patch for profile fields present in an update body. */
+function profilePatch(updates: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of ['firstName', 'lastName', 'firstNameAr', 'lastNameAr', 'language', 'timezone']) {
+    if (updates[key] !== undefined) patch[key] = updates[key];
+  }
+  return patch;
+}
+
+interface SessionClaims {
+  tenantId: string;
+  roles: string[];
+  permissions: string[];
+}
+
+/**
+ * Resolves the tenant, role names and permissions to put in an access token.
+ * Returns null when the user has no active membership in an active tenant
+ * (or not in the requested one).
+ *
+ * Only tenant-wide grants are included: role assignments with scope TENANT or
+ * GLOBAL, and role permissions with scope GLOBAL or TENANT. Narrower (e.g.
+ * entity-scoped) grants can't be expressed in a flat permission list, so they
+ * are left out rather than widened to the whole tenant.
+ */
+async function resolveSessionClaims(pg: any, userId: string, requestedTenantId?: string): Promise<SessionClaims | null> {
+  const membership = await pg.query(
+    `SELECT m.tenant_id
+     FROM membership m JOIN tenant t ON t.id = m.tenant_id
+     WHERE m.user_id = $1 AND m.status = 'ACTIVE' AND t.status = 'ACTIVE'
+       AND (m.expires_at IS NULL OR m.expires_at > NOW())
+       AND ($2::uuid IS NULL OR m.tenant_id = $2::uuid)
+     ORDER BY m.created_at
+     LIMIT 1`,
+    [userId, requestedTenantId ?? null]
+  );
+  if (membership.rows.length === 0) return null;
+  const tenantId: string = membership.rows[0].tenant_id;
+
+  const roles = await pg.query(
+    `SELECT DISTINCT r.id, r.name
+     FROM role_assignment ra JOIN role r ON r.id = ra.role_id
+     WHERE ra.user_id = $1 AND ra.tenant_id = $2
+       AND ra.scope_type IN ('TENANT', 'GLOBAL')
+       AND (ra.expires_at IS NULL OR ra.expires_at > NOW())`,
+    [userId, tenantId]
+  );
+  const roleIds = roles.rows.map((r: any) => r.id);
+
+  const permissions = roleIds.length === 0 ? { rows: [] } : await pg.query(
+    `SELECT DISTINCT p.module || '.' || p.action AS permission
+     FROM role_permission rp JOIN permission p ON p.id = rp.permission_id
+     WHERE rp.role_id = ANY($1::uuid[])
+       AND rp.scope_type IN ('GLOBAL', 'TENANT')
+       AND (rp.expires_at IS NULL OR rp.expires_at > NOW())
+     ORDER BY 1`,
+    [roleIds]
+  );
+
+  return {
+    tenantId,
+    roles: roles.rows.map((r: any) => r.name).sort(),
+    permissions: permissions.rows.map((p: any) => p.permission),
+  };
+}
+
+async function issueTokens(
+  pg: any,
+  user: { id: string; email: string },
+  claims: SessionClaims,
+  mfaVerified: boolean
+): Promise<{ accessToken: string; refreshToken: string }> {
+  const accessToken = await generateAccessToken({
+    sub: user.id,
+    tenant_id: claims.tenantId,
+    roles: claims.roles,
+    permissions: claims.permissions,
+    email: user.email,
+    mfa_verified: mfaVerified,
+  });
+  const refreshToken = await generateRefreshToken(user.id, claims.tenantId, mfaVerified);
+
+  // One refresh token per user: issuing a new one revokes the previous one.
+  await pg.query(
+    'UPDATE "user" SET refresh_token_hash = $1, updated_at = NOW() WHERE id = $2',
+    [await argon2.hash(refreshToken), user.id]
+  );
+  return { accessToken, refreshToken };
+}
+
+/**
+ * Checks that every role id is assignable in this tenant: the tenant's own roles
+ * or system roles. platform_operator can only be granted by a platform operator.
+ */
+async function validateAssignableRoles(pg: any, roleIds: string[], tenantId: string, grantorRoles: string[]): Promise<string | null> {
+  if (roleIds.length === 0) return null;
+  const result = await pg.query(
+    'SELECT id, name FROM role WHERE id = ANY($1::uuid[]) AND (tenant_id = $2 OR tenant_id IS NULL)',
+    [roleIds, tenantId]
+  );
+  if (result.rows.length !== new Set(roleIds).size) return 'Unknown role';
+  if (result.rows.some((r: any) => r.name === PLATFORM_OPERATOR) && !grantorRoles.includes(PLATFORM_OPERATOR)) {
+    return 'Only platform operators can grant platform_operator';
+  }
+  return null;
+}
+
+async function replaceTenantRoles(client: any, userId: string, tenantId: string, roleIds: string[], grantedBy: string) {
+  await client.query(
+    `DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2 AND scope_type = 'TENANT'`,
+    [userId, tenantId]
+  );
+  for (const roleId of new Set(roleIds)) {
+    await client.query(
+      `INSERT INTO role_assignment (user_id, tenant_id, role_id, scope_type, granted_by, granted_at)
+       VALUES ($1, $2, $3, 'TENANT', $4, NOW())
+       ON CONFLICT DO NOTHING`,
+      [userId, tenantId, roleId, grantedBy]
+    );
+  }
+}
+
+function canAssignRoles(user: any): boolean {
+  return user.permissions.includes('identity.role.assign') || user.roles.includes(PLATFORM_OPERATOR);
+}
+
 export async function identityRoutes(fastify: any) {
-  // Public routes
+  // ==================== Public routes ====================
+
   fastify.post('/login', {
     schema: {
       body: LoginSchema,
@@ -74,18 +249,20 @@ export async function identityRoutes(fastify: any) {
             firstName: z.string(),
             lastName: z.string(),
             mfaEnabled: z.boolean(),
+            tenantId: z.string().uuid(),
             roles: z.array(z.string()),
           }),
         }),
-        401: z.object({ error: z.string() }),
+        401: z.object({ error: z.string(), mfaRequired: z.boolean().optional() }),
+        403: ErrorSchema,
       },
       tags: ['Auth'],
     },
   }, async (request, reply) => {
-    const { email, password, mfaCode, mfaRecoveryCode } = request.body;
+    const { email, password, tenantId, mfaCode, mfaRecoveryCode } = request.body;
 
     const result = await fastify.pg.query(
-      'SELECT id, email, password_hash, mfa_enabled, mfa_methods, recovery_codes, status, profile, roles FROM "user" WHERE email = $1',
+      'SELECT id, email, password_hash, mfa_enabled, mfa_methods, recovery_codes, status, profile, locked_until FROM "user" WHERE email = $1',
       [email.toLowerCase()]
     );
 
@@ -96,86 +273,83 @@ export async function identityRoutes(fastify: any) {
 
     const user = result.rows[0];
 
+    if (user.locked_until && new Date(user.locked_until) > new Date()) {
+      reply.code(401).send({ error: 'Account temporarily locked' });
+      return;
+    }
+
+    const recordFailure = () => fastify.pg.query(
+      `UPDATE "user" SET failed_login_attempts = failed_login_attempts + 1,
+         locked_until = CASE WHEN failed_login_attempts + 1 >= ${MAX_FAILED_ATTEMPTS} THEN NOW() + INTERVAL '30 minutes' ELSE locked_until END
+       WHERE id = $1`,
+      [user.id]
+    );
+
+    const validPassword = user.password_hash ? await argon2.verify(user.password_hash, password) : false;
+    if (!validPassword) {
+      await recordFailure();
+      reply.code(401).send({ error: 'Invalid credentials' });
+      return;
+    }
+
+    // Checked only after the password, so the response doesn't reveal account state.
     if (user.status !== 'ACTIVE') {
       reply.code(401).send({ error: 'Account not active' });
       return;
     }
 
-    const validPassword = await argon2.verify(user.password_hash, password);
-    if (!validPassword) {
-      // Increment failed login attempts
-      await fastify.pg.query(
-        'UPDATE "user" SET failed_login_attempts = failed_login_attempts + 1, locked_until = CASE WHEN failed_login_attempts >= 4 THEN NOW() + INTERVAL \'30 minutes\' ELSE locked_until END WHERE id = $1',
-        [user.id]
-      );
-      reply.code(401).send({ error: 'Invalid credentials' });
-      return;
-    }
-
-    // Reset failed attempts on successful password
-    await fastify.pg.query(
-      'UPDATE "user" SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1',
-      [user.id]
-    );
-
-    // Check MFA
+    let mfaVerified = false;
     if (user.mfa_enabled) {
       if (mfaRecoveryCode) {
-        const recoveryCodes = user.recovery_codes || [];
-        const codeIndex = recoveryCodes.indexOf(mfaRecoveryCode);
-        if (codeIndex === -1) {
+        const hashes: string[] = user.recovery_codes || [];
+        const hash = hashRecoveryCode(mfaRecoveryCode);
+        if (!hashes.includes(hash)) {
+          await recordFailure();
           reply.code(401).send({ error: 'Invalid recovery code' });
           return;
         }
-        // Remove used recovery code
-        const newCodes = recoveryCodes.filter((c: string) => c !== mfaRecoveryCode);
-        await fastify.pg.query('UPDATE "user" SET recovery_codes = $1 WHERE id = $2', [newCodes, user.id]);
+        await fastify.pg.query(
+          'UPDATE "user" SET recovery_codes = array_remove(recovery_codes, $1) WHERE id = $2',
+          [hash, user.id]
+        );
       } else if (mfaCode) {
-        // Verify TOTP
-        const mfaMethods = user.mfa_methods || [];
-        const totpMethod = mfaMethods.find((m: any) => m.type === 'totp');
-        if (!totpMethod) {
-          reply.code(401).send({ error: 'MFA required but no TOTP configured' });
+        const totpMethod = (user.mfa_methods || []).find((m: any) => m.type === 'totp' && m.confirmed);
+        if (!totpMethod || !verifyTotp(totpMethod.secret, mfaCode)) {
+          await recordFailure();
+          reply.code(401).send({ error: 'Invalid MFA code' });
           return;
         }
-        // In real implementation, verify TOTP code with totpMethod.secret
-        // For now, we'll skip actual verification
       } else {
         reply.code(401).send({ error: 'MFA required', mfaRequired: true });
         return;
       }
+      mfaVerified = true;
     }
 
-    // Generate tokens
-    const accessToken = await generateAccessToken(fastify, {
-      sub: user.id,
-      tenant_id: '', // Will be set based on membership
-      entity_id: undefined,
-      roles: user.roles || [],
-      permissions: [], // Will be populated from roles
-      email: user.email,
-      mfa_verified: user.mfa_enabled && (mfaCode || mfaRecoveryCode),
-    });
+    const claims = await resolveSessionClaims(fastify.pg, user.id, tenantId);
+    if (!claims) {
+      reply.code(403).send({ error: tenantId ? 'No active membership in this tenant' : 'No active tenant membership' });
+      return;
+    }
 
-    const refreshToken = await generateRefreshToken(fastify, user.id);
-
-    // Store refresh token hash
-    const refreshTokenHash = await argon2.hash(refreshToken);
     await fastify.pg.query(
-      'UPDATE "user" SET refresh_token_hash = $1, last_login_at = NOW() WHERE id = $2',
-      [refreshTokenHash, result.rows[0].id]
+      'UPDATE "user" SET failed_login_attempts = 0, locked_until = NULL, last_login_at = NOW() WHERE id = $1',
+      [user.id]
     );
 
+    const tokens = await issueTokens(fastify.pg, user, claims, mfaVerified);
+    const profile = profileFields(user.profile);
+
     reply.send({
-      accessToken,
-      refreshToken,
+      ...tokens,
       user: {
         id: user.id,
         email: user.email,
-        firstName: user.profile?.firstName || '',
-        lastName: user.profile?.lastName || '',
+        firstName: profile.firstName,
+        lastName: profile.lastName,
         mfaEnabled: user.mfa_enabled,
-        roles: user.roles || [],
+        tenantId: claims.tenantId,
+        roles: claims.roles,
       },
     });
   });
@@ -188,53 +362,48 @@ export async function identityRoutes(fastify: any) {
           accessToken: z.string(),
           refreshToken: z.string(),
         }),
-        401: z.object({ error: z.string() }),
+        401: ErrorSchema,
       },
       tags: ['Auth'],
     },
   }, async (request, reply) => {
     const { refreshToken } = request.body;
+    const env = getEnv();
 
-    const result = await fastify.pg.query(
-      'SELECT id, refresh_token_hash FROM "user" WHERE refresh_token_hash IS NOT NULL'
-    );
-
-    let validUser: { id: string; refresh_token_hash: string } | null = null;
-    for (const row of result.rows) {
-      const valid = await argon2.verify(row.refresh_token_hash, refreshToken);
-      if (valid) {
-        validUser = row;
-        break;
-      }
+    let payload: { sub?: string; type?: string; tenant_id?: string; mfa_verified?: boolean };
+    try {
+      ({ payload } = await jwtVerify(refreshToken, new TextEncoder().encode(env.JWT_SECRET), {
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE,
+      }));
+    } catch {
+      reply.code(401).send({ error: 'Invalid refresh token' });
+      return;
     }
-
-    if (!validUser) {
+    if (payload.type !== 'refresh' || !payload.sub) {
       reply.code(401).send({ error: 'Invalid refresh token' });
       return;
     }
 
-    const newAccessToken = await generateAccessToken(fastify, {
-      sub: validUser.id,
-      tenant_id: '',
-      entity_id: undefined,
-      roles: [],
-      permissions: [],
-      email: '',
-      mfa_verified: false,
-    });
-
-    const newRefreshToken = await generateRefreshToken(fastify, validUser.id);
-    const newRefreshTokenHash = await argon2.hash(newRefreshToken);
-
-    await fastify.pg.query(
-      'UPDATE "user" SET refresh_token_hash = $1 WHERE id = $2',
-      [newRefreshTokenHash, validUser.id]
+    const result = await fastify.pg.query(
+      'SELECT id, email, status, refresh_token_hash FROM "user" WHERE id = $1',
+      [payload.sub]
     );
+    const user = result.rows[0];
+    // The stored hash is of the latest refresh token, so older ones are rejected (rotation).
+    if (!user || user.status !== 'ACTIVE' || !user.refresh_token_hash
+        || !(await argon2.verify(user.refresh_token_hash, refreshToken))) {
+      reply.code(401).send({ error: 'Invalid refresh token' });
+      return;
+    }
 
-    reply.send({
-      accessToken: newAccessToken,
-      refreshToken: newRefreshToken,
-    });
+    const claims = await resolveSessionClaims(fastify.pg, user.id, payload.tenant_id);
+    if (!claims) {
+      reply.code(401).send({ error: 'No active tenant membership' });
+      return;
+    }
+
+    reply.send(await issueTokens(fastify.pg, user, claims, payload.mfa_verified === true));
   });
 
   fastify.post('/logout', {
@@ -255,629 +424,624 @@ export async function identityRoutes(fastify: any) {
     reply.send({ message: 'Logged out successfully' });
   });
 
-  // Protected routes
-  fastify.addHook('preHandler', async (request, reply) => {
-    await fastify.authenticateToken(request, reply);
-    await fastify.requireTenantContext(request, reply);
-  });
-
-  // Get current user profile
-  fastify.get('/me', {
-    schema: {
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          email: z.string(),
-          firstName: z.string(),
-          lastName: z.string(),
-          firstNameAr: z.string().nullable(),
-          lastNameAr: z.string().nullable(),
-          language: z.string(),
-          timezone: z.string(),
-          mfaEnabled: z.boolean(),
-          status: z.string(),
-          roles: z.array(z.string()),
-          createdAt: z.string(),
-        }),
-      },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (request, reply) => {
-    const user = (request as any).user;
-    const result = await fastify.pg.query(
-      'SELECT id, email, first_name, last_name, first_name_ar, last_name_ar, language, timezone, mfa_enabled, status, profile, roles, created_at FROM "user" WHERE id = $1',
-      [user.userId]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'User not found' });
-      return;
-    }
-
-    const u = result.rows[0];
-    reply.send({
-      id: u.id,
-      email: u.email,
-      firstName: u.first_name,
-      lastName: u.last_name,
-      firstNameAr: u.first_name_ar,
-      lastNameAr: u.last_name_ar,
-      language: u.profile?.language || 'en-US',
-      timezone: u.profile?.timezone || 'Asia/Beirut',
-      mfaEnabled: u.mfa_enabled,
-      status: u.status,
-      roles: u.roles || [],
-      createdAt: u.created_at,
+  // ==================== Protected routes ====================
+  // Registered in a child scope so the auth hook doesn't apply to the public routes above.
+  await fastify.register(async (fastify: any) => {
+    fastify.addHook('preHandler', async (request, reply) => {
+      await fastify.authenticateToken(request, reply);
+      await fastify.requireTenantContext(request, reply);
     });
-  });
 
-  // Update current user profile
-  fastify.patch('/me', {
-    schema: {
-      body: UpdateUserSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          firstName: z.string(),
-          lastName: z.string(),
-          firstNameAr: z.string().nullable(),
-          lastNameAr: z.string().nullable(),
-          language: z.string(),
-          timezone: z.string(),
-        }),
-      },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (request, reply) => {
-    const updates = request.body;
-
-    const setParts: string[] = [];
-    const params: unknown[] = [];
-    let paramIndex = 1;
-
-    if (updates.firstName !== undefined) {
-      setParts.push(`first_name = $${paramIndex++}`);
-      params.push(updates.firstName);
-    }
-    if (updates.lastName !== undefined) {
-      setParts.push(`last_name = $${paramIndex++}`);
-      params.push(updates.lastName);
-    }
-    if (updates.firstNameAr !== undefined) {
-      setParts.push(`first_name_ar = $${paramIndex++}`);
-      params.push(updates.firstNameAr);
-    }
-    if (updates.lastNameAr !== undefined) {
-      setParts.push(`last_name_ar = $${paramIndex++}`);
-      params.push(updates.lastNameAr);
-    }
-    if (updates.language !== undefined) {
-      setParts.push(`profile = jsonb_set(profile, '{language}', $${paramIndex++}::jsonb)`);
-      params.push(JSON.stringify(updates.language));
-    }
-    if (updates.timezone !== undefined) {
-      setParts.push(`profile = jsonb_set(profile, '{timezone}', $${paramIndex++}::jsonb)`);
-      params.push(JSON.stringify(updates.timezone));
-    }
-
-    if (setParts.length === 0) {
-      reply.code(400).send({ error: 'No valid fields to update' });
-      return;
-    }
-
-    setParts.push(`updated_at = NOW()`);
-    params.push((request as any).user.userId);
-
-    const query = `UPDATE "user" SET ${setParts.join(', ')} WHERE id = $${paramIndex} RETURNING id, first_name, last_name, first_name_ar, last_name_ar, profile`;
-    const result = await fastify.pg.query(query, params);
-
-    const u = result.rows[0];
-    reply.send({
-      id: u.id,
-      firstName: u.first_name,
-      lastName: u.last_name,
-      firstNameAr: u.first_name_ar,
-      lastNameAr: u.last_name_ar,
-      language: u.profile?.language || 'en-US',
-      timezone: u.profile?.timezone || 'Asia/Beirut',
-    });
-  });
-
-  // Change password
-  fastify.post('/me/password', {
-    schema: {
-      body: ChangePasswordSchema,
-      response: {
-        200: z.object({ message: z.string() }),
-        400: z.object({ error: z.string() }),
-      },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (request, reply) => {
-    const { currentPassword, newPassword } = request.body;
-    const userId = (request as any).user.userId;
-
-    const result = await fastify.pg.query(
-      'SELECT password_hash FROM "user" WHERE id = $1',
-      [userId]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'User not found' });
-      return;
-    }
-
-    const valid = await argon2.verify(result.rows[0].password_hash, currentPassword);
-    if (!valid) {
-      reply.code(400).send({ error: 'Current password is incorrect' });
-      return;
-    }
-
-    const newHash = await argon2.hash(newPassword);
-    await fastify.pg.query(
-      'UPDATE "user" SET password_hash = $1, updated_at = NOW() WHERE id = $2',
-      [newHash, userId]
-    );
-
-    reply.send({ message: 'Password changed successfully' });
-  });
-
-  // MFA Setup
-  fastify.post('/me/mfa', {
-    schema: {
-      body: MfaSetupSchema,
-      response: {
-        200: z.object({
-          secret: z.string().optional(),
-          qrCodeUrl: z.string().optional(),
-          recoveryCodes: z.array(z.string()).optional(),
-        }),
-      },
-      tags: ['MFA'],
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (request, reply) => {
-    const { type } = request.body;
-    const userId = (request as any).user.userId;
-
-    if (type === 'totp') {
-      const secret = randomBytes(20).toString('base64');
-      const otpauth = `otpauth://totp/ImpactERP:${(request as any).user.email}?secret=${secret}&issuer=ImpactERP`;
-      const recoveryCodes = Array.from({ length: 10 }, () => randomBytes(4).toString('hex').toUpperCase());
-
-      await fastify.pg.query(
-        `UPDATE "user" SET mfa_enabled = true, mfa_methods = jsonb_set(COALESCE(mfa_methods, '[]'::jsonb), '{totp}', $1::jsonb), recovery_codes = $2 WHERE id = $3`,
-        [JSON.stringify({ type: 'totp', secret }), recoveryCodes, userId]
-      );
-
-      reply.send({
-        secret,
-        qrCodeUrl: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(otpauth)}`,
-        recoveryCodes,
-      });
-    } else if (type === 'webauthn') {
-      // WebAuthn registration would be implemented here
-      reply.code(501).send({ error: 'WebAuthn not yet implemented' });
-    } else {
-      reply.code(400).send({ error: 'Invalid MFA type' });
-    }
-  });
-
-  fastify.delete('/me/mfa', {
-    schema: {
-      response: {
-        200: z.object({ message: z.string() }),
-      },
-      tags: ['MFA'],
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (request, reply) => {
-    const userId = (request as any).user.userId;
-    await fastify.pg.query(
-      'UPDATE "user" SET mfa_enabled = false, mfa_methods = \'[]\'::jsonb, recovery_codes = \'{}\' WHERE id = $1',
-      [userId]
-    );
-    reply.send({ message: 'MFA disabled successfully' });
-  });
-
-  // User management (tenant_admin+)
-  fastify.post('/users', {
-    schema: {
-      body: CreateUserSchema,
-      response: {
-        201: z.object({
-          id: z.string().uuid(),
-          email: z.string(),
-          status: z.string(),
-        }),
-      },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('identity.user.create')],
-  }, async (request, reply) => {
-    const { email, password, firstName, lastName, firstNameAr, lastNameAr, language, timezone, roles } = request.body;
-
-    const existing = await fastify.pg.query('SELECT id FROM "user" WHERE email = $1', [email.toLowerCase()]);
-    if (existing.rows.length > 0) {
-      reply.code(400).send({ error: 'Email already registered' });
-      return;
-    }
-
-    const passwordHash = password ? await argon2.hash(password) : null;
-    const userId = crypto.randomUUID();
-
-    const result = await fastify.pg.query(
-      `INSERT INTO "user" (id, email, email_verified, password_hash, profile, status, roles, created_at, updated_at)
-       VALUES ($1, $2, true, $3, $4, 'ACTIVE', $5, NOW(), NOW())
-       RETURNING id, email, status`,
-      [
-        userId,
-        email.toLowerCase(),
-        passwordHash,
-        JSON.stringify({ firstName, lastName, firstNameAr, lastNameAr, language, timezone }),
-        JSON.stringify(roles || []),
-      ]
-    );
-
-    // Create membership
-    await fastify.pg.query(
-      `INSERT INTO membership (id, user_id, tenant_id, status, invited_by, accepted_at)
-       VALUES ($1, $2, $3, 'ACTIVE', $4, NOW())`,
-      [crypto.randomUUID(), userId, request.tenantContext!.tenantId, (request as any).user.userId]
-    );
-
-    // Assign roles
-    if (roles && roles.length > 0) {
-      for (const roleId of roles) {
-        await fastify.pg.query(
-          `INSERT INTO role_assignment (id, user_id, tenant_id, role_id, scope_type, granted_by, granted_at)
-           VALUES ($1, $2, $3, $4, 'TENANT', $5, NOW())
-           ON CONFLICT DO NOTHING`,
-          [crypto.randomUUID(), userId, request.tenantContext!.tenantId, roleId, (request as any).user.userId]
-        );
-      }
-    }
-
-    reply.code(201).send({
-      id: result.rows[0].id,
-      email: result.rows[0].email,
-      status: result.rows[0].status,
-    });
-  });
-
-  fastify.get('/users', {
-    schema: {
-      querystring: UserQuerySchema,
-      response: {
-        200: z.object({
-          users: z.array(z.object({
+    // Get current user profile
+    fastify.get('/me', {
+      schema: {
+        response: {
+          200: z.object({
             id: z.string().uuid(),
             email: z.string(),
             firstName: z.string(),
             lastName: z.string(),
+            firstNameAr: z.string().nullable(),
+            lastNameAr: z.string().nullable(),
+            language: z.string(),
+            timezone: z.string(),
+            mfaEnabled: z.boolean(),
+            status: z.string(),
+            tenantId: z.string().uuid(),
+            roles: z.array(z.string()),
+            createdAt: z.string(),
+          }),
+          404: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const { userId, tenantId } = request.tenantContext!;
+      const result = await fastify.pg.query(
+        `SELECT ${USER_COLUMNS}, ${userRolesSql(2)} FROM "user" u WHERE u.id = $1`,
+        [userId, tenantId]
+      );
+
+      if (result.rows.length === 0) {
+        reply.code(404).send({ error: 'User not found' });
+        return;
+      }
+
+      const u = result.rows[0];
+      reply.send({
+        id: u.id,
+        email: u.email,
+        ...profileFields(u.profile),
+        mfaEnabled: u.mfa_enabled,
+        status: u.status,
+        tenantId,
+        roles: u.roles,
+        createdAt: toIso(u.created_at),
+      });
+    });
+
+    // Update current user profile
+    fastify.patch('/me', {
+      schema: {
+        body: UpdateMeSchema,
+        response: {
+          200: z.object({
+            id: z.string().uuid(),
+            firstName: z.string(),
+            lastName: z.string(),
+            firstNameAr: z.string().nullable(),
+            lastNameAr: z.string().nullable(),
+            language: z.string(),
+            timezone: z.string(),
+          }),
+          400: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const patch = profilePatch(request.body);
+      if (Object.keys(patch).length === 0) {
+        reply.code(400).send({ error: 'No valid fields to update' });
+        return;
+      }
+
+      const result = await fastify.pg.query(
+        `UPDATE "user" SET profile = COALESCE(profile, '{}'::jsonb) || $1::jsonb, updated_at = NOW()
+         WHERE id = $2 RETURNING id, profile`,
+        [JSON.stringify(patch), request.tenantContext!.userId]
+      );
+
+      const u = result.rows[0];
+      const { firstName, lastName, firstNameAr, lastNameAr, language, timezone } = profileFields(u.profile);
+      reply.send({ id: u.id, firstName, lastName, firstNameAr, lastNameAr, language, timezone });
+    });
+
+    // Change password
+    fastify.post('/me/password', {
+      schema: {
+        body: ChangePasswordSchema,
+        response: {
+          200: z.object({ message: z.string() }),
+          400: ErrorSchema,
+          404: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const { currentPassword, newPassword } = request.body;
+      const userId = request.tenantContext!.userId;
+
+      const result = await fastify.pg.query(
+        'SELECT password_hash FROM "user" WHERE id = $1',
+        [userId]
+      );
+
+      if (result.rows.length === 0) {
+        reply.code(404).send({ error: 'User not found' });
+        return;
+      }
+
+      const hash = result.rows[0].password_hash;
+      if (!hash || !(await argon2.verify(hash, currentPassword))) {
+        reply.code(400).send({ error: 'Current password is incorrect' });
+        return;
+      }
+
+      // Revoke the refresh token so other sessions must sign in with the new password.
+      await fastify.pg.query(
+        'UPDATE "user" SET password_hash = $1, refresh_token_hash = NULL, updated_at = NOW() WHERE id = $2',
+        [await argon2.hash(newPassword), userId]
+      );
+
+      reply.send({ message: 'Password changed successfully' });
+    });
+
+    // MFA setup, step 1: create a pending TOTP secret. MFA is not enabled until
+    // the user proves their authenticator works via POST /me/mfa/verify.
+    fastify.post('/me/mfa', {
+      schema: {
+        body: MfaSetupSchema,
+        response: {
+          200: z.object({
+            secret: z.string(),
+            otpauthUrl: z.string(),
+          }),
+          501: ErrorSchema,
+        },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const { type } = request.body;
+      const user = (request as any).user;
+
+      if (type === 'webauthn') {
+        reply.code(501).send({ error: 'WebAuthn not yet implemented' });
+        return;
+      }
+
+      const secret = generateTotpSecret();
+      // Replace any unconfirmed TOTP method; keep a confirmed one until the new one is verified.
+      await fastify.pg.query(
+        `UPDATE "user" SET mfa_methods = COALESCE((
+            SELECT jsonb_agg(m) FROM jsonb_array_elements(COALESCE(mfa_methods, '[]'::jsonb)) m
+            WHERE NOT (m->>'type' = 'totp' AND COALESCE((m->>'confirmed')::boolean, false) = false)
+          ), '[]'::jsonb) || $1::jsonb,
+          updated_at = NOW()
+         WHERE id = $2`,
+        [JSON.stringify([{ type: 'totp', secret, confirmed: false, createdAt: new Date().toISOString() }]), user.userId]
+      );
+
+      // The secret is returned only to the user; the client renders the QR code locally.
+      reply.send({ secret, otpauthUrl: buildOtpauthUrl(secret, user.email || user.userId) });
+    });
+
+    // MFA setup, step 2: confirm the pending secret with a code, enable MFA and
+    // return one-time recovery codes (stored only as hashes).
+    fastify.post('/me/mfa/verify', {
+      schema: {
+        body: MfaVerifySchema,
+        response: {
+          200: z.object({ recoveryCodes: z.array(z.string()) }),
+          400: ErrorSchema,
+        },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const userId = request.tenantContext!.userId;
+      const result = await fastify.pg.query('SELECT mfa_methods FROM "user" WHERE id = $1', [userId]);
+      const methods: any[] = result.rows[0]?.mfa_methods || [];
+      const pending = [...methods].reverse().find((m) => m.type === 'totp' && !m.confirmed);
+
+      if (!pending || !verifyTotp(pending.secret, request.body.code)) {
+        reply.code(400).send({ error: 'Invalid code or no pending MFA setup' });
+        return;
+      }
+
+      const confirmed = { ...pending, confirmed: true, confirmedAt: new Date().toISOString() };
+      const otherMethods = methods.filter((m) => m.type !== 'totp');
+      const recoveryCodes = generateRecoveryCodes();
+
+      await fastify.pg.query(
+        `UPDATE "user" SET mfa_enabled = true, mfa_methods = $1::jsonb, recovery_codes = $2, updated_at = NOW() WHERE id = $3`,
+        [JSON.stringify([...otherMethods, confirmed]), recoveryCodes.map(hashRecoveryCode), userId]
+      );
+
+      reply.send({ recoveryCodes });
+    });
+
+    fastify.delete('/me/mfa', {
+      schema: {
+        response: {
+          200: z.object({ message: z.string() }),
+        },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      await fastify.pg.query(
+        `UPDATE "user" SET mfa_enabled = false, mfa_methods = '[]'::jsonb, recovery_codes = '{}', updated_at = NOW() WHERE id = $1`,
+        [request.tenantContext!.userId]
+      );
+      reply.send({ message: 'MFA disabled successfully' });
+    });
+
+    // ==================== User management (tenant_admin+) ====================
+
+    fastify.post('/users', {
+      schema: {
+        body: CreateUserSchema,
+        response: {
+          201: z.object({
+            id: z.string().uuid(),
+            email: z.string(),
+            status: z.string(),
+          }),
+          400: ErrorSchema,
+          403: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.create')],
+    }, async (request, reply) => {
+      const { email, password, firstName, lastName, firstNameAr, lastNameAr, language, timezone, roles } = request.body;
+      const { tenantId, userId: actorId } = request.tenantContext!;
+      const actor = (request as any).user;
+
+      if (roles && roles.length > 0) {
+        if (!canAssignRoles(actor)) {
+          reply.code(403).send({ error: 'Insufficient permissions to assign roles' });
+          return;
+        }
+        const roleError = await validateAssignableRoles(fastify.pg, roles, tenantId, actor.roles);
+        if (roleError) {
+          reply.code(400).send({ error: roleError });
+          return;
+        }
+      }
+
+      const existing = await fastify.pg.query('SELECT id FROM "user" WHERE email = $1', [email.toLowerCase()]);
+      if (existing.rows.length > 0) {
+        reply.code(400).send({ error: 'Email already registered' });
+        return;
+      }
+
+      const passwordHash = password ? await argon2.hash(password) : null;
+
+      const created = await fastify.pg.transaction(async (client: any) => {
+        const result = await client.query(
+          `INSERT INTO "user" (email, email_verified, password_hash, profile, status, created_at, updated_at)
+           VALUES ($1, true, $2, $3, 'ACTIVE', NOW(), NOW())
+           RETURNING id, email, status`,
+          [
+            email.toLowerCase(),
+            passwordHash,
+            JSON.stringify({ firstName, lastName, firstNameAr, lastNameAr, language, timezone }),
+          ]
+        );
+        const newUserId = result.rows[0].id;
+
+        await client.query(
+          `INSERT INTO membership (user_id, tenant_id, status, invited_by, accepted_at)
+           VALUES ($1, $2, 'ACTIVE', $3, NOW())`,
+          [newUserId, tenantId, actorId]
+        );
+
+        if (roles && roles.length > 0) {
+          await replaceTenantRoles(client, newUserId, tenantId, roles, actorId);
+        }
+        return result.rows[0];
+      });
+
+      reply.code(201).send({ id: created.id, email: created.email, status: created.status });
+    });
+
+    fastify.get('/users', {
+      schema: {
+        querystring: UserQuerySchema,
+        response: {
+          200: z.object({
+            users: z.array(z.object({
+              id: z.string().uuid(),
+              email: z.string(),
+              firstName: z.string(),
+              lastName: z.string(),
+              status: z.string(),
+              roles: z.array(z.string()),
+              createdAt: z.string(),
+            })),
+            nextCursor: z.string().uuid().nullable(),
+          }),
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.read')],
+    }, async (request, reply) => {
+      const { limit, cursor, status, email } = request.query;
+      const tenantId = request.tenantContext!.tenantId;
+
+      let query = `
+        SELECT ${USER_COLUMNS}, ${userRolesSql(1)}
+        FROM "user" u
+        JOIN membership m ON u.id = m.user_id
+        WHERE m.tenant_id = $1
+      `;
+      const params: unknown[] = [tenantId];
+
+      if (status) {
+        params.push(status);
+        query += ` AND u.status = $${params.length}`;
+      }
+      if (email) {
+        params.push(email.toLowerCase());
+        query += ` AND u.email = $${params.length}`;
+      }
+      if (cursor) {
+        params.push(cursor);
+        query += ` AND u.id > $${params.length}`;
+      }
+
+      params.push(limit + 1);
+      query += ` ORDER BY u.id LIMIT $${params.length}`;
+
+      const result = await fastify.pg.query(query, params);
+      const users = result.rows.slice(0, limit);
+      const nextCursor = result.rows.length > limit ? users[users.length - 1].id : null;
+
+      reply.send({
+        users: users.map((u: any) => {
+          const p = profileFields(u.profile);
+          return {
+            id: u.id,
+            email: u.email,
+            firstName: p.firstName,
+            lastName: p.lastName,
+            status: u.status,
+            roles: u.roles,
+            createdAt: toIso(u.created_at),
+          };
+        }),
+        nextCursor,
+      });
+    });
+
+    fastify.get('/users/:id', {
+      schema: {
+        params: UserParamsSchema,
+        response: {
+          200: z.object({
+            id: z.string().uuid(),
+            email: z.string(),
+            firstName: z.string(),
+            lastName: z.string(),
+            firstNameAr: z.string().nullable(),
+            lastNameAr: z.string().nullable(),
+            language: z.string(),
+            timezone: z.string(),
             status: z.string(),
             roles: z.array(z.string()),
             createdAt: z.string(),
-          })),
-          nextCursor: z.string().uuid().nullable(),
-        }),
+          }),
+          404: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
       },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('identity.user.read')],
-  }, async (request, reply) => {
-    const { limit, cursor, status, email } = request.query;
-    const tenantId = request.tenantContext!.tenantId;
+      preHandler: [requirePermission('identity.user.read')],
+    }, async (request, reply) => {
+      const { id } = request.params;
+      const tenantId = request.tenantContext!.tenantId;
 
-    let query = `
-      SELECT u.id, u.email, u.first_name, u.last_name, u.status, u.roles, u.created_at
-      FROM "user" u
-      JOIN membership m ON u.id = m.user_id
-      WHERE m.tenant_id = $1
-    `;
-    const params: unknown[] = [tenantId];
+      const result = await fastify.pg.query(
+        `SELECT ${USER_COLUMNS}, ${userRolesSql(2)}
+         FROM "user" u
+         JOIN membership m ON u.id = m.user_id
+         WHERE u.id = $1 AND m.tenant_id = $2`,
+        [id, tenantId]
+      );
 
-    if (status) {
-      params.push(status);
-      query += ` AND u.status = $${params.length}`;
-    }
-    if (email) {
-      params.push(email.toLowerCase());
-      query += ` AND u.email ILIKE $${params.length}`;
-    }
-    if (cursor) {
-      params.push(cursor);
-      query += ` AND u.id > $${params.length}`;
-    }
+      if (result.rows.length === 0) {
+        reply.code(404).send({ error: 'User not found' });
+        return;
+      }
 
-    query += ` ORDER BY u.id LIMIT $${params.length + 1}`;
-    params.push(limit + 1);
-
-    const result = await fastify.pg.query(query, params);
-    const users = result.rows.slice(0, limit);
-    const nextCursor = result.rows.length > limit ? users[users.length - 1].id : null;
-
-    reply.send({
-      users: users.map(u => ({
+      const u = result.rows[0];
+      reply.send({
         id: u.id,
         email: u.email,
-        firstName: u.first_name,
-        lastName: u.last_name,
+        ...profileFields(u.profile),
         status: u.status,
-        roles: u.roles || [],
-        createdAt: u.created_at,
-      })),
-      nextCursor,
+        roles: u.roles,
+        createdAt: toIso(u.created_at),
+      });
     });
-  });
 
-  fastify.get('/users/:id', {
-    schema: {
-      params: UserParamsSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          email: z.string(),
-          firstName: z.string(),
-          lastName: z.string(),
-          firstNameAr: z.string().nullable(),
-          lastNameAr: z.string().nullable(),
-          language: z.string(),
-          timezone: z.string(),
-          status: z.string(),
-          roles: z.array(z.string()),
-          createdAt: z.string(),
-        }),
-        404: z.object({ error: z.string() }),
+    fastify.patch('/users/:id', {
+      schema: {
+        params: UserParamsSchema,
+        body: UpdateUserSchema,
+        response: {
+          200: z.object({
+            id: z.string().uuid(),
+            firstName: z.string(),
+            lastName: z.string(),
+            firstNameAr: z.string().nullable(),
+            lastNameAr: z.string().nullable(),
+            language: z.string(),
+            timezone: z.string(),
+            status: z.string(),
+            roles: z.array(z.string()),
+          }),
+          400: ErrorSchema,
+          403: ErrorSchema,
+          404: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
       },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('identity.user.read')],
-  }, async (request, reply) => {
-    const { id } = request.params;
-    const tenantId = request.tenantContext!.tenantId;
+      preHandler: [requirePermission('identity.user.update')],
+    }, async (request, reply) => {
+      const { id } = request.params;
+      const updates = request.body;
+      const { tenantId, userId: actorId } = request.tenantContext!;
+      const actor = (request as any).user;
 
-    const result = await fastify.pg.query(
-      `SELECT u.id, u.email, u.first_name, u.last_name, u.first_name_ar, u.last_name_ar,
-              u.language, u.timezone, u.status, u.roles, u.created_at
-       FROM "user" u
-       JOIN membership m ON u.id = m.user_id
-       WHERE u.id = $1 AND m.tenant_id = $2`,
-      [id, tenantId]
-    );
+      const patch = profilePatch(updates);
+      if (Object.keys(patch).length === 0 && updates.status === undefined && updates.roles === undefined) {
+        reply.code(400).send({ error: 'No valid fields to update' });
+        return;
+      }
 
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'User not found' });
-      return;
-    }
+      if (updates.roles !== undefined) {
+        if (!canAssignRoles(actor)) {
+          reply.code(403).send({ error: 'Insufficient permissions to assign roles' });
+          return;
+        }
+        const roleError = await validateAssignableRoles(fastify.pg, updates.roles, tenantId, actor.roles);
+        if (roleError) {
+          reply.code(400).send({ error: roleError });
+          return;
+        }
+      }
 
-    const u = result.rows[0];
-    reply.send({
-      id: u.id,
-      email: u.email,
-      firstName: u.first_name,
-      lastName: u.last_name,
-      firstNameAr: u.first_name_ar,
-      lastNameAr: u.last_name_ar,
-      language: u.profile?.language || 'en-US',
-      timezone: u.profile?.timezone || 'Asia/Beirut',
-      status: u.status,
-      roles: u.roles || [],
-      createdAt: u.created_at,
+      const updated = await fastify.pg.transaction(async (client: any) => {
+        const result = await client.query(
+          `UPDATE "user" SET
+             profile = COALESCE(profile, '{}'::jsonb) || $1::jsonb,
+             status = COALESCE($2, status),
+             updated_at = NOW()
+           WHERE id = $3
+             AND EXISTS (SELECT 1 FROM membership WHERE user_id = "user".id AND tenant_id = $4)
+           RETURNING id`,
+          [JSON.stringify(patch), updates.status ?? null, id, tenantId]
+        );
+        if (result.rows.length === 0) return null;
+
+        if (updates.roles !== undefined) {
+          await replaceTenantRoles(client, id, tenantId, updates.roles, actorId);
+        }
+
+        const row = await client.query(
+          `SELECT ${USER_COLUMNS}, ${userRolesSql(2)} FROM "user" u WHERE u.id = $1`,
+          [id, tenantId]
+        );
+        return row.rows[0];
+      });
+
+      if (!updated) {
+        reply.code(404).send({ error: 'User not found' });
+        return;
+      }
+
+      const { firstName, lastName, firstNameAr, lastNameAr, language, timezone } = profileFields(updated.profile);
+      reply.send({
+        id: updated.id,
+        firstName, lastName, firstNameAr, lastNameAr, language, timezone,
+        status: updated.status,
+        roles: updated.roles,
+      });
     });
-  });
 
-  fastify.patch('/users/:id', {
-    schema: {
-      params: UserParamsSchema,
-      body: UpdateUserSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          firstName: z.string(),
-          lastName: z.string(),
-          firstNameAr: z.string().nullable(),
-          lastNameAr: z.string().nullable(),
-          language: z.string(),
-          timezone: z.string(),
-          status: z.string(),
-        }),
-        404: z.object({ error: z.string() }),
+    // ==================== Roles & permissions ====================
+
+    fastify.get('/roles', {
+      schema: {
+        response: {
+          200: z.object({
+            roles: z.array(z.object({
+              id: z.guid(),
+              name: z.string(),
+              description: z.string().nullable(),
+              isSystem: z.boolean(),
+            })),
+          }),
+        },
+        tags: ['Roles'],
+        security: [{ bearerAuth: [] }],
       },
-      tags: ['Users'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('identity.user.update')],
-  }, async (request, reply) => {
-    const { id } = request.params;
-    const updates = request.body;
-    const tenantId = request.tenantContext!.tenantId;
+      preHandler: [requirePermission('identity.role.read')],
+    }, async (request, reply) => {
+      const result = await fastify.pg.query(
+        'SELECT id, name, description, is_system FROM role WHERE tenant_id = $1 OR tenant_id IS NULL ORDER BY is_system DESC, name',
+        [request.tenantContext!.tenantId]
+      );
 
-    const setParts: string[] = [];
-    const params: unknown[] = [];
-    let paramIndex = 1;
-
-    if (updates.firstName !== undefined) {
-      setParts.push(`first_name = $${paramIndex++}`);
-      params.push(updates.firstName);
-    }
-    if (updates.lastName !== undefined) {
-      setParts.push(`last_name = $${paramIndex++}`);
-      params.push(updates.lastName);
-    }
-    if (updates.firstNameAr !== undefined) {
-      setParts.push(`first_name_ar = $${paramIndex++}`);
-      params.push(updates.firstNameAr);
-    }
-    if (updates.lastNameAr !== undefined) {
-      setParts.push(`last_name_ar = $${paramIndex++}`);
-      params.push(updates.lastNameAr);
-    }
-    if (updates.language !== undefined) {
-      setParts.push(`profile = jsonb_set(profile, '{language}', $${paramIndex++}::jsonb)`);
-      params.push(JSON.stringify(updates.language));
-    }
-    if (updates.timezone !== undefined) {
-      setParts.push(`profile = jsonb_set(profile, '{timezone}', $${paramIndex++}::jsonb)`);
-      params.push(JSON.stringify(updates.timezone));
-    }
-    if (updates.status !== undefined) {
-      setParts.push(`status = $${paramIndex++}`);
-      params.push(updates.status);
-    }
-    if (updates.roles !== undefined) {
-      setParts.push(`roles = $${paramIndex++}`);
-      params.push(JSON.stringify(updates.roles));
-    }
-
-    if (setParts.length === 0) {
-      reply.code(400).send({ error: 'No valid fields to update' });
-      return;
-    }
-
-    setParts.push(`updated_at = NOW()`);
-    params.push(id);
-    params.push(tenantId);
-
-    const query = `UPDATE "user" SET ${setParts.join(', ')} WHERE id = $${paramIndex} AND EXISTS (SELECT 1 FROM membership WHERE user_id = "user".id AND tenant_id = $${paramIndex + 1}) RETURNING id, first_name, last_name, first_name_ar, last_name_ar, profile, status`;
-    const result = await fastify.pg.query(query, params);
-
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'User not found' });
-      return;
-    }
-
-    const u = result.rows[0];
-    reply.send({
-      id: u.id,
-      firstName: u.first_name,
-      lastName: u.last_name,
-      firstNameAr: u.first_name_ar,
-      lastNameAr: u.last_name_ar,
-      language: u.profile?.language || 'en-US',
-      timezone: u.profile?.timezone || 'Asia/Beirut',
-      status: u.status,
+      reply.send({
+        roles: result.rows.map((r: any) => ({
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          isSystem: r.is_system,
+        })),
+      });
     });
-  });
 
-  // Roles
-  fastify.get('/roles', {
-    schema: {
-      response: {
-        200: z.object({
-          roles: z.array(z.object({
+    fastify.post('/roles', {
+      schema: {
+        body: z.object({
+          name: z.string().min(1).max(100),
+          description: z.string().optional(),
+        }),
+        response: {
+          201: z.object({
             id: z.string().uuid(),
             name: z.string(),
-            description: z.string(),
-            isSystem: z.boolean(),
-          })),
-        }),
+            description: z.string().nullable(),
+          }),
+        },
+        tags: ['Roles'],
+        security: [{ bearerAuth: [] }],
       },
-      tags: ['Roles'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('identity.role.read')],
-  }, async (request, reply) => {
-    const result = await fastify.pg.query(
-      'SELECT id, name, description, is_system FROM role WHERE tenant_id = $1 OR tenant_id IS NULL ORDER BY is_system DESC, name',
-      [request.tenantContext!.tenantId]
-    );
+      preHandler: [requirePermission('identity.role.create')],
+    }, async (request, reply) => {
+      const { name, description } = request.body;
+      const tenantId = request.tenantContext!.tenantId;
 
-    reply.send({
-      roles: result.rows.map(r => ({
-        id: r.id,
-        name: r.name,
-        description: r.description,
-        isSystem: r.is_system,
-      })),
+      const result = await fastify.pg.query(
+        'INSERT INTO role (tenant_id, name, description, is_system, created_at, updated_at) VALUES ($1, $2, $3, false, NOW(), NOW()) RETURNING id, name, description',
+        [tenantId, name, description || null]
+      );
+
+      reply.code(201).send(result.rows[0]);
     });
-  });
 
-  fastify.post('/roles', {
-    schema: {
-      body: z.object({
-        name: z.string().min(1).max(100),
-        description: z.string().optional(),
-      }),
-      response: {
-        201: z.object({
-          id: z.string().uuid(),
-          name: z.string(),
-          description: z.string().nullable(),
-        }),
+    fastify.get('/permissions', {
+      schema: {
+        response: {
+          200: z.object({
+            permissions: z.array(z.object({
+              id: z.string().uuid(),
+              module: z.string(),
+              action: z.string(),
+              description: z.string().nullable(),
+            })),
+          }),
+        },
+        tags: ['Permissions'],
+        security: [{ bearerAuth: [] }],
       },
-      tags: ['Roles'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('identity.role.create')],
-  }, async (request, reply) => {
-    const { name, description } = request.body;
-    const tenantId = request.tenantContext!.tenantId;
-
-    const result = await fastify.pg.query(
-      'INSERT INTO role (tenant_id, name, description, is_system, created_at, updated_at) VALUES ($1, $2, $3, false, NOW(), NOW()) RETURNING id, name, description',
-      [tenantId, name, description || null]
-    );
-
-    reply.code(201).send(result.rows[0]);
-  });
-
-  // Permissions
-  fastify.get('/permissions', {
-    schema: {
-      response: {
-        200: z.object({
-          permissions: z.array(z.object({
-            id: z.string().uuid(),
-            module: z.string(),
-            action: z.string(),
-            description: z.string(),
-          })),
-        }),
-      },
-      tags: ['Permissions'],
-      security: [{ bearerAuth: [] }],
-    },
-  }, async (_request, reply) => {
-    const result = await fastify.pg.query('SELECT id, module, action, description FROM permission ORDER BY module, action');
-    reply.send({
-      permissions: result.rows.map(p => ({
-        id: p.id,
-        module: p.module,
-        action: p.action,
-        description: p.description,
-      })),
+    }, async (_request, reply) => {
+      const result = await fastify.pg.query('SELECT id, module, action, description FROM permission ORDER BY module, action');
+      reply.send({
+        permissions: result.rows.map((p: any) => ({
+          id: p.id,
+          module: p.module,
+          action: p.action,
+          description: p.description,
+        })),
+      });
     });
   });
 }
 
-// Helper functions
-async function generateAccessToken(_fastify: any, payload: any): Promise<string> {
+// ==================== Token helpers ====================
+
+async function generateAccessToken(payload: Record<string, unknown>): Promise<string> {
   const env = getEnv();
-  const token = await new SignJWT({ ...payload })
+  return new SignJWT({ ...payload, type: 'access' })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setIssuer(env.JWT_ISSUER)
     .setAudience(env.JWT_AUDIENCE)
     .setExpirationTime(env.JWT_ACCESS_EXPIRY)
     .sign(new TextEncoder().encode(env.JWT_SECRET));
-  return token;
 }
 
-async function generateRefreshToken(_fastify: any, userId: string): Promise<string> {
+async function generateRefreshToken(userId: string, tenantId: string, mfaVerified: boolean): Promise<string> {
   const env = getEnv();
-  const token = await new SignJWT({ sub: userId, type: 'refresh' })
+  return new SignJWT({ sub: userId, tenant_id: tenantId, mfa_verified: mfaVerified, type: 'refresh' })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
+    // Unique per token, so two refreshes in the same second still yield different tokens.
+    .setJti(crypto.randomUUID())
     .setIssuer(env.JWT_ISSUER)
     .setAudience(env.JWT_AUDIENCE)
     .setExpirationTime(env.JWT_REFRESH_EXPIRY)
     .sign(new TextEncoder().encode(env.JWT_SECRET));
-  return token;
 }
