@@ -462,7 +462,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
         ]
       );
       if (fastify.queue) {
-        await fastify.queue.publish('data_import', {
+        await fastify.queue.send('data_import', {
           importId: result.rows[0].id,
           tenantId: request.tenantContext.tenantId,
         });
@@ -489,7 +489,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
         ]
       );
       if (fastify.queue) {
-        await fastify.queue.publish('data_export', {
+        await fastify.queue.send('data_export', {
           exportId: result.rows[0].id,
           tenantId: request.tenantContext.tenantId,
         });

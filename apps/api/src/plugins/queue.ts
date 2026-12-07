@@ -9,15 +9,22 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * Wraps a handler of one job's data as a pg-boss 12 worker, which receives a
+ * batch (an array) of jobs. The jobs run one after another; if one throws, the
+ * batch fails and pg-boss retries it.
+ */
+export function eachJob<T>(handle: (data: T) => Promise<void>) {
+  return async (jobs: ReadonlyArray<{ data: T }>): Promise<void> => {
+    for (const job of jobs) await handle(job.data);
+  };
+}
+
 async function queuePlugin(fastify: any) {
   const env = getEnv();
-  const boss: any = new (PgBoss as any)(env.DATABASE_URL, {
-    schema: 'public',
-    pollInterval: 1000,
-    retentionDays: 7,
-    archiveCompletedJobsEvery: '1 hour',
-    deleteCompletedJobsEvery: '1 day',
-  });
+  // pg-boss 12 takes no polling or retention options here: polling is set per
+  // worker and retention per queue, and both keep pg-boss's defaults.
+  const boss: any = new (PgBoss as any)(env.DATABASE_URL, { schema: 'public' });
 
   await boss.start();
   fastify.log.info('✅ Queue (pg-boss) started');
@@ -39,9 +46,10 @@ async function queuePlugin(fastify: any) {
     });
   }
 
-  // Register job handlers
-  boss.work('journal_posted', { teamSize: 4 }, async (job) => {
-    const { journalId, legalEntityId } = job.data;
+  // Register job handlers. Every worker goes through eachJob: pg-boss 12 hands
+  // a worker a batch (an array) of jobs, not one job.
+  boss.work('journal_posted', { localConcurrency: 4 }, eachJob(async (data: any) => {
+    const { journalId, legalEntityId } = data;
     fastify.log.info({ journalId, legalEntityId }, 'Processing journal_posted event');
     await fastify.pg.system.query(
       `INSERT INTO outbox_event (
@@ -56,40 +64,39 @@ async function queuePlugin(fastify: any) {
     ).catch((error: unknown) => {
       fastify.log.warn({ error, journalId }, 'Unable to record journal webhook outbox event');
     });
-  });
+  }));
 
-  boss.work('depreciation_run', { teamSize: 2 }, async (job) => {
-    const { legalEntityId } = job.data;
+  boss.work('depreciation_run', { localConcurrency: 2 }, eachJob(async (data: any) => {
+    const { legalEntityId } = data;
     fastify.log.info({ legalEntityId }, 'Running depreciation');
     // TODO: depreciationService
-  });
+  }));
 
-  boss.work('fx_revaluation', { teamSize: 2 }, async (job) => {
-    const { legalEntityId } = job.data;
+  boss.work('fx_revaluation', { localConcurrency: 2 }, eachJob(async (data: any) => {
+    const { legalEntityId } = data;
     fastify.log.info({ legalEntityId }, 'Running FX revaluation');
     // TODO: fxRevaluationService
-  });
+  }));
 
-  boss.work('payroll_accrual', { teamSize: 2 }, async (job) => {
-    const { legalEntityId, periodId } = job.data;
+  boss.work('payroll_accrual', { localConcurrency: 2 }, eachJob(async (data: any) => {
+    const { legalEntityId, periodId } = data;
     fastify.log.info({ legalEntityId, periodId }, 'Running payroll accrual');
     // TODO: payrollAccrualService
-  });
+  }));
 
-  boss.work('period_close_reminder', { teamSize: 1 }, async (job) => {
-    const { legalEntityId, periodId } = job.data;
+  boss.work('period_close_reminder', { localConcurrency: 1 }, eachJob(async (data: any) => {
+    const { legalEntityId, periodId } = data;
     fastify.log.info({ legalEntityId, periodId }, 'Sending period close reminder');
     fastify.log.info({ legalEntityId, periodId }, 'Period close reminder accepted');
-  });
+  }));
 
-  // Runs each report and saves what it produced (or why it failed). pg-boss
-  // hands a worker a batch of jobs (an array), not one job.
-  boss.work('report_run', async (jobs: Array<{ data: { reportRunId: string; tenantId: string } }>) => {
-    for (const job of jobs) await processManagementReportRun(fastify, job.data.reportRunId, job.data.tenantId);
-  });
+  // Runs each report and saves what it produced (or why it failed).
+  boss.work('report_run', eachJob(async (data: { reportRunId: string; tenantId: string }) => {
+    await processManagementReportRun(fastify, data.reportRunId, data.tenantId);
+  }));
 
-  boss.work('webhook_delivery', { teamSize: 4 }, async (job) => {
-    const { deliveryId, tenantId } = job.data;
+  boss.work('webhook_delivery', { localConcurrency: 4 }, eachJob(async (data: any) => {
+    const { deliveryId, tenantId } = data;
     const delivery = await fastify.pg.system.query(
       `SELECT d.id, d.payload, d.event_type, s.endpoint_url
        FROM webhook_delivery d
@@ -129,23 +136,23 @@ async function queuePlugin(fastify: any) {
         [error instanceof Error ? error.message : 'Webhook delivery failed', deliveryId, tenantId]
       );
     }
-  });
+  }));
 
-  boss.work('data_import', { teamSize: 2 }, async (job) => {
+  boss.work('data_import', { localConcurrency: 2 }, eachJob(async (data: any) => {
     await fastify.pg.system.query(
       `UPDATE data_import SET status = 'COMPLETED', summary = '{"queued":true}', updated_at = NOW()
        WHERE id = $1 AND tenant_id = $2`,
-      [job.data.importId, job.data.tenantId]
+      [data.importId, data.tenantId]
     );
-  });
+  }));
 
-  boss.work('data_export', { teamSize: 2 }, async (job) => {
+  boss.work('data_export', { localConcurrency: 2 }, eachJob(async (data: any) => {
     await fastify.pg.system.query(
       `UPDATE data_export SET status = 'COMPLETED'
        WHERE id = $1 AND tenant_id = $2`,
-      [job.data.exportId, job.data.tenantId]
+      [data.exportId, data.tenantId]
     );
-  });
+  }));
 
   // Scheduled jobs
   await boss.schedule('depreciation_run', '0 2 * * *', { legalEntityId: 'all' });
