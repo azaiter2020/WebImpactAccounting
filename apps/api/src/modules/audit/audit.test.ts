@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
-import { PASSWORD, TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { PASSWORD, TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('audit trail', () => {
   let app: FastifyInstance;
@@ -60,7 +60,7 @@ describe.skipIf(!integrationEnabled)('audit trail', () => {
 
     it('records a journal posting as a status change', async () => {
       const id = await data.journal(A, admin.id, 'APPROVED');
-      const res = await call(app, 'POST', `/journals/${id}/post`, { token: adminToken });
+      const res = await journalAction(app, data, id, 'post', adminToken);
       expect(res.status).toBe(200);
 
       const [event] = await events(A.tenantId, "action = 'journal_header.update' AND subject_id = $2", [id]);

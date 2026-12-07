@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, integrationEnabled, journalAction, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
   let app: FastifyInstance;
@@ -89,8 +89,8 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
     [id]
   )).rows;
 
-  const step = (id: string, action: string, token: string, body?: unknown) =>
-    call(app, 'POST', `/journals/${id}/${action}`, { token, ...(body ? { body } : {}) });
+  const step = (id: string, action: 'submit' | 'approve' | 'reject' | 'cancel' | 'post', token: string, body?: Record<string, unknown>) =>
+    journalAction(app, data, id, action, token, body);
 
   it('replaces the header and all lines of a draft', async () => {
     const { id, number } = await created();
@@ -197,7 +197,7 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
       const res = await edit(id, draft([[cash, 9, 0], [revenue, 0, 9]], { description: 'second save' }), admin.token, 1);
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
-        error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and make your changes again.',
+        error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and try again.',
         currentVersion: 2,
       });
       expect(await header(id)).toMatchObject({ description: 'first save', last_edited_by: preparer.id });

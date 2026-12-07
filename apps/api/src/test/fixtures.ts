@@ -57,6 +57,24 @@ export function decodeJwt(token: string): Record<string, any> {
   return JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
 }
 
+/**
+ * POST /journals/:id/<action> (submit, approve, reject, cancel, post) with the
+ * journal's current version as expectedVersion, as a client that has just
+ * loaded it would. Extra body fields (e.g. a reason) are merged in.
+ */
+export async function journalAction(
+  app: FastifyInstance,
+  data: TestData,
+  id: string,
+  action: 'submit' | 'approve' | 'reject' | 'cancel' | 'post',
+  token: string,
+  body: Record<string, unknown> = {}
+): Promise<Response> {
+  const found = await data.owner.query('SELECT version FROM journal_header WHERE id = $1', [id]);
+  const expectedVersion = (found.rows[0]?.version as number | undefined) ?? 1;
+  return call(app, 'POST', `/journals/${id}/${action}`, { token, body: { expectedVersion, ...body } });
+}
+
 export interface TestTenant {
   tenantId: string;
   entityId: string;

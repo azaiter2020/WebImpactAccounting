@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
   let app: FastifyInstance;
@@ -10,6 +10,7 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
   let preparer: { id: string; token: string };   // general_accountant: prepares, submits, cancels
   let reviewer: { id: string; token: string };   // chief_accountant: approves, rejects, posts
   let outsider: { id: string; token: string };   // tenant_admin of another tenant
+  let admin: { id: string; token: string };      // tenant_admin: a second reviewer
 
   const user = async (label: string, tenant: TestTenant, role: string) => {
     const u = await data.user(label, { tenant, role });
@@ -24,6 +25,7 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
     preparer = await user('js-preparer', T, 'general_accountant');
     reviewer = await user('js-reviewer', T, 'chief_accountant');
     outsider = await user('js-outsider', other, 'tenant_admin');
+    admin = await user('js-admin', T, 'tenant_admin');
   });
 
   afterAll(async () => {
@@ -32,10 +34,11 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
   });
 
   const journal = (status: string) => data.journal(T, preparer.id, status);
-  const reject = (id: string, token: string, body: unknown = { reason: 'wrong account' }) =>
-    call(app, 'POST', `/journals/${id}/reject`, { token, body });
-  const cancel = (id: string, token: string, body: unknown = { reason: 'duplicate' }) =>
-    call(app, 'POST', `/journals/${id}/cancel`, { token, body });
+  // Both send the journal's current version (see journalAction).
+  const reject = (id: string, token: string, body: Record<string, unknown> = { reason: 'wrong account' }) =>
+    journalAction(app, data, id, 'reject', token, body);
+  const cancel = (id: string, token: string, body: Record<string, unknown> = { reason: 'duplicate' }) =>
+    journalAction(app, data, id, 'cancel', token, body);
   const row = async (id: string) => (await data.owner.query(
     `SELECT status, rejected_by, rejection_reason, cancelled_by, cancellation_reason, approved_by
      FROM journal_header WHERE id = $1`,
@@ -45,7 +48,7 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
   describe('reject', () => {
     it('sends a submitted journal back; the preparer can resubmit and it can then be approved', async () => {
       const id = await journal('DRAFT');
-      expect((await call(app, 'POST', `/journals/${id}/submit`, { token: preparer.token })).status).toBe(200);
+      expect((await journalAction(app, data, id, 'submit', preparer.token)).status).toBe(200);
 
       const res = await reject(id, reviewer.token);
       expect(res.status).toBe(200);
@@ -54,19 +57,19 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
       expect(got.body).toMatchObject({ status: 'REJECTED', rejectedBy: reviewer.id, rejectionReason: 'wrong account' });
       expect(got.body.rejectedAt).toEqual(expect.any(String));
 
-      expect((await call(app, 'POST', `/journals/${id}/submit`, { token: preparer.token })).status).toBe(200);
+      expect((await journalAction(app, data, id, 'submit', preparer.token)).status).toBe(200);
       expect(await row(id)).toMatchObject({ status: 'SUBMITTED', rejected_by: null, rejection_reason: null });
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: reviewer.token })).status).toBe(200);
+      expect((await journalAction(app, data, id, 'approve', reviewer.token)).status).toBe(200);
     });
 
     it('withdraws an approval that has not been posted', async () => {
       const id = await journal('DRAFT');
-      await call(app, 'POST', `/journals/${id}/submit`, { token: preparer.token });
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: reviewer.token })).status).toBe(200);
+      await journalAction(app, data, id, 'submit', preparer.token);
+      expect((await journalAction(app, data, id, 'approve', reviewer.token)).status).toBe(200);
 
       expect((await reject(id, reviewer.token)).status).toBe(200);
       expect(await row(id)).toMatchObject({ status: 'REJECTED', approved_by: null });
-      const post = await call(app, 'POST', `/journals/${id}/post`, { token: reviewer.token });
+      const post = await journalAction(app, data, id, 'post', reviewer.token);
       expect(post.status).toBe(400);
     });
 
@@ -115,14 +118,14 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
 
     it('does not need a reason', async () => {
       const id = await journal('DRAFT');
-      expect((await call(app, 'POST', `/journals/${id}/cancel`, { token: preparer.token })).status).toBe(200);
+      expect((await journalAction(app, data, id, 'cancel', preparer.token)).status).toBe(200);
       expect(await row(id)).toMatchObject({ status: 'CANCELLED', cancellation_reason: null });
     });
 
     it('is final: a cancelled journal cannot be submitted', async () => {
       const id = await journal('DRAFT');
       await cancel(id, preparer.token);
-      expect((await call(app, 'POST', `/journals/${id}/submit`, { token: preparer.token })).status).toBe(400);
+      expect((await journalAction(app, data, id, 'submit', preparer.token)).status).toBe(400);
       expect((await cancel(id, preparer.token)).status).toBe(400);
     });
 
@@ -147,6 +150,77 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
       const id = await journal('DRAFT');
       expect((await cancel(id, outsider.token)).status).toBe(404);
       expect((await row(id)).status).toBe('DRAFT');
+    });
+  });
+
+  describe('version check', () => {
+    const version = async (id: string) =>
+      (await data.owner.query('SELECT version FROM journal_header WHERE id = $1', [id])).rows[0].version as number;
+    /** Change the journal behind the client's back (any update raises the version). */
+    const touch = (id: string) => data.owner.query(`UPDATE journal_header SET description = 'changed' WHERE id = $1`, [id]);
+    const send = (id: string, action: string, token: string, expectedVersion: unknown, extra: object = {}) =>
+      call(app, 'POST', `/journals/${id}/${action}`, { token, body: { expectedVersion, reason: 'r', ...extra } });
+
+    const who = () => ({ submit: preparer, approve: reviewer, reject: reviewer, cancel: preparer, post: reviewer });
+    it.each([
+      ['submit', 'DRAFT'],
+      ['approve', 'SUBMITTED'],
+      ['reject', 'SUBMITTED'],
+      ['cancel', 'DRAFT'],
+      ['post', 'APPROVED'],
+    ] as const)('%s refuses a stale copy with 409 and changes nothing', async (action, status) => {
+      const id = await journal(status);
+      await touch(id); // now at version 2
+      const res = await send(id, action, who()[action].token, 1);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and try again.',
+        currentVersion: 2,
+      });
+      expect((await row(id)).status).toBe(status);
+      expect(await version(id)).toBe(2);
+    });
+
+    it.each(['submit', 'approve', 'reject', 'cancel', 'post'] as const)('%s requires expectedVersion', async (action) => {
+      const id = await journal('DRAFT');
+      const res = await call(app, 'POST', `/journals/${id}/${action}`, { token: who()[action].token, body: { reason: 'r' } });
+      expect(res.status).toBe(400);
+      expect(await version(id)).toBe(1);
+    });
+
+    it('returns the new version, so a client can chain actions', async () => {
+      const id = await journal('DRAFT');
+      const submitted = await send(id, 'submit', preparer.token, 1);
+      expect(submitted.body).toMatchObject({ status: 'SUBMITTED', version: 2 });
+      const approved = await send(id, 'approve', reviewer.token, submitted.body.version);
+      expect(approved.body).toMatchObject({ status: 'APPROVED', version: 3 });
+      const posted = await send(id, 'post', reviewer.token, approved.body.version);
+      expect(posted.status).toBe(200);
+      expect(posted.body).toMatchObject({ status: 'POSTED', version: 4 });
+    });
+
+    it('stops a reviewer approving figures they have not seen', async () => {
+      const id = await journal('DRAFT');
+      await journalAction(app, data, id, 'submit', preparer.token);
+      const seenByReviewer = await version(id);
+
+      // Meanwhile it is sent back, changed and resubmitted.
+      await journalAction(app, data, id, 'reject', admin.token, { reason: 'fix it' });
+      await touch(id);
+      await journalAction(app, data, id, 'submit', preparer.token);
+
+      const res = await send(id, 'approve', reviewer.token, seenByReviewer);
+      expect(res.status).toBe(409);
+      expect((await row(id)).status).toBe('SUBMITTED');
+      expect((await send(id, 'approve', reviewer.token, await version(id))).status).toBe(200);
+    });
+
+    it('reports a wrong status before a stale version', async () => {
+      const id = await journal('POSTED');
+      await touch(id);
+      const res = await send(id, 'cancel', preparer.token, 1);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('this journal is POSTED');
     });
   });
 

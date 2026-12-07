@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 // tenant_admin holds every permission, so each 403 below comes from the
 // segregation-of-duties rule, not from a missing permission.
@@ -32,9 +32,9 @@ describe.skipIf(!integrationEnabled)('segregation of duties', () => {
   describe('journals', () => {
     it('stops the creator from approving', async () => {
       const id = await data.journal(T, alice.id, 'DRAFT');
-      expect((await call(app, 'POST', `/journals/${id}/submit`, { token: alice.token })).status).toBe(200);
+      expect((await journalAction(app, data, id, 'submit', alice.token)).status).toBe(200);
 
-      const res = await call(app, 'POST', `/journals/${id}/approve`, { token: alice.token });
+      const res = await journalAction(app, data, id, 'approve', alice.token);
       expect(res.status).toBe(403);
       expect(res.body.error).toMatch(/segregation of duties/i);
       expect(await data.journalStatus(id)).toBe('SUBMITTED');
@@ -42,16 +42,16 @@ describe.skipIf(!integrationEnabled)('segregation of duties', () => {
 
     it('stops the submitter from approving a journal someone else created', async () => {
       const id = await data.journal(T, alice.id, 'DRAFT');
-      expect((await call(app, 'POST', `/journals/${id}/submit`, { token: bob.token })).status).toBe(200);
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: bob.token })).status).toBe(403);
+      expect((await journalAction(app, data, id, 'submit', bob.token)).status).toBe(200);
+      expect((await journalAction(app, data, id, 'approve', bob.token)).status).toBe(403);
       expect(await data.journalStatus(id)).toBe('SUBMITTED');
     });
 
     it('lets a different user approve, and the creator then post', async () => {
       const id = await data.journal(T, alice.id, 'DRAFT');
-      expect((await call(app, 'POST', `/journals/${id}/submit`, { token: alice.token })).status).toBe(200);
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: bob.token })).status).toBe(200);
-      expect((await call(app, 'POST', `/journals/${id}/post`, { token: alice.token })).status).toBe(200);
+      expect((await journalAction(app, data, id, 'submit', alice.token)).status).toBe(200);
+      expect((await journalAction(app, data, id, 'approve', bob.token)).status).toBe(200);
+      expect((await journalAction(app, data, id, 'post', alice.token)).status).toBe(200);
       expect(await data.journalStatus(id)).toBe('POSTED');
     });
 

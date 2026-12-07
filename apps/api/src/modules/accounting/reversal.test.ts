@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { NOTHING_LEFT, buildReversalLines, isFullyReversed, type OriginalLine } from './reversal.js';
 
 const line = (id: string, debit: string, credit: string, extra: Partial<OriginalLine> = {}): OriginalLine => ({
@@ -199,9 +199,9 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     });
     expect(created.status).toBe(201);
     const id = created.body.id as string;
-    expect((await call(app, 'POST', `/journals/${id}/submit`, { token: alice })).status).toBe(200);
-    expect((await call(app, 'POST', `/journals/${id}/approve`, { token: bob })).status).toBe(200);
-    expect((await call(app, 'POST', `/journals/${id}/post`, { token: alice })).status).toBe(200);
+    expect((await journalAction(app, data, id, 'submit', alice)).status).toBe(200);
+    expect((await journalAction(app, data, id, 'approve', bob)).status).toBe(200);
+    expect((await journalAction(app, data, id, 'post', alice)).status).toBe(200);
     const lines = (await data.owner.query('SELECT id FROM journal_line WHERE journal_id = $1 ORDER BY line_number', [id])).rows;
     return { id, lineIds: lines.map((l) => l.id as string) };
   };
@@ -220,9 +220,9 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
 
   /** submit (alice) -> approve (bob) -> post (alice). */
   const postJournal = async (id: string) => {
-    expect((await call(app, 'POST', `/journals/${id}/submit`, { token: alice })).status).toBe(200);
-    expect((await call(app, 'POST', `/journals/${id}/approve`, { token: bob })).status).toBe(200);
-    const posted = await call(app, 'POST', `/journals/${id}/post`, { token: alice });
+    expect((await journalAction(app, data, id, 'submit', alice)).status).toBe(200);
+    expect((await journalAction(app, data, id, 'approve', bob)).status).toBe(200);
+    const posted = await journalAction(app, data, id, 'post', alice);
     expect(posted.status).toBe(200);
   };
 
@@ -334,7 +334,7 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     const first = await reverse(id, { reversalType: 'FULL' });
     expect(first.status).toBe(201);
     expect((await reverse(id, { reversalType: 'FULL' })).status).toBe(400);
-    expect((await call(app, 'POST', `/journals/${first.body.id}/cancel`, { token: alice, body: { reason: 'redo' } })).status).toBe(200);
+    expect((await journalAction(app, data, first.body.id, 'cancel', alice, { reason: 'redo' })).status).toBe(200);
     const second = await reverse(id, { reversalType: 'FULL' });
     expect(second.status).toBe(201);
     await postJournal(second.body.id);

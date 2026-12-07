@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('tenant isolation', () => {
   let app: FastifyInstance;
@@ -40,12 +40,15 @@ describe.skipIf(!integrationEnabled)('tenant isolation', () => {
     });
 
     it.each([
-      ['submit', 'DRAFT', 400],
-      ['approve', 'SUBMITTED', 400],
-      ['post', 'APPROVED', 404],
-    ])('cannot %s', async (action, status, expected) => {
+      ['submit', 'DRAFT'],
+      ['approve', 'SUBMITTED'],
+      ['reject', 'SUBMITTED'],
+      ['cancel', 'DRAFT'],
+      ['post', 'APPROVED'],
+    ] as const)('cannot %s', async (action, status) => {
       const id = await data.journal(B, userB.id, status);
-      expect((await call(app, 'POST', `/journals/${id}/${action}`, { token: tokenA })).status).toBe(expected);
+      // A valid request (current version, a reason), so the 404 comes from the tenant check.
+      expect((await journalAction(app, data, id, action, tokenA, { reason: 'x' })).status).toBe(404);
       expect(await data.journalStatus(id)).toBe(status);
     });
 
@@ -81,11 +84,11 @@ describe.skipIf(!integrationEnabled)('tenant isolation', () => {
       const reviewerToken = (await login(app, reviewer.email)).accessToken;
 
       const id = await data.journal(A, preparer.id, 'DRAFT');
-      const submit = await call(app, 'POST', `/journals/${id}/submit`, { token: preparerToken });
+      const submit = await journalAction(app, data, id, 'submit', preparerToken);
       expect(submit.status).toBe(200);
       expect(submit.body).toMatchObject({ id, status: 'SUBMITTED' });
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: reviewerToken })).body).toMatchObject({ status: 'APPROVED' });
-      const posted = await call(app, 'POST', `/journals/${id}/post`, { token: reviewerToken });
+      expect((await journalAction(app, data, id, 'approve', reviewerToken)).body).toMatchObject({ status: 'APPROVED' });
+      const posted = await journalAction(app, data, id, 'post', reviewerToken);
       expect(posted.status).toBe(200);
       expect(posted.body).toMatchObject({ id, status: 'POSTED' });
 

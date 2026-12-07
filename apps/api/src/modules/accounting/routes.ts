@@ -84,8 +84,17 @@ const CreateJournalSchema = z.object({
 /** Editing a draft replaces its header fields and all its lines. */
 const JournalDraftSchema = CreateJournalSchema.omit({ idempotencyKey: true });
 type JournalDraft = z.infer<typeof JournalDraftSchema>;
-/** expectedVersion: the version the client loaded; the edit fails with 409 if it has changed. */
-const UpdateJournalSchema = JournalDraftSchema.extend({ expectedVersion: z.number().int().positive() });
+/** The journal version the client loaded. A change since then means 409, not a silent overwrite. */
+const expectedVersion = z.number().int().positive();
+const UpdateJournalSchema = JournalDraftSchema.extend({ expectedVersion });
+const VersionConflictSchema = z.object({ error: z.string(), currentVersion: z.number().int() });
+
+function versionConflict(expected: number, current: number) {
+  return {
+    error: `The journal has changed since you loaded it (you have version ${expected}, it is now at ${current}). Reload it and try again.`,
+    currentVersion: current,
+  };
+}
 
 const JournalParamsSchema = z.object({
   id: z.string().uuid(),
@@ -583,7 +592,7 @@ export async function accountingRoutes(fastify: any) {
         }),
         400: z.object({ error: z.string() }),
         404: z.object({ error: z.string() }),
-        409: z.object({ error: z.string(), currentVersion: z.number().int() }),
+        409: VersionConflictSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -652,14 +661,11 @@ export async function accountingRoutes(fastify: any) {
     });
 
     if (outcome.kind === 'status') {
-      await sendStatusError(reply, id, tenantId, 'Only DRAFT or REJECTED journals can be edited');
+      await sendNotUpdated(reply, id, tenantId, EDIT_RULE);
       return;
     }
     if (outcome.kind === 'conflict') {
-      reply.code(409).send({
-        error: `The journal has changed since you loaded it (you have version ${body.expectedVersion}, it is now at ${outcome.currentVersion}). Reload it and make your changes again.`,
-        currentVersion: outcome.currentVersion,
-      });
+      reply.code(409).send(versionConflict(body.expectedVersion, outcome.currentVersion));
       return;
     }
     const updated = outcome.journal;
@@ -930,12 +936,17 @@ export async function accountingRoutes(fastify: any) {
   fastify.post('/journals/:id/submit', {
     schema: {
       params: JournalParamsSchema,
+      body: z.object({ expectedVersion }),
       response: {
         200: z.object({
           id: z.string().uuid(),
           status: z.string(),
           submittedAt: z.string(),
+          version: z.number().int(),
         }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+        409: VersionConflictSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -948,29 +959,34 @@ export async function accountingRoutes(fastify: any) {
       `UPDATE journal_header
        SET status = 'SUBMITTED', submitted_by = $1, submitted_at = NOW(),
            rejected_by = NULL, rejected_at = NULL, rejection_reason = NULL
-       WHERE id = $2 AND status IN ('DRAFT', 'REJECTED') AND tenant_id = $3
-       RETURNING id, status, submitted_at`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId]
+       WHERE id = $2 AND status IN ('DRAFT', 'REJECTED') AND tenant_id = $3 AND version = $4
+       RETURNING id, status, submitted_at, version`,
+      [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
 
     if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Journal not found or not in DRAFT or REJECTED status' });
+      await sendNotUpdated(reply, id, request.tenantContext!.tenantId, SUBMIT_RULE, request.body.expectedVersion);
       return;
     }
 
     const submitted = result.rows[0];
-    reply.send({ id: submitted.id, status: submitted.status, submittedAt: submitted.submitted_at });
+    reply.send({ id: submitted.id, status: submitted.status, submittedAt: submitted.submitted_at, version: submitted.version });
   });
 
   fastify.post('/journals/:id/approve', {
     schema: {
       params: JournalParamsSchema,
+      body: z.object({ expectedVersion }),
       response: {
         200: z.object({
           id: z.string().uuid(),
           status: z.string(),
           approvedAt: z.string(),
+          version: z.number().int(),
         }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+        409: VersionConflictSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -998,18 +1014,18 @@ export async function accountingRoutes(fastify: any) {
     const result = await fastify.pg.query(
       `UPDATE journal_header
        SET status = 'APPROVED', approved_by = $1, approved_at = NOW()
-       WHERE id = $2 AND status = 'SUBMITTED' AND tenant_id = $3
-       RETURNING id, status, approved_at`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId]
+       WHERE id = $2 AND status = 'SUBMITTED' AND tenant_id = $3 AND version = $4
+       RETURNING id, status, approved_at, version`,
+      [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
 
     if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Journal not found or not in SUBMITTED status' });
+      await sendNotUpdated(reply, id, request.tenantContext!.tenantId, APPROVE_RULE, request.body.expectedVersion);
       return;
     }
 
     const approved = result.rows[0];
-    reply.send({ id: approved.id, status: approved.status, approvedAt: approved.approved_at });
+    reply.send({ id: approved.id, status: approved.status, approvedAt: approved.approved_at, version: approved.version });
   });
 
   // A reviewer sends a submitted (or approved, not yet posted) journal back.
@@ -1017,15 +1033,17 @@ export async function accountingRoutes(fastify: any) {
   fastify.post('/journals/:id/reject', {
     schema: {
       params: JournalParamsSchema,
-      body: z.object({ reason: z.string().trim().min(1).max(500) }),
+      body: z.object({ reason: z.string().trim().min(1).max(500), expectedVersion }),
       response: {
         200: z.object({
           id: z.string().uuid(),
           status: z.string(),
           rejectedAt: z.string(),
+          version: z.number().int(),
         }),
         400: z.object({ error: z.string() }),
         404: z.object({ error: z.string() }),
+        409: VersionConflictSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -1037,16 +1055,16 @@ export async function accountingRoutes(fastify: any) {
       `UPDATE journal_header
        SET status = 'REJECTED', rejected_by = $1, rejected_at = NOW(), rejection_reason = $2,
            approved_by = NULL, approved_at = NULL
-       WHERE id = $3 AND tenant_id = $4 AND status IN ('SUBMITTED', 'APPROVED')
-       RETURNING id, status, rejected_at`,
-      [(request as any).user.userId, request.body.reason, id, request.tenantContext!.tenantId]
+       WHERE id = $3 AND tenant_id = $4 AND status IN ('SUBMITTED', 'APPROVED') AND version = $5
+       RETURNING id, status, rejected_at, version`,
+      [(request as any).user.userId, request.body.reason, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
     if (result.rows.length === 0) {
-      await sendStatusError(reply, id, request.tenantContext!.tenantId, 'Only SUBMITTED or APPROVED journals can be rejected');
+      await sendNotUpdated(reply, id, request.tenantContext!.tenantId, REJECT_RULE, request.body.expectedVersion);
       return;
     }
     const rejected = result.rows[0];
-    reply.send({ id: rejected.id, status: rejected.status, rejectedAt: rejected.rejected_at });
+    reply.send({ id: rejected.id, status: rejected.status, rejectedAt: rejected.rejected_at, version: rejected.version });
   });
 
   // The preparer withdraws a journal that has not been posted. A posted
@@ -1054,15 +1072,17 @@ export async function accountingRoutes(fastify: any) {
   fastify.post('/journals/:id/cancel', {
     schema: {
       params: JournalParamsSchema,
-      body: z.object({ reason: z.string().trim().min(1).max(500).optional() }).nullish(),
+      body: z.object({ reason: z.string().trim().min(1).max(500).optional(), expectedVersion }),
       response: {
         200: z.object({
           id: z.string().uuid(),
           status: z.string(),
           cancelledAt: z.string(),
+          version: z.number().int(),
         }),
         400: z.object({ error: z.string() }),
         404: z.object({ error: z.string() }),
+        409: VersionConflictSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -1073,41 +1093,66 @@ export async function accountingRoutes(fastify: any) {
     const result = await fastify.pg.query(
       `UPDATE journal_header
        SET status = 'CANCELLED', cancelled_by = $1, cancelled_at = NOW(), cancellation_reason = $2
-       WHERE id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SUBMITTED', 'REJECTED')
-       RETURNING id, status, cancelled_at`,
-      [(request as any).user.userId, request.body?.reason ?? null, id, request.tenantContext!.tenantId]
+       WHERE id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SUBMITTED', 'REJECTED') AND version = $5
+       RETURNING id, status, cancelled_at, version`,
+      [(request as any).user.userId, request.body.reason ?? null, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
     if (result.rows.length === 0) {
-      await sendStatusError(reply, id, request.tenantContext!.tenantId, 'Only DRAFT, SUBMITTED or REJECTED journals can be cancelled');
+      await sendNotUpdated(reply, id, request.tenantContext!.tenantId, CANCEL_RULE, request.body.expectedVersion);
       return;
     }
     const cancelled = result.rows[0];
-    reply.send({ id: cancelled.id, status: cancelled.status, cancelledAt: cancelled.cancelled_at });
+    reply.send({ id: cancelled.id, status: cancelled.status, cancelledAt: cancelled.cancelled_at, version: cancelled.version });
   });
 
-  /** 404 if the journal isn't in this tenant, else 400 naming its current status. */
-  async function sendStatusError(reply: any, id: string, tenantId: string, rule: string) {
-    const found = await fastify.pg.query('SELECT status FROM journal_header WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  /**
+   * Why a status-changing UPDATE matched no row: 404 if the journal isn't in
+   * this tenant, 400 naming its status if the action doesn't apply to it,
+   * else 409 because it changed since the client loaded it.
+   */
+  async function sendNotUpdated(
+    reply: any,
+    id: string,
+    tenantId: string,
+    rule: { allowed: string[]; message: string },
+    expected?: number
+  ) {
+    const found = await fastify.pg.query('SELECT status, version FROM journal_header WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
     if (found.rows.length === 0) {
       reply.code(404).send({ error: 'Journal not found' });
       return;
     }
-    const status = found.rows[0].status as string;
-    const hint = status === 'POSTED' ? '; reverse a posted journal instead' : '';
-    reply.code(400).send({ error: `${rule}; this journal is ${status}${hint}` });
+    const { status, version } = found.rows[0] as { status: string; version: number };
+    if (!rule.allowed.includes(status)) {
+      const hint = status === 'POSTED' ? '; reverse a posted journal instead' : '';
+      reply.code(400).send({ error: `${rule.message}; this journal is ${status}${hint}` });
+      return;
+    }
+    reply.code(409).send(versionConflict(expected ?? version, version));
   }
+
+  const SUBMIT_RULE = { allowed: ['DRAFT', 'REJECTED'], message: 'Only DRAFT or REJECTED journals can be submitted' };
+  const APPROVE_RULE = { allowed: ['SUBMITTED'], message: 'Only SUBMITTED journals can be approved' };
+  const REJECT_RULE = { allowed: ['SUBMITTED', 'APPROVED'], message: 'Only SUBMITTED or APPROVED journals can be rejected' };
+  const CANCEL_RULE = { allowed: ['DRAFT', 'SUBMITTED', 'REJECTED'], message: 'Only DRAFT, SUBMITTED or REJECTED journals can be cancelled' };
+  const POST_RULE = { allowed: ['APPROVED'], message: 'Only APPROVED journals can be posted' };
+  const EDIT_RULE = { allowed: ['DRAFT', 'REJECTED'], message: 'Only DRAFT or REJECTED journals can be edited' };
 
   fastify.post('/journals/:id/post', {
     schema: {
       params: JournalParamsSchema,
+      body: z.object({ expectedVersion }),
       response: {
         200: z.object({
           id: z.string().uuid(),
           journalNumber: z.string(),
           status: z.string(),
           postedAt: z.string(),
+          version: z.number().int(),
         }),
         400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+        409: VersionConflictSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -1138,19 +1183,13 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    if (!['OPEN', 'SOFT_CLOSE'].includes(journal.period_state)) {
-      reply.code(400).send({ error: `Period is ${journal.period_state}, cannot post` });
+    if (journal.version !== request.body.expectedVersion) {
+      reply.code(409).send(versionConflict(request.body.expectedVersion, journal.version));
       return;
     }
 
-    // Check idempotency (already posted?)
-    if (journal.posted_at) {
-      reply.code(200).send({
-        id: journal.id,
-        journalNumber: journal.journal_number,
-        status: journal.status,
-        postedAt: journal.posted_at,
-      });
+    if (!['OPEN', 'SOFT_CLOSE'].includes(journal.period_state)) {
+      reply.code(400).send({ error: `Period is ${journal.period_state}, cannot post` });
       return;
     }
 
@@ -1174,9 +1213,9 @@ export async function accountingRoutes(fastify: any) {
       const updated = await client.query(
         `UPDATE journal_header
          SET status = 'POSTED', posted_by = $1, posted_at = NOW()
-         WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3
-         RETURNING id, journal_number, status, posted_at`,
-        [(request as any).user.userId, id, request.tenantContext!.tenantId]
+         WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3 AND version = $4
+         RETURNING id, journal_number, status, posted_at, version`,
+        [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
       );
       if (updated.rows.length === 0) return updated;
 
@@ -1205,12 +1244,13 @@ export async function accountingRoutes(fastify: any) {
     });
 
     if (postedResult.rows.length === 0) {
-      reply.code(400).send({ error: 'Failed to post journal' });
+      // Changed between the checks above and the update.
+      await sendNotUpdated(reply, id, request.tenantContext!.tenantId, POST_RULE, request.body.expectedVersion);
       return;
     }
 
     const posted = postedResult.rows[0];
-    reply.send({ id: posted.id, journalNumber: posted.journal_number, status: posted.status, postedAt: posted.posted_at });
+    reply.send({ id: posted.id, journalNumber: posted.journal_number, status: posted.status, postedAt: posted.posted_at, version: posted.version });
   });
 
   fastify.post('/journals/:id/reverse', {

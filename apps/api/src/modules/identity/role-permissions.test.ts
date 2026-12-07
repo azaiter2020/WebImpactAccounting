@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, journalAction, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('system role permissions', () => {
   let app: FastifyInstance;
@@ -87,7 +87,7 @@ describe.skipIf(!integrationEnabled)('system role permissions', () => {
       const owner = await data.user('roles-owner', { tenant: T, role: 'tenant_admin' });
       const id = await data.journal(T, owner.id, 'APPROVED');
       expect((await call(app, 'GET', `/journals/${id}`, { token })).status).toBe(200);
-      expect((await call(app, 'POST', `/journals/${id}/post`, { token })).status).toBe(403);
+      expect((await journalAction(app, data, id, 'post', token)).status).toBe(403);
       expect(await data.journalStatus(id)).toBe('APPROVED');
       const customer = await call(app, 'POST', `/entities/${T.entityId}/customers`, {
         token,
@@ -100,7 +100,7 @@ describe.skipIf(!integrationEnabled)('system role permissions', () => {
       const token = await tokenFor('general_accountant');
       const owner = await data.user('roles-owner2', { tenant: T, role: 'tenant_admin' });
       const id = await data.journal(T, owner.id, 'SUBMITTED');
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token })).status).toBe(403);
+      expect((await journalAction(app, data, id, 'approve', token)).status).toBe(403);
       expect(await data.journalStatus(id)).toBe('SUBMITTED');
     });
 
