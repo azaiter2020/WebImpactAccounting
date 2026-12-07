@@ -31,7 +31,6 @@ async function queuePlugin(fastify: any) {
   fastify.log.info('✅ Queue (pg-boss) started');
 
   const queueNames = [
-    'journal_posted',
     'depreciation_run',
     'fx_revaluation',
     'payroll_accrual',
@@ -49,23 +48,6 @@ async function queuePlugin(fastify: any) {
 
   // Register job handlers. Every worker goes through eachJob: pg-boss 12 hands
   // a worker a batch (an array) of jobs, not one job.
-  boss.work('journal_posted', { localConcurrency: 4 }, eachJob(async (data: any) => {
-    const { journalId, legalEntityId } = data;
-    fastify.log.info({ journalId, legalEntityId }, 'Processing journal_posted event');
-    await fastify.pg.system.query(
-      `INSERT INTO outbox_event (
-        aggregate_type, aggregate_id, event_type, payload, metadata
-      ) VALUES ('journal',$1,'journal_posted',$2,$3)
-      ON CONFLICT DO NOTHING`,
-      [
-        journalId,
-        JSON.stringify({ journalId, legalEntityId }),
-        JSON.stringify({ source: 'queue', delivered: false }),
-      ]
-    ).catch((error: unknown) => {
-      fastify.log.warn({ error, journalId }, 'Unable to record journal webhook outbox event');
-    });
-  }));
 
   // Nightly: depreciates every period that has ended and has no run yet.
   boss.work('depreciation_run', eachJob(async (data: { today?: string }) => {

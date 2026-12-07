@@ -1444,23 +1444,7 @@ export async function accountingRoutes(fastify: any) {
       );
       if (updated.rows.length === 0) return updated;
 
-      await client.query(
-        `INSERT INTO outbox_event (aggregate_type, aggregate_id, event_type, payload, metadata, created_at)
-         VALUES ($1, $2, $3, $4, $5, NOW())`,
-        [
-          'journal_entry',
-          id,
-          'journal_posted',
-          JSON.stringify({
-            journalId: id,
-            journalNumber: journal.journal_number,
-            legalEntityId: journal.legal_entity_id,
-            accountingDate: journal.accounting_date,
-            postedBy: (request as any).user.userId,
-          }),
-          JSON.stringify({ postedAt: new Date().toISOString() }),
-        ]
-      );
+      // The journal_posted outbox event is written by a trigger (migration 20261207330000).
 
       if (journal.reverses_journal_id) {
         await completeReversal(client, journal.reverses_journal_id, id, (request as any).user.userId);
@@ -1842,15 +1826,6 @@ export async function accountingRoutes(fastify: any) {
           [journalId, i + 1, line.accountId, Money.toString(line.debit), Money.toString(line.credit), fy.base_currency, line.description]
         );
       }
-      await client.query(
-        `INSERT INTO outbox_event (aggregate_type, aggregate_id, event_type, payload, metadata, created_at)
-         VALUES ('journal_entry', $1, 'journal_posted', $2, $3, NOW())`,
-        [
-          journalId,
-          JSON.stringify({ journalId, journalNumber, legalEntityId: entityId, accountingDate: fy.end_date, postedBy: userId }),
-          JSON.stringify({ postedAt: new Date().toISOString(), yearEndClose: { fiscalYearId, fiscalYear: fy.year } }),
-        ]
-      );
       return { journalId, journalNumber, entry };
     });
 

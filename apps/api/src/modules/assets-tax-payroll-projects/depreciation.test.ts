@@ -235,6 +235,13 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     expect(lines.map((l: any) => [l.account_id, Number(l.debit_func), Number(l.credit_func)])).toEqual([
       [accounts['6100'], 765.56, 0], [accounts['1590'], 0, 765.56],
     ]);
+    // Each journal is announced once in the outbox (trigger), under the tenant.
+    const events = (await data.owner.query(
+      `SELECT tenant_id, payload FROM outbox_event WHERE event_type = 'journal_posted' AND aggregate_id = ANY($1::uuid[])`,
+      [runs.map((r: any) => r.journal_id)]
+    )).rows;
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ tenant_id: T.tenantId, payload: { source: 'DEPRECIATION', legalEntityId: T.entityId, postedBy: SYSTEM_ACTOR_ID } });
     expect(await asset('X')).toMatchObject({ accumulated_depreciation: '300.0000', current_book_value: '3400.0000' });
     expect(await asset('Y')).toMatchObject({ accumulated_depreciation: '0.0000', current_book_value: '3700.0000' });
     expect(await asset('Z')).toMatchObject({ accumulated_depreciation: '399.7000', current_book_value: '3300.3000' });
