@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import { config as loadDotenv } from 'dotenv';
+import { fileURLToPath } from 'node:url';
+
+// Load the repo-root .env before validating. Resolved relative to this module (src/config or
+// dist/config) so it works from any working directory. Existing env vars take precedence.
+loadDotenv({ path: fileURLToPath(new URL('../../../../.env', import.meta.url)) });
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
