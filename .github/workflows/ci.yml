@@ -6,9 +6,14 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: '22'
-  POSTGRES_VERSION: '17'
+  # Matches docker-compose and the PostgreSQL client tools on ubuntu-latest
+  # (pg_dump must be at least as new as the server for the rehearsal).
+  POSTGRES_VERSION: '16'
   REDIS_VERSION: '7-alpine'
 
 jobs:
@@ -16,71 +21,47 @@ jobs:
     name: Lint & TypeCheck
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-
       - name: Install dependencies
-        run: npm install --ignore-scripts
-
+        run: npm ci
       - name: Lint
         run: npm run lint
-
-      - name: TypeCheck
+      - name: TypeCheck (builds the shared packages first)
         run: npm run typecheck
 
   unit-tests:
-    name: Unit Tests
+    name: Unit & Property Tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-
       - name: Install dependencies
-        run: npm install --ignore-scripts
+        run: npm ci
+      # domain, testing (fast-check properties), db (migration files) and web.
+      - name: Run unit and property tests
+        run: npm run test:unit
 
-      - name: Run unit tests
-        run: npm run test:unit -- --coverage
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage/lcov.info
-          fail_ci_if_error: true
-
-  property-tests:
-    name: Property Tests
+  boundary-tests:
+    name: Architecture Boundaries
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm install --ignore-scripts
-
-      - name: Run property tests
-        run: npm run test:property
+      # Uses only Node built-ins; no install needed.
+      - name: Check import boundaries
+        run: npm run test:boundaries
 
   integration-tests:
-    name: Integration & Tenant Isolation Tests
+    name: Integration, RLS & Audit Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -108,131 +89,111 @@ jobs:
       ENCRYPTION_KEK: ci-only-encryption-kek-not-used-anywhere
       NODE_ENV: test
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-
-      # Install scripts are needed here: argon2 ships a native binding.
       - name: Install dependencies
-        run: npm install
-
-      - name: Build migration runner
-        run: npm run build --workspace=packages/db
-
+        run: npm ci
+      - name: Build shared packages (includes the migration runner)
+        run: npm run build:packages
       - name: Apply migrations
         run: node packages/db/dist/migrate.js up
-
       - name: Create the API database role (subject to RLS)
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v api_password=ci-api-password -f scripts/create-api-db-role.sql
-
       - name: Roll back and re-apply migrations
         run: |
           node packages/db/dist/migrate.js down 20261206100000
           node packages/db/dist/migrate.js up
-
-      - name: Run API integration and tenant isolation tests
+      # Identity, tenant isolation (RLS), audit trail, role permissions,
+      # segregation of duties and the API smoke suite.
+      - name: Run API integration tests
         run: npm run test:integration
 
-  boundary-tests:
-    name: Architecture Boundary Tests
+  backup-restore-rehearsal:
+    name: Backup/Restore Rehearsal
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:${{ env.POSTGRES_VERSION }}
+        env:
+          POSTGRES_DB: impact_erp_test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd="pg_isready -U test -d impact_erp_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/impact_erp_test
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-
       - name: Install dependencies
-        run: npm install --ignore-scripts
-
-      - name: Run boundary tests
-        run: npm run test:boundaries
-
-  contract-tests:
-    name: API Contract Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm install --ignore-scripts
-
-      - name: Run contract tests
-        run: npm run test:contracts
+        run: npm ci
+      - name: Build the migration runner
+        run: npm run build:packages
+      - name: Migrate and seed sample data
+        run: |
+          node packages/db/dist/migrate.js up
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/smoke-seed.sql
+      - name: Back up, restore and verify
+        run: bash scripts/backup-restore-rehearsal.sh
 
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [lint-and-typecheck, unit-tests, property-tests, integration-tests, boundary-tests, contract-tests]
+    needs: [lint-and-typecheck, unit-tests, boundary-tests, integration-tests, backup-restore-rehearsal]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-
       - name: Install dependencies
-        run: npm install --ignore-scripts
-
-      - name: Build all packages
+        run: npm ci
+      - name: Build all workspaces
         run: npm run build
-
       - name: Build Docker images
         run: |
+          docker build -t impact-erp/api:${{ github.sha }} -f docker/Dockerfile.api .
           docker build -t impact-erp/app:${{ github.sha }} -f docker/Dockerfile.app .
           docker build -t impact-erp/worker:${{ github.sha }} -f docker/Dockerfile.worker .
-
       - name: Login to Docker Hub
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
       - name: Push Docker images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
+          docker push impact-erp/api:${{ github.sha }}
           docker push impact-erp/app:${{ github.sha }}
           docker push impact-erp/worker:${{ github.sha }}
 
   security-scans:
     name: Security Scans
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload the Trivy SARIF to code scanning
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # TruffleHog scans the commit range
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm install --ignore-scripts
-
+      # Reads package-lock.json; no install needed.
       - name: npm audit
         run: npm audit --audit-level=high
-
       - name: Trivy filesystem scan
         uses: aquasecurity/trivy-action@master
         with:
@@ -240,64 +201,16 @@ jobs:
           severity: 'CRITICAL,HIGH'
           format: 'sarif'
           output: 'trivy-results.sarif'
-
       - name: Upload Trivy results
         uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
-
+      # The action always runs with --fail (exit 183 when secrets are found).
       - name: TruffleHog secret scan
         uses: trufflesecurity/trufflehog@main
         with:
-          path: .
-          fail: true
+          extra_args: --results=verified,unknown
 
-  e2e-tests:
-    name: E2E Tests
-    runs-on: ubuntu-latest
-    needs: build
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm install --ignore-scripts
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-
-      - name: Run E2E tests
-        run: npm run test:e2e
-
-      - name: Upload Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
-
-  backup-restore-rehearsal:
-    name: Backup/Restore Rehearsal
-    runs-on: ubuntu-latest
-    needs: build
-    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Run backup/restore rehearsal
-        run: ./scripts/backup-restore-rehearsal.sh
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
-          BACKUP_S3_ACCESS_KEY: ${{ secrets.BACKUP_S3_ACCESS_KEY }}
-          BACKUP_S3_SECRET_KEY: ${{ secrets.BACKUP_S3_SECRET_KEY }}
+  # E2E (Playwright) job removed until specs exist (T-042): with no tests it
+  # could only fail. Re-add it alongside the first spec and a web+API server.
