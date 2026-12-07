@@ -99,6 +99,8 @@ export interface JournalHeader {
   reversedBy: UUID | null;
   reversedAt: UtcDateTime | null;
   reversalJournalId: UUID | null;
+  /** Set on a reversal journal: the journal it reverses. */
+  reversesJournalId: UUID | null;
   reversalReason: string | null;
 }
 
@@ -460,6 +462,7 @@ export const createBalancedJournal = (
       reversedBy: null,
       reversedAt: null,
       reversalJournalId: null,
+      reversesJournalId: null,
       reversalReason: null,
     },
     lines,
@@ -496,6 +499,7 @@ export const createJournalHeader = (legalEntityId: UUID, overrides: Partial<Jour
   reversedBy: null,
   reversedAt: null,
   reversalJournalId: null,
+  reversesJournalId: null,
   reversalReason: null,
   ...overrides,
 });

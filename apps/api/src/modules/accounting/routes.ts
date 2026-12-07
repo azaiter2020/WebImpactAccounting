@@ -1,9 +1,47 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
-import { buildReversalLines } from './reversal.js';
+import { buildReversalLines, isFullyReversed } from './reversal.js';
+
+/**
+ * After reversal `reversalId` of journal `originalId` posts: if posted
+ * reversals now cover every line of the original in full, mark the original
+ * REVERSED, naming this reversal and its reason. Otherwise the original stays
+ * POSTED, partly reversed.
+ */
+async function completeReversal(
+  client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  originalId: string,
+  reversalId: string,
+  userId: string
+): Promise<void> {
+  await client.query('SELECT id FROM journal_header WHERE id = $1 FOR UPDATE', [originalId]);
+  const lines = await client.query(
+    'SELECT id, debit_func, credit_func FROM journal_line WHERE journal_id = $1',
+    [originalId]
+  );
+  const posted = await client.query(
+    `SELECT l.source_line_reference AS line_id, SUM(l.debit_func + l.credit_func)::text AS amount
+     FROM journal_line l
+     JOIN journal_header r ON r.id = l.journal_id
+     WHERE r.reverses_journal_id = $1 AND r.status = 'POSTED'
+     GROUP BY l.source_line_reference`,
+    [originalId]
+  );
+  const postedReversed = new Map<string, string>(posted.rows.map((r) => [r.line_id, r.amount]));
+  if (!isFullyReversed(lines.rows, postedReversed)) return;
+
+  await client.query(
+    `UPDATE journal_header o
+     SET status = 'REVERSED', reversed_by = $1, reversed_at = NOW(), reversal_journal_id = $2,
+         reversal_reason = (SELECT reversal_reason FROM journal_header WHERE id = $2)
+     WHERE o.id = $3 AND o.status = 'POSTED'`,
+    [userId, reversalId, originalId]
+  );
+}
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
@@ -627,6 +665,7 @@ export async function accountingRoutes(fastify: any) {
           reversedAt: z.string().nullable(),
           reversalJournalId: z.string().uuid().nullable(),
           reversalReason: z.string().nullable(),
+          reversesJournalId: z.string().uuid().nullable(),
           lines: z.array(z.object({
             id: z.string().uuid(),
             lineNumber: z.number(),
@@ -714,6 +753,7 @@ export async function accountingRoutes(fastify: any) {
       reversedAt: header.reversed_at,
       reversalJournalId: header.reversal_journal_id,
       reversalReason: header.reversal_reason,
+      reversesJournalId: header.reverses_journal_id,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,
@@ -895,38 +935,46 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    // Post the journal
-    const postedResult = await fastify.pg.query(
-      `UPDATE journal_header
-       SET status = 'POSTED', posted_by = $1, posted_at = NOW()
-       WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3
-       RETURNING id, journal_number, status, posted_at`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId]
-    );
+    // Post, publish the outbox event and, for a reversal, update the journal it
+    // reverses: all or nothing.
+    const postedResult = await fastify.pg.transaction(async (client) => {
+      const updated = await client.query(
+        `UPDATE journal_header
+         SET status = 'POSTED', posted_by = $1, posted_at = NOW()
+         WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3
+         RETURNING id, journal_number, status, posted_at`,
+        [(request as any).user.userId, id, request.tenantContext!.tenantId]
+      );
+      if (updated.rows.length === 0) return updated;
+
+      await client.query(
+        `INSERT INTO outbox_event (aggregate_type, aggregate_id, event_type, payload, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())`,
+        [
+          'journal_entry',
+          id,
+          'journal_posted',
+          JSON.stringify({
+            journalId: id,
+            journalNumber: journal.journal_number,
+            legalEntityId: journal.legal_entity_id,
+            accountingDate: journal.accounting_date,
+            postedBy: (request as any).user.userId,
+          }),
+          JSON.stringify({ postedAt: new Date().toISOString() }),
+        ]
+      );
+
+      if (journal.reverses_journal_id) {
+        await completeReversal(client, journal.reverses_journal_id, id, (request as any).user.userId);
+      }
+      return updated;
+    });
 
     if (postedResult.rows.length === 0) {
       reply.code(400).send({ error: 'Failed to post journal' });
       return;
     }
-
-    // Publish outbox event
-    await fastify.pg.query(
-      `INSERT INTO outbox_event (aggregate_type, aggregate_id, event_type, payload, metadata, created_at)
-       VALUES ($1, $2, $3, $4, $5, NOW())`,
-      [
-        'journal_entry',
-        id,
-        'journal_posted',
-        JSON.stringify({
-          journalId: id,
-          journalNumber: journal.journal_number,
-          legalEntityId: journal.legal_entity_id,
-          accountingDate: journal.accounting_date,
-          postedBy: (request as any).user.userId,
-        }),
-        JSON.stringify({ postedAt: new Date().toISOString() })
-      ]
-    );
 
     const posted = postedResult.rows[0];
     reply.send({ id: posted.id, journalNumber: posted.journal_number, status: posted.status, postedAt: posted.posted_at });
@@ -941,7 +989,7 @@ export async function accountingRoutes(fastify: any) {
           id: z.string().uuid(),
           journalNumber: z.string(),
           status: z.string(),
-          reversalJournalId: z.string().uuid(),
+          reversesJournalId: z.string().uuid(),
         }),
         400: z.object({ error: z.string() }),
       },
@@ -990,24 +1038,40 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    // Create reversal journal
-    const reversalJournalNumber = `REV-${original.journal_number}`;
-    const originalLines = await fastify.pg.query(
-      'SELECT * FROM journal_line WHERE journal_id = $1 ORDER BY line_number',
-      [id]
-    );
+    // Create the reversal as a DRAFT journal. The original stays POSTED; it is
+    // marked REVERSED when posted reversals cover all of it (see /post).
+    const result = await fastify.pg.transaction(async (client) => {
+      // Serialize reversals of this journal, so two can't both take the same amount.
+      await client.query('SELECT id FROM journal_header WHERE id = $1 FOR UPDATE', [id]);
+      const originalLines = await client.query(
+        'SELECT * FROM journal_line WHERE journal_id = $1 ORDER BY line_number',
+        [id]
+      );
+      // What other reversals already take, per original line. Rejected and
+      // cancelled reversals release their amounts.
+      const taken = await client.query(
+        `SELECT l.source_line_reference AS line_id, SUM(l.debit_func + l.credit_func)::text AS amount
+         FROM journal_line l
+         JOIN journal_header r ON r.id = l.journal_id
+         WHERE r.reverses_journal_id = $1 AND r.status NOT IN ('REJECTED', 'CANCELLED')
+         GROUP BY l.source_line_reference`,
+        [id]
+      );
+      const alreadyReversed = new Map<string, string>(taken.rows.map((r: any) => [r.line_id, r.amount]));
 
-    // Build and check the reversal lines before writing anything.
-    const built = buildReversalLines(originalLines.rows, reversalType, lines);
-    if ('error' in built) {
-      reply.code(400).send({ error: built.error });
-      return;
-    }
+      const built = buildReversalLines(originalLines.rows, reversalType, lines, alreadyReversed);
+      if ('error' in built) return built;
 
-    const reversal = await fastify.pg.transaction(async (client) => {
+      const previous = await client.query(
+        'SELECT count(*)::int AS n FROM journal_header WHERE reverses_journal_id = $1',
+        [id]
+      );
+      const n = previous.rows[0].n as number;
+      const reversalJournalNumber = `REV-${original.journal_number}${n === 0 ? '' : `-${n + 1}`}`;
+
       const headerResult = await client.query(
-        `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DRAFT', $15, $16, $17, NOW())
+        `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at, reverses_journal_id, reversal_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DRAFT', $15, $16, $17, NOW(), $18, $19)
          RETURNING id, journal_number, status, accounting_date`,
         [
           original.tenant_id,
@@ -1025,20 +1089,21 @@ export async function accountingRoutes(fastify: any) {
           null,
           [],
           original.posting_rule_version,
-          `reversal_${original.id}_${Date.now()}`,
+          `reversal_${original.id}_${randomUUID()}`,
           (request as any).user.userId,
+          original.id,
+          reversalReason,
         ]
       );
 
-      const reversalLines = built.lines;
-
-      for (const revLine of reversalLines) {
+      for (let index = 0; index < built.lines.length; index++) {
+        const revLine = built.lines[index]!;
         await client.query(
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
           [
             headerResult.rows[0].id,
-            reversalLines.indexOf(revLine) + 1,
+            index + 1,
             revLine.account_id,
             revLine.debit_txn,
             revLine.credit_txn,
@@ -1065,20 +1130,19 @@ export async function accountingRoutes(fastify: any) {
         );
       }
 
-      // Update original journal
-      await client.query(
-        `UPDATE journal_header SET status = 'REVERSED', reversed_by = $1, reversed_at = NOW(), reversal_journal_id = $2, reversal_reason = $3 WHERE id = $4 AND tenant_id = $5`,
-        [(request as any).user.userId, headerResult.rows[0].id, reversalReason, id, request.tenantContext!.tenantId]
-      );
-
-      return headerResult.rows[0];
+      return { reversal: headerResult.rows[0] };
     });
 
+    if ('error' in result) {
+      reply.code(400).send({ error: result.error });
+      return;
+    }
+
     reply.code(201).send({
-      id: reversal.id,
-      journalNumber: reversal.journal_number,
-      status: reversal.status,
-      reversalJournalId: original.id,
+      id: result.reversal.id,
+      journalNumber: result.reversal.journal_number,
+      status: result.reversal.status,
+      reversesJournalId: original.id,
     });
   });
 

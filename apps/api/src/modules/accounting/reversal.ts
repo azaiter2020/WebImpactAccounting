@@ -1,4 +1,4 @@
-import { Money } from '@impact-erp/domain';
+import { Money, type MoneyInput } from '@impact-erp/domain';
 
 /** journal_line columns a reversal line copies unchanged from the original. */
 export interface LineDimensions {
@@ -52,7 +52,20 @@ export interface ReversalLine extends LineDimensions {
   source_line_reference: string;
 }
 
-const TXN_SCALE = 6; // journal_line.debit_txn / credit_txn are NUMERIC(19,6)
+const TXN_SCALE = 6;
+
+export const NOTHING_LEFT = 'Nothing left to reverse: the journal is fully reversed, or reversals of the rest are in progress';
+
+/**
+ * True when posted reversals (`postedReversed`: original line id -> amount)
+ * cover every line of the original in full.
+ */
+export function isFullyReversed(
+  originalLines: Array<{ id: string; debit_func: MoneyInput; credit_func: MoneyInput }>,
+  postedReversed: ReadonlyMap<string, MoneyInput>
+): boolean {
+  return originalLines.every((line) => !Money.lt(Money.orZero(postedReversed.get(line.id)), lineAmount(line)));
+} // journal_line.debit_txn / credit_txn are NUMERIC(19,6)
 
 /** The original amount scaled by `ratio`, rounded to `scale` places; null stays null. */
 function scaled(value: string | null, ratio: Money, scale: number): Money | null {
@@ -62,30 +75,49 @@ function scaled(value: string | null, ratio: Money, scale: number): Money | null
 
 const orNull = (m: Money | null, scale: number) => (m === null || Money.isZero(m) ? null : Money.toString(m, scale));
 
+/** The amount on a line, whichever side it is on. */
+export const lineAmount = (line: { debit_func: MoneyInput; credit_func: MoneyInput }): Money =>
+  Money.add(line.debit_func, line.credit_func);
+
 /**
  * Build the lines of a reversal journal: each reversed line swaps the
  * original's debit and credit.
  *
- * FULL and ADJUSTMENT reverse every line in full. PARTIAL reverses only the
- * requested lines, by the requested amounts, and is rejected unless every
- * request names a line of this journal once, stays on that line's side, does
- * not exceed it, and the result balances exactly.
+ * `alreadyReversed` maps original line id -> amount already taken by other
+ * reversals of this journal (posted or still in progress), so a line is never
+ * reversed for more than it holds across several reversals.
+ *
+ * FULL and ADJUSTMENT reverse whatever is left of every line. PARTIAL reverses
+ * only the requested lines, by the requested amounts, and is rejected unless
+ * every request names a line of this journal once, stays on that line's side,
+ * does not exceed what is left of it, and the result balances exactly.
  */
 export function buildReversalLines(
   originalLines: OriginalLine[],
   reversalType: 'FULL' | 'PARTIAL' | 'ADJUSTMENT',
-  requested: PartialLineRequest[] | undefined
+  requested: PartialLineRequest[] | undefined,
+  alreadyReversed: ReadonlyMap<string, MoneyInput> = new Map()
 ): { lines: ReversalLine[] } | { error: string } {
   if (originalLines.length === 0) return { error: 'Journal has no lines to reverse' };
+  const remaining = (line: OriginalLine) => Money.sub(lineAmount(line), Money.orZero(alreadyReversed.get(line.id)));
 
   if (reversalType !== 'PARTIAL') {
     if (requested && requested.length > 0) {
       return { error: `Line amounts are only accepted for a PARTIAL reversal, not ${reversalType}` };
     }
-    return {
+    const lines: ReversalLine[] = [];
+    for (const line of originalLines) {
+      const left = remaining(line);
+      if (!Money.isPositive(left)) continue;
+      const whole = lineAmount(line);
+      const ratio = Money.eq(left, whole) ? Money.of(1) : Money.div(left, whole);
       // The original's debit becomes the reversal's credit and vice versa.
-      lines: originalLines.map((line) => reversedLine(line, Money.of(1), Money.of(line.credit_func), Money.of(line.debit_func))),
-    };
+      lines.push(Money.isPositive(line.debit_func)
+        ? reversedLine(line, ratio, Money.ZERO, left)
+        : reversedLine(line, ratio, left, Money.ZERO));
+    }
+    if (lines.length === 0) return { error: NOTHING_LEFT };
+    return { lines };
   }
 
   if (!requested || requested.length === 0) {
@@ -112,6 +144,7 @@ export function buildReversalLines(
     const amount = isDebitLine ? debit : credit;
     const otherSide = isDebitLine ? credit : debit;
     const originalAmount = isDebitLine ? originalDebit : originalCredit;
+    const left = remaining(original);
     const side = isDebitLine ? 'debit' : 'credit';
 
     if (!Money.isZero(otherSide)) {
@@ -120,9 +153,11 @@ export function buildReversalLines(
     if (!Money.isPositive(amount)) {
       return { error: `Line ${request.lineId}: amount to reverse must be greater than zero` };
     }
-    if (Money.gt(amount, originalAmount)) {
+    if (Money.gt(amount, left)) {
       return {
-        error: `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, the line is ${Money.toString(originalAmount)}`,
+        error: Money.eq(left, originalAmount)
+          ? `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, the line is ${Money.toString(originalAmount)}`
+          : `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, only ${Money.toString(left)} of ${Money.toString(originalAmount)} is not already reversed`,
       };
     }
 

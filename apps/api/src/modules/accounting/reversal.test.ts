@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { buildReversalLines, type OriginalLine } from './reversal.js';
+import { NOTHING_LEFT, buildReversalLines, isFullyReversed, type OriginalLine } from './reversal.js';
 
 const line = (id: string, debit: string, credit: string, extra: Partial<OriginalLine> = {}): OriginalLine => ({
   id,
@@ -99,6 +99,46 @@ describe('buildReversalLines', () => {
     });
   });
 
+  describe('with amounts already taken by other reversals', () => {
+    // 40 of a and 40 of c already reversed (or pending).
+    const taken = new Map([['a', '40.0000'], ['c', '40.0000']]);
+
+    it('reverses only what is left in a FULL reversal', () => {
+      expect(amounts(buildReversalLines(original, 'FULL', undefined, taken))).toEqual([
+        ['acct-a', '0.0000', '60.0000'],
+        ['acct-b', '0.0000', '50.0000'],
+        ['acct-c', '110.0000', '0.0000'],
+      ]);
+    });
+
+    it('leaves out lines that are fully taken', () => {
+      const result = buildReversalLines(original, 'FULL', undefined, new Map([['a', '100'], ['c', '100']]));
+      expect(amounts(result)).toEqual([['acct-b', '0.0000', '50.0000'], ['acct-c', '50.0000', '0.0000']]);
+    });
+
+    it('rejects a PARTIAL amount above what is left', () => {
+      expect(buildReversalLines(original, 'PARTIAL', [{ lineId: 'a', debitFunc: 60.0001 }, { lineId: 'c', creditFunc: 60.0001 }], taken))
+        .toEqual({ error: 'Line a: cannot reverse 60.0001, only 60.0000 of 100.0000 is not already reversed' });
+    });
+
+    it('accepts a PARTIAL amount equal to what is left', () => {
+      expect(amounts(buildReversalLines(original, 'PARTIAL', [{ lineId: 'a', debitFunc: 60 }, { lineId: 'c', creditFunc: 60 }], taken)))
+        .toEqual([['acct-a', '0.0000', '60.0000'], ['acct-c', '60.0000', '0.0000']]);
+    });
+
+    it('has nothing to reverse once every line is taken', () => {
+      const all = new Map([['a', '100'], ['b', '50'], ['c', '150']]);
+      expect(buildReversalLines(original, 'FULL', undefined, all)).toEqual({ error: NOTHING_LEFT });
+    });
+  });
+
+  it('isFullyReversed needs every line covered in full', () => {
+    expect(isFullyReversed(original, new Map([['a', '100'], ['b', '50'], ['c', '150']]))).toBe(true);
+    expect(isFullyReversed(original, new Map([['a', '100'], ['b', '49.9999'], ['c', '150']]))).toBe(false);
+    expect(isFullyReversed(original, new Map([['a', '100'], ['c', '150']]))).toBe(false);
+    expect(isFullyReversed(original, new Map())).toBe(false);
+  });
+
   it('rejects a journal with no lines', () => {
     expect(buildReversalLines([], 'FULL', undefined)).toEqual({ error: 'Journal has no lines to reverse' });
   });
@@ -178,23 +218,49 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     [journalId]
   )).rows;
 
+  /** submit (alice) -> approve (bob) -> post (alice). */
+  const postJournal = async (id: string) => {
+    expect((await call(app, 'POST', `/journals/${id}/submit`, { token: alice })).status).toBe(200);
+    expect((await call(app, 'POST', `/journals/${id}/approve`, { token: bob })).status).toBe(200);
+    const posted = await call(app, 'POST', `/journals/${id}/post`, { token: alice });
+    expect(posted.status).toBe(200);
+  };
+
   const state = async (id: string) => (await data.owner.query(
-    `SELECT status, reversed_at IS NOT NULL AS reversed,
-            (SELECT count(*)::int FROM journal_header r WHERE r.document_reference->>'id' = $1::text) AS reversals
+    `SELECT status, reversed_at IS NOT NULL AS reversed, reversal_journal_id, reversal_reason,
+            (SELECT count(*)::int FROM journal_header r WHERE r.reverses_journal_id = $1::uuid) AS reversals
      FROM journal_header WHERE id = $1::uuid`,
     [id]
   )).rows[0];
+  const untouched = { status: 'POSTED', reversed: false, reversal_journal_id: null, reversal_reason: null, reversals: 0 };
 
-  it('reverses a journal in full', async () => {
+  it('creates a DRAFT reversal and marks the original REVERSED only when it posts', async () => {
     const { id, lineIds } = await postedJournal();
-    const res = await reverse(id, { reversalType: 'FULL' });
+    const res = await reverse(id, { reversalType: 'FULL', reversalReason: 'wrong period' });
     expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'DRAFT', reversesJournalId: id });
     expect(await storedLines(res.body.id)).toEqual([
       { account_id: cash, debit: '0.0000', credit: '100.0000', source_line_reference: lineIds[0] },
       { account_id: cash, debit: '0.0000', credit: '50.0000', source_line_reference: lineIds[1] },
       { account_id: revenue, debit: '150.0000', credit: '0.0000', source_line_reference: lineIds[2] },
     ]);
-    expect(await state(id)).toEqual({ status: 'REVERSED', reversed: true, reversals: 1 });
+    // Created, not posted: the original is unchanged.
+    expect(await state(id)).toEqual({ ...untouched, reversals: 1 });
+
+    await postJournal(res.body.id);
+    expect(await state(id)).toEqual({
+      status: 'REVERSED', reversed: true, reversal_journal_id: res.body.id, reversal_reason: 'wrong period', reversals: 1,
+    });
+
+    const original = await call(app, 'GET', `/journals/${id}`, { token: alice });
+    expect(original.body).toMatchObject({ status: 'REVERSED', reversalJournalId: res.body.id, reversalReason: 'wrong period' });
+    const reversal = await call(app, 'GET', `/journals/${res.body.id}`, { token: alice });
+    expect(reversal.body).toMatchObject({ status: 'POSTED', reversesJournalId: id });
+
+    // Fully reversed: nothing more to reverse.
+    const again = await reverse(id, { reversalType: 'FULL' });
+    expect(again.status).toBe(400);
+    expect(again.body.error).toBe('Only posted journals can be reversed');
   });
 
   it('keeps numbering journals JE-000001, JE-000002, ... after a reversal exists', async () => {
@@ -211,18 +277,68 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     expect((await numbers()).at(-1)).toBe(`JE-${String(last + 1).padStart(6, '0')}`);
   });
 
-  it('reverses part of a journal, on the opposite sides', async () => {
+  it('reverses in several steps; the original is REVERSED when the last one posts', async () => {
     const { id, lineIds } = await postedJournal();
-    const res = await reverse(id, {
+    const first = await reverse(id, {
       reversalType: 'PARTIAL',
       lines: [{ lineId: lineIds[0], debitFunc: 40 }, { lineId: lineIds[2], creditFunc: 40 }],
     });
-    expect(res.status).toBe(201);
+    expect(first.status).toBe(201);
     // Only the requested lines; the untouched line is left out, not added as a zero line.
-    expect(await storedLines(res.body.id)).toEqual([
+    expect(await storedLines(first.body.id)).toEqual([
       { account_id: cash, debit: '0.0000', credit: '40.0000', source_line_reference: lineIds[0] },
       { account_id: revenue, debit: '40.0000', credit: '0.0000', source_line_reference: lineIds[2] },
     ]);
+    await postJournal(first.body.id);
+    expect(await state(id)).toEqual({ ...untouched, reversals: 1 });
+
+    // FULL now reverses what is left.
+    const rest = await reverse(id, { reversalType: 'FULL', reversalReason: 'rest' });
+    expect(rest.status).toBe(201);
+    expect(rest.body.journalNumber).toMatch(/^REV-JE-\d{6}-2$/);
+    expect(await storedLines(rest.body.id)).toEqual([
+      { account_id: cash, debit: '0.0000', credit: '60.0000', source_line_reference: lineIds[0] },
+      { account_id: cash, debit: '0.0000', credit: '50.0000', source_line_reference: lineIds[1] },
+      { account_id: revenue, debit: '110.0000', credit: '0.0000', source_line_reference: lineIds[2] },
+    ]);
+    expect((await state(id)).status).toBe('POSTED');
+    await postJournal(rest.body.id);
+    expect(await state(id)).toMatchObject({ status: 'REVERSED', reversal_journal_id: rest.body.id, reversal_reason: 'rest', reversals: 2 });
+  });
+
+  it('counts reversals still in progress, so a line cannot be reversed twice', async () => {
+    const { id, lineIds } = await postedJournal();
+    const pending = await reverse(id, {
+      reversalType: 'PARTIAL',
+      lines: [{ lineId: lineIds[0], debitFunc: 40 }, { lineId: lineIds[2], creditFunc: 40 }],
+    });
+    expect(pending.status).toBe(201);
+
+    const tooMuch = await reverse(id, {
+      reversalType: 'PARTIAL',
+      lines: [{ lineId: lineIds[0], debitFunc: 70 }, { lineId: lineIds[2], creditFunc: 70 }],
+    });
+    expect(tooMuch.status).toBe(400);
+    expect(tooMuch.body.error).toBe(`Line ${lineIds[0]}: cannot reverse 70.0000, only 60.0000 of 100.0000 is not already reversed`);
+
+    const full = await reverse(id, { reversalType: 'FULL' });
+    expect(full.status).toBe(201);
+    const nothing = await reverse(id, { reversalType: 'FULL' });
+    expect(nothing.status).toBe(400);
+    expect(nothing.body.error).toBe('Nothing left to reverse: the journal is fully reversed, or reversals of the rest are in progress');
+    expect((await state(id)).status).toBe('POSTED');
+  });
+
+  it('releases the amounts of a cancelled reversal', async () => {
+    const { id } = await postedJournal();
+    const first = await reverse(id, { reversalType: 'FULL' });
+    expect(first.status).toBe(201);
+    expect((await reverse(id, { reversalType: 'FULL' })).status).toBe(400);
+    await data.owner.query(`UPDATE journal_header SET status = 'CANCELLED' WHERE id = $1`, [first.body.id]);
+    const second = await reverse(id, { reversalType: 'FULL' });
+    expect(second.status).toBe(201);
+    await postJournal(second.body.id);
+    expect(await state(id)).toMatchObject({ status: 'REVERSED', reversal_journal_id: second.body.id });
   });
 
   it('rejects an unbalanced partial reversal and leaves the journal untouched', async () => {
@@ -233,7 +349,7 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Partial reversal unbalanced: DR 30.0000 ≠ CR 40.0000');
-    expect(await state(id)).toEqual({ status: 'POSTED', reversed: false, reversals: 0 });
+    expect(await state(id)).toEqual(untouched);
   });
 
   it('rejects reversing a line of a different journal', async () => {
@@ -245,7 +361,7 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe(`Line ${other.lineIds[0]} is not part of this journal`);
-    expect(await state(id)).toEqual({ status: 'POSTED', reversed: false, reversals: 0 });
+    expect(await state(id)).toEqual(untouched);
   });
 
   it('rejects reversing more than a line holds', async () => {
