@@ -5,7 +5,7 @@ import { Money } from '@impact-erp/domain';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import {
   SYSTEM_ACTOR_ID, decliningBalanceCharge, decliningBalanceSchedule, depreciationCharge, depreciationJournalLines,
-  monthsInService, runScheduledDepreciation, straightLineCharge,
+  monthsInService, runScheduledDepreciation, straightLineCharge, unitsOfProductionCharge,
   type DepreciableAsset,
 } from './depreciation.js';
 
@@ -88,10 +88,45 @@ describe('declining balance', () => {
     expect(charge({}, '2025-12-31')).toBe('0.00');
   });
 
-  it('picks the calculation by method', () => {
-    expect(Money.toString(depreciationCharge(asset(), '2026-01-31', 2)!, 2)).toBe('400.00');
-    expect(Money.toString(depreciationCharge(asset({ method: 'STRAIGHT_LINE' }), '2026-01-31', 2)!, 2)).toBe('180.00');
-    expect(depreciationCharge(asset({ method: 'UNITS_OF_PRODUCTION' }), '2026-01-31', 2)).toBeNull();
+});
+
+describe('units of production', () => {
+  const asset = (over: Partial<DepreciableAsset> = {}): DepreciableAsset => ({
+    method: 'UNITS_OF_PRODUCTION', cost: 3700, residual: 100, accumulated: 0, inServiceDate: '2026-01-01',
+    usefulLifeMonths: 36, totalUnits: 1000, unitsToDate: 0, ...over,
+  });
+  const charge = (over: Partial<DepreciableAsset>) => Money.toString(unitsOfProductionCharge(asset(over), 2), 2);
+
+  it('charges (cost - residual) x units used / total units, less what is charged', () => {
+    expect(charge({ unitsToDate: 100 })).toBe('360.00');
+    expect(charge({ unitsToDate: 250, accumulated: 360 })).toBe('540.00');
+    expect(charge({ unitsToDate: 0 })).toBe('0.00');
+    expect(charge({ unitsToDate: 100, accumulated: 360 })).toBe('0.00');
+  });
+
+  it('rounds to the currency and stops at the residual', () => {
+    expect(charge({ cost: 100, residual: 0, totalUnits: 3, unitsToDate: 1 })).toBe('33.33');
+    expect(charge({ cost: 100, residual: 0, totalUnits: 3, unitsToDate: 3, accumulated: 66.67 })).toBe('33.33');
+    expect(charge({ unitsToDate: 5000, accumulated: 3000 })).toBe('600.00');
+  });
+});
+
+describe('depreciationCharge', () => {
+  const asset = (over: Partial<DepreciableAsset> = {}): DepreciableAsset => ({
+    method: 'DECLINING_BALANCE', cost: 1000, residual: 100, accumulated: 0, inServiceDate: '2026-01-01',
+    usefulLifeMonths: 5, decliningFactor: 2, ...over,
+  });
+  const amount = (a: DepreciableAsset) => {
+    const result = depreciationCharge(a, '2026-01-31', 2);
+    return 'amount' in result ? Money.toString(result.amount, 2) : result.skip;
+  };
+
+  it('picks the calculation by method, or says why it cannot depreciate', () => {
+    expect(amount(asset())).toBe('400.00');
+    expect(amount(asset({ method: 'STRAIGHT_LINE' }))).toBe('180.00');
+    expect(amount(asset({ method: 'UNITS_OF_PRODUCTION', totalUnits: 100, unitsToDate: 10 }))).toBe('90.00');
+    expect(amount(asset({ method: 'UNITS_OF_PRODUCTION' }))).toBe('It has no total units to depreciate over');
+    expect(amount(asset({ method: 'SUM_OF_DIGITS' }))).toBe('SUM_OF_DIGITS depreciation is not supported');
   });
 });
 
@@ -121,7 +156,7 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
   // Periods: Sep CLOSED, Oct and Nov OPEN (plus the fixture's open Dec).
   // X: cost 3700, residual 100, 36 months, in service 15 Sep: 100 a month.
   // Y: its category has no accounts. Z: double declining from 1 Oct.
-  // W: units of production, not supported yet.
+  // W: units of production, 1000 units in all: 3.60 a unit.
   beforeAll(async () => {
     app = await startApp();
     data = new TestData();
@@ -155,7 +190,7 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     for (const [key, categoryId, inService] of [['W', units, '2026-10-01'], ['X', machines, '2026-09-15'], ['Y', bare, '2026-10-01'], ['Z', declining, '2026-10-01']] as const) {
       const res = await call(app, 'POST', `/entities/${T.entityId}/assets`, {
         token, body: { categoryId, assetNumber: key, name: key, acquisitionDate: inService, inServiceDate: inService,
-          acquisitionCost: 3700, residualValue: 100, idempotencyKey: randomUUID() },
+          acquisitionCost: 3700, residualValue: 100, idempotencyKey: randomUUID(), ...(key === 'W' ? { totalUnits: 1000 } : {}) },
       });
       expect(res.status).toBe(201);
       expect(Number(res.body.current_book_value)).toBe(3700); // carrying amount = cost
@@ -172,31 +207,38 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     'SELECT accumulated_depreciation, current_book_value FROM fixed_asset WHERE id = $1', [assets[key]]
   )).rows[0];
 
+  const usage = (key: string, period: string, units: number) =>
+    call(app, 'PUT', `/entities/${T.entityId}/assets/${assets[key]}/usage/${periods[period]}`, { token, body: { units } });
+
   it('depreciates each ended, open period without a run, oldest first', async () => {
+    expect((await usage('W', 'oct', 100)).status).toBe(200);
+    expect((await usage('W', 'nov', 999)).status).toBe(200);
+    const corrected = await usage('W', 'nov', 150); // changed before November is depreciated
+    expect(corrected.body).toMatchObject({ periodId: periods['nov'], units: '150.0000' });
     const results = await runScheduledDepreciation(app, { today: '2026-12-01', tenantId: T.tenantId });
     expect(results.map((r) => [r.periodId, r.outcome])).toEqual([[periods['oct'], 'created'], [periods['nov'], 'created']]);
-    expect(results[0]!.skipped!.map((s) => s.assetNumber)).toEqual(['W', 'Y']);
-    expect(results[0]!.skipped![0]!.reason).toMatch(/UNITS_OF_PRODUCTION/);
-    expect(results[0]!.skipped![1]!.reason).toMatch(/no depreciation expense/);
+    expect(results[0]!.skipped!.map((s) => s.assetNumber)).toEqual(['Y']);
+    expect(results[0]!.skipped![0]!.reason).toMatch(/no depreciation expense/);
 
-    // October: X 200 (it catches up September, closed before it ran) + Z 205.56 (3700 x 2/36).
-    // November: X 100 + Z 194.14 (3494.44 x 2/36). The categories share accounts: one line pair.
+    // October: X 200 (it catches up September, closed before it ran) + Z 205.56 (3700 x 2/36) + W 360 (100 units).
+    // November: X 100 + Z 194.14 (3494.44 x 2/36) + W 540 (150 units). The categories share accounts: one line pair.
     const runs = (await data.owner.query(
       `SELECT r.period_id, r.run_date, r.total_depreciation, r.created_by, j.status, j.source, j.created_by AS journal_by, j.id AS journal_id
        FROM depreciation_run r JOIN journal_header j ON j.id = r.journal_id
        WHERE r.legal_entity_id = $1 ORDER BY r.run_date`, [T.entityId]
     )).rows;
-    expect(runs.map((r: any) => [r.run_date, Number(r.total_depreciation)])).toEqual([['2026-10-31', 405.56], ['2026-11-30', 294.14]]);
+    expect(runs.map((r: any) => [r.run_date, Number(r.total_depreciation)])).toEqual([['2026-10-31', 765.56], ['2026-11-30', 834.14]]);
     expect(runs[0]).toMatchObject({ status: 'POSTED', source: 'DEPRECIATION', created_by: SYSTEM_ACTOR_ID, journal_by: SYSTEM_ACTOR_ID });
     const lines = (await data.owner.query(
       'SELECT account_id, debit_func, credit_func FROM journal_line WHERE journal_id = $1 ORDER BY line_number', [runs[0].journal_id]
     )).rows;
     expect(lines.map((l: any) => [l.account_id, Number(l.debit_func), Number(l.credit_func)])).toEqual([
-      [accounts['6100'], 405.56, 0], [accounts['1590'], 0, 405.56],
+      [accounts['6100'], 765.56, 0], [accounts['1590'], 0, 765.56],
     ]);
     expect(await asset('X')).toMatchObject({ accumulated_depreciation: '300.0000', current_book_value: '3400.0000' });
     expect(await asset('Y')).toMatchObject({ accumulated_depreciation: '0.0000', current_book_value: '3700.0000' });
     expect(await asset('Z')).toMatchObject({ accumulated_depreciation: '399.7000', current_book_value: '3300.3000' });
+    expect(await asset('W')).toMatchObject({ accumulated_depreciation: '900.0000', current_book_value: '2800.0000' });
 
     // Nothing left to do.
     expect(await runScheduledDepreciation(app, { today: '2026-12-01', tenantId: T.tenantId })).toEqual([]);
@@ -213,7 +255,34 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     expect(wrong.body.error).toMatch(/only to DECLINING_BALANCE/);
   });
 
+  it('records usage only for units-of-production assets, in periods not yet depreciated', async () => {
+    const late = await usage('W', 'nov', 200);
+    expect(late.status).toBe(409);
+    expect(late.body.error).toMatch(/later period/);
+    expect((await usage('X', 'dec', 10)).status).toBe(400);
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/assets/${assets['W']}/usage/${randomUUID()}`, { token, body: { units: 1 } })).status).toBe(404);
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/assets/${randomUUID()}/usage/${periods['dec']}`, { token, body: { units: 1 } })).status).toBe(404);
+    expect((await usage('W', 'dec', -1)).status).toBe(400);
+
+    const listed = await call(app, 'GET', `/entities/${T.entityId}/assets/${assets['W']}/usage`, { token });
+    expect(listed.body).toMatchObject({ totalUnits: '1000.0000', unitsRecorded: '250.0000' });
+    expect(listed.body.usage.map((u: any) => [u.periodName, u.units])).toEqual([['oct', '100.0000'], ['nov', '150.0000']]);
+  });
+
+  it('needs total units on a units-of-production asset, and only there', async () => {
+    const categories = (await data.owner.query('SELECT id, code FROM asset_category WHERE legal_entity_id = $1', [T.entityId])).rows;
+    const id = (code: string) => categories.find((c: any) => c.code === code).id;
+    const make = (categoryId: string, extra: object) => call(app, 'POST', `/entities/${T.entityId}/assets`, {
+      token, body: { categoryId, assetNumber: randomUUID().slice(0, 8), name: 'n', acquisitionDate: '2026-12-01', inServiceDate: '2026-12-01',
+        acquisitionCost: 10, idempotencyKey: randomUUID(), ...extra },
+    });
+    expect((await make(id('UOP'), {})).body.error).toMatch(/needs totalUnits/);
+    expect((await make(id('MACH'), { totalUnits: 5 })).body.error).toMatch(/only to units-of-production/);
+  });
+
   it('runs by hand, once per period, only in a period that takes postings', async () => {
+    // 2000 more units would take W past its 1000: December takes it to its residual.
+    expect((await usage('W', 'dec', 2000)).status).toBe(200);
     const run = (body: object) => call(app, 'POST', `/entities/${T.entityId}/depreciation-runs`, { token, body });
     expect((await run({ runDate: '2026-11-30', idempotencyKey: randomUUID() })).status).toBe(409);
     const closed = await run({ runDate: '2026-09-30', idempotencyKey: randomUUID() });
@@ -226,8 +295,9 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     const december = await run({ runDate: '2026-12-31', idempotencyKey: key });
     expect(december.status).toBe(201);
     expect(december.body).toMatchObject({
-      periodId: periods['dec'], totalDepreciation: '283.3500',
+      periodId: periods['dec'], totalDepreciation: '2983.3500',
       lines: [
+        { assetId: assets['W'], amount: '2700.0000', openingBookValue: '2800.0000', closingBookValue: '100.0000' },
         { assetId: assets['X'], amount: '100.0000', openingBookValue: '3400.0000', closingBookValue: '3300.0000' },
         { assetId: assets['Z'], amount: '183.3500', openingBookValue: '3300.3000', closingBookValue: '3116.9500' },
       ],

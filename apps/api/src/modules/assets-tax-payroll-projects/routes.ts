@@ -28,9 +28,16 @@ const AssetSchema = z.object({
   inServiceDate: dateSchema,
   acquisitionCost: z.number().min(0),
   residualValue: z.number().min(0).default(0),
+  // Units of production: the units the asset is expected to produce over its life.
+  totalUnits: z.number().positive().optional(),
   acquisitionAccountId: z.string().uuid().optional(),
   cashAccountId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
+});
+
+const AssetUsageSchema = z.object({
+  units: z.number().min(0),
+  note: z.string().max(1000).optional(),
 });
 
 const DepreciationRunSchema = z.object({
@@ -231,24 +238,31 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
       if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
       const category = await fastify.pg.query(
-        'SELECT id, asset_account_id FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
+        'SELECT id, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
         [body.categoryId, request.params.entityId]
       );
       if (category.rows.length === 0) return reply.code(404).send({ error: 'Asset category not found' });
+      const byUnits = category.rows[0].depreciation_method === 'UNITS_OF_PRODUCTION';
+      if (byUnits && body.totalUnits === undefined) {
+        return reply.code(400).send({ error: 'A units-of-production asset needs totalUnits' });
+      }
+      if (!byUnits && body.totalUnits !== undefined) {
+        return reply.code(400).send({ error: 'totalUnits applies only to units-of-production assets' });
+      }
 
       const result = await fastify.pg.query(
         `INSERT INTO fixed_asset (
           tenant_id, legal_entity_id, category_id, asset_number, name, description,
           acquisition_date, in_service_date, acquisition_cost, accumulated_depreciation,
-          residual_value, current_book_value, status, idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13)
-        RETURNING id, asset_number, name, acquisition_cost, current_book_value, status`,
+          residual_value, current_book_value, status, idempotency_key, created_by, total_units
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13,$14)
+        RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status`,
         [
           request.tenantContext.tenantId, request.params.entityId, body.categoryId,
           body.assetNumber, body.name, body.description || null, body.acquisitionDate,
           body.inServiceDate, body.acquisitionCost, body.residualValue,
           body.acquisitionCost, body.idempotencyKey,
-          request.tenantContext.userId,
+          request.tenantContext.userId, body.totalUnits ?? null,
         ]
       );
       if (body.acquisitionAccountId && body.cashAccountId) {
@@ -285,6 +299,76 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
         [request.params.entityId]
       );
       return { assets: result.rows };
+    }
+  );
+
+  // Usage of a units-of-production asset in a period. It can be changed until
+  // the period has been depreciated; after that, record more in a later period.
+  fastify.put(
+    '/entities/:entityId/assets/:assetId/usage/:periodId',
+    { preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
+    async (request: any, reply: any) => {
+      const parsed = AssetUsageSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
+      }
+      const body = parsed.data;
+      const { entityId, assetId, periodId } = request.params;
+      const outcome = await fastify.pg.transaction(async (client: any) => {
+        // Locking the asset waits out a depreciation run, which locks it too.
+        const asset = await client.query(
+          `SELECT f.id, c.depreciation_method FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
+           WHERE f.id = $1 AND f.legal_entity_id = $2 FOR UPDATE OF f`,
+          [assetId, entityId]
+        );
+        if (asset.rows.length === 0) return { status: 404, body: { error: 'Asset not found' } };
+        if (asset.rows[0].depreciation_method !== 'UNITS_OF_PRODUCTION') {
+          return { status: 400, body: { error: 'Usage is recorded only for units-of-production assets' } };
+        }
+        const period = await client.query(
+          `SELECT p.id FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
+           WHERE p.id = $1 AND c.legal_entity_id = $2`,
+          [periodId, entityId]
+        );
+        if (period.rows.length === 0) return { status: 404, body: { error: 'Period not found' } };
+        const run = await client.query(
+          'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND period_id = $2', [entityId, periodId]
+        );
+        if (run.rows.length > 0) {
+          return { status: 409, body: { error: 'This period has been depreciated; record the usage in a later period' } };
+        }
+        const saved = await client.query(
+          `INSERT INTO asset_usage (tenant_id, legal_entity_id, asset_id, period_id, units, note, recorded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (asset_id, period_id) DO UPDATE
+             SET units = EXCLUDED.units, note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, recorded_at = NOW()
+           RETURNING period_id AS "periodId", units, note, recorded_by AS "recordedBy", recorded_at AS "recordedAt"`,
+          [request.tenantContext.tenantId, entityId, assetId, periodId, body.units, body.note ?? null, request.tenantContext.userId]
+        );
+        return { status: 200, body: saved.rows[0] };
+      });
+      return reply.code(outcome.status).send(outcome.body);
+    }
+  );
+
+  fastify.get(
+    '/entities/:entityId/assets/:assetId/usage',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request: any, reply: any) => {
+      const { entityId, assetId } = request.params;
+      const asset = await fastify.pg.query(
+        'SELECT total_units FROM fixed_asset WHERE id = $1 AND legal_entity_id = $2', [assetId, entityId]
+      );
+      if (asset.rows.length === 0) return reply.code(404).send({ error: 'Asset not found' });
+      const usage = await fastify.pg.query(
+        `SELECT u.period_id AS "periodId", p.name AS "periodName", p.start_date AS "startDate", p.end_date AS "endDate",
+                u.units, u.note, u.recorded_by AS "recordedBy", u.recorded_at AS "recordedAt"
+         FROM asset_usage u JOIN period p ON p.id = u.period_id
+         WHERE u.asset_id = $1 ORDER BY p.start_date`,
+        [assetId]
+      );
+      const used = usage.rows.reduce((sum: Money, row: any) => Money.add(sum, row.units), Money.ZERO);
+      return { totalUnits: asset.rows[0].total_units, unitsRecorded: Money.toString(used), usage: usage.rows };
     }
   );
 

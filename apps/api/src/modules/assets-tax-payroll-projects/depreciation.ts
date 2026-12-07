@@ -15,6 +15,10 @@ export interface DepreciableAsset {
   usefulLifeMonths: number;
   /** Declining balance only: the multiple of the straight-line rate (2 = double declining). */
   decliningFactor?: MoneyInput | null | undefined;
+  /** Units of production only: the units the asset is expected to produce over its life. */
+  totalUnits?: MoneyInput | null | undefined;
+  /** Units of production only: usage recorded through the end of the run's period. */
+  unitsToDate?: MoneyInput | null | undefined;
 }
 
 /** Calendar months from the in-service month through the run month, both counted. */
@@ -77,11 +81,32 @@ export function decliningBalanceCharge(asset: DepreciableAsset, runDate: string,
   return Money.max(0, Money.min(remaining, Money.sub(target, asset.accumulated)));
 }
 
-/** The charge for a run under the asset's method; null when the method is not supported. */
-export function depreciationCharge(asset: DepreciableAsset, runDate: string, minorUnits: number): Money | null {
-  if (asset.method === 'STRAIGHT_LINE') return straightLineCharge(asset, runDate, minorUnits);
-  if (asset.method === 'DECLINING_BALANCE') return decliningBalanceCharge(asset, runDate, minorUnits);
-  return null;
+/**
+ * Units-of-production depreciation to charge in a run: (cost - residual) x
+ * units used to date / total units, rounded to the currency, less what has
+ * been charged. Usage recorded late is caught up by the next run; usage past
+ * the total takes the asset to its residual and no further.
+ */
+export function unitsOfProductionCharge(asset: DepreciableAsset, minorUnits: number): Money {
+  const depreciable = Money.max(0, Money.sub(asset.cost, asset.residual));
+  const total = Money.of(asset.totalUnits ?? 0);
+  const used = Money.orZero(asset.unitsToDate);
+  const target = Money.cmp(used, total) >= 0
+    ? depreciable
+    : Money.round(Money.div(Money.mul(depreciable, used), total), minorUnits);
+  const remaining = Money.max(0, Money.sub(depreciable, asset.accumulated));
+  return Money.max(0, Money.min(remaining, Money.sub(target, asset.accumulated)));
+}
+
+/** The charge for a run under the asset's method, or why the asset can't be depreciated. */
+export function depreciationCharge(asset: DepreciableAsset, runDate: string, minorUnits: number): { amount: Money } | { skip: string } {
+  if (asset.method === 'STRAIGHT_LINE') return { amount: straightLineCharge(asset, runDate, minorUnits) };
+  if (asset.method === 'DECLINING_BALANCE') return { amount: decliningBalanceCharge(asset, runDate, minorUnits) };
+  if (asset.method === 'UNITS_OF_PRODUCTION') {
+    if (asset.totalUnits == null || !Money.isPositive(asset.totalUnits)) return { skip: 'It has no total units to depreciate over' };
+    return { amount: unitsOfProductionCharge(asset, minorUnits) };
+  }
+  return { skip: `${asset.method} depreciation is not supported` };
 }
 
 export interface ChargeLine {
@@ -175,7 +200,7 @@ export async function runDepreciation(fastify: any, input: DepreciationRunInput)
   if (!entity) return { kind: 'problem', status: 404, error: 'Legal entity not found' };
 
   const period = (await fastify.pg.query(
-    `SELECT p.id, p.name, p.state FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
+    `SELECT p.id, p.name, p.state, p.end_date FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
      WHERE c.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
      ORDER BY c.is_active DESC LIMIT 1`,
     [input.entityId, input.runDate]
@@ -199,27 +224,31 @@ export async function runDepreciation(fastify: any, input: DepreciationRunInput)
     return await fastify.pg.transaction(async (client: any) => {
       const assets = await client.query(
         `SELECT f.id, f.asset_number, f.acquisition_cost, f.residual_value, f.accumulated_depreciation,
-                f.in_service_date, c.depreciation_method, c.useful_life_months, c.declining_balance_factor,
+                f.in_service_date, f.total_units, c.depreciation_method, c.useful_life_months, c.declining_balance_factor,
+                (SELECT COALESCE(SUM(u.units), 0) FROM asset_usage u JOIN period up ON up.id = u.period_id
+                 WHERE u.asset_id = f.id AND up.end_date <= $3::date) AS units_to_date,
                 c.depreciation_expense_account_id, c.accumulated_depreciation_account_id
          FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
          WHERE f.legal_entity_id = $1 AND f.status = 'ACTIVE' AND f.in_service_date <= $2::date
          ORDER BY f.asset_number
          FOR UPDATE OF f`,
-        [input.entityId, input.runDate]
+        [input.entityId, input.runDate, period.end_date]
       );
       const skipped: SkippedAsset[] = [];
       const charges: Array<ChargeLine & { asset: any }> = [];
       for (const asset of assets.rows) {
         const skip = (reason: string) => skipped.push({ assetId: asset.id, assetNumber: asset.asset_number, reason });
-        const amount = depreciationCharge({
+        const charge = depreciationCharge({
           method: asset.depreciation_method, cost: asset.acquisition_cost, residual: asset.residual_value,
           accumulated: asset.accumulated_depreciation, inServiceDate: asset.in_service_date,
           usefulLifeMonths: asset.useful_life_months, decliningFactor: asset.declining_balance_factor,
+          totalUnits: asset.total_units, unitsToDate: asset.units_to_date,
         }, input.runDate, minorUnits);
-        if (amount === null) {
-          skip(`${asset.depreciation_method} depreciation is not supported yet`);
+        if ('skip' in charge) {
+          skip(charge.skip);
           continue;
         }
+        const amount = charge.amount;
         if (!Money.isPositive(amount)) continue;
         if (!asset.depreciation_expense_account_id || !asset.accumulated_depreciation_account_id) {
           skip('Its asset category has no depreciation expense or accumulated depreciation account');
