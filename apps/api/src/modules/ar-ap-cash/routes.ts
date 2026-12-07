@@ -344,6 +344,10 @@ export async function arApCashRoutes(fastify: any) {
       if (invoiceResult.rows.length === 0) return reply.code(404).send({ error: 'Invoice not found' });
       const invoice = invoiceResult.rows[0];
       if (invoice.status === 'POSTED') return reply.send({ id: invoice.id, status: invoice.status, journalId: invoice.journal_id });
+      // Segregation of duties (also enforced by a trigger, migration 20261207130000).
+      if (invoice.created_by === request.user.userId) {
+        return reply.code(403).send({ error: 'Segregation of duties: you cannot approve an invoice you created' });
+      }
 
       const lines = await fastify.pg.query(
         'SELECT revenue_account_id, line_total, tax_amount FROM ar_invoice_line WHERE invoice_id = $1',
@@ -376,21 +380,26 @@ export async function arApCashRoutes(fastify: any) {
         });
       }
 
-      const journal = await createPostedJournal(fastify, request, {
-        entityId: request.params.entityId,
-        accountingDate: invoice.invoice_date,
-        transactionCurrency: invoice.currency,
-        description: `Customer invoice ${invoice.invoice_number}`,
-        idempotencyKey: `ar-invoice-post:${invoice.id}`,
-        source: 'AR_INVOICE',
-        documentReference: { invoiceId: invoice.id, invoiceNumber: invoice.invoice_number },
-        lines: journalLines,
-      });
+      // One transaction (the request's queries share a connection), so a
+      // rejected status change can't leave a posted journal behind.
+      const journal = await fastify.pg.transaction(async () => {
+        const created = await createPostedJournal(fastify, request, {
+          entityId: request.params.entityId,
+          accountingDate: invoice.invoice_date,
+          transactionCurrency: invoice.currency,
+          description: `Customer invoice ${invoice.invoice_number}`,
+          idempotencyKey: `ar-invoice-post:${invoice.id}`,
+          source: 'AR_INVOICE',
+          documentReference: { invoiceId: invoice.id, invoiceNumber: invoice.invoice_number },
+          lines: journalLines,
+        });
 
-      await fastify.pg.query(
-        "UPDATE ar_invoice SET status = 'POSTED', journal_id = $1, updated_at = NOW() WHERE id = $2",
-        [journal.id, invoice.id]
-      );
+        await fastify.pg.query(
+          "UPDATE ar_invoice SET status = 'POSTED', journal_id = $1, updated_at = NOW() WHERE id = $2",
+          [created.id, invoice.id]
+        );
+        return created;
+      });
       reply.send({ id: invoice.id, status: 'POSTED', journalId: journal.id });
     }
   );
@@ -456,6 +465,10 @@ export async function arApCashRoutes(fastify: any) {
       if (invoiceResult.rows.length === 0) return reply.code(404).send({ error: 'Invoice not found' });
       const invoice = invoiceResult.rows[0];
       if (invoice.status === 'POSTED') return reply.send({ id: invoice.id, status: invoice.status, journalId: invoice.journal_id });
+      // Segregation of duties (also enforced by a trigger, migration 20261207130000).
+      if (invoice.created_by === request.user.userId) {
+        return reply.code(403).send({ error: 'Segregation of duties: you cannot approve an invoice you created' });
+      }
       const lines = await fastify.pg.query(
         'SELECT expense_account_id, line_total, tax_amount FROM ap_invoice_line WHERE invoice_id = $1',
         [invoice.id]
@@ -480,20 +493,25 @@ export async function arApCashRoutes(fastify: any) {
         });
       }
       journalLines.push({ accountId: invoice.supplier_account_id, debit: 0, credit: Number(invoice.total_amount), supplierId: invoice.supplier_id });
-      const journal = await createPostedJournal(fastify, request, {
-        entityId: request.params.entityId,
-        accountingDate: invoice.invoice_date,
-        transactionCurrency: invoice.currency,
-        description: `Supplier invoice ${invoice.invoice_number}`,
-        idempotencyKey: `ap-invoice-post:${invoice.id}`,
-        source: 'AP_INVOICE',
-        documentReference: { invoiceId: invoice.id, invoiceNumber: invoice.invoice_number },
-        lines: journalLines,
+      // One transaction (the request's queries share a connection), so a
+      // rejected status change can't leave a posted journal behind.
+      const journal = await fastify.pg.transaction(async () => {
+        const created = await createPostedJournal(fastify, request, {
+          entityId: request.params.entityId,
+          accountingDate: invoice.invoice_date,
+          transactionCurrency: invoice.currency,
+          description: `Supplier invoice ${invoice.invoice_number}`,
+          idempotencyKey: `ap-invoice-post:${invoice.id}`,
+          source: 'AP_INVOICE',
+          documentReference: { invoiceId: invoice.id, invoiceNumber: invoice.invoice_number },
+          lines: journalLines,
+        });
+        await fastify.pg.query(
+          "UPDATE ap_invoice SET status = 'POSTED', journal_id = $1, updated_at = NOW() WHERE id = $2",
+          [created.id, invoice.id]
+        );
+        return created;
       });
-      await fastify.pg.query(
-        "UPDATE ap_invoice SET status = 'POSTED', journal_id = $1, updated_at = NOW() WHERE id = $2",
-        [journal.id, invoice.id]
-      );
       reply.send({ id: invoice.id, status: 'POSTED', journalId: journal.id });
     }
   );

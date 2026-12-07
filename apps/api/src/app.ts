@@ -127,6 +127,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   // Error handler
   fastify.setErrorHandler((error: unknown, request, reply) => {
+    // Segregation-of-duties triggers (migration 20261207130000) raise SOD01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'SOD01') {
+      reply.code(403).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
     request.log.error(error);
     const statusCode =
       typeof error === 'object' && error !== null && 'statusCode' in error

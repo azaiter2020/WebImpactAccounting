@@ -788,6 +788,18 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.approve')],
   }, async (request, reply) => {
     const { id } = request.params;
+    const userId = (request as any).user.userId;
+
+    // Segregation of duties (also enforced by a trigger, migration 20261207130000).
+    const current = await fastify.pg.query(
+      `SELECT created_by, submitted_by FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
+      [id, request.tenantContext!.tenantId]
+    );
+    const journal = current.rows[0];
+    if (journal && (journal.created_by === userId || journal.submitted_by === userId)) {
+      reply.code(403).send({ error: 'Segregation of duties: you cannot approve a journal you created or submitted' });
+      return;
+    }
 
     const result = await fastify.pg.query(
       `UPDATE journal_header

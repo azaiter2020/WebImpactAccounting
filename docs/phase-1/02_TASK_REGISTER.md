@@ -88,7 +88,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 | T-027 | F-13 | User registration, email verification, password (Argon2id) | Backend | IN_PROGRESS | T-002 | 8 | — | Argon2id passwords; admins create users; lockout tested (`identity.test.ts`). No self-registration or email verification | N |
 | T-028 | F-14 | JWT auth, refresh tokens (HttpOnly cookie), session mgmt | Backend | IN_PROGRESS | T-027 | 8 | — | JWT access tokens, refresh rotation and logout tested (`9f1e4d5`). The refresh token travels in the JSON body, not an HttpOnly cookie | N |
 | T-029 | F-15 | MFA: TOTP + WebAuthn, recovery codes | Backend | IN_PROGRESS | T-028 | 13 | — | TOTP enrol/verify/login and recovery codes tested. WebAuthn returns 501 | N |
-| T-030 | F-16 | Roles, permissions, scopes, SoD engine | Backend | IN_PROGRESS | T-010, T-011 | 13 | — | Per-role permission bundles for the 14 system roles (migration `20261207120000`), with preparer/approver/payer split across roles; tested in `role-permissions.test.ts`. Remaining: scopes (entity/branch), SoD rule enforcement, self-approval check | N |
+| T-030 | F-16 | Roles, permissions, scopes, SoD engine | Backend | IN_PROGRESS | T-010, T-011 | 13 | — | Per-role permission bundles for the 14 system roles (migration `20261207120000`), with preparer/approver/payer split across roles; tested in `role-permissions.test.ts`. Self-approval blocked for journals and AR/AP invoices, in the API and by DB triggers (migration `20261207130000`, `segregation.test.ts`). Remaining: scopes (entity/branch), configurable `sod_rule` enforcement | N |
 | T-031 | F-17 | Platform operator separation, break-glass | Backend | IN_PROGRESS | T-030 | 5 | — | Platform operators hold only `platform.*`; the `requirePermission` bypass is removed, so they get 403 on tenant data (tested). Break-glass not implemented | N |
 | T-032 | F-42 | Puppeteer PDF service, Arabic fonts, template engine | Frontend | NOT_STARTED | T-023 | 13 | — | — | N |
 | T-033 | F-43 | S3/MinIO abstraction, attachment metadata, access control | Backend | NOT_STARTED | T-001 | 8 | — | Document tables exist (`20261206100800`). No storage code | N |
@@ -223,7 +223,7 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 | G-5 | CI: the `test:boundaries` script is missing | T-002, T-009 | The boundary-tests job fails as written |
 | G-6 | CI: `scripts/backup-restore-rehearsal.sh` is missing | T-002, T-045 | The rehearsal job fails on main |
 | G-7 | CI: `test:unit`, `test:property`, `test:rls` and `test:contracts` all alias the full test run | T-002 | Separate jobs add no signal. Merge them or give each its own filter |
-| G-8 | No self-approval / SoD check on journals | T-030 | The creator can approve and post their own journal |
+| G-8 | ~~No self-approval check on journals~~ | T-030 | **Fixed 2026-12-07**: journal approver ≠ creator/submitter; invoice approver ≠ creator. Configurable `sod_rule` rules still not enforced |
 | G-9 | Consolidation routes have no `:entityId`, so they get no entity-ownership check | T-021 | RLS still applies. Add a group-ownership check |
 | G-10 | ~~Every system role is granted every permission~~ | T-030 | **Fixed 2026-12-07**: per-role bundles (migration `20261207120000`); platform operator bypass removed |
 | G-11 | Audit appends are serialized per tenant until commit (advisory lock for the hash chain) | T-019 | Fine at current volumes; revisit if write throughput per tenant becomes a bottleneck |
