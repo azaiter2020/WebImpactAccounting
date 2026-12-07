@@ -3,11 +3,27 @@
 **Status:** Phase 1 living document  
 **Source:** Phase 1 implementation plan, MVP-0 backlog  
 **Date:** 2026-12-06  
-**Updated:** Per sprint
+**Updated:** 2026-12-07 (statuses verified against the code on branch `fix/api-typecheck`, see §0)
 
 ---
 
-## 1. Task Register Overview
+## 0. Status Snapshot (2026-12-07)
+
+The register was last edited before any code existed. Commit `debab4e` then landed an MVP across all modules, and branch `fix/api-typecheck` fixed and tested it. Each status below was checked against the code and tests, not against commit messages:
+
+- **DONE**: implemented *and* covered by passing automated tests.
+- **IN_PROGRESS**: code exists but is partial or untested.
+- **NOT_STARTED**: no code found.
+
+Test baseline: root `npm test` passes. API: 33 integration tests (identity, tenant isolation, smoke). Domain: 56. Invariants: 9 property tests. Migrations: 6. Typecheck passes; lint has 0 errors.
+
+**Blocking gaps found during verification** (see §13 for all of them):
+
+1. **No audit events are written.** `audit_event` (with hash columns) and the read/export API exist, but no code or trigger inserts into it. This blocks F-34 and the audit trail in F-27.
+2. **Five permissions used by routes are not seeded**: `accounting.coa.read`, `audit.read`, `audit.export`, `organization.period.read`, `platform.tenant.read`. Only `platform_operator` can call those routes, so tenant admins cannot list accounts or periods.
+3. **CI has never run.** The repo has no git remote, and three jobs would fail as written (§13).
+
+
 
 | Field | Description |
 |-------|-------------|
@@ -29,15 +45,15 @@
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-001 | F-01 | Git repo init, branching strategy, branch protection | Tech Lead | NOT_STARTED | — | 8 | — | — | N |
-| T-002 | F-01 | CI pipeline: lint, typecheck, test, build, security | DevOps | NOT_STARTED | T-001 | 8 | — | — | N |
-| T-003 | F-02 | Configure ESLint, Prettier, TypeScript strict, Husky | Tech Lead | NOT_STARTED | T-001 | 5 | — | — | N |
-| T-004 | F-03 | Testcontainers + Vitest + Playwright config | Backend Lead | NOT_STARTED | T-002 | 8 | — | — | N |
-| T-005 | F-04 | Configure pg-boss, migration runner, pgBackRest | DevOps | NOT_STARTED | T-001 | 8 | — | — | N |
-| T-006 | F-05 | Implement Money, Date, UUID, Result, Email, Currency types | Tech Lead | NOT_STARTED | — | 8 | — | — | N |
-| T-007 | F-06 | Property test helpers, fast-check integration | Tech Lead | NOT_STARTED | T-006 | 5 | — | — | N |
-| T-008 | F-38 | i18n foundation: next-intl, EN/AR locales, RTL CSS | Frontend Lead | NOT_STARTED | T-001 | 8 | — | — | N |
-| T-009 | F-05 | Architecture test (Madge boundaries) | Tech Lead | NOT_STARTED | T-006 | 1 | — | — | N |
+| T-001 | F-01 | Git repo init, branching strategy, branch protection | Tech Lead | IN_PROGRESS | — | 8 | — | Repo and feature branches exist. No remote is configured, so branch protection can't be set up yet | N |
+| T-002 | F-01 | CI pipeline: lint, typecheck, test, build, security | DevOps | IN_PROGRESS | T-001 | 8 | — | `.github/workflows/ci.yml` has never run. The integration job migrates a real DB (`b67dcc9`). Known breakages: §13 | N |
+| T-003 | F-02 | Configure ESLint, Prettier, TypeScript strict, Husky | Tech Lead | DONE | T-001 | 8 | — | `eslint.config.js`, `.prettierrc`, strict TS (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`), `.husky/pre-commit`. Typecheck clean; lint 0 errors (≈140 warnings) | Y |
+| T-004 | F-03 | Testcontainers + Vitest + Playwright config | Backend Lead | IN_PROGRESS | T-002 | 8 | — | Vitest 1.6 in every workspace. CI uses service containers instead of Testcontainers. Playwright is a dependency but there are no specs | N |
+| T-005 | F-04 | Configure pg-boss, migration runner, pgBackRest | DevOps | IN_PROGRESS | T-001 | 8 | — | pg-boss: `apps/api/src/plugins/queue.ts`. Runner with up/down/status/baseline plus tests (`d3ddcb5`); all migrations roll back and re-apply. No pgBackRest | N |
+| T-006 | F-05 | Implement Money, Date, UUID, Result, Email, Currency types | Tech Lead | IN_PROGRESS | — | 8 | — | `packages/domain`, 56 tests (`60dd674`). Open: `Money` does arithmetic on JS numbers rather than decimals | N |
+| T-007 | F-06 | Property test helpers, fast-check integration | Tech Lead | DONE | T-006 | 5 | — | `packages/testing/src/accounting-invariants.ts` (arbitraries, J1/J2 checks, FX policy), 9 property tests (`aa33909`) | Y |
+| T-008 | F-38 | i18n foundation: next-intl, EN/AR locales, RTL CSS | Frontend Lead | NOT_STARTED | T-001 | 8 | — | next-intl is not a web dependency. No locale files and no RTL support. Duplicate of T-023 | N |
+| T-009 | F-05 | Architecture test (Madge boundaries) | Tech Lead | NOT_STARTED | T-006 | 1 | — | No Madge. The `test:boundaries` script that CI calls does not exist | N |
 
 ---
 
@@ -45,23 +61,23 @@
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-010 | F-07 | Tenant CRUD, plan entitlements, lifecycle | Backend | NOT_STARTED | T-001 | 8 | — | — | N |
-| T-011 | F-09 | Legal entity CRUD, base currency, fiscal calendar | Backend | NOT_STARTED | T-010 | 8 | — | — | N |
-| T-012 | F-10 | Branches, departments, cost/profit centers | Backend | NOT_STARTED | T-011 | 8 | — | — | N |
-| T-013 | F-11 | Fiscal year/period CRUD, states (future/open/soft-close/closed/locked) | Backend | NOT_STARTED | T-011 | 8 | — | — | N |
-| T-014 | F-18 | Currency CRUD, ISO 4217, precision, formatting | Backend | NOT_STARTED | T-006 | 5 | — | — | N |
-| T-015 | F-19 | Exchange rate table, rate types, sources, effective dates | Backend | NOT_STARTED | T-014 | 8 | — | — | N |
-| T-016 | F-20 | Tax code CRUD, rates, recoverability, effective dates | Backend | NOT_STARTED | T-006 | 8 | — | — | N |
-| T-017 | F-21 | Account CRUD, hierarchy, types, normal balance, control accounts | Backend | NOT_STARTED | T-011, T-006 | 13 | — | — | N |
-| T-018 | F-23 | Account activation dates, blocking, reconciliation flags | Backend | NOT_STARTED | T-017 | 5 | — | — | N |
-| T-019 | F-34 | Immutable audit_event table, hash chaining, retention | Backend | NOT_STARTED | T-016 | 13 | — | — | N |
-| T-020 | F-35 | RLS policies on all tenant tables, middleware context | Backend | NOT_STARTED | T-010, T-011 | 13 | — | — | N |
-| T-021 | F-36 | Negative test suite: cross-tenant, cross-entity, SoD, RLS | QA | NOT_STARTED | T-020 | 13 | — | — | N |
-| T-022 | F-37 | Property test suite: journal invariants, FX, reconciliation | Tech Lead | NOT_STARTED | T-007, T-017 | 13 | — | — | N |
-| T-023 | F-38 | i18n foundation (next-intl, EN/AR, RTL CSS) | Frontend | NOT_STARTED | T-001 | 8 | — | — | N |
+| T-010 | F-07 | Tenant CRUD, plan entitlements, lifecycle | Backend | IN_PROGRESS | T-001 | 8 | — | `modules/platform` has tenant create/list/get/configure; entitlement and feature-flag tables exist. Untested; `platform.tenant.read` not seeded | N |
+| T-011 | F-09 | Legal entity CRUD, base currency, fiscal calendar | Backend | IN_PROGRESS | T-010 | 8 | — | `modules/organization` entity CRUD. Used by the integration tests, but CRUD itself is untested | N |
+| T-012 | F-10 | Branches, departments, cost/profit centers | Backend | IN_PROGRESS | T-011 | 8 | — | Branch routes plus generic dimension CRUD in `modules/organization`. Untested | N |
+| T-013 | F-11 | Fiscal year/period CRUD, states (future/open/soft-close/closed/locked) | Backend | IN_PROGRESS | T-011 | 8 | — | Period create/list/close/reopen; `period.state` defaults to FUTURE. Untested; `organization.period.read` not seeded | N |
+| T-014 | F-18 | Currency CRUD, ISO 4217, precision, formatting | Backend | IN_PROGRESS | T-006 | 5 | — | Currency routes in `modules/masterdata`. Parsing/formatting tested in the domain package; routes untested | N |
+| T-015 | F-19 | Exchange rate table, rate types, sources, effective dates | Backend | IN_PROGRESS | T-014 | 8 | — | Exchange-rate routes in `modules/masterdata`. Untested | N |
+| T-016 | F-20 | Tax code CRUD, rates, recoverability, effective dates | Backend | IN_PROGRESS | T-006 | 8 | — | Tax-code create/list/get. No update route; untested | N |
+| T-017 | F-21 | Account CRUD, hierarchy, types, normal balance, control accounts | Backend | IN_PROGRESS | T-011, T-006 | 13 | — | Account create/list in `modules/accounting`. No update route; untested. Listing needs the unseeded `accounting.coa.read` | N |
+| T-018 | F-23 | Account activation dates, blocking, reconciliation flags | Backend | IN_PROGRESS | T-017 | 5 | — | Columns stored; inactive or blocked accounts are rejected on journal create. Untested | N |
+| T-019 | F-34 | Immutable audit_event table, hash chaining, retention | Backend | IN_PROGRESS | T-016 | 13 | — | Table with `previous_hash`/`row_hash` and read/export routes exist. **Nothing writes audit events**; `audit.read`/`audit.export` not seeded | N |
+| T-020 | F-35 | RLS policies on all tenant tables, middleware context | Backend | DONE | T-010, T-011 | 13 | — | `c531433`: RLS enforced for a non-owner app role, per-request tenant context, entity-ownership check (`71371c1`). Verified by `tenant-isolation.test.ts` | Y |
+| T-021 | F-36 | Negative test suite: cross-tenant, cross-entity, SoD, RLS | QA | IN_PROGRESS | T-020 | 13 | — | Cross-tenant and direct RLS tests pass (`tenant-isolation.test.ts`, smoke). Missing: cross-entity within a tenant, SoD | N |
+| T-022 | F-37 | Property test suite: journal invariants, FX, reconciliation | Tech Lead | IN_PROGRESS | T-007, T-017 | 13 | — | Journal balance/one-sidedness and FX-conversion properties done. Reconciliation not started | N |
+| T-023 | F-38 | i18n foundation (next-intl, EN/AR, RTL CSS) | Frontend | NOT_STARTED | T-001 | 8 | — | See T-008 | N |
 | T-024 | F-39 | Accounting glossary (EN/AR), translation key structure | Frontend | NOT_STARTED | T-023 | 8 | — | — | N |
-| T-025 | F-40 | UI framework (shadcn/ui), components, forms, tables, modals | Frontend | NOT_STARTED | T-023 | 13 | — | — | N |
-| T-026 | F-44 | Health endpoints, structured logs, Prometheus metrics, traces | Backend | NOT_STARTED | T-002 | 8 | — | — | N |
+| T-025 | F-40 | UI framework (shadcn/ui), components, forms, tables, modals | Frontend | IN_PROGRESS | T-023 | 13 | — | Next.js + Tailwind pages for AR, AP, cash, inventory and phase 4/5. `packages/ui` is empty; no shadcn | N |
+| T-026 | F-44 | Health endpoints, structured logs, Prometheus metrics, traces | Backend | IN_PROGRESS | T-002 | 8 | — | `/health`, `/health/ready`, `/health/startup` (tested); pino logs. `/metrics` is a static stub. OpenTelemetry is a dependency but wiring is unverified | N |
 
 ---
 
@@ -69,13 +85,13 @@
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-027 | F-13 | User registration, email verification, password (Argon2id) | Backend | NOT_STARTED | T-002 | 8 | — | — | N |
-| T-028 | F-14 | JWT auth, refresh tokens (HttpOnly cookie), session mgmt | Backend | NOT_STARTED | T-027 | 8 | — | — | N |
-| T-029 | F-15 | MFA: TOTP + WebAuthn, recovery codes | Backend | NOT_STARTED | T-028 | 13 | — | — | N |
-| T-030 | F-16 | Roles, permissions, scopes, SoD engine | Backend | NOT_STARTED | T-010, T-011 | 13 | — | — | N |
-| T-031 | F-17 | Platform operator separation, break-glass | Backend | NOT_STARTED | T-030 | 5 | — | — | N |
+| T-027 | F-13 | User registration, email verification, password (Argon2id) | Backend | IN_PROGRESS | T-002 | 8 | — | Argon2id passwords; admins create users; lockout tested (`identity.test.ts`). No self-registration or email verification | N |
+| T-028 | F-14 | JWT auth, refresh tokens (HttpOnly cookie), session mgmt | Backend | IN_PROGRESS | T-027 | 8 | — | JWT access tokens, refresh rotation and logout tested (`9f1e4d5`). The refresh token travels in the JSON body, not an HttpOnly cookie | N |
+| T-029 | F-15 | MFA: TOTP + WebAuthn, recovery codes | Backend | IN_PROGRESS | T-028 | 13 | — | TOTP enrol/verify/login and recovery codes tested. WebAuthn returns 501 | N |
+| T-030 | F-16 | Roles, permissions, scopes, SoD engine | Backend | IN_PROGRESS | T-010, T-011 | 13 | — | Roles/permissions API and privilege-escalation block tested. SoD tables exist but are not enforced: no self-approval check on journals | N |
+| T-031 | F-17 | Platform operator separation, break-glass | Backend | IN_PROGRESS | T-030 | 5 | — | Platform routes use a separate owner connection; `platform_operator` bypass in `requirePermission`. Break-glass exists only as an RLS migration comment | N |
 | T-032 | F-42 | Puppeteer PDF service, Arabic fonts, template engine | Frontend | NOT_STARTED | T-023 | 13 | — | — | N |
-| T-033 | F-43 | S3/MinIO abstraction, attachment metadata, access control | Backend | NOT_STARTED | T-001 | 8 | — | — | N |
+| T-033 | F-43 | S3/MinIO abstraction, attachment metadata, access control | Backend | NOT_STARTED | T-001 | 8 | — | Document tables exist (`20261206100800`). No storage code | N |
 
 ---
 
@@ -83,14 +99,14 @@
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-034 | F-24 | Journal draft/submit/approve/post/reverse lifecycle | Backend | NOT_STARTED | T-011, T-013, T-017 | 13 | — | — | N |
-| T-035 | F-25 | Journal invariants: balance, precision, period, account validation | Backend | NOT_STARTED | T-034 | 13 | — | — | N |
-| T-036 | F-26 | Idempotency, concurrency, outbox event on post | Backend | NOT_STARTED | T-034 | 8 | — | — | N |
-| T-037 | F-27 | Reversal (full/partial/adjustment), audit trail | Backend | NOT_STARTED | T-034 | 8 | — | — | N |
-| T-038 | F-28 | Event-driven posting: rules, account resolution, FX conversion | Backend | NOT_STARTED | T-034, T-015 | 21 | — | — | N |
-| T-039 | F-29 | Posting rule versioning, effective dates, conditions | Backend | NOT_STARTED | T-038 | 13 | — | — | N |
-| T-040 | F-30 | Subledger reconciliation interfaces (AR/AP/Inv/Assets/Payroll) | Backend | NOT_STARTED | T-017, T-038 | 13 | — | — | N |
-| T-041 | F-31 | Trial Balance report with drill-down to journal lines | Backend | NOT_STARTED | T-034 | 8 | — | — | N |
+| T-034 | F-24 | Journal draft/submit/approve/post/reverse lifecycle | Backend | IN_PROGRESS | T-011, T-013, T-017 | 13 | — | All routes exist. Submit → approve → post tested (`tenant-isolation.test.ts`). Create and reverse via the API are untested | N |
+| T-035 | F-25 | Journal invariants: balance, precision, period, account validation | Backend | IN_PROGRESS | T-034 | 13 | — | Create checks balance, open period, and active/unblocked accounts. Not covered by API tests | N |
+| T-036 | F-26 | Idempotency, concurrency, outbox event on post | Backend | IN_PROGRESS | T-034 | 8 | — | Idempotency key on create; outbox row on post (tested, tenant-scoped). Concurrency behaviour untested | N |
+| T-037 | F-27 | Reversal (full/partial/adjustment), audit trail | Backend | IN_PROGRESS | T-034 | 8 | — | Reverse route accepts FULL/PARTIAL/ADJUSTMENT. Untested; no audit trail (see T-019) | N |
+| T-038 | F-28 | Event-driven posting: rules, account resolution, FX conversion | Backend | IN_PROGRESS | T-034, T-015 | 21 | — | Posting-rule create/list only. Subledger postings (AR/AP invoices) don't resolve accounts through rules | N |
+| T-039 | F-29 | Posting rule versioning, effective dates, conditions | Backend | IN_PROGRESS | T-038 | 13 | — | Journals store a `posting_rule_version`. No versioning logic | N |
+| T-040 | F-30 | Subledger reconciliation interfaces (AR/AP/Inv/Assets/Payroll) | Backend | IN_PROGRESS | T-017, T-038 | 13 | — | `ar-ap-reconciliation` and `inventory-reconciliation` endpoints. Assets and payroll missing; untested | N |
+| T-041 | F-31 | Trial Balance report with drill-down to journal lines | Backend | IN_PROGRESS | T-034 | 8 | — | `GET /entities/:entityId/reports/trial-balance`. No drill-down; untested | N |
 | T-042 | F-41 | RTL visual regression tests (Playwright + pixel diff) | Frontend | NOT_STARTED | T-025 | 8 | — | — | N |
 
 ---
@@ -99,28 +115,32 @@
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | NOT_STARTED | T-041 | 13 | — | — | N |
-| T-044 | F-33 | Report versioning, parameters recorded, reproducibility | Backend | NOT_STARTED | T-043 | 8 | — | — | N |
-| T-045 | F-45 | pgBackRest config, PITR test, restore rehearsal script | DevOps | NOT_STARTED | T-005 | 8 | — | — | N |
-| T-046 | F-08 | Subscription management, feature flags | Backend | NOT_STARTED | T-010 | 5 | — | — | N |
-| T-047 | F-12 | Period close/reopen workflow with approvals | Backend | NOT_STARTED | T-013 | 8 | — | — | N |
-| T-048 | F-22 | COA templates (Lebanese, IFRS, Generic), import/export | Backend | NOT_STARTED | T-017 | 8 | — | — | N |
+| T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | IN_PROGRESS | T-041 | 13 | — | Balance sheet endpoint only (untested). No P&L, cash flow or equity statement | N |
+| T-044 | F-33 | Report versioning, parameters recorded, reproducibility | Backend | IN_PROGRESS | T-043 | 8 | — | Report definition/schedule/run routes in `modules/consolidation-reporting-integrations`. Reproducibility unverified | N |
+| T-045 | F-45 | pgBackRest config, PITR test, restore rehearsal script | DevOps | NOT_STARTED | T-005 | 8 | — | `scripts/backup-restore-rehearsal.sh`, which CI calls, does not exist | N |
+| T-046 | F-08 | Subscription management, feature flags | Backend | IN_PROGRESS | T-010 | 5 | — | Entitlement/feature-flag tables in the platform migration. No management API beyond tenant configure | N |
+| T-047 | F-12 | Period close/reopen workflow with approvals | Backend | IN_PROGRESS | T-013 | 8 | — | Close/reopen routes. No approval step; untested | N |
+| T-048 | F-22 | COA templates (Lebanese, IFRS, Generic), import/export | Backend | NOT_STARTED | T-017 | 8 | — | The legal entity stores a `coa_template` name, but no template is applied and there is no import/export | N |
 
 ---
 
 ## 7. Technical Spikes (Parallel)
 
+The code has already settled four of these five choices without a spike record. Each spike should either be closed by recording that choice in `03_ADR_STATUS.md` or be run on purpose.
+
 | Task ID | Spike | ADR | Owner | Status | Est | Deadline | Evidence |
 |---------|-------|-----|-------|--------|-----|----------|----------|
-| TS-001 | Fastify vs Next.js API Routes | ADR-002 | Backend Lead | NOT_STARTED | 5d | Sprint 1 start | Benchmark report |
-| TS-002 | Keycloak vs Auth0 vs Local IdP | ADR-004 | Security Lead | NOT_STARTED | 5d | Sprint 1 start | Evaluation matrix |
-| TS-003 | Puppeteer vs @react-pdf/renderer | ADR-006 | Frontend Lead | NOT_STARTED | 5d | Sprint 3 start | RTL PDF comparison |
-| TS-004 | pg-boss vs BullMQ vs River | ADR-005 | Backend Lead | NOT_STARTED | 3d | Sprint 1 start | Queue benchmark |
-| TS-005 | Kysely vs Prisma vs Drizzle | ADR-001 | Tech Lead | NOT_STARTED | 3d | Sprint 1 start | ORM evaluation |
+| TS-001 | Fastify vs Next.js API Routes | ADR-002 | Backend Lead | NOT_STARTED | 5d | Sprint 1 start | Code uses Fastify (`apps/api`) |
+| TS-002 | Keycloak vs Auth0 vs Local IdP | ADR-004 | Security Lead | NOT_STARTED | 5d | Sprint 1 start | Code uses a local IdP (`modules/identity`) |
+| TS-003 | Puppeteer vs @react-pdf/renderer | ADR-006 | Frontend Lead | NOT_STARTED | 5d | Sprint 3 start | No PDF code yet |
+| TS-004 | pg-boss vs BullMQ vs River | ADR-005 | Backend Lead | NOT_STARTED | 3d | Sprint 1 start | Code uses pg-boss |
+| TS-005 | Kysely vs Prisma vs Drizzle | ADR-001 | Tech Lead | NOT_STARTED | 3d | Sprint 1 start | Code uses raw `pg` SQL, no ORM |
 
 ---
 
 ## 8. Professional Reviews (External)
+
+The repository can't show progress on these; the statuses are unchanged.
 
 | Task ID | Review Area | Professional | Status | Target Date | Evidence |
 |---------|-------------|--------------|--------|-------------|----------|
@@ -155,10 +175,10 @@
 
 | Milestone | Target Date | Criteria | Status |
 |-----------|-------------|----------|--------|
-| **M0: Git + CI Baseline** | End of Sprint 0 | Repo init, CI green, domain primitives | NOT_STARTED |
-| **M1: Tenant/Entity + Auth** | End of Sprint 1 | CRUD, RLS, JWT, periods, currency, COA | NOT_STARTED |
-| **M2: Accounting Core + Audit** | End of Sprint 2 | Journal engine, posting service, audit log, RLS tests | NOT_STARTED |
-| **M3: Financial Statements** | End of Sprint 3 | TB, Balance Sheet, P&L, Cash Flow, Equity | NOT_STARTED |
+| **M0: Git + CI Baseline** | End of Sprint 0 | Repo init, CI green, domain primitives | IN_PROGRESS: tests pass locally; CI has never run (no remote) |
+| **M1: Tenant/Entity + Auth** | End of Sprint 1 | CRUD, RLS, JWT, periods, currency, COA | IN_PROGRESS: RLS and auth done; CRUD untested, seed permissions missing |
+| **M2: Accounting Core + Audit** | End of Sprint 2 | Journal engine, posting service, audit log, RLS tests | IN_PROGRESS: audit log not written; posting rules not applied |
+| **M3: Financial Statements** | End of Sprint 3 | TB, Balance Sheet, P&L, Cash Flow, Equity | IN_PROGRESS: TB and balance sheet only |
 | **M4: MVP-0 Complete** | End of Sprint 4 | All 45 stories DoD, 12 gates green, backup rehearsal | NOT_STARTED |
 | **M5: Phase 1 Closure** | Post-Sprint 4 | Closure record signed, Phase 2 authorized | NOT_STARTED |
 
@@ -166,12 +186,14 @@
 
 ## 11. Task Status Summary
 
+Counts cover the 48 engineering tasks (T-001 to T-048).
+
 | Status | Count |
 |--------|-------|
-| NOT_STARTED | 48 |
-| IN_PROGRESS | 0 |
+| NOT_STARTED | 9 |
+| IN_PROGRESS | 36 |
 | IN_REVIEW | 0 |
-| DONE | 0 |
+| DONE | 3 |
 | BLOCKED | 0 |
 | **Total** | **48** |
 
@@ -184,7 +206,34 @@
 - **Per ADR Decision**: Update related task dependencies
 - **Per Professional Review**: Update PR status and evidence
 - **Per Product Decision**: Update PD status and unblock tasks
+- **Status rule**: mark a task DONE only when automated tests cover it and they pass in CI. Code without tests stays IN_PROGRESS.
 
 ---
 
-*This register is updated daily. At sprint boundaries, it feeds the progress report and closure record.*
+## 13. Gaps and Out-of-Plan Work (found 2026-12-07)
+
+### Gaps to schedule
+
+| # | Gap | Affects | Notes |
+|---|-----|---------|-------|
+| G-1 | No audit events are ever written | T-019, T-037, M2 | Needs a write path, either an audit service in the API or DB triggers, with the hash chain |
+| G-2 | Route permissions missing from seed: `accounting.coa.read`, `audit.read`, `audit.export`, `organization.period.read`, `platform.tenant.read` | T-010, T-013, T-017, T-019 | Add a seed migration and grant them to `tenant_admin` |
+| G-3 | `Money` uses JS number arithmetic | T-006 | Decide on a decimal representation before more posting code depends on it |
+| G-4 | CI: `cache: 'npm'` needs a lockfile, but `package-lock.json` is gitignored | T-002 | Commit the lockfile (recommended) or drop the cache option |
+| G-5 | CI: the `test:boundaries` script is missing | T-002, T-009 | The boundary-tests job fails as written |
+| G-6 | CI: `scripts/backup-restore-rehearsal.sh` is missing | T-002, T-045 | The rehearsal job fails on main |
+| G-7 | CI: `test:unit`, `test:property`, `test:rls` and `test:contracts` all alias the full test run | T-002 | Separate jobs add no signal. Merge them or give each its own filter |
+| G-8 | No self-approval / SoD check on journals | T-030 | The creator can approve and post their own journal |
+| G-9 | Consolidation routes have no `:entityId`, so they get no entity-ownership check | T-021 | RLS still applies. Add a group-ownership check |
+
+### Built beyond the Phase 1 plan (commit `debab4e`)
+
+These modules exist in code but have no Phase 1 tasks. They are covered only by the smoke suite (create/list) and the RLS policies:
+
+- **AR/AP/cash**: customers, suppliers, cash accounts, invoices, receipts, payments, reconciliation
+- **Sales/procurement/inventory**: items, warehouses, movements, sales and purchase orders, reconciliation
+- **Assets/tax/payroll/projects**: asset categories, assets, depreciation, tax transactions, payroll, projects, budgets
+- **Consolidation/reporting/integrations**: groups, members, runs, intercompany, eliminations, report definitions and schedules, webhooks, imports and exports
+- **Web pages**: AR, AP, cash, inventory and phase 4/5 screens
+
+Decide whether to bring them into the plan (stories, DoD, tests) or freeze them until MVP-0 closes.
