@@ -153,7 +153,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/items',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request: any, reply: any) => {
       const body = ItemSchema.parse(request.body);
       const uom = await fastify.pg.query(
@@ -193,7 +193,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
 
   fastify.get(
     '/entities/:entityId/items',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: any) => {
       const result = await fastify.pg.query(
         `SELECT i.id, i.code, i.name, i.name_ar, i.item_type, i.valuation_method,
@@ -208,7 +208,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/warehouses',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request: any, reply: any) => {
       const body = WarehouseSchema.parse(request.body);
       const result = await fastify.pg.query(
@@ -228,7 +228,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
 
   fastify.get(
     '/entities/:entityId/warehouses',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
     async (request: any) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, name_ar, branch_id, allow_negative_stock, is_active

@@ -514,7 +514,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/projects',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
     async (request: any, reply: any) => {
       const body = ProjectSchema.parse(request.body);
       const result = await fastify.pg.query(

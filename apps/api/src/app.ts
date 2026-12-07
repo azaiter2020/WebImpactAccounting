@@ -1,0 +1,136 @@
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { validatorCompiler, serializerCompiler } from 'fastify-type-provider-zod';
+import { getEnv } from './config/index.js';
+import databasePlugin from './plugins/database.js';
+import redisPlugin from './plugins/redis.js';
+import queuePlugin from './plugins/queue.js';
+import swaggerPlugin from './plugins/swagger.js';
+import { platformRoutes } from './modules/platform/routes.js';
+import { organizationRoutes } from './modules/organization/routes.js';
+import { identityRoutes } from './modules/identity/routes.js';
+import { masterdataRoutes } from './modules/masterdata/routes.js';
+import { accountingRoutes } from './modules/accounting/routes.js';
+import { auditRoutes } from './modules/audit/routes.js';
+import { arApCashRoutes } from './modules/ar-ap-cash/routes.js';
+import { salesProcurementInventoryRoutes } from './modules/sales-procurement-inventory/routes.js';
+import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-projects/routes.js';
+import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
+import { authenticateToken } from './middleware/auth.js';
+import { requireTenantContext } from './middleware/tenant-context.js';
+
+export interface BuildAppOptions {
+  /** Fastify logger option; defaults to the configured LOG_LEVEL. Tests pass false. */
+  logger?: FastifyServerOptions['logger'];
+}
+
+/** Builds the API with all plugins and routes registered, without listening. */
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const env = getEnv();
+
+  const fastify = Fastify({
+    logger: options.logger ?? { level: env.LOG_LEVEL },
+    ajv: {
+      customOptions: {
+        strict: false,
+        coerceTypes: 'array',
+      },
+    },
+  });
+  fastify.setValidatorCompiler(validatorCompiler);
+  fastify.setSerializerCompiler(serializerCompiler);
+
+  // Register plugins
+  await fastify.register(databasePlugin);
+  await fastify.register(redisPlugin);
+  await fastify.register(queuePlugin);
+  await fastify.register(swaggerPlugin);
+
+  // Register core middleware
+  fastify.decorate('authenticateToken', authenticateToken);
+  fastify.decorate('requireTenantContext', requireTenantContext);
+
+  // CORS
+  await fastify.register(cors, {
+    origin: env.CORS_ORIGIN,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'Accept-Language'],
+  });
+
+  // Helmet for security headers
+  await fastify.register(helmet, {
+    contentSecurityPolicy: false, // We'll configure CSP separately if needed
+  });
+
+  // Rate limiting
+  await fastify.register(rateLimit, {
+    max: env.RATE_LIMIT_MAX,
+    timeWindow: env.RATE_LIMIT_WINDOW_MS,
+  });
+
+  // Request validation with Zod
+  // Health checks
+  fastify.get('/health', async () => ({ status: 'healthy', timestamp: new Date().toISOString() }));
+  fastify.get('/health/ready', async (request: any, reply: any) => {
+    try {
+      await request.server.pg.query('SELECT 1');
+      await request.server.redis.ping();
+      return { status: 'ready', checks: { database: true, redis: true, migrations: true } };
+    } catch (error) {
+      reply.code(503);
+      return { status: 'not ready', checks: { database: false, redis: false } };
+    }
+  });
+  fastify.get('/health/startup', async () => ({ status: 'started', timestamp: new Date().toISOString() }));
+
+  // Metrics endpoint
+  fastify.get('/metrics', async () => {
+    return [
+      '# HELP impact_erp_up Whether the ERP API process is available.',
+      '# TYPE impact_erp_up gauge',
+      'impact_erp_up 1',
+      '# HELP impact_erp_process_timestamp_seconds Server process timestamp.',
+      '# TYPE impact_erp_process_timestamp_seconds gauge',
+      `impact_erp_process_timestamp_seconds ${Math.floor(Date.now() / 1000)}`,
+      '',
+    ].join('\n');
+  });
+
+  // Register routes
+  await fastify.register(platformRoutes, { prefix: '/api/v1/platform' });
+  await fastify.register(organizationRoutes, { prefix: '/api/v1' });
+  await fastify.register(identityRoutes, { prefix: '/api/v1' });
+  await fastify.register(masterdataRoutes, { prefix: '/api/v1' });
+  await fastify.register(accountingRoutes, { prefix: '/api/v1' });
+  await fastify.register(auditRoutes, { prefix: '/api/v1' });
+  await fastify.register(arApCashRoutes, { prefix: '/api/v1' });
+  await fastify.register(salesProcurementInventoryRoutes, { prefix: '/api/v1' });
+  await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });
+  await fastify.register(consolidationReportingIntegrationsRoutes, { prefix: '/api/v1' });
+
+  // 404 handler
+  fastify.setNotFoundHandler((request, reply) => {
+    reply.code(404).send({ error: 'Not found', path: request.url });
+  });
+
+  // Error handler
+  fastify.setErrorHandler((error: unknown, request, reply) => {
+    request.log.error(error);
+    const statusCode =
+      typeof error === 'object' && error !== null && 'statusCode' in error
+        ? Number(error.statusCode) || 500
+        : 500;
+    const message =
+      statusCode === 500
+        ? 'Internal server error'
+        : typeof error === 'object' && error !== null && 'message' in error
+          ? String(error.message)
+          : 'Request failed';
+    reply.code(statusCode).send({ error: message });
+  });
+
+  return fastify;
+}

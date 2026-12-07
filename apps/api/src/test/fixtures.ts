@@ -1,0 +1,151 @@
+import { Buffer } from 'node:buffer';
+import pg from 'pg';
+import argon2 from 'argon2';
+import type { FastifyInstance } from 'fastify';
+
+/**
+ * Integration-test support. Suites run against a real, migrated database and
+ * Redis and are skipped when DATABASE_URL / DATABASE_APP_URL aren't configured.
+ * All data is created with unique names and removed in cleanup().
+ */
+export const integrationEnabled = Boolean(process.env['DATABASE_URL'] && process.env['DATABASE_APP_URL']);
+
+export const PASSWORD = 'Correct-Horse-12345';
+
+/** Builds the app in-process. Imported lazily: config validation exits when env is missing. */
+export async function startApp(): Promise<FastifyInstance> {
+  const { buildApp } = await import('../app.js');
+  const app = await buildApp({ logger: false });
+  await app.ready();
+  return app;
+}
+
+export interface Response {
+  status: number;
+  body: any;
+}
+
+export async function call(
+  app: FastifyInstance,
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+  url: string,
+  options: { token?: string; body?: unknown } = {}
+): Promise<Response> {
+  const res = await app.inject({
+    method,
+    url: url.startsWith('/') && !url.startsWith('/api') && !url.startsWith('/health') ? `/api/v1${url}` : url,
+    headers: options.token ? { authorization: `Bearer ${options.token}` } : {},
+    ...(options.body !== undefined ? { payload: options.body as object } : {}),
+  });
+  let body: any = null;
+  try {
+    body = res.json();
+  } catch {
+    body = res.body;
+  }
+  return { status: res.statusCode, body };
+}
+
+export async function login(app: FastifyInstance, email: string, extra: Record<string, unknown> = {}) {
+  const res = await call(app, 'POST', '/login', { body: { email, password: PASSWORD, ...extra } });
+  if (res.status !== 200) throw new Error(`login failed for ${email}: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body as { accessToken: string; refreshToken: string; user: { id: string; tenantId: string; roles: string[] } };
+}
+
+export function decodeJwt(token: string): Record<string, any> {
+  return JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
+}
+
+export interface TestTenant {
+  tenantId: string;
+  entityId: string;
+  periodId: string;
+}
+
+export class TestData {
+  readonly owner: pg.Pool;
+  private readonly stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  private readonly tenants: string[] = [];
+  private readonly users: string[] = [];
+  private passwordHash?: Promise<string>;
+
+  constructor() {
+    this.owner = new pg.Pool({ connectionString: process.env['DATABASE_URL'], max: 3 });
+  }
+
+  email(label: string): string {
+    return `${label}-${this.stamp}@test.invalid`;
+  }
+
+  /** A tenant with one legal entity, a 2026 fiscal calendar and an open December period. */
+  async tenant(label: string): Promise<TestTenant> {
+    const tenantId = (await this.owner.query(`INSERT INTO tenant (name) VALUES ($1) RETURNING id`, [`test-${label}-${this.stamp}`])).rows[0].id;
+    this.tenants.push(tenantId);
+    const entityId = (await this.owner.query(
+      `INSERT INTO legal_entity (tenant_id, name, legal_name, base_currency) VALUES ($1, $2, $2, 'USD') RETURNING id`,
+      [tenantId, `Entity ${label}`]
+    )).rows[0].id;
+    const calendarId = (await this.owner.query(
+      `INSERT INTO fiscal_calendar (legal_entity_id, name, year, start_date, end_date) VALUES ($1, 'FY2026', 2026, '2026-01-01', '2026-12-31') RETURNING id`,
+      [entityId]
+    )).rows[0].id;
+    const periodId = (await this.owner.query(
+      `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state) VALUES ($1, 12, '2026-12-01', '2026-12-31', 'OPEN') RETURNING id`,
+      [calendarId]
+    )).rows[0].id;
+    return { tenantId, entityId, periodId };
+  }
+
+  /** An active user with PASSWORD, optionally a member of a tenant with a system role. */
+  async user(label: string, options: { tenant?: TestTenant; role?: string; profile?: object } = {}): Promise<{ id: string; email: string }> {
+    this.passwordHash ??= argon2.hash(PASSWORD);
+    const email = this.email(label);
+    const id = (await this.owner.query(
+      `INSERT INTO "user" (email, password_hash, status, profile) VALUES ($1, $2, 'ACTIVE', $3) RETURNING id`,
+      [email, await this.passwordHash, JSON.stringify(options.profile ?? {})]
+    )).rows[0].id;
+    this.users.push(id);
+    if (options.tenant) {
+      await this.owner.query(`INSERT INTO membership (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')`, [id, options.tenant.tenantId]);
+      if (options.role) {
+        await this.owner.query(
+          `INSERT INTO role_assignment (user_id, tenant_id, role_id, scope_type, granted_by)
+           SELECT $1, $2, id, 'TENANT', $1 FROM role WHERE name = $3 AND tenant_id IS NULL`,
+          [id, options.tenant.tenantId, options.role]
+        );
+      }
+    }
+    return { id, email };
+  }
+
+  /** A journal header (no lines) in the tenant's open period. */
+  async journal(tenant: TestTenant, createdBy: string, status: string): Promise<string> {
+    const number = `JE-T-${Math.random().toString(36).slice(2, 10)}`;
+    return (await this.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+         transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, description)
+       VALUES ($1, $2, $3, 'MANUAL', '2026-12-07', '2026-12-07', $4, 'USD', 1, 'USD', $3, $5, $6, 'test journal')
+       RETURNING id`,
+      [tenant.tenantId, tenant.entityId, number, tenant.periodId, createdBy, status]
+    )).rows[0].id;
+  }
+
+  async journalStatus(id: string): Promise<string> {
+    return (await this.owner.query('SELECT status FROM journal_header WHERE id = $1', [id])).rows[0].status;
+  }
+
+  /** Track users created through the API so cleanup removes them. */
+  trackUser(id: string): void {
+    this.users.push(id);
+  }
+
+  async cleanup(): Promise<void> {
+    try {
+      // Tenant deletes cascade to entities, memberships, role assignments, journals, etc.
+      if (this.tenants.length) await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
+      await this.owner.query(`DELETE FROM "user" WHERE id = ANY($1::uuid[]) OR email LIKE $2`, [this.users, `%-${this.stamp}@test.invalid`]);
+    } finally {
+      await this.owner.end();
+    }
+  }
+}

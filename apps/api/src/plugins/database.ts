@@ -1,6 +1,6 @@
 import fp from 'fastify-plugin';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Pool, PoolClient, QueryResult } from 'pg';
+import { Pool, PoolClient, QueryResult, types as pgTypes } from 'pg';
 import { getEnv } from '../config/index.js';
 
 /**
@@ -17,6 +17,16 @@ import { getEnv } from '../config/index.js';
  * Use it only for work that is cross-tenant by nature: authentication before a
  * tenant is known, platform administration, and background jobs.
  */
+
+// Return dates and timestamps as strings, matching the API's z.string() schemas.
+// DATE stays 'YYYY-MM-DD': converting it to a JS Date puts it at local midnight,
+// which shifts accounting dates by a day in timezones east of UTC.
+const parseTimestamptz = pgTypes.getTypeParser(pgTypes.builtins.TIMESTAMPTZ);
+const toIsoString = (value: unknown, raw: string) => (value instanceof Date ? value.toISOString() : raw);
+pgTypes.setTypeParser(pgTypes.builtins.DATE, (value: string) => value);
+pgTypes.setTypeParser(pgTypes.builtins.TIMESTAMPTZ, (value: string) => toIsoString(parseTimestamptz(value), value));
+// TIMESTAMP without time zone is read as UTC.
+pgTypes.setTypeParser(pgTypes.builtins.TIMESTAMP, (value: string) => toIsoString(parseTimestamptz(`${value}+00`), value));
 
 type Queryable = {
   query: (text: string, params?: unknown[]) => Promise<QueryResult>;

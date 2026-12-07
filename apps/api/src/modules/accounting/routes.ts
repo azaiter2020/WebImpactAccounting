@@ -683,8 +683,31 @@ export async function accountingRoutes(fastify: any) {
     );
 
     reply.send({
-      ...header,
+      id: header.id,
+      journalNumber: header.journal_number,
+      accountingDate: header.accounting_date,
+      documentDate: header.document_date,
+      periodId: header.period_id,
+      transactionCurrency: header.transaction_currency,
+      exchangeRate: Number(header.exchange_rate),
       functionalCurrency: header.functional_currency,
+      description: header.description ?? '',
+      descriptionAr: header.description_ar,
+      status: header.status,
+      postingRuleVersion: header.posting_rule_version ?? '',
+      idempotencyKey: header.idempotency_key,
+      createdBy: header.created_by,
+      createdAt: header.created_at,
+      submittedBy: header.submitted_by,
+      submittedAt: header.submitted_at,
+      approvedBy: header.approved_by,
+      approvedAt: header.approved_at,
+      postedBy: header.posted_by,
+      postedAt: header.posted_at,
+      reversedBy: header.reversed_by,
+      reversedAt: header.reversed_at,
+      reversalJournalId: header.reversal_journal_id,
+      reversalReason: header.reversal_reason,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,
@@ -745,7 +768,8 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    reply.send(result.rows[0]);
+    const submitted = result.rows[0];
+    reply.send({ id: submitted.id, status: submitted.status, submittedAt: submitted.submitted_at });
   });
 
   fastify.post('/journals/:id/approve', {
@@ -778,7 +802,8 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    reply.send(result.rows[0]);
+    const approved = result.rows[0];
+    reply.send({ id: approved.id, status: approved.status, approvedAt: approved.approved_at });
   });
 
   fastify.post('/journals/:id/post', {
@@ -885,7 +910,8 @@ export async function accountingRoutes(fastify: any) {
       ]
     );
 
-    reply.send(postedResult.rows[0]);
+    const posted = postedResult.rows[0];
+    reply.send({ id: posted.id, journalNumber: posted.journal_number, status: posted.status, postedAt: posted.posted_at });
   });
 
   fastify.post('/journals/:id/reverse', {

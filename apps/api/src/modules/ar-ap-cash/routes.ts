@@ -198,7 +198,7 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/customers',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('ar.customer.create')] },
     async (request, reply) => {
       const body = CustomerSchema.parse(request.body);
       const result = await fastify.pg.query(
@@ -219,7 +219,7 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.get(
     '/entities/:entityId/customers',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('ar.customer.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, credit_limit, is_active FROM customer WHERE legal_entity_id = $1 ORDER BY name',
@@ -231,7 +231,7 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/suppliers',
-    { preHandler: [requirePermission('ap.supplier.create')] },
+    { preHandler: [requireEntityContext, requirePermission('ap.supplier.create')] },
     async (request, reply) => {
       const body = SupplierSchema.parse(request.body);
       const result = await fastify.pg.query(
@@ -252,7 +252,7 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.get(
     '/entities/:entityId/suppliers',
-    { preHandler: [requirePermission('ap.supplier.read')] },
+    { preHandler: [requireEntityContext, requirePermission('ap.supplier.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, withholding_tax_rate, is_active FROM supplier WHERE legal_entity_id = $1 ORDER BY name',
