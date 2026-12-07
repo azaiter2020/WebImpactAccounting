@@ -13,6 +13,7 @@ import {
   buildCashFlow, cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS,
   type CashFlowClassification, type CashFlowLine,
 } from './cash-flow.js';
+import { buildChangesInEquity, type EquityMovements } from './changes-in-equity.js';
 import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildTrialBalance } from './trial-balance.js';
 
@@ -214,6 +215,15 @@ const ProfitAndLossQuerySchema = z.object({
 
 const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number() });
 const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.number() });
+
+const EquityMovementsSchema = {
+  opening: z.number(),
+  profit: z.number(),
+  increases: z.number(),
+  decreases: z.number(),
+  transfers: z.number(),
+  closing: z.number(),
+};
 
 const ProfitAndLossSectionSchema = z.object({
   accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number() })),
@@ -2147,6 +2157,94 @@ export async function accountingRoutes(fastify: any) {
       closingCash: n(cf.closingCash),
       difference: n(cf.difference),
       balanced: cf.balanced,
+    });
+  });
+
+  // Statement of changes in equity: each equity account, and earnings not yet
+  // closed to equity, from opening to closing. Same window options as the P&L.
+  fastify.get('/entities/:entityId/reports/changes-in-equity', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid() }),
+      querystring: ProfitAndLossQuerySchema,
+      response: {
+        200: z.object({
+          fromDate: z.string(),
+          toDate: z.string(),
+          currency: z.string(),
+          components: z.array(z.object({
+            accountId: z.string().uuid().nullable(),
+            accountCode: z.string().nullable(),
+            name: z.string(),
+            ...EquityMovementsSchema,
+          })),
+          total: z.object(EquityMovementsSchema),
+        }),
+        400: z.object({ error: z.string() }),
+      },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request, reply) => {
+    const { entityId } = request.params;
+    const { currency } = request.query;
+
+    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const baseCurrency = entity.rows[0].base_currency as string;
+    if (currency && currency !== baseCurrency) {
+      reply.code(400).send({ error: `The statement of changes in equity is only available in the entity's functional currency (${baseCurrency})` });
+      return;
+    }
+
+    const window = await resolveStatementWindow(fastify, entityId, request.query);
+    if ('error' in window) {
+      reply.code(400).send({ error: window.error });
+      return;
+    }
+    const { fromDate, toDate } = window;
+
+    // Posted journals (posted_at stays set on a REVERSED one; its reversal
+    // offsets it). A journal made only of equity lines moves amounts between
+    // equity components: a transfer.
+    const result = await fastify.pg.query(
+      `WITH j AS (
+         SELECT jh.id, jh.accounting_date, bool_and(a.account_type = 'EQUITY') AS transfer
+         FROM journal_header jh
+         JOIN journal_line jl ON jl.journal_id = jh.id
+         JOIN account a ON a.id = jl.account_id
+         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
+         GROUP BY jh.id, jh.accounting_date
+       )
+       SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type,
+              COALESCE(SUM(jl.credit_func - jl.debit_func) FILTER (WHERE j.accounting_date < $2::date), 0)::text AS before_net,
+              COALESCE(SUM(jl.credit_func) FILTER (WHERE j.accounting_date >= $2::date AND NOT j.transfer), 0)::text AS increases,
+              COALESCE(SUM(jl.debit_func) FILTER (WHERE j.accounting_date >= $2::date AND NOT j.transfer), 0)::text AS decreases,
+              COALESCE(SUM(jl.credit_func - jl.debit_func) FILTER (WHERE j.accounting_date >= $2::date AND j.transfer), 0)::text AS transfer_net
+       FROM j
+       JOIN journal_line jl ON jl.journal_id = j.id
+       JOIN account a ON a.id = jl.account_id
+       WHERE a.account_type IN ('EQUITY', 'REVENUE', 'EXPENSE')
+       GROUP BY a.id, a.code, a.name_en, a.account_type
+       ORDER BY a.code`,
+      [entityId, fromDate, toDate]
+    );
+
+    const soce = buildChangesInEquity(result.rows);
+    const n = Money.toNumber;
+    const movements = (m: EquityMovements) => ({
+      opening: n(m.opening),
+      profit: n(m.profit),
+      increases: n(m.increases),
+      decreases: n(m.decreases),
+      transfers: n(m.transfers),
+      closing: n(m.closing),
+    });
+    reply.send({
+      fromDate,
+      toDate,
+      currency: baseCurrency,
+      components: soce.components.map((c) => ({ accountId: c.accountId, accountCode: c.accountCode, name: c.name, ...movements(c) })),
+      total: movements(soce.total),
     });
   });
 
