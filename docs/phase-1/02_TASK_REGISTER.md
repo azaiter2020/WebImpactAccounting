@@ -99,7 +99,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-034 | F-24 | Journal draft/submit/approve/post/reverse lifecycle | Backend | IN_PROGRESS | T-011, T-013, T-017 | 13 | — | All routes exist. Create tested (`money.test.ts`); submit → approve → post tested (`tenant-isolation.test.ts`). Create and reverse returned 500 on every call until 2026-12-07 (missing `$24` placeholder, `attachment_ids` sent as JSON); both fixed. Reverse still untested | N |
+| T-034 | F-24 | Journal draft/submit/approve/post/reverse lifecycle | Backend | IN_PROGRESS | T-011, T-013, T-017 | 13 | — | All routes exist. Create tested (`money.test.ts`); submit → approve → post tested (`tenant-isolation.test.ts`). Create and reverse returned 500 on every call until 2026-12-07 (missing `$24` placeholder, `attachment_ids` sent as JSON); both fixed. Reverse (full and partial) tested in `reversal.test.ts`. JE numbering ignored non-JE journals badly (`REV-…` made the next number `JE-NaN`) and could race; fixed with a per-entity lock | N |
 | T-035 | F-25 | Journal invariants: balance, precision, period, account validation | Backend | IN_PROGRESS | T-034 | 13 | — | Create checks balance (exact, on amounts rounded to 4 dp, which are the amounts stored), open period, and active/unblocked accounts. Balance and precision covered by `money.test.ts`; period and account checks untested | N |
 | T-036 | F-26 | Idempotency, concurrency, outbox event on post | Backend | IN_PROGRESS | T-034 | 8 | — | Idempotency key on create; outbox row on post (tested, tenant-scoped). Concurrency behaviour untested | N |
 | T-037 | F-27 | Reversal (full/partial/adjustment), audit trail | Backend | IN_PROGRESS | T-034 | 8 | — | Reverse route accepts FULL/PARTIAL/ADJUSTMENT; changes are audited by the T-019 triggers. Reversal itself untested | N |
@@ -230,7 +230,8 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 | G-11 | Audit appends are serialized per tenant until commit (advisory lock for the hash chain) | T-019 | Fine at current volumes; revisit if write throughput per tenant becomes a bottleneck |
 | G-13 | Balance sheet `balanced` flag uses the wrong identity (adds liabilities to assets, ignores current-year profit, drops contra-balances) | T-043 | Arithmetic is now exact; the formula itself still needs fixing |
 | G-14 | Amounts travel as JSON numbers, which hold ~15-16 significant digits | T-006, API contracts | Fine below ~10^11 at 4 dp. To carry larger LBP amounts exactly, accept and return decimal strings (needs a web-app change) |
-| G-15 | Partial journal reversals take amounts from the request with no balance check, and don't swap debit/credit | T-034 | Validate like journal create |
+| G-15 | ~~Partial journal reversals take amounts from the request with no balance check, and don't swap debit/credit~~ | T-034 | **Fixed 2026-12-07**: `modules/accounting/reversal.ts`. Each line must belong to the journal, appear once, stay on its side and not exceed it; the reversal must balance exactly; transaction amounts and tax scale with the share reversed. Checked before anything is written |
+| G-16 | Reversal marks the original `REVERSED` as soon as the DRAFT reversal is created (before it is approved or posted, and even when only part was reversed), so a journal can be reversed only once. The response's `reversalJournalId` is the original's id | T-034 | Decide the lifecycle: mark the original when the reversal posts, and track the amount reversed per line to allow several partial reversals |
 
 ### Built beyond the Phase 1 plan (commit `debab4e`)
 

@@ -3,6 +3,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
+import { buildReversalLines } from './reversal.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
@@ -424,19 +425,20 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    // Generate journal number
-    const journalNumberResult = await fastify.pg.query(
-      `SELECT COALESCE(MAX(journal_number), 'JE-000000') as last_number
-       FROM journal_header
-       WHERE legal_entity_id = $1`,
-      [entityId]
-    );
-    const lastNumber = journalNumberResult.rows[0].last_number;
-    const nextNumber = parseInt(lastNumber.split('-')[1] || '0') + 1;
-    const journalNumber = `JE-${nextNumber.toString().padStart(6, '0')}`;
-
     // Create journal
     const journal = await fastify.pg.transaction(async (client) => {
+      // Next JE number for the entity. The lock (held until commit) stops two
+      // concurrent creates taking the same number; only JE-<digits> numbers
+      // count, so REV-, AR_INVOICE- etc. journals don't break the sequence.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('journal_number:' || $1))`, [entityId]);
+      const journalNumberResult = await client.query(
+        `SELECT COALESCE(MAX(substring(journal_number FROM 4)::bigint), 0) + 1 AS next_number
+         FROM journal_header
+         WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]+$'`,
+        [entityId]
+      );
+      const journalNumber = `JE-${String(journalNumberResult.rows[0].next_number).padStart(6, '0')}`;
+
       const headerResult = await client.query(
         `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DRAFT', $15, $16, $17, NOW())
@@ -995,6 +997,13 @@ export async function accountingRoutes(fastify: any) {
       [id]
     );
 
+    // Build and check the reversal lines before writing anything.
+    const built = buildReversalLines(originalLines.rows, reversalType, lines);
+    if ('error' in built) {
+      reply.code(400).send({ error: built.error });
+      return;
+    }
+
     const reversal = await fastify.pg.transaction(async (client) => {
       const headerResult = await client.query(
         `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
@@ -1021,55 +1030,7 @@ export async function accountingRoutes(fastify: any) {
         ]
       );
 
-      // Create reversed lines (swap debit/credit)
-      const reversalLines = originalLines.rows.map((line: any, index: number) => {
-        let debitFunc = line.credit_func || 0;
-        let creditFunc = line.debit_func || 0;
-        let debitTxn = line.credit_txn || null;
-        let creditTxn = line.debit_txn || null;
-
-        if (reversalType === 'PARTIAL' && lines) {
-          const partialLine = lines.find(l => l.lineId === line.id);
-          if (partialLine) {
-            debitFunc = partialLine.debitFunc || 0;
-            creditFunc = partialLine.creditFunc || 0;
-            debitTxn = partialLine.debitFunc || null; // Simplified
-            creditTxn = partialLine.creditFunc || null;
-          } else {
-            debitFunc = 0;
-            creditFunc = 0;
-            debitTxn = null;
-            creditTxn = null;
-          }
-        }
-
-        return {
-          journal_id: headerResult.rows[0].id,
-          line_number: index + 1,
-          account_id: line.account_id,
-          debit_txn: debitTxn,
-          credit_txn: creditTxn,
-          debit_func: debitFunc,
-          credit_func: creditFunc,
-          currency: line.currency,
-          exchange_rate: line.exchange_rate,
-          customer_id: line.customer_id,
-          supplier_id: line.supplier_id,
-          employee_id: line.employee_id,
-          asset_id: line.asset_id,
-          project_id: line.project_id,
-          cost_center_id: line.cost_center_id,
-          department_id: line.department_id,
-          profit_center_id: line.profit_center_id,
-          branch_id: line.branch_id,
-          tax_code_id: line.tax_code_id,
-          tax_amount_func: line.tax_amount_func ? Money.toString(Money.neg(line.tax_amount_func)) : null,
-          tax_classification: line.tax_classification,
-          description: `Reversal: ${line.description}`,
-          description_ar: line.description_ar,
-          source_line_reference: line.id,
-        };
-      });
+      const reversalLines = built.lines;
 
       for (const revLine of reversalLines) {
         await client.query(
