@@ -169,6 +169,49 @@ describe.skipIf(!integrationEnabled)('account current / non-current classificati
     });
   });
 
+  describe('cash flow classification', () => {
+    it('marks an asset as cash, and any account with its activity', async () => {
+      const bank = await create('1050', 'ASSET', { cashFlowClassification: 'CASH' });
+      expect(bank.status).toBe(201);
+      expect(bank.body.cashFlowClassification).toBe('CASH');
+      expect((await listed('1050')).cashFlowClassification).toBe('CASH');
+      const loan = await create('2700', 'LIABILITY', { cashFlowClassification: 'FINANCING' });
+      expect(loan.body.cashFlowClassification).toBe('FINANCING');
+      expect((await create('1060', 'ASSET')).body.cashFlowClassification).toBeNull();
+    });
+
+    it.each(['LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'])('refuses CASH on a %s account', async (type) => {
+      const res = await create(`7${type.slice(0, 3)}`, type, { cashFlowClassification: 'CASH' });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain('Only asset accounts can be CASH');
+    });
+
+    it('sets and clears it without touching the other classifications', async () => {
+      const id = (await create('1070', 'ASSET', { balanceSheetClassification: 'CURRENT' })).body.id as string;
+      const set = await classify2(id, { cashFlowClassification: 'CASH' });
+      expect(set.status).toBe(200);
+      expect(set.body).toMatchObject({ cashFlowClassification: 'CASH', balanceSheetClassification: 'CURRENT' });
+      expect((await classify2(id, { balanceSheetClassification: null })).body.cashFlowClassification).toBe('CASH');
+      expect((await classify2(id, { cashFlowClassification: null })).body.cashFlowClassification).toBeNull();
+
+      const loan = (await create('2710', 'LIABILITY')).body.id as string;
+      const res = await classify2(loan, { cashFlowClassification: 'CASH' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('Only asset accounts can be CASH');
+      expect((await classify2(loan, { cashFlowClassification: 'SAVINGS' })).status).toBe(400);
+    });
+
+    it('is enforced by the database too', async () => {
+      const loan = (await create('2720', 'LIABILITY')).body.id as string;
+      await expect(
+        data.owner.query(`UPDATE account SET cash_flow_classification = 'CASH' WHERE id = $1`, [loan])
+      ).rejects.toThrow(/account_cash_flow_classification_valid/);
+      await expect(
+        data.owner.query(`UPDATE account SET cash_flow_classification = 'OTHER' WHERE id = $1`, [loan])
+      ).rejects.toThrow(/account_cash_flow_classification_valid/);
+    });
+  });
+
   it('is enforced by the database too', async () => {
     const id = (await create('3100', 'EQUITY')).body.id as string;
     await expect(

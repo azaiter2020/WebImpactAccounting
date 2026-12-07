@@ -56,7 +56,8 @@ export interface Account {
   blockedForPosting: boolean;
   reconciliationRequired: boolean;
   currencyRestriction: CurrencyCode | null;
-  cashFlowClassification: 'OPERATING' | 'INVESTING' | 'FINANCING';
+  /** CASH (assets only) or the activity its movements belong to; null when not classified yet. */
+  cashFlowClassification: 'CASH' | 'OPERATING' | 'INVESTING' | 'FINANCING' | null;
   /** Assets and liabilities only; null when not classified yet. */
   balanceSheetClassification: 'CURRENT' | 'NON_CURRENT' | null;
   /** Revenue and expense accounts only; null on an expense account when not classified yet. */
