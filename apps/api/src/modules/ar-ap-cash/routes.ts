@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { parseRequest } from '../../utils/request-validation.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
@@ -223,7 +224,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/customers',
     { preHandler: [requireEntityContext, requirePermission('ar.customer.create')] },
     async (request, reply) => {
-      const body = CustomerSchema.parse(request.body);
+      const body = parseRequest(CustomerSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO customer (
           tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
@@ -256,7 +257,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/suppliers',
     { preHandler: [requireEntityContext, requirePermission('ap.supplier.create')] },
     async (request, reply) => {
-      const body = SupplierSchema.parse(request.body);
+      const body = parseRequest(SupplierSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO supplier (
           tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
@@ -289,7 +290,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/cash-accounts',
     { preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request, reply) => {
-      const body = CashAccountSchema.parse(request.body);
+      const body = parseRequest(CashAccountSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
@@ -309,7 +310,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/ar-invoices',
     { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => {
-      const body = ArInvoiceSchema.parse(request.body);
+      const body = parseRequest(ArInvoiceSchema, request.body);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
 
       const invoice = await fastify.pg.transaction(async (client) => {
@@ -429,7 +430,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/ap-invoices',
     { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => {
-      const body = ApInvoiceSchema.parse(request.body);
+      const body = parseRequest(ApInvoiceSchema, request.body);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const invoice = await fastify.pg.transaction(async (client) => {
         const existing = await client.query(
@@ -540,7 +541,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/ar-receipts',
     { preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
     async (request, reply) => {
-      const body = ReceiptSchema.parse(request.body);
+      const body = parseRequest(ReceiptSchema, request.body);
       const allocations = body.allocations || [];
       const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
       const amount = Money.round(body.amount);
@@ -626,7 +627,7 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/ap-payments',
     { preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
     async (request, reply) => {
-      const body = PaymentSchema.parse(request.body);
+      const body = parseRequest(PaymentSchema, request.body);
       const allocations = body.allocations || [];
       const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
       const amount = Money.round(body.amount);

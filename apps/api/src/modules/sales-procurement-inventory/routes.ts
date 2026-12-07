@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { parseRequest } from '../../utils/request-validation.js';
 
 /** Order totals in exact decimals; each line is rounded to storage precision first. */
 function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
@@ -168,7 +169,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     '/entities/:entityId/items',
     { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request: any, reply: any) => {
-      const body = ItemSchema.parse(request.body);
+      const body = parseRequest(ItemSchema, request.body);
       const uom = await fastify.pg.query(
         `SELECT id FROM uom
          WHERE code = $1 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)
@@ -223,7 +224,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     '/entities/:entityId/warehouses',
     { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request: any, reply: any) => {
-      const body = WarehouseSchema.parse(request.body);
+      const body = parseRequest(WarehouseSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO warehouse (
           tenant_id, legal_entity_id, code, name, name_ar, branch_id,
@@ -256,7 +257,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     '/entities/:entityId/inventory-movements',
     { preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
     async (request: any, reply: any) => {
-      const body = MovementSchema.parse(request.body);
+      const body = parseRequest(MovementSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id, movement_number, status, journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
@@ -359,7 +360,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     '/entities/:entityId/sales-orders',
     { preHandler: [requireEntityContext, requirePermission('sales.order.create')] },
     async (request: any, reply: any) => {
-      const body = SalesOrderSchema.parse(request.body);
+      const body = parseRequest(SalesOrderSchema, request.body);
       const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       const order = await fastify.pg.transaction(async (client: any) => {
         const existing = await client.query(
@@ -403,7 +404,7 @@ export async function salesProcurementInventoryRoutes(fastify: any) {
     '/entities/:entityId/purchase-orders',
     { preHandler: [requireEntityContext, requirePermission('purchase.order.create')] },
     async (request: any, reply: any) => {
-      const body = PurchaseOrderSchema.parse(request.body);
+      const body = parseRequest(PurchaseOrderSchema, request.body);
       const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       const order = await fastify.pg.transaction(async (client: any) => {
         const existing = await client.query(

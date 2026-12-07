@@ -3,6 +3,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { runDepreciation } from './depreciation.js';
+import { parseRequest } from '../../utils/request-validation.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -203,7 +204,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/asset-categories',
     { preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request: any, reply: any) => {
-      const body = AssetCategorySchema.parse(request.body);
+      const body = parseRequest(AssetCategorySchema, request.body);
       const declining = body.depreciationMethod === 'DECLINING_BALANCE';
       if (!declining && body.decliningBalanceFactor !== undefined) {
         return reply.code(400).send({ error: 'decliningBalanceFactor applies only to DECLINING_BALANCE' });
@@ -230,7 +231,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/assets',
     { preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
     async (request: any, reply: any) => {
-      const body = AssetSchema.parse(request.body);
+      const body = parseRequest(AssetSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id, asset_number, status FROM fixed_asset WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
@@ -308,11 +309,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/assets/:assetId/usage/:periodId',
     { preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
     async (request: any, reply: any) => {
-      const parsed = AssetUsageSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
-      }
-      const body = parsed.data;
+      const body = parseRequest(AssetUsageSchema, request.body);
       const { entityId, assetId, periodId } = request.params;
       const outcome = await fastify.pg.transaction(async (client: any) => {
         // Locking the asset waits out a depreciation run, which locks it too.
@@ -376,7 +373,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/depreciation-runs',
     { preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
     async (request: any, reply: any) => {
-      const body = DepreciationRunSchema.parse(request.body);
+      const body = parseRequest(DepreciationRunSchema, request.body);
       const outcome = await runDepreciation(fastify, {
         tenantId: request.tenantContext.tenantId, entityId: request.params.entityId, runDate: body.runDate,
         periodId: body.periodId, idempotencyKey: body.idempotencyKey, actorId: request.tenantContext.userId,
@@ -406,7 +403,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/tax-transactions',
     { preHandler: [requireEntityContext, requirePermission('tax.transaction.create')] },
     async (request: any, reply: any) => {
-      const body = TaxTransactionSchema.parse(request.body);
+      const body = parseRequest(TaxTransactionSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id FROM tax_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
@@ -455,7 +452,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/payroll-employees',
     { preHandler: [requireEntityContext, requirePermission('payroll.employee.manage')] },
     async (request: any, reply: any) => {
-      const body = PayrollEmployeeSchema.parse(request.body);
+      const body = parseRequest(PayrollEmployeeSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO payroll_employee (
           tenant_id, legal_entity_id, employee_number, first_name, last_name,
@@ -477,7 +474,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/payroll-runs',
     { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: any, reply: any) => {
-      const body = PayrollRunSchema.parse(request.body);
+      const body = parseRequest(PayrollRunSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id, status, gross_total, net_total, journal_id FROM payroll_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
@@ -560,7 +557,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/projects',
     { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
     async (request: any, reply: any) => {
-      const body = ProjectSchema.parse(request.body);
+      const body = parseRequest(ProjectSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO project (
           legal_entity_id, code, name, start_date, end_date, budget_amount, status
@@ -597,7 +594,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/project-costs',
     { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
     async (request: any, reply: any) => {
-      const body = ProjectCostSchema.parse(request.body);
+      const body = parseRequest(ProjectCostSchema, request.body);
       const project = await fastify.pg.query(
         'SELECT id FROM project WHERE id = $1 AND legal_entity_id = $2',
         [body.projectId, request.params.entityId]
@@ -634,7 +631,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/budgets',
     { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request: any, reply: any) => {
-      const body = BudgetSchema.parse(request.body);
+      const body = parseRequest(BudgetSchema, request.body);
       const budget = await fastify.pg.transaction(async (client: any) => {
         const header = await client.query(
           `INSERT INTO budget (

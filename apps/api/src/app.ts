@@ -21,6 +21,7 @@ import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-pro
 import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
+import { RequestValidationError } from './utils/request-validation.js';
 
 export interface BuildAppOptions {
   /** Fastify logger option; defaults to the configured LOG_LEVEL. Tests pass false. */
@@ -108,6 +109,39 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     ].join('\n');
   });
 
+  // Error handler. Set before the routes are registered: a plugin keeps the
+  // handler in force when it is registered, so one set afterwards never runs.
+  fastify.setErrorHandler((error: unknown, request, reply) => {
+    // parseRequest: the request did not match its schema.
+    if (error instanceof RequestValidationError) {
+      reply.code(400).send({ error: error.message, issues: error.issues });
+      return;
+    }
+    // Segregation-of-duties triggers (migration 20261207130000) raise SOD01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'SOD01') {
+      reply.code(403).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
+    // The journal status-transition trigger (migration 20261207150000) raises JST01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JST01') {
+      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
+    const statusCode =
+      typeof error === 'object' && error !== null && 'statusCode' in error
+        ? Number(error.statusCode) || 500
+        : 500;
+    if (statusCode >= 500) request.log.error(error);
+    else request.log.info({ err: error }, 'Request rejected');
+    const message =
+      statusCode === 500
+        ? 'Internal server error'
+        : typeof error === 'object' && error !== null && 'message' in error
+          ? String(error.message)
+          : 'Request failed';
+    reply.code(statusCode).send({ error: message });
+  });
+
   // Register routes
   await fastify.register(platformRoutes, { prefix: '/api/v1/platform' });
   await fastify.register(organizationRoutes, { prefix: '/api/v1' });
@@ -125,31 +159,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     reply.code(404).send({ error: 'Not found', path: request.url });
   });
 
-  // Error handler
-  fastify.setErrorHandler((error: unknown, request, reply) => {
-    // Segregation-of-duties triggers (migration 20261207130000) raise SOD01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'SOD01') {
-      reply.code(403).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // The journal status-transition trigger (migration 20261207150000) raises JST01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JST01') {
-      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    request.log.error(error);
-    const statusCode =
-      typeof error === 'object' && error !== null && 'statusCode' in error
-        ? Number(error.statusCode) || 500
-        : 500;
-    const message =
-      statusCode === 500
-        ? 'Internal server error'
-        : typeof error === 'object' && error !== null && 'message' in error
-          ? String(error.message)
-          : 'Request failed';
-    reply.code(statusCode).send({ error: message });
-  });
 
   return fastify;
 }
