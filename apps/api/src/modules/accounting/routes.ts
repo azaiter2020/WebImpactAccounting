@@ -6,17 +6,15 @@ import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
 import {
-  buildProfitAndLoss, plClassificationFits, ociClassificationFits, EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS,
-  OCI_CLASSIFICATIONS, type OciClassification,
-  type PlClassification, type ProfitAndLossSection,
+  plClassificationFits, ociClassificationFits, EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS,
+  OCI_CLASSIFICATIONS, type OciClassification, type PlClassification,
 } from './profit-and-loss.js';
+import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS, type CashFlowClassification } from './cash-flow.js';
 import {
-  buildCashFlow, cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS,
-  type CashFlowClassification, type CashFlowLine,
-} from './cash-flow.js';
-import { buildChangesInEquity, type EquityMovements } from './changes-in-equity.js';
+  addComparativeColumn, balanceSheetBody, cashFlowBody, changesInEquityBody, comparisonDate, comparisonWindow,
+  profitAndLossBody, FLOW_COMPARISONS, POINT_COMPARISONS, type Query,
+} from './statements.js';
 import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
-import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildTrialBalance } from './trial-balance.js';
 
 /**
@@ -213,9 +211,13 @@ const ProfitAndLossQuerySchema = z.object({
   fromDate: dateSchema.optional(),
   toDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
+  // Adds a comparison column: the same dates a year earlier, or the previous
+  // fiscal period (when the report covers exactly one).
+  compareTo: z.enum(FLOW_COMPARISONS).optional(),
 });
 
-const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number() });
+// comparativeAmount: the comparison column, when compareTo is given.
+const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), comparativeAmount: z.number().optional() });
 const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.number() });
 
 const EquityMovementsSchema = {
@@ -230,7 +232,7 @@ const EquityMovementsSchema = {
 };
 
 const ProfitAndLossSectionSchema = z.object({
-  accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number() })),
+  accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), comparativeAmount: z.number().optional() })),
   total: z.number(),
 });
 
@@ -248,6 +250,9 @@ const FinancialStatementQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
+  // Adds a comparison column: the same date a year earlier, the end of the
+  // previous period, or the end of the previous fiscal year.
+  compareTo: z.enum(POINT_COMPARISONS).optional(),
   framework: z.enum(['IFRS', 'IFRS_SMES', 'LOCAL_GAAP']).optional(),
 });
 
@@ -291,8 +296,9 @@ const CASH_FLOW_CLASSIFICATION_ERROR = 'Only asset accounts can be CASH';
 const PL_CLASSIFICATION_ERROR =
   'Revenue accounts take REVENUE, OTHER_INCOME or FINANCE_INCOME; expense accounts COST_OF_SALES, DISTRIBUTION, ADMINISTRATIVE, OTHER_EXPENSES, FINANCE_COSTS or INCOME_TAX; other accounts none';
 
+const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number(), comparativeAmount: z.number().optional() });
 const StatementGroupSchema = z.object({
-  accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })),
+  accounts: z.array(BalanceSheetLineSchema),
   total: z.number(),
 });
 const ClassifiedSectionSchema = z.object({
@@ -2163,301 +2169,163 @@ export async function accountingRoutes(fastify: any) {
     });
   });
 
+  // The flow statements (P&L, cash flow, changes in equity) share the window
+  // options and the comparison: each is built for the report window and, with
+  // compareTo, again for the comparison window.
+  const flowStatement = <T extends object>(name: string, build: (q: Query, entityId: string, from: string, to: string) => Promise<T>) =>
+    async (request: any, reply: any) => {
+      const { entityId } = request.params;
+      const { currency, compareTo } = request.query;
+
+      const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+      const baseCurrency = entity.rows[0].base_currency as string;
+      if (currency && currency !== baseCurrency) {
+        reply.code(400).send({ error: `The ${name} is only available in the entity's functional currency (${baseCurrency})` });
+        return;
+      }
+
+      const window = await resolveStatementWindow(fastify, entityId, request.query);
+      if ('error' in window) {
+        reply.code(400).send({ error: window.error });
+        return;
+      }
+      const q: Query = (sql, params) => fastify.pg.query(sql, params);
+      const body = await build(q, entityId, window.fromDate, window.toDate);
+      if (!compareTo) {
+        reply.send({ ...body, currency: baseCurrency });
+        return;
+      }
+      const other = await comparisonWindow(q, entityId, window.fromDate, window.toDate, compareTo);
+      if ('error' in other) {
+        reply.code(400).send({ error: other.error });
+        return;
+      }
+      const comparative = await build(q, entityId, other.fromDate, other.toDate);
+      reply.send({ ...addComparativeColumn(body, comparative), currency: baseCurrency, comparative: { ...comparative, currency: baseCurrency } });
+    };
+
+  const ProfitAndLossSchema = z.object({
+    fromDate: z.string(),
+    toDate: z.string(),
+    currency: z.string(),
+    revenue: ProfitAndLossSectionSchema,
+    costOfSales: ProfitAndLossSectionSchema,
+    grossProfit: z.number(),
+    otherIncome: ProfitAndLossSectionSchema,
+    distributionCosts: ProfitAndLossSectionSchema,
+    administrativeExpenses: ProfitAndLossSectionSchema,
+    otherExpenses: ProfitAndLossSectionSchema,
+    unclassifiedExpenses: ProfitAndLossSectionSchema,
+    operatingProfit: z.number(),
+    financeIncome: ProfitAndLossSectionSchema,
+    financeCosts: ProfitAndLossSectionSchema,
+    profitBeforeTax: z.number(),
+    incomeTax: ProfitAndLossSectionSchema,
+    netProfit: z.number(),
+    otherComprehensiveIncome: z.object({
+      notReclassified: ProfitAndLossSectionSchema,
+      mayBeReclassified: ProfitAndLossSectionSchema,
+      total: z.number(),
+    }),
+    totalComprehensiveIncome: z.number(),
+  });
+
   fastify.get('/entities/:entityId/reports/profit-and-loss', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: ProfitAndLossQuerySchema,
       response: {
-        200: z.object({
-          fromDate: z.string(),
-          toDate: z.string(),
-          currency: z.string(),
-          revenue: ProfitAndLossSectionSchema,
-          costOfSales: ProfitAndLossSectionSchema,
-          grossProfit: z.number(),
-          otherIncome: ProfitAndLossSectionSchema,
-          distributionCosts: ProfitAndLossSectionSchema,
-          administrativeExpenses: ProfitAndLossSectionSchema,
-          otherExpenses: ProfitAndLossSectionSchema,
-          unclassifiedExpenses: ProfitAndLossSectionSchema,
-          operatingProfit: z.number(),
-          financeIncome: ProfitAndLossSectionSchema,
-          financeCosts: ProfitAndLossSectionSchema,
-          profitBeforeTax: z.number(),
-          incomeTax: ProfitAndLossSectionSchema,
-          netProfit: z.number(),
-          otherComprehensiveIncome: z.object({
-            notReclassified: ProfitAndLossSectionSchema,
-            mayBeReclassified: ProfitAndLossSectionSchema,
-            total: z.number(),
-          }),
-          totalComprehensiveIncome: z.number(),
-        }),
+        200: ProfitAndLossSchema.extend({ comparative: ProfitAndLossSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-    const { currency } = request.query;
-
-    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-    const baseCurrency = entity.rows[0].base_currency as string;
-    if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The profit and loss statement is only available in the entity's functional currency (${baseCurrency})` });
-      return;
-    }
-
-    const window = await resolveStatementWindow(fastify, entityId, request.query);
-    if ('error' in window) {
-      reply.code(400).send({ error: window.error });
-      return;
-    }
-    const { fromDate, toDate } = window;
-
-    // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).
-    const result = await fastify.pg.query(
-      `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type, a.pl_classification,
-              a.oci_classification, SUM(jl.debit_func)::text AS debit, SUM(jl.credit_func)::text AS credit
-       FROM journal_line jl
-       JOIN journal_header jh ON jh.id = jl.journal_id
-       JOIN account a ON a.id = jl.account_id
-       WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
-         AND jh.accounting_date BETWEEN $2::date AND $3::date
-         AND (
-           a.account_type IN ('REVENUE', 'EXPENSE')
-           -- OCI: an OCI reserve's movements from journals that touch something
-           -- outside equity (an equity-only journal is a transfer, not OCI).
-           OR (a.oci_classification IS NOT NULL AND EXISTS (
-             SELECT 1 FROM journal_line ol JOIN account oa ON oa.id = ol.account_id
-             WHERE ol.journal_id = jh.id AND oa.account_type <> 'EQUITY'))
-         )
-         -- The closing journal moves the year's profit to retained earnings; it is not income or expense.
-         AND jh.source <> '${YEAR_END_CLOSE_SOURCE}'
-       GROUP BY a.id, a.code, a.name_en, a.account_type, a.pl_classification, a.oci_classification
-       ORDER BY a.code`,
-      [entityId, fromDate, toDate]
-    );
-
-    const pl = buildProfitAndLoss(result.rows);
-    const section = (sec: ProfitAndLossSection) => ({
-      accounts: sec.accounts.map((l) => ({ ...l, amount: Money.toNumber(l.amount) })),
-      total: Money.toNumber(sec.total),
-    });
-    reply.send({
-      fromDate,
-      toDate,
-      currency: baseCurrency,
-      revenue: section(pl.revenue),
-      costOfSales: section(pl.costOfSales),
-      grossProfit: Money.toNumber(pl.grossProfit),
-      otherIncome: section(pl.otherIncome),
-      distributionCosts: section(pl.distributionCosts),
-      administrativeExpenses: section(pl.administrativeExpenses),
-      otherExpenses: section(pl.otherExpenses),
-      unclassifiedExpenses: section(pl.unclassifiedExpenses),
-      operatingProfit: Money.toNumber(pl.operatingProfit),
-      financeIncome: section(pl.financeIncome),
-      financeCosts: section(pl.financeCosts),
-      profitBeforeTax: Money.toNumber(pl.profitBeforeTax),
-      incomeTax: section(pl.incomeTax),
-      netProfit: Money.toNumber(pl.netProfit),
-      otherComprehensiveIncome: {
-        notReclassified: section(pl.otherComprehensiveIncome.notReclassified),
-        mayBeReclassified: section(pl.otherComprehensiveIncome.mayBeReclassified),
-        total: Money.toNumber(pl.otherComprehensiveIncome.total),
-      },
-      totalComprehensiveIncome: Money.toNumber(pl.totalComprehensiveIncome),
-    });
-  });
+  }, flowStatement('profit and loss statement', profitAndLossBody));
 
   // Cash flow statement, indirect method: net profit adjusted by the movements
   // of every non-cash account, grouped by each account's cash flow
   // classification. Same window options as the P&L.
+  const CashFlowSchema = z.object({
+    fromDate: z.string(),
+    toDate: z.string(),
+    currency: z.string(),
+    method: z.literal('INDIRECT'),
+    operating: z.object({
+      netProfit: z.number(),
+      reclassified: z.array(CashFlowLineSchema),
+      changes: z.array(CashFlowLineSchema),
+      total: z.number(),
+    }),
+    investing: CashFlowSectionSchema,
+    financing: CashFlowSectionSchema,
+    unclassified: CashFlowSectionSchema,
+    netChange: z.number(),
+    openingCash: z.number(),
+    closingCash: z.number(),
+    difference: z.number(),
+    balanced: z.boolean(),
+  });
+
   fastify.get('/entities/:entityId/reports/cash-flow', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: ProfitAndLossQuerySchema,
       response: {
-        200: z.object({
-          fromDate: z.string(),
-          toDate: z.string(),
-          currency: z.string(),
-          method: z.literal('INDIRECT'),
-          operating: z.object({
-            netProfit: z.number(),
-            reclassified: z.array(CashFlowLineSchema),
-            changes: z.array(CashFlowLineSchema),
-            total: z.number(),
-          }),
-          investing: CashFlowSectionSchema,
-          financing: CashFlowSectionSchema,
-          unclassified: CashFlowSectionSchema,
-          netChange: z.number(),
-          openingCash: z.number(),
-          closingCash: z.number(),
-          difference: z.number(),
-          balanced: z.boolean(),
-        }),
+        200: CashFlowSchema.extend({ comparative: CashFlowSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-    const { currency } = request.query;
-
-    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-    const baseCurrency = entity.rows[0].base_currency as string;
-    if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The cash flow statement is only available in the entity's functional currency (${baseCurrency})` });
-      return;
-    }
-
-    const window = await resolveStatementWindow(fastify, entityId, request.query);
-    if ('error' in window) {
-      reply.code(400).send({ error: window.error });
-      return;
-    }
-    const { fromDate, toDate } = window;
-
-    // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).
-    const result = await fastify.pg.query(
-      `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type, a.cash_flow_classification,
-              COALESCE(SUM(jl.debit_func) FILTER (WHERE jh.accounting_date < $2::date), 0)::text AS before_debit,
-              COALESCE(SUM(jl.credit_func) FILTER (WHERE jh.accounting_date < $2::date), 0)::text AS before_credit,
-              COALESCE(SUM(jl.debit_func) FILTER (WHERE jh.accounting_date >= $2::date), 0)::text AS period_debit,
-              COALESCE(SUM(jl.credit_func) FILTER (WHERE jh.accounting_date >= $2::date), 0)::text AS period_credit
-       FROM journal_line jl
-       JOIN journal_header jh ON jh.id = jl.journal_id
-       JOIN account a ON a.id = jl.account_id
-       WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
-         -- A closing journal has no cash effect: leaving it out keeps net profit
-         -- the year's profit rather than zero.
-         AND jh.source <> '${YEAR_END_CLOSE_SOURCE}'
-       GROUP BY a.id, a.code, a.name_en, a.account_type, a.cash_flow_classification
-       ORDER BY a.code`,
-      [entityId, fromDate, toDate]
-    );
-
-    const cf = buildCashFlow(result.rows);
-    const n = Money.toNumber;
-    const lines = (l: CashFlowLine[]) => l.map((x) => ({ ...x, amount: n(x.amount) }));
-    reply.send({
-      fromDate,
-      toDate,
-      currency: baseCurrency,
-      method: 'INDIRECT' as const,
-      operating: {
-        netProfit: n(cf.operating.netProfit),
-        reclassified: lines(cf.operating.reclassified),
-        changes: lines(cf.operating.changes),
-        total: n(cf.operating.total),
-      },
-      investing: { accounts: lines(cf.investing.accounts), total: n(cf.investing.total) },
-      financing: { accounts: lines(cf.financing.accounts), total: n(cf.financing.total) },
-      unclassified: { accounts: lines(cf.unclassified.accounts), total: n(cf.unclassified.total) },
-      netChange: n(cf.netChange),
-      openingCash: n(cf.openingCash),
-      closingCash: n(cf.closingCash),
-      difference: n(cf.difference),
-      balanced: cf.balanced,
-    });
-  });
+  }, flowStatement('cash flow statement', cashFlowBody));
 
   // Statement of changes in equity: each equity account, and earnings not yet
   // closed to equity, from opening to closing. Same window options as the P&L.
+  // With compareTo, comparative is the full reconciliation of the earlier
+  // window (IAS 1.38).
+  const ChangesInEquitySchema = z.object({
+    fromDate: z.string(),
+    toDate: z.string(),
+    currency: z.string(),
+    components: z.array(z.object({
+      accountId: z.string().uuid().nullable(),
+      accountCode: z.string().nullable(),
+      name: z.string(),
+      ...EquityMovementsSchema,
+    })),
+    total: z.object(EquityMovementsSchema),
+  });
+
   fastify.get('/entities/:entityId/reports/changes-in-equity', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: ProfitAndLossQuerySchema,
       response: {
-        200: z.object({
-          fromDate: z.string(),
-          toDate: z.string(),
-          currency: z.string(),
-          components: z.array(z.object({
-            accountId: z.string().uuid().nullable(),
-            accountCode: z.string().nullable(),
-            name: z.string(),
-            ...EquityMovementsSchema,
-          })),
-          total: z.object(EquityMovementsSchema),
-        }),
+        200: ChangesInEquitySchema.extend({ comparative: ChangesInEquitySchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-    const { currency } = request.query;
+  }, flowStatement('statement of changes in equity', changesInEquityBody));
 
-    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-    const baseCurrency = entity.rows[0].base_currency as string;
-    if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The statement of changes in equity is only available in the entity's functional currency (${baseCurrency})` });
-      return;
-    }
-
-    const window = await resolveStatementWindow(fastify, entityId, request.query);
-    if ('error' in window) {
-      reply.code(400).send({ error: window.error });
-      return;
-    }
-    const { fromDate, toDate } = window;
-
-    // Posted journals (posted_at stays set on a REVERSED one; its reversal
-    // offsets it). A journal made only of equity lines, or a year-end close,
-    // moves amounts between equity components: a transfer.
-    const result = await fastify.pg.query(
-      `WITH j AS (
-         SELECT jh.id, jh.accounting_date,
-                bool_and(a.account_type = 'EQUITY') OR bool_or(jh.source = '${YEAR_END_CLOSE_SOURCE}') AS transfer
-         FROM journal_header jh
-         JOIN journal_line jl ON jl.journal_id = jh.id
-         JOIN account a ON a.id = jl.account_id
-         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
-         GROUP BY jh.id, jh.accounting_date
-       )
-       SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type, a.oci_classification,
-              COALESCE(SUM(jl.credit_func - jl.debit_func) FILTER (WHERE j.accounting_date < $2::date), 0)::text AS before_net,
-              COALESCE(SUM(jl.credit_func) FILTER (WHERE j.accounting_date >= $2::date AND NOT j.transfer), 0)::text AS increases,
-              COALESCE(SUM(jl.debit_func) FILTER (WHERE j.accounting_date >= $2::date AND NOT j.transfer), 0)::text AS decreases,
-              COALESCE(SUM(jl.credit_func - jl.debit_func) FILTER (WHERE j.accounting_date >= $2::date AND j.transfer), 0)::text AS transfer_net
-       FROM j
-       JOIN journal_line jl ON jl.journal_id = j.id
-       JOIN account a ON a.id = jl.account_id
-       WHERE a.account_type IN ('EQUITY', 'REVENUE', 'EXPENSE')
-       GROUP BY a.id, a.code, a.name_en, a.account_type, a.oci_classification
-       ORDER BY a.code`,
-      [entityId, fromDate, toDate]
-    );
-
-    const soce = buildChangesInEquity(result.rows);
-    const n = Money.toNumber;
-    const movements = (m: EquityMovements) => ({
-      opening: n(m.opening),
-      profit: n(m.profit),
-      otherComprehensiveIncome: n(m.otherComprehensiveIncome),
-      comprehensiveIncome: n(m.comprehensiveIncome),
-      contributions: n(m.contributions),
-      distributions: n(m.distributions),
-      transfers: n(m.transfers),
-      closing: n(m.closing),
-    });
-    reply.send({
-      fromDate,
-      toDate,
-      currency: baseCurrency,
-      components: soce.components.map((c) => ({ accountId: c.accountId, accountCode: c.accountCode, name: c.name, ...movements(c) })),
-      total: movements(soce.total),
-    });
+  const BalanceSheetSchema = z.object({
+    reportDate: z.string(),
+    currency: z.string(),
+    assets: ClassifiedSectionSchema,
+    liabilities: ClassifiedSectionSchema,
+    equity: z.object({
+      accounts: z.array(BalanceSheetLineSchema),
+      currentEarnings: z.number(),
+      total: z.number(),
+    }),
+    totalLiabilitiesAndEquity: z.number(),
+    difference: z.number(),
+    balanced: z.boolean(),
   });
 
   fastify.get('/entities/:entityId/reports/balance-sheet', {
@@ -2465,20 +2333,7 @@ export async function accountingRoutes(fastify: any) {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: FinancialStatementQuerySchema,
       response: {
-        200: z.object({
-          reportDate: z.string(),
-          currency: z.string(),
-          assets: ClassifiedSectionSchema,
-          liabilities: ClassifiedSectionSchema,
-          equity: z.object({
-            accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })),
-            currentEarnings: z.number(),
-            total: z.number(),
-          }),
-          totalLiabilitiesAndEquity: z.number(),
-          difference: z.number(),
-          balanced: z.boolean(),
-        }),
+        200: BalanceSheetSchema.extend({ comparative: BalanceSheetSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
@@ -2487,7 +2342,7 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { periodId, accountingDate, currency } = request.query;
+    const { periodId, accountingDate, currency, compareTo } = request.query;
 
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
@@ -2512,44 +2367,18 @@ export async function accountingRoutes(fastify: any) {
       asOf = period.rows[0].end_date;
     }
 
-    // Every journal that reached the ledger: posted_at is set on POSTED journals
-    // and stays set when a journal is later REVERSED (its reversal offsets it).
-    const result = await fastify.pg.query(
-      `SELECT a.code AS account_code, a.name_en AS account_name, a.account_type, a.balance_sheet_classification,
-              SUM(jl.debit_func)::text AS debit, SUM(jl.credit_func)::text AS credit
-       FROM journal_line jl
-       JOIN journal_header jh ON jh.id = jl.journal_id
-       JOIN account a ON a.id = jl.account_id
-       WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $2::date
-       GROUP BY a.id, a.code, a.name_en, a.account_type, a.balance_sheet_classification
-       ORDER BY a.code`,
-      [entityId, asOf]
-    );
-
-    const sheet = buildBalanceSheet(result.rows);
-    const lines = (l: Array<{ accountCode: string; accountName: string; amount: Money }>) =>
-      l.map((x) => ({ ...x, amount: Money.toNumber(x.amount) }));
-    const group = (g: StatementGroup) => ({ accounts: lines(g.accounts), total: Money.toNumber(g.total) });
-    const section = (c: ClassifiedSection) => ({
-      current: group(c.current),
-      nonCurrent: group(c.nonCurrent),
-      unclassified: group(c.unclassified),
-      total: Money.toNumber(c.total),
-    });
-
-    reply.send({
-      reportDate: asOf,
-      currency: baseCurrency,
-      assets: section(sheet.assets),
-      liabilities: section(sheet.liabilities),
-      equity: {
-        accounts: lines(sheet.equity.accounts),
-        currentEarnings: Money.toNumber(sheet.equity.currentEarnings),
-        total: Money.toNumber(sheet.equity.total),
-      },
-      totalLiabilitiesAndEquity: Money.toNumber(sheet.totalLiabilitiesAndEquity),
-      difference: Money.toNumber(sheet.difference),
-      balanced: sheet.balanced,
-    });
+    const q: Query = (sql, params) => fastify.pg.query(sql, params);
+    const body = await balanceSheetBody(q, entityId, asOf);
+    if (!compareTo) {
+      reply.send({ ...body, currency: baseCurrency });
+      return;
+    }
+    const other = await comparisonDate(q, entityId, asOf, compareTo);
+    if ('error' in other) {
+      reply.code(400).send({ error: other.error });
+      return;
+    }
+    const comparative = await balanceSheetBody(q, entityId, other.date);
+    reply.send({ ...addComparativeColumn(body, comparative), currency: baseCurrency, comparative: { ...comparative, currency: baseCurrency } });
   });
 }
