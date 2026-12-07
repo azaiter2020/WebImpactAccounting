@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
+import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -261,6 +262,20 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('report.definition.manage')] },
     async (request: any, reply: any) => {
       const body = ReportDefinitionSchema.parse(request.body);
+      // A STATEMENT report runs a financial statement: its layout names which.
+      if (body.reportType === 'STATEMENT' && !statementTarget(body.layout)) {
+        reply.code(400).send({
+          error: 'A STATEMENT report\'s layout names the statement it runs: {"statement": "balance-sheet" | "profit-and-loss" | "cash-flow" | "changes-in-equity"} or {"statementLayoutCode": "<code>"}',
+        });
+        return;
+      }
+      if (body.legalEntityId) {
+        const entity = await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.legalEntityId, request.tenantContext.tenantId]);
+        if (entity.rows.length === 0) {
+          reply.code(400).send({ error: 'Legal entity not found' });
+          return;
+        }
+      }
       const result = await fastify.pg.query(
         `INSERT INTO management_report_definition (
           tenant_id, legal_entity_id, code, name, report_type,
@@ -299,28 +314,114 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     }
   );
 
+  // Queues a run of a report definition. The run records the definition as
+  // it is now; a STATEMENT report's parameters are checked here, so a run
+  // that cannot work is refused rather than queued. The worker runs it
+  // (management-report-run.ts) and saves what it produced.
   fastify.post(
     '/reports/:reportDefinitionId/run',
     { preHandler: [requirePermission('report.run.create')] },
     async (request: any, reply: any) => {
-      const body = z.object({ parameters: z.record(z.string(), z.unknown()).default({}) }).parse(request.body);
+      const { reportDefinitionId } = z.object({ reportDefinitionId: z.string().uuid() }).parse(request.params);
+      const body = z.object({ parameters: z.record(z.string(), z.unknown()).default({}) }).parse(request.body ?? {});
+      const tenantId = request.tenantContext.tenantId;
+      const definition = await fastify.pg.query(
+        `SELECT id, code, name, report_type, legal_entity_id, parameters_schema, layout, updated_at, is_active
+         FROM management_report_definition WHERE id = $1 AND tenant_id = $2`,
+        [reportDefinitionId, tenantId]
+      );
+      if (definition.rows.length === 0 || !definition.rows[0].is_active) {
+        reply.code(404).send({ error: 'Report definition not found' });
+        return;
+      }
+      const d = definition.rows[0];
+      const snapshot: DefinitionSnapshot = {
+        id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
+        parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
+      };
+      const problem = await statementRunProblem(snapshot, body.parameters, async (id) =>
+        (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
+      if (problem) {
+        reply.code(400).send({ error: problem });
+        return;
+      }
+
       const result = await fastify.pg.query(
         `INSERT INTO report_run (
-          tenant_id, report_definition_id, parameters, status, created_by
-        ) VALUES ($1,$2,$3,'QUEUED',$4)
+          tenant_id, report_definition_id, parameters, definition_snapshot, status, created_by
+        ) VALUES ($1,$2,$3,$4,'QUEUED',$5)
         RETURNING id, status, created_at`,
-        [
-          request.tenantContext.tenantId, request.params.reportDefinitionId,
-          JSON.stringify(body.parameters), request.tenantContext.userId,
-        ]
+        [tenantId, reportDefinitionId, JSON.stringify(body.parameters), JSON.stringify(snapshot), request.tenantContext.userId]
       );
+      // send puts the job on the report_run queue (publish would only reach
+      // queues subscribed to a 'report_run' event, and none is).
       if (fastify.queue) {
-        await fastify.queue.publish('report_run', {
-          reportRunId: result.rows[0].id,
-          tenantId: request.tenantContext.tenantId,
-        });
+        await fastify.queue.send('report_run', { reportRunId: result.rows[0].id, tenantId });
       }
       reply.code(202).send(result.rows[0]);
+    }
+  );
+
+  const RUN_COLUMNS = `r.id, r.report_definition_id, r.schedule_id, r.parameters, r.definition_snapshot, r.status,
+    r.error_message, r.statement_run_id, r.started_at, r.completed_at, r.created_by, r.created_at,
+    sr.legal_entity_id AS statement_entity_id, sr.output_hash`;
+  const runBody = (r: any) => ({
+    id: r.id,
+    reportDefinitionId: r.report_definition_id,
+    scheduleId: r.schedule_id,
+    // QUEUED, PROCESSING, COMPLETED or FAILED (see errorMessage).
+    status: r.status,
+    parameters: r.parameters,
+    // The definition as it was when the run was asked for.
+    definition: r.definition_snapshot,
+    errorMessage: r.error_message,
+    // What a completed STATEMENT run produced: a saved statement run of that entity
+    // (GET or reproduce it at /entities/:entityId/statement-runs/:id).
+    statementRun: r.statement_run_id ? { id: r.statement_run_id, legalEntityId: r.statement_entity_id, outputHash: r.output_hash } : null,
+    startedAt: r.started_at,
+    completedAt: r.completed_at,
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+  });
+
+  // The tenant's report runs, newest first, without their output.
+  fastify.get(
+    '/reports/runs',
+    { preHandler: [requirePermission('accounting.report.view')] },
+    async (request: any, reply: any) => {
+      const q = z.object({
+        reportDefinitionId: z.string().uuid().optional(),
+        status: z.enum(['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+        offset: z.coerce.number().int().min(0).default(0),
+      }).parse(request.query);
+      const result = await fastify.pg.query(
+        `SELECT ${RUN_COLUMNS} FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
+         WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.report_definition_id = $2) AND ($3::text IS NULL OR r.status = $3)
+         ORDER BY r.created_at DESC, r.id LIMIT $4 OFFSET $5`,
+        [request.tenantContext.tenantId, q.reportDefinitionId ?? null, q.status ?? null, q.limit, q.offset]
+      );
+      reply.send({ runs: result.rows.map(runBody) });
+    }
+  );
+
+  // A report run, with the report it produced once completed.
+  fastify.get(
+    '/reports/runs/:runId',
+    { preHandler: [requirePermission('accounting.report.view')] },
+    async (request: any, reply: any) => {
+      const { runId } = z.object({ runId: z.string().uuid() }).parse(request.params);
+      const result = await fastify.pg.query(
+        `SELECT ${RUN_COLUMNS}, sr.output FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
+         WHERE r.id = $1 AND r.tenant_id = $2`,
+        [runId, request.tenantContext.tenantId]
+      );
+      if (result.rows.length === 0) {
+        reply.code(404).send({ error: 'Report run not found' });
+        return;
+      }
+      const row = result.rows[0];
+      reply.send({ ...runBody(row), report: row.output ?? null });
     }
   );
 

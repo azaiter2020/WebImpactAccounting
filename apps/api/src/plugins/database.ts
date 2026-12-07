@@ -39,9 +39,25 @@ type Queryable = {
   transaction: <T>(callback: (client: PoolClient) => Promise<T>) => Promise<T>;
 };
 
+/** Who background work (a queued job) acts for: its queries run as a request of that tenant would. */
+export interface TenantWork {
+  tenantId: string;
+  entityId?: string | null;
+  userId?: string;
+  correlationId?: string;
+}
+
 declare module 'fastify' {
   interface FastifyInstance {
-    pg: Queryable & { system: Queryable };
+    pg: Queryable & {
+      system: Queryable;
+      /**
+       * Runs `work` with fastify.pg.query / transaction scoped to a tenant
+       * (RLS) and attributed to a user, as in a request; outside a request
+       * they would see no tenant rows. The connection is released after.
+       */
+      asTenant: <T>(context: TenantWork, work: () => Promise<T>) => Promise<T>;
+    };
   }
 }
 
@@ -219,6 +235,22 @@ async function databasePlugin(fastify: any) {
       }
     },
     system: auditedSystem,
+    asTenant: async <T>(context: TenantWork, work: () => Promise<T>): Promise<T> => {
+      const state: RequestDbState = {
+        txDepth: 0,
+        tenantId: context.tenantId,
+        entityId: context.entityId ?? null,
+        userId: context.userId,
+        correlationId: context.correlationId ?? '',
+        clientIp: '',
+        userAgent: 'background job',
+      };
+      try {
+        return await requestState.run(state, work);
+      } finally {
+        await releaseRequestClient(state);
+      }
+    },
   };
 
   fastify.decorate('pg', db);

@@ -57,6 +57,60 @@ const runSummary = (r: RunRow) => ({
   createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
 });
 
+/** What a run runs: a fixed statement (by its route name) or a statement layout (by code). */
+export type RunTarget = { statement: keyof typeof STANDARD_STATEMENTS } | { layoutCode: string };
+
+export interface StatementRunResult {
+  statement: LayoutStatementKind;
+  layout: { id: string; code: string; version: number } | null;
+  currency: string;
+  window: StatementWindow;
+  comparison: StatementWindow | null;
+  report: object;
+}
+
+/**
+ * Runs a fixed statement or a statement on a layout for an entity, exactly
+ * as its GET report route does. Runs inside the tenant's database context
+ * (a request, or fastify.pg.asTenant).
+ */
+export async function runStatement(
+  fastify: any, tenantId: string, entityId: string, target: RunTarget, options: Record<string, unknown>
+): Promise<StatementRunResult | { status: 400 | 404; error: string }> {
+  if ('statement' in target) {
+    const statement = STANDARD_STATEMENTS[target.statement] as StandardStatement;
+    const prepared = await prepareStandard(fastify, entityId, statement, options);
+    if ('error' in prepared) return { status: 400, error: prepared.error };
+    const report = await buildStandard(fastify, entityId, statement, prepared);
+    return { statement, layout: null, currency: prepared.baseCurrency, window: prepared.window, comparison: prepared.comparison, report };
+  }
+  const prepared = await prepareLayoutReport(fastify, tenantId, entityId, target.layoutCode, options);
+  if ('error' in prepared) return prepared;
+  const report = await buildLayoutReport(fastify, entityId, prepared);
+  return {
+    statement: prepared.statement, layout: prepared.layout, currency: prepared.baseCurrency,
+    window: prepared.window, comparison: prepared.comparison, report,
+  };
+}
+
+/** Saves a statement run (it never changes after) and returns its id. */
+export async function recordStatementRun(
+  fastify: any, run: StatementRunResult & { tenantId: string; entityId: string; requested: unknown; createdBy: string }
+): Promise<string> {
+  const parameters = { requested: run.requested, window: run.window, comparison: run.comparison };
+  const saved = await fastify.pg.query(
+    `INSERT INTO statement_run (tenant_id, legal_entity_id, layout_id, layout_code, layout_version, statement, parameters,
+       currency, output, output_hash, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11)
+     RETURNING id`,
+    [
+      run.tenantId, run.entityId, run.layout?.id ?? null, run.layout?.code ?? null, run.layout?.version ?? null,
+      run.statement, JSON.stringify(parameters), run.currency, JSON.stringify(run.report), outputHash(run.report), run.createdBy,
+    ]
+  );
+  return saved.rows[0].id;
+}
+
 export async function statementRunRoutes(fastify: any) {
   const findRun = async (request: any, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
     (await fastify.pg.query(
@@ -65,25 +119,17 @@ export async function statementRunRoutes(fastify: any) {
       [runId, entityId, request.tenantContext!.tenantId]
     )).rows[0];
 
-  async function saveRun(
-    request: any, reply: any,
-    run: { statement: LayoutStatementKind; layout: { id: string; code: string; version: number } | null; currency: string; window: StatementWindow; comparison: StatementWindow | null },
-    report: object
-  ) {
+  async function runAndSave(request: any, reply: any, target: RunTarget) {
     const { entityId } = request.params;
-    const parameters = { requested: request.body ?? {}, window: run.window, comparison: run.comparison };
-    const saved = await fastify.pg.query(
-      `INSERT INTO statement_run (tenant_id, legal_entity_id, layout_id, layout_code, layout_version, statement, parameters,
-         currency, output, output_hash, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11)
-       RETURNING id`,
-      [
-        request.tenantContext!.tenantId, entityId, run.layout?.id ?? null, run.layout?.code ?? null, run.layout?.version ?? null,
-        run.statement, JSON.stringify(parameters), run.currency, JSON.stringify(report), outputHash(report), request.user.userId,
-      ]
-    );
-    const row = await findRun(request, entityId, saved.rows[0].id, false);
-    reply.code(201).send({ run: runSummary(row!), report });
+    const tenantId = request.tenantContext!.tenantId;
+    const result = await runStatement(fastify, tenantId, entityId, target, request.body ?? {});
+    if ('error' in result) {
+      reply.code(result.status).send({ error: result.error });
+      return;
+    }
+    const id = await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: request.body ?? {}, createdBy: request.user.userId });
+    const row = await findRun(request, entityId, id, false);
+    reply.code(201).send({ run: runSummary(row!), report: result.report });
   }
 
   // Runs a fixed statement as its GET report route would (the same options,
@@ -100,17 +146,7 @@ export async function statementRunRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('report.run.create')],
-  }, async (request: any, reply: any) => {
-    const { entityId } = request.params;
-    const statement = STANDARD_STATEMENTS[request.params.statement as keyof typeof STANDARD_STATEMENTS] as StandardStatement;
-    const prepared = await prepareStandard(fastify, entityId, statement, request.body ?? {});
-    if ('error' in prepared) {
-      reply.code(400).send({ error: prepared.error });
-      return;
-    }
-    const report = await buildStandard(fastify, entityId, statement, prepared);
-    await saveRun(request, reply, { statement, layout: null, currency: prepared.baseCurrency, window: prepared.window, comparison: prepared.comparison }, report);
-  });
+  }, async (request: any, reply: any) => runAndSave(request, reply, { statement: request.params.statement }));
 
   // Runs a statement on a layout as GET .../reports/statement-layouts/:code
   // would and saves the run, with the layout version it ran on.
@@ -123,19 +159,7 @@ export async function statementRunRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('report.run.create')],
-  }, async (request: any, reply: any) => {
-    const { entityId, code } = request.params;
-    const prepared = await prepareLayoutReport(fastify, request.tenantContext!.tenantId, entityId, code, request.body ?? {});
-    if ('error' in prepared) {
-      reply.code(prepared.status).send({ error: prepared.error });
-      return;
-    }
-    const report = await buildLayoutReport(fastify, entityId, prepared);
-    await saveRun(request, reply, {
-      statement: prepared.statement, layout: prepared.layout, currency: prepared.baseCurrency,
-      window: prepared.window, comparison: prepared.comparison,
-    }, report);
-  });
+  }, async (request: any, reply: any) => runAndSave(request, reply, { layoutCode: request.params.code }));
 
   // The entity's saved runs, newest first, without their output.
   fastify.get('/entities/:entityId/statement-runs', {

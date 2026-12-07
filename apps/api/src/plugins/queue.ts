@@ -1,6 +1,7 @@
 import fp from 'fastify-plugin';
 import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
+import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -81,20 +82,10 @@ async function queuePlugin(fastify: any) {
     fastify.log.info({ legalEntityId, periodId }, 'Period close reminder accepted');
   });
 
-  boss.work('report_run', { teamSize: 2 }, async (job) => {
-    const { reportRunId, tenantId } = job.data;
-    await fastify.pg.system.query(
-      `UPDATE report_run
-       SET status = 'PROCESSING', started_at = NOW()
-       WHERE id = $1 AND tenant_id = $2`,
-      [reportRunId, tenantId]
-    );
-    await fastify.pg.system.query(
-      `UPDATE report_run
-       SET status = 'COMPLETED', completed_at = NOW()
-       WHERE id = $1 AND tenant_id = $2`,
-      [reportRunId, tenantId]
-    );
+  // Runs each report and saves what it produced (or why it failed). pg-boss
+  // hands a worker a batch of jobs (an array), not one job.
+  boss.work('report_run', async (jobs: Array<{ data: { reportRunId: string; tenantId: string } }>) => {
+    for (const job of jobs) await processManagementReportRun(fastify, job.data.reportRunId, job.data.tenantId);
   });
 
   boss.work('webhook_delivery', { teamSize: 4 }, async (job) => {
