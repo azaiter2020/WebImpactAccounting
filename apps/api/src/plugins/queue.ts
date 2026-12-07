@@ -1,6 +1,7 @@
 import fp from 'fastify-plugin';
 import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
+import { runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 
 declare module 'fastify' {
@@ -66,10 +67,11 @@ async function queuePlugin(fastify: any) {
     });
   }));
 
-  boss.work('depreciation_run', { localConcurrency: 2 }, eachJob(async (data: any) => {
-    const { legalEntityId } = data;
-    fastify.log.info({ legalEntityId }, 'Running depreciation');
-    // TODO: depreciationService
+  // Nightly: depreciates every period that has ended and has no run yet.
+  boss.work('depreciation_run', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const results = await runScheduledDepreciation(fastify, { today });
+    fastify.log.info({ today, runs: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled depreciation done');
   }));
 
   boss.work('fx_revaluation', { localConcurrency: 2 }, eachJob(async (data: any) => {
@@ -155,7 +157,7 @@ async function queuePlugin(fastify: any) {
   }));
 
   // Scheduled jobs
-  await boss.schedule('depreciation_run', '0 2 * * *', { legalEntityId: 'all' });
+  await boss.schedule('depreciation_run', '0 2 * * *', {});
   await boss.schedule('fx_revaluation', '0 3 * * *', { legalEntityId: 'all' });
   await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
   await boss.schedule(

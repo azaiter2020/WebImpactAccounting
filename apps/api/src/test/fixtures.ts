@@ -178,6 +178,8 @@ export class TestData {
     try {
       // Tenant deletes cascade to entities, memberships, role assignments, journals, etc.
       if (this.tenants.length) {
+        // depreciation_line -> fixed_asset does not cascade: clear the runs (and their lines) first.
+        await this.owner.query('DELETE FROM depreciation_run WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
         await this.purgeAudit();
       }

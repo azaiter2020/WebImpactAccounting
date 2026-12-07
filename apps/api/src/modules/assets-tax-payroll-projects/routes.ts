@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { runDepreciation } from './depreciation.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -240,7 +241,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
           request.tenantContext.tenantId, request.params.entityId, body.categoryId,
           body.assetNumber, body.name, body.description || null, body.acquisitionDate,
           body.inServiceDate, body.acquisitionCost, body.residualValue,
-          body.acquisitionCost - body.residualValue, body.idempotencyKey,
+          body.acquisitionCost, body.idempotencyKey,
           request.tenantContext.userId,
         ]
       );
@@ -286,82 +287,28 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
     async (request: any, reply: any) => {
       const body = DepreciationRunSchema.parse(request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id, status, total_depreciation, journal_id FROM depreciation_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
-
-      const assets = await fastify.pg.query(
-        `SELECT f.id, f.current_book_value, f.residual_value, c.useful_life_months,
-                c.accumulated_depreciation_account_id, c.depreciation_expense_account_id
-         FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
-         WHERE f.legal_entity_id = $1 AND f.status = 'ACTIVE'
-           AND f.in_service_date <= $2::date
-           AND f.current_book_value > f.residual_value`,
-        [request.params.entityId, body.runDate]
-      );
-
-      const run = await fastify.pg.transaction(async (client: any) => {
-        const header = await client.query(
-          `INSERT INTO depreciation_run (
-            tenant_id, legal_entity_id, period_id, run_date, status,
-            idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,'POSTED',$5,$6)
-          RETURNING id`,
-          [
-            request.tenantContext.tenantId, request.params.entityId,
-            body.periodId || null, body.runDate, body.idempotencyKey,
-            request.tenantContext.userId,
-          ]
-        );
-        // Straight-line: one month of the depreciable amount, rounded to storage
-        // precision before it is used, so line, asset and run totals agree exactly.
-        let total = Money.ZERO;
-        for (const asset of assets.rows) {
-          const depreciable = Money.max(0, Money.sub(asset.current_book_value, asset.residual_value));
-          const amount = Money.min(depreciable, Money.round(Money.div(depreciable, asset.useful_life_months)));
-          if (!Money.isPositive(amount)) continue;
-          const closing = Money.sub(asset.current_book_value, amount);
-          await client.query(
-            'INSERT INTO depreciation_line (run_id, asset_id, amount, opening_book_value, closing_book_value) VALUES ($1,$2,$3,$4,$5)',
-            [header.rows[0].id, asset.id, Money.toString(amount), asset.current_book_value, Money.toString(closing)]
-          );
-          await client.query(
-            `UPDATE fixed_asset
-             SET accumulated_depreciation = accumulated_depreciation + $1,
-                 current_book_value = $2, updated_at = NOW()
-             WHERE id = $3`,
-            [Money.toString(amount), Money.toString(closing), asset.id]
-          );
-          total = Money.add(total, amount);
-        }
-        const updated = await client.query(
-          'UPDATE depreciation_run SET total_depreciation = $1 WHERE id = $2 RETURNING id, total_depreciation',
-          [Money.toString(total), header.rows[0].id]
-        );
-        return updated.rows[0];
+      const outcome = await runDepreciation(fastify, {
+        tenantId: request.tenantContext.tenantId, entityId: request.params.entityId, runDate: body.runDate,
+        periodId: body.periodId, idempotencyKey: body.idempotencyKey, actorId: request.tenantContext.userId,
       });
+      if (outcome.kind === 'problem') return reply.code(outcome.status).send({ error: outcome.error });
+      if (outcome.kind === 'nothing-due') return reply.code(201).send({ skipped: outcome.skipped });
+      return reply.code(outcome.kind === 'created' ? 201 : 200).send(outcome.run);
+    }
+  );
 
-      const firstAsset = assets.rows[0];
-      let journalId: string | null = null;
-      if (firstAsset?.accumulated_depreciation_account_id && firstAsset?.depreciation_expense_account_id) {
-        const journal = await createSimpleJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: body.runDate,
-          description: `Depreciation run ${run.id}`,
-          idempotencyKey: `depreciation-run-post:${run.id}`,
-          source: 'DEPRECIATION',
-          debitAccountId: firstAsset.depreciation_expense_account_id,
-          creditAccountId: firstAsset.accumulated_depreciation_account_id,
-          amount: Money.of(run.total_depreciation),
-        });
-        if (journal) {
-          journalId = journal.id;
-          await fastify.pg.query('UPDATE depreciation_run SET journal_id = $1 WHERE id = $2', [journalId, run.id]);
-        }
-      }
-      reply.code(201).send({ id: run.id, status: 'POSTED', totalDepreciation: run.total_depreciation, journalId });
+  fastify.get(
+    '/entities/:entityId/depreciation-runs',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request: any) => {
+      const result = await fastify.pg.query(
+        `SELECT id, period_id AS "periodId", run_date AS "runDate", status,
+                total_depreciation AS "totalDepreciation", journal_id AS "journalId", created_by AS "createdBy",
+                created_at AS "createdAt"
+         FROM depreciation_run WHERE legal_entity_id = $1 ORDER BY run_date DESC, created_at DESC`,
+        [request.params.entityId]
+      );
+      return { runs: result.rows };
     }
   );
 
