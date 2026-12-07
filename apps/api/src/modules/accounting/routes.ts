@@ -255,8 +255,8 @@ export async function accountingRoutes(fastify: any) {
       [entityId]
     );
     if (coaResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Chart of accounts not found' });
-      return;
+      // The chart is created with the entity's first account.
+      return { accounts: [], nextCursor: null };
     }
     const coaId = coaResult.rows[0].id;
 

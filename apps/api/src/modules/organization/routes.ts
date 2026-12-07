@@ -31,6 +31,11 @@ const EntityParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
+// For /entities/:entityId/... routes (guid: seeded ids aren't RFC 4122 UUIDs).
+const EntityIdParamsSchema = z.object({
+  entityId: z.guid(),
+});
+
 const CreateBranchSchema = z.object({
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
@@ -337,7 +342,7 @@ export async function organizationRoutes(fastify: any) {
 
   fastify.post('/entities/:entityId/branches', {
     schema: {
-      params: EntityParamsSchema,
+      params: EntityIdParamsSchema,
       body: CreateBranchSchema,
       response: {
         201: z.object({
@@ -385,7 +390,7 @@ export async function organizationRoutes(fastify: any) {
 
   fastify.get('/entities/:entityId/branches', {
     schema: {
-      params: EntityParamsSchema,
+      params: EntityIdParamsSchema,
       response: {
         200: z.object({
           branches: z.array(z.object({
@@ -477,7 +482,7 @@ export async function organizationRoutes(fastify: any) {
     // Create
     fastify.post(`/entities/:entityId/${dim.table}s`, {
       schema: {
-        params: EntityParamsSchema,
+        params: EntityIdParamsSchema,
         body: CreateDimensionSchema,
         response: {
           201: z.object({
@@ -530,7 +535,7 @@ export async function organizationRoutes(fastify: any) {
     // List
     fastify.get(`/entities/:entityId/${dim.table}s`, {
       schema: {
-        params: EntityParamsSchema,
+        params: EntityIdParamsSchema,
         response: {
           200: z.object({
             items: z.array(z.object({
@@ -619,7 +624,7 @@ export async function organizationRoutes(fastify: any) {
 
   fastify.post('/entities/:entityId/periods', {
     schema: {
-      params: EntityParamsSchema,
+      params: EntityIdParamsSchema,
       body: CreatePeriodSchema,
       response: {
         201: z.object({
@@ -664,7 +669,7 @@ export async function organizationRoutes(fastify: any) {
 
   fastify.get('/entities/:entityId/periods', {
     schema: {
-      params: EntityParamsSchema,
+      params: EntityIdParamsSchema,
       response: {
         200: z.object({
           periods: z.array(z.object({
