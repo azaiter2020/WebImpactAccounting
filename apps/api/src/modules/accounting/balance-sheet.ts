@@ -5,6 +5,8 @@ export interface AccountBalanceRow {
   account_code: string;
   account_name: string;
   account_type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE' | string;
+  /** CURRENT or NON_CURRENT on assets and liabilities; null when not classified. */
+  balance_sheet_classification?: 'CURRENT' | 'NON_CURRENT' | string | null;
   debit: MoneyInput;
   credit: MoneyInput;
 }
@@ -15,9 +17,23 @@ export interface StatementLine {
   amount: Money;
 }
 
+export interface StatementGroup {
+  accounts: StatementLine[];
+  total: Money;
+}
+
+/** Assets or liabilities, split by current / non-current classification. */
+export interface ClassifiedSection {
+  current: StatementGroup;
+  nonCurrent: StatementGroup;
+  /** Accounts with no classification yet; empty once the chart is fully classified. */
+  unclassified: StatementGroup;
+  total: Money;
+}
+
 export interface BalanceSheet {
-  assets: { accounts: StatementLine[]; total: Money };
-  liabilities: { accounts: StatementLine[]; total: Money };
+  assets: ClassifiedSection;
+  liabilities: ClassifiedSection;
   equity: { accounts: StatementLine[]; currentEarnings: Money; total: Money };
   totalLiabilitiesAndEquity: Money;
   /** assets.total - totalLiabilitiesAndEquity; zero when the books balance. */
@@ -38,10 +54,14 @@ export interface BalanceSheet {
  * example accumulated depreciation, a contra asset with a credit balance)
  * shows as a negative amount in its section instead of being dropped.
  * Accounts with a zero balance are left out.
+ *
+ * Assets and liabilities are grouped as current or non-current by each
+ * account's classification (IAS 1). Accounts not classified yet go in an
+ * `unclassified` group so the totals, and the identity, are unaffected.
  */
 export function buildBalanceSheet(rows: AccountBalanceRow[]): BalanceSheet {
-  const assets: StatementLine[] = [];
-  const liabilities: StatementLine[] = [];
+  const assets = new SectionBuilder();
+  const liabilities = new SectionBuilder();
   const equity: StatementLine[] = [];
   let currentEarnings: Money = Money.ZERO;
 
@@ -52,10 +72,10 @@ export function buildBalanceSheet(rows: AccountBalanceRow[]): BalanceSheet {
 
     switch (row.account_type) {
       case 'ASSET':
-        if (!Money.isZero(debitBalance)) assets.push(line(debitBalance));
+        if (!Money.isZero(debitBalance)) assets.add(row.balance_sheet_classification, line(debitBalance));
         break;
       case 'LIABILITY':
-        if (!Money.isZero(creditBalance)) liabilities.push(line(creditBalance));
+        if (!Money.isZero(creditBalance)) liabilities.add(row.balance_sheet_classification, line(creditBalance));
         break;
       case 'EQUITY':
         if (!Money.isZero(creditBalance)) equity.push(line(creditBalance));
@@ -71,18 +91,41 @@ export function buildBalanceSheet(rows: AccountBalanceRow[]): BalanceSheet {
   }
 
   const total = (lines: StatementLine[]) => Money.sum(lines.map((l) => l.amount));
-  const assetsTotal = total(assets);
-  const liabilitiesTotal = total(liabilities);
+  const assetsSection = assets.build();
+  const liabilitiesSection = liabilities.build();
+  const assetsTotal = assetsSection.total;
+  const liabilitiesTotal = liabilitiesSection.total;
   const equityTotal = Money.add(total(equity), currentEarnings);
   const totalLiabilitiesAndEquity = Money.add(liabilitiesTotal, equityTotal);
   const difference = Money.sub(assetsTotal, totalLiabilitiesAndEquity);
 
   return {
-    assets: { accounts: assets, total: assetsTotal },
-    liabilities: { accounts: liabilities, total: liabilitiesTotal },
+    assets: assetsSection,
+    liabilities: liabilitiesSection,
     equity: { accounts: equity, currentEarnings, total: equityTotal },
     totalLiabilitiesAndEquity,
     difference,
     balanced: Money.isZero(difference),
   };
+}
+
+const groupTotal = (lines: StatementLine[]): StatementGroup => ({ accounts: lines, total: Money.sum(lines.map((l) => l.amount)) });
+
+class SectionBuilder {
+  private readonly current: StatementLine[] = [];
+  private readonly nonCurrent: StatementLine[] = [];
+  private readonly unclassified: StatementLine[] = [];
+
+  add(classification: string | null | undefined, line: StatementLine): void {
+    if (classification === 'CURRENT') this.current.push(line);
+    else if (classification === 'NON_CURRENT') this.nonCurrent.push(line);
+    else this.unclassified.push(line);
+  }
+
+  build(): ClassifiedSection {
+    const current = groupTotal(this.current);
+    const nonCurrent = groupTotal(this.nonCurrent);
+    const unclassified = groupTotal(this.unclassified);
+    return { current, nonCurrent, unclassified, total: Money.sum([current.total, nonCurrent.total, unclassified.total]) };
+  }
 }

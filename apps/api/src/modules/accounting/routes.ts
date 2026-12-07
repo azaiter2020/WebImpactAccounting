@@ -5,7 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
-import { buildBalanceSheet } from './balance-sheet.js';
+import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildTrialBalance } from './trial-balance.js';
 
 /**
@@ -167,6 +167,32 @@ const CreatePostingRuleSchema = z.object({
   }).optional(),
 });
 
+const BalanceSheetClassificationSchema = z.enum(['CURRENT', 'NON_CURRENT']).nullable();
+const CLASSIFIABLE_TYPES: string[] = ['ASSET', 'LIABILITY'];
+
+const StatementGroupSchema = z.object({
+  accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })),
+  total: z.number(),
+});
+const ClassifiedSectionSchema = z.object({
+  current: StatementGroupSchema,
+  nonCurrent: StatementGroupSchema,
+  unclassified: StatementGroupSchema,
+  total: z.number(),
+});
+
+/** The fields returned after creating or classifying an account. */
+function accountSummary(row: { id: string; code: string; name_en: string; name_ar: string; account_type: string; balance_sheet_classification: 'CURRENT' | 'NON_CURRENT' | null }) {
+  return {
+    id: row.id,
+    code: row.code,
+    nameEn: row.name_en,
+    nameAr: row.name_ar,
+    accountType: row.account_type,
+    balanceSheetClassification: row.balance_sheet_classification,
+  };
+}
+
 export async function accountingRoutes(fastify: any) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
@@ -193,6 +219,7 @@ export async function accountingRoutes(fastify: any) {
         reconciliationRequired: z.boolean().default(false),
         currencyRestriction: z.string().length(3).optional().nullable(),
         cashFlowClassification: z.enum(['OPERATING', 'INVESTING', 'FINANCING']).optional(),
+        balanceSheetClassification: BalanceSheetClassificationSchema.optional(),
         intercompanyDesignation: z.boolean().default(false),
         dimensionRequirements: z.array(z.object({
           dimension: z.string(),
@@ -205,6 +232,9 @@ export async function accountingRoutes(fastify: any) {
         openingBalance: z.number().optional(),
         openingBalanceCurrency: z.string().length(3).optional(),
         sortOrder: z.number().int().default(0),
+      }).refine((b) => !b.balanceSheetClassification || CLASSIFIABLE_TYPES.includes(b.accountType), {
+        message: 'Only asset and liability accounts can be current or non-current',
+        path: ['balanceSheetClassification'],
       }),
       response: {
         201: z.object({
@@ -212,6 +242,8 @@ export async function accountingRoutes(fastify: any) {
           code: z.string(),
           nameEn: z.string(),
           nameAr: z.string(),
+          accountType: z.string(),
+          balanceSheetClassification: BalanceSheetClassificationSchema,
         }),
       },
       tags: ['Chart of Accounts'],
@@ -220,7 +252,7 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { code, parentId, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo, blockedForPosting, reconciliationRequired, currencyRestriction, cashFlowClassification, intercompanyDesignation, dimensionRequirements, taxReportingMappings, openingBalance, openingBalanceCurrency, sortOrder } = request.body;
+    const { code, parentId, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo, blockedForPosting, reconciliationRequired, currencyRestriction, cashFlowClassification, balanceSheetClassification, intercompanyDesignation, dimensionRequirements, taxReportingMappings, openingBalance, openingBalanceCurrency, sortOrder } = request.body;
 
     // Verify entity belongs to tenant
     const entityCheck = await fastify.pg.query(
@@ -262,13 +294,63 @@ export async function accountingRoutes(fastify: any) {
     }
 
     const result = await fastify.pg.query(
-      `INSERT INTO account (chart_of_accounts_id, parent_id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, blocked_for_posting, reconciliation_required, currency_restriction, cash_flow_classification, intercompany_designation, dimension_requirements, tax_reporting_mappings, opening_balance, opening_balance_currency, sort_order, created_at, updated_at, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW(), NOW(), $22, $22)
-       RETURNING id, code, name_en, name_ar`,
-      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, currencyRestriction || null, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, openingBalanceCurrency || 'LBP', sortOrder, (request as any).user.userId]
+      `INSERT INTO account (chart_of_accounts_id, parent_id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, blocked_for_posting, reconciliation_required, currency_restriction, cash_flow_classification, intercompany_designation, dimension_requirements, tax_reporting_mappings, opening_balance, opening_balance_currency, sort_order, balance_sheet_classification, created_at, updated_at, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23, NOW(), NOW(), $22, $22)
+       RETURNING id, code, name_en, name_ar, account_type, balance_sheet_classification`,
+      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, currencyRestriction || null, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, openingBalanceCurrency || 'LBP', sortOrder, (request as any).user.userId, balanceSheetClassification ?? null]
     );
 
-    reply.code(201).send(result.rows[0]);
+    reply.code(201).send(accountSummary(result.rows[0]));
+  });
+
+  // Set or clear an asset or liability account's current / non-current classification.
+  fastify.patch('/entities/:entityId/accounts/:accountId/classification', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), accountId: z.string().uuid() }),
+      body: z.object({ balanceSheetClassification: BalanceSheetClassificationSchema }),
+      response: {
+        200: z.object({
+          id: z.string().uuid(),
+          code: z.string(),
+          nameEn: z.string(),
+          nameAr: z.string(),
+          accountType: z.string(),
+          balanceSheetClassification: BalanceSheetClassificationSchema,
+        }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+      },
+      tags: ['Chart of Accounts'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
+  }, async (request, reply) => {
+    const { entityId, accountId } = request.params;
+    const { balanceSheetClassification } = request.body;
+
+    const found = await fastify.pg.query(
+      `SELECT a.account_type FROM account a
+       JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+       JOIN legal_entity le ON le.id = c.legal_entity_id
+       WHERE a.id = $1 AND c.legal_entity_id = $2 AND le.tenant_id = $3`,
+      [accountId, entityId, request.tenantContext!.tenantId]
+    );
+    if (found.rows.length === 0) {
+      reply.code(404).send({ error: 'Account not found' });
+      return;
+    }
+    if (balanceSheetClassification && !CLASSIFIABLE_TYPES.includes(found.rows[0].account_type)) {
+      reply.code(400).send({ error: 'Only asset and liability accounts can be current or non-current' });
+      return;
+    }
+
+    const result = await fastify.pg.query(
+      `UPDATE account SET balance_sheet_classification = $2, updated_at = NOW(), updated_by = $3
+       WHERE id = $1
+       RETURNING id, code, name_en, name_ar, account_type, balance_sheet_classification`,
+      [accountId, balanceSheetClassification, (request as any).user.userId]
+    );
+    reply.send(accountSummary(result.rows[0]));
   });
 
   fastify.get('/entities/:entityId/accounts', {
@@ -295,6 +377,7 @@ export async function accountingRoutes(fastify: any) {
             activeFrom: z.string(),
             activeTo: z.string().nullable(),
             parentId: z.string().uuid().nullable(),
+            balanceSheetClassification: BalanceSheetClassificationSchema,
           })),
           nextCursor: z.string().uuid().nullable(),
         }),
@@ -318,7 +401,7 @@ export async function accountingRoutes(fastify: any) {
     }
     const coaId = coaResult.rows[0].id;
 
-    let query = 'SELECT id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, parent_id FROM account WHERE chart_of_accounts_id = $1';
+    let query = 'SELECT id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, parent_id, balance_sheet_classification FROM account WHERE chart_of_accounts_id = $1';
     const params: unknown[] = [coaId];
 
     if (isActive !== undefined) {
@@ -359,6 +442,7 @@ export async function accountingRoutes(fastify: any) {
         activeFrom: a.active_from,
         activeTo: a.active_to,
         parentId: a.parent_id,
+        balanceSheetClassification: a.balance_sheet_classification,
       })),
       nextCursor,
     });
@@ -1625,8 +1709,8 @@ export async function accountingRoutes(fastify: any) {
         200: z.object({
           reportDate: z.string(),
           currency: z.string(),
-          assets: z.object({ accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })), total: z.number() }),
-          liabilities: z.object({ accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })), total: z.number() }),
+          assets: ClassifiedSectionSchema,
+          liabilities: ClassifiedSectionSchema,
           equity: z.object({
             accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })),
             currentEarnings: z.number(),
@@ -1672,13 +1756,13 @@ export async function accountingRoutes(fastify: any) {
     // Every journal that reached the ledger: posted_at is set on POSTED journals
     // and stays set when a journal is later REVERSED (its reversal offsets it).
     const result = await fastify.pg.query(
-      `SELECT a.code AS account_code, a.name_en AS account_name, a.account_type,
+      `SELECT a.code AS account_code, a.name_en AS account_name, a.account_type, a.balance_sheet_classification,
               SUM(jl.debit_func)::text AS debit, SUM(jl.credit_func)::text AS credit
        FROM journal_line jl
        JOIN journal_header jh ON jh.id = jl.journal_id
        JOIN account a ON a.id = jl.account_id
        WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $2::date
-       GROUP BY a.id, a.code, a.name_en, a.account_type
+       GROUP BY a.id, a.code, a.name_en, a.account_type, a.balance_sheet_classification
        ORDER BY a.code`,
       [entityId, asOf]
     );
@@ -1686,12 +1770,19 @@ export async function accountingRoutes(fastify: any) {
     const sheet = buildBalanceSheet(result.rows);
     const lines = (l: Array<{ accountCode: string; accountName: string; amount: Money }>) =>
       l.map((x) => ({ ...x, amount: Money.toNumber(x.amount) }));
+    const group = (g: StatementGroup) => ({ accounts: lines(g.accounts), total: Money.toNumber(g.total) });
+    const section = (c: ClassifiedSection) => ({
+      current: group(c.current),
+      nonCurrent: group(c.nonCurrent),
+      unclassified: group(c.unclassified),
+      total: Money.toNumber(c.total),
+    });
 
     reply.send({
       reportDate: asOf,
       currency: baseCurrency,
-      assets: { accounts: lines(sheet.assets.accounts), total: Money.toNumber(sheet.assets.total) },
-      liabilities: { accounts: lines(sheet.liabilities.accounts), total: Money.toNumber(sheet.liabilities.total) },
+      assets: section(sheet.assets),
+      liabilities: section(sheet.liabilities),
       equity: {
         accounts: lines(sheet.equity.accounts),
         currentEarnings: Money.toNumber(sheet.equity.currentEarnings),
