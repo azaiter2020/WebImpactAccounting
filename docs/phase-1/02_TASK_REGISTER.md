@@ -106,7 +106,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 | T-038 | F-28 | Event-driven posting: rules, account resolution, FX conversion | Backend | IN_PROGRESS | T-034, T-015 | 21 | — | Posting-rule create/list only. Subledger postings (AR/AP invoices) don't resolve accounts through rules | N |
 | T-039 | F-29 | Posting rule versioning, effective dates, conditions | Backend | IN_PROGRESS | T-038 | 13 | — | Journals store a `posting_rule_version`. No versioning logic | N |
 | T-040 | F-30 | Subledger reconciliation interfaces (AR/AP/Inv/Assets/Payroll) | Backend | IN_PROGRESS | T-017, T-038 | 13 | — | `ar-ap-reconciliation` and `inventory-reconciliation` endpoints. Assets and payroll missing; untested | N |
-| T-041 | F-31 | Trial Balance report with drill-down to journal lines | Backend | IN_PROGRESS | T-034 | 8 | — | `GET /entities/:entityId/reports/trial-balance`. No drill-down; untested | N |
+| T-041 | F-31 | Trial Balance report with drill-down to journal lines | Backend | IN_PROGRESS | T-034 | 8 | — | `GET /entities/:entityId/reports/trial-balance`. Returned 500 on every call until 2026-12-07 (entity id passed twice); fixed, and it now counts reversed journals. Closing balances tested (`balance-sheet.test.ts`); opening/period split wrong (G-18). No drill-down | N |
 | T-042 | F-41 | RTL visual regression tests (Playwright + pixel diff) | Frontend | NOT_STARTED | T-025 | 8 | — | — | N |
 
 ---
@@ -115,7 +115,7 @@ Test baseline: root `npm test` passes. API: 33 integration tests (identity, tena
 
 | Task ID | Story | Title | Owner | Status | Deps | Est | Actual | Evidence | DoD |
 |---------|-------|-------|-------|--------|------|-----|--------|----------|-----|
-| T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | IN_PROGRESS | T-041 | 13 | — | Balance sheet endpoint only (untested). No P&L, cash flow or equity statement | N |
+| T-043 | F-32 | Balance Sheet, P&L, Cash Flow, Equity (configurable layout) | Backend | IN_PROGRESS | T-041 | 13 | — | Balance sheet: Assets = Liabilities + Equity incl. unclosed earnings, contra balances kept, as of a date or period end, functional currency (`balance-sheet.ts`, `balance-sheet.test.ts`). No current/non-current split (G-19). No P&L, cash flow or equity statement | N |
 | T-044 | F-33 | Report versioning, parameters recorded, reproducibility | Backend | IN_PROGRESS | T-043 | 8 | — | Report definition/schedule/run routes in `modules/consolidation-reporting-integrations`. Reproducibility unverified | N |
 | T-045 | F-45 | pgBackRest config, PITR test, restore rehearsal script | DevOps | IN_PROGRESS | T-005 | 8 | — | `scripts/backup-restore-rehearsal.sh`: pg_dump/restore with table, sequence and audit-chain verification, run in CI on a seeded database. No pgBackRest or PITR yet | N |
 | T-046 | F-08 | Subscription management, feature flags | Backend | IN_PROGRESS | T-010 | 5 | — | Entitlement/feature-flag tables in the platform migration. No management API beyond tenant configure | N |
@@ -228,11 +228,13 @@ Counts cover the 48 engineering tasks (T-001 to T-048).
 | G-9 | Consolidation routes have no `:entityId`, so they get no entity-ownership check | T-021 | RLS still applies. Add a group-ownership check |
 | G-10 | ~~Every system role is granted every permission~~ | T-030 | **Fixed 2026-12-07**: per-role bundles (migration `20261207120000`); platform operator bypass removed |
 | G-11 | Audit appends are serialized per tenant until commit (advisory lock for the hash chain) | T-019 | Fine at current volumes; revisit if write throughput per tenant becomes a bottleneck |
-| G-13 | Balance sheet `balanced` flag uses the wrong identity (adds liabilities to assets, ignores current-year profit, drops contra-balances) | T-043 | Arithmetic is now exact; the formula itself still needs fixing |
+| G-13 | ~~Balance sheet `balanced` flag uses the wrong identity (adds liabilities to assets, ignores current-year profit, drops contra-balances)~~ | T-043 | **Fixed 2026-12-07**: also honours the as-of date/period, reports in the entity's currency, and counts REVERSED journals (reports used to count only `status = 'POSTED'`, dropping a reversed original but keeping its reversal) |
 | G-14 | Amounts travel as JSON numbers, which hold ~15-16 significant digits | T-006, API contracts | Fine below ~10^11 at 4 dp. To carry larger LBP amounts exactly, accept and return decimal strings (needs a web-app change) |
 | G-15 | ~~Partial journal reversals take amounts from the request with no balance check, and don't swap debit/credit~~ | T-034 | **Fixed 2026-12-07**: `modules/accounting/reversal.ts`. Each line must belong to the journal, appear once, stay on its side and not exceed it; the reversal must balance exactly; transaction amounts and tax scale with the share reversed. Checked before anything is written |
 | G-16 | ~~Reversal marked the original `REVERSED` when the DRAFT reversal was created, so a journal could be reversed only once~~ | T-034 | **Fixed 2026-12-07**: the original stays POSTED until posted reversals cover every line (checked when a reversal posts, in the same transaction). Several partial reversals allowed; amounts in reversals still in progress are reserved, cancelled/rejected ones release theirs. `reverses_journal_id` links a reversal to its original. The reverse response now returns `reversesJournalId` (it used to return the original's id as `reversalJournalId`). Reject/cancel routes added the same day |
 | G-17 | ~~No route to edit a DRAFT or REJECTED journal~~ | T-034 | **Fixed 2026-12-07**: `PUT /journals/:id` (full replacement, `accounting.journal.update`), same checks as create, manual journals only. New SoD rule: the last editor can't approve (API + trigger) |
+| G-18 | Trial balance opening/period columns compare each journal's date with its own period, so opening is always 0 and a `periodId` filter shows that period only | T-041 | Compute opening as everything before the selected period's start (or the as-of date's period) |
+| G-19 | Accounts have no current/non-current classification, so the balance sheet lists each section flat | T-043, T-017 | Add a classification to accounts (or report layouts, F-32) |
 
 ### Built beyond the Phase 1 plan (commit `debab4e`)
 

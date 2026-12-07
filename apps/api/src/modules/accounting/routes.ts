@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
+import { buildBalanceSheet } from './balance-sheet.js';
 
 /**
  * After reversal `reversalId` of journal `originalId` posts: if posted
@@ -1557,7 +1558,9 @@ export async function accountingRoutes(fastify: any) {
         LEFT JOIN journal_header jh ON jl.journal_id = jh.id
         LEFT JOIN period p ON jh.period_id = p.id
         WHERE coa.legal_entity_id = $1
-          AND jh.status = 'POSTED'
+          -- posted_at stays set when a posted journal is later REVERSED; its
+          -- entries still count (the posted reversal offsets them).
+          AND jh.posted_at IS NOT NULL
           ${dateFilter}
         GROUP BY a.id, a.code, a.name_en, a.name_ar, a.account_type
       )
@@ -1578,7 +1581,7 @@ export async function accountingRoutes(fastify: any) {
       ORDER BY account_code
     `;
 
-    const params = [entityId, ...dateParams];
+    const params = dateParams; // already starts with entityId ($1)
     const result = await fastify.pg.query(query, params);
 
     let totalOpeningDebit = new Decimal(0);
@@ -1635,106 +1638,81 @@ export async function accountingRoutes(fastify: any) {
         200: z.object({
           reportDate: z.string(),
           currency: z.string(),
-          assets: z.object({
-            current: z.array(z.object({
-              accountCode: z.string(),
-              accountName: z.string(),
-              amount: z.number(),
-            })),
-            nonCurrent: z.array(z.object({
-              accountCode: z.string(),
-              accountName: z.string(),
-              amount: z.number(),
-            })),
+          assets: z.object({ accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })), total: z.number() }),
+          liabilities: z.object({ accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })), total: z.number() }),
+          equity: z.object({
+            accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number() })),
+            currentEarnings: z.number(),
             total: z.number(),
           }),
-          liabilities: z.object({
-            current: z.array(z.object({
-              accountCode: z.string(),
-              accountName: z.string(),
-              amount: z.number(),
-            })),
-            nonCurrent: z.array(z.object({
-              accountCode: z.string(),
-              accountName: z.string(),
-              amount: z.number(),
-            })),
-            total: z.number(),
-          }),
-          equity: z.array(z.object({
-            accountCode: z.string(),
-            accountName: z.string(),
-            amount: z.number(),
-          })),
-          totalEquity: z.number(),
+          totalLiabilitiesAndEquity: z.number(),
+          difference: z.number(),
           balanced: z.boolean(),
         }),
+        400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
   }, async (request, reply) => {
-    // Simplified balance sheet - in production, use report layouts and mappings
     const { entityId } = request.params;
+    const { periodId, accountingDate, currency } = request.query;
 
-    const query = `
-      SELECT a.code as account_code, a.name_en as account_name, a.account_type,
-             COALESCE(SUM(jl.debit_func), 0) - COALESCE(SUM(jl.credit_func), 0) as balance
-      FROM account a
-      JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
-      LEFT JOIN journal_line jl ON a.id = jl.account_id
-      LEFT JOIN journal_header jh ON jl.journal_id = jh.id
-      WHERE coa.legal_entity_id = $1 AND jh.status = 'POSTED'
-      GROUP BY a.id, a.code, a.name_en, a.account_type
-      HAVING COALESCE(SUM(jl.debit_func), 0) - COALESCE(SUM(jl.credit_func), 0) != 0
-      ORDER BY a.code
-    `;
-
-    const result = await fastify.pg.query(query, [entityId]);
-
-    // Totals are summed exactly as decimals and converted to numbers only for the response.
-    const assets: any = { current: [], nonCurrent: [], total: 0 };
-    const liabilities: any = { current: [], nonCurrent: [], total: 0 };
-    const equity: any[] = [];
-    let assetsTotal = Money.ZERO;
-    let liabilitiesTotal = Money.ZERO;
-    let totalEquity = Money.ZERO;
-
-    for (const row of result.rows) {
-      const balance = Money.of(row.balance);
-      const account = { accountCode: row.account_code, accountName: row.account_name, amount: Money.toNumber(Money.abs(balance)) };
-
-      if (row.account_type === 'ASSET') {
-        if (Money.isPositive(balance)) {
-          assets.current.push(account);
-          assetsTotal = Money.add(assetsTotal, balance);
-        }
-      } else if (row.account_type === 'LIABILITY') {
-        if (Money.isNegative(balance)) {
-          liabilities.current.push(account);
-          liabilitiesTotal = Money.add(liabilitiesTotal, Money.abs(balance));
-        }
-      } else if (row.account_type === 'EQUITY') {
-        equity.push(account);
-        totalEquity = Money.add(totalEquity, balance);
-      }
+    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const baseCurrency = entity.rows[0].base_currency as string;
+    if (currency && currency !== baseCurrency) {
+      reply.code(400).send({ error: `The balance sheet is only available in the entity's functional currency (${baseCurrency})` });
+      return;
     }
-    assets.total = Money.toNumber(assetsTotal);
-    liabilities.total = Money.toNumber(liabilitiesTotal);
 
-    // TODO(G-13): this comparison predates the Money fix and is not a correct
-    // balance sheet identity (see the task register); only the float maths changed.
-    const balanced = Money.isZero(Money.sub(Money.add(assetsTotal, liabilitiesTotal), totalEquity));
+    // As of: the given date, else the end of the given period, else today.
+    let asOf = accountingDate ?? new Date().toISOString().slice(0, 10);
+    if (!accountingDate && periodId) {
+      const period = await fastify.pg.query(
+        `SELECT p.end_date::text AS end_date FROM period p
+         JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+         WHERE p.id = $1 AND fc.legal_entity_id = $2`,
+        [periodId, entityId]
+      );
+      if (period.rows.length === 0) {
+        reply.code(400).send({ error: 'Period not found for this entity' });
+        return;
+      }
+      asOf = period.rows[0].end_date;
+    }
+
+    // Every journal that reached the ledger: posted_at is set on POSTED journals
+    // and stays set when a journal is later REVERSED (its reversal offsets it).
+    const result = await fastify.pg.query(
+      `SELECT a.code AS account_code, a.name_en AS account_name, a.account_type,
+              SUM(jl.debit_func)::text AS debit, SUM(jl.credit_func)::text AS credit
+       FROM journal_line jl
+       JOIN journal_header jh ON jh.id = jl.journal_id
+       JOIN account a ON a.id = jl.account_id
+       WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $2::date
+       GROUP BY a.id, a.code, a.name_en, a.account_type
+       ORDER BY a.code`,
+      [entityId, asOf]
+    );
+
+    const sheet = buildBalanceSheet(result.rows);
+    const lines = (l: Array<{ accountCode: string; accountName: string; amount: Money }>) =>
+      l.map((x) => ({ ...x, amount: Money.toNumber(x.amount) }));
 
     reply.send({
-      reportDate: new Date().toISOString().split('T')[0],
-      currency: 'LBP',
-      assets,
-      liabilities,
-      equity,
-      totalEquity: Money.toNumber(totalEquity),
-      balanced,
+      reportDate: asOf,
+      currency: baseCurrency,
+      assets: { accounts: lines(sheet.assets.accounts), total: Money.toNumber(sheet.assets.total) },
+      liabilities: { accounts: lines(sheet.liabilities.accounts), total: Money.toNumber(sheet.liabilities.total) },
+      equity: {
+        accounts: lines(sheet.equity.accounts),
+        currentEarnings: Money.toNumber(sheet.equity.currentEarnings),
+        total: Money.toNumber(sheet.equity.total),
+      },
+      totalLiabilitiesAndEquity: Money.toNumber(sheet.totalLiabilitiesAndEquity),
+      difference: Money.toNumber(sheet.difference),
+      balanced: sheet.balanced,
     });
   });
 }
