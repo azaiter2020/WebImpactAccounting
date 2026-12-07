@@ -62,9 +62,10 @@ export interface StatementLayoutLine {
  * codes unique, each line complete for its kind and allowed on the
  * statement, totals referring to amount lines without a cycle, ranges in
  * order, and each account picked by id on one line only and belonging to the
- * entity (`knownAccountIds`).
+ * entity (`knownAccountIds`). A tenant template (`knownAccountIds` null) runs
+ * on every entity's chart, so it picks accounts by code range only.
  */
-export function validateLayout(lines: StatementLayoutLine[], knownAccountIds: Set<string>, statement: LayoutStatementKind): string[] {
+export function validateLayout(lines: StatementLayoutLine[], knownAccountIds: Set<string> | null, statement: LayoutStatementKind): string[] {
   const errors: string[] = [];
   const byCode = new Map<string, StatementLayoutLine>();
   for (const line of lines) {
@@ -101,8 +102,11 @@ export function validateLayout(lines: StatementLayoutLine[], knownAccountIds: Se
       for (const r of line.accountRanges ?? []) {
         if (r.from > r.to) errors.push(`Line ${line.code}: range ${r.from} to ${r.to} ends before it starts`);
       }
-      for (const id of line.accountIds ?? []) {
-        if (!knownAccountIds.has(id)) errors.push(`Line ${line.code}: account ${id} is not in this entity's chart of accounts`);
+      if (knownAccountIds === null && line.accountIds?.length) {
+        errors.push(`Line ${line.code}: a template applies to every entity, so it picks accounts by code range, not by id`);
+      }
+      for (const id of knownAccountIds ? line.accountIds ?? [] : []) {
+        if (!knownAccountIds!.has(id)) errors.push(`Line ${line.code}: account ${id} is not in this entity's chart of accounts`);
         else if (pickedBy.has(id) && pickedBy.get(id) !== line.code) errors.push(`Account ${id} is on lines ${pickedBy.get(id)} and ${line.code}`);
         pickedBy.set(id, line.code);
       }

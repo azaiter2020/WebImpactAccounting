@@ -73,6 +73,9 @@ describe('validateLayout', () => {
       'Column A shows equity movements (credit - debit); leave balance out',
       'Unclosed earnings can go in one column only, not E1 and E2',
     ]);
+    // A template runs on every entity's chart: code ranges only.
+    expect(validateLayout([accountsLine('A', 'DEBIT', [], { accountIds: ['x'] })], null, 'BALANCE_SHEET'))
+      .toEqual(['Line A: a template applies to every entity, so it picks accounts by code range, not by id']);
     // A column of unclosed earnings alone needs no accounts.
     expect(validateLayout([{ code: 'E', label: 'E', kind: 'ACCOUNTS', unclosedEarnings: true }], new Set(), 'CHANGES_IN_EQUITY')).toEqual([]);
   });
@@ -488,5 +491,108 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(cf.body.problems).toEqual(['Line A shows the cash effect of its accounts (credit - debit); leave balance out']);
     const soce = await save({ code: 'SOCE-BAD', statement: 'CHANGES_IN_EQUITY', name: 'Bad', lines: [{ code: 'H', label: 'H', kind: 'HEADING' }] });
     expect(soce.body.problems).toEqual(['Changes in equity lines are columns, so heading H has no place']);
+  });
+  it('runs a tenant template on every entity, unless the entity has its own layout of that code', async () => {
+    // A second entity of the tenant: cash 70 from sales in December.
+    const sister = (await data.owner.query(
+      `INSERT INTO legal_entity (tenant_id, name, legal_name, base_currency) VALUES ($1, 'Sister', 'Sister', 'USD') RETURNING id`, [T.tenantId]
+    )).rows[0].id;
+    const sisterYear = (await data.owner.query(
+      `INSERT INTO fiscal_calendar (legal_entity_id, name, year, start_date, end_date) VALUES ($1, 'FY2026', 2026, '2026-01-01', '2026-12-31') RETURNING id`, [sister]
+    )).rows[0].id;
+    const sisterPeriod = (await data.owner.query(
+      `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state) VALUES ($1, 12, '2026-12-01', '2026-12-31', 'OPEN') RETURNING id`, [sisterYear]
+    )).rows[0].id;
+    const sisterCoa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Sister') RETURNING id`, [sister])).rows[0].id;
+    const sisterAccounts: Record<string, string> = {};
+    for (const [code, type, normal] of [['1000', 'ASSET', 'DEBIT'], ['4000', 'REVENUE', 'CREDIT']]) {
+      sisterAccounts[code!] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [sisterCoa, code, type, normal]
+      )).rows[0].id;
+    }
+    const jid = (await data.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date,
+         period_id, transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, posted_at)
+       VALUES ($1, $2, 'SIS-1', 'MANUAL', '2026-12-10', '2026-12-10', $3, 'USD', 1, 'USD', 'SIS-1', $4, 'POSTED', NOW()) RETURNING id`,
+      [T.tenantId, sister, sisterPeriod, randomUUID()]
+    )).rows[0].id;
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 1, $2, 70, 0, 'USD', 1), ($1, 2, $3, 0, 70, 'USD', 1)`,
+      [jid, sisterAccounts['1000'], sisterAccounts['4000']]
+    );
+
+    const saveTemplate = (body: object, as = token) => call(app, 'POST', '/statement-layout-templates', { token: as, body });
+    const template = (cashTo: string) => ({
+      code: 'BS-GROUP', statement: 'BALANCE_SHEET', name: 'Group balance sheet', lines: [
+        { code: 'CASH', label: 'Cash', kind: 'ACCOUNTS', balance: 'DEBIT', accountRanges: [{ from: '1000', to: cashTo }] },
+        { code: 'ERN', label: 'Earnings', kind: 'ACCOUNTS', balance: 'CREDIT', accountRanges: [{ from: '4000', to: '6999' }] },
+        { code: 'CHECK', label: 'Check', kind: 'TOTAL', formula: [{ line: 'CASH', sign: 1 }, { line: 'ERN', sign: -1 }] },
+      ],
+    });
+
+    const v1 = await saveTemplate(template('1099'));
+    expect(v1.status).toBe(201);
+    expect(v1.body).toMatchObject({ scope: 'TENANT', code: 'BS-GROUP', version: 1 });
+
+    const sisterRun = await call(app, 'GET', `/entities/${sister}/reports/statement-layouts/BS-GROUP?accountingDate=2026-12-31`, { token });
+    expect(sisterRun.status).toBe(200);
+    expect(sisterRun.body.layout).toMatchObject({ id: v1.body.id, scope: 'TENANT', version: 1 });
+    expect(amounts(sisterRun.body.lines)).toEqual({ CASH: 70, ERN: 70, CHECK: 0 });
+    // The same template on the first entity, whose cash is 1080.
+    const mainRun = await run('BS-GROUP', 'accountingDate=2026-12-31');
+    expect(mainRun.body.layout.scope).toBe('TENANT');
+    expect(amounts(mainRun.body.lines)).toMatchObject({ CASH: 1080 });
+    expect(mainRun.body.complete).toBe(false);
+
+    // The first entity's own layout of the code takes the template's place there only.
+    const own = await save({ ...template('1999'), name: 'Our balance sheet' });
+    expect(own.body).toMatchObject({ scope: 'ENTITY', version: 1 });
+    expect((await run('BS-GROUP', 'accountingDate=2026-12-31')).body.layout).toMatchObject({ id: own.body.id, scope: 'ENTITY' });
+    expect((await call(app, 'GET', `/entities/${sister}/reports/statement-layouts/BS-GROUP?accountingDate=2026-12-31`, { token })).body.layout.scope).toBe('TENANT');
+
+    // Templates version on their own; an old version still runs.
+    const v2 = await saveTemplate(template('1999'));
+    expect(v2.body).toMatchObject({ scope: 'TENANT', version: 2 });
+    expect((await call(app, 'GET', `/entities/${sister}/reports/statement-layouts/BS-GROUP?accountingDate=2026-12-31&version=1`, { token })).body.layout.id).toBe(v1.body.id);
+
+    const templates = await call(app, 'GET', '/statement-layout-templates', { token: clerkToken });
+    expect(templates.body.layouts.map((l: any) => [l.code, l.version, l.scope])).toEqual([['BS-GROUP', 2, 'TENANT']]);
+    expect((await call(app, 'GET', '/statement-layout-templates?code=BS-GROUP', { token })).body.layouts.map((l: any) => l.version)).toEqual([2, 1]);
+    // What each entity can run: its own layouts, and the templates it has none of its own for.
+    const sisterList = await call(app, 'GET', `/entities/${sister}/statement-layouts`, { token });
+    expect(sisterList.body.layouts.map((l: any) => [l.code, l.version, l.scope])).toEqual([['BS-GROUP', 2, 'TENANT']]);
+    expect((await call(app, 'GET', `/entities/${sister}/statement-layouts?code=BS-GROUP`, { token })).body.layouts.map((l: any) => l.version)).toEqual([2, 1]);
+    const mainList = await call(app, 'GET', `/entities/${T.entityId}/statement-layouts?code=BS-GROUP`, { token });
+    expect(mainList.body.layouts.map((l: any) => [l.version, l.scope])).toEqual([[1, 'ENTITY']]);
+
+    const read = await call(app, 'GET', `/statement-layout-templates/${v2.body.id}`, { token });
+    expect(read.body).toMatchObject({ scope: 'TENANT', version: 2, lines: [expect.objectContaining({ code: 'CASH' }), expect.anything(), expect.anything()] });
+    expect((await call(app, 'GET', `/entities/${sister}/statement-layouts/${v2.body.id}`, { token })).status).toBe(200);
+    expect((await call(app, 'GET', `/statement-layout-templates/${own.body.id}`, { token })).status).toBe(404);
+    expect((await call(app, 'GET', `/entities/${sister}/statement-layouts/${own.body.id}`, { token })).status).toBe(404);
+  });
+
+  it('keeps templates to code ranges, a code to one statement, and template saving to account managers', async () => {
+    const byId = await call(app, 'POST', '/statement-layout-templates', { token, body: {
+      code: 'T-IDS', statement: 'PROFIT_AND_LOSS', name: 'Ids', lines: [
+        { code: 'A', label: 'A', kind: 'ACCOUNTS', balance: 'CREDIT', accountIds: [accounts['4000']] },
+      ],
+    } });
+    expect(byId.status).toBe(400);
+    expect(byId.body.problems).toEqual(['Line A: a template applies to every entity, so it picks accounts by code range, not by id']);
+
+    // PL-MGMT is an entity P&L layout, BS-GROUP a balance sheet template.
+    const asTemplate = await call(app, 'POST', '/statement-layout-templates', { token, body: { ...balanceSheet, code: 'PL-MGMT' } });
+    expect(asTemplate.body.error).toBe('Layout PL-MGMT is a PROFIT_AND_LOSS layout; its versions cannot change statement');
+    const asEntity = await save({
+      ...profitAndLoss([{ code: 'S', label: 'S', kind: 'ACCOUNTS', balance: 'CREDIT', accountRanges: [{ from: '4000', to: '4999' }] }]),
+      code: 'BS-GROUP',
+    });
+    expect(asEntity.body.error).toBe('Layout BS-GROUP is a BALANCE_SHEET layout; its versions cannot change statement');
+
+    const clerk = await call(app, 'POST', '/statement-layout-templates', { token: clerkToken, body: { ...balanceSheet, code: 'CLERK-T' } });
+    expect(clerk.status).toBe(403);
   });
 });

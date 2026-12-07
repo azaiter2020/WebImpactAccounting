@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
-import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { requireEntityContext, requireTenantContext } from '../../middleware/tenant-context.js';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
 import {
   addEquityLayoutComparison, addLayoutComparison, buildLayoutStatement, cashReconciliation, cashReconciliationBody,
@@ -31,6 +31,8 @@ const LayoutLineSchema = z.object({
 
 const LayoutSummarySchema = z.object({
   id: z.string().uuid(),
+  // ENTITY: the entity's own layout; TENANT: a template every entity of the tenant can run.
+  scope: z.enum(['ENTITY', 'TENANT']),
   code: z.string(),
   version: z.number().int(),
   statement: z.enum(LAYOUT_STATEMENTS),
@@ -109,64 +111,70 @@ const EquityLayoutBodySchema = z.object({
 const ErrorSchema = z.object({ error: z.string() });
 
 type LayoutRow = {
-  id: string; code: string; version: number; statement: LayoutStatementKind; name: string; name_ar: string | null;
+  id: string; legal_entity_id: string | null; code: string; version: number; statement: LayoutStatementKind; name: string; name_ar: string | null;
   framework: (typeof FRAMEWORKS)[number] | null; lines?: StatementLayoutLine[]; created_by: string; created_at: Date;
 };
-const LAYOUT_COLUMNS = 'id, code, version, statement, name, name_ar, framework, created_by, created_at';
+const LAYOUT_COLUMNS = 'id, legal_entity_id, code, version, statement, name, name_ar, framework, created_by, created_at';
 const summary = (r: LayoutRow) => ({
-  id: r.id, code: r.code, version: r.version, statement: r.statement, name: r.name, nameAr: r.name_ar,
+  id: r.id, scope: (r.legal_entity_id === null ? 'TENANT' : 'ENTITY') as 'TENANT' | 'ENTITY', code: r.code, version: r.version, statement: r.statement, name: r.name, nameAr: r.name_ar,
   framework: r.framework, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
 });
 
+const SaveLayoutSchema = z.object({
+  code: z.string().min(1).max(50).regex(/^[A-Za-z0-9_.-]+$/, 'Use letters, digits, ".", "_" and "-"'),
+  statement: z.enum(LAYOUT_STATEMENTS),
+  name: z.string().min(1).max(255),
+  nameAr: z.string().max(255).nullable().optional(),
+  framework: z.enum(FRAMEWORKS).nullable().optional(),
+  lines: z.array(LayoutLineSchema).min(1).max(500),
+});
+type SaveLayout = { code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null; framework?: string | null; lines: StatementLayoutLine[] };
+
+/**
+ * The entity's layouts of a code when it has any, else the tenant's template
+ * of that code: a SQL condition on statement_layout, for tenant $1, entity $2
+ * and code $3.
+ */
+const APPLICABLE = `tenant_id = $1 AND code = $3 AND legal_entity_id IS NOT DISTINCT FROM (
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM statement_layout WHERE legal_entity_id = $2 AND code = $3) THEN $2::uuid END)`;
+
 /**
  * Statement layouts (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §8.2): an
- * entity's own presentation of the balance sheet or the P&L, versioned, and
- * the statement run on one.
+ * entity's own presentation of a statement, or a tenant-wide template every
+ * entity can run (an entity's layout under the same code takes its place),
+ * versioned, and the statement run on one.
  */
 export async function statementLayoutRoutes(fastify: any) {
-  // Saving under a new code makes version 1; under an existing code, the next
-  // version. Versions never change, so a report can be produced again from
-  // the version it named.
-  fastify.post('/entities/:entityId/statement-layouts', {
-    schema: {
-      params: z.object({ entityId: z.string().uuid() }),
-      body: z.object({
-        code: z.string().min(1).max(50).regex(/^[A-Za-z0-9_.-]+$/, 'Use letters, digits, ".", "_" and "-"'),
-        statement: z.enum(LAYOUT_STATEMENTS),
-        name: z.string().min(1).max(255),
-        nameAr: z.string().max(255).nullable().optional(),
-        framework: z.enum(FRAMEWORKS).nullable().optional(),
-        lines: z.array(LayoutLineSchema).min(1).max(500),
-      }),
-      response: {
-        201: LayoutSchema,
-        400: ErrorSchema.extend({ problems: z.array(z.string()).optional() }),
-        409: ErrorSchema,
-      },
-      tags: ['Reporting'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => {
-    const { entityId } = request.params;
-    const body = request.body as { code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null; framework?: string | null; lines: StatementLayoutLine[] };
+  /**
+   * Saves a layout as the next version of its code: an entity's (entityId) or
+   * the tenant's template (entityId null). A code stays on one statement
+   * across the template and the entities' layouts, since an entity's layout
+   * takes the template's place.
+   */
+  async function saveLayout(request: any, reply: any, entityId: string | null) {
+    const body = request.body as SaveLayout;
+    const tenantId = request.tenantContext!.tenantId as string;
 
-    const accounts = await fastify.pg.query(
+    const known = entityId === null ? null : new Set<string>((await fastify.pg.query(
       `SELECT a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1`,
       [entityId]
-    );
-    const problems = validateLayout(body.lines, new Set(accounts.rows.map((r: { id: string }) => r.id)), body.statement);
+    )).rows.map((r: { id: string }) => r.id));
+    const problems = validateLayout(body.lines, known, body.statement);
     if (problems.length > 0) {
       reply.code(400).send({ error: `The layout has ${problems.length} problem${problems.length === 1 ? '' : 's'}: ${problems.join('; ')}`, problems });
       return;
     }
 
-    const existing = await fastify.pg.query(
-      'SELECT statement FROM statement_layout WHERE legal_entity_id = $1 AND code = $2 LIMIT 1',
-      [entityId, body.code]
+    // A template's code against every entity's layouts; an entity's against its own and the template.
+    const clash = await fastify.pg.query(
+      `SELECT statement FROM statement_layout
+       WHERE tenant_id = $1 AND code = $2 AND statement <> $4
+         AND ($3::uuid IS NULL OR legal_entity_id = $3::uuid OR legal_entity_id IS NULL)
+       LIMIT 1`,
+      [tenantId, body.code, entityId, body.statement]
     );
-    if (existing.rows.length > 0 && existing.rows[0].statement !== body.statement) {
-      reply.code(400).send({ error: `Layout ${body.code} is a ${existing.rows[0].statement} layout; its versions cannot change statement` });
+    if (clash.rows.length > 0) {
+      reply.code(400).send({ error: `Layout ${body.code} is a ${clash.rows[0].statement} layout; its versions cannot change statement` });
       return;
     }
 
@@ -174,10 +182,11 @@ export async function statementLayoutRoutes(fastify: any) {
       const saved = await fastify.pg.query(
         `INSERT INTO statement_layout (tenant_id, legal_entity_id, code, version, statement, name, name_ar, framework, lines, created_by)
          SELECT $1::uuid, $2::uuid, $3::varchar, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8::jsonb, $9::uuid
-         FROM statement_layout WHERE legal_entity_id = $2::uuid AND code = $3::varchar
+         FROM statement_layout
+         WHERE tenant_id = $1::uuid AND legal_entity_id IS NOT DISTINCT FROM $2::uuid AND code = $3::varchar
          RETURNING ${LAYOUT_COLUMNS}, lines`,
         [
-          request.tenantContext!.tenantId, entityId, body.code, body.statement, body.name, body.nameAr ?? null,
+          tenantId, entityId, body.code, body.statement, body.name, body.nameAr ?? null,
           body.framework ?? null, JSON.stringify(body.lines), request.user.userId,
         ]
       );
@@ -190,9 +199,81 @@ export async function statementLayoutRoutes(fastify: any) {
       }
       throw err;
     }
+  }
+
+  const SaveResponses = {
+    201: LayoutSchema,
+    400: ErrorSchema.extend({ problems: z.array(z.string()).optional() }),
+    409: ErrorSchema,
+  };
+
+  // ---- Tenant templates ----
+
+  // A template picks accounts by code range only (account ids belong to one entity's chart).
+  fastify.post('/statement-layout-templates', {
+    schema: { body: SaveLayoutSchema, response: SaveResponses, tags: ['Reporting'], security: [{ bearerAuth: [] }] },
+    preHandler: [requireTenantContext, requirePermission('accounting.coa.manage')],
+  }, async (request: any, reply: any) => saveLayout(request, reply, null));
+
+  // The latest version of each template, or every version of one code.
+  fastify.get('/statement-layout-templates', {
+    schema: {
+      querystring: z.object({ code: z.string().max(50).optional(), statement: z.enum(LAYOUT_STATEMENTS).optional() }),
+      response: { 200: z.object({ layouts: z.array(LayoutSummarySchema) }) },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireTenantContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const { code, statement } = request.query;
+    const result = await fastify.pg.query(
+      `SELECT ${code ? '' : 'DISTINCT ON (code)'} ${LAYOUT_COLUMNS} FROM statement_layout
+       WHERE tenant_id = $1 AND legal_entity_id IS NULL AND ($2::text IS NULL OR code = $2) AND ($3::text IS NULL OR statement = $3)
+       ORDER BY code, version DESC`,
+      [request.tenantContext!.tenantId, code ?? null, statement ?? null]
+    );
+    reply.send({ layouts: result.rows.map(summary) });
   });
 
-  // The latest version of each layout, or every version of one code.
+  fastify.get('/statement-layout-templates/:templateId', {
+    schema: {
+      params: z.object({ templateId: z.string().uuid() }),
+      response: { 200: LayoutSchema, 404: ErrorSchema },
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireTenantContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const result = await fastify.pg.query(
+      `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND tenant_id = $2 AND legal_entity_id IS NULL`,
+      [request.params.templateId, request.tenantContext!.tenantId]
+    );
+    if (result.rows.length === 0) {
+      reply.code(404).send({ error: 'Statement layout template not found' });
+      return;
+    }
+    const row = result.rows[0] as LayoutRow;
+    reply.send({ ...summary(row), lines: row.lines });
+  });
+
+  // ---- Entity layouts ----
+  // Saving under a new code makes version 1; under an existing code, the next
+  // version. Versions never change, so a report can be produced again from
+  // the version it named.
+  fastify.post('/entities/:entityId/statement-layouts', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid() }),
+      body: SaveLayoutSchema,
+      response: SaveResponses,
+      tags: ['Reporting'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
+  }, async (request: any, reply: any) => saveLayout(request, reply, request.params.entityId));
+
+  // The layouts the entity can run: the latest version of each of its own,
+  // and of each template it has no layout of its own for. With code: every
+  // version of the one that applies.
   fastify.get('/entities/:entityId/statement-layouts', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
@@ -205,17 +286,19 @@ export async function statementLayoutRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const { entityId } = request.params;
     const { code, statement } = request.query;
+    const tenantId = request.tenantContext!.tenantId;
     const result = code
       ? await fastify.pg.query(
         `SELECT ${LAYOUT_COLUMNS} FROM statement_layout
-         WHERE legal_entity_id = $1 AND code = $2 AND ($3::text IS NULL OR statement = $3)
+         WHERE ${APPLICABLE} AND ($4::text IS NULL OR statement = $4)
          ORDER BY version DESC`,
-        [entityId, code, statement ?? null])
+        [tenantId, entityId, code, statement ?? null])
       : await fastify.pg.query(
+        // The entity's own sort before the template of the same code.
         `SELECT DISTINCT ON (code) ${LAYOUT_COLUMNS} FROM statement_layout
-         WHERE legal_entity_id = $1 AND ($2::text IS NULL OR statement = $2)
-         ORDER BY code, version DESC`,
-        [entityId, statement ?? null]);
+         WHERE tenant_id = $1 AND (legal_entity_id = $2 OR legal_entity_id IS NULL) AND ($3::text IS NULL OR statement = $3)
+         ORDER BY code, legal_entity_id IS NULL, version DESC`,
+        [tenantId, entityId, statement ?? null]);
     reply.send({ layouts: result.rows.map(summary) });
   });
 
@@ -229,9 +312,11 @@ export async function statementLayoutRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
   }, async (request: any, reply: any) => {
     const { entityId, layoutId } = request.params;
+    // The entity's own layouts and the tenant's templates.
     const result = await fastify.pg.query(
-      `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND legal_entity_id = $2`,
-      [layoutId, entityId]
+      `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout
+       WHERE id = $1 AND tenant_id = $3 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)`,
+      [layoutId, entityId, request.tenantContext!.tenantId]
     );
     if (result.rows.length === 0) {
       reply.code(404).send({ error: 'Statement layout not found' });
@@ -241,7 +326,8 @@ export async function statementLayoutRoutes(fastify: any) {
     reply.send({ ...summary(row), lines: row.lines });
   });
 
-  // A statement on a layout: its latest version, or the version given. A
+  // A statement on a layout: the entity's own layout of the code, else the
+  // tenant's template; its latest version, or the version given. A
   // balance sheet layout takes the balance sheet's date options, the others
   // the P&L's window options; compareTo as on those statements.
   // The response names the layout version, so the report can be run again.
@@ -285,9 +371,9 @@ export async function statementLayoutRoutes(fastify: any) {
 
     const found = await fastify.pg.query(
       `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout
-       WHERE legal_entity_id = $1 AND code = $2 AND ($3::int IS NULL OR version = $3)
+       WHERE ${APPLICABLE} AND ($4::int IS NULL OR version = $4)
        ORDER BY version DESC LIMIT 1`,
-      [entityId, code, version ?? null]
+      [request.tenantContext!.tenantId, entityId, code, version ?? null]
     );
     if (found.rows.length === 0) {
       reply.code(404).send({ error: version ? `Layout ${code} has no version ${version}` : `No statement layout ${code}` });
@@ -308,8 +394,9 @@ export async function statementLayoutRoutes(fastify: any) {
       const body = layoutStatementBody(buildLayoutStatement(layout.lines, balances, cash));
       return cash ? { ...body, cash: cashReconciliationBody(cashReconciliation(balances, cash)) } : body;
     };
-    const { id, code: layoutCode, version: layoutVersion, statement, name, name_ar, framework } = layout;
-    const head = { layout: { id, code: layoutCode, version: layoutVersion, statement, name, nameAr: name_ar, framework }, currency: baseCurrency };
+    const { createdBy: _by, createdAt: _at, ...layoutSummary } = summary(layout);
+    const { statement } = layout;
+    const head = { layout: layoutSummary, currency: baseCurrency };
 
     if (statement === 'BALANCE_SHEET') {
       if (yearToDate || fromDate || toDate) {
