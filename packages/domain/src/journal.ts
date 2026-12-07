@@ -43,6 +43,8 @@ export interface JournalHeader {
   cancellationReason: string | null;
   lastEditedBy: UUID | null;
   lastEditedAt: string | null;
+  /** Raised by one on every change; send it back when editing (optimistic concurrency). */
+  version: number;
   reversalReason: string | null;
 }
 

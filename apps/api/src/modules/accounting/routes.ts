@@ -82,8 +82,10 @@ const CreateJournalSchema = z.object({
 });
 
 /** Editing a draft replaces its header fields and all its lines. */
-const UpdateJournalSchema = CreateJournalSchema.omit({ idempotencyKey: true });
-type JournalDraft = z.infer<typeof UpdateJournalSchema>;
+const JournalDraftSchema = CreateJournalSchema.omit({ idempotencyKey: true });
+type JournalDraft = z.infer<typeof JournalDraftSchema>;
+/** expectedVersion: the version the client loaded; the edit fails with 409 if it has changed. */
+const UpdateJournalSchema = JournalDraftSchema.extend({ expectedVersion: z.number().int().positive() });
 
 const JournalParamsSchema = z.object({
   id: z.string().uuid(),
@@ -465,6 +467,7 @@ export async function accountingRoutes(fastify: any) {
           journalNumber: z.string(),
           status: z.string(),
           accountingDate: z.string(),
+          version: z.number().int(),
         }),
       },
       tags: ['Journals'],
@@ -488,7 +491,7 @@ export async function accountingRoutes(fastify: any) {
 
     // Check idempotency
     const existing = await fastify.pg.query(
-      'SELECT id, journal_number FROM journal_header WHERE idempotency_key = $1 AND legal_entity_id = $2',
+      'SELECT id, journal_number, version FROM journal_header WHERE idempotency_key = $1 AND legal_entity_id = $2',
       [idempotencyKey, entityId]
     );
     if (existing.rows.length > 0) {
@@ -497,6 +500,7 @@ export async function accountingRoutes(fastify: any) {
         journalNumber: existing.rows[0].journal_number,
         status: 'DRAFT',
         accountingDate,
+        version: existing.rows[0].version,
       });
       return;
     }
@@ -525,7 +529,7 @@ export async function accountingRoutes(fastify: any) {
       const headerResult = await client.query(
         `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DRAFT', $15, $16, $17, NOW())
-         RETURNING id, journal_number, status, accounting_date`,
+         RETURNING id, journal_number, status, accounting_date, version`,
         [
           (request as any).tenantContext.tenantId,
           entityId,
@@ -557,6 +561,7 @@ export async function accountingRoutes(fastify: any) {
       journalNumber: journal.journal_number,
       status: journal.status,
       accountingDate: journal.accounting_date,
+      version: journal.version,
     });
   });
 
@@ -574,9 +579,11 @@ export async function accountingRoutes(fastify: any) {
           journalNumber: z.string(),
           status: z.string(),
           accountingDate: z.string(),
+          version: z.number().int(),
         }),
         400: z.object({ error: z.string() }),
         404: z.object({ error: z.string() }),
+        409: z.object({ error: z.string(), currentVersion: z.number().int() }),
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -610,10 +617,13 @@ export async function accountingRoutes(fastify: any) {
     const { amounts, periodId } = checked;
     const body = request.body;
 
-    const updated = await fastify.pg.transaction(async (client) => {
-      // Lock, then check the status: it may have been submitted meanwhile.
-      const current = await client.query('SELECT status FROM journal_header WHERE id = $1 FOR UPDATE', [id]);
-      if (!['DRAFT', 'REJECTED'].includes(current.rows[0].status)) return null;
+    const outcome = await fastify.pg.transaction(async (client) => {
+      // Lock, then check the status (it may have been submitted meanwhile) and
+      // that nobody changed the journal since the client loaded it.
+      const current = await client.query('SELECT status, version FROM journal_header WHERE id = $1 FOR UPDATE', [id]);
+      if (!['DRAFT', 'REJECTED'].includes(current.rows[0].status)) return { kind: 'status' as const };
+      const currentVersion = current.rows[0].version as number;
+      if (currentVersion !== body.expectedVersion) return { kind: 'conflict' as const, currentVersion };
 
       const header = await client.query(
         `UPDATE journal_header
@@ -621,7 +631,7 @@ export async function accountingRoutes(fastify: any) {
              exchange_rate = $5, description = $6, description_ar = $7, attachment_ids = $8,
              posting_rule_version = $9, last_edited_by = $10, last_edited_at = NOW()
          WHERE id = $11
-         RETURNING id, journal_number, status, accounting_date`,
+         RETURNING id, journal_number, status, accounting_date, version`,
         [
           body.accountingDate,
           body.documentDate || body.accountingDate,
@@ -638,18 +648,27 @@ export async function accountingRoutes(fastify: any) {
       );
       await client.query('DELETE FROM journal_line WHERE journal_id = $1', [id]);
       await insertJournalLines(client, id, body.lines, amounts);
-      return header.rows[0];
+      return { kind: 'updated' as const, journal: header.rows[0] };
     });
 
-    if (!updated) {
+    if (outcome.kind === 'status') {
       await sendStatusError(reply, id, tenantId, 'Only DRAFT or REJECTED journals can be edited');
       return;
     }
+    if (outcome.kind === 'conflict') {
+      reply.code(409).send({
+        error: `The journal has changed since you loaded it (you have version ${body.expectedVersion}, it is now at ${outcome.currentVersion}). Reload it and make your changes again.`,
+        currentVersion: outcome.currentVersion,
+      });
+      return;
+    }
+    const updated = outcome.journal;
     reply.send({
       id: updated.id,
       journalNumber: updated.journal_number,
       status: updated.status,
       accountingDate: updated.accounting_date,
+      version: updated.version,
     });
   });
 
@@ -780,6 +799,7 @@ export async function accountingRoutes(fastify: any) {
           cancellationReason: z.string().nullable(),
           lastEditedBy: z.string().uuid().nullable(),
           lastEditedAt: z.string().nullable(),
+          version: z.number().int(),
           lines: z.array(z.object({
             id: z.string().uuid(),
             lineNumber: z.number(),
@@ -876,6 +896,7 @@ export async function accountingRoutes(fastify: any) {
       cancellationReason: header.cancellation_reason,
       lastEditedBy: header.last_edited_by,
       lastEditedAt: header.last_edited_at,
+      version: header.version,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,

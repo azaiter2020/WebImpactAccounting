@@ -71,7 +71,11 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
     return { id: res.body.id as string, number: res.body.journalNumber as string };
   };
 
-  const edit = (id: string, body: unknown, token = preparer.token) => call(app, 'PUT', `/journals/${id}`, { token, body });
+  const version = async (id: string) =>
+    (await data.owner.query('SELECT version FROM journal_header WHERE id = $1', [id])).rows[0].version as number;
+  /** Edit with the journal's current version, unless one is given. */
+  const edit = async (id: string, body: object, token = preparer.token, expectedVersion?: number) =>
+    call(app, 'PUT', `/journals/${id}`, { token, body: { ...body, expectedVersion: expectedVersion ?? (await version(id)) } });
 
   const header = async (id: string) => (await data.owner.query(
     `SELECT journal_number, status, description, accounting_date::text, created_by, last_edited_by,
@@ -168,6 +172,69 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
     const res = await edit(id, draft([[cash, 1, 0], [revenue, 0, 1]]));
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Only manual journals can be edited; this is a REVERSAL journal');
+  });
+
+  describe('version check', () => {
+    it('returns a version that every change raises', async () => {
+      const { id } = await created();
+      expect((await call(app, 'GET', `/journals/${id}`, { token: preparer.token })).body.version).toBe(1);
+
+      const res = await edit(id, draft([[cash, 5, 0], [revenue, 0, 5]]), preparer.token, 1);
+      expect(res.status).toBe(200);
+      expect(res.body.version).toBe(2);
+      await step(id, 'submit', preparer.token);
+      expect(await version(id)).toBe(3);
+      // Any update, by any path, counts.
+      await data.owner.query(`UPDATE journal_header SET description = 'x' WHERE id = $1`, [id]);
+      expect(await version(id)).toBe(4);
+    });
+
+    it('refuses an edit made from a stale copy and keeps the newer one', async () => {
+      const { id } = await created();
+      expect((await edit(id, draft([[cash, 5, 0], [revenue, 0, 5]], { description: 'first save' }), preparer.token, 1)).status).toBe(200);
+
+      // A second user still holding version 1 saves.
+      const res = await edit(id, draft([[cash, 9, 0], [revenue, 0, 9]], { description: 'second save' }), admin.token, 1);
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and make your changes again.',
+        currentVersion: 2,
+      });
+      expect(await header(id)).toMatchObject({ description: 'first save', last_edited_by: preparer.id });
+      expect(await lines(id)).toEqual([
+        { line_number: 1, account_id: cash, debit: '5.0000', credit: '0.0000' },
+        { line_number: 2, account_id: revenue, debit: '0.0000', credit: '5.0000' },
+      ]);
+    });
+
+    it('counts status changes: a copy loaded before a rejection is stale', async () => {
+      const { id } = await created();
+      const loaded = await version(id);
+      await step(id, 'submit', preparer.token);
+      await step(id, 'reject', reviewer.token, { reason: 'redo' });
+      expect((await edit(id, draft([[cash, 5, 0], [revenue, 0, 5]]), preparer.token, loaded)).status).toBe(409);
+      expect((await edit(id, draft([[cash, 5, 0], [revenue, 0, 5]]))).status).toBe(200);
+    });
+
+    it('lets exactly one of two simultaneous edits through', async () => {
+      const { id } = await created();
+      const results = await Promise.all([
+        edit(id, draft([[cash, 1, 0], [revenue, 0, 1]], { description: 'A' }), preparer.token, 1),
+        edit(id, draft([[cash, 2, 0], [revenue, 0, 2]], { description: 'B' }), admin.token, 1),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const winner = results.find((r) => r.status === 200)!;
+      expect(await version(id)).toBe(2);
+      expect(winner.body.version).toBe(2);
+      expect((await lines(id)).length).toBe(2);
+    });
+
+    it('requires the expected version', async () => {
+      const { id } = await created();
+      const res = await call(app, 'PUT', `/journals/${id}`, { token: preparer.token, body: draft([[cash, 5, 0], [revenue, 0, 5]]) });
+      expect(res.status).toBe(400);
+      expect(await version(id)).toBe(1);
+    });
   });
 
   describe('segregation of duties', () => {
