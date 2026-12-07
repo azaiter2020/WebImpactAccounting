@@ -18,7 +18,7 @@ const UpdateTenantSchema = z.object({
 });
 
 const TenantParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 export async function platformRoutes(app: FastifyInstance) {
@@ -41,7 +41,7 @@ export async function platformRoutes(app: FastifyInstance) {
       body: CreateTenantSchema,
       response: {
         201: z.object({
-          id: z.string().uuid(),
+          id: z.guid(),
           name: z.string(),
           legalName: z.string().nullable(),
           plan: z.string(),
@@ -81,20 +81,20 @@ export async function platformRoutes(app: FastifyInstance) {
     schema: {
       querystring: z.object({
         limit: z.coerce.number().min(1).max(100).default(50),
-        cursor: z.string().uuid().optional(),
+        cursor: z.guid().optional(),
         status: z.enum(['ACTIVE', 'SUSPENDED', 'CANCELLED']).optional(),
       }),
       response: {
         200: z.object({
           tenants: z.array(z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             name: z.string(),
             legalName: z.string().nullable(),
             plan: z.string(),
             status: z.string(),
             createdAt: z.string(),
           })),
-          nextCursor: z.string().uuid().nullable(),
+          nextCursor: z.guid().nullable(),
         }),
       },
       tags: ['Tenants'],
@@ -145,7 +145,7 @@ export async function platformRoutes(app: FastifyInstance) {
       params: TenantParamsSchema,
       response: {
         200: z.object({
-          id: z.string().uuid(),
+          id: z.guid(),
           name: z.string(),
           legalName: z.string().nullable(),
           plan: z.string(),
@@ -196,7 +196,7 @@ export async function platformRoutes(app: FastifyInstance) {
       body: UpdateTenantSchema,
       response: {
         200: z.object({
-          id: z.string().uuid(),
+          id: z.guid(),
           name: z.string(),
           legalName: z.string().nullable(),
           plan: z.string(),

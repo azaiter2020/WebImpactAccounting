@@ -18,8 +18,10 @@ describe.skipIf(!integrationEnabled)('tenant isolation', () => {
     data = new TestData();
     A = await data.tenant('iso-a');
     B = await data.tenant('iso-b');
-    const a = await data.user('iso-a', { tenant: A, role: 'chief_accountant' });
-    const b = await data.user('iso-b', { tenant: B, role: 'chief_accountant' });
+    // tenant_admin holds every tenant permission, so any denial below can only
+    // come from tenant isolation, not from a missing permission.
+    const a = await data.user('iso-a', { tenant: A, role: 'tenant_admin' });
+    const b = await data.user('iso-b', { tenant: B, role: 'tenant_admin' });
     userA = a;
     userB = b;
     tokenA = (await login(app, a.email)).accessToken;
@@ -72,12 +74,18 @@ describe.skipIf(!integrationEnabled)('tenant isolation', () => {
     });
 
     it('submits, approves and posts, recording the outbox event under RLS', async () => {
-      const id = await data.journal(A, userA.id, 'DRAFT');
-      const submit = await call(app, 'POST', `/journals/${id}/submit`, { token: tokenA });
+      // Preparer and reviewer are different people with the roles meant for each step.
+      const preparer = await data.user('iso-preparer', { tenant: A, role: 'general_accountant' });
+      const reviewer = await data.user('iso-reviewer', { tenant: A, role: 'chief_accountant' });
+      const preparerToken = (await login(app, preparer.email)).accessToken;
+      const reviewerToken = (await login(app, reviewer.email)).accessToken;
+
+      const id = await data.journal(A, preparer.id, 'DRAFT');
+      const submit = await call(app, 'POST', `/journals/${id}/submit`, { token: preparerToken });
       expect(submit.status).toBe(200);
       expect(submit.body).toMatchObject({ id, status: 'SUBMITTED' });
-      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: tokenA })).body).toMatchObject({ status: 'APPROVED' });
-      const posted = await call(app, 'POST', `/journals/${id}/post`, { token: tokenA });
+      expect((await call(app, 'POST', `/journals/${id}/approve`, { token: reviewerToken })).body).toMatchObject({ status: 'APPROVED' });
+      const posted = await call(app, 'POST', `/journals/${id}/post`, { token: reviewerToken });
       expect(posted.status).toBe(200);
       expect(posted.body).toMatchObject({ id, status: 'POSTED' });
 

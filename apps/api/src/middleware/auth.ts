@@ -103,10 +103,15 @@ export function requireAuth() {
   };
 }
 
+/**
+ * Requires a permission from the user's roles. There is no role bypass:
+ * platform operators hold only platform.* permissions and so have no access to
+ * tenant or financial data (docs/phase-0/05_TENANCY_AND_SECURITY.md §4.4).
+ */
 export function requirePermission(permission: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
-    if (!user.permissions.includes(permission) && !user.roles.includes('platform_operator')) {
+    if (!user.permissions.includes(permission)) {
       reply.code(403).send({ error: 'Insufficient permissions' });
       throw new Error('Forbidden');
     }
@@ -116,7 +121,7 @@ export function requirePermission(permission: string) {
 export function requireRole(role: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
-    if (!user.roles.includes(role) && !user.roles.includes('platform_operator')) {
+    if (!user.roles.includes(role)) {
       reply.code(403).send({ error: 'Insufficient role' });
       throw new Error('Forbidden');
     }
