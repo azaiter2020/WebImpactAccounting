@@ -39,6 +39,9 @@ const LayoutSummarySchema = z.object({
   name: z.string(),
   nameAr: z.string().nullable(),
   framework: z.enum(FRAMEWORKS).nullable(),
+  // The dates the version is in force (null: open-ended).
+  effectiveFrom: z.string().nullable(),
+  effectiveTo: z.string().nullable(),
   createdBy: z.string().uuid(),
   createdAt: z.string(),
 });
@@ -112,12 +115,14 @@ const ErrorSchema = z.object({ error: z.string() });
 
 type LayoutRow = {
   id: string; legal_entity_id: string | null; code: string; version: number; statement: LayoutStatementKind; name: string; name_ar: string | null;
-  framework: (typeof FRAMEWORKS)[number] | null; lines?: StatementLayoutLine[]; created_by: string; created_at: Date;
+  framework: (typeof FRAMEWORKS)[number] | null; effective_from: string | null; effective_to: string | null;
+  lines?: StatementLayoutLine[]; created_by: string; created_at: Date;
 };
-const LAYOUT_COLUMNS = 'id, legal_entity_id, code, version, statement, name, name_ar, framework, created_by, created_at';
+const LAYOUT_COLUMNS = `id, legal_entity_id, code, version, statement, name, name_ar, framework,
+  effective_from::text AS effective_from, effective_to::text AS effective_to, created_by, created_at`;
 const summary = (r: LayoutRow) => ({
   id: r.id, scope: (r.legal_entity_id === null ? 'TENANT' : 'ENTITY') as 'TENANT' | 'ENTITY', code: r.code, version: r.version, statement: r.statement, name: r.name, nameAr: r.name_ar,
-  framework: r.framework, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
+  framework: r.framework, effectiveFrom: r.effective_from, effectiveTo: r.effective_to, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
 });
 
 const SaveLayoutSchema = z.object({
@@ -126,9 +131,16 @@ const SaveLayoutSchema = z.object({
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).nullable().optional(),
   framework: z.enum(FRAMEWORKS).nullable().optional(),
+  // The dates this version is in force; either end may be left open. A report
+  // run without a version uses the latest version in force on its date.
+  effectiveFrom: dateSchema.nullable().optional(),
+  effectiveTo: dateSchema.nullable().optional(),
   lines: z.array(LayoutLineSchema).min(1).max(500),
 });
-type SaveLayout = { code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null; framework?: string | null; lines: StatementLayoutLine[] };
+type SaveLayout = {
+  code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null; framework?: string | null;
+  effectiveFrom?: string | null; effectiveTo?: string | null; lines: StatementLayoutLine[];
+};
 
 /**
  * The entity's layouts of a code when it has any, else the tenant's template
@@ -160,6 +172,9 @@ export async function statementLayoutRoutes(fastify: any) {
       [entityId]
     )).rows.map((r: { id: string }) => r.id));
     const problems = validateLayout(body.lines, known, body.statement);
+    if (body.effectiveFrom && body.effectiveTo && body.effectiveTo < body.effectiveFrom) {
+      problems.push(`effectiveTo ${body.effectiveTo} is before effectiveFrom ${body.effectiveFrom}`);
+    }
     if (problems.length > 0) {
       reply.code(400).send({ error: `The layout has ${problems.length} problem${problems.length === 1 ? '' : 's'}: ${problems.join('; ')}`, problems });
       return;
@@ -180,14 +195,16 @@ export async function statementLayoutRoutes(fastify: any) {
 
     try {
       const saved = await fastify.pg.query(
-        `INSERT INTO statement_layout (tenant_id, legal_entity_id, code, version, statement, name, name_ar, framework, lines, created_by)
-         SELECT $1::uuid, $2::uuid, $3::varchar, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8::jsonb, $9::uuid
+        `INSERT INTO statement_layout (tenant_id, legal_entity_id, code, version, statement, name, name_ar, framework, lines, created_by,
+           effective_from, effective_to)
+         SELECT $1::uuid, $2::uuid, $3::varchar, COALESCE(MAX(version), 0) + 1, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10::date, $11::date
          FROM statement_layout
          WHERE tenant_id = $1::uuid AND legal_entity_id IS NOT DISTINCT FROM $2::uuid AND code = $3::varchar
          RETURNING ${LAYOUT_COLUMNS}, lines`,
         [
           tenantId, entityId, body.code, body.statement, body.name, body.nameAr ?? null,
           body.framework ?? null, JSON.stringify(body.lines), request.user.userId,
+          body.effectiveFrom ?? null, body.effectiveTo ?? null,
         ]
       );
       const row = saved.rows[0] as LayoutRow;
@@ -326,11 +343,14 @@ export async function statementLayoutRoutes(fastify: any) {
     reply.send({ ...summary(row), lines: row.lines });
   });
 
-  // A statement on a layout: the entity's own layout of the code, else the
-  // tenant's template; its latest version, or the version given. A
-  // balance sheet layout takes the balance sheet's date options, the others
-  // the P&L's window options; compareTo as on those statements.
-  // The response names the layout version, so the report can be run again.
+  // A statement on a layout. Without a version: the latest version in force
+  // on the report's date (the balance sheet's date, or a window's last day),
+  // the entity's own when one is in force, else the tenant's template. With
+  // a version: that version of the entity's own layout of the code, else of
+  // the template, whatever its dates. The comparison uses the same version.
+  // A balance sheet layout takes the balance sheet's date options, the others
+  // the P&L's window options; compareTo as on those statements. The response
+  // names the layout version, so the report can be run again.
   fastify.get('/entities/:entityId/reports/statement-layouts/:code', {
     schema: {
       params: z.object({ entityId: z.string().uuid(), code: z.string().min(1).max(50) }),
@@ -368,18 +388,19 @@ export async function statementLayoutRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const { entityId, code } = request.params;
     const { version, periodId, accountingDate, yearToDate, fromDate, toDate, currency, compareTo } = request.query;
+    const tenantId = request.tenantContext!.tenantId;
 
-    const found = await fastify.pg.query(
-      `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout
-       WHERE ${APPLICABLE} AND ($4::int IS NULL OR version = $4)
-       ORDER BY version DESC LIMIT 1`,
-      [request.tenantContext!.tenantId, entityId, code, version ?? null]
+    // A code is on one statement across the template and the entities' layouts.
+    const kind = await fastify.pg.query(
+      `SELECT statement FROM statement_layout
+       WHERE tenant_id = $1 AND code = $2 AND (legal_entity_id = $3 OR legal_entity_id IS NULL) LIMIT 1`,
+      [tenantId, code, entityId]
     );
-    if (found.rows.length === 0) {
-      reply.code(404).send({ error: version ? `Layout ${code} has no version ${version}` : `No statement layout ${code}` });
+    if (kind.rows.length === 0) {
+      reply.code(404).send({ error: `No statement layout ${code}` });
       return;
     }
-    const layout = found.rows[0] as LayoutRow & { lines: StatementLayoutLine[] };
+    const statement = kind.rows[0].statement as LayoutStatementKind;
 
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
@@ -388,16 +409,8 @@ export async function statementLayoutRoutes(fastify: any) {
       return;
     }
 
-    const q: Query = (sql, params) => fastify.pg.query(sql, params);
-    const run = async (window: { fromDate?: string; toDate: string }) => {
-      const { balances, cash } = await layoutBalances(q, entityId, layout.statement, window);
-      const body = layoutStatementBody(buildLayoutStatement(layout.lines, balances, cash));
-      return cash ? { ...body, cash: cashReconciliationBody(cashReconciliation(balances, cash)) } : body;
-    };
-    const { createdBy: _by, createdAt: _at, ...layoutSummary } = summary(layout);
-    const { statement } = layout;
-    const head = { layout: layoutSummary, currency: baseCurrency };
-
+    // The report's date or window.
+    let window: { fromDate?: string; toDate: string };
     if (statement === 'BALANCE_SHEET') {
       if (yearToDate || fromDate || toDate) {
         reply.code(400).send({ error: 'A balance sheet layout reports as of a date: pass periodId or accountingDate' });
@@ -408,12 +421,52 @@ export async function statementLayoutRoutes(fastify: any) {
         reply.code(400).send({ error: resolved.error });
         return;
       }
-      const body = { reportDate: resolved.asOf, ...(await run({ toDate: resolved.asOf })) };
+      window = { toDate: resolved.asOf };
+    } else {
+      const resolved = await resolveStatementWindow(fastify, entityId, { periodId, accountingDate, yearToDate, fromDate, toDate });
+      if ('error' in resolved) {
+        reply.code(400).send({ error: resolved.error });
+        return;
+      }
+      window = resolved;
+    }
+
+    const found = version
+      ? await fastify.pg.query(
+        `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE ${APPLICABLE} AND version = $4`,
+        [tenantId, entityId, code, version])
+      : await fastify.pg.query(
+        // The entity's own sort before the template.
+        `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout
+         WHERE tenant_id = $1 AND code = $3 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)
+           AND (effective_from IS NULL OR effective_from <= $4::date)
+           AND (effective_to IS NULL OR effective_to >= $4::date)
+         ORDER BY legal_entity_id IS NULL, version DESC LIMIT 1`,
+        [tenantId, entityId, code, window.toDate]);
+    if (found.rows.length === 0) {
+      reply.code(404).send({
+        error: version ? `Layout ${code} has no version ${version}` : `No version of layout ${code} is in force on ${window.toDate}`,
+      });
+      return;
+    }
+    const layout = found.rows[0] as LayoutRow & { lines: StatementLayoutLine[] };
+
+    const q: Query = (sql, params) => fastify.pg.query(sql, params);
+    const run = async (w: { fromDate?: string; toDate: string }) => {
+      const { balances, cash } = await layoutBalances(q, entityId, statement, w);
+      const body = layoutStatementBody(buildLayoutStatement(layout.lines, balances, cash));
+      return cash ? { ...body, cash: cashReconciliationBody(cashReconciliation(balances, cash)) } : body;
+    };
+    const { createdBy: _by, createdAt: _at, ...layoutSummary } = summary(layout);
+    const head = { layout: layoutSummary, currency: baseCurrency };
+
+    if (statement === 'BALANCE_SHEET') {
+      const body = { reportDate: window.toDate, ...(await run(window)) };
       if (!compareTo) {
         reply.send({ ...head, ...body });
         return;
       }
-      const other = await comparisonDate(q, entityId, resolved.asOf, compareTo);
+      const other = await comparisonDate(q, entityId, window.toDate, compareTo);
       if ('error' in other) {
         reply.code(400).send({ error: other.error });
         return;
@@ -423,18 +476,14 @@ export async function statementLayoutRoutes(fastify: any) {
       return;
     }
 
-    const window = await resolveStatementWindow(fastify, entityId, { periodId, accountingDate, yearToDate, fromDate, toDate });
-    if ('error' in window) {
-      reply.code(400).send({ error: window.error });
-      return;
-    }
+    const from = window.fromDate!;
     if (statement === 'CHANGES_IN_EQUITY') {
-      const equity = await equityLayoutBody(q, entityId, layout.lines, window.fromDate, window.toDate);
+      const equity = await equityLayoutBody(q, entityId, layout.lines, from, window.toDate);
       if (!compareTo) {
         reply.send({ ...head, ...equity });
         return;
       }
-      const other = await comparisonWindow(q, entityId, window.fromDate, window.toDate, compareTo);
+      const other = await comparisonWindow(q, entityId, from, window.toDate, compareTo);
       if ('error' in other) {
         reply.code(400).send({ error: other.error });
         return;
@@ -443,12 +492,12 @@ export async function statementLayoutRoutes(fastify: any) {
       reply.send({ ...head, ...addEquityLayoutComparison(equity, comparative), comparative });
       return;
     }
-    const body = { fromDate: window.fromDate, toDate: window.toDate, ...(await run(window)) };
+    const body = { fromDate: from, toDate: window.toDate, ...(await run(window)) };
     if (!compareTo) {
       reply.send({ ...head, ...body });
       return;
     }
-    const other = await comparisonWindow(q, entityId, window.fromDate, window.toDate, compareTo);
+    const other = await comparisonWindow(q, entityId, from, window.toDate, compareTo);
     if ('error' in other) {
       reply.code(400).send({ error: other.error });
       return;

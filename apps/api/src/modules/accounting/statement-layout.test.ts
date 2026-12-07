@@ -595,4 +595,50 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     const clerk = await call(app, 'POST', '/statement-layout-templates', { token: clerkToken, body: { ...balanceSheet, code: 'CLERK-T' } });
     expect(clerk.status).toBe(403);
   });
+  it('runs the latest version in force on the report date, the comparison on the same version', async () => {
+    const sales = { code: 'SALES', label: 'Sales', kind: 'ACCOUNTS', balance: 'CREDIT', accountRanges: [{ from: '4000', to: '4999' }] };
+    const opex = { code: 'OPEX', label: 'Costs', kind: 'ACCOUNTS', balance: 'DEBIT', accountRanges: [{ from: '6000', to: '6999' }] };
+    const dated = (effectiveFrom: string | null, effectiveTo: string | null, lines: object[]) =>
+      save({ code: 'PL-DATED', statement: 'PROFIT_AND_LOSS', name: 'Dated', effectiveFrom, effectiveTo, lines });
+
+    const v1 = await dated(null, '2026-11-30', [sales]);
+    expect(v1.body).toMatchObject({ version: 1, effectiveFrom: null, effectiveTo: '2026-11-30' });
+    expect((await dated('2026-12-01', null, [sales, opex])).body).toMatchObject({ version: 2, effectiveFrom: '2026-12-01', effectiveTo: null });
+    expect((await dated('2027-01-01', null, [sales])).body.version).toBe(3);
+
+    const nov = await run('PL-DATED', `periodId=${november}`);
+    expect(nov.body.layout).toMatchObject({ version: 1, effectiveTo: '2026-11-30' });
+    expect(nov.body.lines.map((l: any) => l.code)).toEqual(['SALES']);
+
+    // December is on version 2; so is its comparison with November.
+    const dec = await run('PL-DATED', `periodId=${T.periodId}&compareTo=PREVIOUS_PERIOD`);
+    expect(dec.body.layout.version).toBe(2);
+    expect(amounts(dec.body.comparative.lines)).toEqual({ SALES: 300, OPEX: 0 });
+
+    // A window takes the version in force on its last day.
+    expect((await run('PL-DATED', 'fromDate=2026-12-15&toDate=2027-01-15')).body.layout.version).toBe(3);
+    // A version asked for runs whatever its dates.
+    expect((await run('PL-DATED', `periodId=${T.periodId}&version=1`)).body.layout.version).toBe(1);
+
+    await save({ code: 'PL-LATER', statement: 'PROFIT_AND_LOSS', name: 'Later', effectiveFrom: '2027-01-01', lines: [sales] });
+    const none = await run('PL-LATER', `periodId=${T.periodId}`);
+    expect(none.status).toBe(404);
+    expect(none.body.error).toBe('No version of layout PL-LATER is in force on 2026-12-31');
+  });
+
+  it("switches from a template to the entity's own layout on the date it takes effect", async () => {
+    const lines = [{ code: 'CASH', label: 'Cash', kind: 'ACCOUNTS', balance: 'DEBIT', accountRanges: [{ from: '1000', to: '1099' }] }];
+    const template = await call(app, 'POST', '/statement-layout-templates', { token, body: { code: 'BS-SWITCH', statement: 'BALANCE_SHEET', name: 'Group', lines } });
+    expect(template.status).toBe(201);
+    const own = await save({ code: 'BS-SWITCH', statement: 'BALANCE_SHEET', name: 'Ours', effectiveFrom: '2026-12-01', lines });
+
+    expect((await run('BS-SWITCH', 'accountingDate=2026-11-30')).body.layout).toMatchObject({ id: template.body.id, scope: 'TENANT' });
+    expect((await run('BS-SWITCH', 'accountingDate=2026-12-31')).body.layout).toMatchObject({ id: own.body.id, scope: 'ENTITY', effectiveFrom: '2026-12-01' });
+  });
+
+  it('refuses an effective end before its start', async () => {
+    const res = await save({ ...balanceSheet, code: 'BS-BACKWARDS', effectiveFrom: '2026-12-31', effectiveTo: '2026-01-01' });
+    expect(res.status).toBe(400);
+    expect(res.body.problems).toEqual(['effectiveTo 2026-01-01 is before effectiveFrom 2026-12-31']);
+  });
 });
