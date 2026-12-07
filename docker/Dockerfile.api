@@ -1,0 +1,61 @@
+# API server image (apps/api). Build from the repo root:
+#   docker build -f docker/Dockerfile.api -t impact-erp/api .
+# Runtime configuration (DATABASE_URL, DATABASE_APP_URL, REDIS_URL, JWT_SECRET,
+# ENCRYPTION_KEK, ...) comes from the environment; see .env.example.
+
+# Build stage: install the whole workspace, build the shared packages and the API.
+FROM node:22-slim AS builder
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/api-contracts/package.json packages/api-contracts/
+COPY packages/db/package.json packages/db/
+COPY packages/domain/package.json packages/domain/
+COPY packages/eslint-config/package.json packages/eslint-config/
+COPY packages/testing/package.json packages/testing/
+COPY packages/tsconfig/package.json packages/tsconfig/
+COPY packages/ui/package.json packages/ui/
+# Install scripts are skipped: the root "prepare" hook needs .git, and argon2
+# ships prebuilt binaries.
+RUN npm ci --ignore-scripts
+
+COPY . .
+RUN npm run build:packages && npm run build -w @impact-erp/api
+
+# Production dependencies of the API only.
+FROM node:22-slim AS deps
+WORKDIR /app
+COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=builder /app/apps/api/package.json apps/api/
+COPY --from=builder /app/apps/web/package.json apps/web/
+COPY --from=builder /app/packages/api-contracts/package.json packages/api-contracts/
+COPY --from=builder /app/packages/db/package.json packages/db/
+COPY --from=builder /app/packages/domain/package.json packages/domain/
+COPY --from=builder /app/packages/eslint-config/package.json packages/eslint-config/
+COPY --from=builder /app/packages/testing/package.json packages/testing/
+COPY --from=builder /app/packages/tsconfig/package.json packages/tsconfig/
+COPY --from=builder /app/packages/ui/package.json packages/ui/
+# npm still runs the root "prepare" hook (husky, a dev dependency) for a
+# workspace install, even with --ignore-scripts; git hooks don't belong here.
+RUN npm pkg delete scripts.prepare && npm ci --omit=dev --ignore-scripts -w @impact-erp/api
+
+FROM node:22-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+
+RUN addgroup --system --gid 1001 nodejs \
+    && adduser --system --uid 1001 --ingroup nodejs api
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/package.json ./
+# Workspace packages are symlinked from node_modules/@impact-erp/*.
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps/api/package.json ./apps/api/
+COPY --from=builder /app/apps/api/dist ./apps/api/dist
+
+USER api
+EXPOSE 3001
+ENV HOST=0.0.0.0 PORT=3001
+CMD ["node", "apps/api/dist/server.js"]
