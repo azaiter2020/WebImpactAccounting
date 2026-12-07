@@ -298,18 +298,20 @@ export const createBalancedJournal = (
   legalEntityId: UUID,
   lineCount: number = 2
 ): { header: JournalHeader; lines: JournalLine[] } => {
+  // All lines belong to the header created below.
+  const journalId = createUuid();
   const lines: JournalLine[] = [];
   let totalDebit = 0;
   let totalCredit = 0;
 
   for (let i = 0; i < lineCount - 1; i++) {
     const isDebit = faker.datatype.boolean();
-    const amount = faker.number.float({ min: 1, max: 10000 });
+    const amount = faker.number.float({ min: 1, max: 10000, fractionDigits: 2 });
     if (isDebit) {
       totalDebit += amount;
       lines.push({
         id: createUuid(),
-        journalId: createUuid(),
+        journalId,
         lineNumber: i + 1,
         accountId: createUuid(),
         debitTxn: amount,
@@ -338,7 +340,7 @@ export const createBalancedJournal = (
       totalCredit += amount;
       lines.push({
         id: createUuid(),
-        journalId: createUuid(),
+        journalId,
         lineNumber: i + 1,
         accountId: createUuid(),
         debitTxn: null,
@@ -366,12 +368,13 @@ export const createBalancedJournal = (
     }
   }
 
-  const balance = totalDebit - totalCredit;
+  // Round to cents so float drift doesn't leave a tiny imbalance.
+  const balance = Math.round((totalDebit - totalCredit) * 100) / 100;
   const lastLineNum = lineCount;
   if (balance > 0) {
     lines.push({
       id: createUuid(),
-      journalId: createUuid(),
+      journalId,
       lineNumber: lastLineNum,
       accountId: createUuid(),
       debitTxn: null,
@@ -399,7 +402,7 @@ export const createBalancedJournal = (
   } else if (balance < 0) {
     lines.push({
       id: createUuid(),
-      journalId: createUuid(),
+      journalId,
       lineNumber: lastLineNum,
       accountId: createUuid(),
       debitTxn: Math.abs(balance),
@@ -428,7 +431,7 @@ export const createBalancedJournal = (
 
   return {
     header: {
-      id: createUuid(),
+      id: journalId,
       tenantId: createUuid(),
       legalEntityId,
       journalNumber: `JE-${faker.number.int({ min: 100000, max: 999999 })}`,
