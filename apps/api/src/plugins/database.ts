@@ -1,5 +1,6 @@
 import fp from 'fastify-plugin';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isIP } from 'node:net';
 import { Pool, PoolClient, QueryResult, types as pgTypes } from 'pg';
 import { getEnv } from '../config/index.js';
 
@@ -16,6 +17,11 @@ import { getEnv } from '../config/index.js';
  * fastify.pg.system runs as the privileged owner (DATABASE_URL) and bypasses RLS.
  * Use it only for work that is cross-tenant by nature: authentication before a
  * tenant is known, platform administration, and background jobs.
+ *
+ * Audit: database triggers record every change to business tables (see
+ * migration 20261207110100). They read the actor and request from the session
+ * settings app.current_user_id, app.correlation_id, app.client_ip and
+ * app.user_agent, which this plugin sets for both pools inside a request.
  */
 
 // Return dates and timestamps as strings, matching the API's z.string() schemas.
@@ -42,6 +48,10 @@ declare module 'fastify' {
 interface RequestDbState {
   tenantId?: string;
   entityId?: string | null;
+  userId?: string | undefined;
+  correlationId: string;
+  clientIp: string;
+  userAgent: string;
   client?: PoolClient | undefined;
   acquiring?: Promise<PoolClient> | undefined;
   applied?: string | undefined;
@@ -60,6 +70,29 @@ export function setDbTenantContext(tenantId: string, entityId: string | null): v
   }
   state.tenantId = tenantId;
   state.entityId = entityId;
+}
+
+/** Records the authenticated user as the actor for this request's database writes. */
+export function setDbActor(userId: string): void {
+  const state = requestState.getStore();
+  if (state) state.userId = userId;
+}
+
+const SESSION_SETTINGS_SQL =
+  "SELECT set_config('app.current_tenant_id', $1, $7), set_config('app.current_entity_id', $2, $7)," +
+  " set_config('app.current_user_id', $3, $7), set_config('app.correlation_id', $4, $7)," +
+  " set_config('app.client_ip', $5, $7), set_config('app.user_agent', $6, $7)";
+
+function sessionSettings(state: RequestDbState | undefined, local: boolean): unknown[] {
+  return [
+    state?.tenantId ?? '',
+    state?.entityId ?? '',
+    state?.userId ?? '',
+    state?.correlationId ?? '',
+    state?.clientIp ?? '',
+    state?.userAgent ?? '',
+    local,
+  ];
 }
 
 async function runTransaction<T>(client: PoolClient, depth: number, callback: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -116,12 +149,9 @@ async function databasePlugin(fastify: any) {
       state.acquiring ??= appPool.connect();
       state.client = await state.acquiring;
     }
-    const wanted = `${state.tenantId}|${state.entityId ?? ''}`;
+    const wanted = `${state.tenantId}|${state.entityId ?? ''}|${state.userId ?? ''}`;
     if (state.applied !== wanted) {
-      await state.client.query(
-        "SELECT set_config('app.current_tenant_id', $1, false), set_config('app.current_entity_id', $2, false)",
-        [state.tenantId, state.entityId ?? '']
-      );
+      await state.client.query(SESSION_SETTINGS_SQL, sessionSettings(state, false));
       state.applied = wanted;
     }
     return state.client;
@@ -138,9 +168,7 @@ async function databasePlugin(fastify: any) {
       return;
     }
     try {
-      await client.query(
-        "SELECT set_config('app.current_tenant_id', '', false), set_config('app.current_entity_id', '', false)"
-      );
+      await client.query(SESSION_SETTINGS_SQL, sessionSettings(undefined, false));
       client.release();
     } catch {
       client.release(true); // couldn't clear the tenant: never reuse this connection
@@ -148,6 +176,29 @@ async function databasePlugin(fastify: any) {
   }
 
   const app = poolQueryable(appPool);
+  const system = poolQueryable(systemPool);
+
+  // Owner-pool work done for an authenticated user (user admin, platform
+  // routes) runs in a transaction with the request's actor settings, so the
+  // audit triggers attribute it. Outside such a request it runs as is.
+  const auditedSystem: Queryable = {
+    query: async (text, params) => {
+      const state = requestState.getStore();
+      if (!state?.userId) return system.query(text, params);
+      return system.transaction(async (client) => {
+        await client.query(SESSION_SETTINGS_SQL, sessionSettings(state, true));
+        return client.query(text, params);
+      });
+    },
+    transaction: async (callback) => {
+      const state = requestState.getStore();
+      if (!state?.userId) return system.transaction(callback);
+      return system.transaction(async (client) => {
+        await client.query(SESSION_SETTINGS_SQL, sessionSettings(state, true));
+        return callback(client);
+      });
+    },
+  };
 
   const db = {
     query: async (text: string, params?: unknown[]) => {
@@ -167,7 +218,7 @@ async function databasePlugin(fastify: any) {
         state.txDepth--;
       }
     },
-    system: poolQueryable(systemPool),
+    system: auditedSystem,
   };
 
   fastify.decorate('pg', db);
@@ -176,7 +227,13 @@ async function databasePlugin(fastify: any) {
   // The state is also kept on the request: onResponse/onRequestAbort fire from
   // socket events and may not run inside the request's async context.
   fastify.addHook('onRequest', (request: any, _reply: unknown, done: () => void) => {
-    const state: RequestDbState = { txDepth: 0 };
+    const userAgent = request.headers['user-agent'];
+    const state: RequestDbState = {
+      txDepth: 0,
+      correlationId: String(request.id),
+      clientIp: isIP(request.ip) ? request.ip : '',
+      userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 500) : '',
+    };
     request[DB_STATE] = state;
     requestState.run(state, done);
   });

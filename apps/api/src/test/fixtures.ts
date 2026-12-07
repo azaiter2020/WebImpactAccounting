@@ -23,6 +23,7 @@ export async function startApp(): Promise<FastifyInstance> {
 export interface Response {
   status: number;
   body: any;
+  headers: Record<string, unknown>;
 }
 
 export async function call(
@@ -43,7 +44,7 @@ export async function call(
   } catch {
     body = res.body;
   }
-  return { status: res.statusCode, body };
+  return { status: res.statusCode, body, headers: res.headers };
 }
 
 export async function login(app: FastifyInstance, email: string, extra: Record<string, unknown> = {}) {
@@ -139,10 +140,29 @@ export class TestData {
     this.users.push(id);
   }
 
+  /** audit_event is append-only; only the owner with app.audit_purge = 'on' may delete. */
+  private async purgeAudit(): Promise<void> {
+    const client = await this.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.audit_purge', 'on', true)");
+      await client.query('DELETE FROM audit_event WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async cleanup(): Promise<void> {
     try {
       // Tenant deletes cascade to entities, memberships, role assignments, journals, etc.
-      if (this.tenants.length) await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
+      if (this.tenants.length) {
+        await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
+        await this.purgeAudit();
+      }
       await this.owner.query(`DELETE FROM "user" WHERE id = ANY($1::uuid[]) OR email LIKE $2`, [this.users, `%-${this.stamp}@test.invalid`]);
     } finally {
       await this.owner.end();

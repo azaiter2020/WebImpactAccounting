@@ -3,6 +3,7 @@ import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import argon2 from 'argon2';
 import { SignJWT, jwtVerify } from 'jose';
 import { getEnv } from '../../config/index.js';
+import { recordAuthEvent } from '../../services/audit.js';
 import {
   generateTotpSecret,
   verifyTotp,
@@ -274,8 +275,11 @@ export async function identityRoutes(fastify: any) {
     }
 
     const user = result.rows[0];
+    const loginFailed = (errorCode: string, result: 'FAILURE' | 'DENIED' = 'FAILURE') =>
+      recordAuthEvent(fastify, request, { action: 'auth.login', userId: user.id, result, errorCode });
 
     if (user.locked_until && new Date(user.locked_until) > new Date()) {
+      await loginFailed('ACCOUNT_LOCKED');
       reply.code(401).send({ error: 'Account temporarily locked' });
       return;
     }
@@ -290,12 +294,14 @@ export async function identityRoutes(fastify: any) {
     const validPassword = user.password_hash ? await argon2.verify(user.password_hash, password) : false;
     if (!validPassword) {
       await recordFailure();
+      await loginFailed('INVALID_PASSWORD');
       reply.code(401).send({ error: 'Invalid credentials' });
       return;
     }
 
     // Checked only after the password, so the response doesn't reveal account state.
     if (user.status !== 'ACTIVE') {
+      await loginFailed('ACCOUNT_INACTIVE');
       reply.code(401).send({ error: 'Account not active' });
       return;
     }
@@ -307,6 +313,7 @@ export async function identityRoutes(fastify: any) {
         const hash = hashRecoveryCode(mfaRecoveryCode);
         if (!hashes.includes(hash)) {
           await recordFailure();
+          await loginFailed('INVALID_RECOVERY_CODE');
           reply.code(401).send({ error: 'Invalid recovery code' });
           return;
         }
@@ -318,6 +325,7 @@ export async function identityRoutes(fastify: any) {
         const totpMethod = (user.mfa_methods || []).find((m: any) => m.type === 'totp' && m.confirmed);
         if (!totpMethod || !verifyTotp(totpMethod.secret, mfaCode)) {
           await recordFailure();
+          await loginFailed('INVALID_MFA_CODE');
           reply.code(401).send({ error: 'Invalid MFA code' });
           return;
         }
@@ -330,6 +338,7 @@ export async function identityRoutes(fastify: any) {
 
     const claims = await resolveSessionClaims(fastify.pg.system, user.id, tenantId);
     if (!claims) {
+      await loginFailed('NO_ACTIVE_MEMBERSHIP', 'DENIED');
       reply.code(403).send({ error: tenantId ? 'No active membership in this tenant' : 'No active tenant membership' });
       return;
     }
@@ -340,6 +349,13 @@ export async function identityRoutes(fastify: any) {
     );
 
     const tokens = await issueTokens(fastify.pg.system, user, claims, mfaVerified);
+    await recordAuthEvent(fastify, request, {
+      action: 'auth.login',
+      userId: user.id,
+      result: 'SUCCESS',
+      tenantId: claims.tenantId,
+      metadata: { mfaVerified, recoveryCodeUsed: Boolean(user.mfa_enabled && mfaRecoveryCode) },
+    });
     const profile = profileFields(user.profile);
 
     reply.send({
@@ -395,6 +411,16 @@ export async function identityRoutes(fastify: any) {
     // The stored hash is of the latest refresh token, so older ones are rejected (rotation).
     if (!user || user.status !== 'ACTIVE' || !user.refresh_token_hash
         || !(await argon2.verify(user.refresh_token_hash, refreshToken))) {
+      if (user) {
+        // A correctly signed but superseded token: possible token theft.
+        await recordAuthEvent(fastify, request, {
+          action: 'auth.refresh',
+          userId: user.id,
+          result: 'DENIED',
+          errorCode: 'REFRESH_TOKEN_REJECTED',
+          tenantId: payload.tenant_id ?? null,
+        });
+      }
       reply.code(401).send({ error: 'Invalid refresh token' });
       return;
     }
@@ -423,6 +449,9 @@ export async function identityRoutes(fastify: any) {
       'UPDATE "user" SET refresh_token_hash = NULL WHERE id = $1',
       [user.userId]
     );
+    await recordAuthEvent(fastify, request, {
+      action: 'auth.logout', userId: user.userId, result: 'SUCCESS', tenantId: user.tenantId,
+    });
     reply.send({ message: 'Logged out successfully' });
   });
 

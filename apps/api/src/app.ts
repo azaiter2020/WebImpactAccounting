@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -32,6 +33,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   const fastify = Fastify({
     logger: options.logger ?? { level: env.LOG_LEVEL },
+    // Request ids are UUIDs so they can be stored as the audit correlation id.
+    // Client-supplied ids are ignored.
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
     ajv: {
       customOptions: {
         strict: false,
@@ -41,6 +46,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   fastify.setValidatorCompiler(validatorCompiler);
   fastify.setSerializerCompiler(serializerCompiler);
+
+  fastify.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
 
   // Register plugins
   await fastify.register(databasePlugin);
@@ -105,7 +114,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await fastify.register(identityRoutes, { prefix: '/api/v1' });
   await fastify.register(masterdataRoutes, { prefix: '/api/v1' });
   await fastify.register(accountingRoutes, { prefix: '/api/v1' });
-  await fastify.register(auditRoutes, { prefix: '/api/v1' });
+  await fastify.register(auditRoutes, { prefix: '/api/v1/audit' });
   await fastify.register(arApCashRoutes, { prefix: '/api/v1' });
   await fastify.register(salesProcurementInventoryRoutes, { prefix: '/api/v1' });
   await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });

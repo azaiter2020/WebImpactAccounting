@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
+import { setDbActor } from '../plugins/database.js';
 
 interface UserContext {
   userId: UUID;
@@ -85,6 +86,8 @@ export async function authenticateToken(
 
     // Attach to request for downstream use
     (request as any).user = userContext;
+    // Attribute this request's database writes to the user (audit trail).
+    setDbActor(userContext.userId);
 
     return userContext;
   } catch (error) {
