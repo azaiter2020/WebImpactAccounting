@@ -12,7 +12,7 @@ import {
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS, type CashFlowClassification } from './cash-flow.js';
 import {
   addComparativeColumn, balanceSheetBody, cashFlowBody, changesInEquityBody, comparisonDate, comparisonWindow,
-  profitAndLossBody, FLOW_COMPARISONS, POINT_COMPARISONS, type Query,
+  profitAndLossBody, totalsVariance, FLOW_COMPARISONS, POINT_COMPARISONS, type Query,
 } from './statements.js';
 import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 import { buildTrialBalance } from './trial-balance.js';
@@ -216,8 +216,15 @@ const ProfitAndLossQuerySchema = z.object({
   compareTo: z.enum(FLOW_COMPARISONS).optional(),
 });
 
-// comparativeAmount: the comparison column, when compareTo is given.
-const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), comparativeAmount: z.number().optional() });
+// The comparison and variance columns of an account line, when compareTo is given.
+const ComparisonColumnsSchema = {
+  comparativeAmount: z.number().optional(),
+  variance: z.number().optional(),
+  variancePercent: z.number().nullable().optional(),
+};
+// The variance of each total and subtotal, keyed by its path ("netProfit", "assets.current.total").
+const TotalsVarianceSchema = z.record(z.string(), z.object({ amount: z.number(), percent: z.number().nullable() }));
+const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
 const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.number() });
 
 const EquityMovementsSchema = {
@@ -232,7 +239,7 @@ const EquityMovementsSchema = {
 };
 
 const ProfitAndLossSectionSchema = z.object({
-  accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), comparativeAmount: z.number().optional() })),
+  accounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema })),
   total: z.number(),
 });
 
@@ -296,7 +303,7 @@ const CASH_FLOW_CLASSIFICATION_ERROR = 'Only asset accounts can be CASH';
 const PL_CLASSIFICATION_ERROR =
   'Revenue accounts take REVENUE, OTHER_INCOME or FINANCE_INCOME; expense accounts COST_OF_SALES, DISTRIBUTION, ADMINISTRATIVE, OTHER_EXPENSES, FINANCE_COSTS or INCOME_TAX; other accounts none';
 
-const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number(), comparativeAmount: z.number().optional() });
+const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
 const StatementGroupSchema = z.object({
   accounts: z.array(BalanceSheetLineSchema),
   total: z.number(),
@@ -2201,7 +2208,12 @@ export async function accountingRoutes(fastify: any) {
         return;
       }
       const comparative = await build(q, entityId, other.fromDate, other.toDate);
-      reply.send({ ...addComparativeColumn(body, comparative), currency: baseCurrency, comparative: { ...comparative, currency: baseCurrency } });
+      reply.send({
+        ...addComparativeColumn(body, comparative),
+        currency: baseCurrency,
+        comparative: { ...comparative, currency: baseCurrency },
+        variance: totalsVariance(body, comparative),
+      });
     };
 
   const ProfitAndLossSchema = z.object({
@@ -2235,7 +2247,7 @@ export async function accountingRoutes(fastify: any) {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: ProfitAndLossQuerySchema,
       response: {
-        200: ProfitAndLossSchema.extend({ comparative: ProfitAndLossSchema.optional() }),
+        200: ProfitAndLossSchema.extend({ comparative: ProfitAndLossSchema.optional(), variance: TotalsVarianceSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
@@ -2273,7 +2285,7 @@ export async function accountingRoutes(fastify: any) {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: ProfitAndLossQuerySchema,
       response: {
-        200: CashFlowSchema.extend({ comparative: CashFlowSchema.optional() }),
+        200: CashFlowSchema.extend({ comparative: CashFlowSchema.optional(), variance: TotalsVarianceSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
@@ -2304,7 +2316,7 @@ export async function accountingRoutes(fastify: any) {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: ProfitAndLossQuerySchema,
       response: {
-        200: ChangesInEquitySchema.extend({ comparative: ChangesInEquitySchema.optional() }),
+        200: ChangesInEquitySchema.extend({ comparative: ChangesInEquitySchema.optional(), variance: TotalsVarianceSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
@@ -2333,7 +2345,7 @@ export async function accountingRoutes(fastify: any) {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: FinancialStatementQuerySchema,
       response: {
-        200: BalanceSheetSchema.extend({ comparative: BalanceSheetSchema.optional() }),
+        200: BalanceSheetSchema.extend({ comparative: BalanceSheetSchema.optional(), variance: TotalsVarianceSchema.optional() }),
         400: z.object({ error: z.string() }),
       },
       tags: ['Reporting'],
@@ -2379,6 +2391,11 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
     const comparative = await balanceSheetBody(q, entityId, other.date);
-    reply.send({ ...addComparativeColumn(body, comparative), currency: baseCurrency, comparative: { ...comparative, currency: baseCurrency } });
+    reply.send({
+        ...addComparativeColumn(body, comparative),
+        currency: baseCurrency,
+        comparative: { ...comparative, currency: baseCurrency },
+        variance: totalsVariance(body, comparative),
+      });
   });
 }

@@ -291,16 +291,37 @@ export async function comparisonDate(
   return { date: dayBefore(period.rows[0].start_date) };
 }
 
-type Line = { accountId?: string | null; accountCode: string; amount: number; comparativeAmount?: number };
+export interface Variance {
+  /** current - comparative */
+  amount: number;
+  /** The change as a percentage of the comparative's size (2 decimals); null when the comparative is zero. */
+  percent: number | null;
+}
+
+/** current - comparative, and that as a percentage of |comparative|: positive is an increase. */
+export function varianceOf(current: number, comparative: number): Variance {
+  const amount = Money.sub(current, comparative);
+  const base = Money.abs(comparative);
+  return {
+    amount: n(amount),
+    percent: Money.isZero(base) ? null : Money.toNumber(Money.div(Money.mul(amount, 100), base), 2),
+  };
+}
+
+type Line = {
+  accountId?: string | null; accountCode: string; amount: number;
+  comparativeAmount?: number; variance?: number; variancePercent?: number | null;
+};
 const isLine = (x: unknown): x is Line => !!x && typeof x === 'object' && 'accountCode' in x && 'amount' in x;
 
 /**
- * Adds the comparison column to a statement body: every account line gets
- * comparativeAmount (zero when the account had no amount then), and accounts
- * that appear only in the comparison get a line with a zero amount, so both
- * columns list the same accounts. Totals and subtotals come from the
- * comparative statement itself. Lists of lines are matched by path, so both
- * bodies must be the same statement.
+ * Adds the comparison and variance columns to a statement body: every account
+ * line gets comparativeAmount (zero when the account had no amount then),
+ * variance and variancePercent, and accounts that appear only in the
+ * comparison get a line with a zero amount, so both columns list the same
+ * accounts. Totals and subtotals come from the comparative statement itself
+ * (and their variances from totalsVariance). Lists of lines are matched by
+ * path, so both bodies must be the same statement.
  */
 export function addComparativeColumn<T>(current: T, comparative: T): T {
   return merge(current, comparative) as T;
@@ -312,9 +333,13 @@ function merge(cur: unknown, prev: unknown): unknown {
     const key = (l: Line) => l.accountId ?? l.accountCode;
     const before = new Map((prev as Line[]).map((l) => [key(l), l]));
     const now = new Set((cur as Line[]).map(key));
+    const withColumns = (l: Line, amount: number, comparativeAmount: number): Line => {
+      const v = varianceOf(amount, comparativeAmount);
+      return { ...l, amount, comparativeAmount, variance: v.amount, variancePercent: v.percent };
+    };
     const lines = [
-      ...(cur as Line[]).map((l) => ({ ...l, comparativeAmount: before.get(key(l))?.amount ?? 0 })),
-      ...(prev as Line[]).filter((l) => !now.has(key(l))).map((l) => ({ ...l, amount: 0, comparativeAmount: l.amount })),
+      ...(cur as Line[]).map((l) => withColumns(l, l.amount, before.get(key(l))?.amount ?? 0)),
+      ...(prev as Line[]).filter((l) => !now.has(key(l))).map((l) => withColumns(l, 0, l.amount)),
     ];
     return lines.sort((a, b) => (a.accountCode < b.accountCode ? -1 : a.accountCode > b.accountCode ? 1 : 0));
   }
@@ -322,4 +347,22 @@ function merge(cur: unknown, prev: unknown): unknown {
     return Object.fromEntries(Object.entries(cur).map(([k, v]) => [k, merge(v, (prev as Record<string, unknown>)[k])]));
   }
   return cur;
+}
+
+/**
+ * The variance of every total and subtotal of a statement (every number
+ * outside the account lines), keyed by its path: "netProfit",
+ * "revenue.total", "assets.current.total", "total.closing"...
+ */
+export function totalsVariance(current: unknown, comparative: unknown): Record<string, Variance> {
+  const out: Record<string, Variance> = {};
+  const walk = (cur: unknown, prev: unknown, path: string) => {
+    if (typeof cur === 'number' && typeof prev === 'number') {
+      out[path] = varianceOf(cur, prev);
+    } else if (cur && prev && typeof cur === 'object' && typeof prev === 'object' && !Array.isArray(cur) && !Array.isArray(prev)) {
+      for (const [k, v] of Object.entries(cur)) walk(v, (prev as Record<string, unknown>)[k], path ? `${path}.${k}` : k);
+    }
+  };
+  walk(current, comparative, '');
+  return out;
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { addComparativeColumn, comparisonWindow, dayBefore, yearBefore, type Query } from './statements.js';
+import { addComparativeColumn, comparisonWindow, dayBefore, totalsVariance, varianceOf, yearBefore, type Query } from './statements.js';
 
 const noDb: Query = async () => { throw new Error('no database here'); };
 
@@ -23,8 +23,36 @@ describe('dates', () => {
   });
 });
 
+describe('varianceOf', () => {
+  it.each([
+    [500, 300, 200, 66.67],
+    [120, 100, 20, 20],
+    [0, 40, -40, -100],
+    [50, 0, 50, null],
+    // Against a negative comparative (a loss), the percentage uses its size: a bigger loss is negative.
+    [-30, -10, -20, -200],
+    [10, -10, 20, 200],
+    [0.1, 0.3, -0.2, -66.67],
+  ])('%s against %s: %s (%s%%)', (current, comparative, amount, percent) => {
+    expect(varianceOf(current, comparative)).toEqual({ amount, percent });
+  });
+});
+
+describe('totalsVariance', () => {
+  it('gives every total and subtotal by path, leaving out account lines, dates and flags', () => {
+    const current = { fromDate: '2026-12-01', revenue: { accounts: [{ accountCode: '4000', amount: 5 }], total: 500 }, netProfit: 330, balanced: true, assets: { current: { total: 15 } } };
+    const before = { fromDate: '2025-12-01', revenue: { accounts: [{ accountCode: '4000', amount: 3 }], total: 300 }, netProfit: 240, balanced: true, assets: { current: { total: 0 } } };
+    expect(totalsVariance(current, before)).toEqual({
+      'revenue.total': { amount: 200, percent: 66.67 },
+      netProfit: { amount: 90, percent: 37.5 },
+      'assets.current.total': { amount: 15, percent: null },
+    });
+  });
+});
+
 describe('addComparativeColumn', () => {
   const line = (code: string, amount: number, id?: string) => ({ ...(id ? { accountId: id } : {}), accountCode: code, accountName: code, amount });
+  const cols = (comparativeAmount: number, variance: number, variancePercent: number | null) => ({ comparativeAmount, variance, variancePercent });
 
   it('lines up both columns, adding zero lines for accounts found in only one', () => {
     const current = { fromDate: 'now', revenue: { accounts: [line('4000', 500, 'a'), line('4200', 10, 'c')], total: 510 }, netProfit: 510 };
@@ -33,9 +61,9 @@ describe('addComparativeColumn', () => {
       fromDate: 'now',
       revenue: {
         accounts: [
-          { ...line('4000', 500, 'a'), comparativeAmount: 300 },
-          { ...line('4100', 0, 'b'), comparativeAmount: 40 },
-          { ...line('4200', 10, 'c'), comparativeAmount: 0 },
+          { ...line('4000', 500, 'a'), ...cols(300, 200, 66.67) },
+          { ...line('4100', 0, 'b'), ...cols(40, -40, -100) },
+          { ...line('4200', 10, 'c'), ...cols(0, 10, null) },
         ],
         total: 510,
       },
@@ -47,8 +75,8 @@ describe('addComparativeColumn', () => {
     const current = { assets: { current: { accounts: [] as ReturnType<typeof line>[], total: 0 } }, equity: { accounts: [line('3000', 1)] } };
     const before = { assets: { current: { accounts: [line('1000', 7)], total: 7 } }, equity: { accounts: [] as ReturnType<typeof line>[] } };
     expect(addComparativeColumn(current, before)).toEqual({
-      assets: { current: { accounts: [{ ...line('1000', 0), comparativeAmount: 7 }], total: 0 } },
-      equity: { accounts: [{ ...line('3000', 1), comparativeAmount: 0 }] },
+      assets: { current: { accounts: [{ ...line('1000', 0), ...cols(7, -7, -100) }], total: 0 } },
+      equity: { accounts: [{ ...line('3000', 1), ...cols(0, 1, null) }] },
     });
   });
 
@@ -154,7 +182,9 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
   it('adds nothing without compareTo', async () => {
     const res = await report('profit-and-loss', `periodId=${T.periodId}`);
     expect(res.body).not.toHaveProperty('comparative');
+    expect(res.body).not.toHaveProperty('variance');
     expect(res.body.revenue.accounts[0]).not.toHaveProperty('comparativeAmount');
+    expect(res.body.revenue.accounts[0]).not.toHaveProperty('variance');
   });
 
   it('compares the P&L with the same period a year earlier', async () => {
@@ -171,6 +201,34 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
     // The comparative statement is the plain statement of that window.
     const plain = (await report('profit-and-loss', `periodId=${december2025}`)).body;
     expect(b.comparative).toEqual(plain);
+  });
+
+  it('adds the variance of every line and every total', async () => {
+    const b = (await report('profit-and-loss', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
+    const variance = (section: any) => section.accounts.map((a: any) => [a.accountCode, a.variance, a.variancePercent]);
+    expect(variance(b.revenue)).toEqual([['4000', 200, 66.67]]);
+    expect(variance(b.costOfSales)).toEqual([['5000', 50, null]]);
+    expect(variance(b.otherIncome)).toEqual([['4600', -40, -100]]);
+    expect(variance(b.administrativeExpenses)).toEqual([['6000', 20, 20]]);
+    expect(b.variance).toMatchObject({
+      'revenue.total': { amount: 200, percent: 66.67 },
+      grossProfit: { amount: 150, percent: 50 },
+      netProfit: { amount: 90, percent: 37.5 },
+      'otherComprehensiveIncome.total': { amount: 0, percent: null },
+    });
+    expect(b.variance).not.toHaveProperty('fromDate');
+
+    const bs = (await report('balance-sheet', 'accountingDate=2026-12-31&compareTo=PREVIOUS_YEAR')).body;
+    expect(bs.assets.current.accounts[0]).toMatchObject({ amount: 1770, comparativeAmount: 1240, variance: 530, variancePercent: 42.74 });
+    // No year-end close in these books: earnings now are 2025's 240 + 2026's 530.
+    expect(bs.variance).toMatchObject({ 'assets.total': { amount: 530, percent: 42.74 }, 'equity.currentEarnings': { amount: 530, percent: 220.83 } });
+
+    const soce = (await report('changes-in-equity', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
+    expect(soce.variance).toMatchObject({ 'total.closing': { amount: 530, percent: 42.74 }, 'total.profit': { amount: 90, percent: 37.5 } });
+
+    const cf = (await report('cash-flow', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
+    expect(cf.financing.accounts[0]).toMatchObject({ amount: 0, comparativeAmount: 1000, variance: -1000, variancePercent: -100 });
+    expect(cf.variance).toMatchObject({ netChange: { amount: -910, percent: -73.39 } });
   });
 
   it('compares the P&L with the previous period', async () => {
