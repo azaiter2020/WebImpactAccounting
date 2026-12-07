@@ -1,8 +1,7 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { UUID } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext } from '../../middleware/tenant-context.js';
+import { requirePermission } from '../../middleware/auth.js';
 
 const CreateTenantSchema = z.object({
   name: z.string().min(1).max(255),
@@ -22,7 +21,8 @@ const TenantParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
-export async function platformRoutes(fastify: FastifyInstance) {
+export async function platformRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   // All platform routes require platform_operator role
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
@@ -245,7 +245,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
     }
 
     setParts.push(`updated_at = NOW()`);
-    params.push(request.params.id);
+    params.push(id);
 
     const query = `UPDATE tenant SET ${setParts.join(', ')} WHERE id = $${paramIndex} RETURNING id, name, legal_name, plan, status, settings, updated_at`;
     const result = await fastify.pg.query(query, params);

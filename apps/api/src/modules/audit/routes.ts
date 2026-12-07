@@ -1,7 +1,5 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+import { requirePermission } from '../../middleware/auth.js';
 
 const AuditQuerySchema = z.object({
   limit: z.coerce.number().min(1).max(100).default(50),
@@ -128,9 +126,7 @@ export async function auditRoutes(fastify: any) {
   });
 
   // Get audit event detail
-  fastify.get<{
-    Params: z.ZodSchema<{ id: string }>;
-  }>('/:id', {
+  fastify.get('/:id', {
     schema: {
       params: z.object({ id: z.string().uuid() }),
       response: {

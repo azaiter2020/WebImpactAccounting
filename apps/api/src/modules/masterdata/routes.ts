@@ -1,11 +1,8 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { CurrencyCode } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
-const optionalDateSchema = dateSchema.optional();
 
 const CreateCurrencySchema = z.object({
   code: z.string().length(3).toUpperCase(),
@@ -70,18 +67,6 @@ const CreateTaxCodeSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-const UpdateTaxCodeSchema = z.object({
-  nameEn: z.string().min(1).max(255).optional(),
-  nameAr: z.string().max(255).optional().nullable(),
-  rate: z.number().min(0).max(100).optional(),
-  recoverability: z.enum(['FULL', 'PARTIAL', 'NONE']).optional().nullable(),
-  calculationBasis: z.string().max(50).optional().nullable(),
-  effectiveFrom: dateSchema.optional(),
-  effectiveTo: dateSchema.optional().nullable(),
-  reportingBox: z.string().max(50).optional().nullable(),
-  isActive: z.boolean().optional(),
-});
-
 const TaxCodeParamsSchema = z.object({
   id: z.string().uuid(),
 });
@@ -102,9 +87,7 @@ export async function masterdataRoutes(fastify: any) {
 
   // ==================== CURRENCIES ====================
 
-  fastify.post<{
-    Body: z.infer<typeof CreateCurrencySchema>;
-  }>('/currencies', {
+  fastify.post('/currencies', {
     schema: {
       body: CreateCurrencySchema,
       response: {
@@ -199,9 +182,7 @@ export async function masterdataRoutes(fastify: any) {
     reply.send({ currencies, nextCursor });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof CurrencyParamsSchema>;
-  }>('/currencies/:code', {
+  fastify.get('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
       response: {
@@ -236,10 +217,7 @@ export async function masterdataRoutes(fastify: any) {
     reply.send(result.rows[0]);
   });
 
-  fastify.patch<{
-    Params: z.infer<typeof CurrencyParamsSchema>;
-    Body: z.infer<typeof UpdateCurrencySchema>;
-  }>('/currencies/:code', {
+  fastify.patch('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
       body: UpdateCurrencySchema,
@@ -322,9 +300,7 @@ export async function masterdataRoutes(fastify: any) {
 
   // ==================== EXCHANGE RATES ====================
 
-  fastify.post<{
-    Body: z.infer<typeof CreateExchangeRateSchema>;
-  }>('/exchange-rates', {
+  fastify.post('/exchange-rates', {
     schema: {
       body: CreateExchangeRateSchema,
       response: {
@@ -448,9 +424,7 @@ export async function masterdataRoutes(fastify: any) {
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof ExchangeRateParamsSchema>;
-  }>('/exchange-rates/:id', {
+  fastify.get('/exchange-rates/:id', {
     schema: {
       params: ExchangeRateParamsSchema,
       response: {
@@ -501,9 +475,7 @@ export async function masterdataRoutes(fastify: any) {
 
   // ==================== TAX CODES ====================
 
-  fastify.post<{
-    Params: z.infer<typeof CreateTaxCodeSchema>;
-  }>('/entities/:entityId/tax-codes', {
+  fastify.post('/entities/:entityId/tax-codes', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       body: CreateTaxCodeSchema,
@@ -627,9 +599,7 @@ export async function masterdataRoutes(fastify: any) {
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof TaxCodeParamsSchema>;
-  }>('/tax-codes/:id', {
+  fastify.get('/tax-codes/:id', {
     schema: {
       params: TaxCodeParamsSchema,
       response: {

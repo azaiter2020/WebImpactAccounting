@@ -1,12 +1,9 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { UUID, Money, BusinessDate, CurrencyCode } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
-const optionalDateSchema = dateSchema.optional();
 
 const CreateJournalSchema = z.object({
   accountingDate: dateSchema,
@@ -55,18 +52,6 @@ const JournalQuerySchema = z.object({
   accountingDateFrom: dateSchema.optional(),
   accountingDateTo: dateSchema.optional(),
   accountId: z.string().uuid().optional(),
-});
-
-const SubmitJournalSchema = z.object({
-  // No body needed
-});
-
-const ApproveJournalSchema = z.object({
-  // No body needed
-});
-
-const PostJournalSchema = z.object({
-  // No body needed
 });
 
 const ReverseJournalSchema = z.object({
@@ -124,16 +109,6 @@ const CreatePostingRuleSchema = z.object({
   }).optional(),
 });
 
-const PostingRuleParamsSchema = z.object({
-  id: z.string().uuid(),
-});
-
-const ReconciliationQuerySchema = z.object({
-  accountCode: z.string(),
-  asOfDate: dateSchema,
-  currency: z.string().length(3).optional(),
-});
-
 export async function accountingRoutes(fastify: any) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
@@ -187,7 +162,7 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { name, nameAr, code, parentId, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo, blockedForPosting, reconciliationRequired, currencyRestriction, cashFlowClassification, intercompanyDesignation, dimensionRequirements, taxReportingMappings, openingBalance, openingBalanceCurrency, sortOrder } = request.body;
+    const { code, parentId, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo, blockedForPosting, reconciliationRequired, currencyRestriction, cashFlowClassification, intercompanyDesignation, dimensionRequirements, taxReportingMappings, openingBalance, openingBalanceCurrency, sortOrder } = request.body;
 
     // Verify entity belongs to tenant
     const entityCheck = await fastify.pg.query(
@@ -465,7 +440,7 @@ export async function accountingRoutes(fastify: any) {
         [
           (request as any).tenantContext.tenantId,
           entityId,
-          `JE-${Date.now()}`,
+          journalNumber,
           'MANUAL',
           null,
           accountingDate,
@@ -483,11 +458,8 @@ export async function accountingRoutes(fastify: any) {
         ]
       );
 
-      const journalId = headerResult.rows[0].id;
-
       // Insert lines
       for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
         await client.query(
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
@@ -619,9 +591,7 @@ export async function accountingRoutes(fastify: any) {
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof JournalParamsSchema>;
-  }>('/journals/:id', {
+  fastify.get('/journals/:id', {
     schema: {
       params: JournalParamsSchema,
       response: {
@@ -767,7 +737,7 @@ export async function accountingRoutes(fastify: any) {
        SET status = 'SUBMITTED', submitted_by = $1, submitted_at = NOW()
        WHERE id = $2 AND status = 'DRAFT'
        RETURNING id, status, submitted_at`,
-      [(request as any).user.userId, request.params.id]
+      [(request as any).user.userId, id]
     );
 
     if (result.rows.length === 0) {
@@ -800,7 +770,7 @@ export async function accountingRoutes(fastify: any) {
        SET status = 'APPROVED', approved_by = $1, approved_at = NOW()
        WHERE id = $2 AND status = 'SUBMITTED'
        RETURNING id, status, approved_at`,
-      [(request as any).user.userId, request.params.id]
+      [(request as any).user.userId, id]
     );
 
     if (result.rows.length === 0) {
@@ -1008,8 +978,6 @@ export async function accountingRoutes(fastify: any) {
           (request as any).user.userId,
         ]
       );
-
-      const reversalId = headerResult.rows[0].id;
 
       // Create reversed lines (swap debit/credit)
       const reversalLines = originalLines.rows.map((line: any, index: number) => {

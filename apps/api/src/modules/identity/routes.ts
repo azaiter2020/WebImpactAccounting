@@ -1,10 +1,7 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { UUID, Email } from '@impact-erp/domain';
 import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext } from '../../middleware/tenant-context.js';
 import argon2 from 'argon2';
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT } from 'jose';
 import { getEnv } from '../../config/index.js';
 import { randomBytes } from 'crypto';
 
@@ -44,10 +41,6 @@ const LoginSchema = z.object({
 
 const MfaSetupSchema = z.object({
   type: z.enum(['totp', 'webauthn']),
-});
-
-const MfaVerifySchema = z.object({
-  code: z.string().length(6),
 });
 
 const ChangePasswordSchema = z.object({
@@ -154,7 +147,6 @@ export async function identityRoutes(fastify: any) {
     }
 
     // Generate tokens
-    const env = getEnv();
     const accessToken = await generateAccessToken(fastify, {
       sub: user.id,
       tenant_id: '', // Will be set based on membership
@@ -172,12 +164,6 @@ export async function identityRoutes(fastify: any) {
     await fastify.pg.query(
       'UPDATE "user" SET refresh_token_hash = $1, last_login_at = NOW() WHERE id = $2',
       [refreshTokenHash, result.rows[0].id]
-    );
-
-    // Get user's primary tenant and roles
-    const membership = await fastify.pg.query(
-      'SELECT tenant_id, roles FROM membership WHERE user_id = $1 AND status = \'ACTIVE\' LIMIT 1',
-      [result.rows[0].id]
     );
 
     reply.send({
@@ -213,9 +199,9 @@ export async function identityRoutes(fastify: any) {
       'SELECT id, refresh_token_hash FROM "user" WHERE refresh_token_hash IS NOT NULL'
     );
 
-    let validUser = null;
+    let validUser: { id: string; refresh_token_hash: string } | null = null;
     for (const row of result.rows) {
-      const valid = await argon2.verify(row.refresh_token_hash, request.body.refreshToken);
+      const valid = await argon2.verify(row.refresh_token_hash, refreshToken);
       if (valid) {
         validUser = row;
         break;
@@ -327,9 +313,7 @@ export async function identityRoutes(fastify: any) {
   });
 
   // Update current user profile
-  fastify.patch<{
-    Body: z.infer<typeof UpdateUserSchema>;
-  }>('/me', {
+  fastify.patch('/me', {
     schema: {
       body: UpdateUserSchema,
       response: {
@@ -347,7 +331,6 @@ export async function identityRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
   }, async (request, reply) => {
-    const user = (request as any).user;
     const updates = request.body;
 
     const setParts: string[] = [];
@@ -597,7 +580,7 @@ export async function identityRoutes(fastify: any) {
       JOIN membership m ON u.id = m.user_id
       WHERE m.tenant_id = $1
     `;
-    const params: unknown[] = [request.tenantContext!.tenantId];
+    const params: unknown[] = [tenantId];
 
     if (status) {
       params.push(status);
@@ -633,9 +616,7 @@ export async function identityRoutes(fastify: any) {
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof UserParamsSchema>;
-  }>('/users/:id', {
+  fastify.get('/users/:id', {
     schema: {
       params: UserParamsSchema,
       response: {
@@ -668,7 +649,7 @@ export async function identityRoutes(fastify: any) {
        FROM "user" u
        JOIN membership m ON u.id = m.user_id
        WHERE u.id = $1 AND m.tenant_id = $2`,
-      [id, request.tenantContext!.tenantId]
+      [id, tenantId]
     );
 
     if (result.rows.length === 0) {
@@ -692,10 +673,7 @@ export async function identityRoutes(fastify: any) {
     });
   });
 
-  fastify.patch<{
-    Params: z.infer<typeof UserParamsSchema>;
-    Body: z.infer<typeof UpdateUserSchema>;
-  }>('/users/:id', {
+  fastify.patch('/users/:id', {
     schema: {
       params: UserParamsSchema,
       body: UpdateUserSchema,
@@ -866,7 +844,7 @@ export async function identityRoutes(fastify: any) {
       tags: ['Permissions'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
+  }, async (_request, reply) => {
     const result = await fastify.pg.query('SELECT id, module, action, description FROM permission ORDER BY module, action');
     reply.send({
       permissions: result.rows.map(p => ({
@@ -880,7 +858,7 @@ export async function identityRoutes(fastify: any) {
 }
 
 // Helper functions
-async function generateAccessToken(fastify: any, payload: any): Promise<string> {
+async function generateAccessToken(_fastify: any, payload: any): Promise<string> {
   const env = getEnv();
   const token = await new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
@@ -892,7 +870,7 @@ async function generateAccessToken(fastify: any, payload: any): Promise<string> 
   return token;
 }
 
-async function generateRefreshToken(fastify: any, userId: string): Promise<string> {
+async function generateRefreshToken(_fastify: any, userId: string): Promise<string> {
   const env = getEnv();
   const token = await new SignJWT({ sub: userId, type: 'refresh' })
     .setProtectedHeader({ alg: 'HS256' })
