@@ -46,6 +46,7 @@ describe.skipIf(!integrationEnabled)('/platform/currencies', () => {
     const usd = res.body.currencies.find((c: { code: string }) => c.code === 'USD');
     expect(usd).toMatchObject({ code: 'USD', isActive: true });
     expect(usd.companies).toBeGreaterThan(0);
+    expect(usd.entities).toBeGreaterThan(0);
   });
 
   it('adds a currency that companies can then choose', async () => {
@@ -55,7 +56,7 @@ describe.skipIf(!integrationEnabled)('/platform/currencies', () => {
     expect(res.status).toBe(201);
     created = true;
     expect(res.body).toEqual({
-      code, nameEn: 'Test currency', nameAr: null, symbol: 'T$', minorUnits: 3, precision: 6, isActive: true, companies: 0,
+      code, nameEn: 'Test currency', nameAr: null, symbol: 'T$', minorUnits: 3, precision: 6, isActive: true, companies: 0, entities: 0,
     });
     expect((await call(app, 'POST', '/platform/currencies', { token: operator, body: { code, nameEn: 'Again' } })).status).toBe(409);
 

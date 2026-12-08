@@ -22,6 +22,7 @@ const LINKS = [
   { key: 'external-auditors', href: '/external-auditors', label: 'External auditors' },
   // Platform screens: shown only once the user's access is known to open them.
   { key: 'platform-rates', href: '/platform/exchange-rates', label: 'Shared rates (platform)', platform: true },
+  { key: 'platform-currencies', href: '/platform/currencies', label: 'Currency catalogue (platform)', platform: true },
 ] as const;
 
 export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications' | 'account';

@@ -29,6 +29,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/currencies': ['masterdata.currency.read'],
   '/exchange-rates': ['masterdata.exchangerate.read'],
   '/platform/exchange-rates': ['platform.exchangerate.manage'],
+  '/platform/currencies': ['platform.currency.manage'],
   '/fx-revaluation': ['accounting.report.view'],
   '/users': ['identity.user.read'],
   '/external-auditors': ['identity.role.read'],

@@ -43,6 +43,8 @@ const CatalogueCurrency = z.object({
   isActive: z.boolean(),
   /** How many companies use it (chose it, or it is an entity's base currency). */
   companies: z.number().int(),
+  /** How many legal entities have it as their base currency (it then stays active). */
+  entities: z.number().int(),
 });
 
 const ErrorSchema = z.object({ error: z.string() });
@@ -51,7 +53,8 @@ const SELECT = `
   SELECT c.code, c.name_en, c.name_ar, c.symbol, c.minor_units, c.precision, c.is_active,
          (SELECT count(*) FROM (
             SELECT tenant_id FROM tenant_currency WHERE currency_code = c.code
-            UNION SELECT tenant_id FROM legal_entity WHERE base_currency = c.code) users)::int AS companies
+            UNION SELECT tenant_id FROM legal_entity WHERE base_currency = c.code) users)::int AS companies,
+         (SELECT count(*) FROM legal_entity WHERE base_currency = c.code)::int AS entities
   FROM currency c`;
 const out = (c: any) => ({
   code: c.code.trim(),
@@ -62,6 +65,7 @@ const out = (c: any) => ({
   precision: c.precision,
   isActive: c.is_active,
   companies: c.companies,
+  entities: c.entities,
 });
 
 export async function platformCurrencyRoutes(app: FastifyInstance) {
