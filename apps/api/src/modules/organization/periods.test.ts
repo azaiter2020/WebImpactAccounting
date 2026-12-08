@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { MANUAL_STEP_CODES } from './close-checklist.js';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('period lifecycle', () => {
@@ -22,6 +23,12 @@ describe.skipIf(!integrationEnabled)('period lifecycle', () => {
      VALUES ($1, $2, $3, 'MANUAL', '2026-11-20', '2026-11-20', $4, 'USD', 1, 'USD', $3, $5, $6, 'period test')`,
     [T.tenantId, T.entityId, `JE-P-${Math.random().toString(36).slice(2, 10)}`, periodId, author, status]
   );
+
+  const signOffChecklist = async (periodId: string) => {
+    for (const step of MANUAL_STEP_CODES) {
+      expect((await call(app, 'PUT', `/periods/${periodId}/checklist/${step}`, { token: admin, body: { status: 'DONE' } })).status).toBe(200);
+    }
+  };
 
   beforeAll(async () => {
     app = await startApp();
@@ -85,6 +92,13 @@ describe.skipIf(!integrationEnabled)('period lifecycle', () => {
 
   it('closes only when every journal is posted, unless forced', async () => {
     expect((await act(admin, periods['November']!, 'soft-close')).body.state).toBe('SOFT_CLOSE');
+
+    // The close checklist comes first: even force does not skip it.
+    const unchecked = await act(admin, periods['November']!, 'close', { force: true });
+    expect(unchecked.status).toBe(409);
+    expect(unchecked.body.error).toMatch(/^The close checklist is not complete: 8 step\(s\) remaining/);
+    await signOffChecklist(periods['November']!);
+    await signOffChecklist(T.periodId);
 
     const refused = await act(admin, periods['November']!, 'close', {});
     expect(refused.status).toBe(409);

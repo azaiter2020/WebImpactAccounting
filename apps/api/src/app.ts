@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import { validatorCompiler, serializerCompiler } from 'fastify-type-provider-zod';
+import { hasZodFastifySchemaValidationErrors, validatorCompiler, serializerCompiler } from 'fastify-type-provider-zod';
 import { getEnv } from './config/index.js';
 import databasePlugin from './plugins/database.js';
 import redisPlugin from './plugins/redis.js';
@@ -113,6 +113,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // Error handler. Set before the routes are registered: a plugin keeps the
   // handler in force when it is registered, so one set afterwards never runs.
   fastify.setErrorHandler((error: unknown, request, reply) => {
+    // A route's zod schema (validatorCompiler) refused the request: answer as parseRequest does.
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      const part = (error as { validationContext?: string }).validationContext ?? 'body';
+      const invalid = new RequestValidationError(error.validation.map((issue) => ({
+        path: issue.instancePath.replace(/^\//, '').replace(/\//g, '.') || part,
+        message: issue.message ?? 'Invalid value',
+      })));
+      reply.code(400).send({ error: invalid.message, issues: invalid.issues });
+      return;
+    }
     // parseRequest: the request did not match its schema.
     if (error instanceof RequestValidationError) {
       reply.code(400).send({ error: error.message, issues: error.issues });

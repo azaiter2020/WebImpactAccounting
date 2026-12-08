@@ -12,6 +12,8 @@
  * the period is closed, its reminders are removed.
  */
 
+import { loadChecklist } from '../organization/close-checklist.js';
+
 export const PERIOD_CLOSE_KIND = 'period_close_reminder';
 /** Either permission lets a user close periods (organization routes, accounting routes). */
 export const CLOSE_PERMISSIONS = ['organization.period.close', 'accounting.period.close'];
@@ -50,8 +52,10 @@ export function reminderText(input: {
   state: string;
   daysOverdue: number;
   pending: PendingJournals;
+  /** Close checklist steps still pending, when known. */
+  checklistRemaining?: number;
 }): { title: string; body: string } {
-  const { periodName, entityName, endDate, state, daysOverdue, pending } = input;
+  const { periodName, entityName, endDate, state, daysOverdue, pending, checklistRemaining } = input;
   const ago = daysOverdue === 0 ? 'today' : `${plural(daysOverdue, 'day', 'days')} ago`;
   const parts = [
     pending.draft ? plural(pending.draft, 'draft', 'drafts') : '',
@@ -61,9 +65,12 @@ export function reminderText(input: {
   const journals = parts.length
     ? ` Journals not yet posted: ${parts.join(', ')}.`
     : ' All of its journals are posted.';
+  const checklist = checklistRemaining === undefined ? ''
+    : checklistRemaining === 0 ? ' The close checklist is complete.'
+    : ` Close checklist: ${plural(checklistRemaining, 'step', 'steps')} remaining.`;
   return {
     title: `Close ${periodName} for ${entityName}`,
-    body: `${periodName} ended on ${endDate} (${ago}) and is still ${state}.${journals}`,
+    body: `${periodName} ended on ${endDate} (${ago}) and is still ${state}.${journals}${checklist}`,
   };
 }
 
@@ -138,8 +145,13 @@ export async function runPeriodCloseReminders(
           const periodName: string = period.name || `Period ${period.period_number}`;
           const daysOverdue = daysSince(period.end_date, options.today);
           const pending: PendingJournals = { draft: period.draft, submitted: period.submitted, approved: period.approved };
-          const { title, body } = reminderText({ periodName, entityName, endDate: period.end_date, state: period.state, daysOverdue, pending });
-          const data = { periodId: period.id, periodName, endDate: period.end_date, state: period.state, daysOverdue, pendingJournals: pending };
+          const checklistRemaining = (await loadChecklist(fastify.pg, period.id))?.remaining ?? 0;
+          const { title, body } = reminderText({
+            periodName, entityName, endDate: period.end_date, state: period.state, daysOverdue, pending, checklistRemaining,
+          });
+          const data = {
+            periodId: period.id, periodName, endDate: period.end_date, state: period.state, daysOverdue, pendingJournals: pending, checklistRemaining,
+          };
 
           await fastify.pg.query(
             `INSERT INTO notification (tenant_id, user_id, legal_entity_id, kind, title, body, data, dedupe_key)

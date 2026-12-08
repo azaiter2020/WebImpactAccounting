@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { CHECKLIST_STEPS, MANUAL_STEP_CODES, buildChecklist, type SignOff } from './close-checklist.js';
+
+describe('buildChecklist', () => {
+  const period = { id: 'p1', state: 'OPEN' };
+  const noAssets = { hasRun: false, runAt: null, assetsInService: 0 };
+  const signOff = (step_code: string, status: 'DONE' | 'NOT_APPLICABLE', note: string | null = null): SignOff =>
+    ({ step_code, status, note, completed_by: 'u1', completed_by_email: 'a@b.c', completed_at: '2026-12-08T10:00:00Z' });
+
+  it('lists the nine steps of the spec in order, manual ones pending until signed off', () => {
+    const list = buildChecklist(period, [], noAssets);
+    expect(list.steps.map((s) => [s.number, s.code, s.kind])).toEqual(CHECKLIST_STEPS.map((s, i) => [i + 1, s.code, s.kind]));
+    expect(list).toMatchObject({ periodId: 'p1', periodState: 'OPEN', editable: true, complete: false, remaining: 8 });
+  });
+
+  it('records who signed a step off, when and why', () => {
+    const list = buildChecklist(period, [signOff('BANK_RECONCILIATION', 'DONE', 'All 3 accounts'), signOff('FX_REVALUATION', 'NOT_APPLICABLE', 'USD only')], noAssets);
+    expect(list.steps[1]).toMatchObject({
+      status: 'DONE', note: 'All 3 accounts', completedBy: { id: 'u1', email: 'a@b.c' }, completedAt: '2026-12-08T10:00:00.000Z',
+    });
+    expect(list.steps[4]).toMatchObject({ status: 'NOT_APPLICABLE', note: 'USD only' });
+    expect(list.remaining).toBe(6);
+  });
+
+  it('checks depreciation itself', () => {
+    const step = (facts: Parameters<typeof buildChecklist>[2]) => buildChecklist(period, [], facts).steps[3]!;
+    expect(step(noAssets)).toMatchObject({ status: 'NOT_APPLICABLE', note: 'No active asset is in service by the end of the period.' });
+    expect(step({ hasRun: false, runAt: null, assetsInService: 4 }))
+      .toMatchObject({ status: 'PENDING', note: '4 active asset(s) in service; no depreciation run for this period yet.' });
+    expect(step({ hasRun: true, runAt: '2026-12-01T02:00:00.000Z', assetsInService: 4 }))
+      .toMatchObject({ status: 'DONE', completedAt: '2026-12-01T02:00:00.000Z', completedBy: null });
+  });
+
+  it('is complete when nothing is pending, and editable only while the period takes postings', () => {
+    const all = MANUAL_STEP_CODES.map((code) => signOff(code, 'DONE'));
+    expect(buildChecklist(period, all, noAssets)).toMatchObject({ complete: true, remaining: 0 });
+    expect(buildChecklist(period, all, { hasRun: false, runAt: null, assetsInService: 1 })).toMatchObject({ complete: false, remaining: 1 });
+    expect(buildChecklist({ id: 'p1', state: 'SOFT_CLOSE' }, [], noAssets).editable).toBe(true);
+    expect(buildChecklist({ id: 'p1', state: 'CLOSED' }, [], noAssets).editable).toBe(false);
+  });
+});
+
+describe.skipIf(!integrationEnabled)('period close checklist', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let U: TestTenant;
+  let admin: string;
+  let adminEmail: string;
+  let clerk: string;
+  let outsider: string;
+  let author: string;
+
+  const checklist = (token = admin) => call(app, 'GET', `/periods/${T.periodId}/checklist`, { token });
+  const sign = (step: string, body: object, token = admin) => call(app, 'PUT', `/periods/${T.periodId}/checklist/${step}`, { token, body });
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('checklist');
+    U = await data.tenant('checklist-other');
+    const user = await data.user('checklist-admin', { tenant: T, role: 'tenant_admin' });
+    author = user.id;
+    adminEmail = user.email;
+    admin = (await login(app, user.email)).accessToken;
+    clerk = (await login(app, (await data.user('checklist-clerk', { tenant: T, role: 'ap_clerk' })).email)).accessToken;
+    outsider = (await login(app, (await data.user('checklist-outsider', { tenant: U, role: 'tenant_admin' })).email)).accessToken;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await data?.cleanup();
+  });
+
+  it('starts with every manual step pending', async () => {
+    const res = await checklist();
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ periodId: T.periodId, periodState: 'OPEN', editable: true, complete: false, remaining: 8 });
+    expect(res.body.steps).toHaveLength(9);
+    expect(res.body.steps[3]).toMatchObject({ code: 'DEPRECIATION', kind: 'AUTOMATIC', status: 'NOT_APPLICABLE' });
+  });
+
+  it('signs steps off, needs a reason for not applicable, and takes sign-offs back', async () => {
+    const done = await sign('BANK_RECONCILIATION', { status: 'DONE', note: 'Both accounts agree to statements' });
+    expect(done.status).toBe(200);
+    expect(done.body.steps[1]).toMatchObject({
+      status: 'DONE', note: 'Both accounts agree to statements', completedBy: { id: author, email: adminEmail },
+    });
+    expect(done.body.remaining).toBe(7);
+
+    const noReason = await sign('FX_REVALUATION', { status: 'NOT_APPLICABLE', note: '  ' });
+    expect(noReason.status).toBe(400);
+    expect(noReason.body.issues[0].message).toBe('Say why the step does not apply');
+    expect((await sign('FX_REVALUATION', { status: 'NOT_APPLICABLE', note: 'Single currency' })).body.remaining).toBe(6);
+
+    expect((await sign('BANK_RECONCILIATION', { status: 'PENDING' })).body.steps[1]).toMatchObject({ status: 'PENDING', completedBy: null });
+    expect((await sign('DEPRECIATION', { status: 'DONE' })).status).toBe(400); // the system checks it
+    expect((await sign('NO_SUCH_STEP', { status: 'DONE' })).status).toBe(400);
+  });
+
+  it('follows depreciation on its own', async () => {
+    const category = (await data.owner.query(
+      `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,
+      [T.tenantId, T.entityId]
+    )).rows[0].id;
+    await data.owner.query(
+      `INSERT INTO fixed_asset (tenant_id, legal_entity_id, category_id, asset_number, name, acquisition_date, in_service_date,
+         acquisition_cost, current_book_value, idempotency_key, created_by)
+       VALUES ($1, $2, $3, 'CL-1', 'Laptop', '2026-11-01', '2026-11-01', 3600, 3600, $4, $5)`,
+      [T.tenantId, T.entityId, category, randomUUID(), author]
+    );
+    expect((await checklist()).body.steps[3]).toMatchObject({ status: 'PENDING', note: '1 active asset(s) in service; no depreciation run for this period yet.' });
+    await data.owner.query(
+      `INSERT INTO depreciation_run (tenant_id, legal_entity_id, period_id, run_date, idempotency_key, created_by)
+       VALUES ($1, $2, $3, '2026-12-31', $4, $5)`,
+      [T.tenantId, T.entityId, T.periodId, randomUUID(), author]
+    );
+    expect((await checklist()).body.steps[3]).toMatchObject({ status: 'DONE' });
+  });
+
+  it('keeps the period open until the checklist is complete, then freezes it; reopening starts it again', async () => {
+    const early = await call(app, 'POST', `/periods/${T.periodId}/close`, { token: admin, body: { force: true } });
+    expect(early.status).toBe(409);
+    expect(early.body.remainingSteps).toEqual(['SUBLEDGER_RECONCILIATION', 'BANK_RECONCILIATION', 'INVENTORY_VALUATION', 'ACCRUALS', 'TAX_REVIEW', 'TRIAL_BALANCE_REVIEW', 'STATEMENT_PREVIEW']);
+
+    for (const step of ['SUBLEDGER_RECONCILIATION', 'BANK_RECONCILIATION', 'INVENTORY_VALUATION', 'ACCRUALS', 'TAX_REVIEW', 'TRIAL_BALANCE_REVIEW', 'STATEMENT_PREVIEW']) {
+      expect((await sign(step, { status: 'DONE' })).status).toBe(200);
+    }
+    expect((await checklist()).body).toMatchObject({ complete: true, remaining: 0 });
+    const closed = await call(app, 'POST', `/periods/${T.periodId}/close`, { token: admin, body: {} });
+    expect(closed.body.state).toBe('CLOSED');
+
+    const frozen = await sign('ACCRUALS', { status: 'PENDING' });
+    expect([frozen.status, frozen.body.error]).toEqual([409, 'The checklist of a CLOSED period cannot change']);
+    expect((await checklist()).body.editable).toBe(false);
+
+    expect((await call(app, 'POST', `/periods/${T.periodId}/reopen`, { token: admin, body: { reason: 'Late invoice' } })).body.state).toBe('OPEN');
+    // Depreciation stays done (its run still exists); every sign-off is cleared.
+    expect((await checklist()).body).toMatchObject({ complete: false, remaining: 8 });
+  });
+
+  it('needs the checklist permission to sign off, and hides other tenants\' periods', async () => {
+    expect((await checklist(clerk)).status).toBe(200);
+    expect((await sign('ACCRUALS', { status: 'DONE' }, clerk)).status).toBe(403);
+    expect((await checklist(outsider)).status).toBe(404);
+    expect((await sign('ACCRUALS', { status: 'DONE' }, outsider)).status).toBe(404);
+  });
+});

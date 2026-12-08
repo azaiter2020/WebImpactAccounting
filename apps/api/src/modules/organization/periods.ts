@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { constraintConflict } from './calendar-conflicts.js';
+import { loadChecklist } from './close-checklist.js';
 
 /**
  * Accounting periods and their lifecycle (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7):
@@ -12,7 +13,9 @@ import { constraintConflict } from './calendar-conflicts.js';
  *
  * Journals post only in OPEN and SOFT_CLOSE. A period with journals that are not
  * posted (draft, rejected, submitted, approved) closes only with force: those
- * journals could never be posted afterwards. LOCKED (year-end) is never changed here.
+ * journals could never be posted afterwards. Closing also needs the close
+ * checklist (close-checklist.ts) complete; reopening clears its sign-offs.
+ * LOCKED (year-end) is never changed here.
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
@@ -81,25 +84,26 @@ type Transition =
   | { kind: 'done'; period: z.infer<typeof PeriodSchema> }
   | { kind: 'not-found' }
   | { kind: 'wrong-state'; state: string }
-  | { kind: 'pending'; period: z.infer<typeof PeriodSchema> };
+  | { kind: 'refused'; body: { error: string } & Record<string, unknown> };
 
 /**
  * Moves a period from one of `from` to a new state, under a row lock.
- * `update` gets the locked period and runs the UPDATE; `guard` may refuse first.
+ * `update` runs the UPDATE; `guard` may refuse first (409 with the body it returns).
  */
 async function transition(
   fastify: any,
   id: string,
   from: string[],
   update: (client: any) => Promise<void>,
-  guard?: (period: z.infer<typeof PeriodSchema>) => boolean
+  guard?: (period: z.infer<typeof PeriodSchema>, client: any) => Promise<({ error: string } & Record<string, unknown>) | null>
 ): Promise<Transition> {
   return fastify.pg.transaction(async (client: any) => {
     const locked = await client.query('SELECT state FROM period WHERE id = $1 FOR UPDATE', [id]);
     if (locked.rows.length === 0) return { kind: 'not-found' };
     if (!from.includes(locked.rows[0].state)) return { kind: 'wrong-state', state: locked.rows[0].state };
     const load = async () => toPeriod((await client.query(`${PERIOD_SELECT} WHERE p.id = $1 ${PERIOD_GROUP}`, [id])).rows[0]);
-    if (guard && !guard(await load())) return { kind: 'pending', period: await load() };
+    const refusal = guard ? await guard(await load(), client) : null;
+    if (refusal) return { kind: 'refused', body: refusal };
     await update(client);
     return { kind: 'done', period: await load() };
   });
@@ -113,12 +117,7 @@ function unposted(period: z.infer<typeof PeriodSchema>): number {
 function answer(reply: any, outcome: Transition, action: string) {
   if (outcome.kind === 'not-found') return reply.code(404).send({ error: 'Period not found' });
   if (outcome.kind === 'wrong-state') return reply.code(409).send({ error: `Cannot ${action} a period that is ${outcome.state}` });
-  if (outcome.kind === 'pending') {
-    return reply.code(409).send({
-      error: `${unposted(outcome.period)} journal(s) in this period are not posted. Post or cancel them, or close with force.`,
-      pendingJournals: outcome.period.pendingJournals,
-    });
-  }
+  if (outcome.kind === 'refused') return reply.code(409).send(outcome.body);
   return reply.send(outcome.period);
 }
 
@@ -243,7 +242,24 @@ export async function periodRoutes(fastify: any) {
         `UPDATE period SET state = 'CLOSED', closed_at = now(), closed_by = $2 WHERE id = $1`,
         [request.params.id, request.tenantContext.userId]
       ),
-      (period) => force || unposted(period) === 0
+      async (period, client) => {
+        // Step 10 of the close checklist is this close: steps 1-9 must be complete first.
+        const checklist = await loadChecklist(client, period.id);
+        const remaining = checklist!.steps.filter((s) => s.status === 'PENDING');
+        if (remaining.length > 0) {
+          return {
+            error: `The close checklist is not complete: ${remaining.length} step(s) remaining (${remaining.map((s) => s.title).join(', ')})`,
+            remainingSteps: remaining.map((s) => s.code),
+          };
+        }
+        if (!force && unposted(period) > 0) {
+          return {
+            error: `${unposted(period)} journal(s) in this period are not posted. Post or cancel them, or close with force.`,
+            pendingJournals: period.pendingJournals,
+          };
+        }
+        return null;
+      }
     );
     return answer(reply, outcome, 'close');
   });
@@ -252,12 +268,16 @@ export async function periodRoutes(fastify: any) {
     schema: transitionSchema(ReopenPeriodSchema),
     preHandler: [requirePermission('organization.period.reopen')],
   }, async (request: any, reply: any) => {
-    const outcome = await transition(fastify, request.params.id, ['SOFT_CLOSE', 'CLOSED'], (client) => client.query(
-      `UPDATE period SET state = 'OPEN', closed_at = NULL, closed_by = NULL,
-         reopened_at = now(), reopened_by = $2, reopen_reason = $3
-       WHERE id = $1`,
-      [request.params.id, request.tenantContext.userId, request.body.reason]
-    ));
+    const outcome = await transition(fastify, request.params.id, ['SOFT_CLOSE', 'CLOSED'], async (client) => {
+      await client.query(
+        `UPDATE period SET state = 'OPEN', closed_at = NULL, closed_by = NULL,
+           reopened_at = now(), reopened_by = $2, reopen_reason = $3
+         WHERE id = $1`,
+        [request.params.id, request.tenantContext.userId, request.body.reason]
+      );
+      // What made the period ready to close may no longer hold: its checklist starts again.
+      await client.query('DELETE FROM period_close_task WHERE period_id = $1', [request.params.id]);
+    });
     return answer(reply, outcome, 'reopen');
   });
 }

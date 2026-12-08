@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { closeChecklistRoutes } from './close-checklist.js';
 import { fiscalYearRoutes } from './fiscal-years.js';
 import { periodRoutes } from './periods.js';
 
@@ -607,4 +608,5 @@ export async function organizationRoutes(fastify: any) {
   // ==================== FISCAL YEARS AND PERIODS ====================
   await fiscalYearRoutes(fastify);
   await periodRoutes(fastify);
+  await closeChecklistRoutes(fastify);
 }

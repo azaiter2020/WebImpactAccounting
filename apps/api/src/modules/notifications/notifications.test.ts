@@ -22,6 +22,12 @@ describe('reminderText', () => {
     });
   });
 
+  it('adds the close checklist when known', () => {
+    const pending = { draft: 0, submitted: 0, approved: 0 };
+    expect(reminderText({ ...base, pending, checklistRemaining: 1 }).body).toMatch(/posted\. Close checklist: 1 step remaining\.$/);
+    expect(reminderText({ ...base, pending, checklistRemaining: 0 }).body).toMatch(/The close checklist is complete\.$/);
+  });
+
   it('says when every journal is posted', () => {
     expect(reminderText({ ...base, daysOverdue: 3, state: 'SOFT_CLOSE', pending: { draft: 0, submitted: 0, approved: 0 } }).body)
       .toBe('November ended on 2026-11-30 (3 days ago) and is still SOFT_CLOSE. All of its journals are posted.');
@@ -96,10 +102,14 @@ describe.skipIf(!integrationEnabled)('period close reminders', () => {
     expect(body.notifications[0]).toMatchObject({
       kind: 'period_close_reminder',
       title: 'Close Period 11 for Entity notif',
-      body: 'Period 11 ended on 2026-11-30 (8 days ago) and is still OPEN. Journals not yet posted: 1 draft, 1 awaiting approval.',
+      body: 'Period 11 ended on 2026-11-30 (8 days ago) and is still OPEN. Journals not yet posted: 1 draft, 1 awaiting approval. '
+        + 'Close checklist: 8 steps remaining.',
       legalEntityId: T.entityId,
       readAt: null,
-      data: { periodId: november, endDate: '2026-11-30', state: 'OPEN', daysOverdue: 8, pendingJournals: { draft: 1, submitted: 1, approved: 0 } },
+      data: {
+        periodId: november, endDate: '2026-11-30', state: 'OPEN', daysOverdue: 8,
+        pendingJournals: { draft: 1, submitted: 1, approved: 0 }, checklistRemaining: 8,
+      },
     });
     expect((await inbox(director)).body.unreadCount).toBe(1);
     expect((await inbox(clerk)).body).toEqual({ notifications: [], unreadCount: 0 });
