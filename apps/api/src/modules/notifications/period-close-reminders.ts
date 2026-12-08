@@ -10,16 +10,31 @@
  * later runs update it in place. A reminder the user has read comes back
  * unread once it has been read for a week and the period is still open. When
  * the period is closed, its reminders are removed.
+ *
+ * Each reminder is also emailed (email_message outbox, sent by the email_delivery
+ * worker): when it is first created, then at most weekly while it stays unread.
  */
 
 import { loadChecklist } from '../organization/close-checklist.js';
 import { usersWithPermission } from './notify.js';
+import { appUrl } from '../../services/email.js';
 
 export const PERIOD_CLOSE_KIND = 'period_close_reminder';
 /** Either permission lets a user close periods (organization routes, accounting routes). */
 export const CLOSE_PERMISSIONS = ['organization.period.close', 'accounting.period.close'];
 const OPEN_STATES = ['OPEN', 'SOFT_CLOSE'];
 const REMIND_AGAIN_AFTER_DAYS = 7;
+const EMAIL_AGAIN_AFTER_DAYS = 7;
+
+/** What follows the reminder's text in its email. */
+export function reminderEmailFooter(baseUrl: string): string {
+  return `
+
+Open the Periods screen: ${baseUrl}/periods
+
+`
+    + 'You receive this email because you can close periods in this company. It comes again weekly while the reminder stays unread.';
+}
 
 export interface PendingJournals {
   draft: number;
@@ -33,6 +48,8 @@ export interface PeriodCloseReminder {
   periodId?: string;
   outcome: 'reminded' | 'no-recipients' | 'failed';
   recipients?: number;
+  /** Emails queued by this run (first reminder, or a week unread since the last one). */
+  emailed?: number;
   error?: string;
 }
 
@@ -77,7 +94,7 @@ export function reminderText(input: {
 
 export async function runPeriodCloseReminders(
   fastify: any,
-  options: { today: string; tenantId?: string }
+  options: { today: string; tenantId?: string; /** Base of links in emails (default: APP_URL). */ appUrl?: string }
 ): Promise<PeriodCloseReminder[]> {
   const entities = await fastify.pg.system.query(
     `SELECT le.tenant_id, le.id, le.name
@@ -145,7 +162,23 @@ export async function runPeriodCloseReminders(
             [tenantId, entityId, PERIOD_CLOSE_KIND, title, body, JSON.stringify(data), `period-close:${period.id}`,
               users, options.today, REMIND_AGAIN_AFTER_DAYS]
           );
-          results.push({ tenantId, entityId, periodId: period.id, outcome: 'reminded', recipients: users.length });
+          // Email it to those not emailed yet, or a week ago and still unread.
+          const emailed = await fastify.pg.query(
+            `WITH due AS (
+               UPDATE notification n SET emailed_at = $4::date
+               FROM "user" u
+               WHERE n.tenant_id = $1 AND n.dedupe_key = $2 AND n.user_id = ANY($3::uuid[])
+                 AND u.id = n.user_id AND u.status = 'ACTIVE'
+                 AND (n.emailed_at IS NULL OR (n.read_at IS NULL AND n.emailed_at <= $4::date - make_interval(days => $5)))
+               RETURNING n.id, n.user_id, n.title, n.body, u.email
+             )
+             INSERT INTO email_message (tenant_id, user_id, notification_id, kind, to_address, subject, body_text)
+             SELECT $1, user_id, id, $6, email, title, body || $7 FROM due
+             RETURNING id`,
+            [tenantId, `period-close:${period.id}`, users, options.today, EMAIL_AGAIN_AFTER_DAYS, PERIOD_CLOSE_KIND,
+              reminderEmailFooter(options.appUrl ?? appUrl())]
+          );
+          results.push({ tenantId, entityId, periodId: period.id, outcome: 'reminded', recipients: users.length, emailed: emailed.rows.length });
         }
       });
     } catch (error) {

@@ -93,7 +93,7 @@ describe.skipIf(!integrationEnabled)('period close reminders', () => {
 
   it('reminds everyone who can close periods about ended periods still open', async () => {
     const results = await remind('2026-12-08');
-    expect(results).toEqual([{ tenantId: T.tenantId, entityId: T.entityId, periodId: november, outcome: 'reminded', recipients: 2 }]);
+    expect(results).toEqual([{ tenantId: T.tenantId, entityId: T.entityId, periodId: november, outcome: 'reminded', recipients: 2, emailed: 2 }]);
 
     const { status, body } = await inbox(admin);
     expect(status).toBe(200);

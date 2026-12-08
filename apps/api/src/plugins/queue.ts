@@ -4,6 +4,7 @@ import { getEnv } from '../config/index.js';
 import { runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
+import { createEmailTransport, deliverPendingEmails, mailTransportSetting } from '../services/email.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -36,6 +37,7 @@ async function queuePlugin(fastify: any) {
     'fx_revaluation',
     'payroll_accrual',
     'period_close_reminder',
+    'email_delivery',
     'report_run',
     'webhook_delivery',
     'data_import',
@@ -74,7 +76,20 @@ async function queuePlugin(fastify: any) {
     const today = data?.today ?? new Date().toISOString().slice(0, 10);
     const results = await runPeriodCloseReminders(fastify, { today });
     fastify.log.info({ today, reminded: results.filter((r) => r.outcome === 'reminded').length, results }, 'Period close reminders done');
+    if (results.some((r) => r.emailed)) await boss.send('email_delivery', {});
   }));
+
+  // Sends the queued emails (email_message), and retries failed ones. Without a
+  // transport (MAIL_TRANSPORT=none) emails stay queued until one is configured.
+  const transport = await createEmailTransport(env, fastify.log);
+  if (transport) {
+    boss.work('email_delivery', eachJob(async () => {
+      const result = await deliverPendingEmails(fastify, transport, { from: env.MAIL_FROM });
+      if (result.sent || result.retrying || result.failed || result.cancelled) fastify.log.info(result, 'Email delivery done');
+    }));
+  } else {
+    fastify.log.warn({ MAIL_TRANSPORT: mailTransportSetting(env) }, 'No email transport: emails stay queued');
+  }
 
   // Runs each report and saves what it produced (or why it failed).
   boss.work('report_run', eachJob(async (data: { reportRunId: string; tenantId: string }) => {
@@ -145,6 +160,7 @@ async function queuePlugin(fastify: any) {
   await boss.schedule('fx_revaluation', '0 3 * * *', { legalEntityId: 'all' });
   await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
+  await boss.schedule('email_delivery', '*/5 * * * *', {});
 
   fastify.decorate('queue', boss);
 

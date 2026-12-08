@@ -38,6 +38,16 @@ const EnvSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
 
   SWAGGER_ENABLED: z.coerce.boolean().default(true),
+
+  // Email (services/email.ts). MAIL_TRANSPORT: smtp sends through SMTP_URL; log writes
+  // each email to the log instead (the default in development); none leaves emails
+  // queued (the default in test and production until SMTP is set up).
+  MAIL_TRANSPORT: z.enum(['none', 'log', 'smtp']).optional(),
+  // e.g. smtps://user:password@smtp.example.com:465 (TLS is verified).
+  SMTP_URL: z.string().url().optional(),
+  MAIL_FROM: z.string().default('Impact ERP <no-reply@impact-erp.local>'),
+  // Where links in emails point; defaults to CORS_ORIGIN (the web app).
+  APP_URL: z.string().url().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
