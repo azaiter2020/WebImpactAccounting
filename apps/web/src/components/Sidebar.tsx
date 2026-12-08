@@ -56,6 +56,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
           {session?.user ? (
             <>
               <div title={session.user.email}>{userName(session.user)}</div>
+              {session.companyName && <a href="/sign-in" title="Switch company">{session.companyName}</a>}
               <a href="/sign-in">{session.entityName ?? 'Choose an entity'}</a>
               <a href="/account/password" className={active === 'account' ? 'active' : undefined}
                 aria-current={active === 'account' ? 'page' : undefined}>Change password</a>

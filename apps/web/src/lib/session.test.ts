@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listEntities, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
+  SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
   tokenExpiry, userName, type Session,
 } from './session';
 
@@ -146,5 +146,37 @@ describe('changing the password and signing in again', () => {
     const fetcher = vi.fn().mockImplementation(async () => reply(400, { error: 'Current password is incorrect' }));
     await expect(changePasswordAndSignIn(session, 'wrong', 'New-password-456', fetcher)).rejects.toThrow('Current password is incorrect');
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('choosing the company', () => {
+  const companies = [{ id: 't', name: 'Alpha', current: true }, { id: 't2', name: 'Beta', current: false }];
+
+  it('lists the companies the user belongs to', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { tenants: companies }));
+    expect(await listCompanies('at', fetcher)).toEqual(companies);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me/tenants');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ headers: { Authorization: 'Bearer at' } });
+    await expect(listCompanies('at', vi.fn().mockImplementation(async () => reply(401, { error: 'Unauthorized' })))).rejects.toThrow('Unauthorized');
+  });
+
+  it('switches company: new tokens, no entity until one is chosen there', async () => {
+    const other = { ...user, tenantId: 't2', roles: ['ar_clerk'] };
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { accessToken: 'at2', refreshToken: 'rt2', user: other }));
+    expect(await switchCompany(session, companies[1]!, fetcher)).toEqual({
+      accessToken: 'at2', refreshToken: 'rt2', user: other, entityId: null, entityName: null, companyName: 'Beta',
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me/tenant');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer at' }, body: '{"tenantId":"t2"}' });
+    const refused = vi.fn().mockImplementation(async () => reply(403, { error: 'You are not an active member of that company' }));
+    await expect(switchCompany(session, companies[1]!, refused)).rejects.toThrow('not an active member');
+  });
+
+  it('keeps the company name only when there is more than one to tell apart', () => {
+    expect(withCompanyName(session, companies).companyName).toBe('Alpha');
+    expect(withCompanyName(session, [companies[0]!])).toBe(session);
+    expect(withCompanyName({ ...session, companyName: 'Alpha' }, [companies[0]!]).companyName).toBeNull();
+    const named = { ...session, companyName: 'Alpha' };
+    expect(withCompanyName(named, companies)).toBe(named);
   });
 });

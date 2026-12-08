@@ -598,6 +598,94 @@ export async function identityRoutes(fastify: any) {
       reply.send({ message: 'Password changed successfully' });
     });
 
+    // The companies (tenants) the user can sign in to: active, unexpired
+    // memberships in active tenants. Login without a tenantId picks the oldest.
+    fastify.get('/me/tenants', {
+      schema: {
+        response: {
+          200: z.object({
+            tenants: z.array(z.object({ id: z.guid(), name: z.string(), current: z.boolean() })),
+          }),
+        },
+        tags: ['Auth'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const { userId, tenantId } = request.tenantContext!;
+      // pg.system: the list spans tenants, so every row is scoped by the user's id instead.
+      const result = await fastify.pg.system.query(
+        `SELECT t.id, t.name
+           FROM membership m JOIN tenant t ON t.id = m.tenant_id
+          WHERE m.user_id = $1 AND m.status = 'ACTIVE' AND t.status = 'ACTIVE'
+            AND (m.expires_at IS NULL OR m.expires_at > NOW())
+          ORDER BY t.name, m.created_at`,
+        [userId]
+      );
+      reply.send({ tenants: result.rows.map((t: any) => ({ id: t.id, name: t.name, current: t.id === tenantId })) });
+    });
+
+    // Switch to another company the user belongs to: new tokens for it (the
+    // old refresh token stops working), as signing in to it would give, without
+    // asking for the password again. MFA verification carries over.
+    fastify.post('/me/tenant', {
+      schema: {
+        body: z.object({ tenantId: z.guid() }),
+        response: {
+          200: z.object({
+            accessToken: z.string(),
+            refreshToken: z.string(),
+            user: z.object({
+              id: z.guid(),
+              email: z.string(),
+              firstName: z.string(),
+              lastName: z.string(),
+              mfaEnabled: z.boolean(),
+              tenantId: z.guid(),
+              roles: z.array(z.string()),
+              passwordChangeRequired: z.boolean(),
+            }),
+          }),
+          403: ErrorSchema,
+        },
+        tags: ['Auth'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const current = (request as any).user;
+      const { tenantId } = request.body;
+      const claims = await resolveSessionClaims(fastify.pg.system, current.userId, tenantId);
+      if (!claims) {
+        await recordAuthEvent(fastify, request, {
+          action: 'auth.switch_tenant', userId: current.userId, result: 'DENIED', errorCode: 'NO_ACTIVE_MEMBERSHIP', tenantId: current.tenantId,
+        });
+        reply.code(403).send({ error: 'You are not an active member of that company' });
+        return;
+      }
+      const user = (await fastify.pg.system.query(
+        'SELECT id, email, mfa_enabled, profile, password_change_required FROM "user" WHERE id = $1',
+        [current.userId]
+      )).rows[0];
+      const tokens = await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true);
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.switch_tenant', userId: user.id, result: 'SUCCESS', tenantId: claims.tenantId,
+        metadata: { fromTenantId: current.tenantId },
+      });
+      const profile = profileFields(user.profile);
+      reply.send({
+        ...tokens,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: profile.firstName,
+          lastName: profile.lastName,
+          mfaEnabled: user.mfa_enabled,
+          tenantId: claims.tenantId,
+          roles: claims.roles,
+          passwordChangeRequired: user.password_change_required === true,
+        },
+      });
+    });
+
     // MFA setup, step 1: create a pending TOTP secret. MFA is not enabled until
     // the user proves their authenticator works via POST /me/mfa/verify.
     fastify.post('/me/mfa', {

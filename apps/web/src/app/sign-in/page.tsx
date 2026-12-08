@@ -3,20 +3,27 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { ChangePasswordForm } from '../../components/ChangePasswordForm';
 import { useSession } from '../../components/SessionProvider';
-import { SignInError, afterSignIn, changePasswordAndSignIn, listEntities, signIn, userName, type Entity } from '../../lib/session';
+import {
+  SignInError, afterSignIn, changePasswordAndSignIn, listCompanies, listEntities, signIn, switchCompany, userName, withCompanyName,
+  type Company, type Entity,
+} from '../../lib/session';
 import { endedMessage } from '../../lib/session-ended';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /**
  * Sign in, choose a new password if an administrator reset it, then choose the
- * legal entity the screens work on. Also where "Switch entity" leads.
+ * company (when the user belongs to more than one) and the legal entity the
+ * screens work on. Also where "Switch entity" and "Switch company" lead.
  */
 export default function SignInPage() {
   const { ready, session, setSession, signOut } = useSession();
   const [form, setForm] = useState({ email: '', password: '', mfaCode: '' });
   const [mfaRequired, setMfaRequired] = useState(false);
   const [entities, setEntities] = useState<Entity[] | null>(null);
+  const [companies, setCompanies] = useState<Company[] | null>(null);
+  // The user picked a company on this page: an only entity there may be chosen for them.
+  const [companyChosen, setCompanyChosen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -30,10 +37,17 @@ export default function SignInPage() {
   const signedIn = Boolean(session?.user) && !mustChange;
   const token = session?.accessToken ?? '';
 
-  // Signed in: load the entities to choose from.
+  // Signed in: load the companies and the entities to choose from (again after switching company).
   useEffect(() => {
     if (!signedIn || !token) return;
     let current = true;
+    setEntities(null);
+    setCompanies(null);
+    // Without the list there is just no company choice; the entities still load.
+    listCompanies(token).then(
+      (loaded) => { if (current) setCompanies(loaded); },
+      () => { if (current) setCompanies([]); },
+    );
     listEntities(token).then(
       (loaded) => { if (current) setEntities(loaded); },
       (e: unknown) => { if (current) setError(message(e, 'Unable to load legal entities')); },
@@ -92,17 +106,41 @@ export default function SignInPage() {
     }
   }
 
+  // Keep the company's name on the session for the menu (only when there are several).
+  useEffect(() => {
+    if (!session || !companies) return;
+    const named = withCompanyName(session, companies);
+    if (named !== session) setSession(named);
+  }, [session, companies, setSession]);
+
+  async function chooseCompany(company: Company) {
+    if (!session || company.current) return;
+    setBusy(true);
+    setError('');
+    try {
+      const next = await switchCompany(session, company);
+      setCompanyChosen(true);
+      setSession(next);
+    } catch (e) {
+      setError(message(e, 'Unable to switch company'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function choose(entity: Entity) {
     if (!session) return;
     setSession({ ...session, entityId: entity.id, entityName: entity.name });
     proceed();
   }
 
-  // One entity: nothing to choose.
+  // One entity: nothing to choose, unless the company is still to be chosen.
+  const companyToChoose = companies !== null && companies.length > 1 && !companyChosen;
   useEffect(() => {
+    if (companies === null || companyToChoose) return;
     if (entities?.length === 1 && session && !session.entityId) choose(entities[0]!);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entities]);
+  }, [entities, companies, companyToChoose]);
 
   return (
     <main className="sign-in">
@@ -150,6 +188,22 @@ export default function SignInPage() {
         {signedIn && session?.user && (
           <>
             <p>Signed in as <strong>{userName(session.user)}</strong> ({session.user.email}).</p>
+            {companies && companies.length > 1 && (
+              <>
+                <h2>Company</h2>
+                <ul className="entity-list">
+                  {companies.map((company) => (
+                    <li key={company.id}>
+                      <button type="button" className={company.current ? 'button' : 'button secondary'} disabled={busy}
+                        aria-pressed={company.current} onClick={() => void chooseCompany(company)}>
+                        {company.name}
+                      </button>
+                      {company.current && <span className="muted">Signed in to this company</span>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <h2>Choose a legal entity</h2>
             {!entities && !error && <p className="empty">Loading…</p>}
             {entities?.length === 0 && <p className="empty">This company has no active legal entity yet.</p>}

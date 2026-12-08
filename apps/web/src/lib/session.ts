@@ -24,9 +24,14 @@ export type Session = {
   user: SessionUser | null;
   entityId: string | null;
   entityName: string | null;
+  /** The company's name, kept when the user belongs to more than one (shown in the menu). */
+  companyName?: string | null;
 };
 
-export type Entity = { id: string; name: string; legalName: string; baseCurrency: string; status: string };
+/** A company (tenant) the user belongs to; `current` is the one the session is in. */
+export type Company = { id: string; name: string; current: boolean };
+
+export type Entity ={ id: string; name: string; legalName: string; baseCurrency: string; status: string };
 
 /** A refused sign-in. `mfaRequired`: ask for the authenticator code and try again. */
 export class SignInError extends Error {
@@ -111,10 +116,37 @@ export async function changePasswordAndSignIn(
   if (!session.user) return { session: null };
   try {
     const fresh = await signIn({ email: session.user.email, password: newPassword, tenantId: session.user.tenantId }, fetcher);
-    return { session: { ...fresh, entityId: session.entityId, entityName: session.entityName } };
+    return { session: { ...fresh, entityId: session.entityId, entityName: session.entityName, ...(session.companyName ? { companyName: session.companyName } : {}) } };
   } catch {
     return { session: null };
   }
+}
+
+/** The companies the signed-in user belongs to, by name. */
+export async function listCompanies(token: string, fetcher: Fetch = fetch): Promise<Company[]> {
+  const response = await fetcher('/api/v1/me/tenants', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  if (!response.ok) throw new Error((await message(response, 'Unable to load your companies')).text);
+  return (await response.json()).tenants;
+}
+
+/**
+ * Moves the session to another of the user's companies: new tokens for it (the
+ * old ones stop being refreshed). The legal entity is chosen again, since
+ * entities belong to one company.
+ */
+export async function switchCompany(session: Session, company: Pick<Company, 'id' | 'name'>, fetcher: Fetch = fetch): Promise<Session> {
+  const response = await fetcher('/api/v1/me/tenant', {
+    method: 'POST', headers: { ...json, Authorization: `Bearer ${session.accessToken}` }, body: JSON.stringify({ tenantId: company.id }),
+  });
+  if (!response.ok) throw new Error((await message(response, 'Unable to switch company')).text);
+  const body = await response.json();
+  return { accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user, entityId: null, entityName: null, companyName: company.name };
+}
+
+/** The session with the company name to show: kept only when there is more than one company to tell apart. */
+export function withCompanyName(session: Session, companies: Company[]): Session {
+  const name = companies.length > 1 ? companies.find((c) => c.current)?.name ?? null : null;
+  return (session.companyName ?? null) === name ? session : { ...session, companyName: name };
 }
 
 /** The tenant's active legal entities, by name. */
