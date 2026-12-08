@@ -9,9 +9,9 @@ import { amountString, formatAmount } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   JOURNAL_STATUSES, VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
-  getJournal, journalAction, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
+  getJournal, journalAction, lineAmounts, listCurrencies, suggestRate, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
   reverseJournal, updateJournal,
-  type Journal, type JournalFilter, type JournalForm, type JournalSummary, type LineForm, type WorkflowAction,
+  type Journal, type JournalFilter, type JournalForm, type JournalSummary, type Currency, type LineForm, type SuggestedRate, type WorkflowAction,
 } from '../../lib/journals';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
@@ -44,6 +44,7 @@ export default function JournalsPage() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
+  const [currencies, setCurrencies] = useState<Currency[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,19 +109,19 @@ export default function JournalsPage() {
     addressJournal(null);
   }
 
-  /** Accounts and the entity's currency, for the form. */
-  async function formData(): Promise<boolean> {
+  /** Accounts, currencies and the entity's own currency, for the form. */
+  async function formData(): Promise<string | null> {
     try {
       if (!accounts) setAccounts(await listAccounts(token, entityId));
-      if (!currency) {
-        const entity = (await listEntities(token)).find((e) => e.id === entityId);
-        if (!entity) throw new Error('Unable to find the entity’s currency');
-        setCurrency(entity.baseCurrency);
-      }
-      return true;
+      if (!currencies) setCurrencies(await listCurrencies(token));
+      if (currency) return currency;
+      const entity = (await listEntities(token)).find((e) => e.id === entityId);
+      if (!entity) throw new Error('Unable to find the entity’s currency');
+      setCurrency(entity.baseCurrency);
+      return entity.baseCurrency;
     } catch (e) {
       setError(message(e, 'Unable to load the accounts'));
-      return false;
+      return null;
     }
   }
 
@@ -128,7 +129,8 @@ export default function JournalsPage() {
     setError('');
     setNotice('');
     close();
-    if (await formData()) setEditor({ kind: 'new', form: newJournalForm(localToday(new Date())), key: newKey() });
+    const base = await formData();
+    if (base) setEditor({ kind: 'new', form: newJournalForm(localToday(new Date()), base), key: newKey() });
   }
 
   async function startEdit(journal: Journal) {
@@ -138,7 +140,7 @@ export default function JournalsPage() {
   }
 
   async function save() {
-    if (!editor || !currency || journalFormProblem(editor.form)) return;
+    if (!editor || !currency || journalFormProblem(editor.form, currency)) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -223,10 +225,10 @@ export default function JournalsPage() {
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        {editor && accounts && currency && (
+        {editor && accounts && currency && currencies && (
           <section className="panel">
             <h2>{editor.kind === 'new' ? 'New journal' : `Edit ${editor.journal.journalNumber}`}</h2>
-            <JournalEditor form={editor.form} accounts={accounts} currency={currency} busy={busy}
+            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} token={token} busy={busy}
               onChange={(form) => setEditor({ ...editor, form })}
               onSave={() => void save()} onCancel={() => setEditor(null)} />
           </section>
@@ -364,7 +366,7 @@ function JournalDetail({ journal, access, userId, busy, onStep, onReverse, onEdi
           <thead>
             <tr>
               <th>#</th><th>Account</th><th>Description</th>
-              {foreign && <th>Currency</th>}
+              {foreign && <th>Currency amount</th>}
               <th className="number">Debit ({journal.functionalCurrency})</th><th className="number">Credit ({journal.functionalCurrency})</th>
             </tr>
           </thead>
@@ -374,7 +376,13 @@ function JournalDetail({ journal, access, userId, busy, onStep, onReverse, onEdi
                 <td>{l.lineNumber}</td>
                 <td>{l.accountCode} {l.accountNameEn}</td>
                 <td>{l.description}</td>
-                {foreign && <td>{l.currency}{l.currency !== journal.functionalCurrency && ` at ${l.exchangeRate}`}</td>}
+                {foreign && (
+                  <td>
+                    {l.currency === journal.functionalCurrency
+                      ? l.currency
+                      : `${formatAmount(l.debitTxn ?? l.creditTxn ?? 0)} ${l.currency} at ${l.exchangeRate}`}
+                  </td>
+                )}
                 <td className="number">{l.debitFunc ? formatAmount(l.debitFunc) : ''}</td>
                 <td className="number">{l.creditFunc ? formatAmount(l.creditFunc) : ''}</td>
               </tr>
@@ -391,7 +399,7 @@ function JournalDetail({ journal, access, userId, busy, onStep, onReverse, onEdi
 
       {actions.approveBlocked && <p className="muted">{actions.approveBlocked}</p>}
       {actions.edit && !editableHere(journal) && (
-        <p className="muted">This journal has foreign-currency lines: it can be edited through the API, not on this screen.</p>
+        <p className="muted">This journal mixes currencies or rates in a way this screen does not edit: edit it through the API.</p>
       )}
 
       {!prompt && (
@@ -442,20 +450,55 @@ function JournalDetail({ journal, access, userId, busy, onStep, onReverse, onEdi
   );
 }
 
-function JournalEditor({ form, accounts, currency, busy, onChange, onSave, onCancel }: {
+function JournalEditor({ form, accounts, currency, currencies, token, busy, onChange, onSave, onCancel }: {
   form: JournalForm;
   accounts: Account[];
+  /** The entity's own (functional) currency. */
   currency: string;
+  currencies: Currency[];
+  token: string;
   busy: boolean;
   onChange: (form: JournalForm) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
   const [submitted, setSubmitted] = useState(false);
-  const problem = journalFormProblem(form);
-  const totals = formTotals(form);
+  const [suggested, setSuggested] = useState<SuggestedRate | null | undefined>(undefined);
+  const [rateError, setRateError] = useState('');
+  const problem = journalFormProblem(form, currency);
+  const totals = formTotals(form, currency);
+  const foreign = form.currency !== currency;
   const setLine = (key: string, change: Partial<LineForm>) =>
     onChange({ ...form, lines: form.lines.map((l) => (l.key === key ? { ...l, ...change } : l)) });
+  const showAmount = (scaled: bigint) => formatAmount(amountString(scaled));
+  const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
+  // The journal's currency first, then the entity's, then the rest.
+  const offered = currencies.some((c) => c.code === currency) ? currencies : [{ code: currency, nameEn: currency, isActive: true }, ...currencies];
+
+  // Offer the recorded rate for the currency and date; the user can type another.
+  useEffect(() => {
+    setSuggested(undefined);
+    setRateError('');
+    if (!foreign || !/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return;
+    let current = true;
+    suggestRate(token, form.currency, currency, form.accountingDate).then(
+      (found) => { if (current) setSuggested(found); },
+      (e: unknown) => { if (current) { setSuggested(null); setRateError(message(e, 'Unable to load the exchange rates')); } },
+    );
+    return () => { current = false; };
+  }, [token, foreign, form.currency, form.accountingDate, currency]);
+
+  // A new journal currency with no rate typed yet takes the recorded one.
+  useEffect(() => {
+    if (suggested && foreign && !form.rate) onChange({ ...form, rate: String(suggested.rate) });
+    // Only when a suggestion arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggested]);
+
+  function chooseCurrency(code: string) {
+    // Lines in the entity's currency stay so only while the journal is foreign.
+    onChange({ ...form, currency: code, rate: '', lines: form.lines.map((l) => ({ ...l, base: code === currency ? false : l.base })) });
+  }
 
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); setSubmitted(true); if (!problem) onSave(); }}>
@@ -467,58 +510,118 @@ function JournalEditor({ form, accounts, currency, busy, onChange, onSave, onCan
         <label htmlFor="je-description">Description</label>
         <input id="je-description" required maxLength={500} value={form.description} onChange={(e) => onChange({ ...form, description: e.target.value })} />
       </div>
+      <div className="field">
+        <label htmlFor="je-currency">Currency</label>
+        <select id="je-currency" value={form.currency} onChange={(e) => chooseCurrency(e.target.value)}>
+          {offered.map((c) => <option key={c.code} value={c.code}>{c.code}{c.code === currency ? ' (entity currency)' : ` ${c.nameEn}`}</option>)}
+        </select>
+      </div>
+      {foreign && (
+        <div className="field">
+          <label htmlFor="je-rate">Rate: {currency} per 1 {form.currency}</label>
+          <input id="je-rate" inputMode="decimal" required value={form.rate} onChange={(e) => onChange({ ...form, rate: e.target.value })} />
+          <span className="muted">
+            {suggested === undefined && !rateError && 'Looking for a recorded rate…'}
+            {suggested === null && !rateError && `No ${form.currency} rate recorded on or before ${form.accountingDate}: type the rate.`}
+            {suggested && (
+              <>
+                Recorded: {suggested.rate} ({suggested.rateType.toLowerCase()}, {suggested.source}, {suggested.effectiveAt.slice(0, 10)})
+                {form.rate !== String(suggested.rate) && (
+                  <> <button className="link" type="button" onClick={() => onChange({ ...form, rate: String(suggested.rate) })}>Use it</button></>
+                )}
+              </>
+            )}
+            {rateError}
+          </span>
+        </div>
+      )}
       <div className="field full">
         <div className="table-wrap">
           <table className="journal-lines">
             <thead>
               <tr>
                 <th>Account</th><th>Line description</th>
-                <th className="number">Debit ({currency})</th><th className="number">Credit ({currency})</th><th aria-label="Remove" />
+                {foreign && <th>Line currency</th>}
+                <th className="number">Debit</th><th className="number">Credit</th>
+                {foreign && <th className="number">In {currency}</th>}
+                <th aria-label="Remove" />
               </tr>
             </thead>
             <tbody>
-              {form.lines.map((line, index) => (
-                <tr key={line.key}>
-                  <td>
-                    <select aria-label={`Line ${index + 1} account`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value })}>
-                      <option value="">Choose an account</option>
-                      {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
-                    </select>
-                  </td>
-                  <td>
-                    <input aria-label={`Line ${index + 1} description`} maxLength={500} placeholder="As the journal"
-                      value={line.description} onChange={(e) => setLine(line.key, { description: e.target.value })} />
-                  </td>
-                  <td>
-                    <input aria-label={`Line ${index + 1} debit`} inputMode="decimal" className="number" value={line.debit}
-                      onChange={(e) => setLine(line.key, { debit: e.target.value, ...(e.target.value ? { credit: '' } : {}) })} />
-                  </td>
-                  <td>
-                    <input aria-label={`Line ${index + 1} credit`} inputMode="decimal" className="number" value={line.credit}
-                      onChange={(e) => setLine(line.key, { credit: e.target.value, ...(e.target.value ? { debit: '' } : {}) })} />
-                  </td>
-                  <td>
-                    <button className="button secondary" type="button" disabled={form.lines.length <= 2}
-                      onClick={() => onChange({ ...form, lines: form.lines.filter((l) => l.key !== line.key) })}>Remove</button>
-                  </td>
-                </tr>
-              ))}
+              {form.lines.map((line, index) => {
+                const a = lineAmounts(line, form, currency);
+                return (
+                  <tr key={line.key}>
+                    <td>
+                      <select aria-label={`Line ${index + 1} account`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value })}>
+                        <option value="">Choose an account</option>
+                        {accounts.map((acc) => <option key={acc.id} value={acc.id}>{acc.code} {acc.nameEn}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <input aria-label={`Line ${index + 1} description`} maxLength={500} placeholder="As the journal"
+                        value={line.description} onChange={(e) => setLine(line.key, { description: e.target.value })} />
+                    </td>
+                    {foreign && (
+                      <td>
+                        <select aria-label={`Line ${index + 1} currency`} value={line.base ? 'base' : 'journal'}
+                          onChange={(e) => setLine(line.key, { base: e.target.value === 'base' })}>
+                          <option value="journal">{form.currency}</option>
+                          <option value="base">{currency}</option>
+                        </select>
+                      </td>
+                    )}
+                    <td>
+                      <input aria-label={`Line ${index + 1} debit`} inputMode="decimal" className="number" value={line.debit}
+                        onChange={(e) => setLine(line.key, { debit: e.target.value, ...(e.target.value ? { credit: '' } : {}) })} />
+                    </td>
+                    <td>
+                      <input aria-label={`Line ${index + 1} credit`} inputMode="decimal" className="number" value={line.credit}
+                        onChange={(e) => setLine(line.key, { credit: e.target.value, ...(e.target.value ? { debit: '' } : {}) })} />
+                    </td>
+                    {foreign && (
+                      <td className="number">
+                        {a.debitFunc ? `${showAmount(a.debitFunc)} Dr` : a.creditFunc ? `${showAmount(a.creditFunc)} Cr` : ''}
+                      </td>
+                    )}
+                    <td>
+                      <button className="button secondary" type="button" disabled={form.lines.length <= 2}
+                        onClick={() => onChange({ ...form, lines: form.lines.filter((l) => l.key !== line.key) })}>Remove</button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
             <tfoot>
+              {foreign && (
+                <tr>
+                  <th colSpan={3}>Total {form.currency} lines</th>
+                  <th className="number">{showAmount(totals.foreignDebit)}</th>
+                  <th className="number">{showAmount(totals.foreignCredit)}</th>
+                  <th /><th />
+                </tr>
+              )}
               <tr>
-                <th colSpan={2}>
-                  Total{totals.difference !== BigInt(0) && (
-                    <span className="warning-text"> (difference {formatAmount(amountString(totals.difference < BigInt(0) ? -totals.difference : totals.difference))})</span>
+                <th colSpan={foreign ? 3 : 2}>
+                  Total in {currency}{totals.difference !== BigInt(0) && (
+                    <span className="warning-text"> (difference {showAmount(abs(totals.difference))})</span>
                   )}
                 </th>
-                <th className="number">{formatAmount(amountString(totals.debit))}</th>
-                <th className="number">{formatAmount(amountString(totals.credit))}</th>
+                {foreign
+                  ? <><th /><th /><th className="number">{showAmount(totals.debit)} Dr / {showAmount(totals.credit)} Cr</th></>
+                  : <><th className="number">{showAmount(totals.debit)}</th><th className="number">{showAmount(totals.credit)}</th></>}
                 <th />
               </tr>
             </tfoot>
           </table>
         </div>
         <button className="button secondary" type="button" onClick={() => onChange({ ...form, lines: [...form.lines, emptyLine()] })}>Add line</button>
+        {foreign && (
+          <p className="muted">
+            Amounts are in each line&apos;s currency. {form.currency} lines are converted at the rate and rounded to 0.0001 {currency};
+            {' '}if rounding leaves a difference, add a {currency} line for it.
+          </p>
+        )}
       </div>
       {submitted && problem && <p className="error full-line">{problem}</p>}
       <div className="actions">

@@ -6,7 +6,7 @@
  */
 
 import { can, type Access } from './access';
-import { SCALE, amountString, parseAmount } from './amounts';
+import { RATE_SCALE, SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -269,74 +269,136 @@ export function describeSource(source: string): string {
 
 // ---------- The journal form ----------
 
-export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string };
-export type JournalForm = { accountingDate: string; description: string; lines: LineForm[] };
+/**
+ * A line as typed. Lines are in the journal's currency, converted at its rate;
+ * `base` puts a line in the entity's own currency instead (rate 1), e.g. for a
+ * rounding difference or a cost booked in the entity's currency.
+ */
+export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean };
 
-/** The body of a create or edit: one currency, the entity's own (rate 1). */
+/** The journal as typed. `currency` is the journal's currency; `rate` is ignored when it is the entity's own. */
+export type JournalForm = { accountingDate: string; description: string; currency: string; rate: string; lines: LineForm[] };
+
+/** The body of a create or edit. */
 export type JournalRequest = {
   accountingDate: string;
   transactionCurrency: string;
   exchangeRate: number;
   description: string;
   lines: Array<{
-    accountId: string; debitFunc?: number; creditFunc?: number; currency: string; exchangeRate: number; description: string;
+    accountId: string;
+    debitTxn?: number;
+    creditTxn?: number;
+    debitFunc?: number;
+    creditFunc?: number;
+    currency: string;
+    exchangeRate: number;
+    description: string;
   }>;
 };
 
 let lineKey = 0;
-export function emptyLine(): LineForm {
+export function emptyLine(base = false): LineForm {
   lineKey += 1;
-  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '' };
+  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base };
 }
 
-export function newJournalForm(today: string): JournalForm {
-  return { accountingDate: today, description: '', lines: [emptyLine(), emptyLine()] };
+export function newJournalForm(today: string, functionalCurrency: string): JournalForm {
+  return { accountingDate: today, description: '', currency: functionalCurrency, rate: '', lines: [emptyLine(), emptyLine()] };
 }
 
-/** The form for editing a journal: its date, description and lines as typed amounts. */
+/** A stored number (at most `places` decimals) as typed text. */
+function numberText(value: number, places: number): string {
+  return value.toFixed(places).replace(/\.?0+$/, '');
+}
+
+/**
+ * Whether the screen can edit the journal: every line either in the journal's
+ * currency at the journal's rate, or in the entity's currency at 1. Journals
+ * made some other way through the API are edited there.
+ */
+export function editableHere(journal: Journal): boolean {
+  const foreign = journal.transactionCurrency !== journal.functionalCurrency;
+  return journal.lines.every((l) =>
+    (l.currency === journal.functionalCurrency && l.exchangeRate === 1)
+    || (foreign && l.currency === journal.transactionCurrency && l.exchangeRate === journal.exchangeRate));
+}
+
+/** The form for editing a journal (one editableHere accepts): its amounts as typed in each line's currency. */
 export function journalForm(journal: Journal): JournalForm {
+  const foreign = journal.transactionCurrency !== journal.functionalCurrency;
   return {
     accountingDate: journal.accountingDate.slice(0, 10),
     description: journal.description,
-    lines: journal.lines.map((l) => ({
-      ...emptyLine(),
-      accountId: l.accountId,
-      debit: l.debitFunc ? amountText(l.debitFunc) : '',
-      credit: l.creditFunc ? amountText(l.creditFunc) : '',
-      description: l.description,
-    })),
+    currency: journal.transactionCurrency,
+    rate: foreign ? numberText(journal.exchangeRate, RATE_SCALE) : '',
+    lines: journal.lines.map((l) => {
+      const base = foreign && l.currency === journal.functionalCurrency;
+      const inJournalCurrency = foreign && !base;
+      const debit = inJournalCurrency ? (l.debitTxn ?? 0) : l.debitFunc;
+      const credit = inJournalCurrency ? (l.creditTxn ?? 0) : l.creditFunc;
+      return {
+        ...emptyLine(base),
+        accountId: l.accountId,
+        debit: debit ? numberText(debit, SCALE) : '',
+        credit: credit ? numberText(credit, SCALE) : '',
+        description: l.description,
+      };
+    }),
   };
 }
 
-/** A stored amount (a number of at most four decimals) as typed text. */
-function amountText(value: number): string {
-  return value.toFixed(SCALE).replace(/\.?0+$/, '');
+/** The journal's rate (hundred-millionths): 1 in the entity's own currency, null when not a valid rate. */
+export function formRate(form: JournalForm, functionalCurrency: string): bigint | null {
+  return form.currency === functionalCurrency ? parseRate('1') : parseRate(form.rate);
 }
 
-/** Whether a journal can be edited here in its own currency: only single-currency journals in the entity's currency. */
-export function editableHere(journal: Journal): boolean {
-  return journal.transactionCurrency === journal.functionalCurrency
-    && journal.lines.every((l) => l.currency === journal.functionalCurrency && l.exchangeRate === 1);
+/** A line's amounts: as typed (in its currency) and in the entity's currency. Unreadable amounts count as zero. */
+export type LineAmounts = { debit: bigint; credit: bigint; debitFunc: bigint; creditFunc: bigint; foreign: boolean };
+
+export function lineAmounts(line: LineForm, form: JournalForm, functionalCurrency: string): LineAmounts {
+  const debit = parseAmount(line.debit) ?? BigInt(0);
+  const credit = parseAmount(line.credit) ?? BigInt(0);
+  const foreign = form.currency !== functionalCurrency && !line.base;
+  if (!foreign) return { debit, credit, debitFunc: debit, creditFunc: credit, foreign };
+  const rate = formRate(form, functionalCurrency) ?? BigInt(0);
+  return { debit, credit, debitFunc: convert(debit, rate), creditFunc: convert(credit, rate), foreign };
 }
 
-export type FormTotals = { debit: bigint; credit: bigint; difference: bigint };
+export type FormTotals = {
+  /** In the entity's currency: what must balance. */
+  debit: bigint; credit: bigint; difference: bigint;
+  /** In the journal's currency, over its lines (zero for a journal in the entity's currency). */
+  foreignDebit: bigint; foreignCredit: bigint;
+};
 
-/** Debit and credit totals of the typed amounts (unreadable amounts count as zero). */
-export function formTotals(form: JournalForm): FormTotals {
-  let debit = BigInt(0);
-  let credit = BigInt(0);
+export function formTotals(form: JournalForm, functionalCurrency: string): FormTotals {
+  const totals = { debit: BigInt(0), credit: BigInt(0), difference: BigInt(0), foreignDebit: BigInt(0), foreignCredit: BigInt(0) };
   for (const line of form.lines) {
-    debit += parseAmount(line.debit) ?? BigInt(0);
-    credit += parseAmount(line.credit) ?? BigInt(0);
+    const a = lineAmounts(line, form, functionalCurrency);
+    totals.debit += a.debitFunc;
+    totals.credit += a.creditFunc;
+    if (a.foreign) {
+      totals.foreignDebit += a.debit;
+      totals.foreignCredit += a.credit;
+    }
   }
-  return { debit, credit, difference: debit - credit };
+  totals.difference = totals.debit - totals.credit;
+  return totals;
 }
+
+const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
 
 /** What stops the form being saved (the API checks the same and more), or null. */
-export function journalFormProblem(form: JournalForm): string | null {
+export function journalFormProblem(form: JournalForm, functionalCurrency: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return 'Give the accounting date.';
   if (!form.description.trim()) return 'Give the journal a description.';
   if (form.description.trim().length > 500) return 'The description is at most 500 characters.';
+  if (!/^[A-Z]{3}$/.test(form.currency)) return 'Choose the journal currency.';
+  const foreign = form.currency !== functionalCurrency;
+  if (foreign && formRate(form, functionalCurrency) === null) {
+    return `Give the rate: how many ${functionalCurrency} one ${form.currency} is worth (at most eight decimals).`;
+  }
   if (form.lines.length < 2) return 'A journal needs at least two lines.';
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
@@ -346,33 +408,90 @@ export function journalFormProblem(form: JournalForm): string | null {
     if (debit === null || credit === null) return `Line ${n}: amounts are positive numbers with at most four decimals.`;
     if (debit > BigInt(0) && credit > BigInt(0)) return `Line ${n}: give a debit or a credit, not both.`;
     if (debit === BigInt(0) && credit === BigInt(0)) return `Line ${n}: give a debit or a credit amount.`;
+    const a = lineAmounts(line, form, functionalCurrency);
+    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) {
+      return `Line ${n}: the amount is less than 0.0001 ${functionalCurrency} at this rate.`;
+    }
     if (line.description.trim().length > 500) return `Line ${n}: the description is at most 500 characters.`;
   }
-  const totals = formTotals(form);
+  const totals = formTotals(form, functionalCurrency);
   if (totals.difference !== BigInt(0)) {
-    return `Debits and credits differ by ${amountString(totals.difference < BigInt(0) ? -totals.difference : totals.difference)}.`;
+    const hasBaseLine = form.lines.some((l) => l.base);
+    const foreignOnly = foreign && !hasBaseLine;
+    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) {
+      return `The ${form.currency} amounts balance, but rounding to ${functionalCurrency} leaves ${amountString(abs(totals.difference))} `
+        + `${functionalCurrency}: add a ${functionalCurrency} line for it.`;
+    }
+    return `Debits and credits differ by ${amountString(abs(totals.difference))} ${functionalCurrency}.`;
   }
   return null;
 }
 
 /** The API body for a form that passed journalFormProblem. Lines without a description take the journal's. */
-export function journalRequest(form: JournalForm, currency: string): JournalRequest {
+export function journalRequest(form: JournalForm, functionalCurrency: string): JournalRequest {
   const description = form.description.trim();
+  const rate = formRate(form, functionalCurrency) ?? parseRate('1')!;
+  const foreignJournal = form.currency !== functionalCurrency;
   return {
     accountingDate: form.accountingDate,
-    transactionCurrency: currency,
-    exchangeRate: 1,
+    transactionCurrency: form.currency,
+    exchangeRate: Number(rateString(rate)),
     description,
     lines: form.lines.map((line) => {
-      const debit = parseAmount(line.debit) ?? BigInt(0);
-      const credit = parseAmount(line.credit) ?? BigInt(0);
+      const a = lineAmounts(line, form, functionalCurrency);
+      const side = a.debit > BigInt(0) ? 'debit' : 'credit';
+      const typed = side === 'debit' ? a.debit : a.credit;
+      const func = side === 'debit' ? a.debitFunc : a.creditFunc;
+      const amounts = side === 'debit'
+        ? { ...(a.foreign ? { debitTxn: Number(amountString(typed)) } : {}), debitFunc: Number(amountString(func)) }
+        : { ...(a.foreign ? { creditTxn: Number(amountString(typed)) } : {}), creditFunc: Number(amountString(func)) };
       return {
         accountId: line.accountId,
-        ...(debit > BigInt(0) ? { debitFunc: Number(amountString(debit)) } : { creditFunc: Number(amountString(credit)) }),
-        currency,
-        exchangeRate: 1,
+        ...amounts,
+        currency: a.foreign ? form.currency : functionalCurrency,
+        exchangeRate: a.foreign && foreignJournal ? Number(rateString(rate)) : 1,
         description: line.description.trim() || description,
       };
     }),
   };
+}
+
+// ---------- Currencies and rates ----------
+
+export type Currency = { code: string; nameEn: string; isActive: boolean };
+
+/** The active currencies, by code. */
+export async function listCurrencies(token: string, fetcher: Fetch = fetch): Promise<Currency[]> {
+  const currencies = new Map<string, Currency>();
+  let cursor: string | null = null;
+  do {
+    const query: string = `?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const response = await fetcher(`/api/v1/currencies${query}`, { headers: headers(token), cache: 'no-store' });
+    if (!response.ok) throw await failure(response, 'Unable to load the currencies');
+    const page: { currencies: Currency[]; nextCursor: string | null } = await response.json();
+    for (const c of page.currencies) currencies.set(c.code, c);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return [...currencies.values()].filter((c) => c.isActive).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** A recorded rate offered for the journal. */
+export type SuggestedRate = { rate: number; rateType: string; effectiveAt: string; source: string };
+
+/**
+ * The latest recorded rate from `from` to `to` on or before the date: a spot
+ * rate if there is one, else a rate of any type. Null when none is recorded.
+ */
+export async function suggestRate(
+  token: string, from: string, to: string, date: string, fetcher: Fetch = fetch
+): Promise<SuggestedRate | null> {
+  for (const rateType of ['SPOT', null]) {
+    const query = new globalThis.URLSearchParams({ fromCurrency: from, toCurrency: to, effectiveTo: `${date}T23:59:59.999Z`, limit: '1' });
+    if (rateType) query.set('rateType', rateType);
+    const response = await fetcher(`/api/v1/exchange-rates?${query}`, { headers: headers(token), cache: 'no-store' });
+    if (!response.ok) throw await failure(response, 'Unable to load the exchange rates');
+    const found: SuggestedRate | undefined = (await response.json()).rates[0];
+    if (found) return found;
+  }
+  return null;
 }

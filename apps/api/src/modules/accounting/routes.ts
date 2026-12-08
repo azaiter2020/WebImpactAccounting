@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
+import { lineCurrencyProblem } from './journal-currency.js';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
 import {
   plClassificationFits, ociClassificationFits, EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS,
@@ -621,9 +622,16 @@ export async function accountingRoutes(fastify: any) {
       return { error: `Journal unbalanced: DR ${Money.toString(totalDebitFunc)} ≠ CR ${Money.toString(totalCreditFunc)}` };
     }
 
+    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const functionalCurrency: string = entity.rows[0]?.base_currency;
+    for (const [index, line] of lines.entries()) {
+      const problem = lineCurrencyProblem(line, index + 1, functionalCurrency);
+      if (problem) return { error: problem };
+    }
+
     for (const line of lines) {
       const accountCheck = await fastify.pg.query(
-        `SELECT a.id, a.is_active, a.blocked_for_posting, a.active_from, a.active_to
+        `SELECT a.id, a.code, a.is_active, a.blocked_for_posting, a.active_from, a.active_to, a.currency_restriction
          FROM account a
          JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
          WHERE a.id = $1 AND coa.legal_entity_id = $2`,
@@ -635,6 +643,9 @@ export async function accountingRoutes(fastify: any) {
       const accountingDateObj = new Date(accountingDate);
       if (accountingDateObj < new Date(account.active_from) || (account.active_to && accountingDateObj > new Date(account.active_to))) {
         return { error: `Account ${line.accountId} not active on accounting date` };
+      }
+      if (account.currency_restriction && account.currency_restriction !== line.currency) {
+        return { error: `Account ${account.code} takes only ${account.currency_restriction}, not ${line.currency}` };
       }
     }
 

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
   VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
-  journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal, updateJournal,
+  journalActions, journalForm, journalFormProblem, journalRequest, listCurrencies, listJournals, newJournalForm, reverseJournal,
+  suggestRate, updateJournal,
   type Journal, type JournalForm,
 } from './journals';
 
@@ -116,54 +117,134 @@ describe('journalActions', () => {
 });
 
 describe('the journal form', () => {
-  const form = (lines: Array<[string, string, string]>, over: Partial<JournalForm> = {}): JournalForm => ({
-    accountingDate: '2026-12-08', description: 'Accrual',
-    lines: lines.map(([accountId, debit, credit]) => ({ ...emptyLine(), accountId, debit, credit })),
+  type Row = [accountId: string, debit: string, credit: string, base?: boolean];
+  const form = (lines: Row[], over: Partial<JournalForm> = {}): JournalForm => ({
+    accountingDate: '2026-12-08', description: 'Accrual', currency: 'USD', rate: '',
+    lines: lines.map(([accountId, debit, credit, base = false]) => ({ ...emptyLine(base), accountId, debit, credit })),
     ...over,
   });
+  const eur = (lines: Row[], rate = '1.15') => form(lines, { currency: 'EUR', rate });
 
-  it('starts with two empty lines and today', () => {
-    const f = newJournalForm('2026-12-08');
-    expect(f.lines).toHaveLength(2);
-    expect(f.accountingDate).toBe('2026-12-08');
+  it('starts with two empty lines, today and the entity currency', () => {
+    const f = newJournalForm('2026-12-08', 'USD');
+    expect(f).toMatchObject({ accountingDate: '2026-12-08', currency: 'USD', rate: '' });
     expect(new Set(f.lines.map((l) => l.key)).size).toBe(2);
   });
 
   it('loads a journal for editing', () => {
-    expect(journalForm(journal()).lines.map((l) => [l.accountId, l.debit, l.credit])).toEqual([['a1', '1250.5', ''], ['a2', '', '1250.5']]);
+    expect(journalForm(journal()).lines.map((l) => [l.accountId, l.debit, l.credit, l.base])).toEqual([
+      ['a1', '1250.5', '', false], ['a2', '', '1250.5', false],
+    ]);
+  });
+
+  it('loads a foreign journal with its foreign amounts, and its own-currency lines as such', () => {
+    const j = journal({
+      transactionCurrency: 'EUR', exchangeRate: 1.15,
+      lines: [
+        { ...journal().lines[0]!, currency: 'EUR', exchangeRate: 1.15, debitTxn: 1000, debitFunc: 1150 },
+        { ...journal().lines[1]!, currency: 'USD', exchangeRate: 1, creditFunc: 1150 },
+      ],
+    });
+    expect(editableHere(j)).toBe(true);
+    const f = journalForm(j);
+    expect(f).toMatchObject({ currency: 'EUR', rate: '1.15' });
+    expect(f.lines.map((l) => [l.debit, l.credit, l.base])).toEqual([['1000', '', false], ['', '1150', true]]);
+  });
+
+  it('edits here only lines in the journal currency at its rate, or the entity currency at 1', () => {
+    expect(editableHere(journal())).toBe(true);
+    const line = journal().lines[0]!;
+    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: 1.15, lines: [{ ...line, currency: 'EUR', exchangeRate: 1.2 }] }))).toBe(false);
+    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: 1.15, lines: [{ ...line, currency: 'GBP', exchangeRate: 1.15 }] }))).toBe(false);
   });
 
   it('accepts a balanced journal, to the ten-thousandth', () => {
     const f = form([['a', '0.1', ''], ['b', '0.2', ''], ['c', '', '0.3']]);
-    expect(journalFormProblem(f)).toBeNull();
-    expect(formTotals(f)).toEqual({ debit: BigInt(3000), credit: BigInt(3000), difference: BigInt(0) });
+    expect(journalFormProblem(f, 'USD')).toBeNull();
+    expect(formTotals(f, 'USD')).toMatchObject({ debit: BigInt(3000), credit: BigInt(3000), difference: BigInt(0) });
   });
 
   it('names what is wrong', () => {
-    expect(journalFormProblem(form([['a', '10', ''], ['b', '', '9.99']]))).toBe('Debits and credits differ by 0.01.');
-    expect(journalFormProblem(form([['a', '10', '10'], ['b', '', '0']]))).toMatch(/Line 1: give a debit or a credit, not both/);
-    expect(journalFormProblem(form([['a', '10', ''], ['b', '', '']]))).toMatch(/Line 2: give a debit or a credit amount/);
-    expect(journalFormProblem(form([['a', '10', ''], ['', '', '10']]))).toMatch(/Line 2: choose an account/);
-    expect(journalFormProblem(form([['a', '-10', ''], ['b', '', '10']]))).toMatch(/Line 1: amounts are positive/);
-    expect(journalFormProblem(form([['a', '10', '']]))).toMatch(/at least two lines/);
-    expect(journalFormProblem(form([['a', '1', ''], ['b', '', '1']], { description: ' ' }))).toMatch(/description/);
+    const problem = (f: JournalForm) => journalFormProblem(f, 'USD');
+    expect(problem(form([['a', '10', ''], ['b', '', '9.99']]))).toBe('Debits and credits differ by 0.01 USD.');
+    expect(problem(form([['a', '10', '10'], ['b', '', '0']]))).toMatch(/Line 1: give a debit or a credit, not both/);
+    expect(problem(form([['a', '10', ''], ['b', '', '']]))).toMatch(/Line 2: give a debit or a credit amount/);
+    expect(problem(form([['a', '10', ''], ['', '', '10']]))).toMatch(/Line 2: choose an account/);
+    expect(problem(form([['a', '-10', ''], ['b', '', '10']]))).toMatch(/Line 1: amounts are positive/);
+    expect(problem(form([['a', '10', '']]))).toMatch(/at least two lines/);
+    expect(problem(form([['a', '1', ''], ['b', '', '1']], { description: ' ' }))).toMatch(/description/);
+  });
+
+  it('converts foreign lines at the rate, rounding half-up to 0.0001', () => {
+    const f = eur([['bank', '1000', ''], ['rev', '', '1000']]);
+    expect(journalFormProblem(f, 'USD')).toBeNull();
+    expect(formTotals(f, 'USD')).toEqual({
+      debit: BigInt(11_500_000), credit: BigInt(11_500_000), difference: BigInt(0), foreignDebit: BigInt(10_000_000), foreignCredit: BigInt(10_000_000),
+    });
+    // 0.0001 x 0.5 = 0.00005 -> 0.0001
+    expect(formTotals(eur([['a', '0.0001', ''], ['b', '', '0.0001']], '0.5'), 'USD').debit).toBe(BigInt(1));
+  });
+
+  it('asks for a rate for a foreign journal', () => {
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], ''), 'USD')).toMatch(/Give the rate: how many USD one EUR is worth/);
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '0'), 'USD')).toMatch(/Give the rate/);
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '1.123456789'), 'USD')).toMatch(/Give the rate/);
+  });
+
+  it('points out a rounding difference, which a line in the entity currency settles', () => {
+    // 3 x 0.3333 EUR at 1.5 = 3 x 0.49995 -> 0.5000 each = 1.5000; 0.9999 EUR -> 1.49985 -> 1.4999.
+    const rows: Row[] = [['a', '0.3333', ''], ['b', '0.3333', ''], ['c', '0.3333', ''], ['d', '', '0.9999']];
+    expect(journalFormProblem(eur(rows, '1.5'), 'USD'))
+      .toBe('The EUR amounts balance, but rounding to USD leaves 0.0001 USD: add a USD line for it.');
+    expect(journalFormProblem(eur([...rows, ['fx', '', '0.0001', true]], '1.5'), 'USD')).toBeNull();
+  });
+
+  it('refuses a foreign amount too small to show in the entity currency', () => {
+    expect(journalFormProblem(eur([['a', '0.0001', ''], ['b', '', '0.0001']], '0.1'), 'USD')).toMatch(/less than 0.0001 USD/);
   });
 
   it('builds the request in the entity currency, lines describing themselves or the journal', () => {
     const f = form([['a', '1,000.25', ''], ['b', '', '1000.25']]);
     f.lines[0]!.description = ' Office rent ';
-    expect(journalRequest(f, 'LBP')).toEqual({
-      accountingDate: '2026-12-08', transactionCurrency: 'LBP', exchangeRate: 1, description: 'Accrual',
+    expect(journalRequest(f, 'USD')).toEqual({
+      accountingDate: '2026-12-08', transactionCurrency: 'USD', exchangeRate: 1, description: 'Accrual',
       lines: [
-        { accountId: 'a', debitFunc: 1000.25, currency: 'LBP', exchangeRate: 1, description: 'Office rent' },
-        { accountId: 'b', creditFunc: 1000.25, currency: 'LBP', exchangeRate: 1, description: 'Accrual' },
+        { accountId: 'a', debitFunc: 1000.25, currency: 'USD', exchangeRate: 1, description: 'Office rent' },
+        { accountId: 'b', creditFunc: 1000.25, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
       ],
     });
   });
 
-  it('edits here only journals in the entity currency', () => {
-    expect(editableHere(journal())).toBe(true);
-    expect(editableHere(journal({ transactionCurrency: 'EUR' }))).toBe(false);
+  it('builds a foreign request with both amounts on foreign lines and rate 1 on own-currency lines', () => {
+    expect(journalRequest(eur([['bank', '1000', ''], ['rev', '', '1150', true]], '1.150'), 'USD')).toEqual({
+      accountingDate: '2026-12-08', transactionCurrency: 'EUR', exchangeRate: 1.15, description: 'Accrual',
+      lines: [
+        { accountId: 'bank', debitTxn: 1000, debitFunc: 1150, currency: 'EUR', exchangeRate: 1.15, description: 'Accrual' },
+        { accountId: 'rev', creditFunc: 1150, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
+      ],
+    });
+  });
+});
+
+describe('currencies and rates', () => {
+  it('lists the active currencies over every page', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(reply(200, { currencies: [{ code: 'USD', nameEn: 'Dollar', isActive: true }], nextCursor: 'USD' }))
+      .mockResolvedValueOnce(reply(200, { currencies: [{ code: 'EUR', nameEn: 'Euro', isActive: true }, { code: 'XXX', nameEn: 'Old', isActive: false }], nextCursor: null }));
+    expect((await listCurrencies('tok', fetcher)).map((c) => c.code)).toEqual(['EUR', 'USD']);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/currencies?limit=100&cursor=USD');
+  });
+
+  it('suggests the latest spot rate on or before the date, else any type, else none', async () => {
+    const rate = { rate: 1.15, rateType: 'CLOSING', effectiveAt: '2026-12-01T00:00:00Z', source: 'ECB' };
+    const fallback = vi.fn().mockResolvedValueOnce(reply(200, { rates: [] })).mockResolvedValueOnce(reply(200, { rates: [rate] }));
+    expect(await suggestRate('tok', 'EUR', 'USD', '2026-12-08', fallback)).toEqual(rate);
+    expect(fallback.mock.calls.map((c) => c[0])).toEqual([
+      '/api/v1/exchange-rates?fromCurrency=EUR&toCurrency=USD&effectiveTo=2026-12-08T23%3A59%3A59.999Z&limit=1&rateType=SPOT',
+      '/api/v1/exchange-rates?fromCurrency=EUR&toCurrency=USD&effectiveTo=2026-12-08T23%3A59%3A59.999Z&limit=1',
+    ]);
+    const none = vi.fn().mockImplementation(async () => reply(200, { rates: [] }));
+    expect(await suggestRate('tok', 'EUR', 'USD', '2026-12-08', none)).toBeNull();
   });
 });
 
