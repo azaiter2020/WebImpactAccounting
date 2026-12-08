@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
@@ -15,7 +16,7 @@ const RunSchema = z.object({ rateDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).o
 export const feedSetting = () => process.env['EXCHANGE_RATE_FEED_PROVIDER'];
 
 /** /api/v1/platform/exchange-rate-feed: the feed's setup and runs, and running it now. Platform operators only. */
-export async function platformRateFeedRoutes(fastify: any) {
+export async function platformRateFeedRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);

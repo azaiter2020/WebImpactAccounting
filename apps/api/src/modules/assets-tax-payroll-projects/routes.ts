@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -118,7 +119,7 @@ const ProjectCostSchema = z.object({
 });
 
 async function createSimpleJournal(
-  fastify: any,
+  fastify: FastifyInstance,
   request: any,
   params: {
     entityId: string;
@@ -194,7 +195,7 @@ async function createSimpleJournal(
   });
 }
 
-export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
+export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);

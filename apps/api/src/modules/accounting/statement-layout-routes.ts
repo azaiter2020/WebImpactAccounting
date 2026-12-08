@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext, requireTenantContext } from '../../middleware/tenant-context.js';
@@ -177,7 +178,7 @@ export type Prepared = {
  * own layout of the code, else of the template, whatever its dates.
  */
 export async function prepareLayoutReport(
-  fastify: any, tenantId: string, entityId: string, code: string, o: Options
+  fastify: FastifyInstance, tenantId: string, entityId: string, code: string, o: Options
 ): Promise<Prepared | { status: 400 | 404; error: string }> {
   const kind = await fastify.pg.query(
     `SELECT statement FROM statement_layout
@@ -236,7 +237,7 @@ export async function prepareLayoutReport(
 }
 
 /** The report body of a prepared run: the same inputs always give the same body for the same ledger. */
-export async function buildLayoutReport(fastify: any, entityId: string, p: Prepared) {
+export async function buildLayoutReport(fastify: FastifyInstance, entityId: string, p: Prepared) {
   const { layout, statement, window, comparison } = p;
   const q: Query = (sql, params) => fastify.pg.query(sql, params);
   const { createdBy: _by, createdAt: _at, ...layoutSummary } = summary(layout);
@@ -288,7 +289,7 @@ export const ReportOptionsShape = {
  * entity can run (an entity's layout under the same code takes its place),
  * versioned, and the statement run on one.
  */
-export async function statementLayoutRoutes(fastify: any) {
+export async function statementLayoutRoutes(fastify: FastifyInstance) {
   /**
    * Saves a layout as the next version of its code: an entity's (entityId) or
    * the tenant's template (entityId null). A code stays on one statement

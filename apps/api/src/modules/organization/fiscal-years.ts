@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { defaultFiscalYearEnd, fiscalYearDatesProblem, isIsoDate, monthlyPeriods } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
@@ -76,7 +77,7 @@ async function loadFiscalYear(db: any, entityId: string, id: string): Promise<z.
 }
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
-export async function fiscalYearRoutes(fastify: any) {
+export async function fiscalYearRoutes(fastify: FastifyInstance) {
   fastify.get('/entities/:entityId/fiscal-years', {
     schema: {
       params: EntityParamsSchema,

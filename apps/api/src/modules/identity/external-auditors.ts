@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { engagementEndDate, engagementEndProblem, engagementExpiresAt } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
@@ -70,7 +71,7 @@ export async function isExternalAuditor(db: any, tenantId: string, userId: strin
 }
 
 /** Registered inside the identity module's authenticated, tenant-scoped routes. */
-export async function externalAuditorRoutes(fastify: any) {
+export async function externalAuditorRoutes(fastify: FastifyInstance) {
   fastify.get('/external-auditors', {
     schema: { response: { 200: z.object({ externalAuditors: z.array(AssignmentSchema) }) }, tags: ['Roles'], security },
     preHandler: [requirePermission('identity.role.read')],

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -137,7 +138,7 @@ async function loadRequest(db: any, id: string): Promise<ReopenRequest | null> {
 }
 
 /** Which of the capacities' permissions the user holds right now, per the database. */
-async function permissionsHeldNow(fastify: any, tenantId: string, userId: string, capacities: Capacity[]): Promise<string[]> {
+async function permissionsHeldNow(fastify: FastifyInstance, tenantId: string, userId: string, capacities: Capacity[]): Promise<string[]> {
   const held: string[] = [];
   for (const capacity of capacities) {
     const permission = CAPACITIES[capacity].permission;
@@ -151,7 +152,7 @@ const labels = (capacities: Capacity[]) => capacities.map((c) => CAPACITIES[c].l
 const requestKey = (id: string) => `reopen-request:${id}`;
 
 /** Tells whoever can still approve (but did not ask) that the request waits for them; withdraws it from the rest. */
-async function notifyApprovers(fastify: any, db: any, tenantId: string, request: ReopenRequest): Promise<void> {
+async function notifyApprovers(fastify: FastifyInstance, db: any, tenantId: string, request: ReopenRequest): Promise<void> {
   const open = request.outstandingCapacities;
   const already = new Set([request.requestedBy.id, ...request.approvals.map((a) => a.approver.id)]);
   const users = (await usersWithPermission(fastify, tenantId, open.map((c) => CAPACITIES[c].permission))).filter((u) => !already.has(u));
@@ -200,7 +201,7 @@ const security = [{ bearerAuth: [] }];
 type Outcome = { status: number; error?: string; request?: ReopenRequest };
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
-export async function reopenRequestRoutes(fastify: any) {
+export async function reopenRequestRoutes(fastify: FastifyInstance) {
   const send = (reply: any, outcome: Outcome) =>
     outcome.error ? reply.code(outcome.status).send({ error: outcome.error }) : reply.code(outcome.status).send(outcome.request);
 

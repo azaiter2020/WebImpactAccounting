@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 // The dates a report covers, from its query options.
 
 /**
@@ -6,7 +7,7 @@
  * containing it, up to that date. Opening balances are everything before it.
  */
 export async function resolveReportWindow(
-  fastify: any,
+  fastify: FastifyInstance,
   entityId: string,
   periodId: string | undefined,
   accountingDate: string | undefined
@@ -46,7 +47,7 @@ export async function resolveReportWindow(
  * with yearToDate.
  */
 export async function resolveStatementWindow(
-  fastify: any,
+  fastify: FastifyInstance,
   entityId: string,
   q: { periodId?: string; accountingDate?: string; yearToDate?: boolean; fromDate?: string; toDate?: string }
 ): Promise<{ fromDate: string; toDate: string } | { error: string }> {
@@ -65,7 +66,7 @@ export async function resolveStatementWindow(
 
 /** The balance sheet date: the given date, else the end of the given period, else today. */
 export async function resolveAsOf(
-  fastify: any,
+  fastify: FastifyInstance,
   entityId: string,
   periodId: string | undefined,
   accountingDate: string | undefined

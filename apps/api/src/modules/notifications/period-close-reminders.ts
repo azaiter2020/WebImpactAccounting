@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 /**
  * Period close reminders.
  *
@@ -93,7 +94,7 @@ export function reminderText(input: {
 }
 
 export async function runPeriodCloseReminders(
-  fastify: any,
+  fastify: FastifyInstance,
   options: { today: string; tenantId?: string; /** Base of links in emails (default: APP_URL). */ appUrl?: string }
 ): Promise<PeriodCloseReminder[]> {
   const entities = await fastify.pg.system.query(

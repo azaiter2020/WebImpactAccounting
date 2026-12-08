@@ -1,7 +1,8 @@
+import type { FastifyInstance } from 'fastify';
 /** Writing in-app notifications (table notification) from other modules. */
 
 /** Active members of the tenant who hold any of the permissions through a tenant-wide grant. */
-export async function usersWithPermission(fastify: any, tenantId: string, permissions: string[]): Promise<string[]> {
+export async function usersWithPermission(fastify: FastifyInstance, tenantId: string, permissions: string[]): Promise<string[]> {
   if (permissions.length === 0) return [];
   const result = await fastify.pg.system.query(
     `SELECT DISTINCT u.id

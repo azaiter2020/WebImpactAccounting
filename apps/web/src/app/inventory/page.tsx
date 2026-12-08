@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, useCallback } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
@@ -24,7 +24,7 @@ export default function InventoryPage() {
   const [message, setMessage] = useState('');
   const { token, entityId, access } = useSession();
 
-  async function loadInventory() {
+  const loadInventory = useCallback(async () => {
     if (!entityId) return;
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const [itemsResponse, reconciliationResponse] = await Promise.all([
@@ -37,9 +37,9 @@ export default function InventoryPage() {
       setStockValue(String(data.stockValue ?? 0));
       setOnHandQuantity(String(data.onHandQuantity ?? 0));
     }
-  }
+  }, [entityId, token]);
 
-  useEffect(() => { void loadInventory(); }, [entityId, token]);
+  useEffect(() => { void loadInventory(); }, [loadInventory]);
 
   async function createItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

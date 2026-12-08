@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { STANDARD_STATEMENTS } from '../accounting/standard-statements.js';
 import { recordStatementRun, runStatement, type RunTarget } from '../accounting/statement-run-routes.js';
@@ -77,7 +78,7 @@ export async function statementRunProblem(
  * (with the reason). A run that is no longer QUEUED is left alone, so a
  * repeated job does nothing.
  */
-export async function processManagementReportRun(fastify: any, runId: string, tenantId: string): Promise<void> {
+export async function processManagementReportRun(fastify: FastifyInstance, runId: string, tenantId: string): Promise<void> {
   const claimed = await fastify.pg.system.query(
     `UPDATE report_run SET status = 'PROCESSING', started_at = NOW()
      WHERE id = $1 AND tenant_id = $2 AND status = 'QUEUED'

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -75,7 +76,7 @@ class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-export async function partyRoutes(fastify: any) {
+export async function partyRoutes(fastify: FastifyInstance) {
   /** Refuses an account that is not the entity's active control account of the right type. */
   async function checkAccount(kind: Kind, entityId: string, accountId: string) {
     const found = await fastify.pg.query(

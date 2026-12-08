@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 
@@ -161,7 +162,7 @@ const SignOffSchema = z.object({
 });
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
-export async function closeChecklistRoutes(fastify: any) {
+export async function closeChecklistRoutes(fastify: FastifyInstance) {
   fastify.get('/periods/:id/checklist', {
     schema: { params: PeriodParamsSchema, response: { 200: ChecklistSchema }, tags: ['Periods'], security: [{ bearerAuth: [] }] },
     preHandler: [requirePermission('organization.period.read')],

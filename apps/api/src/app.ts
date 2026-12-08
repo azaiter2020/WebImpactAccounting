@@ -93,7 +93,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       await request.server.pg.query('SELECT 1');
       await request.server.redis.ping();
       return { status: 'ready', checks: { database: true, redis: true, migrations: true } };
-    } catch (error) {
+    } catch {
       reply.code(503);
       return { status: 'not ready', checks: { database: false, redis: false } };
     }

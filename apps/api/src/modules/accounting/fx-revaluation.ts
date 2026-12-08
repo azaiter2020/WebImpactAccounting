@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 /**
  * Period-end FX revaluation (unrealized gains and losses), migration 20261208190000.
  *
@@ -172,7 +173,7 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
  * Revalues the entity's balances as of the period's last day and drafts the journal.
  * Runs in the caller's tenant scope (a route, or fastify.pg.asTenant).
  */
-export async function runFxRevaluation(fastify: any, input: {
+export async function runFxRevaluation(fastify: FastifyInstance, input: {
   tenantId: string; entityId: string; periodId: string; actorId: string; idempotencyKey: string;
 }): Promise<RunOutcome> {
   const pg = fastify.pg;
@@ -319,7 +320,7 @@ export interface ScheduledRevaluation {
  * oldest ended period that is still open and has none yet. One at a time per entity:
  * the next waits until that journal is posted or cancelled.
  */
-export async function runScheduledFxRevaluation(fastify: any, options: { today: string; tenantId?: string; actorId: string }) {
+export async function runScheduledFxRevaluation(fastify: FastifyInstance, options: { today: string; tenantId?: string; actorId: string }) {
   const due = await fastify.pg.system.query(
     `SELECT DISTINCT ON (pol.legal_entity_id) pol.tenant_id, pol.legal_entity_id, p.id AS period_id
      FROM fx_revaluation_policy pol

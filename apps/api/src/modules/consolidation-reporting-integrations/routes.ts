@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
@@ -98,7 +99,7 @@ const ConsolidationMemberUpdateSchema = z.object({
 });
 const RunParams = z.object({ runId: z.string().uuid() });
 
-export async function consolidationReportingIntegrationsRoutes(fastify: any) {
+export async function consolidationReportingIntegrationsRoutes(fastify: FastifyInstance) {
   // Consolidation routes carry no :entityId, so requireEntityContext checks
   // nothing for them: each route checks that what it names (group, run, member
   // entities, intercompany transaction) is the tenant's. Foreign keys don't

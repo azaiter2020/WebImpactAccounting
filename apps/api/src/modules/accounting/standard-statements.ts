@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
 import {
   addComparativeColumn, balanceSheetBody, cashFlowBody, changesInEquityBody, comparisonDate, comparisonWindow,
@@ -41,7 +42,7 @@ export interface PreparedStandard {
  * and the comparison's date or window for compareTo.
  */
 export async function prepareStandard(
-  fastify: any, entityId: string, statement: StandardStatement, o: StandardOptions
+  fastify: FastifyInstance, entityId: string, statement: StandardStatement, o: StandardOptions
 ): Promise<PreparedStandard | { error: string }> {
   const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
   const baseCurrency = entity.rows[0].base_currency as string;
@@ -73,7 +74,7 @@ export async function prepareStandard(
  * with a comparison, the comparison and variance columns, the comparative
  * statement and the totals' variances (on the P&L, marked favourable or not).
  */
-export async function buildStandard(fastify: any, entityId: string, statement: StandardStatement, p: PreparedStandard) {
+export async function buildStandard(fastify: FastifyInstance, entityId: string, statement: StandardStatement, p: PreparedStandard) {
   const q: Query = (sql, params) => fastify.pg.query(sql, params);
   const build = (w: StatementWindow): Promise<object> =>
     statement === 'BALANCE_SHEET' ? balanceSheetBody(q, entityId, w.toDate)

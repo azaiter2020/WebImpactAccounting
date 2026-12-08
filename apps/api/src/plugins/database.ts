@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isIP } from 'node:net';
@@ -138,7 +139,7 @@ function poolQueryable(pool: Pool): Queryable {
   };
 }
 
-async function databasePlugin(fastify: any) {
+async function databasePlugin(fastify: FastifyInstance) {
   const env = getEnv();
   const poolOptions = { max: 20, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 };
   const appPool = new Pool({ connectionString: env.DATABASE_APP_URL, ...poolOptions });

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -75,7 +76,7 @@ export interface StatementRunResult {
  * (a request, or fastify.pg.asTenant).
  */
 export async function runStatement(
-  fastify: any, tenantId: string, entityId: string, target: RunTarget, options: Record<string, unknown>
+  fastify: FastifyInstance, tenantId: string, entityId: string, target: RunTarget, options: Record<string, unknown>
 ): Promise<StatementRunResult | { status: 400 | 404; error: string }> {
   if ('statement' in target) {
     const statement = STANDARD_STATEMENTS[target.statement] as StandardStatement;
@@ -95,7 +96,7 @@ export async function runStatement(
 
 /** Saves a statement run (it never changes after) and returns its id. */
 export async function recordStatementRun(
-  fastify: any, run: StatementRunResult & { tenantId: string; entityId: string; requested: unknown; createdBy: string }
+  fastify: FastifyInstance, run: StatementRunResult & { tenantId: string; entityId: string; requested: unknown; createdBy: string }
 ): Promise<string> {
   const parameters = { requested: run.requested, window: run.window, comparison: run.comparison };
   const saved = await fastify.pg.query(
@@ -111,7 +112,7 @@ export async function recordStatementRun(
   return saved.rows[0].id;
 }
 
-export async function statementRunRoutes(fastify: any) {
+export async function statementRunRoutes(fastify: FastifyInstance) {
   const findRun = async (request: any, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
     (await fastify.pg.query(
       `SELECT ${RUN_COLUMNS}${withOutput ? ', r.output' : ''} FROM statement_run r LEFT JOIN statement_layout l ON l.id = r.layout_id

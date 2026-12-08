@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
 import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
@@ -26,7 +27,7 @@ export function eachJob<T>(handle: (data: T) => Promise<void>) {
   };
 }
 
-async function queuePlugin(fastify: any) {
+async function queuePlugin(fastify: FastifyInstance) {
   const env = getEnv();
   // pg-boss 12 takes no polling or retention options here: polling is set per
   // worker and retention per queue, and both keep pg-boss's defaults.

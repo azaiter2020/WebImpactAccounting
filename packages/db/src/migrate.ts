@@ -14,7 +14,7 @@ const __dirname = dirname(__filename);
 
 export const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'migrations');
 
-const MigrationSchema = z.object({
+export const MigrationSchema = z.object({
   version: z.string(),
   name: z.string(),
   up: z.string(),

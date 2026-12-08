@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -12,16 +12,16 @@ export default function CashPage() {
   const [message, setMessage] = useState('');
   const { token, entityId } = useSession();
 
-  async function loadReconciliation() {
+  const loadReconciliation = useCallback(async () => {
     if (!entityId) return;
     const response = await fetch(`/api/v1/entities/${entityId}/ar-ap-reconciliation`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       cache: 'no-store',
     });
     if (response.ok) setReconciliation(await response.json());
-  }
+  }, [entityId, token]);
 
-  useEffect(() => { void loadReconciliation(); }, [entityId, token]);
+  useEffect(() => { void loadReconciliation(); }, [loadReconciliation]);
 
   async function refresh() {
     setMessage('');

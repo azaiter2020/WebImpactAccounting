@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -64,7 +65,7 @@ async function readRealizedAccounts(pg: any, entityId: string) {
   return { gainAccountId: row.gain_account_id, lossAccountId: row.loss_account_id, updatedBy: row.updated_by, updatedAt: new Date(row.updated_at).toISOString() };
 }
 
-export async function fxRevaluationRoutes(fastify: any) {
+export async function fxRevaluationRoutes(fastify: FastifyInstance) {
   // Realized FX: the accounts a settlement at another rate than the invoice's posts its difference to.
   // Arithmetic, not a policy choice (the rates are the documents'), so no approval reference.
   fastify.get('/entities/:entityId/fx-realized-accounts', {

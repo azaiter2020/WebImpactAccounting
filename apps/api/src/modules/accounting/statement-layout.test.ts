@@ -14,6 +14,13 @@ const total = (code: string, ...terms: Array<[string, 1 | -1]>): StatementLayout
   ({ code, label: code, kind: 'TOTAL', formula: terms.map(([line, sign]) => ({ line, sign })) });
 const heading = (code: string): StatementLayoutLine => ({ code, label: code, kind: 'HEADING' });
 
+// The shapes of the response rows these tests read.
+type StatementAccount = { accountCode: string; accountId: string; amount: number };
+type StatementLine = { code: string; amount: number; accounts?: StatementAccount[] };
+type LayoutRow = { code: string; version: number; scope: string };
+type EquityComponent = { accountCode: string };
+type RunRow = { layoutCode: string };
+
 describe('validateLayout', () => {
   it('accepts a sound layout', () => {
     expect(validateLayout([heading('H'), accountsLine('A', 'DEBIT', [['1000', '1999']]), total('T', ['A', 1])], new Set(), 'BALANCE_SHEET')).toEqual([]);
@@ -279,7 +286,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
 
   const save = (body: object, as = token) => call(app, 'POST', `/entities/${T.entityId}/statement-layouts`, { token: as, body });
   const run = (code: string, query: string) => call(app, 'GET', `/entities/${T.entityId}/reports/statement-layouts/${code}?${query}`, { token });
-  const amounts = (lines: any[]) => Object.fromEntries(lines.map((l) => [l.code, l.amount]));
+  const amounts = (lines: StatementLine[]) => Object.fromEntries(lines.map((l) => [l.code, l.amount]));
 
   const balanceSheet = {
     code: 'BS-MGMT',
@@ -318,10 +325,10 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(amounts(res.body.lines)).toEqual({
       ASSETS: null, CASH: 1080, PPE: 550, TA: 1630, LE: null, PAY: 30, EQ: 1000, ERN: 600, TLE: 1630, CHECK: 0,
     });
-    const ppe = res.body.lines.find((l: any) => l.code === 'PPE');
-    expect(ppe.accounts.map((a: any) => [a.accountCode, a.amount, a.accountId])).toEqual([['1500', 600, accounts['1500']], ['1590', -50, accounts['1590']]]);
-    expect(res.body.lines.find((l: any) => l.code === 'ERN')).not.toHaveProperty('accounts');
-    expect(res.body.lines.find((l: any) => l.code === 'CASH')).toMatchObject({ label: 'Cash', level: 1, kind: 'ACCOUNTS' });
+    const ppe = res.body.lines.find((l: StatementLine) => l.code === 'PPE');
+    expect(ppe.accounts.map((a: StatementAccount) => [a.accountCode, a.amount, a.accountId])).toEqual([['1500', 600, accounts['1500']], ['1590', -50, accounts['1590']]]);
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'ERN')).not.toHaveProperty('accounts');
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'CASH')).toMatchObject({ label: 'Cash', level: 1, kind: 'ACCOUNTS' });
   });
 
   it('compares a layout statement with an earlier date', async () => {
@@ -329,8 +336,8 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(res.status).toBe(200);
     expect(res.body.comparative.reportDate).toBe('2026-11-30');
     expect(amounts(res.body.comparative.lines)).toMatchObject({ CASH: 1300, PPE: 0, TA: 1300, ERN: 300, CHECK: 0 });
-    expect(res.body.lines.find((l: any) => l.code === 'CASH')).toMatchObject({ amount: 1080, comparativeAmount: 1300, variance: -220, variancePercent: -16.92 });
-    expect(res.body.lines.find((l: any) => l.code === 'PPE').accounts[1]).toMatchObject({ accountCode: '1590', comparativeAmount: 0, variance: -50 });
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'CASH')).toMatchObject({ amount: 1080, comparativeAmount: 1300, variance: -220, variancePercent: -16.92 });
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'PPE').accounts[1]).toMatchObject({ accountCode: '1590', comparativeAmount: 0, variance: -50 });
   });
 
   it('runs a P&L layout over a window, an account picked by id going to its own line', async () => {
@@ -347,7 +354,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(res.body).toMatchObject({ fromDate: '2026-12-01', toDate: '2026-12-31', complete: true });
     expect(amounts(res.body.lines)).toEqual({ SALES: 500, OPEX: 150, DEP: 50, PROFIT: 300 });
     expect(amounts(res.body.comparative.lines)).toEqual({ SALES: 300, OPEX: 0, DEP: 0, PROFIT: 300 });
-    expect(res.body.lines.find((l: any) => l.code === 'PROFIT')).toMatchObject({ variance: 0, variancePercent: 0 });
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'PROFIT')).toMatchObject({ variance: 0, variancePercent: 0 });
 
     const ytd = await run('PL-MGMT', `periodId=${T.periodId}&yearToDate=true`);
     expect(ytd.body).toMatchObject({ fromDate: '2026-01-01' });
@@ -378,15 +385,15 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
   it('lists the latest version of each layout, or every version of one', async () => {
     const all = await call(app, 'GET', `/entities/${T.entityId}/statement-layouts`, { token: clerkToken });
     expect(all.status).toBe(200);
-    expect(all.body.layouts.map((l: any) => [l.code, l.version])).toEqual([['BS-MGMT', 1], ['PL-MGMT', 2]]);
+    expect(all.body.layouts.map((l: LayoutRow) => [l.code, l.version])).toEqual([['BS-MGMT', 1], ['PL-MGMT', 2]]);
     const pl = await call(app, 'GET', `/entities/${T.entityId}/statement-layouts?code=PL-MGMT`, { token });
-    expect(pl.body.layouts.map((l: any) => l.version)).toEqual([2, 1]);
+    expect(pl.body.layouts.map((l: LayoutRow) => l.version)).toEqual([2, 1]);
     const onlyBs = await call(app, 'GET', `/entities/${T.entityId}/statement-layouts?statement=BALANCE_SHEET`, { token });
-    expect(onlyBs.body.layouts.map((l: any) => l.code)).toEqual(['BS-MGMT']);
+    expect(onlyBs.body.layouts.map((l: LayoutRow) => l.code)).toEqual(['BS-MGMT']);
 
     const one = await call(app, 'GET', `/entities/${T.entityId}/statement-layouts/${pl.body.layouts[1].id}`, { token });
     expect(one.status).toBe(200);
-    expect(one.body.lines.map((l: any) => l.code)).toEqual(['SALES', 'OPEX', 'DEP', 'PROFIT']);
+    expect(one.body.lines.map((l: StatementLine) => l.code)).toEqual(['SALES', 'OPEX', 'DEP', 'PROFIT']);
     expect((await call(app, 'GET', `/entities/${T.entityId}/statement-layouts/${randomUUID()}`, { token })).status).toBe(404);
   });
 
@@ -449,14 +456,14 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(amounts(res.body.lines)).toEqual({
       PROFIT: 300, DEPADD: 50, WC: 30, OPS: 380, INV: -600, FIN: 0, NET: -220, OPEN: 1300, CLOSE: 1080, CHECK: 0,
     });
-    expect(res.body.lines.find((l: any) => l.code === 'INV').accounts.map((a: any) => a.accountCode)).toEqual(['1500']);
-    expect(res.body.lines.find((l: any) => l.code === 'CLOSE').accounts).toEqual([
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'INV').accounts.map((a: StatementAccount) => a.accountCode)).toEqual(['1500']);
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'CLOSE').accounts).toEqual([
       expect.objectContaining({ accountCode: '1000', amount: 1080, comparativeAmount: 1300, variance: -220 }),
     ]);
     expect(res.body).toMatchObject({ complete: true, cash: { opening: 1300, netChange: -220, closing: 1080, difference: 0, balanced: true } });
     // November: capital 1000 in, sales 300.
     expect(amounts(res.body.comparative.lines)).toMatchObject({ PROFIT: 300, FIN: 1000, NET: 1300, OPEN: 0, CLOSE: 1300, CHECK: 0 });
-    expect(res.body.lines.find((l: any) => l.code === 'NET')).toMatchObject({ comparativeAmount: 1300, variance: -1520, variancePercent: -116.92 });
+    expect(res.body.lines.find((l: StatementLine) => l.code === 'NET')).toMatchObject({ comparativeAmount: 1300, variance: -1520, variancePercent: -116.92 });
   });
 
   it('runs a changes in equity layout: columns of components, unclosed earnings in one', async () => {
@@ -475,7 +482,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     const [cap, re, tot] = res.body.columns;
     expect(cap).toMatchObject({ code: 'CAP', opening: 1000, contributions: 0, closing: 1000, comparative: { opening: 0, contributions: 1000, closing: 1000 } });
     expect(cap.variance.contributions).toEqual({ amount: -1000, percent: -100 });
-    expect(cap.components.map((c: any) => c.accountCode)).toEqual(['3000']);
+    expect(cap.components.map((c: EquityComponent) => c.accountCode)).toEqual(['3000']);
     // December's profit: 500 - 150 - 50.
     expect(re).toMatchObject({ opening: 300, profit: 300, closing: 600 });
     expect(re.components).toEqual([expect.objectContaining({ accountId: null, name: 'Unclosed earnings', closing: 600 })]);
@@ -560,14 +567,14 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect((await call(app, 'GET', `/entities/${sister}/reports/statement-layouts/BS-GROUP?accountingDate=2026-12-31&version=1`, { token })).body.layout.id).toBe(v1.body.id);
 
     const templates = await call(app, 'GET', '/statement-layout-templates', { token: clerkToken });
-    expect(templates.body.layouts.map((l: any) => [l.code, l.version, l.scope])).toEqual([['BS-GROUP', 2, 'TENANT']]);
-    expect((await call(app, 'GET', '/statement-layout-templates?code=BS-GROUP', { token })).body.layouts.map((l: any) => l.version)).toEqual([2, 1]);
+    expect(templates.body.layouts.map((l: LayoutRow) => [l.code, l.version, l.scope])).toEqual([['BS-GROUP', 2, 'TENANT']]);
+    expect((await call(app, 'GET', '/statement-layout-templates?code=BS-GROUP', { token })).body.layouts.map((l: LayoutRow) => l.version)).toEqual([2, 1]);
     // What each entity can run: its own layouts, and the templates it has none of its own for.
     const sisterList = await call(app, 'GET', `/entities/${sister}/statement-layouts`, { token });
-    expect(sisterList.body.layouts.map((l: any) => [l.code, l.version, l.scope])).toEqual([['BS-GROUP', 2, 'TENANT']]);
-    expect((await call(app, 'GET', `/entities/${sister}/statement-layouts?code=BS-GROUP`, { token })).body.layouts.map((l: any) => l.version)).toEqual([2, 1]);
+    expect(sisterList.body.layouts.map((l: LayoutRow) => [l.code, l.version, l.scope])).toEqual([['BS-GROUP', 2, 'TENANT']]);
+    expect((await call(app, 'GET', `/entities/${sister}/statement-layouts?code=BS-GROUP`, { token })).body.layouts.map((l: LayoutRow) => l.version)).toEqual([2, 1]);
     const mainList = await call(app, 'GET', `/entities/${T.entityId}/statement-layouts?code=BS-GROUP`, { token });
-    expect(mainList.body.layouts.map((l: any) => [l.version, l.scope])).toEqual([[1, 'ENTITY']]);
+    expect(mainList.body.layouts.map((l: LayoutRow) => [l.version, l.scope])).toEqual([[1, 'ENTITY']]);
 
     const read = await call(app, 'GET', `/statement-layout-templates/${v2.body.id}`, { token });
     expect(read.body).toMatchObject({ scope: 'TENANT', version: 2, lines: [expect.objectContaining({ code: 'CASH' }), expect.anything(), expect.anything()] });
@@ -610,7 +617,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
 
     const nov = await run('PL-DATED', `periodId=${november}`);
     expect(nov.body.layout).toMatchObject({ version: 1, effectiveTo: '2026-11-30' });
-    expect(nov.body.lines.map((l: any) => l.code)).toEqual(['SALES']);
+    expect(nov.body.lines.map((l: StatementLine) => l.code)).toEqual(['SALES']);
 
     // December is on version 2; so is its comparison with November.
     const dec = await run('PL-DATED', `periodId=${T.periodId}&compareTo=PREVIOUS_PERIOD`);
@@ -715,7 +722,7 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
 
     const list = await call(app, 'GET', `/entities/${T.entityId}/statement-runs`, { token: executiveToken });
     expect(list.status).toBe(200);
-    expect(list.body.runs.map((r: any) => r.layoutCode).sort()).toEqual(['BS-MGMT', 'PL-DATED', 'SOCE-MGMT']);
+    expect(list.body.runs.map((r: RunRow) => r.layoutCode).sort()).toEqual(['BS-MGMT', 'PL-DATED', 'SOCE-MGMT']);
     expect(list.body.runs[0]).not.toHaveProperty('report');
     expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs?code=PL-DATED`, { token })).body.runs).toHaveLength(1);
 

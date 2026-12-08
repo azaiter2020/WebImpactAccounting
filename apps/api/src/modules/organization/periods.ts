@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -98,7 +99,7 @@ type Transition =
  * `update` runs the UPDATE; `guard` may refuse first (409 with the body it returns).
  */
 async function transition(
-  fastify: any,
+  fastify: FastifyInstance,
   id: string,
   from: string[],
   update: (client: any) => Promise<void>,
@@ -137,7 +138,7 @@ const transitionSchema = (body?: z.ZodTypeAny) => ({
 });
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
-export async function periodRoutes(fastify: any) {
+export async function periodRoutes(fastify: FastifyInstance) {
   fastify.post('/entities/:entityId/periods', {
     schema: {
       params: EntityIdParamsSchema,

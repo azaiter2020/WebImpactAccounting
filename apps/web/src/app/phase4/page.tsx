@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, useCallback } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
@@ -16,7 +16,7 @@ export default function PhaseFourPage() {
   const [message, setMessage] = useState('');
   const { token, entityId, access } = useSession();
 
-  async function loadData() {
+  const loadData = useCallback(async () => {
     if (!entityId) return;
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const [assetsResponse, taxResponse, projectsResponse] = await Promise.all([
@@ -27,9 +27,9 @@ export default function PhaseFourPage() {
     if (assetsResponse.ok) setAssets((await assetsResponse.json()).assets || []);
     if (taxResponse.ok) setTax((await taxResponse.json()).summary || []);
     if (projectsResponse.ok) setProjects((await projectsResponse.json()).projects || []);
-  }
+  }, [entityId, token]);
 
-  useEffect(() => { void loadData(); }, [entityId, token]);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   async function submitAsset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

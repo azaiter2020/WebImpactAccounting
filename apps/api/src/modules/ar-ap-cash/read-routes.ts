@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -88,7 +89,7 @@ function settlementOut(row: any) {
   };
 }
 
-export async function arApReadRoutes(fastify: any) {
+export async function arApReadRoutes(fastify: FastifyInstance) {
   // Cash and bank accounts: whoever enters receipts or payments picks one.
   fastify.get(
     '/entities/:entityId/cash-accounts',

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 /**
  * Email delivery from the email_message outbox (migration 20261208180000).
  *
@@ -99,7 +100,7 @@ export interface DeliveryResult {
  * with SKIP LOCKED and a claim lasts CLAIM_MINUTES.
  */
 export async function deliverPendingEmails(
-  fastify: any, transport: EmailTransport, options: { tenantId?: string; from?: string; limit?: number } = {}
+  fastify: FastifyInstance, transport: EmailTransport, options: { tenantId?: string; from?: string; limit?: number } = {}
 ): Promise<DeliveryResult> {
   const result: DeliveryResult = { sent: 0, retrying: 0, failed: 0, cancelled: 0 };
   const from = options.from ?? getEnv().MAIL_FROM;

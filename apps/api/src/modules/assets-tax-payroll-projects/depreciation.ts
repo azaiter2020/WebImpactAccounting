@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 
 /** Who scheduled work is recorded as (created_by / posted_by): no user. */
@@ -162,7 +163,7 @@ export type DepreciationOutcome =
   | { kind: 'nothing-due'; skipped: SkippedAsset[] }
   | { kind: 'problem'; status: 400 | 404 | 409; error: string };
 
-async function storedRun(fastify: any, id: string): Promise<DepreciationRun> {
+async function storedRun(fastify: FastifyInstance, id: string): Promise<DepreciationRun> {
   const run = (await fastify.pg.query(
     'SELECT id, status, period_id, run_date, total_depreciation, journal_id FROM depreciation_run WHERE id = $1', [id]
   )).rows[0];
@@ -185,7 +186,7 @@ async function storedRun(fastify: any, id: string): Promise<DepreciationRun> {
  * so a route's tenant context or fastify.pg.asTenant must be in force.
  * One run per period: a second is refused, so nothing is depreciated twice.
  */
-export async function runDepreciation(fastify: any, input: DepreciationRunInput): Promise<DepreciationOutcome> {
+export async function runDepreciation(fastify: FastifyInstance, input: DepreciationRunInput): Promise<DepreciationOutcome> {
   const existing = await fastify.pg.query(
     'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
     [input.entityId, input.idempotencyKey]
@@ -359,7 +360,7 @@ export interface ScheduledDepreciation {
  * catches their depreciation up. One entity failing does not stop the others.
  */
 export async function runScheduledDepreciation(
-  fastify: any,
+  fastify: FastifyInstance,
   options: { today: string; tenantId?: string }
 ): Promise<ScheduledDepreciation[]> {
   const entities = await fastify.pg.system.query(

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import type { Buffer } from 'node:buffer';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
@@ -85,7 +86,7 @@ function csvCell(value: unknown): string {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export async function auditRoutes(fastify: any) {
+export async function auditRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);

@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 /** The signed-in user's own in-app notifications. No permission is needed to read one's own. */
@@ -23,7 +24,7 @@ const IdParamsSchema = z.object({ id: z.guid() });
 
 const iso = (value: Date | string | null) => (value === null ? null : new Date(value).toISOString());
 
-export async function notificationRoutes(fastify: any) {
+export async function notificationRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
