@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { ChangePasswordForm } from '../../components/ChangePasswordForm';
 import { useSession } from '../../components/SessionProvider';
 import { SignInError, afterSignIn, changePasswordAndSignIn, listEntities, signIn, userName, type Entity } from '../../lib/session';
+import { endedMessage } from '../../lib/session-ended';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
@@ -19,6 +20,9 @@ export default function SignInPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  // Why the user was signed out, when the API ended their session (?ended=...).
+  const [ended, setEnded] = useState<string | null>(null);
+  useEffect(() => { setEnded(endedMessage(globalThis.location.search)); }, []);
   // The temporary password just typed, so the change form need not ask for it again. Never stored.
   const [typedPassword, setTypedPassword] = useState<string | null>(null);
 
@@ -104,6 +108,7 @@ export default function SignInPage() {
     <main className="sign-in">
       <section className="panel">
         <h1>Impact ERP</h1>
+        {ended && !session?.user && <p className="warning-text" role="status">{ended}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

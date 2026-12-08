@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import {
   loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signOutOnServer, tokenExpiry, type Session,
 } from '../lib/session';
+import { sessionEndedUrl, watchSessionEnded } from '../lib/session-ended';
 
 type SessionContext = {
   /** False until the stored session has been read (on the first render in the browser). */
@@ -35,6 +36,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSessionState(loadSession(store()) ?? sessionFromEnv(process.env['NEXT_PUBLIC_API_TOKEN'], process.env['NEXT_PUBLIC_ENTITY_ID']));
     setReady(true);
   }, []);
+
+  // The API ended the session (removed, suspended, password reset): forget it and go to sign-in.
+  useEffect(() => watchSessionEnded(globalThis, (reason) => {
+    saveSession(store(), null);
+    setSessionState(null);
+    const { pathname, search } = globalThis.location;
+    globalThis.location.assign(sessionEndedUrl(reason, `${pathname}${search}`));
+  }), []);
 
   // Refresh the access token a minute before it expires; a failed refresh ends the session.
   useEffect(() => {
