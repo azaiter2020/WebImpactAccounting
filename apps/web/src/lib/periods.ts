@@ -19,7 +19,9 @@ export type Period = {
   pendingJournals: PendingJournals;
 };
 
+/** What a period offers. 'reopen' asks for approval (lib/reopen-requests.ts); the rest change the state at once. */
 export type PeriodAction = 'open' | 'soft-close' | 'close' | 'reopen';
+export type TransitionAction = Exclude<PeriodAction, 'reopen'>;
 
 /**
  * An API refusal. A refused close carries why: remainingSteps (the close checklist
@@ -60,15 +62,15 @@ export async function listPeriods(token: string, entityId: string, fetcher: Fetc
   return (await response.json()).periods;
 }
 
-/** Runs a lifecycle action; close takes `force`, reopen takes `reason`. Returns the updated period. */
+/** Opens, soft-closes or closes a period (close takes `force`). Returns the updated period. */
 export async function periodAction(
   token: string,
   id: string,
-  action: PeriodAction,
-  options: { force?: boolean; reason?: string } = {},
+  action: TransitionAction,
+  options: { force?: boolean } = {},
   fetcher: Fetch = fetch
 ): Promise<Period> {
-  const body = action === 'close' ? { force: options.force ?? false } : action === 'reopen' ? { reason: options.reason ?? '' } : undefined;
+  const body = action === 'close' ? { force: options.force ?? false } : undefined;
   const response = await fetcher(`/api/v1/periods/${encodeURIComponent(id)}/${action}`, {
     method: 'POST',
     headers: headers(token, body !== undefined),
@@ -85,6 +87,7 @@ export function actionsFor(state: PeriodState): PeriodAction[] {
     case 'OPEN': return ['soft-close', 'close'];
     case 'SOFT_CLOSE': return ['close', 'reopen'];
     case 'CLOSED': return ['reopen'];
+    case 'LOCKED': return ['reopen'];
     default: return [];
   }
 }
@@ -93,7 +96,7 @@ export const ACTION_LABELS: Record<PeriodAction, string> = {
   open: 'Open',
   'soft-close': 'Soft close',
   close: 'Close',
-  reopen: 'Reopen',
+  reopen: 'Request reopening',
 };
 
 export const STATE_LABELS: Record<PeriodState, string> = {

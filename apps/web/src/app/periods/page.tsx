@@ -2,17 +2,22 @@
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
+import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
 import { Sidebar } from '../../components/Sidebar';
 import {
   ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday,
-  periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction,
+  periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
 } from '../../lib/periods';
+import {
+  REOPEN_RULES, describeCapacities, listReopenRequests, pendingByPeriod, requestReopen, type ReopenRequest,
+} from '../../lib/reopen-requests';
 
 /** What the row under a period shows while an action needs more from the user. */
 type Pending =
   | { periodId: string; kind: 'confirm-close'; journals: PendingJournals }
   | { periodId: string; kind: 'reopen' }
-  | { periodId: string; kind: 'checklist' };
+  | { periodId: string; kind: 'checklist' }
+  | { periodId: string; kind: 'reopen-request' };
 
 export default function PeriodsPage() {
   const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
@@ -23,16 +28,27 @@ export default function PeriodsPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [highlight, setHighlight] = useState('');
+  const [requests, setRequests] = useState<Map<string, ReopenRequest>>(new Map());
 
   useEffect(() => {
     if (!entityId) return;
     let current = true;
-    listPeriods(token, entityId).then(
-      (loaded) => { if (current) setPeriods(loaded); },
+    Promise.all([listPeriods(token, entityId), listReopenRequests(token, entityId, 'PENDING')]).then(
+      ([loaded, pendingRequests]) => {
+        if (!current) return;
+        setPeriods(loaded);
+        setRequests(pendingByPeriod(pendingRequests));
+      },
       (e: unknown) => { if (current) setError(e instanceof Error ? e.message : 'Unable to load periods'); },
     );
     return () => { current = false; };
   }, [entityId, token]);
+
+  async function refresh() {
+    const [loaded, pendingRequests] = await Promise.all([listPeriods(token, entityId), listReopenRequests(token, entityId, 'PENDING')]);
+    setPeriods(loaded);
+    setRequests(pendingByPeriod(pendingRequests));
+  }
 
   // A link such as /periods#period-<id> (from a close reminder) points at one period.
   useEffect(() => {
@@ -40,10 +56,15 @@ export default function PeriodsPage() {
     const target = globalThis.location.hash.replace(/^#/, '');
     if (!target) return;
     setHighlight(target);
+    // A pending reopen request of that period (the link came from its notification) is opened too.
+    const periodId = target.replace(/^period-/, '');
+    if (requests.has(periodId)) setPending({ periodId, kind: 'reopen-request' });
     globalThis.document.getElementById(target)?.scrollIntoView({ block: 'center' });
+    // Only when the periods arrive (with their requests), not on every request change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [periods]);
 
-  async function run(period: Period, action: PeriodAction, options: { force?: boolean; reason?: string } = {}) {
+  async function run(period: Period, action: TransitionAction, options: { force?: boolean } = {}) {
     setError('');
     setMessage('');
     setBusy(period.id);
@@ -72,7 +93,7 @@ export default function PeriodsPage() {
     setError('');
     setMessage('');
     if (action === 'reopen') {
-      setPending({ periodId: period.id, kind: 'reopen' });
+      setPending({ periodId: period.id, kind: requests.has(period.id) ? 'reopen-request' : 'reopen' });
     } else if (action === 'close' && unposted(period.pendingJournals) > 0) {
       setPending({ periodId: period.id, kind: 'confirm-close', journals: period.pendingJournals });
     } else {
@@ -80,14 +101,44 @@ export default function PeriodsPage() {
     }
   }
 
-  function reopen(period: Period, event: FormEvent<HTMLFormElement>) {
+  async function reopen(period: Period, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
+    const form = new FormData(event.currentTarget);
+    const reason = String(form.get('reason') ?? '').trim();
+    const evidence = String(form.get('evidence') ?? '').trim();
     if (!reason) {
       setError('Give a reason for reopening the period.');
       return;
     }
-    void run(period, 'reopen', { reason });
+    setError('');
+    setBusy(period.id);
+    try {
+      const created = await requestReopen(token, period.id, { reason, ...(evidence ? { evidence } : {}) });
+      setRequests((map) => new Map(map).set(period.id, created));
+      setPending({ periodId: period.id, kind: 'reopen-request' });
+      setMessage(`Reopening ${periodLabel(period)} ${period.fiscalYear} requested: it needs ${describeCapacities(created.requiredCapacities).toLowerCase()} approval.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to request reopening');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function decided(period: Period, request: ReopenRequest) {
+    if (request.status === 'PENDING') {
+      setRequests((map) => new Map(map).set(period.id, request));
+      setMessage(`Approval recorded. Still needed: ${describeCapacities(request.outstandingCapacities).toLowerCase()}.`);
+      return;
+    }
+    setPending(null);
+    setMessage(request.status === 'APPROVED'
+      ? `${periodLabel(period)} ${period.fiscalYear} is now ${request.toState.toLowerCase()}.`
+      : `The reopen request was ${request.status.toLowerCase()}.`);
+    try {
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to load periods');
+    }
   }
 
   const today = localToday(new Date());
@@ -141,6 +192,7 @@ export default function PeriodsPage() {
                           <td>
                             <span className={`state state-${period.state.toLowerCase()}`}>{STATE_LABELS[period.state]}</span>
                             {late && <span className="status warning">Ended</span>}
+                            {requests.has(period.id) && <span className="status warning">Reopen requested</span>}
                             {period.state === 'OPEN' && period.reopenReason && (
                               <div className="note" title={period.reopenedAt ?? undefined}>Reopened: {period.reopenReason}</div>
                             )}
@@ -158,7 +210,7 @@ export default function PeriodsPage() {
                               <button key={action} type="button" disabled={!token || busy === period.id}
                                 className={action === 'close' ? 'button' : 'button secondary'}
                                 onClick={() => start(period, action)}>
-                                {ACTION_LABELS[action]}
+                                {action === 'reopen' && requests.has(period.id) ? 'Reopen request' : ACTION_LABELS[action]}
                               </button>
                             ))}
                           </td>
@@ -183,15 +235,32 @@ export default function PeriodsPage() {
                             <td colSpan={5}><ChecklistPanel token={token} periodId={period.id} /></td>
                           </tr>
                         )}
-                        {waiting?.kind === 'reopen' && (
+                        {waiting?.kind === 'reopen' && REOPEN_RULES[period.state] && (
                           <tr className="inline-row">
                             <td colSpan={5}>
-                              <form className="inline-form" onSubmit={(event) => reopen(period, event)}>
-                                <label htmlFor={`reason-${period.id}`}>Reason for reopening (this clears the close checklist)</label>
-                                <input id={`reason-${period.id}`} name="reason" required maxLength={1000} autoFocus />
-                                <button className="button" type="submit" disabled={busy === period.id}>Reopen</button>
+                              <form className="inline-form" onSubmit={(event) => void reopen(period, event)}>
+                                <span className="muted full-line">
+                                  Moving it to {REOPEN_RULES[period.state]!.to.toLowerCase()} needs {describeCapacities(REOPEN_RULES[period.state]!.approvals).toLowerCase()} approval.
+                                  {REOPEN_RULES[period.state]!.to === 'OPEN' && ' Once approved, the close checklist starts again.'}
+                                </span>
+                                <label htmlFor={`reason-${period.id}`}>Reason</label>
+                                <input id={`reason-${period.id}`} name="reason" required maxLength={2000} autoFocus />
+                                {REOPEN_RULES[period.state]!.evidence && (
+                                  <>
+                                    <label htmlFor={`evidence-${period.id}`}>Evidence</label>
+                                    <input id={`evidence-${period.id}`} name="evidence" required maxLength={4000} placeholder="e.g. auditor's letter reference" />
+                                  </>
+                                )}
+                                <button className="button" type="submit" disabled={busy === period.id}>Request reopening</button>
                                 <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>
                               </form>
+                            </td>
+                          </tr>
+                        )}
+                        {waiting?.kind === 'reopen-request' && requests.get(period.id) && (
+                          <tr className="inline-row">
+                            <td colSpan={5}>
+                              <ReopenRequestPanel token={token} request={requests.get(period.id)!} onChange={(r) => void decided(period, r)} />
                             </td>
                           </tr>
                         )}

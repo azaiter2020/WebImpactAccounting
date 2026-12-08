@@ -86,17 +86,21 @@ export function timeAgo(iso: string, now: Date): string {
   return iso.slice(0, 10);
 }
 
-const KIND_LABELS: Record<string, string> = { period_close_reminder: 'Period close' };
+const KIND_LABELS: Record<string, string> = {
+  period_close_reminder: 'Period close',
+  period_reopen_request: 'Reopen approval',
+  period_reopen_decision: 'Reopen request',
+};
 
 export function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
 
+const PERIOD_KINDS = ['period_close_reminder', 'period_reopen_request', 'period_reopen_decision'];
+
 /** Where a notification leads in the app, if anywhere. */
 export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href: string; label: string } | null {
   const periodId = n.data['periodId'];
-  if (n.kind === 'period_close_reminder' && typeof periodId === 'string' && /^[0-9a-f-]{36}$/i.test(periodId)) {
-    return { href: `/periods#period-${periodId}`, label: 'View period' };
-  }
-  return null;
+  if (!PERIOD_KINDS.includes(n.kind) || typeof periodId !== 'string' || !/^[0-9a-f-]{36}$/i.test(periodId)) return null;
+  return { href: `/periods#period-${periodId}`, label: n.kind === 'period_reopen_request' ? 'Review request' : 'View period' };
 }

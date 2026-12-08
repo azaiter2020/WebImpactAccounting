@@ -22,20 +22,18 @@ describe('API calls', () => {
     expect(fetcher.mock.calls[0]![1]).toMatchObject({ headers: { Authorization: 'Bearer tok' } });
   });
 
-  it('sends force with close, the reason with reopen, and no body otherwise', async () => {
+  it('sends force with close, and no body otherwise', async () => {
     const fetcher = vi.fn().mockImplementation(async () => reply(200, period({})));
     await periodAction('tok', 'p1', 'close', { force: true }, fetcher);
-    await periodAction('tok', 'p1', 'reopen', { reason: 'Late invoice' }, fetcher);
     await periodAction('tok', 'p1', 'open', {}, fetcher);
     await periodAction('tok', 'p1', 'soft-close', {}, fetcher);
     expect(fetcher.mock.calls.map((c) => [c[0], c[1].body])).toEqual([
       ['/api/v1/periods/p1/close', '{"force":true}'],
-      ['/api/v1/periods/p1/reopen', '{"reason":"Late invoice"}'],
       ['/api/v1/periods/p1/open', undefined],
       ['/api/v1/periods/p1/soft-close', undefined],
     ]);
     expect(fetcher.mock.calls[0]![1].headers).toMatchObject({ 'Content-Type': 'application/json' });
-    expect(fetcher.mock.calls[2]![1].headers).not.toHaveProperty('Content-Type');
+    expect(fetcher.mock.calls[1]![1].headers).not.toHaveProperty('Content-Type');
   });
 
   it('carries the unposted journals of a refused close', async () => {
@@ -48,7 +46,7 @@ describe('API calls', () => {
 
   it('prefers the first validation issue, then the error, then a fallback', async () => {
     const issue = vi.fn().mockImplementation(async () => reply(400, { error: 'Invalid request', issues: [{ path: 'reason', message: 'A reason is required' }] }));
-    await expect(periodAction('tok', 'p1', 'reopen', {}, issue)).rejects.toThrow('A reason is required');
+    await expect(periodAction('tok', 'p1', 'close', {}, issue)).rejects.toThrow('A reason is required');
     await expect(periodAction('tok', 'p1', 'open', {}, vi.fn().mockImplementation(async () => reply(403, { error: 'Insufficient permissions' }))))
       .rejects.toThrow('Insufficient permissions');
     await expect(listPeriods('tok', 'e', vi.fn().mockImplementation(async () => new Response('bad gateway', { status: 502 }))))
@@ -62,7 +60,7 @@ describe('actionsFor', () => {
     expect(actionsFor('OPEN')).toEqual(['soft-close', 'close']);
     expect(actionsFor('SOFT_CLOSE')).toEqual(['close', 'reopen']);
     expect(actionsFor('CLOSED')).toEqual(['reopen']);
-    expect(actionsFor('LOCKED')).toEqual([]);
+    expect(actionsFor('LOCKED')).toEqual(['reopen']);
   });
 });
 
