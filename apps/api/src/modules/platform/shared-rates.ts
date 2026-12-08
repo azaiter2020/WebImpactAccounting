@@ -9,7 +9,11 @@ import { Decimal } from 'decimal.js';
 
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
-export type SharedRateRow = { fromCurrency: string; toCurrency: string; rateType: string; rate: number | string; effectiveAt: string };
+export type SharedRateRow = {
+  fromCurrency: string; toCurrency: string; rateType: string; rate: number | string; effectiveAt: string;
+  /** This row's source, when it differs from the load's (a feed's calculated cross rates). */
+  source?: string;
+};
 export type SharedRateMeta = { source: string; sourceReference: string | null; isOfficial: boolean; createdBy: string | null };
 export type Problem = { index: number; error: string };
 
@@ -56,7 +60,7 @@ export async function insertSharedRates(client: Queryable, rates: SharedRateRow[
        VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
        ON CONFLICT ON CONSTRAINT exchange_rate_unique_per_owner DO NOTHING
        RETURNING ${SHARED_RATE_COLUMNS}`,
-      [r.fromCurrency, r.toCurrency, r.rateType, String(r.rate), r.effectiveAt, meta.source, meta.sourceReference, meta.isOfficial, meta.createdBy]
+      [r.fromCurrency, r.toCurrency, r.rateType, String(r.rate), r.effectiveAt, r.source ?? meta.source, meta.sourceReference, meta.isOfficial, meta.createdBy]
     );
     if (inserted.rows.length > 0) {
       created.push(inserted.rows[0]);

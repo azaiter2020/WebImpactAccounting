@@ -17,7 +17,13 @@ import { insertSharedRates, sharedRateProblems, type SharedRateRow } from './sha
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type System = Queryable & { transaction: <T>(work: (client: Queryable) => Promise<T>) => Promise<T> };
 
-export type FeedRate = { fromCurrency: string; toCurrency: string; rate: number | string };
+export type FeedRate = {
+  fromCurrency: string;
+  toCurrency: string;
+  rate: number | string;
+  /** A rate the provider worked out from its own published rates (a cross or inverse rate): saved as CALCULATED. */
+  source?: 'CALCULATED';
+};
 
 export type FeedResult = {
   rates: FeedRate[];
@@ -122,13 +128,14 @@ export async function runRateFeed(
       if (left.length > 0) { left.forEach((c) => skippedSet.add(c)); continue; }
       const value = Number(r.rate);
       if (!Number.isFinite(value) || value <= 0) throw new FeedFailure(`The provider gave ${pair.join('/')} a rate that is not above zero: ${r.rate}`);
-      kept.push({ fromCurrency: pair[0]!, toCurrency: pair[1]!, rate: r.rate });
+      kept.push({ fromCurrency: pair[0]!, toCurrency: pair[1]!, rate: r.rate, ...(r.source ? { source: r.source } : {}) });
     }
     skipped = [...skippedSet].sort();
     if (kept.length === 0) throw new FeedFailure('The provider gave no rates for the currencies in the catalogue');
 
     const rows: SharedRateRow[] = FEED_RATE_TYPES.flatMap((rateType) => kept.map((r) => ({
       fromCurrency: r.fromCurrency, toCurrency: r.toCurrency, rateType, rate: r.rate, effectiveAt: effectiveAt.toISOString(),
+      ...(r.source ? { source: r.source } : {}),
     })));
     const problems = await sharedRateProblems(pg, rows);
     if (problems.length > 0) throw new FeedFailure(`The provider's rates cannot be loaded: ${problems.slice(0, 3).map((p) => p.error).join('; ')}`);

@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js';
 import type { FeedRate, FeedResult, RateProvider } from '../rate-feed.js';
 
 /**
@@ -5,10 +6,13 @@ import type { FeedRate, FeedResult, RateProvider } from '../rate-feed.js';
  * TARGET working days at about 16:00 CET, as 1 EUR = rate X, for about 30
  * currencies (no LBP, none of the Gulf currencies). Free and without a key.
  *
- * Saved as given (EUR -> X), with source CENTRAL_BANK. Not marked official:
- * the ECB publishes them "for information purposes only", so a revaluation
- * policy requiring official rates does not take them. No cross rates are
- * derived (an entity in USD gets EUR/USD, not GBP/USD).
+ * Saved as given (EUR -> X), with source CENTRAL_BANK. From the same day's
+ * rates it also works out every other pair, X -> EUR (1 / rate) and X -> Y
+ * (rate Y / rate X), rounded half-up to the 8 decimals a rate is stored with,
+ * saved with source CALCULATED: a revaluation policy limited to CENTRAL_BANK
+ * rates takes only what the ECB published. None is marked official: the ECB
+ * publishes them "for information purposes only", so a policy requiring
+ * official rates does not take them.
  *
  * The day's file is read first; an earlier day comes from the 90-day file.
  * EXCHANGE_RATE_FEED_PROVIDER=ecb turns it on.
@@ -42,6 +46,31 @@ export function ecbPublicationTime(date: string): string {
   return new Date(guess.getTime() + (16 - berlinHour) * 3_600_000).toISOString();
 }
 
+const RATE_PLACES = 8;
+
+/**
+ * The inverse and cross rates of a day's EUR rates: X -> EUR and X -> Y for
+ * every pair of published currencies, each from that day's two EUR rates.
+ */
+export function ecbCrossRates(published: FeedRate[]): FeedRate[] {
+  const perEuro = published
+    .filter((r) => r.fromCurrency === 'EUR' && r.toCurrency !== 'EUR' && new Decimal(r.rate).gt(0))
+    .map((r) => ({ currency: r.toCurrency, rate: new Decimal(r.rate) }));
+  const derived: FeedRate[] = [];
+  const add = (fromCurrency: string, toCurrency: string, value: Decimal) => {
+    const rate = value.toDecimalPlaces(RATE_PLACES, Decimal.ROUND_HALF_UP);
+    // Too small for 8 decimals: better none than a rate of zero.
+    if (rate.gt(0)) derived.push({ fromCurrency, toCurrency, rate: rate.toFixed(RATE_PLACES), source: 'CALCULATED' });
+  };
+  for (const from of perEuro) {
+    add(from.currency, 'EUR', new Decimal(1).div(from.rate));
+    for (const to of perEuro) {
+      if (to.currency !== from.currency) add(from.currency, to.currency, to.rate.div(from.rate));
+    }
+  }
+  return derived;
+}
+
 async function read(url: string, fetcher: Fetch): Promise<string> {
   const response = await fetcher(url, { signal: globalThis.AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: 'application/xml' } });
   if (!response.ok) throw new Error(`the ECB answered ${response.status} for ${url}`);
@@ -68,7 +97,11 @@ export function ecbProvider(fetcher: Fetch = fetch): RateProvider {
       const rates = days.get(rateDate);
       if (!rates) throw new Error(`the ECB published no rates for ${rateDate} (a weekend, a TARGET holiday, or more than 90 days ago)`);
       if (rates.length === 0) throw new Error(`the ECB file for ${rateDate} has no rates in it`);
-      return { rates, effectiveAt: ecbPublicationTime(rateDate), sourceReference: `ECB euro reference rates ${rateDate} (${url})` };
+      return {
+        rates: [...rates, ...ecbCrossRates(rates)],
+        effectiveAt: ecbPublicationTime(rateDate),
+        sourceReference: `ECB euro reference rates ${rateDate} (${url}); other pairs calculated from them`,
+      };
     },
   };
 }

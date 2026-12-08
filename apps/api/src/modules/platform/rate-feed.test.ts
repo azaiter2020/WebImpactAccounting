@@ -79,7 +79,7 @@ describe.skipIf(!integrationEnabled)('/platform/exchange-rate-feed', () => {
     answer = async () => ({
       rates: [
         { fromCurrency: 'KWD', toCurrency: 'OMR', rate: '1.2534' },
-        { fromCurrency: 'omr', toCurrency: 'kwd', rate: 0.79783 },
+        { fromCurrency: 'omr', toCurrency: 'kwd', rate: 0.79783, source: 'CALCULATED' },
         { fromCurrency: 'OMR', toCurrency: 'LBP', rate: 232000 },
         { fromCurrency: 'XYZ', toCurrency: 'OMR', rate: 3 },
       ],
@@ -94,9 +94,9 @@ describe.skipIf(!integrationEnabled)('/platform/exchange-rate-feed', () => {
     });
     expect(await shared()).toEqual([
       { pair: 'KWD/OMR', rate_type: 'CLOSING', rate: '1.25340000', source: 'PROVIDER', is_official: false },
-      { pair: 'OMR/KWD', rate_type: 'CLOSING', rate: '0.79783000', source: 'PROVIDER', is_official: false },
+      { pair: 'OMR/KWD', rate_type: 'CLOSING', rate: '0.79783000', source: 'CALCULATED', is_official: false },
       { pair: 'KWD/OMR', rate_type: 'SPOT', rate: '1.25340000', source: 'PROVIDER', is_official: false },
-      { pair: 'OMR/KWD', rate_type: 'SPOT', rate: '0.79783000', source: 'PROVIDER', is_official: false },
+      { pair: 'OMR/KWD', rate_type: 'SPOT', rate: '0.79783000', source: 'CALCULATED', is_official: false },
     ]);
 
     // Again: nothing new.
