@@ -163,4 +163,63 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
     expect((await call(app, 'PATCH', `/consolidation/groups/${g}`, { token: tokenA, body: { status: 'ACTIVE' } })).status).toBe(200);
     expect((await run(tokenA, g)).status).toBe(201);
   });
+
+  describe('members', () => {
+    const members = (groupId: string, token = tokenA) => call(app, 'GET', `/consolidation/groups/${groupId}/members`, { token });
+    const patchMember = (groupId: string, memberId: string, body: object, token = tokenA) =>
+      call(app, 'PATCH', `/consolidation/groups/${groupId}/members/${memberId}`, { token, body });
+    const removeMember = (groupId: string, memberId: string, token = tokenA) =>
+      call(app, 'DELETE', `/consolidation/groups/${groupId}/members/${memberId}`, { token });
+
+    it('lists, edits and deactivates a member', async () => {
+      const g = (await group(tokenA, A.entityId)).body.id;
+      const added = await member(tokenA, g, subsidiary);
+      expect(added.status).toBe(201);
+      expect((await member(tokenA, g, subsidiary)).status).toBe(409);
+      expect((await member(tokenA, g, A.entityId)).status).toBe(201);
+
+      const listed = (await members(g)).body.members;
+      expect(listed.map((m: any) => [m.legal_entity_id, m.is_parent])).toEqual([[A.entityId, true], [subsidiary, false]]);
+      const edited = await patchMember(g, added.body.id, { ownershipPercentage: 60, controlPercentage: 51, consolidationMethod: 'PROPORTIONATE' });
+      expect(edited.status).toBe(200);
+      expect(edited.body).toMatchObject({
+        entity_name: 'Subsidiary', ownership_percentage: '60.000000', control_percentage: '51.000000', consolidation_method: 'PROPORTIONATE', is_active: true,
+      });
+      expect((await patchMember(g, added.body.id, { ownershipPercentage: 101 })).status).toBe(400);
+      expect((await patchMember(g, added.body.id, { isActive: false })).body.is_active).toBe(false);
+      // An inactive member takes no intercompany entries.
+      expect((await intercompany(tokenA, g, A.entityId, subsidiary)).status).toBe(400);
+    });
+
+    it('removes a member only while nothing uses the membership', async () => {
+      const g = (await group(tokenA, A.entityId)).body.id;
+      const parent = (await member(tokenA, g, A.entityId)).body.id;
+      const sub = (await member(tokenA, g, subsidiary)).body.id;
+      const spare = (await member(tokenA, g, outsider)).body.id;
+      expect((await removeMember(g, spare)).status).toBe(204);
+      expect((await members(g)).body.members).toHaveLength(2);
+
+      expect((await intercompany(tokenA, g, A.entityId, subsidiary)).status).toBe(201);
+      const kept = await removeMember(g, sub);
+      expect(kept.status).toBe(409);
+      expect(kept.body.error).toBe('Subsidiary stays a member because it has intercompany entries in the group: deactivate it instead');
+
+      expect((await run(tokenA, g)).status).toBe(201);
+      expect((await removeMember(g, parent)).body.error).toMatch(/because the group has consolidation runs and it has intercompany entries/);
+      expect((await removeMember(g, randomUUID())).status).toBe(404);
+    });
+
+    it("keeps other tenants' and other groups' members apart", async () => {
+      const bMembers = (await members(groupB, tokenB)).body.members;
+      expect(bMembers.length).toBeGreaterThan(0);
+      expect((await members(groupB)).status).toBe(404);
+      expect((await patchMember(groupB, bMembers[0].id, { isActive: false })).status).toBe(404);
+      expect((await removeMember(groupB, bMembers[0].id)).status).toBe(404);
+      // The right tenant, the wrong group.
+      const aMember = (await members(groupA)).body.members[0].id;
+      const other = (await group(tokenA, A.entityId)).body.id;
+      expect((await patchMember(other, aMember, { isActive: false })).status).toBe(404);
+      expect((await patchMember(groupA, 'not-a-uuid', { isActive: false })).status).toBe(400);
+    });
+  });
 });

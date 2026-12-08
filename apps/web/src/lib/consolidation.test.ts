@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { groupForm, groupFormProblem, groupLockReason, groupUpdateRequest, listGroups, updateGroup, type Group } from './consolidation';
+import {
+  addMemberRequest, groupForm, groupFormProblem, groupLockReason, groupUpdateRequest, listGroups, listMembers, memberForm, memberFormProblem,
+  memberUpdateRequest, newMemberForm, removeMember, updateGroup, type Group, type Member,
+} from './consolidation';
 
 const group = (over: Partial<Group> = {}): Group => ({
   id: 'g1', parent_entity_id: 'e1', name: 'Holding', functional_currency: 'USD', consolidation_method: 'FULL', status: 'ACTIVE', runs: 0, ...over,
@@ -34,5 +37,39 @@ describe('consolidation groups', () => {
     expect((await updateGroup('tok', 'g1', { status: 'INACTIVE' }, fetcher)).status).toBe('INACTIVE');
     expect(fetcher).toHaveBeenLastCalledWith('/api/v1/consolidation/groups/g1', expect.objectContaining({ method: 'PATCH' }));
     await expect(updateGroup('tok', 'g1', { status: 'ACTIVE' }, fetcher)).rejects.toThrow('Not a currency this company uses: EUR');
+  });
+});
+
+describe('consolidation group members', () => {
+  const m: Member = {
+    id: 'm1', legal_entity_id: 'e2', entity_name: 'Subsidiary', ownership_percentage: '60.000000', control_percentage: '51.500000',
+    consolidation_method: 'FULL', is_active: true, is_parent: false,
+  };
+
+  it('fills the form and sends only what changed', () => {
+    expect(memberForm(m)).toEqual({ legalEntityId: 'e2', ownershipPercentage: '60', controlPercentage: '51.5', consolidationMethod: 'FULL' });
+    expect(memberUpdateRequest(memberForm(m), m)).toEqual({});
+    expect(memberUpdateRequest({ ...memberForm(m), ownershipPercentage: '75.25', consolidationMethod: 'EQUITY' }, m))
+      .toEqual({ ownershipPercentage: 75.25, consolidationMethod: 'EQUITY' });
+  });
+
+  it('checks the percentages', () => {
+    expect(memberFormProblem(newMemberForm(), true)).toBe('Choose the entity.');
+    expect(memberFormProblem({ ...newMemberForm(), legalEntityId: 'e2' }, true)).toBeNull();
+    expect(memberFormProblem({ ...memberForm(m), ownershipPercentage: '100.5' }, false)).toBe('Ownership is a percentage from 0 to 100, with at most 6 decimals.');
+    expect(memberFormProblem({ ...memberForm(m), controlPercentage: '-1' }, false)).toBe('Control is a percentage from 0 to 100, with at most 6 decimals.');
+    expect(addMemberRequest({ ...newMemberForm(), legalEntityId: 'e2', ownershipPercentage: '80' }))
+      .toEqual({ legalEntityId: 'e2', ownershipPercentage: 80, controlPercentage: 100, consolidationMethod: 'FULL' });
+  });
+
+  it('calls the member routes and reports the API error', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ members: [m] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Subsidiary stays a member' }), { status: 409 }));
+    expect(await listMembers('tok', 'g1', fetcher)).toEqual([m]);
+    await removeMember('tok', 'g1', 'm1', fetcher);
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/consolidation/groups/g1/members/m1', expect.objectContaining({ method: 'DELETE' }));
+    await expect(removeMember('tok', 'g1', 'm1', fetcher)).rejects.toThrow('Subsidiary stays a member');
   });
 });

@@ -87,6 +87,15 @@ const DataJobSchema = z.object({
 });
 
 const GroupParams = z.object({ groupId: z.string().uuid() });
+const MemberParams = z.object({ groupId: z.string().uuid(), memberId: z.string().uuid() });
+
+/** A field left out stays. The member's entity doesn't change: remove it and add the other. */
+const ConsolidationMemberUpdateSchema = z.object({
+  ownershipPercentage: z.number().min(0).max(100).optional(),
+  controlPercentage: z.number().min(0).max(100).optional(),
+  consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).optional(),
+  isActive: z.boolean().optional(),
+});
 const RunParams = z.object({ runId: z.string().uuid() });
 
 export async function consolidationReportingIntegrationsRoutes(fastify: any) {
@@ -244,19 +253,110 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
       if (entity.rows.length === 0) {
         return reply.code(404).send({ error: 'Member legal entity not found' });
       }
-      const result = await fastify.pg.query(
-        `INSERT INTO consolidation_member (
-          tenant_id, group_id, legal_entity_id, ownership_percentage,
-          control_percentage, consolidation_method, is_active
-        ) VALUES ($1,$2,$3,$4,$5,$6,true)
-        RETURNING id, legal_entity_id, ownership_percentage, control_percentage,
-                  consolidation_method, is_active`,
-        [
-          request.tenantContext.tenantId, request.params.groupId, body.legalEntityId,
-          body.ownershipPercentage, body.controlPercentage, body.consolidationMethod,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      try {
+        const result = await fastify.pg.query(
+          `INSERT INTO consolidation_member (
+            tenant_id, group_id, legal_entity_id, ownership_percentage,
+            control_percentage, consolidation_method, is_active
+          ) VALUES ($1,$2,$3,$4,$5,$6,true)
+          RETURNING id, legal_entity_id, ownership_percentage, control_percentage,
+                    consolidation_method, is_active`,
+          [
+            request.tenantContext.tenantId, request.params.groupId, body.legalEntityId,
+            body.ownershipPercentage, body.controlPercentage, body.consolidationMethod,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      } catch (error) {
+        if ((error as any)?.code === '23505') return reply.code(409).send({ error: 'That entity is already a member of this group' });
+        throw error;
+      }
+    }
+  );
+
+  // A member's ownership, control and method, and whether it is in the group's
+  // consolidations (is_active). The group's runs record only counts, so the
+  // audit log is where earlier ownership is kept.
+  const MEMBER_SELECT = `
+    SELECT m.id, m.legal_entity_id, e.name AS entity_name, m.ownership_percentage::text AS ownership_percentage,
+           m.control_percentage::text AS control_percentage, m.consolidation_method, m.is_active, m.created_at,
+           (g.parent_entity_id = m.legal_entity_id) AS is_parent
+    FROM consolidation_member m
+    JOIN legal_entity e ON e.id = m.legal_entity_id
+    JOIN consolidation_group g ON g.id = m.group_id`;
+
+  /** The tenant's member of the tenant's group, or a 404 reply (null). */
+  async function tenantMember(request: any, reply: any) {
+    const { groupId, memberId } = parseRequest(MemberParams, request.params, 'params');
+    if (!(await tenantGroup(request, reply))) return null;
+    const member = (await fastify.pg.query(`${MEMBER_SELECT} WHERE m.id = $1 AND m.group_id = $2`, [memberId, groupId])).rows[0];
+    if (!member) {
+      reply.code(404).send({ error: 'Consolidation group member not found' });
+      return null;
+    }
+    return member;
+  }
+
+  fastify.get(
+    '/consolidation/groups/:groupId/members',
+    { preHandler: [requirePermission('consolidation.group.read')] },
+    async (request: any, reply: any) => {
+      const groupId = await tenantGroup(request, reply);
+      if (!groupId) return reply;
+      const result = await fastify.pg.query(`${MEMBER_SELECT} WHERE m.group_id = $1 ORDER BY e.name`, [groupId]);
+      return { members: result.rows };
+    }
+  );
+
+  fastify.patch(
+    '/consolidation/groups/:groupId/members/:memberId',
+    { preHandler: [requirePermission('consolidation.group.manage')] },
+    async (request: any, reply: any) => {
+      const body = parseRequest(ConsolidationMemberUpdateSchema, request.body ?? {});
+      const member = await tenantMember(request, reply);
+      if (!member) return reply;
+      const changes: Array<[string, unknown]> = [];
+      if (body.ownershipPercentage !== undefined) changes.push(['ownership_percentage', body.ownershipPercentage]);
+      if (body.controlPercentage !== undefined) changes.push(['control_percentage', body.controlPercentage]);
+      if (body.consolidationMethod !== undefined) changes.push(['consolidation_method', body.consolidationMethod]);
+      if (body.isActive !== undefined) changes.push(['is_active', body.isActive]);
+      if (changes.length > 0) {
+        await fastify.pg.query(
+          `UPDATE consolidation_member SET ${changes.map(([column], i) => `${column} = $${i + 2}`).join(', ')} WHERE id = $1`,
+          [member.id, ...changes.map(([, value]) => value)]
+        );
+      }
+      return (await fastify.pg.query(`${MEMBER_SELECT} WHERE m.id = $1`, [member.id])).rows[0];
+    }
+  );
+
+  // Removing a member is for a mistake: once the group has runs, or the member
+  // has intercompany entries or account mappings in it, the membership is part
+  // of the record, so it is deactivated instead.
+  fastify.delete(
+    '/consolidation/groups/:groupId/members/:memberId',
+    { preHandler: [requirePermission('consolidation.group.manage')] },
+    async (request: any, reply: any) => {
+      const member = await tenantMember(request, reply);
+      if (!member) return reply;
+      const used = (await fastify.pg.query(
+        `SELECT
+           (SELECT count(*) FROM consolidation_run r WHERE r.group_id = $1)::int AS runs,
+           (SELECT count(*) FROM intercompany_transaction t
+             WHERE t.group_id = $1 AND $2 IN (t.source_entity_id, t.counterparty_entity_id))::int AS intercompany,
+           (SELECT count(*) FROM consolidation_account_mapping a WHERE a.group_id = $1 AND a.member_entity_id = $2)::int AS mappings`,
+        [request.params.groupId, member.legal_entity_id]
+      )).rows[0];
+      const reasons = [
+        used.runs > 0 ? 'the group has consolidation runs' : null,
+        used.intercompany > 0 ? `it has intercompany entries in the group` : null,
+        used.mappings > 0 ? 'it has account mappings in the group' : null,
+      ].filter(Boolean);
+      if (reasons.length > 0) {
+        return reply.code(409).send({ error: `${member.entity_name} stays a member because ${reasons.join(' and ')}: deactivate it instead` });
+      }
+      await fastify.pg.query('DELETE FROM consolidation_member WHERE id = $1', [member.id]);
+      reply.code(204).send();
     }
   );
 

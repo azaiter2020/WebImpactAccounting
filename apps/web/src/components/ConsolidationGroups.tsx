@@ -10,6 +10,7 @@ import {
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listEntities, type Entity } from '../lib/session';
 import { CurrencySelect } from './CurrencySelect';
+import { GroupMembers } from './GroupMembers';
 import { useSession } from './SessionProvider';
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -22,6 +23,8 @@ export function ConsolidationGroups() {
   const [entities, setEntities] = useState<Entity[]>([]);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [editing, setEditing] = useState<{ group: Group; form: GroupForm } | null>(null);
+  /** The group whose members are shown. */
+  const [membersOf, setMembersOf] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -184,6 +187,11 @@ export function ConsolidationGroups() {
         </section>
       )}
 
+      {membersOf && groups.some((g) => g.id === membersOf) && (
+        <GroupMembers token={token} group={groups.find((g) => g.id === membersOf)!} entities={entities} canManage={canManage}
+          onClose={() => setMembersOf(null)} />
+      )}
+
       <section className="panel">
         <h2>Consolidation groups</h2>
         <div className="table-wrap">
@@ -202,6 +210,7 @@ export function ConsolidationGroups() {
                   <td className="number">{g.runs ?? 0}</td>
                   <td><span className="status">{g.status === 'ACTIVE' ? 'Active' : 'Inactive'}</span></td>
                   <td className="row-actions">
+                    <button className="link-button" type="button" onClick={() => setMembersOf(g.id)}>Members</button>
                     {canManage && (
                       <>
                         <button className="link-button" type="button" disabled={busy}
