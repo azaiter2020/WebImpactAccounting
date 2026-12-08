@@ -29,13 +29,13 @@ const CurrencyParamsSchema = z.object({
 });
 
 const CreateExchangeRateSchema = z.object({
-  fromCurrency: z.string().length(3),
-  toCurrency: z.string().length(3),
+  fromCurrency: z.string().length(3).toUpperCase(),
+  toCurrency: z.string().length(3).toUpperCase(),
   rateType: z.enum(['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL']),
   rate: z.number().positive(),
   effectiveAt: z.string().datetime(),
   source: z.enum(['CENTRAL_BANK', 'PROVIDER', 'MANUAL', 'CALCULATED']),
-  sourceReference: z.string().optional(),
+  sourceReference: z.string().max(500).optional(),
   isOfficial: z.boolean().default(false),
 });
 
@@ -299,178 +299,169 @@ export async function masterdataRoutes(fastify: any) {
   });
 
   // ==================== EXCHANGE RATES ====================
+  //
+  // A rate is the tenant's own (entered here) or shared (tenant_id NULL: market
+  // data loaded for every tenant). Tenants read both and change only their own
+  // (row-level security, migration 20261208200000). Rates are not edited: FX
+  // revaluation runs reference the row they used.
+
+  const RateSchema = z.object({
+    id: z.string().uuid(),
+    fromCurrency: z.string(),
+    toCurrency: z.string(),
+    rateType: z.string(),
+    rate: z.number(),
+    effectiveAt: z.string(),
+    source: z.string(),
+    sourceReference: z.string().nullable(),
+    isOfficial: z.boolean(),
+    /** Shared market data, not entered by this tenant: read-only here. */
+    shared: z.boolean(),
+    createdAt: z.string(),
+  });
+  const RATE_COLUMNS = `id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official,
+    tenant_id IS NULL AS shared, created_at`;
+  const rateOut = (r: any) => ({
+    id: r.id,
+    fromCurrency: r.from_currency,
+    toCurrency: r.to_currency,
+    rateType: r.rate_type,
+    rate: Number(r.rate),
+    effectiveAt: new Date(r.effective_at).toISOString(),
+    source: r.source,
+    sourceReference: r.source_reference,
+    isOfficial: r.is_official,
+    shared: r.shared,
+    createdAt: new Date(r.created_at).toISOString(),
+  });
+  const ErrorSchema = z.object({ error: z.string() });
 
   fastify.post('/exchange-rates', {
     schema: {
       body: CreateExchangeRateSchema,
-      response: {
-        201: z.object({
-          id: z.string().uuid(),
-          fromCurrency: z.string(),
-          toCurrency: z.string(),
-          rateType: z.string(),
-          rate: z.number(),
-          effectiveAt: z.string(),
-          source: z.string(),
-        }),
-      },
+      response: { 201: RateSchema, 400: ErrorSchema, 409: ErrorSchema },
       tags: ['Exchange Rates'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.create')],
-  }, async (request, reply) => {
+  }, async (request: any, reply: any) => {
     const { fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference, isOfficial } = request.body;
-
-    // Validate currencies exist
-    const currencies = await fastify.pg.query(
-      'SELECT code FROM currency WHERE code IN ($1, $2)',
-      [fromCurrency, toCurrency]
-    );
-    if (currencies.rows.length !== 2) {
-      reply.code(400).send({ error: 'One or both currencies not found' });
+    if (fromCurrency === toCurrency) {
+      reply.code(400).send({ error: 'A rate is between two different currencies' });
       return;
     }
 
-    const result = await fastify.pg.query(
-      `INSERT INTO exchange_rate (from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_by, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-       RETURNING id, from_currency, to_currency, rate_type, rate, effective_at, source`,
-      [fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference || null, isOfficial, (request as any).user.userId]
+    const currencies = await fastify.pg.query(
+      'SELECT code FROM currency WHERE code IN ($1, $2) AND is_active',
+      [fromCurrency, toCurrency]
     );
+    if (currencies.rows.length !== 2) {
+      const known = new Set(currencies.rows.map((c: any) => c.code.trim()));
+      const missing = [fromCurrency, toCurrency].filter((c) => !known.has(c));
+      reply.code(400).send({ error: `Not an active currency: ${missing.join(', ')}` });
+      return;
+    }
 
-    reply.code(201).send(result.rows[0]);
+    try {
+      const result = await fastify.pg.query(
+        `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+         RETURNING ${RATE_COLUMNS}`,
+        [request.tenantContext!.tenantId, fromCurrency, toCurrency, rateType, rate, effectiveAt, source,
+          sourceReference?.trim() || null, isOfficial, request.user.userId]
+      );
+      reply.code(201).send(rateOut(result.rows[0]));
+    } catch (error: any) {
+      if (error?.code === '23505') {
+        reply.code(409).send({ error: `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}` });
+        return;
+      }
+      throw error;
+    }
   });
 
   fastify.get('/exchange-rates', {
     schema: {
       querystring: ExchangeRateQuerySchema,
-      response: {
-        200: z.object({
-          rates: z.array(z.object({
-            id: z.string().uuid(),
-            fromCurrency: z.string(),
-            toCurrency: z.string(),
-            rateType: z.string(),
-            rate: z.number(),
-            effectiveAt: z.string(),
-            source: z.string(),
-            sourceReference: z.string().nullable(),
-            isOfficial: z.boolean(),
-            createdAt: z.string(),
-          })),
-          nextCursor: z.string().uuid().nullable(),
-        }),
-      },
+      response: { 200: z.object({ rates: z.array(RateSchema), nextCursor: z.string().uuid().nullable() }) },
       tags: ['Exchange Rates'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
+    preHandler: [requirePermission('masterdata.exchangerate.read')],
+  }, async (request: any, reply: any) => {
     const { fromCurrency, toCurrency, rateType, effectiveFrom, effectiveTo, limit, cursor } = request.query;
-
-    let query = `
-      SELECT id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at
-      FROM exchange_rate
-      WHERE 1=1
-    `;
+    // Row-level security limits this to the tenant's own and the shared rates.
+    let query = `SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE true`;
     const params: unknown[] = [];
-
-    if (fromCurrency) {
-      params.push(fromCurrency);
-      query += ` AND from_currency = $${params.length}`;
-    }
-    if (toCurrency) {
-      params.push(toCurrency);
-      query += ` AND to_currency = $${params.length}`;
-    }
-    if (rateType) {
-      params.push(rateType);
-      query += ` AND rate_type = $${params.length}`;
-    }
-    if (effectiveFrom) {
-      params.push(effectiveFrom);
-      query += ` AND effective_at >= $${params.length}`;
-    }
-    if (effectiveTo) {
-      params.push(effectiveTo);
-      query += ` AND effective_at <= $${params.length}`;
-    }
-
+    const filter = (sql: string, value: unknown) => {
+      params.push(value);
+      query += ` AND ${sql.replace('?', `$${params.length}`)}`;
+    };
+    if (fromCurrency) filter('from_currency = ?', fromCurrency);
+    if (toCurrency) filter('to_currency = ?', toCurrency);
+    if (rateType) filter('rate_type = ?', rateType);
+    if (effectiveFrom) filter('effective_at >= ?', effectiveFrom);
+    if (effectiveTo) filter('effective_at <= ?', effectiveTo);
+    // Latest first; on the same instant the tenant's own rate before a shared one.
+    // The cursor is the last rate's id: the next page starts after its sort key.
     if (cursor) {
-      params.push(cursor);
-      query += ` AND id > $${params.length}`;
+      filter(`(effective_at, tenant_id IS NOT NULL, id) <
+        (SELECT c.effective_at, c.tenant_id IS NOT NULL, c.id FROM exchange_rate c WHERE c.id = ?)`, cursor);
     }
-
-    query += ` ORDER BY effective_at DESC, id LIMIT $${params.length + 1}`;
+    query += ` ORDER BY effective_at DESC, (tenant_id IS NOT NULL) DESC, id DESC LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
     const rates = result.rows.slice(0, limit);
-    const nextCursor = result.rows.length > limit ? rates[rates.length - 1].id : null;
-
     reply.send({
-      rates: rates.map(r => ({
-        id: r.id,
-        fromCurrency: r.from_currency,
-        toCurrency: r.to_currency,
-        rateType: r.rate_type,
-        rate: Number(r.rate),
-        effectiveAt: r.effective_at,
-        source: r.source,
-        sourceReference: r.source_reference,
-        isOfficial: r.is_official,
-        createdAt: r.created_at,
-      })),
-      nextCursor,
+      rates: rates.map(rateOut),
+      nextCursor: result.rows.length > limit ? rates[rates.length - 1].id : null,
     });
   });
 
   fastify.get('/exchange-rates/:id', {
     schema: {
       params: ExchangeRateParamsSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          fromCurrency: z.string(),
-          toCurrency: z.string(),
-          rateType: z.string(),
-          rate: z.number(),
-          effectiveAt: z.string(),
-          source: z.string(),
-          sourceReference: z.string().nullable(),
-          isOfficial: z.boolean(),
-          createdAt: z.string(),
-        }),
-        404: z.object({ error: z.string() }),
-      },
+      response: { 200: RateSchema, 404: ErrorSchema },
       tags: ['Exchange Rates'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
-    const { id } = request.params;
-
-    const result = await fastify.pg.query(
-      'SELECT id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at FROM exchange_rate WHERE id = $1',
-      [id]
-    );
-
+    preHandler: [requirePermission('masterdata.exchangerate.read')],
+  }, async (request: any, reply: any) => {
+    const result = await fastify.pg.query(`SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE id = $1`, [request.params.id]);
     if (result.rows.length === 0) {
       reply.code(404).send({ error: 'Exchange rate not found' });
       return;
     }
+    reply.send(rateOut(result.rows[0]));
+  });
 
-    const r = result.rows[0];
-    reply.send({
-      id: r.id,
-      fromCurrency: r.from_currency,
-      toCurrency: r.to_currency,
-      rateType: r.rate_type,
-      rate: Number(r.rate),
-      effectiveAt: r.effective_at,
-      source: r.source,
-      sourceReference: r.source_reference,
-      isOfficial: r.is_official,
-      createdAt: r.created_at,
-    });
+  // Removes a rate the tenant entered by mistake, unless a revaluation used it.
+  fastify.delete('/exchange-rates/:id', {
+    schema: {
+      params: ExchangeRateParamsSchema,
+      response: { 204: z.null(), 403: ErrorSchema, 404: ErrorSchema, 409: ErrorSchema },
+      tags: ['Exchange Rates'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requirePermission('masterdata.exchangerate.update')],
+  }, async (request: any, reply: any) => {
+    const found = await fastify.pg.query('SELECT tenant_id IS NULL AS shared FROM exchange_rate WHERE id = $1', [request.params.id]);
+    if (found.rows.length === 0) {
+      reply.code(404).send({ error: 'Exchange rate not found' });
+      return;
+    }
+    if (found.rows[0].shared) {
+      reply.code(403).send({ error: 'This is a shared rate: it cannot be deleted by a company' });
+      return;
+    }
+    const used = await fastify.pg.query('SELECT 1 FROM fx_revaluation_line WHERE exchange_rate_id = $1 LIMIT 1', [request.params.id]);
+    if (used.rows.length > 0) {
+      reply.code(409).send({ error: 'An FX revaluation used this rate: it is kept as the record of that revaluation' });
+      return;
+    }
+    await fastify.pg.query('DELETE FROM exchange_rate WHERE id = $1', [request.params.id]);
+    reply.code(204).send(null);
   });
 
   // ==================== TAX CODES ====================

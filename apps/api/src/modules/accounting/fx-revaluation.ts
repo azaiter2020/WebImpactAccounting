@@ -238,8 +238,9 @@ export async function runFxRevaluation(fastify: any, input: {
      WHERE from_currency = ANY($1::text[]) AND to_currency = $2 AND rate_type = $3
        AND ($4::text IS NULL OR source = $4) AND (NOT $5 OR is_official)
        AND effective_at < ($6::date + 1)::timestamptz
-     ORDER BY from_currency, effective_at DESC`,
-    [currencies, entity.base_currency, policy.rate_type, policy.rate_source, policy.official_rates_only, asOf]
+       AND (tenant_id IS NULL OR tenant_id = $7)
+     ORDER BY from_currency, effective_at DESC, (tenant_id IS NOT NULL) DESC`,
+    [currencies, entity.base_currency, policy.rate_type, policy.rate_source, policy.official_rates_only, asOf, input.tenantId]
   );
   const { lines, missingRates } = revalue(
     foreign, rates.rows.map((r: any) => ({ id: r.id, currency: r.from_currency, rate: r.rate })), Number(entity.minor_units ?? 2)
