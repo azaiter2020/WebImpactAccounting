@@ -1,0 +1,233 @@
+/**
+ * Period-end FX revaluation of a legal entity (API: /api/v1/entities/:entityId/fx-revaluation-*).
+ * Nothing is revalued until an approved policy is recorded: there is no default.
+ */
+
+import type { Period } from './periods';
+
+export const RATE_TYPES = ['CLOSING', 'SPOT', 'AVERAGE', 'AGREED', 'HISTORICAL'] as const;
+export type RateType = (typeof RATE_TYPES)[number];
+
+/** Only these account types are revalued; the gain and loss accounts can be of any type. */
+export const REVALUABLE_ACCOUNT_TYPES = ['ASSET', 'LIABILITY'] as const;
+
+/** Periods a revaluation journal can still be posted to. */
+export const REVALUABLE_PERIOD_STATES: readonly string[] = ['OPEN', 'SOFT_CLOSE'];
+
+export type PolicyInput = {
+  rateType: RateType;
+  rateSource: string | null;
+  officialRatesOnly: boolean;
+  unrealizedGainAccountId: string;
+  unrealizedLossAccountId: string;
+  accountIds: string[];
+  approvalReference: string;
+};
+
+export type Policy = PolicyInput & { updatedBy: string; updatedAt: string };
+
+export type RunLine = {
+  accountId: string;
+  currency: string;
+  balanceTxn: string;
+  carryingFunc: string;
+  exchangeRateId: string;
+  rate: string;
+  revaluedFunc: string;
+  difference: string;
+};
+
+export type Run = {
+  id: string;
+  periodId: string;
+  revaluationDate: string;
+  journalId: string | null;
+  journalStatus: string | null;
+  rateType: string;
+  rateSource: string | null;
+  officialRatesOnly: boolean;
+  approvalReference: string;
+  totalGain: string;
+  totalLoss: string;
+  createdBy: string;
+  createdAt: string;
+  lines: RunLine[];
+};
+
+export type Account = { id: string; code: string; nameEn: string; accountType: string; isActive: boolean };
+
+/** What a run request did: drafted a journal (or returned the one already drafted for the key), or found nothing to do. */
+export type RunOutcome = { kind: 'run'; run: Run; created: boolean } | { kind: 'nothing'; message: string };
+
+/** The run was refused because rates are missing: lists the currencies (and dates) without one. */
+export class MissingRatesError extends Error {
+  constructor(message: string, readonly missingRates: string[]) {
+    super(message);
+    this.name = 'MissingRatesError';
+  }
+}
+
+type Fetch = typeof fetch;
+
+function headers(token: string, json = false): Record<string, string> {
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+async function failure(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await response.json();
+    const message = body?.issues?.[0]?.message ?? body?.error;
+    if (Array.isArray(body?.missingRates)) return new MissingRatesError(typeof message === 'string' ? message : fallback, body.missingRates);
+    if (typeof message === 'string') return new Error(message);
+  } catch {
+    // Not JSON: use the fallback.
+  }
+  return new Error(fallback);
+}
+
+const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
+
+/** The entity's approved policy, or null when none is recorded yet. */
+export async function getPolicy(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Policy | null> {
+  const response = await fetcher(`${base(entityId)}/fx-revaluation-policy`, { headers: headers(token), cache: 'no-store' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw await failure(response, 'Unable to load the FX revaluation policy');
+  return response.json();
+}
+
+/** Records the approved policy, replacing the previous one. */
+export async function savePolicy(token: string, entityId: string, input: PolicyInput, fetcher: Fetch = fetch): Promise<Policy> {
+  const response = await fetcher(`${base(entityId)}/fx-revaluation-policy`, {
+    method: 'PUT', headers: headers(token, true), body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to save the FX revaluation policy');
+  return response.json();
+}
+
+export async function listRuns(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Run[]> {
+  const response = await fetcher(`${base(entityId)}/fx-revaluation-runs`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the revaluation runs');
+  return (await response.json()).runs;
+}
+
+/**
+ * Revalues the entity's foreign-currency balances at the end of the period: drafts a journal
+ * for approval. Sending the same key again returns the same run instead of a second one.
+ * Throws MissingRatesError when a currency has no rate on or before the period end.
+ */
+export async function runRevaluation(
+  token: string, entityId: string, periodId: string, idempotencyKey: string, fetcher: Fetch = fetch
+): Promise<RunOutcome> {
+  const response = await fetcher(`${base(entityId)}/fx-revaluation-runs`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify({ periodId, idempotencyKey }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to run the revaluation');
+  const body: { run: Run | null; message?: string } = await response.json();
+  if (!body.run) return { kind: 'nothing', message: body.message ?? 'Nothing to revalue' };
+  return { kind: 'run', run: body.run, created: response.status === 201 };
+}
+
+/** The entity's active accounts of every type, by code. */
+export async function listAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Account[]> {
+  const accounts = new Map<string, Account>();
+  let cursor: string | null = null;
+  do {
+    const query: string = `?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const response = await fetcher(`${base(entityId)}/accounts${query}`, { headers: headers(token), cache: 'no-store' });
+    if (!response.ok) throw await failure(response, 'Unable to load the accounts');
+    const page: { accounts: Account[]; nextCursor: string | null } = await response.json();
+    for (const account of page.accounts) accounts.set(account.id, account);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return [...accounts.values()].filter((a) => a.isActive).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** The accounts a policy can revalue: assets and liabilities. */
+export function revaluableAccounts(accounts: Account[]): Account[] {
+  return accounts.filter((a) => (REVALUABLE_ACCOUNT_TYPES as readonly string[]).includes(a.accountType));
+}
+
+/** The policy form as typed: the rate source is free text, blank for any source. */
+export type PolicyForm = Omit<PolicyInput, 'rateSource'> & { rateSource: string };
+
+export function policyForm(policy: Policy | null): PolicyForm {
+  return {
+    rateType: policy?.rateType ?? 'CLOSING',
+    rateSource: policy?.rateSource ?? '',
+    officialRatesOnly: policy?.officialRatesOnly ?? true,
+    unrealizedGainAccountId: policy?.unrealizedGainAccountId ?? '',
+    unrealizedLossAccountId: policy?.unrealizedLossAccountId ?? '',
+    accountIds: policy?.accountIds ?? [],
+    approvalReference: '',
+  };
+}
+
+/** What stops the form from being saved, or null. */
+export function policyProblem(form: PolicyForm): string | null {
+  if (!form.unrealizedGainAccountId) return 'Choose the unrealized gain account.';
+  if (!form.unrealizedLossAccountId) return 'Choose the unrealized loss account.';
+  if (form.accountIds.includes(form.unrealizedGainAccountId) || form.accountIds.includes(form.unrealizedLossAccountId)) {
+    return 'The gain and loss accounts cannot also be revalued.';
+  }
+  if (form.rateSource.trim().length > 50) return 'The rate source is at most 50 characters.';
+  const reference = form.approvalReference.trim();
+  if (reference.length < 3) return 'Give the approval reference: the memo, minutes or ticket where the policy was signed off.';
+  if (reference.length > 500) return 'The approval reference is at most 500 characters.';
+  return null;
+}
+
+export function policyInput(form: PolicyForm): PolicyInput {
+  return { ...form, rateSource: form.rateSource.trim() || null, approvalReference: form.approvalReference.trim() };
+}
+
+/** The periods a run can be posted to (open or soft-closed), latest first. */
+export function revaluablePeriods(periods: Period[]): Period[] {
+  return periods.filter((p) => REVALUABLE_PERIOD_STATES.includes(p.state)).sort((a, b) => b.endDate.localeCompare(a.endDate));
+}
+
+/** The period to offer first: the oldest one that has ended (as the nightly job does), else the latest. */
+export function suggestPeriod(periods: Period[], today: string): string {
+  const open = revaluablePeriods(periods);
+  const ended = open.filter((p) => p.endDate < today);
+  return (ended.at(-1) ?? open[0])?.id ?? '';
+}
+
+export function periodLabel(period: Period): string {
+  return `${period.name ?? `Period ${period.periodNumber}`} (FY${period.fiscalYear}, ends ${period.endDate})`;
+}
+
+const JOURNAL_STATUS: Record<string, string> = {
+  DRAFT: 'Draft: submit it for approval',
+  SUBMITTED: 'Submitted: waiting for approval',
+  APPROVED: 'Approved: waiting to be posted',
+  POSTED: 'Posted',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled',
+  REVERSED: 'Reversed',
+};
+
+export function describeJournalStatus(status: string | null): string {
+  if (!status) return 'No journal';
+  return Object.hasOwn(JOURNAL_STATUS, status) ? JOURNAL_STATUS[status]! : status;
+}
+
+/** An exact decimal string with thousands separators, rounded to `places` (half away from zero). */
+export function formatAmount(value: string, places = 2): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) return value;
+  const [, sign, whole, fraction = ''] = match;
+  let digits = (whole! + fraction.padEnd(places, '0').slice(0, places)).replace(/^0+(?=\d)/, '');
+  if (Number(fraction[places] ?? '0') >= 5) {
+    digits = (BigInt(digits) + BigInt(1)).toString();
+  }
+  digits = digits.padStart(places + 1, '0');
+  const intPart = digits.slice(0, digits.length - places).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const decPart = places > 0 ? `.${digits.slice(-places)}` : '';
+  const isZero = /^[0,]*$/.test(intPart) && /^\.?0*$/.test(decPart);
+  return `${sign && !isZero ? '-' : ''}${intPart}${decPart}`;
+}
+
+export function accountLabel(accounts: Account[], id: string): string {
+  const account = accounts.find((a) => a.id === id);
+  return account ? `${account.code} ${account.nameEn}` : id;
+}

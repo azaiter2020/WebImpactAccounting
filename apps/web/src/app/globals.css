@@ -142,3 +142,8 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .role-picker legend { margin-bottom: 6px; }
 .temporary-password code { font-size: 16px; padding: 6px 10px; background: #f2f4f7; border-radius: 6px; user-select: all; }
 .narrow-panel { max-width: 520px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; font-size: 14px; }
+.facts dt { font-weight: 700; color: #4c5a70; }
+.facts dd { margin: 0; }
+.account-checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; max-height: 280px; overflow: auto; border: 1px solid #e4e7ec; border-radius: 6px; padding: 8px; }
+.account-checklist label { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 400; }

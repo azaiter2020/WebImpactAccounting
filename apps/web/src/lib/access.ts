@@ -25,6 +25,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/phase5': ['consolidation.group.read', 'integration.export.create', 'integration.import.create', 'integration.webhook.manage'],
   '/periods': ['organization.period.read'],
   '/fiscal-years': ['organization.period.read'],
+  '/fx-revaluation': ['accounting.report.view'],
   '/users': ['identity.user.read'],
   '/external-auditors': ['identity.role.read'],
 };
@@ -55,6 +56,8 @@ export const ACTION_PERMISSIONS = {
   signOffChecklist: 'organization.period.checklist',
   requestReopen: 'organization.period.reopen',
   yearEndClose: 'accounting.period.close',
+  fxPolicy: 'accounting.fx.policy',
+  fxRevalue: 'accounting.fx.revalue',
   createCustomer: 'ar.customer.create',
   createSupplier: 'ap.supplier.create',
   createItem: 'inventory.item.create',
