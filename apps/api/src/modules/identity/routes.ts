@@ -82,6 +82,8 @@ const UserQuerySchema = z.object({
 const ErrorSchema = z.object({ error: z.string() });
 
 const PLATFORM_OPERATOR = 'platform_operator';
+/** Membership status of someone removed from the company (DELETE /users/:id). */
+const REMOVED = 'REMOVED';
 const MAX_FAILED_ATTEMPTS = 5;
 
 /** SQL fragment: the user's role names in tenant $<tenantParam>, as a text[]. */
@@ -806,7 +808,7 @@ export async function identityRoutes(fastify: any) {
       let query = `
         SELECT ${USER_COLUMNS}, ${userRolesSql(1)}
         FROM "user" u
-        JOIN membership m ON u.id = m.user_id
+        JOIN membership m ON u.id = m.user_id AND m.status <> '${REMOVED}'
         WHERE m.tenant_id = $1
       `;
       const params: unknown[] = [tenantId];
@@ -878,7 +880,7 @@ export async function identityRoutes(fastify: any) {
       const result = await fastify.pg.query(
         `SELECT ${USER_COLUMNS}, ${userRolesSql(2)}
          FROM "user" u
-         JOIN membership m ON u.id = m.user_id
+         JOIN membership m ON u.id = m.user_id AND m.status <> '${REMOVED}'
          WHERE u.id = $1 AND m.tenant_id = $2`,
         [id, tenantId]
       );
@@ -959,7 +961,7 @@ export async function identityRoutes(fastify: any) {
              status = COALESCE($2, status),
              updated_at = NOW()
            WHERE id = $3
-             AND EXISTS (SELECT 1 FROM membership WHERE user_id = "user".id AND tenant_id = $4)
+             AND EXISTS (SELECT 1 FROM membership WHERE user_id = "user".id AND tenant_id = $4 AND status <> '${REMOVED}')
            RETURNING id`,
           [JSON.stringify(patch), updates.status ?? null, id, tenantId]
         );
@@ -1022,7 +1024,7 @@ export async function identityRoutes(fastify: any) {
         return;
       }
       const target = await fastify.pg.query(
-        `SELECT u.id FROM "user" u JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2 WHERE u.id = $1`,
+        `SELECT u.id FROM "user" u JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2 AND m.status <> '${REMOVED}' WHERE u.id = $1`,
         [id, tenantId]
       );
       if (target.rows.length === 0) {
@@ -1059,6 +1061,80 @@ export async function identityRoutes(fastify: any) {
         metadata: { generated: temporaryPassword !== null },
       });
       reply.send({ temporaryPassword, passwordChangeRequired: true });
+    });
+
+    // Remove a user from this company. The user record stays (journals, approvals and the
+    // audit trail point to it) and so does the membership row, marked REMOVED, so the
+    // history shows they were a member. Their roles here (an external auditor engagement
+    // included) and their notifications here are deleted. They can no longer sign in to
+    // or refresh into this company; an access token already issued lasts until it expires
+    // (at most 15 minutes). Their membership of other companies is untouched.
+    fastify.delete('/users/:id', {
+      schema: {
+        params: UserParamsSchema,
+        response: {
+          204: z.null(),
+          403: ErrorSchema,
+          404: ErrorSchema,
+          409: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.delete')],
+    }, async (request, reply) => {
+      const { id } = request.params;
+      const { tenantId, userId: actorId } = request.tenantContext!;
+
+      if (id === actorId) {
+        reply.code(403).send({ error: 'You cannot remove yourself' });
+        return;
+      }
+
+      const outcome = await fastify.pg.transaction(async (client: any) => {
+        const target = await client.query(
+          `SELECT m.id FROM membership m WHERE m.user_id = $1 AND m.tenant_id = $2 AND m.status <> '${REMOVED}' FOR UPDATE`,
+          [id, tenantId]
+        );
+        if (target.rows.length === 0) return 'not_found' as const;
+
+        const platform = await fastify.pg.system.query(
+          `SELECT 1 FROM role_assignment ra JOIN role r ON r.id = ra.role_id
+           WHERE ra.user_id = $1 AND r.name = '${PLATFORM_OPERATOR}' AND r.tenant_id IS NULL`,
+          [id]
+        );
+        if (platform.rows.length > 0) return 'platform_operator' as const;
+
+        // Someone must be left to administer the company.
+        const admins = await client.query(
+          `SELECT ra.user_id FROM role_assignment ra
+           JOIN role r ON r.id = ra.role_id AND r.name = 'tenant_admin' AND r.is_system AND r.tenant_id IS NULL
+           JOIN membership m ON m.user_id = ra.user_id AND m.tenant_id = ra.tenant_id AND m.status = 'ACTIVE'
+           WHERE ra.tenant_id = $1 AND (ra.expires_at IS NULL OR ra.expires_at > NOW())
+           FOR SHARE OF m`,
+          [tenantId]
+        );
+        const adminIds = new Set<string>(admins.rows.map((r: any) => r.user_id));
+        if (adminIds.has(id) && adminIds.size === 1) return 'last_admin' as const;
+
+        await client.query('DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2', [id, tenantId]);
+        await client.query('DELETE FROM notification WHERE user_id = $1 AND tenant_id = $2', [id, tenantId]);
+        await client.query(
+          `UPDATE membership SET status = '${REMOVED}', expires_at = NOW(), updated_at = NOW() WHERE id = $1`,
+          [target.rows[0].id]
+        );
+        return 'removed' as const;
+      });
+
+      if (outcome === 'not_found') {
+        reply.code(404).send({ error: 'User not found' });
+      } else if (outcome === 'platform_operator') {
+        reply.code(403).send({ error: 'A platform operator cannot be removed by a tenant administrator' });
+      } else if (outcome === 'last_admin') {
+        reply.code(409).send({ error: 'This is the company\'s only administrator; make someone else an administrator first' });
+      } else {
+        reply.code(204).send(null);
+      }
     });
 
     // ==================== Roles & permissions ====================
