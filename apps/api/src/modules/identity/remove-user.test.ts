@@ -128,6 +128,55 @@ describe.skipIf(!integrationEnabled)('removing a user from the company', () => {
     expect((await remove(second.id, token)).status).toBe(409);
   });
 
+  it('lists removed people and re-adds one with new roles', async () => {
+    const user = await data.user('rmuser-back', { tenant: T, role: 'ap_clerk' });
+    expect((await remove(user.id)).status).toBe(204);
+
+    const removed = await call(app, 'GET', '/users/removed', { token: admin.token });
+    expect(removed.status).toBe(200);
+    const entry = removed.body.users.find((u: { id: string }) => u.id === user.id);
+    expect(entry).toMatchObject({ email: user.email });
+    expect(Date.parse(entry.removedAt)).not.toBeNaN();
+
+    // Creating them again points to the restore instead.
+    const again = await call(app, 'POST', '/users', { token: admin.token, body: { email: user.email, firstName: 'A', lastName: 'B' } });
+    expect(again.status).toBe(409);
+    expect(again.body.removedUserId).toBe(user.id);
+
+    const cashier = (await data.owner.query(`SELECT id FROM role WHERE name = 'cashier' AND tenant_id IS NULL`)).rows[0].id;
+    const restored = await call(app, 'POST', `/users/${user.id}/restore`, { token: admin.token, body: { roles: [cashier] } });
+    expect(restored.status).toBe(200);
+    expect(restored.body).toEqual({ id: user.id, email: user.email, status: 'ACTIVE', roles: ['cashier'] });
+
+    const session = await signIn(user.email);
+    expect(session.status).toBe(200);
+    expect(session.body.user.roles).toEqual(['cashier']);
+    expect((await call(app, 'GET', '/users/removed', { token: admin.token })).body.users.map((u: { id: string }) => u.id)).not.toContain(user.id);
+    expect((await call(app, 'GET', `/users/${user.id}`, { token: admin.token })).status).toBe(200);
+    // Only removed people can be restored.
+    expect((await call(app, 'POST', `/users/${user.id}/restore`, { token: admin.token, body: {} })).status).toBe(404);
+  });
+
+  it('restores without roles by default and refuses roles managed elsewhere', async () => {
+    const user = await data.user('rmuser-plain', { tenant: T, role: 'ap_clerk' });
+    expect((await remove(user.id)).status).toBe(204);
+    const external = (await data.owner.query(`SELECT id FROM role WHERE name = 'external_auditor' AND tenant_id IS NULL`)).rows[0].id;
+    expect((await call(app, 'POST', `/users/${user.id}/restore`, { token: admin.token, body: { roles: [external] } })).status).toBe(400);
+    const restored = await call(app, 'POST', `/users/${user.id}/restore`, { token: admin.token, body: {} });
+    expect(restored.body.roles).toEqual([]);
+    const stranger = await data.user('rmuser-restore-stranger', { tenant: U, role: 'ap_clerk' });
+    expect((await call(app, 'POST', `/users/${stranger.id}/restore`, { token: admin.token, body: {} })).status).toBe(404);
+  });
+
+  it('needs the create permission to restore', async () => {
+    const user = await data.user('rmuser-norestore', { tenant: T, role: 'ap_clerk' });
+    expect((await remove(user.id)).status).toBe(204);
+    const director = await data.user('rmuser-director2', { tenant: T, role: 'finance_director' });
+    const token = (await login(app, director.email)).accessToken;
+    expect((await call(app, 'POST', `/users/${user.id}/restore`, { token, body: {} })).status).toBe(403);
+    expect((await call(app, 'GET', '/users/removed', { token })).status).toBe(200);
+  });
+
   it('needs the delete permission', async () => {
     const director = await data.user('rmuser-director', { tenant: T, role: 'finance_director' });
     const target = await data.user('rmuser-target', { tenant: T, role: 'ap_clerk' });

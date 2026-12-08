@@ -720,6 +720,8 @@ export async function identityRoutes(fastify: any) {
           }),
           400: ErrorSchema,
           403: ErrorSchema,
+          /** The email belongs to someone removed from this company: re-add them with POST /users/:id/restore. */
+          409: z.object({ error: z.string(), removedUserId: z.guid() }),
         },
         tags: ['Users'],
         security: [{ bearerAuth: [] }],
@@ -744,7 +746,19 @@ export async function identityRoutes(fastify: any) {
 
       // The new user has no membership yet, so RLS would hide/forbid the row: create the
       // user, membership and roles with the system connection, scoped to tenantId explicitly.
-      const existing = await fastify.pg.system.query('SELECT id FROM "user" WHERE email = $1', [email.toLowerCase()]);
+      const existing = await fastify.pg.system.query(
+        `SELECT u.id, m.status AS membership_status FROM "user" u
+         LEFT JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2
+         WHERE u.email = $1`,
+        [email.toLowerCase(), tenantId]
+      );
+      if (existing.rows[0]?.membership_status === REMOVED) {
+        reply.code(409).send({
+          error: 'This person was removed from this company: re-add them instead of creating a new user',
+          removedUserId: existing.rows[0].id,
+        });
+        return;
+      }
       if (existing.rows.length > 0) {
         reply.code(400).send({ error: 'Email already registered' });
         return;
@@ -848,6 +862,106 @@ export async function identityRoutes(fastify: any) {
         }),
         nextCursor,
       });
+    });
+
+    // People removed from this company (DELETE /users/:id), most recently removed first.
+    fastify.get('/users/removed', {
+      schema: {
+        response: {
+          200: z.object({
+            users: z.array(z.object({
+              id: z.guid(),
+              email: z.string(),
+              firstName: z.string(),
+              lastName: z.string(),
+              removedAt: z.string(),
+            })),
+          }),
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.read')],
+    }, async (request, reply) => {
+      const result = await fastify.pg.query(
+        `SELECT u.id, u.email, u.profile, COALESCE(m.expires_at, m.updated_at) AS removed_at
+         FROM "user" u JOIN membership m ON m.user_id = u.id
+         WHERE m.tenant_id = $1 AND m.status = '${REMOVED}'
+         ORDER BY removed_at DESC, u.email`,
+        [request.tenantContext!.tenantId]
+      );
+      reply.send({
+        users: result.rows.map((u: any) => {
+          const { firstName, lastName } = profileFields(u.profile);
+          return { id: u.id, email: u.email, firstName, lastName, removedAt: toIso(u.removed_at) };
+        }),
+      });
+    });
+
+    // Re-add someone removed from this company, with the roles given (none by default).
+    // Their account and password are unchanged; nothing from before the removal comes back
+    // (roles, an external auditor engagement and notifications stay deleted).
+    fastify.post('/users/:id/restore', {
+      schema: {
+        params: UserParamsSchema,
+        body: z.object({
+          roles: z.array(z.guid()).default([]),
+        }),
+        response: {
+          200: z.object({
+            id: z.guid(),
+            email: z.string(),
+            status: z.string(),
+            roles: z.array(z.string()),
+          }),
+          400: ErrorSchema,
+          403: ErrorSchema,
+          404: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.create')],
+    }, async (request, reply) => {
+      const { id } = request.params;
+      const { roles } = request.body;
+      const { tenantId, userId: actorId } = request.tenantContext!;
+      const actor = (request as any).user;
+
+      if (roles.length > 0) {
+        if (!canAssignRoles(actor)) {
+          reply.code(403).send({ error: 'Insufficient permissions to assign roles' });
+          return;
+        }
+        const roleError = await validateAssignableRoles(fastify.pg, roles, tenantId, actor.roles);
+        if (roleError) {
+          reply.code(400).send({ error: roleError });
+          return;
+        }
+      }
+
+      const restored = await fastify.pg.transaction(async (client: any) => {
+        const membership = await client.query(
+          `UPDATE membership SET status = 'ACTIVE', expires_at = NULL, invited_by = $3, invited_at = NOW(),
+             accepted_at = NOW(), updated_at = NOW()
+           WHERE user_id = $1 AND tenant_id = $2 AND status = '${REMOVED}'
+           RETURNING id`,
+          [id, tenantId, actorId]
+        );
+        if (membership.rows.length === 0) return null;
+        if (roles.length > 0) await replaceTenantRoles(client, id, tenantId, roles, actorId);
+        const row = await client.query(
+          `SELECT ${USER_COLUMNS}, ${userRolesSql(2)} FROM "user" u WHERE u.id = $1`,
+          [id, tenantId]
+        );
+        return row.rows[0];
+      });
+
+      if (!restored) {
+        reply.code(404).send({ error: 'No removed user with this id in this company' });
+        return;
+      }
+      reply.send({ id: restored.id, email: restored.email, status: restored.status, roles: restored.roles });
     });
 
     fastify.get('/users/:id', {
