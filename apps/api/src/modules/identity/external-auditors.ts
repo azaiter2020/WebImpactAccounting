@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { engagementEndDate, engagementEndProblem, engagementExpiresAt } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 
 /**
@@ -15,27 +16,6 @@ import { requirePermission } from '../../middleware/auth.js';
 
 export const EXTERNAL_AUDITOR_ROLE = 'external_auditor';
 export const EXTERNAL_AUDITOR_ROLE_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0015';
-const MAX_ENGAGEMENT_DAYS = 366;
-
-const DAY_MS = 86_400_000;
-
-/** The last day an assignment can end on, from today (both YYYY-MM-DD, UTC). */
-export function latestEndDate(today: string): string {
-  return new Date(Date.parse(`${today}T00:00:00Z`) + MAX_ENGAGEMENT_DAYS * DAY_MS).toISOString().slice(0, 10);
-}
-
-/** Why an engagement end date is not acceptable, or null. The end date is the last day of access. */
-export function endDateProblem(endDate: string, today: string): string | null {
-  if (endDate < today) return 'The end date is in the past';
-  if (endDate > latestEndDate(today)) return `The end date can be at most ${MAX_ENGAGEMENT_DAYS} days ahead; assign again to renew`;
-  return null;
-}
-
-/** The moment access ends: the start of the day after the end date (UTC). */
-export function expiresAt(endDate: string): Date {
-  return new Date(Date.parse(`${endDate}T00:00:00Z`) + DAY_MS);
-}
-
 const UserRefSchema = z.object({ id: z.string().uuid(), email: z.string().nullable() });
 
 const AssignmentSchema = z.object({
@@ -71,7 +51,7 @@ function toAssignment(row: any, now = new Date()) {
       lastName: row.profile?.lastName ?? '',
       status: row.status,
     },
-    endDate: new Date(expires.getTime() - DAY_MS).toISOString().slice(0, 10),
+    endDate: engagementEndDate(expires),
     expiresAt: expires.toISOString(),
     active: expires > now,
     grantedBy: { id: row.granted_by, email: row.granted_by_email ?? null },
@@ -114,7 +94,7 @@ export async function externalAuditorRoutes(fastify: any) {
     const { endDate } = request.body;
 
     if (userId === actorId) return reply.code(403).send({ error: 'You cannot make yourself the external auditor' });
-    const problem = endDateProblem(endDate, new Date().toISOString().slice(0, 10));
+    const problem = engagementEndProblem(endDate, new Date().toISOString().slice(0, 10));
     if (problem) return reply.code(400).send({ error: problem });
 
     const outcome = await fastify.pg.transaction(async (client: any) => {
@@ -149,7 +129,7 @@ export async function externalAuditorRoutes(fastify: any) {
       await client.query(
         `INSERT INTO role_assignment (user_id, tenant_id, role_id, scope_type, granted_by, granted_at, expires_at)
          VALUES ($1, $2, $3, 'TENANT', $4, now(), $5)`,
-        [userId, tenantId, EXTERNAL_AUDITOR_ROLE_ID, actorId, expiresAt(endDate)]
+        [userId, tenantId, EXTERNAL_AUDITOR_ROLE_ID, actorId, engagementExpiresAt(endDate)]
       );
       const row = await client.query(`${ASSIGNMENT_SQL} AND ra.user_id = $2`, [tenantId, userId]);
       return { status: 200, assignment: toAssignment(row.rows[0]) };

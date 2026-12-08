@@ -6,7 +6,8 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./fiscal-calendar": { "types": "./dist/fiscal-calendar.d.ts", "default": "./dist/fiscal-calendar.js" }
+    "./fiscal-calendar": { "types": "./dist/fiscal-calendar.d.ts", "default": "./dist/fiscal-calendar.js" },
+    "./engagement": { "types": "./dist/engagement.d.ts", "default": "./dist/engagement.js" }
   },
   "scripts": {
     "build": "tsc",
