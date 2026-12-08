@@ -154,6 +154,11 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     needs: [lint-and-typecheck, unit-tests, boundary-tests, integration-tests, backup-restore-rehearsal]
+    env:
+      # Publishing to Docker Hub is optional: without these secrets the images
+      # are still built (and so checked) but not pushed. Steps can't read the
+      # secrets context in `if:`, so the username is exposed here to test it.
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -170,13 +175,13 @@ jobs:
           docker build -t impact-erp/app:${{ github.sha }} -f docker/Dockerfile.app .
           docker build -t impact-erp/worker:${{ github.sha }} -f docker/Dockerfile.worker .
       - name: Login to Docker Hub
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DOCKERHUB_USERNAME != ''
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Push Docker images
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DOCKERHUB_USERNAME != ''
         run: |
           docker push impact-erp/api:${{ github.sha }}
           docker push impact-erp/app:${{ github.sha }}
