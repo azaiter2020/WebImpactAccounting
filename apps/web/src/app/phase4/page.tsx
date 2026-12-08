@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { NotificationsLink } from '../../components/NotificationsLink';
+import { Sidebar } from '../../components/Sidebar';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 
@@ -112,17 +112,7 @@ export default function PhaseFourPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Impact ERP</div>
-        <nav className="nav">
-          <a href="/ar">Receivables</a>
-          <a href="/ap">Payables</a>
-          <a href="/cash">Cash</a>
-          <a href="/inventory">Inventory</a>
-          <a className="active" href="/phase4">Operations</a>
-          <NotificationsLink />
-        </nav>
-      </aside>
+      <Sidebar active="phase4" />
       <main className="main">
         <div className="topbar"><h1>Assets, Tax, Payroll, and Projects</h1><span className="status">Phase 4</span></div>
         {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}

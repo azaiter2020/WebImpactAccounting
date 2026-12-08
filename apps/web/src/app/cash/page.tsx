@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { NotificationsLink } from '../../components/NotificationsLink';
+import { Sidebar } from '../../components/Sidebar';
 
 type Reconciliation = { asOfDate: string; ar: { invoiceCount: number; openBalance: string }; ap: { invoiceCount: number; openBalance: string } };
 
@@ -30,7 +30,7 @@ export default function CashPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar"><div className="brand">Impact ERP</div><nav className="nav"><a href="/ar">Receivables</a><a href="/ap">Payables</a><a className="active" href="/cash">Cash</a><a href="/inventory">Inventory</a><NotificationsLink /></nav></aside>
+      <Sidebar active="cash" />
       <main className="main">
         <div className="topbar"><h1>Cash and Reconciliation</h1><span className="status">Treasury</span></div>
         {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}

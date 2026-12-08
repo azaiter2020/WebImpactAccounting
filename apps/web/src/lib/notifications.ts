@@ -91,3 +91,12 @@ const KIND_LABELS: Record<string, string> = { period_close_reminder: 'Period clo
 export function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
+
+/** Where a notification leads in the app, if anywhere. */
+export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href: string; label: string } | null {
+  const periodId = n.data['periodId'];
+  if (n.kind === 'period_close_reminder' && typeof periodId === 'string' && /^[0-9a-f-]{36}$/i.test(periodId)) {
+    return { href: `/periods#period-${periodId}`, label: 'View period' };
+  }
+  return null;
+}

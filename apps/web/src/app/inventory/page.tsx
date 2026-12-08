@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { NotificationsLink } from '../../components/NotificationsLink';
+import { Sidebar } from '../../components/Sidebar';
 
 type Item = {
   id: string;
@@ -67,16 +67,7 @@ export default function InventoryPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Impact ERP</div>
-        <nav className="nav">
-          <a href="/ar">Receivables</a>
-          <a href="/ap">Payables</a>
-          <a href="/cash">Cash</a>
-          <a className="active" href="/inventory">Inventory</a>
-          <NotificationsLink />
-        </nav>
-      </aside>
+      <Sidebar active="inventory" />
       <main className="main">
         <div className="topbar"><h1>Inventory</h1><span className="status">Stock</span></div>
         {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}

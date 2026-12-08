@@ -1,11 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { NotificationsLink } from '../../components/NotificationsLink';
+import { Sidebar } from '../../components/Sidebar';
 import {
-  afterRead, afterReadAll, fetchNotifications, kindLabel, markAllRead, markRead, timeAgo,
-  type Filter, type NotificationList,
+  afterRead, afterReadAll, fetchNotifications, kindLabel, markAllRead, markRead, notificationLink, timeAgo,
+  type Filter, type Notification, type NotificationList,
 } from '../../lib/notifications';
+
+function LinkTo({ notification }: { notification: Notification }) {
+  const link = notificationLink(notification);
+  return link ? <a className="notification-link" href={link.href}>{link.label}</a> : null;
+}
 
 export default function NotificationsPage() {
   const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
@@ -53,18 +58,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Impact ERP</div>
-        <nav className="nav">
-          <a href="/ar">Receivables</a>
-          <a href="/ap">Payables</a>
-          <a href="/cash">Cash</a>
-          <a href="/inventory">Inventory</a>
-          <a href="/phase4">Operations</a>
-          <a href="/phase5">Consolidation</a>
-          <NotificationsLink active unread={unreadCount} />
-        </nav>
-      </aside>
+      <Sidebar active="notifications" unread={unreadCount} />
       <main className="main">
         <div className="topbar">
           <h1>Notifications</h1>
@@ -98,6 +92,7 @@ export default function NotificationsPage() {
                 </div>
                 <h3>{n.title}</h3>
                 <p>{n.body}</p>
+                <LinkTo notification={n} />
                 {!n.readAt && (
                   <button className="link-button" type="button" onClick={() => void read(n.id)}>Mark as read</button>
                 )}

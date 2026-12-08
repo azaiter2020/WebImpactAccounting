@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { NotificationsLink } from '../../components/NotificationsLink';
+import { Sidebar } from '../../components/Sidebar';
 
 type Group = { id: string; name: string; functional_currency: string; status: string };
 
@@ -69,18 +69,7 @@ export default function PhaseFivePage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Impact ERP</div>
-        <nav className="nav">
-          <a href="/ar">Receivables</a>
-          <a href="/ap">Payables</a>
-          <a href="/cash">Cash</a>
-          <a href="/inventory">Inventory</a>
-          <a href="/phase4">Operations</a>
-          <a className="active" href="/phase5">Consolidation</a>
-          <NotificationsLink />
-        </nav>
-      </aside>
+      <Sidebar active="phase5" />
       <main className="main">
         <div className="topbar"><h1>Consolidation, Reporting, and Integrations</h1><span className="status">Phase 5</span></div>
         {!entityId && <p className="error">NEXT_PUBLIC_ENTITY_ID is optional for tenant-level Phase 5 operations.</p>}
