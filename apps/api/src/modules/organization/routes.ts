@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { fiscalYearRoutes } from './fiscal-years.js';
 import { periodRoutes } from './periods.js';
 
 const CreateEntitySchema = z.object({
@@ -603,6 +604,7 @@ export async function organizationRoutes(fastify: any) {
     });
   }
 
-  // ==================== PERIODS ====================
+  // ==================== FISCAL YEARS AND PERIODS ====================
+  await fiscalYearRoutes(fastify);
   await periodRoutes(fastify);
 }

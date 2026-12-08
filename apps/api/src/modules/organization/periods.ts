@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { constraintConflict } from './calendar-conflicts.js';
 
 /**
  * Accounting periods and their lifecycle (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7):
@@ -46,7 +47,7 @@ export const PeriodSchema = z.object({
   pendingJournals: PendingJournalsSchema,
 });
 
-const PERIOD_SELECT = `
+export const PERIOD_SELECT = `
   SELECT p.id, p.period_number, p.name, p.start_date, p.end_date, p.state, p.closed_at, p.reopened_at, p.reopen_reason,
     fc.year AS fiscal_year, fc.name AS calendar_name,
     count(j.id) FILTER (WHERE j.status IN ('DRAFT', 'REJECTED'))::int AS draft,
@@ -55,11 +56,11 @@ const PERIOD_SELECT = `
   FROM period p
   JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
   LEFT JOIN journal_header j ON j.period_id = p.id`;
-const PERIOD_GROUP = 'GROUP BY p.id, fc.year, fc.name';
+export const PERIOD_GROUP = 'GROUP BY p.id, fc.year, fc.name';
 
 const iso = (value: Date | string | null) => (value === null ? null : new Date(value).toISOString());
 
-function toPeriod(row: any): z.infer<typeof PeriodSchema> {
+export function toPeriod(row: any): z.infer<typeof PeriodSchema> {
   return {
     id: row.id,
     periodNumber: row.period_number,
@@ -145,22 +146,52 @@ export async function periodRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const { entityId } = request.params;
     const { fiscalCalendarId, periodNumber, name, startDate, endDate } = request.body;
-    const result = await fastify.pg.query(
-      `INSERT INTO period (fiscal_calendar_id, period_number, name, start_date, end_date, state, created_at)
-       SELECT fc.id, $2, $3, $4, $5, 'FUTURE', NOW()
-       FROM fiscal_calendar fc
-       WHERE fc.id = $1 AND fc.legal_entity_id = $6
-       RETURNING id, period_number, start_date, end_date, state`,
-      [fiscalCalendarId, periodNumber, name || null, startDate, endDate, entityId]
-    );
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Fiscal calendar not found for this entity' });
-      return;
+    if (endDate < startDate) return reply.code(400).send({ error: 'endDate must not be before startDate' });
+    try {
+      const outcome = await fastify.pg.transaction(async (client: any) => {
+        // Lock the fiscal year: periods are added to it one at a time.
+        const year = await client.query(
+          'SELECT name, start_date, end_date FROM fiscal_calendar WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
+          [fiscalCalendarId, entityId]
+        );
+        if (year.rows.length === 0) return { status: 404, error: 'Fiscal calendar not found for this entity' };
+        const fy = year.rows[0];
+        if (startDate < fy.start_date || endDate > fy.end_date) {
+          return { status: 409, error: `The period must lie within ${fy.name} (${fy.start_date} to ${fy.end_date})` };
+        }
+        const clash = await client.query(
+          `SELECT period_number, start_date, end_date FROM period
+           WHERE fiscal_calendar_id = $1 AND (period_number = $2 OR daterange(start_date, end_date, '[]') && daterange($3::date, $4::date, '[]'))
+           ORDER BY start_date LIMIT 1`,
+          [fiscalCalendarId, periodNumber, startDate, endDate]
+        );
+        if (clash.rows.length > 0) {
+          const c = clash.rows[0];
+          return {
+            status: 409,
+            error: c.period_number === periodNumber
+              ? `Period ${periodNumber} already exists in ${fy.name}`
+              : `The period overlaps period ${c.period_number} (${c.start_date} to ${c.end_date})`,
+          };
+        }
+        const inserted = await client.query(
+          `INSERT INTO period (fiscal_calendar_id, period_number, name, start_date, end_date, state)
+           VALUES ($1, $2, $3, $4, $5, 'FUTURE')
+           RETURNING id, period_number, start_date, end_date, state`,
+          [fiscalCalendarId, periodNumber, name || null, startDate, endDate]
+        );
+        return { status: 201, period: inserted.rows[0] };
+      });
+      if (outcome.status !== 201) return reply.code(outcome.status).send({ error: outcome.error });
+      const period = outcome.period;
+      return reply.code(201).send({
+        id: period.id, periodNumber: period.period_number, startDate: period.start_date, endDate: period.end_date, state: period.state,
+      });
+    } catch (error) {
+      const conflict = constraintConflict(error);
+      if (conflict) return reply.code(409).send({ error: conflict });
+      throw error;
     }
-    const period = result.rows[0];
-    reply.code(201).send({
-      id: period.id, periodNumber: period.period_number, startDate: period.start_date, endDate: period.end_date, state: period.state,
-    });
   });
 
   // Every period of the entity, oldest first, with the journals not yet posted in each.
