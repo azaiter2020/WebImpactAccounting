@@ -15,6 +15,12 @@ import { PERIOD_GROUP, PERIOD_SELECT, PeriodSchema, toPeriod } from './periods.j
  * fiscal year is at most 13 months long (so at most 13 monthly periods).
  * A fiscal year can be deleted only while none of its periods has been opened
  * and no journal is dated in it.
+ *
+ * Locking a fiscal year (§7.4) locks all its periods at once, or none: every
+ * period must be closed (or already locked), every earlier period of the entity
+ * locked, no reopen request pending, and the year-end close done (revenue and
+ * expense accounts at zero for the year), since a locked year can no longer be
+ * closed to retained earnings.
  */
 
 const dateSchema = z.string().refine(isIsoDate, 'Invalid date (expected YYYY-MM-DD)');
@@ -191,5 +197,111 @@ export async function fiscalYearRoutes(fastify: any) {
       if (conflict) return reply.code(409).send({ error: conflict });
       throw error;
     }
+  });
+
+  fastify.post('/entities/:entityId/fiscal-years/:fiscalYearId/lock', {
+    schema: {
+      params: FiscalYearParamsSchema,
+      response: { 200: FiscalYearDetailSchema },
+      tags: ['Periods'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('organization.period.lock')],
+  }, async (request: any, reply: any) => {
+    const { entityId, fiscalYearId } = request.params;
+    const outcome = await fastify.pg.transaction(async (client: any) => {
+      const found = await client.query(
+        `SELECT name, year, start_date::text AS start_date, end_date::text AS end_date
+         FROM fiscal_calendar WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
+        [fiscalYearId, entityId]
+      );
+      if (found.rows.length === 0) return { status: 404, body: { error: 'Fiscal year not found' } };
+      const fy = found.rows[0];
+      const periods = (await client.query(
+        `SELECT id, name, period_number, state FROM period WHERE fiscal_calendar_id = $1 ORDER BY start_date FOR UPDATE`,
+        [fiscalYearId]
+      )).rows;
+      const label = (p: any) => p.name ?? `period ${p.period_number}`;
+
+      if (periods.length === 0) return { status: 409, body: { error: `${fy.name} has no periods to lock` } };
+      const toLock = periods.filter((p: any) => p.state === 'CLOSED');
+      if (periods.every((p: any) => p.state === 'LOCKED')) return { status: 409, body: { error: `${fy.name} is already locked` } };
+
+      const notClosed = periods.filter((p: any) => p.state !== 'CLOSED' && p.state !== 'LOCKED');
+      if (notClosed.length > 0) {
+        return {
+          status: 409,
+          body: {
+            error: `Close every period of ${fy.name} first: ${notClosed.map((p: any) => `${label(p)} (${p.state})`).join(', ')}`,
+            notClosedPeriods: notClosed.map((p: any) => p.id),
+          },
+        };
+      }
+
+      const earlier = (await client.query(
+        `SELECT p.id, p.name, p.period_number, p.state, fc.year
+         FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+         WHERE fc.legal_entity_id = $1 AND p.start_date < $2::date AND p.state <> 'LOCKED'
+         ORDER BY p.start_date`,
+        [entityId, fy.start_date]
+      )).rows;
+      if (earlier.length > 0) {
+        const first = earlier[0];
+        const others = earlier.length - 1;
+        return {
+          status: 409,
+          body: {
+            error: `Periods lock in order: lock ${label(first)} ${first.year} (now ${first.state})` +
+              `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`,
+            unlockedEarlierPeriods: earlier.map((p: any) => p.id),
+          },
+        };
+      }
+
+      const pending = (await client.query(
+        `SELECT id FROM period_reopen_request WHERE period_id = ANY($1::uuid[]) AND status = 'PENDING'`,
+        [periods.map((p: any) => p.id)]
+      )).rows;
+      if (pending.length > 0) {
+        return {
+          status: 409,
+          body: {
+            error: `${pending.length} reopen request(s) for periods of ${fy.name} are pending; approve, reject or cancel them first`,
+            reopenRequestIds: pending.map((r: any) => r.id),
+          },
+        };
+      }
+
+      // The year-end close takes revenue and expenses to retained earnings; it needs the last period open.
+      const unclosed = (await client.query(
+        `SELECT count(*)::int AS n FROM (
+           SELECT a.id FROM journal_line jl
+           JOIN journal_header jh ON jh.id = jl.journal_id
+           JOIN account a ON a.id = jl.account_id
+           WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
+             AND jh.accounting_date BETWEEN $2::date AND $3::date
+             AND a.account_type IN ('REVENUE', 'EXPENSE')
+           GROUP BY a.id
+           HAVING SUM(jl.debit_func) <> SUM(jl.credit_func)) open_accounts`,
+        [entityId, fy.start_date, fy.end_date]
+      )).rows[0].n;
+      if (unclosed > 0) {
+        return {
+          status: 409,
+          body: {
+            error: `${fy.name} has not been closed to retained earnings: ${unclosed} revenue or expense account(s) still have a balance. ` +
+              'Reopen its last period and run the year-end close first.',
+            unclosedAccounts: unclosed,
+          },
+        };
+      }
+
+      await client.query(
+        `UPDATE period SET state = 'LOCKED', locked_at = now(), locked_by = $2 WHERE id = ANY($1::uuid[])`,
+        [toLock.map((p: any) => p.id), request.tenantContext.userId]
+      );
+      return { status: 200, body: await loadFiscalYear(client, entityId, fiscalYearId) };
+    });
+    return reply.code(outcome.status).send(outcome.body);
   });
 }
