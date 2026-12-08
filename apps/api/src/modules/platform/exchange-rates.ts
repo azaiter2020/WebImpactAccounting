@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RATE_USED_SQL } from '../masterdata/rate-usage.js';
 import { Decimal } from 'decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
@@ -222,7 +223,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
     const outcome = await fastify.pg.system.transaction(async (client) => {
       const found = await client.query('SELECT id FROM exchange_rate WHERE id = $1 AND tenant_id IS NULL FOR UPDATE', [id]);
       if (found.rows.length === 0) return 'missing';
-      const used = await client.query('SELECT 1 FROM fx_revaluation_line WHERE exchange_rate_id = $1 LIMIT 1', [id]);
+      const used = await client.query(RATE_USED_SQL, [id]);
       if (used.rows.length > 0) return 'used';
       await client.query('DELETE FROM exchange_rate WHERE id = $1', [id]);
       return 'deleted';
@@ -232,7 +233,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       return;
     }
     if (outcome === 'used') {
-      reply.code(409).send({ error: "A company's FX revaluation used this rate: it is kept as the record of that revaluation" });
+      reply.code(409).send({ error: "A company's FX revaluation or document used this rate: it is kept as their record" });
       return;
     }
     reply.code(204).send(null);

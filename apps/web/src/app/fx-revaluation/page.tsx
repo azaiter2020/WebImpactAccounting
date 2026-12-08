@@ -8,7 +8,8 @@ import { can } from '../../lib/access';
 import {
   MissingRatesError, RATE_TYPES, accountLabel, describeJournalStatus, formatAmount, getPolicy, listAccounts, listRuns, periodLabel,
   policyForm, policyInput, policyProblem, revaluableAccounts, revaluablePeriods, runRevaluation, savePolicy, suggestPeriod,
-  type Account, type Policy, type PolicyForm, type RateType, type Run,
+  getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts,
+  type Account, type Policy, type PolicyForm, type RateType, type RealizedAccounts, type RealizedAccountsInput, type Run,
 } from '../../lib/fx-revaluation';
 import { listPeriods, localToday, type Period } from '../../lib/periods';
 
@@ -178,6 +179,8 @@ export default function FxRevaluationPage() {
             )}
           </section>
         )}
+
+        <RealizedFxPanel token={token} entityId={entityId} accounts={accounts} canEdit={allowed.policy} />
 
         <section className="panel">
           <h2>Runs</h2>
@@ -356,5 +359,96 @@ function RunLines({ run, accounts }: { run: Run; accounts: Account[] }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** Where realized FX gains and losses go when a receipt or payment settles an invoice at another rate. */
+function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string; entityId: string; accounts: Account[] | null; canEdit: boolean }) {
+  // undefined: loading; null: none set.
+  const [saved, setSaved] = useState<RealizedAccounts | null | undefined>(undefined);
+  const [form, setForm] = useState<RealizedAccountsInput>({ gainAccountId: '', lossAccountId: '' });
+  const [editing, setEditing] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!entityId) return;
+    let current = true;
+    getRealizedAccounts(token, entityId).then(
+      (loaded) => { if (current) { setSaved(loaded); setForm(loaded ?? { gainAccountId: '', lossAccountId: '' }); } },
+      (e: unknown) => { if (current) setError(message(e, 'Unable to load the realized FX accounts')); },
+    );
+    return () => { current = false; };
+  }, [token, entityId]);
+
+  const problem = realizedProblem(form);
+  const candidates = profitAndLossAccounts(accounts ?? []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitted(true);
+    if (problem) return;
+    setBusy(true);
+    setError('');
+    try {
+      setSaved(await saveRealizedAccounts(token, entityId, { gainAccountId: form.gainAccountId, lossAccountId: form.lossAccountId }));
+      setEditing(false);
+      setSubmitted(false);
+    } catch (e) {
+      setError(message(e, 'Unable to save the realized FX accounts'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>Realized gains and losses</h2>
+      <p className="muted">
+        When a customer receipt or supplier payment settles an invoice at a different exchange rate than the invoice&apos;s, the
+        {' '}difference is a realized gain or loss, posted here. Until these accounts are set, such a settlement is refused.
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {saved === undefined && !error && <p className="empty">Loading…</p>}
+      {saved === null && !editing && <p className="empty">No realized FX accounts are set for this entity.</p>}
+      {saved && !editing && (
+        <dl className="facts">
+          <dt>Realized gain</dt><dd>{accountLabel(accounts ?? [], saved.gainAccountId)}</dd>
+          <dt>Realized loss</dt><dd>{accountLabel(accounts ?? [], saved.lossAccountId)}</dd>
+        </dl>
+      )}
+      {canEdit && saved !== undefined && !editing && (
+        <div className="actions">
+          <button className="button secondary" type="button" onClick={() => { setForm(saved ?? { gainAccountId: '', lossAccountId: '' }); setEditing(true); }}>
+            {saved ? 'Change the accounts' : 'Set the accounts'}
+          </button>
+        </div>
+      )}
+      {editing && (
+        <form className="form" onSubmit={(e) => void save(e)}>
+          <div className="field">
+            <label htmlFor="fx-realized-gain">Realized gain account</label>
+            <select id="fx-realized-gain" required value={form.gainAccountId} onChange={(e) => setForm({ ...form, gainAccountId: e.target.value })}>
+              <option value="">Choose an account</option>
+              {candidates.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="fx-realized-loss">Realized loss account</label>
+            <select id="fx-realized-loss" required value={form.lossAccountId} onChange={(e) => setForm({ ...form, lossAccountId: e.target.value })}>
+              <option value="">Choose an account</option>
+              {candidates.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+            </select>
+          </div>
+          {accounts !== null && candidates.length === 0 && <p className="error full-line">This entity has no active revenue or expense accounts to choose.</p>}
+          {submitted && problem && <p className="error full-line">{problem}</p>}
+          <div className="actions">
+            <button className="button" type="submit" disabled={busy}>Save</button>
+            <button className="button secondary" type="button" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

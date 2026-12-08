@@ -49,7 +49,73 @@ async function readPolicy(pg: any, entityId: string) {
   };
 }
 
+const RealizedAccountsSchema = z.object({
+  /** Where realized FX gains go when a receipt or payment settles an invoice at another rate. */
+  gainAccountId: z.guid(),
+  /** Where realized FX losses go (may be the same account). */
+  lossAccountId: z.guid(),
+});
+const RealizedAccountsResponse = RealizedAccountsSchema.extend({ updatedBy: z.guid(), updatedAt: z.string() });
+const PROFIT_AND_LOSS_TYPES = ['REVENUE', 'EXPENSE'];
+
+async function readRealizedAccounts(pg: any, entityId: string) {
+  const row = (await pg.query('SELECT * FROM fx_realized_accounts WHERE legal_entity_id = $1', [entityId])).rows[0];
+  if (!row) return null;
+  return { gainAccountId: row.gain_account_id, lossAccountId: row.loss_account_id, updatedBy: row.updated_by, updatedAt: new Date(row.updated_at).toISOString() };
+}
+
 export async function fxRevaluationRoutes(fastify: any) {
+  // Realized FX: the accounts a settlement at another rate than the invoice's posts its difference to.
+  // Arithmetic, not a policy choice (the rates are the documents'), so no approval reference.
+  fastify.get('/entities/:entityId/fx-realized-accounts', {
+    schema: {
+      params: EntityParams,
+      response: { 200: RealizedAccountsResponse, 404: ErrorSchema },
+      tags: ['Accounting'], security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
+  }, async (request: any, reply: any) => {
+    const accounts = await readRealizedAccounts(fastify.pg, request.params.entityId);
+    if (!accounts) return reply.code(404).send({ error: 'This entity has no realized FX accounts yet' });
+    return accounts;
+  });
+
+  fastify.put('/entities/:entityId/fx-realized-accounts', {
+    schema: {
+      params: EntityParams,
+      body: RealizedAccountsSchema,
+      response: { 200: RealizedAccountsResponse, 400: ErrorSchema },
+      tags: ['Accounting'], security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('accounting.fx.policy')],
+  }, async (request: any, reply: any) => {
+    const { entityId } = request.params;
+    const body = request.body as z.infer<typeof RealizedAccountsSchema>;
+    const { tenantId, userId } = request.tenantContext!;
+    const found = await fastify.pg.query(
+      `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+       WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
+      [entityId, [body.gainAccountId, body.lossAccountId]]
+    );
+    const accounts = new Map<string, any>(found.rows.map((a: any) => [a.id, a]));
+    for (const [field, id] of [['gain', body.gainAccountId], ['loss', body.lossAccountId]] as const) {
+      const account = accounts.get(id);
+      if (!account) return reply.code(400).send({ error: `The realized FX ${field} account is not an account of this entity` });
+      if (!account.is_active) return reply.code(400).send({ error: `The realized FX ${field} account ${account.code} is not active` });
+      if (!PROFIT_AND_LOSS_TYPES.includes(account.account_type)) {
+        return reply.code(400).send({ error: `The realized FX ${field} account ${account.code} must be a revenue or expense account` });
+      }
+    }
+    await fastify.pg.query(
+      `INSERT INTO fx_realized_accounts (legal_entity_id, tenant_id, gain_account_id, loss_account_id, updated_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (legal_entity_id) DO UPDATE SET gain_account_id = EXCLUDED.gain_account_id,
+         loss_account_id = EXCLUDED.loss_account_id, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [entityId, tenantId, body.gainAccountId, body.lossAccountId, userId]
+    );
+    return readRealizedAccounts(fastify.pg, entityId);
+  });
+
   fastify.get('/entities/:entityId/fx-revaluation-policy', {
     schema: {
       params: EntityParams,

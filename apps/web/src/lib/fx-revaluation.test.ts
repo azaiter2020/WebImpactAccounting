@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MissingRatesError, describeJournalStatus, formatAmount, getPolicy, listAccounts, listRuns, policyForm, policyInput, policyProblem,
   revaluableAccounts, revaluablePeriods, runRevaluation, savePolicy, suggestPeriod,
+  getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts,
   type Account, type Policy, type PolicyForm, type Run,
 } from './fx-revaluation';
 import type { Period, PeriodState } from './periods';
@@ -138,5 +139,28 @@ describe('formatting', () => {
     expect(describeJournalStatus('DRAFT')).toMatch(/submit it/);
     expect(describeJournalStatus(null)).toBe('No journal');
     expect(describeJournalStatus('constructor')).toBe('constructor');
+  });
+});
+
+describe('realized FX accounts', () => {
+  it('reads none as null, and saves the pair', async () => {
+    const saved = { gainAccountId: 'g', lossAccountId: 'l', updatedBy: 'u', updatedAt: '2026-12-08T00:00:00Z' };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(reply(404, { error: 'This entity has no realized FX accounts yet' }))
+      .mockResolvedValueOnce(reply(200, saved))
+      .mockResolvedValueOnce(reply(400, { error: 'The realized FX gain account 1010 must be a revenue or expense account' }));
+    expect(await getRealizedAccounts('tok', 'e1', fetcher)).toBeNull();
+    expect(await saveRealizedAccounts('tok', 'e1', { gainAccountId: 'g', lossAccountId: 'l' }, fetcher)).toEqual(saved);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/fx-realized-accounts');
+    expect(fetcher.mock.calls[1]![1]).toMatchObject({ method: 'PUT', body: '{"gainAccountId":"g","lossAccountId":"l"}' });
+    await expect(saveRealizedAccounts('tok', 'e1', { gainAccountId: 'b', lossAccountId: 'l' }, fetcher)).rejects.toThrow(/revenue or expense/);
+  });
+
+  it('offers active revenue and expense accounts, and needs both', () => {
+    const accounts = [account('a', '1010', 'ASSET'), account('r', '4900', 'REVENUE'), account('x', '5900', 'EXPENSE'), account('o', '5910', 'EXPENSE', false)];
+    expect(profitAndLossAccounts(accounts).map((a) => a.code)).toEqual(['4900', '5900']);
+    expect(realizedProblem({ gainAccountId: '', lossAccountId: 'x' })).toMatch(/gain/);
+    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' })).toMatch(/loss/);
+    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: 'r' })).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
+import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
@@ -358,7 +359,7 @@ export async function masterdataRoutes(fastify: any) {
     reply.send(rateOut(result.rows[0]));
   });
 
-  // Removes a rate the tenant entered by mistake, unless a revaluation used it.
+  // Removes a rate the tenant entered by mistake, unless a revaluation or a document used it.
   fastify.delete('/exchange-rates/:id', {
     schema: {
       params: ExchangeRateParamsSchema,
@@ -377,9 +378,9 @@ export async function masterdataRoutes(fastify: any) {
       reply.code(403).send({ error: 'This is a shared rate: it cannot be deleted by a company' });
       return;
     }
-    const used = await fastify.pg.query('SELECT 1 FROM fx_revaluation_line WHERE exchange_rate_id = $1 LIMIT 1', [request.params.id]);
+    const used = await fastify.pg.query(RATE_USED_SQL, [request.params.id]);
     if (used.rows.length > 0) {
-      reply.code(409).send({ error: 'An FX revaluation used this rate: it is kept as the record of that revaluation' });
+      reply.code(409).send({ error: RATE_USED_ERROR });
       return;
     }
     await fastify.pg.query('DELETE FROM exchange_rate WHERE id = $1', [request.params.id]);

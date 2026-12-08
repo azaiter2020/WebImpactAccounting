@@ -188,6 +188,9 @@ export class TestData {
       if (this.tenants.length) {
         // depreciation_line -> fixed_asset does not cascade: clear the runs (and their lines) first.
         await this.owner.query('DELETE FROM depreciation_run WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        // Allocations -> invoices don't cascade either: clear receipts and payments (and their allocations) first.
+        await this.owner.query('DELETE FROM ar_receipt WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        await this.owner.query('DELETE FROM ap_payment WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
         await this.purgeAudit();
       }

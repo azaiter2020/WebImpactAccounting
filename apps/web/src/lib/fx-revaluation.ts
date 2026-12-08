@@ -217,3 +217,41 @@ export function accountLabel(accounts: Account[], id: string): string {
   const account = accounts.find((a) => a.id === id);
   return account ? `${account.code} ${account.nameEn}` : id;
 }
+
+// ---------- Realized FX ----------
+//
+// When a receipt or payment settles an invoice at another rate than the
+// invoice's, the difference is a realized gain or loss, posted to these
+// accounts. Arithmetic, not a policy: no approval reference.
+
+export type RealizedAccountsInput = { gainAccountId: string; lossAccountId: string };
+export type RealizedAccounts = RealizedAccountsInput & { updatedBy: string; updatedAt: string };
+
+export const PROFIT_AND_LOSS_TYPES = ['REVENUE', 'EXPENSE'] as const;
+
+/** The entity's realized FX accounts, or null when none are set yet. */
+export async function getRealizedAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<RealizedAccounts | null> {
+  const response = await fetcher(`${base(entityId)}/fx-realized-accounts`, { headers: headers(token), cache: 'no-store' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw await failure(response, 'Unable to load the realized FX accounts');
+  return response.json();
+}
+
+export async function saveRealizedAccounts(token: string, entityId: string, input: RealizedAccountsInput, fetcher: Fetch = fetch): Promise<RealizedAccounts> {
+  const response = await fetcher(`${base(entityId)}/fx-realized-accounts`, {
+    method: 'PUT', headers: headers(token, true), body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to save the realized FX accounts');
+  return response.json();
+}
+
+/** The accounts a realized gain or loss can go to: active revenue and expense accounts. */
+export function profitAndLossAccounts(accounts: Account[]): Account[] {
+  return accounts.filter((a) => a.isActive && (PROFIT_AND_LOSS_TYPES as readonly string[]).includes(a.accountType));
+}
+
+export function realizedProblem(form: RealizedAccountsInput): string | null {
+  if (!form.gainAccountId) return 'Choose the realized gain account.';
+  if (!form.lossAccountId) return 'Choose the realized loss account.';
+  return null;
+}
