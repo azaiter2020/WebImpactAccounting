@@ -1,5 +1,6 @@
 'use client';
 
+import { CurrencySelect } from '../../components/CurrencySelect';
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
@@ -96,7 +97,7 @@ export default function PhaseFivePage() {
               <form className="form" onSubmit={createGroup}>
                 <div className="field"><label htmlFor="parentEntityId">Parent entity ID</label><input id="parentEntityId" name="parentEntityId" defaultValue={entityId} required /></div>
                 <div className="field"><label htmlFor="name">Group name</label><input id="name" name="name" required /></div>
-                <div className="field"><label htmlFor="functionalCurrency">Functional currency</label><input id="functionalCurrency" name="functionalCurrency" defaultValue="LBP" /></div>
+                <CurrencySelect id="functionalCurrency" name="functionalCurrency" label="Functional currency" />
                 <div className="field"><label htmlFor="consolidationMethod">Method</label><select id="consolidationMethod" name="consolidationMethod"><option value="FULL">Full</option><option value="PROPORTIONATE">Proportionate</option><option value="EQUITY">Equity</option></select></div>
                 <div className="actions"><button className="button" type="submit">Create group</button></div>
               </form>

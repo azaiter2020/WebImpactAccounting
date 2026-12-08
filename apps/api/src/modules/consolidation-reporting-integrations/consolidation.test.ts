@@ -92,4 +92,27 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
     expect((await eliminate(tokenA, runA, own)).status).toBe(201);
     expect((await eliminate(tokenA, runA)).status).toBe(201);
   });
+
+  it("reports a group in one of the company's currencies, which then stays in use", async () => {
+    const create = (functionalCurrency: string) => call(app, 'POST', '/consolidation/groups', {
+      token: tokenA, body: { parentEntityId: A.entityId, name: `G-${randomUUID().slice(0, 6)}`, functionalCurrency },
+    });
+    const refused = await create('eur');
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe('Not a currency this company uses: EUR');
+    expect((await create('ZZZ')).body.error).toBe('Not a currency this company uses: ZZZ');
+
+    expect((await call(app, 'PUT', '/currencies/EUR', { token: tokenA, body: { enabled: true } })).status).toBe(200);
+    const created = await create('eur');
+    expect(created.status).toBe(201);
+    expect(created.body.functional_currency).toBe('EUR');
+
+    expect((await call(app, 'GET', '/currencies/EUR', { token: tokenA })).body).toMatchObject({ enabled: true, consolidationGroups: 1 });
+    const kept = await call(app, 'PUT', '/currencies/EUR', { token: tokenA, body: { enabled: false } });
+    expect(kept.status).toBe(409);
+    expect(kept.body.error).toBe(`EUR stays in use: consolidation groups ${created.body.name} report in EUR.`);
+
+    await data.owner.query(`UPDATE consolidation_group SET status = 'INACTIVE' WHERE id = $1`, [created.body.id]);
+    expect((await call(app, 'PUT', '/currencies/EUR', { token: tokenA, body: { enabled: false } })).status).toBe(200);
+  });
 });

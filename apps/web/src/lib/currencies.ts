@@ -21,6 +21,8 @@ export type Currency = {
   restrictedAccounts: number;
   /** Active cash and bank accounts in it: it stays in use while there are any. */
   cashAccounts: number;
+  /** Active consolidation groups reporting in it (older APIs leave it out). */
+  consolidationGroups?: number;
 };
 
 type Fetch = typeof fetch;
@@ -87,6 +89,10 @@ export function lockedReason(currency: Currency): string | null {
   if (currency.cashAccounts > 0) {
     const n = currency.cashAccounts;
     return `${n} active cash ${n === 1 ? 'account is' : 'accounts are'} in ${currency.code}: deactivate ${n === 1 ? 'it' : 'them'} first`;
+  }
+  if ((currency.consolidationGroups ?? 0) > 0) {
+    const n = currency.consolidationGroups!;
+    return `${n} active consolidation ${n === 1 ? 'group reports' : 'groups report'} in ${currency.code}`;
   }
   return null;
 }

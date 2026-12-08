@@ -86,7 +86,7 @@ describe.skipIf(!integrationEnabled)('ERP API smoke', () => {
 
     const group = await call(app, 'POST', '/consolidation/groups', {
       token,
-      body: { parentEntityId: tenant.entityId, name: `Integration Group ${stamp}`, functionalCurrency: 'LBP', consolidationMethod: 'FULL' },
+      body: { parentEntityId: tenant.entityId, name: `Integration Group ${stamp}`, functionalCurrency: 'USD', consolidationMethod: 'FULL' },
     });
     expect(group.status).toBe(201);
   });

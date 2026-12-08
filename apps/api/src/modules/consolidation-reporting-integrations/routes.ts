@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const ConsolidationGroupSchema = z.object({
   parentEntityId: z.string().uuid(),
   name: z.string().min(1).max(255),
-  functionalCurrency: z.string().length(3),
+  functionalCurrency: z.string().length(3).toUpperCase(),
   consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).default('FULL'),
 });
 
@@ -112,6 +113,11 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
       );
       if (parent.rows.length === 0) {
         return reply.code(404).send({ error: 'Parent legal entity not found' });
+      }
+      // Group figures are reported in one of the company's currencies.
+      const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext.tenantId, [body.functionalCurrency]);
+      if (notInUse.length > 0) {
+        return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
       }
       const result = await fastify.pg.query(
         `INSERT INTO consolidation_group (

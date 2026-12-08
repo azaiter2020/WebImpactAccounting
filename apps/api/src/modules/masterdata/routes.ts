@@ -88,6 +88,8 @@ export async function masterdataRoutes(fastify: any) {
     restrictedAccounts: z.number().int(),
     /** Active cash and bank accounts of the company in it: it stays in use while there are any. */
     cashAccounts: z.number().int(),
+    /** Active consolidation groups of the company reporting in it: it stays in use while there are any. */
+    consolidationGroups: z.number().int(),
   });
   const currencySelect = (tenant: string) => `
     SELECT c.code, c.name_en, c.name_ar, c.symbol, c.minor_units, c.precision, c.is_active,
@@ -97,7 +99,9 @@ export async function masterdataRoutes(fastify: any) {
               JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
               JOIN legal_entity e ON e.id = coa.legal_entity_id
             WHERE e.tenant_id = ${tenant} AND a.currency_restriction = c.code AND a.is_active)::int AS restricted_accounts,
-           (SELECT count(*) FROM cash_account ca WHERE ca.tenant_id = ${tenant} AND ca.currency = c.code AND ca.is_active)::int AS cash_accounts
+           (SELECT count(*) FROM cash_account ca WHERE ca.tenant_id = ${tenant} AND ca.currency = c.code AND ca.is_active)::int AS cash_accounts,
+           (SELECT count(*) FROM consolidation_group g
+            WHERE g.tenant_id = ${tenant} AND g.functional_currency = c.code AND g.status = 'ACTIVE')::int AS consolidation_groups
     FROM currency c`;
   const currencyOut = (c: any) => ({
     code: c.code.trim(),
@@ -111,6 +115,7 @@ export async function masterdataRoutes(fastify: any) {
     entityCurrency: c.entity_currency,
     restrictedAccounts: c.restricted_accounts,
     cashAccounts: c.cash_accounts,
+    consolidationGroups: c.consolidation_groups,
   });
 
   // The active catalogue, with what the company uses. ?enabled=true: only those (for pickers).
@@ -165,7 +170,7 @@ export async function masterdataRoutes(fastify: any) {
   // Starts or stops the company using a currency. Stopping hides it from new entries;
   // what was recorded in it stays. An entity's base currency stays in use, and so
   // does a currency an active account takes only (the account would be unusable),
-  // or an active cash or bank account is in.
+  // an active cash or bank account is in, or an active consolidation group reports in.
   fastify.put('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
@@ -219,6 +224,16 @@ export async function masterdataRoutes(fastify: any) {
         const codes = cash.rows.map((a: { code: string }) => a.code).join(', ');
         const more = current.cash_accounts > cash.rows.length ? ` and ${current.cash_accounts - cash.rows.length} more` : '';
         reply.code(409).send({ error: `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.` });
+        return;
+      }
+      if (current.consolidation_groups > 0) {
+        const groups = await fastify.pg.query(
+          `SELECT name FROM consolidation_group WHERE tenant_id = $1 AND functional_currency = $2 AND status = 'ACTIVE' ORDER BY name LIMIT 3`,
+          [tenantId, code]
+        );
+        const names = groups.rows.map((g: { name: string }) => g.name).join(', ');
+        const more = current.consolidation_groups > groups.rows.length ? ` and ${current.consolidation_groups - groups.rows.length} more` : '';
+        reply.code(409).send({ error: `${code} stays in use: consolidation groups ${names}${more} report in ${code}.` });
         return;
       }
       await fastify.pg.query('DELETE FROM tenant_currency WHERE tenant_id = $1 AND currency_code = $2', [tenantId, code]);

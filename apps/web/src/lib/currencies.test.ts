@@ -36,6 +36,8 @@ describe('currencies', () => {
     expect(lockedReason(currency('EUR', { enabled: true }))).toBeNull();
     expect(lockedReason(currency('CHF', { enabled: true, restrictedAccounts: 2 }))).toBe('2 active accounts take only CHF: deactivate them first');
     expect(lockedReason(currency('EUR', { enabled: true, cashAccounts: 1 }))).toBe('1 active cash account is in EUR: deactivate it first');
+    expect(lockedReason(currency('EUR', { enabled: true, consolidationGroups: 2 }))).toBe('2 active consolidation groups report in EUR');
+    expect(lockedReason(currency('EUR', { enabled: true, consolidationGroups: 0 }))).toBeNull();
   });
 
   it('puts the currencies in use first and searches code and names', () => {
