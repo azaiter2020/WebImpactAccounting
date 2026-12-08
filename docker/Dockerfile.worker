@@ -29,6 +29,15 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
+# The system certificate store (the slim image has none). Node runs with
+# --use-system-ca, so the queue jobs' outbound HTTPS and SMTP (exchange-rate
+# feed, email) trust it as well as Node's own CAs, with verification still on.
+# To trust a company CA, add its .crt to /usr/local/share/ca-certificates and
+# run update-ca-certificates in an image built from this one.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
 # Create non-root user
 RUN addgroup --system --gid 1001 nodejs \
     && adduser --system --uid 1001 worker
@@ -38,4 +47,4 @@ COPY --from=builder /app/apps/api/dist/worker.js ./apps/api/dist/worker.js
 
 USER worker
 
-CMD ["node", "apps/api/dist/worker.js"]
+CMD ["node", "--use-system-ca", "apps/api/dist/worker.js"]
