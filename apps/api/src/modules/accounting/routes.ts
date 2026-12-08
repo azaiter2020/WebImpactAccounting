@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { lineCurrencyProblem } from './journal-currency.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { buildReversalLines, isFullyReversed } from './reversal.js';
 import {
   plClassificationFits, ociClassificationFits, EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS,
@@ -622,8 +623,10 @@ export async function accountingRoutes(fastify: any) {
       return { error: `Journal unbalanced: DR ${Money.toString(totalDebitFunc)} ≠ CR ${Money.toString(totalCreditFunc)}` };
     }
 
-    const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
+    const entity = await fastify.pg.query('SELECT tenant_id, base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const functionalCurrency: string = entity.rows[0]?.base_currency;
+    const notInUse = await currenciesNotInUse(fastify.pg, entity.rows[0]?.tenant_id, [draft.transactionCurrency, ...lines.map((l) => l.currency)]);
+    if (notInUse.length > 0) return { error: `Not a currency this company uses: ${notInUse.join(', ')}` };
     for (const [index, line] of lines.entries()) {
       const problem = lineCurrencyProblem(line, index + 1, functionalCurrency);
       if (problem) return { error: problem };

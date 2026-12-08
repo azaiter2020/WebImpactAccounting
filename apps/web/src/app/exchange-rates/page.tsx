@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
@@ -10,7 +11,7 @@ import {
   rateFormProblem, rateInput,
   type ExchangeRate, type RateFilter, type RateForm,
 } from '../../lib/exchange-rates';
-import { listCurrencies, type Currency } from '../../lib/journals';
+import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
 
@@ -158,6 +159,12 @@ export default function ExchangeRatesPage() {
               Rates you record are this company&apos;s own: only it sees and uses them, for journal entry and FX revaluation.
               {' '}Shared rates come from market data loaded for everyone and cannot be changed here.
             </p>
+            {currencies && currencies.length < 2 && (
+              <p className="warning-text">
+                This company uses only {currencies[0]?.code ?? 'its base currency'}. Choose the other currencies it works in on
+                {' '}<Link href="/currencies">Currencies</Link> to record rates for them.
+              </p>
+            )}
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="xr-from">1 unit of</label>

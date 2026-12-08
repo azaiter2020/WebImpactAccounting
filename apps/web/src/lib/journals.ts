@@ -456,24 +456,9 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
   };
 }
 
-// ---------- Currencies and rates ----------
-
-export type Currency = { code: string; nameEn: string; isActive: boolean };
-
-/** The active currencies, by code. */
-export async function listCurrencies(token: string, fetcher: Fetch = fetch): Promise<Currency[]> {
-  const currencies = new Map<string, Currency>();
-  let cursor: string | null = null;
-  do {
-    const query: string = `?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-    const response = await fetcher(`/api/v1/currencies${query}`, { headers: headers(token), cache: 'no-store' });
-    if (!response.ok) throw await failure(response, 'Unable to load the currencies');
-    const page: { currencies: Currency[]; nextCursor: string | null } = await response.json();
-    for (const c of page.currencies) currencies.set(c.code, c);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return [...currencies.values()].filter((c) => c.isActive).sort((a, b) => a.code.localeCompare(b.code));
-}
+// ---------- Rates ----------
+//
+// The currencies a journal can be in: listCurrencies in ./currencies.
 
 /** A recorded rate offered for the journal. */
 export type SuggestedRate = { rate: number; rateType: string; effectiveAt: string; source: string };

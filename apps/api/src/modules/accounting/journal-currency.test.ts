@@ -52,6 +52,7 @@ describe.skipIf(!integrationEnabled)('foreign-currency manual journals', () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('jfx');
+    await data.currencies(T, 'EUR');
     const u = await data.user('jfx-preparer', { tenant: T, role: 'general_accountant' });
     token = (await login(app, u.email)).accessToken;
     const coa = (await data.owner.query(
@@ -114,5 +115,14 @@ describe.skipIf(!integrationEnabled)('foreign-currency manual journals', () => {
     ]);
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Account 1000 takes only USD, not EUR');
+  });
+
+  it('refuses a currency the company does not use', async () => {
+    const res = await post([
+      { accountId: revenue, currency: 'GBP', exchangeRate: 1.27, debitTxn: 100, debitFunc: 127, description: 'x' },
+      { accountId: revenue, currency: 'USD', exchangeRate: 1, creditFunc: 127, description: 'x' },
+    ]);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Not a currency this company uses: GBP');
   });
 });

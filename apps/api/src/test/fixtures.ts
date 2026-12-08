@@ -115,6 +115,14 @@ export class TestData {
     return { tenantId, entityId, periodId };
   }
 
+  /** Lets the tenant use these catalogue currencies (beyond its entity's base currency, USD). */
+  async currencies(tenant: TestTenant, ...codes: string[]): Promise<void> {
+    await this.owner.query(
+      `INSERT INTO tenant_currency (tenant_id, currency_code) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
+      [tenant.tenantId, codes]
+    );
+  }
+
   /** An active user with PASSWORD, optionally a member of a tenant with a system role. */
   async user(label: string, options: { tenant?: TestTenant; role?: string; profile?: object } = {}): Promise<{ id: string; email: string }> {
     this.passwordHash ??= argon2.hash(PASSWORD);

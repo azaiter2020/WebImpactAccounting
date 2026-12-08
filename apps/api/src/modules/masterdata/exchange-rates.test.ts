@@ -25,6 +25,8 @@ describe.skipIf(!integrationEnabled)('exchange rates', () => {
     data = new TestData();
     A = await data.tenant('rates-a');
     B = await data.tenant('rates-b');
+    await data.currencies(A, 'CHF', 'JPY', 'GBP');
+    await data.currencies(B, 'CHF', 'JPY', 'GBP');
     tokenA = await token('rates-ca-a', A, 'chief_accountant');
     tokenB = await token('rates-ca-b', B, 'chief_accountant');
     clerkA = await token('rates-clerk-a', A, 'ap_clerk');
@@ -67,7 +69,7 @@ describe.skipIf(!integrationEnabled)('exchange rates', () => {
     expect(same.body.error).toMatch(/two different currencies/);
     const unknown = await create({ fromCurrency: 'ZZZ', effectiveAt: '2026-11-01T00:00:00Z' });
     expect(unknown.status).toBe(400);
-    expect(unknown.body.error).toBe('Not an active currency: ZZZ');
+    expect(unknown.body.error).toBe('Not a currency this company uses: ZZZ');
   });
 
   it("shows each company its own rates and the shared ones, never another company's", async () => {

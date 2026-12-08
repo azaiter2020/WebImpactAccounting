@@ -9,10 +9,11 @@ import { amountString, formatAmount } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   JOURNAL_STATUSES, VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
-  getJournal, journalAction, lineAmounts, listCurrencies, suggestRate, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
+  getJournal, journalAction, lineAmounts, suggestRate, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
   reverseJournal, updateJournal,
-  type Journal, type JournalFilter, type JournalForm, type JournalSummary, type Currency, type LineForm, type SuggestedRate, type WorkflowAction,
+  type Journal, type JournalFilter, type JournalForm, type JournalSummary, type LineForm, type SuggestedRate, type WorkflowAction,
 } from '../../lib/journals';
+import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
 

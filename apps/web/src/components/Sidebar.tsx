@@ -15,6 +15,7 @@ const LINKS = [
   { key: 'phase5', href: '/phase5', label: 'Consolidation' },
   { key: 'periods', href: '/periods', label: 'Periods' },
   { key: 'fiscal-years', href: '/fiscal-years', label: 'Fiscal years' },
+  { key: 'currencies', href: '/currencies', label: 'Currencies' },
   { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates' },
   { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation' },
   { key: 'users', href: '/users', label: 'Users' },

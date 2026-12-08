@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
   VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
-  journalActions, journalForm, journalFormProblem, journalRequest, listCurrencies, listJournals, newJournalForm, reverseJournal,
+  journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
 } from './journals';
@@ -226,15 +226,7 @@ describe('the journal form', () => {
   });
 });
 
-describe('currencies and rates', () => {
-  it('lists the active currencies over every page', async () => {
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(reply(200, { currencies: [{ code: 'USD', nameEn: 'Dollar', isActive: true }], nextCursor: 'USD' }))
-      .mockResolvedValueOnce(reply(200, { currencies: [{ code: 'EUR', nameEn: 'Euro', isActive: true }, { code: 'XXX', nameEn: 'Old', isActive: false }], nextCursor: null }));
-    expect((await listCurrencies('tok', fetcher)).map((c) => c.code)).toEqual(['EUR', 'USD']);
-    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/currencies?limit=100&cursor=USD');
-  });
-
+describe('rates', () => {
   it('suggests the latest spot rate on or before the date, else any type, else none', async () => {
     const rate = { rate: 1.15, rateType: 'CLOSING', effectiveAt: '2026-12-01T00:00:00Z', source: 'ECB' };
     const fallback = vi.fn().mockResolvedValueOnce(reply(200, { rates: [] })).mockResolvedValueOnce(reply(200, { rates: [rate] }));

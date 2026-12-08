@@ -21,6 +21,7 @@ describe.skipIf(!integrationEnabled)('/platform/exchange-rates', () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('xr-platform');
+    await data.currencies(T, 'EUR');
     operator = (await login(app, (await data.user('xr-operator', { tenant: T, role: 'platform_operator' })).email)).accessToken;
     admin = (await login(app, (await data.user('xr-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
   });
