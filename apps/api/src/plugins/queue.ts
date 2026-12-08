@@ -5,6 +5,8 @@ import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax
 import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
+import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
+import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
 import { createEmailTransport, deliverPendingEmails, mailTransportSetting } from '../services/email.js';
 
 declare module 'fastify' {
@@ -36,6 +38,7 @@ async function queuePlugin(fastify: any) {
   const queueNames = [
     'depreciation_run',
     'fx_revaluation',
+    'exchange_rate_feed',
     'payroll_accrual',
     'period_close_reminder',
     'email_delivery',
@@ -66,6 +69,20 @@ async function queuePlugin(fastify: any) {
     const today = data?.today ?? new Date().toISOString().slice(0, 10);
     const results = await runScheduledFxRevaluation(fastify, { today, actorId: SYSTEM_ACTOR_ID });
     fastify.log.info({ today, drafted: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled FX revaluation done');
+  }));
+
+  // Weekdays: loads the day's shared rates from the configured provider, if any
+  // (none is set up yet: the feed then does nothing). Each attempt is recorded.
+  boss.work('exchange_rate_feed', eachJob(async (data: { rateDate?: string }) => {
+    const provider = configuredRateProvider(feedSetting());
+    if (!provider) {
+      fastify.log.debug('No exchange-rate feed provider is set up: nothing to load');
+      return;
+    }
+    const rateDate = data?.rateDate ?? new Date().toISOString().slice(0, 10);
+    const run = await runRateFeed(fastify.pg.system, provider, { rateDate, requestedBy: null });
+    const log = run.status === 'SUCCEEDED' ? fastify.log.info.bind(fastify.log) : fastify.log.error.bind(fastify.log);
+    log({ provider: run.provider, rateDate, status: run.status, created: run.rates_created, error: run.error }, 'Exchange-rate feed done');
   }));
 
   boss.work('payroll_accrual', { localConcurrency: 2 }, eachJob(async (data: any) => {
@@ -161,6 +178,7 @@ async function queuePlugin(fastify: any) {
   // Scheduled jobs
   await boss.schedule('depreciation_run', '0 2 * * *', {});
   await boss.schedule('fx_revaluation', '0 3 * * *', {});
+  await boss.schedule('exchange_rate_feed', RATE_FEED_SCHEDULE, {});
   await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});

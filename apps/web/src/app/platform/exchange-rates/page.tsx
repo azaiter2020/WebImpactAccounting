@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { RateFeedPanel } from '../../../components/RateFeedPanel';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -120,6 +121,8 @@ export default function SharedRatesPage() {
         {access && !allowed && <p className="error">This screen is for platform operators.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
+
+        {allowed && <RateFeedPanel token={token} onLoaded={reload} />}
 
         {allowed && (
           <section className="panel">

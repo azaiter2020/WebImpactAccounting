@@ -48,6 +48,10 @@ const EnvSchema = z.object({
   MAIL_FROM: z.string().default('Impact ERP <no-reply@impact-erp.local>'),
   // Where links in emails point; defaults to CORS_ORIGIN (the web app).
   APP_URL: z.string().url().optional(),
+
+  // Exchange-rate feed (modules/platform/rate-feed.ts): the registered provider to
+  // load shared rates from each weekday. Unset or 'none': no feed (none is built in yet).
+  EXCHANGE_RATE_FEED_PROVIDER: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

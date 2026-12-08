@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { RATE_USED_SQL } from '../masterdata/rate-usage.js';
-import { Decimal } from 'decimal.js';
+import { insertSharedRates, sharedRateProblems } from './shared-rates.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
@@ -63,11 +63,6 @@ const rateOut = (r: any) => ({
   createdAt: new Date(r.created_at).toISOString(),
 });
 
-/** The stored value of a rate (NUMERIC(19,8)), for comparing a reloaded row with the one on file. */
-const stored = (rate: number | string) => new Decimal(rate).toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed(8);
-const key = (r: { fromCurrency: string; toCurrency: string; rateType: string; effectiveAt: string }) =>
-  `${r.fromCurrency}/${r.toCurrency}/${r.rateType}/${new Date(r.effectiveAt).toISOString()}`;
-
 class Refused extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
     super(String(body['error']));
@@ -107,60 +102,17 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
   }, async (request: any, reply: any) => {
     const { rates, source, sourceReference, isOfficial } = request.body as z.infer<typeof LoadSchema>;
 
-    // Checks that need no database: a pair of two currencies, each rate once in the load.
-    const problems: Array<{ index: number; error: string }> = [];
-    const seen = new Map<string, number>();
-    rates.forEach((r, index) => {
-      if (r.fromCurrency === r.toCurrency) problems.push({ index, error: 'A rate is between two different currencies' });
-      const k = key(r);
-      if (seen.has(k)) problems.push({ index, error: `The same rate as row ${seen.get(k)! + 1} of this load` });
-      else seen.set(k, index);
-    });
-    const codes = [...new Set(rates.flatMap((r) => [r.fromCurrency, r.toCurrency]))];
-    const active = new Set((await fastify.pg.system.query(
-      'SELECT code FROM currency WHERE code = ANY($1::text[]) AND is_active', [codes]
-    )).rows.map((c: any) => c.code.trim()));
-    rates.forEach((r, index) => {
-      const missing = [r.fromCurrency, r.toCurrency].filter((c) => !active.has(c));
-      if (missing.length > 0) problems.push({ index, error: `Not an active currency: ${[...new Set(missing)].join(', ')}` });
-    });
+    const problems = await sharedRateProblems(fastify.pg.system, rates);
     if (problems.length > 0) {
-      reply.code(400).send({ error: `${problems.length} row(s) cannot be loaded; nothing was loaded`, problems: sortProblems(problems) });
+      reply.code(400).send({ error: `${problems.length} row(s) cannot be loaded; nothing was loaded`, problems });
       return;
     }
 
     try {
       const outcome = await fastify.pg.system.transaction(async (client) => {
-        const created: any[] = [];
-        let unchanged = 0;
-        const conflicts: Array<{ index: number; error: string }> = [];
-        for (const [index, r] of rates.entries()) {
-          const inserted = await client.query(
-            `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_by, created_at)
-             VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-             ON CONFLICT ON CONSTRAINT exchange_rate_unique_per_owner DO NOTHING
-             RETURNING ${COLUMNS}`,
-            [r.fromCurrency, r.toCurrency, r.rateType, r.rate, r.effectiveAt, source, sourceReference || null, isOfficial, request.user.userId]
-          );
-          if (inserted.rows.length > 0) {
-            created.push(inserted.rows[0]);
-            continue;
-          }
-          const existing = (await client.query(
-            `SELECT rate::text AS rate FROM exchange_rate
-             WHERE tenant_id IS NULL AND from_currency = $1 AND to_currency = $2 AND rate_type = $3 AND effective_at = $4`,
-            [r.fromCurrency, r.toCurrency, r.rateType, r.effectiveAt]
-          )).rows[0];
-          if (existing && stored(existing.rate) === stored(r.rate)) {
-            unchanged += 1;
-          } else {
-            conflicts.push({
-              index,
-              error: `A shared ${r.rateType} rate ${r.fromCurrency}/${r.toCurrency} at ${new Date(r.effectiveAt).toISOString()} `
-                + `is already ${Number(existing?.rate)}, not ${r.rate}`,
-            });
-          }
-        }
+        const { created, unchanged, conflicts } = await insertSharedRates(client, rates, {
+          source, sourceReference: sourceReference || null, isOfficial, createdBy: request.user.userId,
+        });
         if (conflicts.length > 0) {
           throw new Refused(409, { error: `${conflicts.length} rate(s) differ from the shared rates on file; nothing was loaded`, problems: conflicts });
         }
@@ -238,8 +190,4 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
     }
     reply.code(204).send(null);
   });
-}
-
-function sortProblems(problems: Array<{ index: number; error: string }>) {
-  return [...problems].sort((a, b) => a.index - b.index);
 }
