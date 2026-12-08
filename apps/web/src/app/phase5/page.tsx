@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { NotificationsLink } from '../../components/NotificationsLink';
 
 type Group = { id: string; name: string; functional_currency: string; status: string };
 
@@ -77,6 +78,7 @@ export default function PhaseFivePage() {
           <a href="/inventory">Inventory</a>
           <a href="/phase4">Operations</a>
           <a className="active" href="/phase5">Consolidation</a>
+          <NotificationsLink />
         </nav>
       </aside>
       <main className="main">

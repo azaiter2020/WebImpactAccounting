@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { NotificationsLink } from '../../components/NotificationsLink';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 
@@ -119,6 +120,7 @@ export default function PhaseFourPage() {
           <a href="/cash">Cash</a>
           <a href="/inventory">Inventory</a>
           <a className="active" href="/phase4">Operations</a>
+          <NotificationsLink />
         </nav>
       </aside>
       <main className="main">

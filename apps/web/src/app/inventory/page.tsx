@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { NotificationsLink } from '../../components/NotificationsLink';
 
 type Item = {
   id: string;
@@ -73,6 +74,7 @@ export default function InventoryPage() {
           <a href="/ap">Payables</a>
           <a href="/cash">Cash</a>
           <a className="active" href="/inventory">Inventory</a>
+          <NotificationsLink />
         </nav>
       </aside>
       <main className="main">

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { NotificationsLink } from '../../components/NotificationsLink';
 
 type Customer = {
   id: string;
@@ -69,6 +70,7 @@ export default function ArPage() {
           <a href="/ap">Payables</a>
           <a href="/cash">Cash</a>
           <a href="/inventory">Inventory</a>
+          <NotificationsLink />
         </nav>
       </aside>
       <main className="main">
