@@ -19,6 +19,7 @@ import { arApCashRoutes } from './modules/ar-ap-cash/routes.js';
 import { salesProcurementInventoryRoutes } from './modules/sales-procurement-inventory/routes.js';
 import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-projects/routes.js';
 import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
+import { notificationRoutes } from './modules/notifications/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 import { RequestValidationError } from './utils/request-validation.js';
@@ -153,6 +154,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await fastify.register(salesProcurementInventoryRoutes, { prefix: '/api/v1' });
   await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });
   await fastify.register(consolidationReportingIntegrationsRoutes, { prefix: '/api/v1' });
+  await fastify.register(notificationRoutes, { prefix: '/api/v1' });
 
   // 404 handler
   fastify.setNotFoundHandler((request, reply) => {

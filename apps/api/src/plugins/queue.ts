@@ -3,6 +3,7 @@ import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
 import { runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
+import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -68,10 +69,11 @@ async function queuePlugin(fastify: any) {
     // TODO: payrollAccrualService
   }));
 
-  boss.work('period_close_reminder', { localConcurrency: 1 }, eachJob(async (data: any) => {
-    const { legalEntityId, periodId } = data;
-    fastify.log.info({ legalEntityId, periodId }, 'Sending period close reminder');
-    fastify.log.info({ legalEntityId, periodId }, 'Period close reminder accepted');
+  // Weekdays: reminds whoever can close periods about ended periods still open.
+  boss.work('period_close_reminder', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const results = await runPeriodCloseReminders(fastify, { today });
+    fastify.log.info({ today, reminded: results.filter((r) => r.outcome === 'reminded').length, results }, 'Period close reminders done');
   }));
 
   // Runs each report and saves what it produced (or why it failed).
@@ -142,11 +144,7 @@ async function queuePlugin(fastify: any) {
   await boss.schedule('depreciation_run', '0 2 * * *', {});
   await boss.schedule('fx_revaluation', '0 3 * * *', { legalEntityId: 'all' });
   await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
-  await boss.schedule(
-    'period_close_reminder',
-    '0 9 * * 1-5',
-    { legalEntityId: 'all', periodId: 'current' }
-  );
+  await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
 
   fastify.decorate('queue', boss);
 
