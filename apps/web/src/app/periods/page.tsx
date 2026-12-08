@@ -4,6 +4,8 @@ import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
 import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 import {
   ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, lockBlocker,
   periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
@@ -21,8 +23,7 @@ type Pending =
   | { periodId: string; kind: 'reopen-request' };
 
 export default function PeriodsPage() {
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
   const [periods, setPeriods] = useState<Period[] | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -173,7 +174,7 @@ export default function PeriodsPage() {
           <div className="card"><h2>Unposted journals in open periods</h2><strong>{openUnposted}</strong></div>
         </section>
 
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {message && <p className="success" role="status">{message}</p>}
         {entityId && periods && periods.length === 0 && (

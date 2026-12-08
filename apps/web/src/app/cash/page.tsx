@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Reconciliation = { asOfDate: string; ar: { invoiceCount: number; openBalance: string }; ap: { invoiceCount: number; openBalance: string } };
 
 export default function CashPage() {
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
   async function loadReconciliation() {
     if (!entityId) return;
@@ -33,7 +34,7 @@ export default function CashPage() {
       <Sidebar active="cash" />
       <main className="main">
         <div className="topbar"><h1>Cash and Reconciliation</h1><span className="status">Treasury</span></div>
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {message && <p className="success">{message}</p>}
         <section className="cards">
           <div className="card"><h2>AR open invoices</h2><strong>{reconciliation?.ar.invoiceCount ?? 0}</strong></div>

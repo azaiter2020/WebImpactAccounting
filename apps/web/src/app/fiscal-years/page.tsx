@@ -2,6 +2,8 @@
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 import {
   addPeriod, canDelete, closeFiscalYear, createFiscalYear, deleteFiscalYear, describeResult, describeStates, getFiscalYear, isLocked,
   listEquityAccounts, listFiscalYears, lockFiscalYear, lockYearBlocker, previewFiscalYear, suggestRetainedEarnings, yearEndCloseBlocker,
@@ -19,8 +21,7 @@ type Row =
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function FiscalYearsPage() {
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
   const [years, setYears] = useState<FiscalYear[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -196,7 +197,7 @@ export default function FiscalYearsPage() {
       <main className="main">
         <div className="topbar"><h1>Fiscal years</h1><a className="button secondary" href="/periods">Periods</a></div>
 
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

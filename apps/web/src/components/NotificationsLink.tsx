@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { fetchUnreadCount } from '../lib/notifications';
+import { useSession } from './SessionProvider';
 
 /** Sidebar link to /notifications with the number of unread notifications. */
 export function NotificationsLink({ active = false, unread }: { active?: boolean; unread?: number }) {
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token } = useSession();
   const [fetched, setFetched] = useState<number | null>(null);
 
   useEffect(() => {

@@ -1,6 +1,8 @@
 'use client';
 
+import { userName } from '../lib/session';
 import { NotificationsLink } from './NotificationsLink';
+import { useSession } from './SessionProvider';
 
 const LINKS = [
   { key: 'ar', href: '/ar', label: 'Receivables' },
@@ -18,6 +20,7 @@ export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications';
 
 /** The app's navigation. `unread` overrides the notification badge (the notifications page knows it already). */
 export function Sidebar({ active, unread }: { active: SidebarKey; unread?: number }) {
+  const { ready, session, signOut } = useSession();
   return (
     <aside className="sidebar">
       <div className="brand">Impact ERP</div>
@@ -30,6 +33,19 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
         ))}
         <NotificationsLink active={active === 'notifications'} {...(unread === undefined ? {} : { unread })} />
       </nav>
+      {ready && (
+        <div className="session">
+          {session?.user ? (
+            <>
+              <div title={session.user.email}>{userName(session.user)}</div>
+              <a href="/sign-in">{session.entityName ?? 'Choose an entity'}</a>
+              <button type="button" className="link" onClick={() => void signOut().then(() => globalThis.location.assign('/sign-in'))}>Sign out</button>
+            </>
+          ) : (
+            <a href="/sign-in">{session ? 'Sign in (using the env token)' : 'Sign in'}</a>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

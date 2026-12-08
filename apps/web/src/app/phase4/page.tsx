@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 
@@ -11,8 +13,7 @@ export default function PhaseFourPage() {
   const [tax, setTax] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<SummaryItem[]>([]);
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
   async function loadData() {
     if (!entityId) return;
@@ -115,7 +116,7 @@ export default function PhaseFourPage() {
       <Sidebar active="phase4" />
       <main className="main">
         <div className="topbar"><h1>Assets, Tax, Payroll, and Projects</h1><span className="status">Phase 4</span></div>
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
 
         <div className="nav" style={{ gridTemplateColumns: 'repeat(5, max-content)', marginBottom: 16 }}>

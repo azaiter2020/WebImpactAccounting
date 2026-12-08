@@ -2,6 +2,8 @@
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 import {
   ENDING_SOON_DAYS, defaultEndDate, describeEngagement, displayName, eligibleMembers, endEngagement, endingSoon, engage,
   engagementEndProblem, latestEngagementEnd, listEngagements, listMembers, sortEngagements, type Engagement, type Member,
@@ -13,7 +15,7 @@ type Row = { userId: string; kind: 'renew' | 'confirm-end' };
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function ExternalAuditorsPage() {
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token } = useSession();
   const today = localToday(new Date());
   const [engagements, setEngagements] = useState<Engagement[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -94,7 +96,7 @@ export default function ExternalAuditorsPage() {
       <main className="main">
         <div className="topbar"><h1>External auditors</h1><a className="button secondary" href="/periods">Periods</a></div>
 
-        {!token && <p className="error">Set NEXT_PUBLIC_API_TOKEN to use this screen.</p>}
+        <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

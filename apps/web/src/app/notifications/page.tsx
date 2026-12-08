@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 import {
   afterRead, afterReadAll, fetchNotifications, kindLabel, markAllRead, markRead, notificationLink, timeAgo,
   type Filter, type Notification, type NotificationList,
@@ -13,7 +15,7 @@ function LinkTo({ notification }: { notification: Notification }) {
 }
 
 export default function NotificationsPage() {
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token } = useSession();
   const [filter, setFilter] = useState<Filter>('unread');
   const [list, setList] = useState<NotificationList | null>(null);
   const [error, setError] = useState('');
@@ -78,7 +80,7 @@ export default function NotificationsPage() {
               Mark all as read
             </button>
           </div>
-          {!token && <p className="error">Set NEXT_PUBLIC_API_TOKEN to use this screen.</p>}
+          <SessionNotice needsEntity={false} />
           {error && <p className="error" role="alert">{error}</p>}
           {token && list && list.notifications.length === 0 && (
             <p className="empty">{filter === 'unread' ? 'You have no unread notifications.' : 'You have no notifications.'}</p>

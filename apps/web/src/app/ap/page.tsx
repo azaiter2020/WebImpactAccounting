@@ -2,14 +2,15 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Supplier = { id: string; code: string; name: string; email?: string; is_active: boolean };
 
 export default function ApPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
   async function loadSuppliers() {
     if (!entityId) return;
@@ -59,7 +60,7 @@ export default function ApPage() {
         </section>
         <section className="panel">
           <h2>New supplier</h2>
-          {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+          <SessionNotice />
           {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
           <form className="form" onSubmit={createSupplier}>
             <div className="field"><label htmlFor="code">Supplier code</label><input id="code" name="code" required /></div>

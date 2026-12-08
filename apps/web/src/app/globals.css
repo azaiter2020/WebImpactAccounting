@@ -125,3 +125,13 @@ fieldset.choice label { display: flex; align-items: center; gap: 6px; font-size:
 .explain { color: #475467; max-width: 72ch; margin: 0 0 12px; }
 tr.muted td { color: #98a2b3; }
 td strong + .state { margin-inline-start: 6px; }
+
+/* Sign-in */
+.sign-in { max-width: 480px; margin: 8vh auto; padding: 0 16px; }
+.sign-in h1 { margin-top: 0; }
+.form.single { grid-template-columns: 1fr; }
+.entity-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.entity-list li { display: flex; gap: 12px; align-items: center; }
+.sidebar .session { margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.15); display: grid; gap: 4px; font-size: 13px; }
+.sidebar .session a { color: inherit; }
+button.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; text-align: start; }

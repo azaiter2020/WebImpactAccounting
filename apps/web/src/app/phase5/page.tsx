@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Group = { id: string; name: string; functional_currency: string; status: string };
 
@@ -9,8 +11,7 @@ export default function PhaseFivePage() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [section, setSection] = useState('consolidation');
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
   async function loadGroups() {
     const response = await fetch('/api/v1/consolidation/groups', {
@@ -72,7 +73,7 @@ export default function PhaseFivePage() {
       <Sidebar active="phase5" />
       <main className="main">
         <div className="topbar"><h1>Consolidation, Reporting, and Integrations</h1><span className="status">Phase 5</span></div>
-        {!entityId && <p className="error">NEXT_PUBLIC_ENTITY_ID is optional for tenant-level Phase 5 operations.</p>}
+        <SessionNotice needsEntity={false} />
         {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
         <div className="nav" style={{ gridTemplateColumns: 'repeat(4, max-content)', marginBottom: 16 }}>
           {['consolidation', 'reporting', 'webhooks', 'data'].map((name) => (

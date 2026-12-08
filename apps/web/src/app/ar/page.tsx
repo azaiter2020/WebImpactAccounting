@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Customer = {
   id: string;
@@ -14,8 +16,7 @@ type Customer = {
 export default function ArPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
   async function loadCustomers() {
     if (!entityId) return;
@@ -73,7 +74,7 @@ export default function ArPage() {
         </section>
         <section className="panel">
           <h2>New customer</h2>
-          {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+          <SessionNotice />
           {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
           <form className="form" onSubmit={createCustomer}>
             <div className="field"><label htmlFor="code">Customer code</label><input id="code" name="code" required /></div>

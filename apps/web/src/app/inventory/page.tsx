@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Item = {
   id: string;
@@ -19,8 +21,7 @@ export default function InventoryPage() {
   const [stockValue, setStockValue] = useState('0');
   const [onHandQuantity, setOnHandQuantity] = useState('0');
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
   async function loadInventory() {
     if (!entityId) return;
@@ -70,7 +71,7 @@ export default function InventoryPage() {
       <Sidebar active="inventory" />
       <main className="main">
         <div className="topbar"><h1>Inventory</h1><span className="status">Stock</span></div>
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
         <section className="cards">
           <div className="card"><h2>Items</h2><strong>{items.length}</strong></div>
