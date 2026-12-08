@@ -5,6 +5,7 @@ import {
   loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signOutOnServer, tokenExpiry, type Session,
 } from '../lib/session';
 import { sessionEndedUrl, watchSessionEnded } from '../lib/session-ended';
+import { ACCESS_REFRESH_MS, accessFromToken, loadAccess, sameAccess, type Access } from '../lib/access';
 
 type SessionContext = {
   /** False until the stored session has been read (on the first render in the browser). */
@@ -16,6 +17,8 @@ type SessionContext = {
   /** Replaces the session (after signing in or choosing an entity) and stores it for this tab. */
   setSession: (session: Session | null) => void;
   signOut: () => Promise<void>;
+  /** The roles and permissions held now (GET /me, kept fresh); the token's copy until it answers; null when unknown. */
+  access: Access | null;
 };
 
 const Context = createContext<SessionContext | null>(null);
@@ -25,6 +28,7 @@ const store = () => globalThis.sessionStorage;
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [session, setSessionState] = useState<Session | null>(null);
+  const [access, setAccess] = useState<Access | null>(null);
 
   const setSession = useCallback((next: Session | null) => {
     saveSession(store(), next && next.refreshToken ? next : null);
@@ -56,16 +60,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => globalThis.clearTimeout(timer);
   }, [session, setSession]);
 
+  // Keep the menu in step with the roles held now: read /me on load, after each token
+  // refresh, when the tab is shown again, and every minute while it is open.
+  const accessToken = session?.user?.passwordChangeRequired ? '' : session?.accessToken ?? '';
+  useEffect(() => {
+    if (!accessToken) { setAccess(null); return; }
+    let current = true;
+    const keep = (next: Access | null) => { if (current) setAccess((prev) => (sameAccess(prev, next) ? prev : next)); };
+    keep(accessFromToken(accessToken));
+    const reload = () => { loadAccess(accessToken).then(keep, () => undefined); };
+    reload();
+    const timer = globalThis.setInterval(reload, ACCESS_REFRESH_MS);
+    const onVisible = () => { if (globalThis.document.visibilityState === 'visible') reload(); };
+    globalThis.document.addEventListener('visibilitychange', onVisible);
+    globalThis.addEventListener('focus', reload);
+    return () => {
+      current = false;
+      globalThis.clearInterval(timer);
+      globalThis.document.removeEventListener('visibilitychange', onVisible);
+      globalThis.removeEventListener('focus', reload);
+    };
+  }, [accessToken]);
+
   const signOut = useCallback(async () => {
     if (session) await signOutOnServer(session).catch(() => undefined);
     setSession(null);
   }, [session, setSession]);
 
   const value = useMemo<SessionContext>(() => ({
-    ready, session, setSession, signOut,
+    ready, session, setSession, signOut, access,
     token: session?.user?.passwordChangeRequired ? '' : session?.accessToken ?? '',
     entityId: session?.entityId ?? '',
-  }), [ready, session, setSession, signOut]);
+  }), [ready, session, setSession, signOut, access]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

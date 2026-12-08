@@ -475,6 +475,8 @@ export async function identityRoutes(fastify: any) {
             status: z.string(),
             tenantId: z.guid(),
             roles: z.array(z.string()),
+            /** The tenant-wide permissions held now ('module.action'), for showing only what the user may use. */
+            permissions: z.array(z.string()),
             createdAt: z.string(),
             passwordChangeRequired: z.boolean(),
           }),
@@ -505,6 +507,8 @@ export async function identityRoutes(fastify: any) {
         status: u.status,
         tenantId,
         roles: u.roles,
+        // Current grants (middleware/tenant-context.ts), not the token's copy.
+        permissions: (request as any).user.permissions,
         createdAt: toIso(u.created_at),
       });
     });

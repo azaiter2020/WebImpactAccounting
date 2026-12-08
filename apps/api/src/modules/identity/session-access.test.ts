@@ -87,9 +87,16 @@ describe.skipIf(!integrationEnabled)('per-request access check', () => {
     expect((await call(app, 'PATCH', `/users/${user.id}`, { token: admin, body: { roles: [await roleId('finance_director')] } })).status).toBe(200);
     expect(await users()).toBe(200);
 
+    // /me reports the grants held now, for the web app's menu.
+    const me = await call(app, 'GET', '/me', { token: user.token });
+    expect(me.body.roles).toEqual(['finance_director']);
+    expect(me.body.permissions).toContain('identity.user.read');
+
     // An assignment that has expired no longer counts.
     await data.owner.query(`UPDATE role_assignment SET expires_at = NOW() - interval '1 minute' WHERE user_id = $1`, [user.id]);
     expect(await users()).toBe(403);
+    const after = await call(app, 'GET', '/me', { token: user.token });
+    expect(after.body).toMatchObject({ roles: [], permissions: [] });
   });
 
   it('checks platform routes against the roles held now', async () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { canOpen } from '../lib/access';
 import { userName } from '../lib/session';
 import { NotificationsLink } from './NotificationsLink';
 import { useSession } from './SessionProvider';
@@ -19,14 +20,19 @@ const LINKS = [
 
 export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications' | 'account';
 
-/** The app's navigation. `unread` overrides the notification badge (the notifications page knows it already). */
+/**
+ * The app's navigation: the screens the user's current roles open (all of them until
+ * those are known), plus the one being shown. `unread` overrides the notification badge
+ * (the notifications page knows it already).
+ */
 export function Sidebar({ active, unread }: { active: SidebarKey; unread?: number }) {
-  const { ready, session, signOut } = useSession();
+  const { ready, session, signOut, access } = useSession();
+  const links = LINKS.filter((link) => link.key === active || canOpen(link.href, access));
   return (
     <aside className="sidebar">
       <div className="brand">Impact ERP</div>
       <nav className="nav">
-        {LINKS.map((link) => (
+        {links.map((link) => (
           <a key={link.key} href={link.href} className={active === link.key ? 'active' : undefined}
             aria-current={active === link.key ? 'page' : undefined}>
             {link.label}
