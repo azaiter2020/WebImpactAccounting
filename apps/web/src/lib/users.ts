@@ -13,6 +13,17 @@ export type User = {
   createdAt: string;
 };
 
+/** Someone removed from this company (GET /users/removed). */
+export type RemovedUser = { id: string; email: string; firstName: string; lastName: string; removedAt: string };
+
+/** A refused user creation; `removedUserId` when the email belongs to someone removed from this company. */
+export class CreateUserError extends Error {
+  constructor(message: string, readonly removedUserId: string | null = null) {
+    super(message);
+    this.name = 'CreateUserError';
+  }
+}
+
 export type Role = { id: string; name: string; description: string | null; isSystem: boolean };
 
 export type NewUser = { email: string; firstName: string; lastName: string; password?: string; roles: string[] };
@@ -76,7 +87,33 @@ export async function listRoles(token: string, fetcher: Fetch = fetch): Promise<
 export async function createUser(token: string, input: NewUser, fetcher: Fetch = fetch): Promise<{ id: string; email: string; status: string }> {
   const body = { ...input, ...(input.password ? {} : { password: undefined }) };
   const response = await fetcher('/api/v1/users', { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
-  if (!response.ok) throw await failure(response, 'Unable to create the user');
+  if (!response.ok) {
+    if (response.status === 409) {
+      const body = await response.clone().json().catch(() => null);
+      if (typeof body?.removedUserId === 'string') {
+        throw new CreateUserError(typeof body.error === 'string' ? body.error : 'This person was removed from this company', body.removedUserId);
+      }
+    }
+    throw new CreateUserError((await failure(response, 'Unable to create the user')).message);
+  }
+  return response.json();
+}
+
+/** People removed from this company, most recently removed first. */
+export async function listRemovedUsers(token: string, fetcher: Fetch = fetch): Promise<RemovedUser[]> {
+  const response = await fetcher('/api/v1/users/removed', { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load removed users');
+  return (await response.json()).users;
+}
+
+/** Re-adds someone removed from this company, with these role ids (their earlier roles do not come back). */
+export async function restoreUser(
+  token: string, id: string, roles: string[], fetcher: Fetch = fetch
+): Promise<{ id: string; email: string; status: string; roles: string[] }> {
+  const response = await fetcher(`/api/v1/users/${encodeURIComponent(id)}/restore`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify({ roles }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to re-add the user');
   return response.json();
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
+  CreateUserError, assignableRoles, createUser, listRemovedUsers, restoreUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
   selfLockoutWarning,
   updateUser, type Role, type User,
 } from './users';
@@ -138,5 +138,33 @@ describe('removing a user', () => {
     expect(removeBlocker(admin, 'me', [admin, clerk, user({ id: 'b', roles: ['tenant_admin'] })])).toBeNull();
     expect(removeBlocker(clerk, 'me', [admin, clerk])).toBeNull();
     expect(removeBlocker(clerk, null, [clerk])).toBeNull();
+  });
+});
+
+describe('re-adding a removed user', () => {
+  it('lists removed people and re-adds one with roles', async () => {
+    const removed = { id: 'u1', email: 'a@x.test', firstName: 'A', lastName: 'B', removedAt: '2026-12-08T09:00:00.000Z' };
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { users: [removed] }))
+      .mockImplementationOnce(async () => reply(200, { id: 'u1', email: 'a@x.test', status: 'ACTIVE', roles: ['cashier'] }));
+    expect(await listRemovedUsers('tok', fetcher)).toEqual([removed]);
+    expect((await restoreUser('tok', 'u1', ['r9'], fetcher)).roles).toEqual(['cashier']);
+    expect(fetcher.mock.calls.map((c) => [c[0], c[1].method ?? 'GET', c[1].body])).toEqual([
+      ['/api/v1/users/removed', 'GET', undefined],
+      ['/api/v1/users/u1/restore', 'POST', '{"roles":["r9"]}'],
+    ]);
+    const refused = vi.fn().mockImplementation(async () => reply(404, { error: 'No removed user with this id in this company' }));
+    await expect(restoreUser('tok', 'u1', [], refused)).rejects.toThrow('No removed user');
+  });
+
+  it('tells when the email of a new user belongs to someone removed', async () => {
+    const removed = vi.fn().mockImplementation(async () => reply(409, { error: 'This person was removed from this company', removedUserId: 'u1' }));
+    const error = await createUser('tok', { email: 'a@x.test', firstName: 'A', lastName: 'B', roles: [] }, removed).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CreateUserError);
+    expect((error as CreateUserError).removedUserId).toBe('u1');
+    const taken = vi.fn().mockImplementation(async () => reply(400, { error: 'Email already registered' }));
+    const other = await createUser('tok', { email: 'a@x.test', firstName: 'A', lastName: 'B', roles: [] }, taken).catch((e: unknown) => e);
+    expect((other as CreateUserError).message).toBe('Email already registered');
+    expect((other as CreateUserError).removedUserId).toBeNull();
   });
 });

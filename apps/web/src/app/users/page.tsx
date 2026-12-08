@@ -5,7 +5,7 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import {
-  MANAGED_ELSEWHERE, MIN_PASSWORD_LENGTH, STATUS_LABELS, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
+  CreateUserError, MANAGED_ELSEWHERE, listRemovedUsers, restoreUser, type RemovedUser, MIN_PASSWORD_LENGTH, STATUS_LABELS, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
   newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
 } from '../../lib/users';
 
@@ -27,27 +27,36 @@ export default function UsersPage() {
   // A generated temporary password, shown once until dismissed.
   const [revealed, setRevealed] = useState<{ userId: string; email: string; password: string } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removed, setRemoved] = useState<RemovedUser[]>([]);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  // Set when the new-user form's email belongs to someone removed from this company.
+  const [removedMatch, setRemovedMatch] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
   async function reload() {
-    const [loadedUsers, loadedRoles] = await Promise.all([listUsers(token), listRoles(token)]);
+    const [loadedUsers, loadedRoles, loadedRemoved] = await Promise.all([listUsers(token), listRoles(token), listRemovedUsers(token)]);
     setUsers(loadedUsers);
     setRoles(loadedRoles);
+    setRemoved(loadedRemoved);
   }
 
   useEffect(() => {
     if (!token) return;
     let current = true;
-    Promise.all([listUsers(token), listRoles(token)]).then(
-      ([loadedUsers, loadedRoles]) => { if (current) { setUsers(loadedUsers); setRoles(loadedRoles); } },
+    Promise.all([listUsers(token), listRoles(token), listRemovedUsers(token)]).then(
+      ([loadedUsers, loadedRoles, loadedRemoved]) => {
+        if (current) { setUsers(loadedUsers); setRoles(loadedRoles); setRemoved(loadedRemoved); }
+      },
       (e: unknown) => { if (current) setError(message(e, 'Unable to load users')); },
     );
     return () => { current = false; };
   }, [token]);
 
-  async function run(work: () => Promise<string>, fallback: string) {
+  async function run(work: () => Promise<string>, fallback: string, onError?: (e: unknown) => void) {
     setBusy(true);
     setError('');
+    setRemovedMatch(null);
     setNotice('');
     try {
       setNotice(await work());
@@ -55,6 +64,7 @@ export default function UsersPage() {
       return true;
     } catch (e) {
       setError(message(e, fallback));
+      onError?.(e);
       return false;
     } finally {
       setBusy(false);
@@ -74,8 +84,26 @@ export default function UsersPage() {
       return form.password
         ? `${created.email} can now sign in with the password you set.`
         : `${created.email} was added without a password: they cannot sign in until one is set (npm run dev:user -- --email ${created.email}).`;
-    }, 'Unable to create the user');
+    }, 'Unable to create the user', (e) => { if (e instanceof CreateUserError && e.removedUserId) setRemovedMatch(e.removedUserId); });
     if (ok) { setForm(EMPTY_FORM); setAdding(false); }
+  }
+
+  /** Opens the re-add panel for a removed person, keeping the roles picked in the new-user form. */
+  function offerRestore(id: string) {
+    setAdding(false);
+    setShowRemoved(true);
+    setRestoring(id);
+    setError('');
+    setNotice('');
+    setRemovedMatch(null);
+  }
+
+  async function restore(person: RemovedUser, roleIdList: string[]) {
+    const ok = await run(async () => {
+      const result = await restoreUser(token, person.id, roleIdList);
+      return `${displayName(person)} is back in this company${result.roles.length ? '' : ', with no role yet'}.`;
+    }, 'Unable to re-add the user');
+    if (ok) { setRestoring(null); setForm(EMPTY_FORM); }
   }
 
   async function save(user: User, changes: UserChanges) {
@@ -144,7 +172,12 @@ export default function UsersPage() {
         </div>
 
         <SessionNotice needsEntity={false} />
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+            {removedMatch && <> <button className="button secondary" type="button" onClick={() => offerRestore(removedMatch)}>Re-add them</button></>}
+          </p>
+        )}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {adding && (
@@ -240,6 +273,44 @@ export default function UsersPage() {
             </div>
           )}
         </section>
+
+        {removed.length > 0 && (
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Removed from this company ({removed.length})</h2>
+              <button className="button secondary" type="button" aria-expanded={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
+                {showRemoved ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            {showRemoved && (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Person</th><th>Removed</th><th aria-label="Actions" /></tr></thead>
+                  <tbody>
+                    {removed.map((person) => (
+                      <Fragment key={person.id}>
+                        <tr className="muted">
+                          <td><strong>{displayName(person)}</strong><br /><span className="muted">{person.email}</span></td>
+                          <td>{new Date(person.removedAt).toLocaleString()}</td>
+                          <td className="row-actions">
+                            <button className="button secondary" type="button" disabled={!token || busy} aria-expanded={restoring === person.id}
+                              onClick={() => { setError(''); setNotice(''); setRestoring(restoring === person.id ? null : person.id); }}>Re-add</button>
+                          </td>
+                        </tr>
+                        {restoring === person.id && (
+                          <tr className="inline-row"><td colSpan={3}>
+                            <RestoreUser person={person} assignable={assignable} initialRoles={form.roles} busy={busy}
+                              onRestore={(ids) => void restore(person, ids)} onCancel={() => setRestoring(null)} />
+                          </td></tr>
+                        )}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
       </main>
     </div>
   );
@@ -378,6 +449,26 @@ function RemoveUser({ user, blocker, busy, onRemove, onCancel }: {
       </p>
       <div className="actions">
         <button className="button danger" type="submit" disabled={busy}>Remove from company</button>
+        <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function RestoreUser({ person, assignable, initialRoles, busy, onRestore, onCancel }: {
+  person: RemovedUser; assignable: Role[]; initialRoles: string[]; busy: boolean;
+  onRestore: (roleIds: string[]) => void; onCancel: () => void;
+}) {
+  const [selected, setSelected] = useState(initialRoles.filter((id) => assignable.some((r) => r.id === id)));
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); onRestore(selected); }}>
+      <p className="field full">
+        Re-add <strong>{displayName(person)}</strong> ({person.email}) to this company? They sign in with their existing password.
+        {' '}The roles they had before are not given back: choose them again.
+      </p>
+      <RolePicker idPrefix={`rs-${person.id}`} roles={assignable} selected={selected} onChange={setSelected} />
+      <div className="actions">
+        <button className="button" type="submit" disabled={busy}>{selected.length ? 'Re-add' : 'Re-add with no role'}</button>
         <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
