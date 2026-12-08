@@ -5,6 +5,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
+import { CurrencySelect } from '../../components/CurrencySelect';
 
 type Supplier = { id: string; code: string; name: string; email?: string; is_active: boolean };
 
@@ -35,7 +36,7 @@ export default function ApPage() {
         code: form.get('code'),
         name: form.get('name'),
         email: form.get('email') || undefined,
-        currency: form.get('currency') || 'LBP',
+        currency: form.get('currency') || undefined,
         paymentTermDays: Number(form.get('paymentTermDays') || 0),
         withholdingTaxRate: Number(form.get('withholdingTaxRate') || 0),
       }),
@@ -67,7 +68,7 @@ export default function ApPage() {
             <div className="field"><label htmlFor="code">Supplier code</label><input id="code" name="code" required /></div>
             <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
             <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" /></div>
-            <div className="field"><label htmlFor="currency">Currency</label><input id="currency" name="currency" defaultValue="LBP" /></div>
+            <CurrencySelect id="currency" label="Usual currency" />
             <div className="field"><label htmlFor="paymentTermDays">Payment terms (days)</label><input id="paymentTermDays" name="paymentTermDays" type="number" min="0" defaultValue="30" /></div>
             <div className="field"><label htmlFor="withholdingTaxRate">Withholding tax (%)</label><input id="withholdingTaxRate" name="withholdingTaxRate" type="number" min="0" max="100" step="0.01" defaultValue="0" /></div>
             <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create supplier</button></div>

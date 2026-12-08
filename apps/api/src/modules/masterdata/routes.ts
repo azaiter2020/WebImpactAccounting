@@ -85,6 +85,8 @@ export async function masterdataRoutes(fastify: any) {
     entityCurrency: z.boolean(),
     /** Active accounts of the company limited to it: it stays in use while there are any. */
     restrictedAccounts: z.number().int(),
+    /** Active cash and bank accounts of the company in it: it stays in use while there are any. */
+    cashAccounts: z.number().int(),
   });
   const currencySelect = (tenant: string) => `
     SELECT c.code, c.name_en, c.name_ar, c.symbol, c.minor_units, c.precision, c.is_active,
@@ -93,7 +95,8 @@ export async function masterdataRoutes(fastify: any) {
            (SELECT count(*) FROM account a
               JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
               JOIN legal_entity e ON e.id = coa.legal_entity_id
-            WHERE e.tenant_id = ${tenant} AND a.currency_restriction = c.code AND a.is_active)::int AS restricted_accounts
+            WHERE e.tenant_id = ${tenant} AND a.currency_restriction = c.code AND a.is_active)::int AS restricted_accounts,
+           (SELECT count(*) FROM cash_account ca WHERE ca.tenant_id = ${tenant} AND ca.currency = c.code AND ca.is_active)::int AS cash_accounts
     FROM currency c`;
   const currencyOut = (c: any) => ({
     code: c.code.trim(),
@@ -106,6 +109,7 @@ export async function masterdataRoutes(fastify: any) {
     enabled: c.enabled,
     entityCurrency: c.entity_currency,
     restrictedAccounts: c.restricted_accounts,
+    cashAccounts: c.cash_accounts,
   });
 
   // The active catalogue, with what the company uses. ?enabled=true: only those (for pickers).
@@ -159,7 +163,8 @@ export async function masterdataRoutes(fastify: any) {
 
   // Starts or stops the company using a currency. Stopping hides it from new entries;
   // what was recorded in it stays. An entity's base currency stays in use, and so
-  // does a currency an active account takes only (the account would be unusable).
+  // does a currency an active account takes only (the account would be unusable),
+  // or an active cash or bank account is in.
   fastify.put('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
@@ -203,6 +208,16 @@ export async function masterdataRoutes(fastify: any) {
         const codes = accounts.rows.map((a: { code: string }) => a.code).join(', ');
         const more = current.restricted_accounts > accounts.rows.length ? ` and ${current.restricted_accounts - accounts.rows.length} more` : '';
         reply.code(409).send({ error: `${code} stays in use: accounts ${codes}${more} take only ${code}. Deactivate them first.` });
+        return;
+      }
+      if (current.cash_accounts > 0) {
+        const cash = await fastify.pg.query(
+          'SELECT code FROM cash_account WHERE tenant_id = $1 AND currency = $2 AND is_active ORDER BY code LIMIT 3',
+          [tenantId, code]
+        );
+        const codes = cash.rows.map((a: { code: string }) => a.code).join(', ');
+        const more = current.cash_accounts > cash.rows.length ? ` and ${current.cash_accounts - cash.rows.length} more` : '';
+        reply.code(409).send({ error: `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.` });
         return;
       }
       await fastify.pg.query('DELETE FROM tenant_currency WHERE tenant_id = $1 AND currency_code = $2', [tenantId, code]);

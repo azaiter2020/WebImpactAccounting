@@ -40,7 +40,7 @@ describe.skipIf(!integrationEnabled)('audit trail', () => {
       const code = `AUD-C-${Date.now()}`;
       const res = await call(app, 'POST', `/entities/${A.entityId}/customers`, {
         token: adminToken,
-        body: { code, name: 'Audit Customer', currency: 'LBP', paymentTermDays: 30 },
+        body: { code, name: 'Audit Customer', currency: 'USD', paymentTermDays: 30 },
       });
       expect(res.status).toBe(201);
 
@@ -163,7 +163,7 @@ describe.skipIf(!integrationEnabled)('audit trail', () => {
         Array.from({ length: 20 }, (_, i) =>
           call(app, 'POST', `/entities/${A.entityId}/customers`, {
             token: adminToken,
-            body: { code: `AUD-P-${Date.now()}-${i}`, name: `Parallel ${i}`, currency: 'LBP', paymentTermDays: 30 },
+            body: { code: `AUD-P-${Date.now()}-${i}`, name: `Parallel ${i}`, currency: 'USD', paymentTermDays: 30 },
           })
         )
       );

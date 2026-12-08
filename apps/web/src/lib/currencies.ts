@@ -19,6 +19,8 @@ export type Currency = {
   entityCurrency: boolean;
   /** Active accounts limited to it: it stays in use while there are any. */
   restrictedAccounts: number;
+  /** Active cash and bank accounts in it: it stays in use while there are any. */
+  cashAccounts: number;
 };
 
 type Fetch = typeof fetch;
@@ -81,6 +83,10 @@ export function lockedReason(currency: Currency): string | null {
   if (currency.restrictedAccounts > 0) {
     const n = currency.restrictedAccounts;
     return `${n} active ${n === 1 ? 'account takes' : 'accounts take'} only ${currency.code}: deactivate ${n === 1 ? 'it' : 'them'} first`;
+  }
+  if (currency.cashAccounts > 0) {
+    const n = currency.cashAccounts;
+    return `${n} active cash ${n === 1 ? 'account is' : 'accounts are'} in ${currency.code}: deactivate ${n === 1 ? 'it' : 'them'} first`;
   }
   return null;
 }

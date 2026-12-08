@@ -38,7 +38,7 @@ describe.skipIf(!integrationEnabled)('ERP API smoke', () => {
         code: `INT-C-${stamp}`,
         name: `Integration Customer ${stamp}`,
         email: `integration-${stamp}@test.invalid`,
-        currency: 'LBP',
+        currency: 'USD',
         paymentTermDays: 30,
         creditLimit: 100000,
       },
@@ -53,7 +53,7 @@ describe.skipIf(!integrationEnabled)('ERP API smoke', () => {
   it('creates a supplier and an inventory item', async () => {
     const supplier = await call(app, 'POST', `/entities/${tenant.entityId}/suppliers`, {
       token,
-      body: { code: `INT-S-${stamp}`, name: `Integration Supplier ${stamp}`, currency: 'LBP', paymentTermDays: 30 },
+      body: { code: `INT-S-${stamp}`, name: `Integration Supplier ${stamp}`, currency: 'USD', paymentTermDays: 30 },
     });
     expect(supplier.status).toBe(201);
 

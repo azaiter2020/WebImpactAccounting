@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
@@ -15,7 +16,7 @@ const CustomerSchema = z.object({
   taxId: z.string().max(100).optional(),
   email: z.string().email().optional(),
   phone: z.string().max(50).optional(),
-  currency: z.string().length(3).optional(),
+  currency: z.string().length(3).toUpperCase().optional(),
   paymentTermDays: z.number().int().min(0).default(0),
   creditLimit: z.number().min(0).default(0),
   accountId: z.string().uuid().optional(),
@@ -29,7 +30,7 @@ const CashAccountSchema = z.object({
   code: z.string().min(1).max(50),
   name: z.string().min(1).max(255),
   accountType: z.enum(['CASH', 'BANK']),
-  currency: z.string().length(3),
+  currency: z.string().length(3).toUpperCase(),
   glAccountId: z.string().uuid(),
   bankName: z.string().max(255).optional(),
   iban: z.string().max(100).optional(),
@@ -49,7 +50,7 @@ const ArInvoiceSchema = z.object({
   invoiceNumber: z.string().min(1).max(100),
   invoiceDate: dateSchema,
   dueDate: dateSchema,
-  currency: z.string().length(3),
+  currency: z.string().length(3).toUpperCase(),
   lines: z.array(InvoiceLineSchema).min(1),
   arAccountId: z.string().uuid(),
   taxAccountId: z.string().uuid().optional(),
@@ -62,7 +63,7 @@ const ApInvoiceSchema = z.object({
   supplierReference: z.string().max(255).optional(),
   invoiceDate: dateSchema,
   dueDate: dateSchema,
-  currency: z.string().length(3),
+  currency: z.string().length(3).toUpperCase(),
   lines: z.array(InvoiceLineSchema).min(1),
   apAccountId: z.string().uuid(),
   taxAccountId: z.string().uuid().optional(),
@@ -73,7 +74,7 @@ const ReceiptSchema = z.object({
   customerId: z.string().uuid(),
   receiptNumber: z.string().min(1).max(100),
   receiptDate: dateSchema,
-  currency: z.string().length(3),
+  currency: z.string().length(3).toUpperCase(),
   amount: amountSchema,
   paymentMethod: z.string().min(1).max(50),
   cashAccountId: z.string().uuid(),
@@ -89,7 +90,7 @@ const PaymentSchema = z.object({
   supplierId: z.string().uuid(),
   paymentNumber: z.string().min(1).max(100),
   paymentDate: dateSchema,
-  currency: z.string().length(3),
+  currency: z.string().length(3).toUpperCase(),
   amount: amountSchema,
   paymentMethod: z.string().min(1).max(50),
   cashAccountId: z.string().uuid(),
@@ -115,6 +116,18 @@ export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mo
   const subtotal = Money.sum(lineAmounts.map((l) => l.net));
   const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
   return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
+}
+
+/**
+ * Replies 400 and returns true when one of the currencies is not one the company
+ * uses (masterdata/currencies-in-use.ts). Documents, parties and cash accounts
+ * are created only in the company's currencies; what was recorded stays.
+ */
+async function refuseCurrencyNotInUse(fastify: FastifyInstance, request: any, reply: any, codes: Array<string | undefined>): Promise<boolean> {
+  const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, codes.filter((c): c is string => Boolean(c)));
+  if (notInUse.length === 0) return false;
+  reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+  return true;
 }
 
 async function createPostedJournal(
@@ -225,6 +238,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ar.customer.create')] },
     async (request, reply) => {
       const body = parseRequest(CustomerSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const result = await fastify.pg.query(
         `INSERT INTO customer (
           tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
@@ -258,6 +272,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ap.supplier.create')] },
     async (request, reply) => {
       const body = parseRequest(SupplierSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const result = await fastify.pg.query(
         `INSERT INTO supplier (
           tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
@@ -291,6 +306,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request, reply) => {
       const body = parseRequest(CashAccountSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const result = await fastify.pg.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
@@ -311,6 +327,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => {
       const body = parseRequest(ArInvoiceSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
 
       const invoice = await fastify.pg.transaction(async (client) => {
@@ -431,6 +448,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => {
       const body = parseRequest(ApInvoiceSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const invoice = await fastify.pg.transaction(async (client) => {
         const existing = await client.query(
@@ -542,6 +560,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
     async (request, reply) => {
       const body = parseRequest(ReceiptSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const allocations = body.allocations || [];
       const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
       const amount = Money.round(body.amount);
@@ -628,6 +647,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
     async (request, reply) => {
       const body = parseRequest(PaymentSchema, request.body);
+      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const allocations = body.allocations || [];
       const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
       const amount = Money.round(body.amount);

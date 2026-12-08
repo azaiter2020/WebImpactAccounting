@@ -5,6 +5,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
+import { CurrencySelect } from '../../components/CurrencySelect';
 
 type Customer = {
   id: string;
@@ -49,7 +50,7 @@ export default function ArPage() {
         code: form.get('code'),
         name: form.get('name'),
         email: form.get('email') || undefined,
-        currency: form.get('currency') || 'LBP',
+        currency: form.get('currency') || undefined,
         paymentTermDays: Number(form.get('paymentTermDays') || 0),
         creditLimit: Number(form.get('creditLimit') || 0),
       }),
@@ -81,7 +82,7 @@ export default function ArPage() {
             <div className="field"><label htmlFor="code">Customer code</label><input id="code" name="code" required /></div>
             <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
             <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" /></div>
-            <div className="field"><label htmlFor="currency">Currency</label><input id="currency" name="currency" defaultValue="LBP" /></div>
+            <CurrencySelect id="currency" label="Usual currency" />
             <div className="field"><label htmlFor="paymentTermDays">Payment terms (days)</label><input id="paymentTermDays" name="paymentTermDays" type="number" min="0" defaultValue="30" /></div>
             <div className="field"><label htmlFor="creditLimit">Credit limit</label><input id="creditLimit" name="creditLimit" type="number" min="0" step="0.01" defaultValue="0" /></div>
             <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create customer</button></div>

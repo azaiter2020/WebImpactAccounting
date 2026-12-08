@@ -63,7 +63,7 @@ export default function CurrenciesPage() {
           <h2>This company&apos;s currencies</h2>
           <p className="muted">
             Journals and <Link href="/exchange-rates">exchange rates</Link> take only the currencies this company uses.
-            {' '}The base currency of each legal entity is always in use, and so is a currency an active account takes only. Stopping a currency hides it from new entries;
+            {' '}The base currency of each legal entity is always in use, and so is a currency an active account takes only or a cash account is in. Stopping a currency hides it from new entries;
             {' '}what was recorded in it stays. The list of currencies itself is kept by the platform for every company.
           </p>
           <div className="inline-form">
@@ -103,7 +103,7 @@ export default function CurrenciesPage() {
                           ) : (
                             <span>
                               {c.enabled ? 'In use' : 'Not used'}
-                              {locked && <span className="status" title={locked}>{c.entityCurrency ? 'Entity currency' : 'Used by accounts'}</span>}
+                              {locked && <span className="status" title={locked}>{c.entityCurrency ? 'Entity currency' : c.restrictedAccounts > 0 ? 'Used by accounts' : 'Used by cash accounts'}</span>}
                             </span>
                           )}
                         </td>

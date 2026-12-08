@@ -6,7 +6,7 @@ const reply = (status: number, body?: unknown) =>
 
 const currency = (code: string, over: Partial<Currency> = {}): Currency => ({
   code, nameEn: `${code} name`, nameAr: null, symbol: null, minorUnits: 2, precision: 4,
-  isActive: true, enabled: false, entityCurrency: false, restrictedAccounts: 0, ...over,
+  isActive: true, enabled: false, entityCurrency: false, restrictedAccounts: 0, cashAccounts: 0, ...over,
 });
 
 describe('currencies', () => {
@@ -35,6 +35,7 @@ describe('currencies', () => {
     expect(lockedReason(currency('USD', { entityCurrency: true, enabled: true }))).toMatch(/always in use/);
     expect(lockedReason(currency('EUR', { enabled: true }))).toBeNull();
     expect(lockedReason(currency('CHF', { enabled: true, restrictedAccounts: 2 }))).toBe('2 active accounts take only CHF: deactivate them first');
+    expect(lockedReason(currency('EUR', { enabled: true, cashAccounts: 1 }))).toBe('1 active cash account is in EUR: deactivate it first');
   });
 
   it('puts the currencies in use first and searches code and names', () => {
