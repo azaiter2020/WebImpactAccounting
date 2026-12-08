@@ -13,8 +13,8 @@ env:
   NODE_VERSION: '22'
 # Service images are written out below: GitHub does not allow the env context in
 # jobs.<id>.services, and rejects the whole file if it is used there. PostgreSQL
-# 16 matches the client tools on ubuntu-latest (pg_dump must be at least as new
-# as the server for the rehearsal); Redis 7 matches docker-compose.
+# 16 matches the local development database (the backup rehearsal runs its own
+# postgres:16 client tools); Redis 7 matches docker-compose.
 
 jobs:
   lint-and-typecheck:
@@ -143,8 +143,12 @@ jobs:
         run: |
           node packages/db/dist/migrate.js up
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/smoke-seed.sql
+      # With the server's own client tools: the runner's pg_dump is newer and
+      # writes settings (transaction_timeout) that PostgreSQL 16 can't restore.
       - name: Back up, restore and verify
-        run: bash scripts/backup-restore-rehearsal.sh
+        run: >-
+          docker run --rm --network host -v "$PWD:/work" -w /work -e DATABASE_URL
+          postgres:16 bash scripts/backup-restore-rehearsal.sh
 
   build:
     name: Build
