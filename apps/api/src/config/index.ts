@@ -50,7 +50,8 @@ const EnvSchema = z.object({
   APP_URL: z.string().url().optional(),
 
   // Exchange-rate feed (modules/platform/rate-feed.ts): the registered provider to
-  // load shared rates from each weekday. Unset or 'none': no feed (none is built in yet).
+  // load shared rates from each weekday: 'ecb' (European Central Bank reference
+  // rates). Unset or 'none': no feed.
   EXCHANGE_RATE_FEED_PROVIDER: z.string().optional(),
 });
 

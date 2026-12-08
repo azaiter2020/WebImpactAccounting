@@ -1,3 +1,4 @@
+import { ecbProvider } from './providers/ecb.js';
 import { insertSharedRates, sharedRateProblems, type SharedRateRow } from './shared-rates.js';
 
 /**
@@ -6,9 +7,9 @@ import { insertSharedRates, sharedRateProblems, type SharedRateRow } from './sha
  * CLOSING, all or none, as a platform operator's load is. Each attempt is
  * recorded in exchange_rate_feed_run.
  *
- * No provider is built in or configured: which source to use is still to be
- * decided. EXCHANGE_RATE_FEED_PROVIDER names one registered with
- * registerRateProvider; unset, the feed does nothing. LBP is never taken from
+ * Built in: 'ecb' (providers/ecb.ts, European Central Bank reference rates).
+ * EXCHANGE_RATE_FEED_PROVIDER names the one to use (registered with
+ * registerRateProvider); unset, the feed does nothing. LBP is never taken from
  * a feed (NEVER_FROM_FEED) until the official/Sayrafa/market choice is made
  * (PD-005, PD-007, LEB-FX-001..004): LBP rates are entered by hand.
  */
@@ -45,6 +46,8 @@ export const NEVER_FROM_FEED: Record<string, string> = {
 };
 
 const providers = new Map<string, RateProvider>();
+const BUILT_IN: RateProvider[] = [ecbProvider()];
+for (const provider of BUILT_IN) providers.set(provider.name, provider);
 
 /** Makes a provider available to EXCHANGE_RATE_FEED_PROVIDER. None is registered by the app itself. */
 export function registerRateProvider(provider: RateProvider): () => void {

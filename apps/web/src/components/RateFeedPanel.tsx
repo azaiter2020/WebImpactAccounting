@@ -49,7 +49,9 @@ export function RateFeedPanel({ token, onLoaded }: { token: string; onLoaded: ()
             <dd>
               {status.provider
                 ? `${status.provider.name} (${status.provider.isOfficial ? 'official' : 'not official'}, saved as ${status.provider.source})`
-                : 'None set up yet: the feed loads nothing until a source is chosen and EXCHANGE_RATE_FEED_PROVIDER names it.'}
+                : `None set up: the feed loads nothing. ${status.availableProviders.length > 0
+                  ? `Available: ${status.availableProviders.join(', ')}; set EXCHANGE_RATE_FEED_PROVIDER on the API server to turn one on.`
+                  : 'No source is available yet.'}`}
             </dd>
             <dt>Schedule</dt><dd>{describeSchedule(status.schedule)}, for that day&apos;s rates</dd>
             <dt>Saved as</dt><dd>{status.rateTypes.join(' and ')} rates (FX revaluation policies set to either use them)</dd>
