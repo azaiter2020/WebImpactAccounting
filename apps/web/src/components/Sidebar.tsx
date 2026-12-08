@@ -19,6 +19,8 @@ const LINKS = [
   { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation' },
   { key: 'users', href: '/users', label: 'Users' },
   { key: 'external-auditors', href: '/external-auditors', label: 'External auditors' },
+  // Platform screens: shown only once the user's access is known to open them.
+  { key: 'platform-rates', href: '/platform/exchange-rates', label: 'Shared rates (platform)', platform: true },
 ] as const;
 
 export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications' | 'account';
@@ -30,7 +32,7 @@ export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications' | 'acco
  */
 export function Sidebar({ active, unread }: { active: SidebarKey; unread?: number }) {
   const { ready, session, signOut, access } = useSession();
-  const links = LINKS.filter((link) => link.key === active || canOpen(link.href, access));
+  const links = LINKS.filter((link) => link.key === active || (canOpen(link.href, access) && (!('platform' in link) || access !== null)));
   return (
     <aside className="sidebar">
       <div className="brand">Impact ERP</div>

@@ -10,6 +10,7 @@ import redisPlugin from './plugins/redis.js';
 import queuePlugin from './plugins/queue.js';
 import swaggerPlugin from './plugins/swagger.js';
 import { platformRoutes } from './modules/platform/routes.js';
+import { platformExchangeRateRoutes } from './modules/platform/exchange-rates.js';
 import { organizationRoutes } from './modules/organization/routes.js';
 import { identityRoutes } from './modules/identity/routes.js';
 import { masterdataRoutes } from './modules/masterdata/routes.js';
@@ -155,6 +156,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   // Register routes
   await fastify.register(platformRoutes, { prefix: '/api/v1/platform' });
+  await fastify.register(platformExchangeRateRoutes, { prefix: '/api/v1/platform/exchange-rates' });
   await fastify.register(organizationRoutes, { prefix: '/api/v1' });
   await fastify.register(identityRoutes, { prefix: '/api/v1' });
   await fastify.register(masterdataRoutes, { prefix: '/api/v1' });
