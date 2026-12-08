@@ -79,6 +79,8 @@ export const ACTION_PERMISSIONS = {
   fxRevalue: 'accounting.fx.revalue',
   createCustomer: 'ar.customer.create',
   createSupplier: 'ap.supplier.create',
+  editCustomer: 'ar.customer.update',
+  editSupplier: 'ap.supplier.update',
   createArInvoice: 'ar.invoice.create',
   postArInvoice: 'ar.invoice.approve',
   createReceipt: 'ar.receipt.create',

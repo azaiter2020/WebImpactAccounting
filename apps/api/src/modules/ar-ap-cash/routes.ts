@@ -6,28 +6,12 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { arApReadRoutes } from './read-routes.js';
+import { partyRoutes } from './parties.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
-
-const CustomerSchema = z.object({
-  code: z.string().min(1).max(50),
-  name: z.string().min(1).max(255),
-  nameAr: z.string().max(255).optional(),
-  taxId: z.string().max(100).optional(),
-  email: z.string().email().optional(),
-  phone: z.string().max(50).optional(),
-  currency: z.string().length(3).toUpperCase().optional(),
-  paymentTermDays: z.number().int().min(0).default(0),
-  creditLimit: z.number().min(0).default(0),
-  accountId: z.string().uuid().optional(),
-});
-
-const SupplierSchema = CustomerSchema.extend({
-  withholdingTaxRate: z.number().min(0).max(100).default(0),
-});
 
 const CashAccountSchema = z.object({
   code: z.string().min(1).max(50),
@@ -151,73 +135,7 @@ export async function arApCashRoutes(fastify: any) {
 
   await arApReadRoutes(fastify);
 
-  fastify.post(
-    '/entities/:entityId/customers',
-    { preHandler: [requireEntityContext, requirePermission('ar.customer.create')] },
-    async (request, reply) => {
-      const body = parseRequest(CustomerSchema, request.body);
-      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-      const result = await fastify.pg.query(
-        `INSERT INTO customer (
-          tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
-          currency, payment_term_days, credit_limit, account_id, is_active
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)
-        RETURNING id, code, name, is_active, created_at`,
-        [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
-          body.nameAr || null, body.taxId || null, body.email || null, body.phone || null,
-          body.currency || null, body.paymentTermDays, body.creditLimit, body.accountId || null,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
-    }
-  );
-
-  fastify.get(
-    '/entities/:entityId/customers',
-    { preHandler: [requireEntityContext, requirePermission('ar.customer.read')] },
-    async (request) => {
-      const result = await fastify.pg.query(
-        'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, credit_limit, account_id, is_active FROM customer WHERE legal_entity_id = $1 ORDER BY name',
-        [request.params.entityId]
-      );
-      return { customers: result.rows };
-    }
-  );
-
-  fastify.post(
-    '/entities/:entityId/suppliers',
-    { preHandler: [requireEntityContext, requirePermission('ap.supplier.create')] },
-    async (request, reply) => {
-      const body = parseRequest(SupplierSchema, request.body);
-      if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-      const result = await fastify.pg.query(
-        `INSERT INTO supplier (
-          tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
-          currency, payment_term_days, withholding_tax_rate, account_id, is_active
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)
-        RETURNING id, code, name, is_active, created_at`,
-        [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
-          body.nameAr || null, body.taxId || null, body.email || null, body.phone || null,
-          body.currency || null, body.paymentTermDays, body.withholdingTaxRate, body.accountId || null,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
-    }
-  );
-
-  fastify.get(
-    '/entities/:entityId/suppliers',
-    { preHandler: [requireEntityContext, requirePermission('ap.supplier.read')] },
-    async (request) => {
-      const result = await fastify.pg.query(
-        'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, withholding_tax_rate, account_id, is_active FROM supplier WHERE legal_entity_id = $1 ORDER BY name',
-        [request.params.entityId]
-      );
-      return { suppliers: result.rows };
-    }
-  );
+  await partyRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
@@ -267,6 +185,12 @@ export async function arApCashRoutes(fastify: any) {
   async function createInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
     const body = parseRequest(kind === 'ar' ? ArInvoiceSchema : ApInvoiceSchema, request.body) as z.infer<typeof ArInvoiceSchema> & z.infer<typeof ApInvoiceSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
+    const party = (await fastify.pg.query(
+      `SELECT name, is_active FROM ${kind === 'ar' ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
+      [kind === 'ar' ? body.customerId : body.supplierId, request.params.entityId]
+    )).rows[0];
+    if (!party) return reply.code(404).send({ error: kind === 'ar' ? 'Customer not found' : 'Supplier not found' });
+    if (!party.is_active) return reply.code(400).send({ error: `${party.name} is inactive` });
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
@@ -456,10 +380,11 @@ export async function arApCashRoutes(fastify: any) {
     }
 
     const party = await fastify.pg.query(
-      `SELECT id, account_id FROM ${ar ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
+      `SELECT id, name, account_id, is_active FROM ${ar ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
       [partyId, request.params.entityId]
     );
     if (party.rows.length === 0) return reply.code(404).send({ error: ar ? 'Customer not found' : 'Supplier not found' });
+    if (!party.rows[0].is_active) return reply.code(400).send({ error: `${party.rows[0].name} is inactive` });
     if (!party.rows[0].account_id) return reply.code(400).send({ error: ar ? 'Customer has no receivable account' : 'Supplier has no payable account' });
     const partyAccount: string = party.rows[0].account_id;
 
