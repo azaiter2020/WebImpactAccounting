@@ -36,6 +36,9 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
   const decide = (who: string, id: string, action: 'approve' | 'reject' | 'cancel', body: object = {}) =>
     call(app, 'POST', `/reopen-requests/${id}/${action}`, { token: users[who]!.token, body });
   const state = async (periodId: string) => (await data.owner.query('SELECT state FROM period WHERE id = $1', [periodId])).rows[0].state;
+  const engage = (userId: string) => call(app, 'PUT', `/external-auditors/${userId}`, {
+    token: users['admin']!.token, body: { endDate: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10) },
+  });
   const inbox = async (who: string) => (await data.owner.query(
     'SELECT kind, title, body, data FROM notification WHERE user_id = $1 ORDER BY updated_at', [users[who]!.id]
   )).rows;
@@ -55,27 +58,13 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
     }
     periods['December'] = T.periodId;
 
-    // An external auditor: no system role has the capacity, so the tenant gives it through its own role.
-    const auditorRole = (await data.owner.query(
-      `INSERT INTO role (tenant_id, name, description) VALUES ($1, 'External auditor', 'test') RETURNING id`, [T.tenantId]
-    )).rows[0].id;
-    await data.owner.query(
-      `INSERT INTO role_permission (role_id, permission_id, scope_type, scope_id, granted_by)
-       SELECT $1, id, 'TENANT', $2, $1 FROM permission WHERE module = 'organization' AND action = 'period.reopen_approve_external_auditor'`,
-      [auditorRole, T.tenantId]
-    );
-
     for (const [who, tenant, role] of [
       ['admin', T, 'tenant_admin'], ['director', T, 'finance_director'], ['controller', T, 'chief_accountant'],
       ['cfo', T, 'executive'], ['clerk', T, 'ap_clerk'], ['outsider', U, 'tenant_admin'], ['external', T, null],
     ] as const) {
       const user = await data.user(`reopen-${who}`, { tenant, ...(role ? { role } : {}) });
-      if (who === 'external') {
-        await data.owner.query(
-          `INSERT INTO role_assignment (user_id, tenant_id, role_id, scope_type, granted_by) VALUES ($1, $2, $3, 'TENANT', $1)`,
-          [user.id, T.tenantId, auditorRole]
-        );
-      }
+      // The external auditor is assigned by the tenant admin (signed in first), for the engagement.
+      if (who === 'external') expect((await engage(user.id)).status).toBe(200);
       users[who] = { id: user.id, token: (await login(app, user.email)).accessToken };
     }
   });
@@ -174,6 +163,10 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
     expect((await decide('cfo', id, 'approve')).body.outstandingCapacities).toEqual(['EXTERNAL_AUDITOR']);
     // A tenant admin cannot stand in for the external auditor.
     expect((await decide('director', id, 'approve')).body.error).toBe('You cannot give any of the approvals this request still needs');
+    // An auditor whose engagement was withdrawn cannot approve, even with a token issued before.
+    expect((await call(app, 'DELETE', `/external-auditors/${users['external']!.id}`, { token: users['admin']!.token })).status).toBe(204);
+    expect((await decide('external', id, 'approve')).status).toBe(403);
+    expect((await engage(users['external']!.id)).status).toBe(200);
     expect((await decide('external', id, 'approve')).body.status).toBe('APPROVED');
     expect(await state(periods['September']!)).toBe('CLOSED');
   });

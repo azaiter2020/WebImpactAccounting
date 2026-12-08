@@ -56,6 +56,13 @@ describe.skipIf(!integrationEnabled)('system role permissions', () => {
       expect(grants.get('auditor')).toContain('audit.export');
     });
 
+    it('gives the external auditor the auditor\'s reads plus approving an unlock, and nothing else', () => {
+      const extra = [...grants.get('external_auditor')!].filter((p) => !grants.get('auditor')!.has(p));
+      expect(extra).toEqual(['organization.period.reopen_approve_external_auditor']);
+      expect([...grants.get('auditor')!].filter((p) => !grants.get('external_auditor')!.has(p))).toEqual([]);
+      expect(holders('organization.period.reopen_approve_external_auditor')).toEqual(['external_auditor']);
+    });
+
     it.each([
       ['accounting.journal.create', 'accounting.journal.approve'],
       ['ap.invoice.create', 'ap.invoice.approve'],

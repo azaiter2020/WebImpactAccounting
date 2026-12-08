@@ -11,6 +11,7 @@ import {
   generateRecoveryCodes,
   hashRecoveryCode,
 } from '../../utils/totp.js';
+import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -200,7 +201,8 @@ async function issueTokens(
 
 /**
  * Checks that every role id is assignable in this tenant: the tenant's own roles
- * or system roles. platform_operator can only be granted by a platform operator.
+ * or system roles. platform_operator can only be granted by a platform operator;
+ * external_auditor only through /external-auditors (it needs an end date).
  */
 async function validateAssignableRoles(pg: any, roleIds: string[], tenantId: string, grantorRoles: string[]): Promise<string | null> {
   if (roleIds.length === 0) return null;
@@ -212,13 +214,17 @@ async function validateAssignableRoles(pg: any, roleIds: string[], tenantId: str
   if (result.rows.some((r: any) => r.name === PLATFORM_OPERATOR) && !grantorRoles.includes(PLATFORM_OPERATOR)) {
     return 'Only platform operators can grant platform_operator';
   }
+  if (result.rows.some((r: any) => r.name === EXTERNAL_AUDITOR_ROLE)) {
+    return 'Assign external auditors through /external-auditors';
+  }
   return null;
 }
 
+/** Replaces the user's tenant-wide roles, except an external auditor assignment (managed by /external-auditors). */
 async function replaceTenantRoles(client: any, userId: string, tenantId: string, roleIds: string[], grantedBy: string) {
   await client.query(
-    `DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2 AND scope_type = 'TENANT'`,
-    [userId, tenantId]
+    `DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2 AND scope_type = 'TENANT' AND role_id <> $3`,
+    [userId, tenantId, EXTERNAL_AUDITOR_ROLE_ID]
   );
   for (const roleId of new Set(roleIds)) {
     await client.query(
@@ -894,6 +900,7 @@ export async function identityRoutes(fastify: any) {
           400: ErrorSchema,
           403: ErrorSchema,
           404: ErrorSchema,
+          409: ErrorSchema,
         },
         tags: ['Users'],
         security: [{ bearerAuth: [] }],
@@ -919,6 +926,10 @@ export async function identityRoutes(fastify: any) {
         const roleError = await validateAssignableRoles(fastify.pg, updates.roles, tenantId, actor.roles);
         if (roleError) {
           reply.code(400).send({ error: roleError });
+          return;
+        }
+        if (updates.roles.length > 0 && await isExternalAuditor(fastify.pg, tenantId, id)) {
+          reply.code(409).send({ error: 'This user is an external auditor, who must hold no other role; end that assignment first' });
           return;
         }
       }
@@ -962,6 +973,8 @@ export async function identityRoutes(fastify: any) {
     });
 
     // ==================== Roles & permissions ====================
+
+    await externalAuditorRoutes(fastify);
 
     fastify.get('/roles', {
       schema: {

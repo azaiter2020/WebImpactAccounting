@@ -136,6 +136,16 @@ async function loadRequest(db: any, id: string): Promise<ReopenRequest | null> {
   return result.rows.length ? toRequest(result.rows[0]) : null;
 }
 
+/** Which of the capacities' permissions the user holds right now, per the database. */
+async function permissionsHeldNow(fastify: any, tenantId: string, userId: string, capacities: Capacity[]): Promise<string[]> {
+  const held: string[] = [];
+  for (const capacity of capacities) {
+    const permission = CAPACITIES[capacity].permission;
+    if ((await usersWithPermission(fastify, tenantId, [permission])).includes(userId)) held.push(permission);
+  }
+  return held;
+}
+
 const heldCapacities = (permissions: string[]) => CAPACITY_CODES.filter((c) => permissions.includes(CAPACITIES[c].permission));
 const labels = (capacities: Capacity[]) => capacities.map((c) => CAPACITIES[c].label).join(' and ');
 const requestKey = (id: string) => `reopen-request:${id}`;
@@ -274,7 +284,10 @@ export async function reopenRequestRoutes(fastify: any) {
     schema: { params: PeriodParamsSchema, body: ApproveSchema, response: { 200: RequestSchema }, tags: ['Periods'], security },
   }, async (request: any, reply: any) => {
     const { tenantId, userId } = request.tenantContext;
-    const held = heldCapacities(request.user?.permissions ?? []);
+    // The token's permissions, narrowed to grants still in force (an external
+    // auditor's engagement may have ended or been withdrawn since sign-in).
+    const current = await permissionsHeldNow(fastify, tenantId, userId, heldCapacities(request.user?.permissions ?? []));
+    const held = heldCapacities(current);
     const outcome = await onPending(request.params.id, tenantId, async (client, req) => {
       if (req.requestedBy.id === userId) return { status: 403, error: 'Segregation of duties: you cannot approve your own reopen request' };
       if (req.approvals.some((a) => a.approver.id === userId)) return { status: 409, error: 'You have already approved this request' };
@@ -314,7 +327,10 @@ export async function reopenRequestRoutes(fastify: any) {
     schema: { params: PeriodParamsSchema, body: RejectSchema, response: { 200: RequestSchema }, tags: ['Periods'], security },
   }, async (request: any, reply: any) => {
     const { tenantId, userId } = request.tenantContext;
-    const held = heldCapacities(request.user?.permissions ?? []);
+    // The token's permissions, narrowed to grants still in force (an external
+    // auditor's engagement may have ended or been withdrawn since sign-in).
+    const current = await permissionsHeldNow(fastify, tenantId, userId, heldCapacities(request.user?.permissions ?? []));
+    const held = heldCapacities(current);
     const outcome = await onPending(request.params.id, tenantId, async (client, req) => {
       if (req.requestedBy.id === userId) return { status: 403, error: 'Cancel your own request instead of rejecting it' };
       if (!req.requiredCapacities.some((c) => held.includes(c))) return { status: 403, error: 'Only an approver of this request can reject it' };
