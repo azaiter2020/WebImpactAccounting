@@ -7,7 +7,7 @@ import { loadChecklist } from './close-checklist.js';
 /**
  * Accounting periods and their lifecycle (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7):
  *
- *   FUTURE --open--> OPEN --soft-close--> SOFT_CLOSE --close--> CLOSED
+ *   FUTURE --open--> OPEN --soft-close--> SOFT_CLOSE --close--> CLOSED --lock--> LOCKED
  *                     |------------------close------------------^
  *   SOFT_CLOSE / CLOSED / LOCKED --reopen request + approvals--> OPEN / OPEN / CLOSED
  *   (reopen-requests.ts)
@@ -16,6 +16,12 @@ import { loadChecklist } from './close-checklist.js';
  * posted (draft, rejected, submitted, approved) closes only with force: those
  * journals could never be posted afterwards. Closing also needs the close
  * checklist (close-checklist.ts) complete; reopening clears its sign-offs.
+ *
+ * Locking (year-end, §7.4) goes in date order: every earlier period of the
+ * entity must be locked first. A period with a pending reopen request is not
+ * locked until the request is resolved. The database (migration 20261208160000)
+ * also refuses locking anything but a CLOSED period, and unlocking except
+ * through an approved reopen request.
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
@@ -44,13 +50,14 @@ export const PeriodSchema = z.object({
   fiscalYear: z.number(),
   calendarName: z.string(),
   closedAt: z.string().nullable(),
+  lockedAt: z.string().nullable(),
   reopenedAt: z.string().nullable(),
   reopenReason: z.string().nullable(),
   pendingJournals: PendingJournalsSchema,
 });
 
 export const PERIOD_SELECT = `
-  SELECT p.id, p.period_number, p.name, p.start_date, p.end_date, p.state, p.closed_at, p.reopened_at, p.reopen_reason,
+  SELECT p.id, p.period_number, p.name, p.start_date, p.end_date, p.state, p.closed_at, p.locked_at, p.reopened_at, p.reopen_reason,
     fc.year AS fiscal_year, fc.name AS calendar_name,
     count(j.id) FILTER (WHERE j.status IN ('DRAFT', 'REJECTED'))::int AS draft,
     count(j.id) FILTER (WHERE j.status = 'SUBMITTED')::int AS submitted,
@@ -73,6 +80,7 @@ export function toPeriod(row: any): z.infer<typeof PeriodSchema> {
     fiscalYear: row.fiscal_year,
     calendarName: row.calendar_name,
     closedAt: iso(row.closed_at),
+    lockedAt: iso(row.locked_at),
     reopenedAt: iso(row.reopened_at),
     reopenReason: row.reopen_reason,
     pendingJournals: { draft: row.draft, submitted: row.submitted, approved: row.approved },
@@ -261,5 +269,47 @@ export async function periodRoutes(fastify: any) {
       }
     );
     return answer(reply, outcome, 'close');
+  });
+
+  fastify.post('/periods/:id/lock', {
+    schema: transitionSchema(),
+    preHandler: [requirePermission('organization.period.lock')],
+  }, async (request: any, reply: any) => {
+    const outcome = await transition(
+      fastify, request.params.id, ['CLOSED'],
+      (client) => client.query(
+        `UPDATE period SET state = 'LOCKED', locked_at = now(), locked_by = $2 WHERE id = $1`,
+        [request.params.id, request.tenantContext.userId]
+      ),
+      async (period, client) => {
+        const earlier = await client.query(
+          `SELECT e.id, e.name, e.period_number, e.state, ec.year
+           FROM period p
+           JOIN fiscal_calendar pc ON pc.id = p.fiscal_calendar_id
+           JOIN fiscal_calendar ec ON ec.legal_entity_id = pc.legal_entity_id
+           JOIN period e ON e.fiscal_calendar_id = ec.id AND e.start_date < p.start_date AND e.state <> 'LOCKED'
+           WHERE p.id = $1
+           ORDER BY e.start_date`,
+          [period.id]
+        );
+        if (earlier.rows.length > 0) {
+          const first = earlier.rows[0];
+          const others = earlier.rows.length - 1;
+          return {
+            error: `Periods lock in order: lock ${first.name ?? `period ${first.period_number}`} ${first.year} (now ${first.state})` +
+              `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`,
+            unlockedEarlierPeriods: earlier.rows.map((r: any) => r.id),
+          };
+        }
+        const pending = await client.query(
+          `SELECT id FROM period_reopen_request WHERE period_id = $1 AND status = 'PENDING'`, [period.id]
+        );
+        if (pending.rows.length > 0) {
+          return { error: 'A reopen request for this period is pending; approve, reject or cancel it first', reopenRequestId: pending.rows[0].id };
+        }
+        return null;
+      }
+    );
+    return answer(reply, outcome, 'lock');
   });
 }
