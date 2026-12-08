@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { getEnv } from '../../config/index.js';
 import { recordAuthEvent } from '../../services/audit.js';
+import { grantColumns } from '../../services/grants.js';
 import {
   generateTotpSecret,
   verifyTotp,
@@ -152,31 +153,8 @@ async function resolveSessionClaims(pg: any, userId: string, requestedTenantId?:
   if (membership.rows.length === 0) return null;
   const tenantId: string = membership.rows[0].tenant_id;
 
-  const roles = await pg.query(
-    `SELECT DISTINCT r.id, r.name
-     FROM role_assignment ra JOIN role r ON r.id = ra.role_id
-     WHERE ra.user_id = $1 AND ra.tenant_id = $2
-       AND ra.scope_type IN ('TENANT', 'GLOBAL')
-       AND (ra.expires_at IS NULL OR ra.expires_at > NOW())`,
-    [userId, tenantId]
-  );
-  const roleIds = roles.rows.map((r: any) => r.id);
-
-  const permissions = roleIds.length === 0 ? { rows: [] } : await pg.query(
-    `SELECT DISTINCT p.module || '.' || p.action AS permission
-     FROM role_permission rp JOIN permission p ON p.id = rp.permission_id
-     WHERE rp.role_id = ANY($1::uuid[])
-       AND rp.scope_type IN ('GLOBAL', 'TENANT')
-       AND (rp.expires_at IS NULL OR rp.expires_at > NOW())
-     ORDER BY 1`,
-    [roleIds]
-  );
-
-  return {
-    tenantId,
-    roles: roles.rows.map((r: any) => r.name).sort(),
-    permissions: permissions.rows.map((p: any) => p.permission),
-  };
+  const grants = await pg.query(`SELECT ${grantColumns('$1', '$2')}`, [userId, tenantId]);
+  return { tenantId, roles: grants.rows[0].roles, permissions: grants.rows[0].permissions };
 }
 
 async function issueTokens(

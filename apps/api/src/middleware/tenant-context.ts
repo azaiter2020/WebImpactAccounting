@@ -1,6 +1,8 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { UUID } from '@impact-erp/domain';
 import { setDbTenantContext } from '../plugins/database.js';
+import { grantColumns, type Grants } from '../services/grants.js';
+import { setCurrentGrants } from './auth.js';
 
 export interface TenantContext {
   tenantId: UUID;
@@ -44,13 +46,15 @@ export async function requireTenantContext(
   setDbTenantContext(user.tenantId, user.entityId ?? null);
 
   // Access tokens live 15 minutes: check on every request that the user still has
-  // access, so a removal, suspension or password reset takes effect at once.
+  // access, so a removal, suspension or password reset takes effect at once, and use
+  // the roles and permissions they hold now rather than the token's copy.
   if (!accessChecked.has(request)) {
-    const problem = await accessProblem(request, user.userId, user.tenantId, user.passwordChangeRequired === true);
-    if (problem) {
-      reply.code(401).send({ error: problem, sessionEnded: true });
+    const access = await currentAccess(request, user.userId, user.tenantId, user.passwordChangeRequired === true);
+    if ('problem' in access) {
+      reply.code(401).send({ error: access.problem, sessionEnded: true });
       throw new Error('Session ended');
     }
+    setCurrentGrants(request, access);
     accessChecked.add(request);
   }
 }
@@ -59,15 +63,18 @@ export async function requireTenantContext(
 const accessChecked = new WeakSet<FastifyRequest>();
 
 /**
- * Why this token no longer gives access, or null. The same rules as when tokens are
- * issued (resolveSessionClaims): an ACTIVE, unexpired membership of an ACTIVE tenant
+ * The roles and permissions the user holds now, or why this token no longer gives access.
+ * The same rules as when tokens are issued (resolveSessionClaims): an ACTIVE, unexpired membership of an ACTIVE tenant
  * and an ACTIVE user. A password reset after the token was issued also ends it (the
  * reset sets password_change_required; a token issued since then carries pwd_change).
  * Runs on the request's tenant-scoped connection, so RLS keeps it to this tenant.
  */
-async function accessProblem(request: FastifyRequest, userId: string, tenantId: string, tokenRequiresChange: boolean): Promise<string | null> {
+async function currentAccess(
+  request: FastifyRequest, userId: string, tenantId: string, tokenRequiresChange: boolean
+): Promise<Grants | { problem: string }> {
   const result = await request.server.pg.query(
-    `SELECT u.status AS user_status, u.password_change_required,
+    `SELECT ${grantColumns('$1', '$2')},
+       u.status AS user_status, u.password_change_required,
        m.status AS membership_status, (m.expires_at IS NULL OR m.expires_at > NOW()) AS membership_current,
        t.status AS tenant_status
      FROM "user" u
@@ -78,11 +85,11 @@ async function accessProblem(request: FastifyRequest, userId: string, tenantId: 
   );
   const row = result.rows[0];
   if (!row || row.membership_status !== 'ACTIVE' || !row.membership_current || row.tenant_status !== 'ACTIVE') {
-    return 'You no longer have access to this company';
+    return { problem: 'You no longer have access to this company' };
   }
-  if (row.user_status !== 'ACTIVE') return 'Your account is not active';
-  if (row.password_change_required && !tokenRequiresChange) return 'Your password was reset: sign in again';
-  return null;
+  if (row.user_status !== 'ACTIVE') return { problem: 'Your account is not active' };
+  if (row.password_change_required && !tokenRequiresChange) return { problem: 'Your password was reset: sign in again' };
+  return { roles: row.roles, permissions: row.permissions };
 }
 
 /** @deprecated alias kept for existing imports; use requireTenantContext. */

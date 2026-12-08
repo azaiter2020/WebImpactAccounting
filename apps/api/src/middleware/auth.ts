@@ -38,6 +38,22 @@ interface JWTPayloadExtended extends JWTPayload {
   pwd_change?: boolean;
 }
 
+/**
+ * The roles and permissions the user holds now, read from the database for this
+ * request (tenant-context.ts). They replace the token's copy, which can be up to 15
+ * minutes old: a role taken away stops working at once, a role given works at once.
+ */
+const currentGrants = new WeakMap<FastifyRequest, { roles: string[]; permissions: string[] }>();
+
+export function setCurrentGrants(request: FastifyRequest, grants: { roles: string[]; permissions: string[] }): void {
+  currentGrants.set(request, grants);
+  const user = (request as any).user as UserContext | undefined;
+  if (user) {
+    user.roles = grants.roles;
+    user.permissions = grants.permissions;
+  }
+}
+
 let JWKS: ReturnType<typeof createRemoteJWKSet> | null = null;
 
 function getJWKS() {
@@ -92,8 +108,8 @@ export async function authenticateToken(
       userId: payload.sub as UUID,
       tenantId: payload.tenant_id as UUID,
       entityId: payload.entity_id as UUID | null,
-      roles: payload.roles || [],
-      permissions: payload.permissions || [],
+      roles: currentGrants.get(request)?.roles ?? payload.roles ?? [],
+      permissions: currentGrants.get(request)?.permissions ?? payload.permissions ?? [],
       email: payload.email,
       mfaVerified: payload.mfa_verified || false,
       passwordChangeRequired: payload.pwd_change === true,

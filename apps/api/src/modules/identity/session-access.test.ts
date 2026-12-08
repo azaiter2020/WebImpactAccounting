@@ -72,4 +72,23 @@ describe.skipIf(!integrationEnabled)('per-request access check', () => {
     }
     expect((await periods(other.token)).status).toBe(200);
   });
+
+  it('uses the roles held now, not the ones in the token', async () => {
+    const user = await member('access-roles');
+    const users = async () => (await call(app, 'GET', '/users', { token: user.token })).status;
+    expect(await users()).toBe(200);
+    const roleId = async (name: string) => (await data.owner.query(`SELECT id FROM role WHERE name = $1 AND tenant_id IS NULL`, [name])).rows[0].id;
+
+    // Taken away: refused at once with the same token.
+    expect((await call(app, 'PATCH', `/users/${user.id}`, { token: admin, body: { roles: [await roleId('ap_clerk')] } })).status).toBe(200);
+    expect(await users()).toBe(403);
+
+    // Given: works at once with the same token.
+    expect((await call(app, 'PATCH', `/users/${user.id}`, { token: admin, body: { roles: [await roleId('finance_director')] } })).status).toBe(200);
+    expect(await users()).toBe(200);
+
+    // An assignment that has expired no longer counts.
+    await data.owner.query(`UPDATE role_assignment SET expires_at = NOW() - interval '1 minute' WHERE user_id = $1`, [user.id]);
+    expect(await users()).toBe(403);
+  });
 });
