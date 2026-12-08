@@ -11,10 +11,10 @@ permissions:
 
 env:
   NODE_VERSION: '22'
-  # Matches docker-compose and the PostgreSQL client tools on ubuntu-latest
-  # (pg_dump must be at least as new as the server for the rehearsal).
-  POSTGRES_VERSION: '16'
-  REDIS_VERSION: '7-alpine'
+# Service images are written out below: GitHub does not allow the env context in
+# jobs.<id>.services, and rejects the whole file if it is used there. PostgreSQL
+# 16 matches the client tools on ubuntu-latest (pg_dump must be at least as new
+# as the server for the rehearsal); Redis 7 matches docker-compose.
 
 jobs:
   lint-and-typecheck:
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:${{ env.POSTGRES_VERSION }}
+        image: postgres:16
         env:
           POSTGRES_DB: impact_erp_test
           POSTGRES_USER: test
@@ -77,7 +77,7 @@ jobs:
           --health-timeout=5s
           --health-retries=5
       redis:
-        image: redis:${{ env.REDIS_VERSION }}
+        image: redis:7-alpine
         ports: [6379:6379]
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
     env:
@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:${{ env.POSTGRES_VERSION }}
+        image: postgres:16
         env:
           POSTGRES_DB: impact_erp_test
           POSTGRES_USER: test
