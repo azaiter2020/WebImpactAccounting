@@ -80,6 +80,75 @@ export async function lockFiscalYear(token: string, entityId: string, id: string
   return response.json();
 }
 
+export type EquityAccount = { id: string; code: string; nameEn: string; isActive: boolean };
+
+export type YearEndCloseResult = {
+  journalId: string;
+  journalNumber: string;
+  fiscalYear: number;
+  accountingDate: string;
+  netProfit: number;
+  accountsClosed: number;
+};
+
+/** The entity's active equity accounts, by code: where a year's result can be closed to. */
+export async function listEquityAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<EquityAccount[]> {
+  const accounts = new Map<string, EquityAccount>();
+  let cursor: string | null = null;
+  do {
+    const query: string = `?accountType=EQUITY&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const response = await fetcher(`${base(entityId)}/accounts${query}`, { headers: headers(token), cache: 'no-store' });
+    if (!response.ok) throw await failure(response, 'Unable to load the equity accounts');
+    const page: { accounts: EquityAccount[]; nextCursor: string | null } = await response.json();
+    for (const account of page.accounts) accounts.set(account.id, account);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return [...accounts.values()].filter((a) => a.isActive).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** Posts the year-end close: revenue and expense balances of the year to retained earnings. */
+export async function closeFiscalYear(
+  token: string, entityId: string, id: string, retainedEarningsAccountId: string, fetcher: Fetch = fetch
+): Promise<YearEndCloseResult> {
+  const response = await fetcher(`${base(entityId)}/fiscal-years/${encodeURIComponent(id)}/close`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify({ retainedEarningsAccountId }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to close the fiscal year');
+  return response.json();
+}
+
+/** The account that looks like retained earnings, if exactly one does. */
+export function suggestRetainedEarnings(accounts: EquityAccount[]): string {
+  const matches = accounts.filter((a) => /retained/i.test(a.nameEn));
+  return matches.length === 1 ? matches[0]!.id : '';
+}
+
+/**
+ * Why the year-end close would be refused, as far as the year's periods tell, or null:
+ * a period must cover the year's last day and still take postings (the closing journal
+ * is dated that day), and no journal of the year may be left unposted.
+ */
+export function yearEndCloseBlocker(year: Pick<FiscalYearDetail, 'name' | 'endDate' | 'periods'>): string | null {
+  const last = year.periods.find((p) => p.startDate <= year.endDate && year.endDate <= p.endDate);
+  if (!last) return `No period of ${year.name} covers its last day (${year.endDate}): add it first.`;
+  if (last.state !== 'OPEN' && last.state !== 'SOFT_CLOSE') {
+    const label = last.name || `Period ${last.periodNumber}`;
+    return `The closing journal is dated ${year.endDate}, but ${label} is ${last.state === 'FUTURE' ? 'not open yet' : last.state.toLowerCase().replace('_', ' ')}: ` +
+      `${last.state === 'FUTURE' ? 'open' : 'reopen'} it first.`;
+  }
+  const unposted = year.periods.reduce((n, p) => n + p.pendingJournals.draft + p.pendingJournals.submitted + p.pendingJournals.approved, 0);
+  if (unposted > 0) return `${unposted} journal(s) of ${year.name} are not posted: post or cancel them first, or they would be left out of the close.`;
+  return null;
+}
+
+/** "a profit of 420.00", "a loss of 30.00", "a result of zero". */
+export function describeResult(netProfit: number): string {
+  const amount = Math.abs(netProfit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (netProfit > 0) return `a profit of ${amount}`;
+  if (netProfit < 0) return `a loss of ${amount}`;
+  return 'a result of zero';
+}
+
 /** Every period of the year is locked (a year without periods is not). */
 export function isLocked(year: Pick<FiscalYear, 'periodCount' | 'periodStates'>): boolean {
   return year.periodCount > 0 && (year.periodStates['LOCKED'] ?? 0) === year.periodCount;

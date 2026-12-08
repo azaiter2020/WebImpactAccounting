@@ -3,8 +3,9 @@
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import {
-  addPeriod, canDelete, createFiscalYear, deleteFiscalYear, describeStates, getFiscalYear, isLocked, listFiscalYears, lockFiscalYear,
-  lockYearBlocker, previewFiscalYear,
+  addPeriod, canDelete, closeFiscalYear, createFiscalYear, deleteFiscalYear, describeResult, describeStates, getFiscalYear, isLocked,
+  listEquityAccounts, listFiscalYears, lockFiscalYear, lockYearBlocker, previewFiscalYear, suggestRetainedEarnings, yearEndCloseBlocker,
+  type EquityAccount,
   suggestNextPeriod, suggestNextYear, type FiscalYear, type FiscalYearDetail, type PeriodPlan,
 } from '../../lib/fiscal-years';
 import { localToday } from '../../lib/periods';
@@ -12,7 +13,8 @@ import { localToday } from '../../lib/periods';
 type Row =
   | { id: string; kind: 'add-period'; detail: FiscalYearDetail | null }
   | { id: string; kind: 'confirm-delete' }
-  | { id: string; kind: 'confirm-lock' };
+  | { id: string; kind: 'confirm-lock' }
+  | { id: string; kind: 'year-end-close'; detail: FiscalYearDetail | null; accounts: EquityAccount[] | null };
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
@@ -115,6 +117,36 @@ export default function FiscalYearsPage() {
       await reload();
     } catch (e) {
       setError(message(e, 'Unable to lock the fiscal year'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openYearEndClose(year: FiscalYear) {
+    setError('');
+    setNotice('');
+    setRow({ id: year.id, kind: 'year-end-close', detail: null, accounts: null });
+    try {
+      const [detail, accounts] = await Promise.all([getFiscalYear(token, entityId, year.id), listEquityAccounts(token, entityId)]);
+      setRow((r) => (r?.id === year.id && r.kind === 'year-end-close' ? { ...r, detail, accounts } : r));
+    } catch (e) {
+      setRow(null);
+      setError(message(e, 'Unable to prepare the year-end close'));
+    }
+  }
+
+  async function yearEndClose(year: FiscalYear, retainedEarningsAccountId: string) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await closeFiscalYear(token, entityId, year.id, retainedEarningsAccountId);
+      setRow(null);
+      setNotice(`${result.journalNumber} posted on ${result.accountingDate}: ${describeResult(result.netProfit)} from ${result.accountsClosed} ` +
+        `revenue and expense account(s) taken to retained earnings. Close ${year.name}'s periods, then lock the year.`);
+      await reload();
+    } catch (e) {
+      setError(message(e, 'Unable to close the fiscal year'));
     } finally {
       setBusy(false);
     }
@@ -242,8 +274,12 @@ export default function FiscalYearsPage() {
                           <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>Periods</a>
                           <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void openAddPeriod(year)}>Add period</button>
                           {year.periodCount > 0 && !isLocked(year) && (
-                            <button className="button secondary" type="button" disabled={!token || busy}
-                              onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-lock' }); }}>Lock year</button>
+                            <>
+                              <button className="button secondary" type="button" disabled={!token || busy}
+                                onClick={() => void openYearEndClose(year)}>Year-end close</button>
+                              <button className="button secondary" type="button" disabled={!token || busy}
+                                onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-lock' }); }}>Lock year</button>
+                            </>
                           )}
                           {canDelete(year) && (
                             <button className="button secondary" type="button" disabled={!token || busy}
@@ -264,6 +300,12 @@ export default function FiscalYearsPage() {
                         <tr className="inline-row"><td colSpan={4}>
                           <LockYearConfirmation year={year} blocker={lockYearBlocker(year, years)} busy={busy}
                             onLock={() => void lock(year)} onCancel={() => setRow(null)} />
+                        </td></tr>
+                      )}
+                      {row?.id === year.id && row.kind === 'year-end-close' && (
+                        <tr className="inline-row"><td colSpan={4}>
+                          <YearEndCloseForm year={year} detail={row.detail} accounts={row.accounts} busy={busy}
+                            onClose={(accountId) => void yearEndClose(year, accountId)} onCancel={() => setRow(null)} />
                         </td></tr>
                       )}
                       {row?.id === year.id && row.kind === 'add-period' && (
@@ -343,5 +385,45 @@ function LockYearConfirmation({ year, blocker, busy, onLock, onCancel }: {
       <button className="button danger" type="button" disabled={busy} onClick={onLock}>Lock {year.name}</button>
       <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
     </div>
+  );
+}
+
+function YearEndCloseForm({ year, detail, accounts, busy, onClose, onCancel }: {
+  year: FiscalYear;
+  detail: FiscalYearDetail | null;
+  accounts: EquityAccount[] | null;
+  busy: boolean;
+  onClose: (retainedEarningsAccountId: string) => void;
+  onCancel: () => void;
+}) {
+  const [accountId, setAccountId] = useState('');
+  const suggested = accounts ? suggestRetainedEarnings(accounts) : '';
+  const chosen = accountId || suggested;
+  if (!detail || !accounts) return <p className="empty">Loading {year.name}…</p>;
+
+  const blocker = yearEndCloseBlocker(detail);
+  if (blocker || accounts.length === 0) {
+    return (
+      <div className="inline-form">
+        <span>{blocker ?? 'This entity has no active equity account to take the result to: add a retained earnings account first.'}</span>
+        {blocker && <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>Periods</a>}
+        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+  return (
+    <form className="inline-form" onSubmit={(event) => { event.preventDefault(); if (chosen) onClose(chosen); }}>
+      <span className="muted full-line">
+        Posts one journal dated {year.endDate} that takes every revenue and expense balance of {year.name} to zero against
+        {' '}retained earnings. Run it again after a late adjustment: it closes only what is left.
+      </span>
+      <label htmlFor={`re-${year.id}`}>Retained earnings</label>
+      <select id={`re-${year.id}`} required value={chosen} onChange={(e) => setAccountId(e.target.value)}>
+        <option value="">Choose an equity account</option>
+        {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+      </select>
+      <button className="button" type="submit" disabled={busy || !chosen}>Post the closing journal</button>
+      <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+    </form>
   );
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  addPeriod, canDelete, createFiscalYear, deleteFiscalYear, describeStates, isLocked, listFiscalYears, lockFiscalYear, lockYearBlocker,
-  previewFiscalYear, suggestNextPeriod, suggestNextYear,
+  addPeriod, canDelete, closeFiscalYear, createFiscalYear, deleteFiscalYear, describeResult, describeStates, isLocked, listEquityAccounts,
+  listFiscalYears, lockFiscalYear, lockYearBlocker, previewFiscalYear, suggestNextPeriod, suggestNextYear, suggestRetainedEarnings,
+  yearEndCloseBlocker,
   type FiscalYear,
 } from './fiscal-years';
 import type { Period } from './periods';
@@ -142,5 +143,59 @@ describe('locking a year', () => {
     expect(lockYearBlocker(fy({ periodStates: { OPEN: 1, CLOSED: 10, FUTURE: 1 } }), [])).toBe('Close every period of FY2026 first: 1 open, 1 future.');
     expect(lockYearBlocker(y24, years)).toBe('FY2024 is already locked.');
     expect(lockYearBlocker(fy({ periodCount: 0, periodStates: {} }), [])).toBe('FY2026 has no periods to lock.');
+  });
+});
+
+describe('year-end close', () => {
+  const account = (id: string, code: string, nameEn: string, isActive = true) => ({ id, code, nameEn, isActive });
+  const withPeriods = (states: Period['state'][], pending = 0) => ({
+    name: 'FY2025', endDate: '2025-12-31',
+    periods: states.map((state, i) => ({
+      ...period(i + 11, `2025-${i + 11}-01`, i === 0 ? '2025-11-30' : '2025-12-31'), state,
+      pendingJournals: { draft: i === 0 ? pending : 0, submitted: 0, approved: 0 },
+    })),
+  });
+
+  it('posts the close with the retained earnings account', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(201, {
+      journalId: 'j', journalNumber: 'YEC-2025', fiscalYear: 2025, accountingDate: '2025-12-31', netProfit: 420, accountsClosed: 3,
+    }));
+    expect((await closeFiscalYear('tok', 'e1', 'y1', 'acc-re', fetcher)).journalNumber).toBe('YEC-2025');
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/fiscal-years/y1/close');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'POST', body: '{"retainedEarningsAccountId":"acc-re"}' });
+    const nothing = vi.fn().mockImplementation(async () => reply(409, { error: 'Nothing to close: every revenue and expense account of FY2025 is at zero' }));
+    await expect(closeFiscalYear('tok', 'e1', 'y1', 'acc-re', nothing)).rejects.toThrow('Nothing to close');
+  });
+
+  it('lists active equity accounts by code, across pages', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { accounts: [account('b', '3200', 'Retained earnings'), account('x', '3900', 'Old', false)], nextCursor: 'x' }))
+      .mockImplementationOnce(async () => reply(200, { accounts: [account('a', '3000', 'Share capital'), account('b', '3200', 'Retained earnings')], nextCursor: null }));
+    expect((await listEquityAccounts('tok', 'e1', fetcher)).map((a) => a.code)).toEqual(['3000', '3200']);
+    expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
+      '/api/v1/entities/e1/accounts?accountType=EQUITY&limit=100',
+      '/api/v1/entities/e1/accounts?accountType=EQUITY&limit=100&cursor=x',
+    ]);
+  });
+
+  it('suggests the retained earnings account when exactly one looks like it', () => {
+    expect(suggestRetainedEarnings([account('a', '3000', 'Share capital'), account('b', '3200', 'Retained Earnings')])).toBe('b');
+    expect(suggestRetainedEarnings([account('a', '3000', 'Share capital')])).toBe('');
+    expect(suggestRetainedEarnings([account('b', '3200', 'Retained earnings'), account('c', '3210', 'Retained earnings (prior)')])).toBe('');
+  });
+
+  it('needs the last period taking postings and every journal posted', () => {
+    expect(yearEndCloseBlocker(withPeriods(['CLOSED', 'OPEN']))).toBeNull();
+    expect(yearEndCloseBlocker(withPeriods(['CLOSED', 'SOFT_CLOSE']))).toBeNull();
+    expect(yearEndCloseBlocker(withPeriods(['CLOSED', 'CLOSED']))).toBe('The closing journal is dated 2025-12-31, but Period 12 is closed: reopen it first.');
+    expect(yearEndCloseBlocker(withPeriods(['OPEN', 'FUTURE']))).toBe('The closing journal is dated 2025-12-31, but Period 12 is not open yet: open it first.');
+    expect(yearEndCloseBlocker(withPeriods(['OPEN']))).toBe('No period of FY2025 covers its last day (2025-12-31): add it first.');
+    expect(yearEndCloseBlocker(withPeriods(['OPEN', 'OPEN'], 2))).toMatch(/^2 journal\(s\) of FY2025 are not posted/);
+  });
+
+  it('describes the result', () => {
+    expect(describeResult(420)).toBe('a profit of 420.00');
+    expect(describeResult(-30.5)).toBe('a loss of 30.50');
+    expect(describeResult(0)).toBe('a result of zero');
   });
 });
