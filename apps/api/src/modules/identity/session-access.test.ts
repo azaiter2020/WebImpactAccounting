@@ -91,4 +91,32 @@ describe.skipIf(!integrationEnabled)('per-request access check', () => {
     await data.owner.query(`UPDATE role_assignment SET expires_at = NOW() - interval '1 minute' WHERE user_id = $1`, [user.id]);
     expect(await users()).toBe(403);
   });
+
+  it('checks platform routes against the roles held now', async () => {
+    const platform = (token: string) => call(app, 'GET', '/api/v1/platform', { token });
+    const operator = await data.user('access-operator', { tenant: T, role: 'platform_operator' });
+    const token = (await login(app, operator.email)).accessToken;
+    expect((await platform(token)).status).toBe(200);
+
+    // The role taken away: refused at once with the same token.
+    await data.owner.query(
+      `DELETE FROM role_assignment WHERE user_id = $1 AND role_id = (SELECT id FROM role WHERE name = 'platform_operator' AND tenant_id IS NULL)`,
+      [operator.id]
+    );
+    expect((await platform(token)).status).toBe(403);
+
+    // Given back: works at once.
+    await data.owner.query(
+      `INSERT INTO role_assignment (user_id, tenant_id, role_id, scope_type, granted_by)
+       SELECT $1, $2, id, 'TENANT', $1 FROM role WHERE name = 'platform_operator' AND tenant_id IS NULL`,
+      [operator.id, T.tenantId]
+    );
+    expect((await platform(token)).status).toBe(200);
+
+    // Suspended: the session ends.
+    await data.owner.query(`UPDATE "user" SET status = 'SUSPENDED' WHERE id = $1`, [operator.id]);
+    const ended = await platform(token);
+    expect(ended.status).toBe(401);
+    expect(ended.body).toEqual({ error: 'Your account is not active', sessionEnded: true });
+  });
 });

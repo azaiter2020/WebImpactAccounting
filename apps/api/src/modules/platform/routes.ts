@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
+import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
 const CreateTenantSchema = z.object({
   name: z.string().min(1).max(255),
@@ -23,9 +24,10 @@ const TenantParamsSchema = z.object({
 
 export async function platformRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
-  // All platform routes require platform_operator role
+  // All platform routes require the platform_operator role, as held now (not the token's copy).
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
+    await requireCurrentAccess(request, reply);
     const user = (request as any).user;
     if (!user.roles.includes('platform_operator')) {
       reply.code(403).send({ error: 'Platform operator access required' });

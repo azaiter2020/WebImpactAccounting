@@ -49,15 +49,40 @@ export async function requireTenantContext(
   // access, so a removal, suspension or password reset takes effect at once, and use
   // the roles and permissions they hold now rather than the token's copy.
   if (!accessChecked.has(request)) {
-    const access = await currentAccess(request, user.userId, user.tenantId, user.passwordChangeRequired === true);
-    if ('problem' in access) {
-      reply.code(401).send({ error: access.problem, sessionEnded: true });
-      throw new Error('Session ended');
-    }
-    setCurrentGrants(request, access);
-    accessChecked.add(request);
+    await checkAccess(request, reply, request.server.pg, user);
   }
 }
+
+/**
+ * The same per-request check for routes outside a tenant scope (the platform routes):
+ * the user must still have access to the tenant their token is for, and request.user
+ * gets the roles and permissions they hold there now. It does not scope the request's
+ * database session to the tenant, so it runs on the owner connection with explicit ids.
+ * Must run after authenticateToken.
+ */
+export async function requireCurrentAccess(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const user = (request as any).user;
+  if (!user?.tenantId) {
+    reply.code(401).send({ error: 'Authentication required' });
+    throw new Error('Unauthorized');
+  }
+  if (!accessChecked.has(request)) await checkAccess(request, reply, request.server.pg.system, user);
+}
+
+async function checkAccess(
+  request: FastifyRequest, reply: FastifyReply, db: Queryable,
+  user: { userId: string; tenantId: string; passwordChangeRequired?: boolean }
+): Promise<void> {
+  const access = await currentAccess(db, user.userId, user.tenantId, user.passwordChangeRequired === true);
+  if ('problem' in access) {
+    reply.code(401).send({ error: access.problem, sessionEnded: true });
+    throw new Error('Session ended');
+  }
+  setCurrentGrants(request, access);
+  accessChecked.add(request);
+}
+
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** Requests whose access was already checked (requireTenantContext can run twice per request). */
 const accessChecked = new WeakSet<FastifyRequest>();
@@ -67,12 +92,13 @@ const accessChecked = new WeakSet<FastifyRequest>();
  * The same rules as when tokens are issued (resolveSessionClaims): an ACTIVE, unexpired membership of an ACTIVE tenant
  * and an ACTIVE user. A password reset after the token was issued also ends it (the
  * reset sets password_change_required; a token issued since then carries pwd_change).
- * Runs on the request's tenant-scoped connection, so RLS keeps it to this tenant.
+ * Runs on the request's tenant-scoped connection (RLS keeps it to this tenant), or for
+ * platform routes on the owner connection, scoped by the explicit tenant id.
  */
 async function currentAccess(
-  request: FastifyRequest, userId: string, tenantId: string, tokenRequiresChange: boolean
+  db: Queryable, userId: string, tenantId: string, tokenRequiresChange: boolean
 ): Promise<Grants | { problem: string }> {
-  const result = await request.server.pg.query(
+  const result = await db.query(
     `SELECT ${grantColumns('$1', '$2')},
        u.status AS user_status, u.password_change_required,
        m.status AS membership_status, (m.expires_at IS NULL OR m.expires_at > NOW()) AS membership_current,
