@@ -1181,8 +1181,8 @@ export async function identityRoutes(fastify: any) {
     // audit trail point to it) and so does the membership row, marked REMOVED, so the
     // history shows they were a member. Their roles here (an external auditor engagement
     // included) and their notifications here are deleted. They can no longer sign in to
-    // or refresh into this company; an access token already issued lasts until it expires
-    // (at most 15 minutes). Their membership of other companies is untouched.
+    // or refresh into this company, and an access token already issued stops working at
+    // once (middleware/tenant-context.ts). Their membership of other companies is untouched.
     fastify.delete('/users/:id', {
       schema: {
         params: UserParamsSchema,

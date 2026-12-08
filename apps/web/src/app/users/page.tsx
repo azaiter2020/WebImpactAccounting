@@ -444,8 +444,8 @@ function RemoveUser({ user, blocker, busy, onRemove, onCancel }: {
       <p className="field full">
         Remove <strong>{displayName(user)}</strong> ({user.email}) from this company? Their roles here
         {user.roles.includes('external_auditor') && ', including the external auditor engagement,'}
-        {' '}and their notifications here are deleted, and they can no longer sign in to this company. A session they already
-        {' '}have ends within 15 minutes. Their journals, approvals and audit history stay, and so does their access to any other company.
+        {' '}and their notifications here are deleted, and they are signed out of this company at once. Their journals, approvals
+        {' '}and audit history stay, and so does their access to any other company.
       </p>
       <div className="actions">
         <button className="button danger" type="submit" disabled={busy}>Remove from company</button>
