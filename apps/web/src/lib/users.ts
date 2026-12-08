@@ -87,6 +87,27 @@ export async function updateUser(token: string, id: string, changes: UserChanges
   return response.json();
 }
 
+/**
+ * Resets the user's password to a temporary one: `password` if given, else one the
+ * server generates and returns once. The user must choose their own at next sign-in.
+ */
+export async function resetPassword(
+  token: string, id: string, password?: string, fetcher: Fetch = fetch
+): Promise<{ temporaryPassword: string | null }> {
+  const response = await fetcher(`/api/v1/users/${encodeURIComponent(id)}/password-reset`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(password ? { password } : {}),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to reset the password');
+  return response.json();
+}
+
+/** Why this screen will not reset this user's password, or null (the server also refuses users of other companies). */
+export function resetBlocker(user: Pick<User, 'id' | 'roles'>, currentUserId: string | null): string | null {
+  if (currentUserId && user.id === currentUserId) return 'This is your own account: change your own password instead.';
+  if (user.roles.includes('platform_operator')) return 'Passwords of platform operators are not reset by a company administrator.';
+  return null;
+}
+
 export function displayName(user: Pick<User, 'firstName' | 'lastName' | 'email'>): string {
   return `${user.firstName} ${user.lastName}`.trim() || user.email;
 }

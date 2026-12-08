@@ -6,7 +6,7 @@ import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import {
   MANAGED_ELSEWHERE, MIN_PASSWORD_LENGTH, STATUS_LABELS, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
-  newUserProblem, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
+  newUserProblem, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
 } from '../../lib/users';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -22,6 +22,9 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<string | null>(null);
+  // A generated temporary password, shown once until dismissed.
+  const [revealed, setRevealed] = useState<{ userId: string; email: string; password: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
 
@@ -80,6 +83,26 @@ export default function UsersPage() {
       return `${displayName(updated)} saved.`;
     }, 'Unable to update the user');
     if (ok) setEditing(null);
+  }
+
+  async function reset(user: User, password: string | undefined) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setRevealed(null);
+    try {
+      const result = await resetPassword(token, user.id, password);
+      setResetting(null);
+      if (result.temporaryPassword) {
+        setRevealed({ userId: user.id, email: user.email, password: result.temporaryPassword });
+      } else {
+        setNotice(`${displayName(user)}'s password was reset to the one you set. They must choose their own at their next sign-in.`);
+      }
+    } catch (e) {
+      setError(message(e, 'Unable to reset the password'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const assignable = assignableRoles(roles);
@@ -160,9 +183,23 @@ export default function UsersPage() {
                         <td className="row-actions">
                           <button className="button secondary" type="button" disabled={!token || busy}
                             aria-expanded={editing === user.id}
-                            onClick={() => { setError(''); setNotice(''); setEditing(editing === user.id ? null : user.id); }}>Edit</button>
+                            onClick={() => { setError(''); setNotice(''); setResetting(null); setEditing(editing === user.id ? null : user.id); }}>Edit</button>
+                          <button className="button secondary" type="button" disabled={!token || busy}
+                            aria-expanded={resetting === user.id}
+                            onClick={() => { setError(''); setNotice(''); setEditing(null); setResetting(resetting === user.id ? null : user.id); }}>Reset password</button>
                         </td>
                       </tr>
+                      {resetting === user.id && (
+                        <tr className="inline-row"><td colSpan={4}>
+                          <ResetPassword user={user} blocker={resetBlocker(user, me)} busy={busy}
+                            onReset={(password) => void reset(user, password)} onCancel={() => setResetting(null)} />
+                        </td></tr>
+                      )}
+                      {revealed?.userId === user.id && (
+                        <tr className="inline-row"><td colSpan={4}>
+                          <TemporaryPassword email={revealed.email} password={revealed.password} onDone={() => setRevealed(null)} />
+                        </td></tr>
+                      )}
                       {editing === user.id && (
                         <tr className="inline-row"><td colSpan={4}>
                           <EditUser user={user} roles={roles} assignable={assignable} me={me} busy={busy}
@@ -250,5 +287,65 @@ function EditUser({ user, roles, assignable, me, busy, onSave, onCancel }: {
         <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+function ResetPassword({ user, blocker, busy, onReset, onCancel }: {
+  user: User; blocker: string | null; busy: boolean; onReset: (password: string | undefined) => void; onCancel: () => void;
+}) {
+  const [mode, setMode] = useState<'generate' | 'set'>('generate');
+  const [password, setPassword] = useState('');
+  if (blocker) {
+    return (
+      <div className="inline-form">
+        <span>{blocker}</span>
+        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+  const tooShort = mode === 'set' && password.length < MIN_PASSWORD_LENGTH;
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); if (!tooShort) onReset(mode === 'set' ? password : undefined); }}>
+      <p className="field full">
+        Reset <strong>{displayName(user)}</strong>&apos;s password? They are signed out everywhere, a lockout from failed sign-ins is
+        {' '}cleared, and at their next sign-in they must choose a new password before doing anything else.
+      </p>
+      <fieldset className="field full choice">
+        <legend>Temporary password</legend>
+        <label><input type="radio" name={`mode-${user.id}`} checked={mode === 'generate'} onChange={() => setMode('generate')} /> Generate one (shown once, to pass on)</label>
+        <label><input type="radio" name={`mode-${user.id}`} checked={mode === 'set'} onChange={() => setMode('set')} /> Set one myself</label>
+      </fieldset>
+      {mode === 'set' && (
+        <div className="field">
+          <label htmlFor={`tp-${user.id}`}>Temporary password</label>
+          <input id={`tp-${user.id}`} type="password" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} required value={password}
+            placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`} onChange={(e) => setPassword(e.target.value)} />
+        </div>
+      )}
+      <div className="actions">
+        <button className="button danger" type="submit" disabled={busy || tooShort}>Reset password</button>
+        <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function TemporaryPassword({ email, password, onDone }: { email: string; password: string; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    globalThis.navigator?.clipboard?.writeText(password).then(() => setCopied(true), () => setCopied(false));
+  };
+  return (
+    <div className="temporary-password" role="status">
+      <p>
+        Temporary password for <strong>{email}</strong>. It is shown only now: pass it on privately. They will be asked to
+        {' '}choose their own when they sign in.
+      </p>
+      <div className="inline-form">
+        <code>{password}</code>
+        <button className="button secondary" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <button className="button" type="button" onClick={onDone}>Done</button>
+      </div>
+    </div>
   );
 }

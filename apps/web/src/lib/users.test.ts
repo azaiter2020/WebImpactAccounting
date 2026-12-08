@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, roleIds, roleLabel, selfLockoutWarning,
+  assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, resetBlocker, resetPassword, roleIds, roleLabel,
+  selfLockoutWarning,
   updateUser, type Role, type User,
 } from './users';
 
@@ -91,5 +92,28 @@ describe('helpers', () => {
     expect(selfLockoutWarning(me, 'me', { status: 'SUSPENDED' })).toMatch(/signed out/);
     expect(selfLockoutWarning(me, 'other', { status: 'SUSPENDED' })).toBeNull();
     expect(selfLockoutWarning(me, null, { roleNames: [] })).toBeNull();
+  });
+});
+
+describe('password reset', () => {
+  it('asks the server to generate a password, or sends the one given', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { temporaryPassword: 'generated-24-characters!', passwordChangeRequired: true }))
+      .mockImplementationOnce(async () => reply(200, { temporaryPassword: null, passwordChangeRequired: true }));
+    expect((await resetPassword('tok', 'u1', undefined, fetcher)).temporaryPassword).toBe('generated-24-characters!');
+    expect((await resetPassword('tok', 'u1', 'Temporary-pass-77', fetcher)).temporaryPassword).toBeNull();
+    expect(fetcher.mock.calls.map((c) => [c[0], c[1].method, c[1].body])).toEqual([
+      ['/api/v1/users/u1/password-reset', 'POST', '{}'],
+      ['/api/v1/users/u1/password-reset', 'POST', '{"password":"Temporary-pass-77"}'],
+    ]);
+    const refused = vi.fn().mockImplementation(async () => reply(409, { error: 'This user also belongs to other companies; they must reset their own password' }));
+    await expect(resetPassword('tok', 'u1', undefined, refused)).rejects.toThrow('other companies');
+  });
+
+  it('is not offered for your own account or a platform operator', () => {
+    expect(resetBlocker(user({ id: 'me' }), 'me')).toMatch(/your own account/);
+    expect(resetBlocker(user({ id: 'op', roles: ['platform_operator'] }), 'me')).toMatch(/platform operators/);
+    expect(resetBlocker(user({ id: 'u' }), 'me')).toBeNull();
+    expect(resetBlocker(user({ id: 'u' }), null)).toBeNull();
   });
 });
