@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, resetBlocker, resetPassword, roleIds, roleLabel,
+  assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
   selfLockoutWarning,
   updateUser, type Role, type User,
 } from './users';
@@ -115,5 +115,28 @@ describe('password reset', () => {
     expect(resetBlocker(user({ id: 'op', roles: ['platform_operator'] }), 'me')).toMatch(/platform operators/);
     expect(resetBlocker(user({ id: 'u' }), 'me')).toBeNull();
     expect(resetBlocker(user({ id: 'u' }), null)).toBeNull();
+  });
+});
+
+describe('removing a user', () => {
+  it('removes a user from the company with DELETE', async () => {
+    const fetcher = vi.fn().mockImplementationOnce(async () => reply(204));
+    await removeUser('tok', 'u 1', fetcher);
+    expect(fetcher.mock.calls.map((c) => [c[0], c[1].method, c[1].headers.Authorization])).toEqual([['/api/v1/users/u%201', 'DELETE', 'Bearer tok']]);
+    const refused = vi.fn().mockImplementation(async () => reply(409, { error: "This is the company's only administrator; make someone else an administrator first" }));
+    await expect(removeUser('tok', 'u1', refused)).rejects.toThrow('only administrator');
+    const failed = vi.fn().mockImplementation(async () => new Response('oops', { status: 500 }));
+    await expect(removeUser('tok', 'u1', failed)).rejects.toThrow('Unable to remove the user');
+  });
+
+  it('does not offer removing yourself, a platform operator or the only administrator', () => {
+    const admin = user({ id: 'a', roles: ['tenant_admin'] });
+    const clerk = user({ id: 'c', roles: ['ap_clerk'] });
+    expect(removeBlocker(user({ id: 'me', roles: ['tenant_admin'] }), 'me', [])).toMatch(/your own account/);
+    expect(removeBlocker(user({ id: 'op', roles: ['platform_operator'] }), 'me', [])).toMatch(/Platform operators/);
+    expect(removeBlocker(admin, 'me', [admin, clerk])).toMatch(/only administrator/);
+    expect(removeBlocker(admin, 'me', [admin, clerk, user({ id: 'b', roles: ['tenant_admin'] })])).toBeNull();
+    expect(removeBlocker(clerk, 'me', [admin, clerk])).toBeNull();
+    expect(removeBlocker(clerk, null, [clerk])).toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import {
   MANAGED_ELSEWHERE, MIN_PASSWORD_LENGTH, STATUS_LABELS, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
-  newUserProblem, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
+  newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
 } from '../../lib/users';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -23,6 +23,7 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [resetting, setResetting] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   // A generated temporary password, shown once until dismissed.
   const [revealed, setRevealed] = useState<{ userId: string; email: string; password: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -105,6 +106,23 @@ export default function UsersPage() {
     }
   }
 
+  async function remove(user: User) {
+    const ok = await run(async () => {
+      await removeUser(token, user.id);
+      return `${displayName(user)} was removed from this company.`;
+    }, 'Unable to remove the user');
+    if (ok) setRemoving(null);
+  }
+
+  // One inline panel per row at a time.
+  function open(panel: 'edit' | 'reset' | 'remove', id: string) {
+    setError('');
+    setNotice('');
+    setEditing(panel === 'edit' && editing !== id ? id : null);
+    setResetting(panel === 'reset' && resetting !== id ? id : null);
+    setRemoving(panel === 'remove' && removing !== id ? id : null);
+  }
+
   const assignable = assignableRoles(roles);
   const shown = users ? filterUsers(users, search) : [];
   const roleName = (name: string) => {
@@ -183,16 +201,25 @@ export default function UsersPage() {
                         <td className="row-actions">
                           <button className="button secondary" type="button" disabled={!token || busy}
                             aria-expanded={editing === user.id}
-                            onClick={() => { setError(''); setNotice(''); setResetting(null); setEditing(editing === user.id ? null : user.id); }}>Edit</button>
+                            onClick={() => open('edit', user.id)}>Edit</button>
                           <button className="button secondary" type="button" disabled={!token || busy}
                             aria-expanded={resetting === user.id}
-                            onClick={() => { setError(''); setNotice(''); setEditing(null); setResetting(resetting === user.id ? null : user.id); }}>Reset password</button>
+                            onClick={() => open('reset', user.id)}>Reset password</button>
+                          <button className="button secondary" type="button" disabled={!token || busy}
+                            aria-expanded={removing === user.id}
+                            onClick={() => open('remove', user.id)}>Remove</button>
                         </td>
                       </tr>
                       {resetting === user.id && (
                         <tr className="inline-row"><td colSpan={4}>
                           <ResetPassword user={user} blocker={resetBlocker(user, me)} busy={busy}
                             onReset={(password) => void reset(user, password)} onCancel={() => setResetting(null)} />
+                        </td></tr>
+                      )}
+                      {removing === user.id && (
+                        <tr className="inline-row"><td colSpan={4}>
+                          <RemoveUser user={user} blocker={removeBlocker(user, me, users ?? [])} busy={busy}
+                            onRemove={() => void remove(user)} onCancel={() => setRemoving(null)} />
                         </td></tr>
                       )}
                       {revealed?.userId === user.id && (
@@ -324,6 +351,33 @@ function ResetPassword({ user, blocker, busy, onReset, onCancel }: {
       )}
       <div className="actions">
         <button className="button danger" type="submit" disabled={busy || tooShort}>Reset password</button>
+        <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function RemoveUser({ user, blocker, busy, onRemove, onCancel }: {
+  user: User; blocker: string | null; busy: boolean; onRemove: () => void; onCancel: () => void;
+}) {
+  if (blocker) {
+    return (
+      <div className="inline-form">
+        <span>{blocker}</span>
+        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); onRemove(); }}>
+      <p className="field full">
+        Remove <strong>{displayName(user)}</strong> ({user.email}) from this company? Their roles here
+        {user.roles.includes('external_auditor') && ', including the external auditor engagement,'}
+        {' '}and their notifications here are deleted, and they can no longer sign in to this company. A session they already
+        {' '}have ends within 15 minutes. Their journals, approvals and audit history stay, and so does their access to any other company.
+      </p>
+      <div className="actions">
+        <button className="button danger" type="submit" disabled={busy}>Remove from company</button>
         <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>

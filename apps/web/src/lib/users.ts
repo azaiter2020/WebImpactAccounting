@@ -108,6 +108,26 @@ export function resetBlocker(user: Pick<User, 'id' | 'roles'>, currentUserId: st
   return null;
 }
 
+/**
+ * Removes the user from this company (DELETE /users/:id): their roles and notifications
+ * here go, and they can no longer sign in to it. Their account, history and other
+ * companies stay.
+ */
+export async function removeUser(token: string, id: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE', headers: headers(token) });
+  if (!response.ok) throw await failure(response, 'Unable to remove the user');
+}
+
+/** Why this screen will not remove this user, or null. Mirrors the server's refusals. */
+export function removeBlocker(user: Pick<User, 'id' | 'roles'>, currentUserId: string | null, users: Pick<User, 'id' | 'roles'>[]): string | null {
+  if (currentUserId && user.id === currentUserId) return 'This is your own account: another administrator must remove you.';
+  if (user.roles.includes('platform_operator')) return 'Platform operators are not removed by a company administrator.';
+  if (user.roles.includes('tenant_admin') && !users.some((u) => u.id !== user.id && u.roles.includes('tenant_admin'))) {
+    return "This is the company's only administrator: give someone else Tenant administration first.";
+  }
+  return null;
+}
+
 export function displayName(user: Pick<User, 'firstName' | 'lastName' | 'email'>): string {
   return `${user.firstName} ${user.lastName}`.trim() || user.email;
 }
