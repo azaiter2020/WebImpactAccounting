@@ -48,7 +48,8 @@ const LoginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
   // Which tenant to sign in to. Defaults to the user's oldest active membership.
-  tenantId: z.string().uuid().optional(),
+  // guid, not uuid: seeded and older ids aren't RFC 9562-valid UUIDs.
+  tenantId: z.guid().optional(),
   mfaCode: z.string().optional(),
   mfaRecoveryCode: z.string().optional(),
 });
@@ -252,13 +253,14 @@ export async function identityRoutes(fastify: any) {
         200: z.object({
           accessToken: z.string(),
           refreshToken: z.string(),
+          // guid, not uuid: seeded and older user and tenant ids aren't RFC 9562-valid UUIDs.
           user: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             email: z.string(),
             firstName: z.string(),
             lastName: z.string(),
             mfaEnabled: z.boolean(),
-            tenantId: z.string().uuid(),
+            tenantId: z.guid(),
             roles: z.array(z.string()),
           }),
         }),
@@ -474,7 +476,7 @@ export async function identityRoutes(fastify: any) {
       schema: {
         response: {
           200: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             email: z.string(),
             firstName: z.string(),
             lastName: z.string(),
@@ -484,7 +486,7 @@ export async function identityRoutes(fastify: any) {
             timezone: z.string(),
             mfaEnabled: z.boolean(),
             status: z.string(),
-            tenantId: z.string().uuid(),
+            tenantId: z.guid(),
             roles: z.array(z.string()),
             createdAt: z.string(),
           }),
