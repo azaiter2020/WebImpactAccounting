@@ -1,12 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import { reopenDecisions } from '../lib/access';
+import { useSession } from './SessionProvider';
 import { CAPACITY_LABELS, decideReopen, describeCapacities, type Capacity, type ReopenRequest } from '../lib/reopen-requests';
 
 /**
  * A pending reopen request: who asked and why, each approval it needs and who
- * gave it, and the buttons to approve (per capacity), reject or cancel. The
- * server decides who may do what; a refusal is shown as the error.
+ * gave it, and the buttons to approve (per capacity), reject or cancel: only those
+ * the user's current permissions allow (lib/access.ts reopenDecisions). The server
+ * decides in the end; a refusal is shown as the error.
  */
 export function ReopenRequestPanel({ token, request, onChange }: {
   token: string;
@@ -16,6 +19,8 @@ export function ReopenRequestPanel({ token, request, onChange }: {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const { access, session } = useSession();
+  const allowed = reopenDecisions(access, session?.user?.id ?? null, request);
 
   async function decide(decision: 'approve' | 'reject' | 'cancel', capacity?: Capacity) {
     if (decision === 'reject' && !note.trim()) {
@@ -67,16 +72,25 @@ export function ReopenRequestPanel({ token, request, onChange }: {
         })}
       </ul>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="inline-form">
-        <input aria-label="Note" placeholder="Note (required to reject)" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
-        {request.outstandingCapacities.map((capacity) => (
-          <button key={capacity} className="button" type="button" disabled={!token || busy} onClick={() => void decide('approve', capacity)}>
-            Approve as {CAPACITY_LABELS[capacity].toLowerCase()}
-          </button>
-        ))}
-        <button className="button danger" type="button" disabled={!token || busy} onClick={() => void decide('reject')}>Reject</button>
-        <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void decide('cancel')}>Cancel request</button>
-      </div>
+      {(allowed.approve.length > 0 || allowed.reject || allowed.cancel) && (
+        <div className="inline-form">
+          {(allowed.approve.length > 0 || allowed.reject) && (
+            <input aria-label="Note" placeholder={allowed.reject ? 'Note (required to reject)' : 'Note'} value={note} maxLength={2000}
+              onChange={(e) => setNote(e.target.value)} />
+          )}
+          {request.outstandingCapacities.filter((c) => allowed.approve.includes(c)).map((capacity) => (
+            <button key={capacity} className="button" type="button" disabled={!token || busy} onClick={() => void decide('approve', capacity)}>
+              Approve as {CAPACITY_LABELS[capacity].toLowerCase()}
+            </button>
+          ))}
+          {allowed.reject && (
+            <button className="button danger" type="button" disabled={!token || busy} onClick={() => void decide('reject')}>Reject</button>
+          )}
+          {allowed.cancel && (
+            <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void decide('cancel')}>Cancel request</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

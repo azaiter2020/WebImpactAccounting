@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SCREEN_PERMISSIONS, accessFromToken, canOpen, loadAccess, sameAccess } from './access';
+import { ACTION_PERMISSIONS, SCREEN_PERMISSIONS, accessFromToken, can, canOpen, loadAccess, reopenDecisions, sameAccess } from './access';
 
 const tokenWith = (payload: object) =>
   `h.${globalThis.btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.s`;
@@ -45,5 +45,31 @@ describe('access', () => {
     expect(sameAccess({ roles: ['a'], permissions: ['x'] }, { roles: ['a'], permissions: [] })).toBe(false);
     expect(sameAccess(null, null)).toBe(true);
     expect(sameAccess(null, { roles: [], permissions: [] })).toBe(false);
+  });
+
+  it('shows an action to holders of its permission, and everything while unknown', () => {
+    const admin = { roles: ['tenant_admin'], permissions: ['identity.user.create', 'identity.user.delete'] };
+    expect(can(admin, 'removeUser')).toBe(true);
+    expect(can(admin, 'resetPassword')).toBe(false);
+    expect(can(null, 'resetPassword')).toBe(true);
+    expect(ACTION_PERMISSIONS.restoreUser).toBe('identity.user.create');
+  });
+
+  it('offers reopen decisions as the server allows them', () => {
+    const request = { requestedBy: { id: 'req' }, requiredCapacities: ['CFO', 'EXTERNAL_AUDITOR'], outstandingCapacities: ['EXTERNAL_AUDITOR'] };
+    const cfo = { roles: ['cfo'], permissions: ['organization.period.reopen_approve_cfo'] };
+    const auditor = { roles: ['external_auditor'], permissions: ['organization.period.reopen_approve_external_auditor'] };
+    const clerk = { roles: ['ap_clerk'], permissions: [] };
+    // Already approved as CFO: may still reject, nothing left to approve.
+    expect(reopenDecisions(cfo, 'u1', request)).toEqual({ approve: [], reject: true, cancel: false });
+    expect(reopenDecisions(auditor, 'u2', request)).toEqual({ approve: ['EXTERNAL_AUDITOR'], reject: true, cancel: false });
+    expect(reopenDecisions(clerk, 'u3', request)).toEqual({ approve: [], reject: false, cancel: false });
+    // The requester only cancels, even when they hold an approving permission.
+    expect(reopenDecisions(auditor, 'req', request)).toEqual({ approve: [], reject: false, cancel: true });
+    // Nobody approves in two capacities.
+    const both = { roles: [], permissions: ['organization.period.reopen_approve_cfo', 'organization.period.reopen_approve_external_auditor'] };
+    expect(reopenDecisions(both, 'u1', { ...request, approvals: [{ approver: { id: 'u1' } }] }).approve).toEqual([]);
+    expect(reopenDecisions(both, 'u9', { ...request, approvals: [{ approver: { id: 'u1' } }] }).approve).toEqual(['EXTERNAL_AUDITOR']);
+    expect(reopenDecisions(null, 'u1', request)).toEqual({ approve: ['EXTERNAL_AUDITOR'], reject: true, cancel: true });
   });
 });

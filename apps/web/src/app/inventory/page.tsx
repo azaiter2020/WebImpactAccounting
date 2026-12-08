@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
+import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
 
 type Item = {
@@ -21,7 +22,7 @@ export default function InventoryPage() {
   const [stockValue, setStockValue] = useState('0');
   const [onHandQuantity, setOnHandQuantity] = useState('0');
   const [message, setMessage] = useState('');
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
 
   async function loadInventory() {
     if (!entityId) return;
@@ -78,7 +79,7 @@ export default function InventoryPage() {
           <div className="card"><h2>On-hand quantity</h2><strong>{onHandQuantity}</strong></div>
           <div className="card"><h2>Stock value</h2><strong>{stockValue}</strong></div>
         </section>
-        <section className="panel">
+        {can(access, 'createItem') && (<section className="panel">
           <h2>New item</h2>
           <form className="form" onSubmit={createItem}>
             <div className="field"><label htmlFor="code">Item code</label><input id="code" name="code" required /></div>
@@ -90,7 +91,7 @@ export default function InventoryPage() {
             <div className="field"><label htmlFor="standardCost">Standard cost</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
             <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create item</button></div>
           </form>
-        </section>
+        </section>)}
         <section className="panel">
           <h2>Items</h2>
           <div className="table-wrap">

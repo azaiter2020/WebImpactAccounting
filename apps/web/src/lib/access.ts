@@ -36,6 +36,72 @@ export function canOpen(href: string, access: Access | null): boolean {
   return needed.some((p) => access.permissions.includes(p));
 }
 
+/**
+ * The permission each action button needs (the one its API call checks). Buttons
+ * the user cannot use are hidden; the API still refuses them either way.
+ */
+export const ACTION_PERMISSIONS = {
+  createUser: 'identity.user.create',
+  editUser: 'identity.user.update',
+  assignRoles: 'identity.role.assign',
+  resetPassword: 'identity.user.reset_password',
+  removeUser: 'identity.user.delete',
+  restoreUser: 'identity.user.create',
+  engageAuditor: 'identity.role.assign',
+  manageCalendar: 'organization.period.manage',
+  openPeriod: 'organization.period.manage',
+  closePeriod: 'organization.period.close',
+  lockPeriod: 'organization.period.lock',
+  signOffChecklist: 'organization.period.checklist',
+  requestReopen: 'organization.period.reopen',
+  yearEndClose: 'accounting.period.close',
+  createCustomer: 'ar.customer.create',
+  createSupplier: 'ap.supplier.create',
+  createItem: 'inventory.item.create',
+  createAsset: 'assets.asset.create',
+  manageProjects: 'projects.project.manage',
+  manageGroups: 'consolidation.group.manage',
+  queueImport: 'integration.import.create',
+  queueExport: 'integration.export.create',
+} as const;
+
+export type Action = keyof typeof ACTION_PERMISSIONS;
+
+/** Whether to show the action. Unknown access shows it: the API still decides. */
+export function can(access: Access | null, action: Action): boolean {
+  return !access || access.permissions.includes(ACTION_PERMISSIONS[action]);
+}
+
+/** The permission to approve a reopen request in a capacity (CONTROLLER -> ...reopen_approve_controller). */
+export function reopenApprovePermission(capacity: string): string {
+  return `organization.period.reopen_approve_${capacity.toLowerCase()}`;
+}
+
+/**
+ * The decisions this user may take on a reopen request, mirroring the server: approve in
+ * each outstanding capacity whose permission they hold, reject if they could approve
+ * it (in any capacity it needs), cancel if they asked. Nobody approves twice; the requester never approves
+ * or rejects their own request. Unknown access or user shows everything.
+ */
+export function reopenDecisions(
+  access: Access | null, userId: string | null,
+  request: {
+    requestedBy: { id: string }; requiredCapacities: string[]; outstandingCapacities: string[];
+    approvals?: { approver: { id: string } }[];
+  }
+): { approve: string[]; reject: boolean; cancel: boolean } {
+  if (!access || !userId) return { approve: request.outstandingCapacities, reject: true, cancel: true };
+  const mine = request.requestedBy.id === userId;
+  // Each approval comes from a different person.
+  const approvedAlready = (request.approvals ?? []).some((a) => a.approver.id === userId);
+  const holds = (capacity: string) => access.permissions.includes(reopenApprovePermission(capacity));
+  return {
+    approve: mine || approvedAlready ? [] : request.outstandingCapacities.filter(holds),
+    reject: !mine && request.requiredCapacities.some(holds),
+    cancel: mine,
+  };
+}
+
 /** The roles and permissions in an access token, until /me answers. Null when the token can't be read. */
 export function accessFromToken(token: string): Access | null {
   try {

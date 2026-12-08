@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
+import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
 
 type Customer = {
@@ -16,7 +17,7 @@ type Customer = {
 export default function ArPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [message, setMessage] = useState('');
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
 
   async function loadCustomers() {
     if (!entityId) return;
@@ -72,9 +73,9 @@ export default function ArPage() {
           <div className="card"><h2>Open invoices</h2><strong>0</strong></div>
           <div className="card"><h2>Unapplied receipts</h2><strong>0</strong></div>
         </section>
-        <section className="panel">
+        <SessionNotice />
+        {can(access, 'createCustomer') && (<section className="panel">
           <h2>New customer</h2>
-          <SessionNotice />
           {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
           <form className="form" onSubmit={createCustomer}>
             <div className="field"><label htmlFor="code">Customer code</label><input id="code" name="code" required /></div>
@@ -85,7 +86,7 @@ export default function ArPage() {
             <div className="field"><label htmlFor="creditLimit">Credit limit</label><input id="creditLimit" name="creditLimit" type="number" min="0" step="0.01" defaultValue="0" /></div>
             <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create customer</button></div>
           </form>
-        </section>
+        </section>)}
         <section className="panel">
           <h2>Customers</h2>
           <div className="table-wrap">

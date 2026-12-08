@@ -4,6 +4,7 @@ import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
+import { can } from '../../lib/access';
 import {
   addPeriod, canDelete, closeFiscalYear, createFiscalYear, deleteFiscalYear, describeResult, describeStates, getFiscalYear, isLocked,
   listEquityAccounts, listFiscalYears, lockFiscalYear, lockYearBlocker, previewFiscalYear, suggestRetainedEarnings, yearEndCloseBlocker,
@@ -21,7 +22,9 @@ type Row =
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function FiscalYearsPage() {
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
+  // Buttons the user's current permissions allow (all while unknown; the API decides anyway).
+  const allowed = { manage: can(access, 'manageCalendar'), lock: can(access, 'lockPeriod'), yearEnd: can(access, 'yearEndClose') };
   const [years, setYears] = useState<FiscalYear[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -201,7 +204,7 @@ export default function FiscalYearsPage() {
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        <section className="panel">
+        {allowed.manage && <section className="panel">
           <h2>New fiscal year</h2>
           <form className="form" onSubmit={create}>
             <div className="field">
@@ -251,11 +254,11 @@ export default function FiscalYearsPage() {
               <button className="button" type="submit" disabled={!token || !entityId || busy || !preview?.ok}>Create fiscal year</button>
             </div>
           </form>
-        </section>
+        </section>}
 
         <section className="panel">
           <h2>Fiscal years</h2>
-          {entityId && years && years.length === 0 && <p className="empty">This entity has no fiscal years yet. Create the first one above.</p>}
+          {entityId && years && years.length === 0 && <p className="empty">This entity has no fiscal years yet.{allowed.manage && ' Create the first one above.'}</p>}
           {years && years.length > 0 && (
             <div className="table-wrap">
               <table>
@@ -273,16 +276,22 @@ export default function FiscalYearsPage() {
                         <td>{year.periodCount === 0 ? 'No periods' : `${year.periodCount}: ${describeStates(year.periodStates)}`}</td>
                         <td className="row-actions">
                           <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>Periods</a>
-                          <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void openAddPeriod(year)}>Add period</button>
+                          {allowed.manage && (
+                            <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void openAddPeriod(year)}>Add period</button>
+                          )}
                           {year.periodCount > 0 && !isLocked(year) && (
                             <>
-                              <button className="button secondary" type="button" disabled={!token || busy}
-                                onClick={() => void openYearEndClose(year)}>Year-end close</button>
-                              <button className="button secondary" type="button" disabled={!token || busy}
-                                onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-lock' }); }}>Lock year</button>
+                              {allowed.yearEnd && (
+                                <button className="button secondary" type="button" disabled={!token || busy}
+                                  onClick={() => void openYearEndClose(year)}>Year-end close</button>
+                              )}
+                              {allowed.lock && (
+                                <button className="button secondary" type="button" disabled={!token || busy}
+                                  onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-lock' }); }}>Lock year</button>
+                              )}
                             </>
                           )}
-                          {canDelete(year) && (
+                          {allowed.manage && canDelete(year) && (
                             <button className="button secondary" type="button" disabled={!token || busy}
                               onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-delete' }); }}>Delete</button>
                           )}

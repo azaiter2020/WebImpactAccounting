@@ -3,6 +3,7 @@
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
+import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
 import {
   ENDING_SOON_DAYS, defaultEndDate, describeEngagement, displayName, eligibleMembers, endEngagement, endingSoon, engage,
@@ -15,7 +16,9 @@ type Row = { userId: string; kind: 'renew' | 'confirm-end' };
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function ExternalAuditorsPage() {
-  const { token } = useSession();
+  const { token, access } = useSession();
+  // Engaging, renewing and ending need identity.role.assign; others only see the list.
+  const mayEngage = can(access, 'engageAuditor');
   const today = localToday(new Date());
   const [engagements, setEngagements] = useState<Engagement[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -100,7 +103,7 @@ export default function ExternalAuditorsPage() {
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        <section className="panel">
+        {mayEngage && <section className="panel">
           <h2>Engage an external auditor</h2>
           <p className="explain">
             An external auditor can read the books and export audit evidence. Together with the CFO, they approve unlocking a
@@ -135,7 +138,7 @@ export default function ExternalAuditorsPage() {
               <button className="button" type="submit" disabled={!token || busy || !form.userId || Boolean(formProblem)}>Engage</button>
             </div>
           </form>
-        </section>
+        </section>}
 
         <section className="panel">
           <h2>Engagements</h2>
@@ -156,12 +159,16 @@ export default function ExternalAuditorsPage() {
                         </td>
                         <td>{e.grantedBy.email ?? 'Unknown'}<br /><span className="muted">{e.grantedAt.slice(0, 10)}</span></td>
                         <td className="row-actions">
-                          <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'renew')}>
-                            {e.active ? 'Renew' : 'Engage again'}
-                          </button>
-                          <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'confirm-end')}>
-                            {e.active ? 'End now' : 'Remove'}
-                          </button>
+                          {mayEngage && (
+                            <>
+                              <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'renew')}>
+                                {e.active ? 'Renew' : 'Engage again'}
+                              </button>
+                              <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'confirm-end')}>
+                                {e.active ? 'End now' : 'Remove'}
+                              </button>
+                            </>
+                          )}
                         </td>
                       </tr>
                       {row?.userId === e.user.id && row.kind === 'renew' && (

@@ -4,6 +4,7 @@ import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
+import { can } from '../../lib/access';
 import {
   CreateUserError, MANAGED_ELSEWHERE, listRemovedUsers, restoreUser, type RemovedUser, MIN_PASSWORD_LENGTH, STATUS_LABELS, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
   newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
@@ -13,7 +14,12 @@ const message = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
 const EMPTY_FORM = { email: '', firstName: '', lastName: '', password: '', roles: [] as string[] };
 
 export default function UsersPage() {
-  const { token, session } = useSession();
+  const { token, session, access } = useSession();
+  // Buttons the user's current permissions allow (all while unknown; the API decides anyway).
+  const allowed = {
+    create: can(access, 'createUser'), edit: can(access, 'editUser'), assign: can(access, 'assignRoles'),
+    reset: can(access, 'resetPassword'), remove: can(access, 'removeUser'), restore: can(access, 'restoreUser'),
+  };
   const me = session?.user?.id ?? null;
   const [users, setUsers] = useState<User[] | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -166,8 +172,10 @@ export default function UsersPage() {
           <h1>Users</h1>
           <div className="topbar-actions">
             <a className="button secondary" href="/external-auditors">External auditors</a>
-            <button className="button" type="button" disabled={!token} onClick={() => { setAdding((a) => !a); setError(''); setNotice(''); }}
-              aria-expanded={adding}>New user</button>
+            {allowed.create && (
+              <button className="button" type="button" disabled={!token} onClick={() => { setAdding((a) => !a); setError(''); setNotice(''); }}
+                aria-expanded={adding}>New user</button>
+            )}
           </div>
         </div>
 
@@ -175,12 +183,12 @@ export default function UsersPage() {
         {error && (
           <p className="error" role="alert">
             {error}
-            {removedMatch && <> <button className="button secondary" type="button" onClick={() => offerRestore(removedMatch)}>Re-add them</button></>}
+            {removedMatch && allowed.restore && <> <button className="button secondary" type="button" onClick={() => offerRestore(removedMatch)}>Re-add them</button></>}
           </p>
         )}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        {adding && (
+        {adding && allowed.create && (
           <section className="panel">
             <h2>New user</h2>
             <form className="form" onSubmit={submitNew}>
@@ -201,8 +209,10 @@ export default function UsersPage() {
                 <label htmlFor="nu-last">Last name</label>
                 <input id="nu-last" required maxLength={100} value={form.lastName} onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))} />
               </div>
-              <RolePicker idPrefix="nu" roles={assignable} selected={form.roles}
-                onChange={(ids) => setForm((f) => ({ ...f, roles: ids }))} />
+              {allowed.assign && (
+                <RolePicker idPrefix="nu" roles={assignable} selected={form.roles}
+                  onChange={(ids) => setForm((f) => ({ ...f, roles: ids }))} />
+              )}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy || Boolean(formProblem)}>Create user</button>
                 <button className="button secondary" type="button" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }}>Cancel</button>
@@ -232,15 +242,21 @@ export default function UsersPage() {
                         <td>{user.status === 'ACTIVE' ? STATUS_LABELS[user.status] : <span className="status warning">{STATUS_LABELS[user.status] ?? user.status}</span>}</td>
                         <td>{user.roles.length ? user.roles.map(roleName).join(', ') : <span className="muted">No role</span>}</td>
                         <td className="row-actions">
-                          <button className="button secondary" type="button" disabled={!token || busy}
-                            aria-expanded={editing === user.id}
-                            onClick={() => open('edit', user.id)}>Edit</button>
-                          <button className="button secondary" type="button" disabled={!token || busy}
-                            aria-expanded={resetting === user.id}
-                            onClick={() => open('reset', user.id)}>Reset password</button>
-                          <button className="button secondary" type="button" disabled={!token || busy}
-                            aria-expanded={removing === user.id}
-                            onClick={() => open('remove', user.id)}>Remove</button>
+                          {allowed.edit && (
+                            <button className="button secondary" type="button" disabled={!token || busy}
+                              aria-expanded={editing === user.id}
+                              onClick={() => open('edit', user.id)}>Edit</button>
+                          )}
+                          {allowed.reset && (
+                            <button className="button secondary" type="button" disabled={!token || busy}
+                              aria-expanded={resetting === user.id}
+                              onClick={() => open('reset', user.id)}>Reset password</button>
+                          )}
+                          {allowed.remove && (
+                            <button className="button secondary" type="button" disabled={!token || busy}
+                              aria-expanded={removing === user.id}
+                              onClick={() => open('remove', user.id)}>Remove</button>
+                          )}
                         </td>
                       </tr>
                       {resetting === user.id && (
@@ -262,7 +278,7 @@ export default function UsersPage() {
                       )}
                       {editing === user.id && (
                         <tr className="inline-row"><td colSpan={4}>
-                          <EditUser user={user} roles={roles} assignable={assignable} me={me} busy={busy}
+                          <EditUser user={user} roles={roles} assignable={assignable} canAssign={allowed.assign} me={me} busy={busy}
                             onSave={(changes) => void save(user, changes)} onCancel={() => setEditing(null)} />
                         </td></tr>
                       )}
@@ -293,13 +309,15 @@ export default function UsersPage() {
                           <td><strong>{displayName(person)}</strong><br /><span className="muted">{person.email}</span></td>
                           <td>{new Date(person.removedAt).toLocaleString()}</td>
                           <td className="row-actions">
-                            <button className="button secondary" type="button" disabled={!token || busy} aria-expanded={restoring === person.id}
-                              onClick={() => { setError(''); setNotice(''); setRestoring(restoring === person.id ? null : person.id); }}>Re-add</button>
+                            {allowed.restore && (
+                              <button className="button secondary" type="button" disabled={!token || busy} aria-expanded={restoring === person.id}
+                                onClick={() => { setError(''); setNotice(''); setRestoring(restoring === person.id ? null : person.id); }}>Re-add</button>
+                            )}
                           </td>
                         </tr>
                         {restoring === person.id && (
                           <tr className="inline-row"><td colSpan={3}>
-                            <RestoreUser person={person} assignable={assignable} initialRoles={form.roles} busy={busy}
+                            <RestoreUser person={person} assignable={assignable} canAssign={allowed.assign} initialRoles={form.roles} busy={busy}
                               onRestore={(ids) => void restore(person, ids)} onCancel={() => setRestoring(null)} />
                           </td></tr>
                         )}
@@ -333,8 +351,8 @@ function RolePicker({ idPrefix, roles, selected, onChange }: {
   );
 }
 
-function EditUser({ user, roles, assignable, me, busy, onSave, onCancel }: {
-  user: User; roles: Role[]; assignable: Role[]; me: string | null; busy: boolean;
+function EditUser({ user, roles, assignable, canAssign, me, busy, onSave, onCancel }: {
+  user: User; roles: Role[]; assignable: Role[]; canAssign: boolean; me: string | null; busy: boolean;
   onSave: (changes: UserChanges) => void; onCancel: () => void;
 }) {
   const elsewhere = user.roles.filter((name) => name in MANAGED_ELSEWHERE);
@@ -372,7 +390,7 @@ function EditUser({ user, roles, assignable, me, busy, onSave, onCancel }: {
           <option value="LOCKED">Locked: cannot sign in</option>
         </select>
       </div>
-      <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} />
+      {canAssign && <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} />}
       {elsewhere.length > 0 && (
         <p className="field full muted">
           {elsewhere.map((name) => `${name.replace(/_/g, ' ')}: ${MANAGED_ELSEWHERE[name]}`).join(' ')}
@@ -455,18 +473,20 @@ function RemoveUser({ user, blocker, busy, onRemove, onCancel }: {
   );
 }
 
-function RestoreUser({ person, assignable, initialRoles, busy, onRestore, onCancel }: {
-  person: RemovedUser; assignable: Role[]; initialRoles: string[]; busy: boolean;
+function RestoreUser({ person, assignable, canAssign, initialRoles, busy, onRestore, onCancel }: {
+  person: RemovedUser; assignable: Role[]; canAssign: boolean; initialRoles: string[]; busy: boolean;
   onRestore: (roleIds: string[]) => void; onCancel: () => void;
 }) {
-  const [selected, setSelected] = useState(initialRoles.filter((id) => assignable.some((r) => r.id === id)));
+  const [selected, setSelected] = useState(canAssign ? initialRoles.filter((id) => assignable.some((r) => r.id === id)) : []);
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); onRestore(selected); }}>
       <p className="field full">
         Re-add <strong>{displayName(person)}</strong> ({person.email}) to this company? They sign in with their existing password.
         {' '}The roles they had before are not given back: choose them again.
       </p>
-      <RolePicker idPrefix={`rs-${person.id}`} roles={assignable} selected={selected} onChange={setSelected} />
+      {canAssign
+        ? <RolePicker idPrefix={`rs-${person.id}`} roles={assignable} selected={selected} onChange={setSelected} />
+        : <p className="field full muted">They come back with no role: someone who may assign roles gives them one.</p>}
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{selected.length ? 'Re-add' : 'Re-add with no role'}</button>
         <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>

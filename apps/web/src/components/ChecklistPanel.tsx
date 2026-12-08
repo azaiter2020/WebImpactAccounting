@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import {
   STEP_STATUS_LABELS, checklistProgress, fetchChecklist, signOffStep, type Checklist, type ChecklistStep, type StepStatus,
 } from '../lib/periods';
+import { can } from '../lib/access';
+import { useSession } from './SessionProvider';
 
 /** A period's close checklist: steps 1-9 of the spec, signed off here; closing the period is step 10. */
 export function ChecklistPanel({ token, periodId, onChange }: {
@@ -14,6 +16,8 @@ export function ChecklistPanel({ token, periodId, onChange }: {
   const [checklist, setChecklist] = useState<Checklist | null>(null);
   const [error, setError] = useState('');
   const [busyStep, setBusyStep] = useState<string | null>(null);
+  const { access } = useSession();
+  const mayEdit = can(access, 'signOffChecklist');
 
   useEffect(() => {
     let current = true;
@@ -68,7 +72,7 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                 )}
               </div>
             </div>
-            {checklist.editable && step.kind === 'MANUAL' && (
+            {checklist.editable && mayEdit && step.kind === 'MANUAL' && (
               <StepActions step={step} busy={busyStep === step.code} onUpdate={(status, note) => void update(step, status, note)} />
             )}
           </li>

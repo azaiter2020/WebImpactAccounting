@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
+import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
 
 type Group = { id: string; name: string; functional_currency: string; status: string };
@@ -11,7 +12,7 @@ export default function PhaseFivePage() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [section, setSection] = useState('consolidation');
   const [message, setMessage] = useState('');
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
 
   async function loadGroups() {
     const response = await fetch('/api/v1/consolidation/groups', {
@@ -90,7 +91,7 @@ export default function PhaseFivePage() {
               <div className="card"><h2>Active groups</h2><strong>{groups.filter((group) => group.status === 'ACTIVE').length}</strong></div>
               <div className="card"><h2>Elimination runs</h2><strong>API managed</strong></div>
             </section>
-            <section className="panel">
+            {can(access, 'manageGroups') && (<section className="panel">
               <h2>New consolidation group</h2>
               <form className="form" onSubmit={createGroup}>
                 <div className="field"><label htmlFor="parentEntityId">Parent entity ID</label><input id="parentEntityId" name="parentEntityId" defaultValue={entityId} required /></div>
@@ -99,7 +100,7 @@ export default function PhaseFivePage() {
                 <div className="field"><label htmlFor="consolidationMethod">Method</label><select id="consolidationMethod" name="consolidationMethod"><option value="FULL">Full</option><option value="PROPORTIONATE">Proportionate</option><option value="EQUITY">Equity</option></select></div>
                 <div className="actions"><button className="button" type="submit">Create group</button></div>
               </form>
-            </section>
+            </section>)}
             <section className="panel"><h2>Consolidation groups</h2><div className="table-wrap"><table><thead><tr><th>Name</th><th>Currency</th><th>Status</th></tr></thead><tbody>{groups.map((group) => <tr key={group.id}><td>{group.name}</td><td>{group.functional_currency}</td><td><span className="status">{group.status}</span></td></tr>)}</tbody></table></div></section>
           </>
         )}
@@ -114,22 +115,22 @@ export default function PhaseFivePage() {
 
         {section === 'data' && (
           <>
-            <section className="panel">
+            {can(access, 'queueImport') && (<section className="panel">
               <h2>Queue import</h2>
               <form className="form" onSubmit={(event) => createJob(event, 'imports')}>
                 <div className="field"><label htmlFor="importType">Import type</label><input id="importType" name="type" placeholder="COA / JOURNAL / MASTER_DATA" required /></div>
                 <div className="field"><label htmlFor="importFormat">Format</label><select id="importFormat" name="format"><option value="CSV">CSV</option><option value="JSON">JSON</option><option value="XLSX">XLSX</option><option value="XML">XML</option></select></div>
                 <div className="actions"><button className="button" type="submit">Queue import</button></div>
               </form>
-            </section>
-            <section className="panel">
+            </section>)}
+            {can(access, 'queueExport') && (<section className="panel">
               <h2>Queue export</h2>
               <form className="form" onSubmit={(event) => createJob(event, 'exports')}>
                 <div className="field"><label htmlFor="exportType">Export type</label><input id="exportType" name="type" placeholder="TRIAL_BALANCE / JOURNAL / MASTER_DATA" required /></div>
                 <div className="field"><label htmlFor="exportFormat">Format</label><select id="exportFormat" name="format"><option value="CSV">CSV</option><option value="JSON">JSON</option><option value="XLSX">XLSX</option><option value="XML">XML</option></select></div>
                 <div className="actions"><button className="button" type="submit">Queue export</button></div>
               </form>
-            </section>
+            </section>)}
           </>
         )}
       </main>

@@ -6,6 +6,7 @@ import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
+import { can, type Action } from '../../lib/access';
 import {
   ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, lockBlocker,
   periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
@@ -13,6 +14,11 @@ import {
 import {
   REOPEN_RULES, describeCapacities, listReopenRequests, pendingByPeriod, requestReopen, type ReopenRequest,
 } from '../../lib/reopen-requests';
+
+/** The permission behind each period action (reopen: asking; see allowedAction). */
+const PERIOD_ACTIONS: Record<Exclude<PeriodAction, 'reopen'>, Action> = {
+  open: 'openPeriod', 'soft-close': 'closePeriod', close: 'closePeriod', lock: 'lockPeriod',
+};
 
 /** What the row under a period shows while an action needs more from the user. */
 type Pending =
@@ -23,7 +29,10 @@ type Pending =
   | { periodId: string; kind: 'reopen-request' };
 
 export default function PeriodsPage() {
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
+  // Actions the user's current permissions allow; an existing reopen request can always be viewed.
+  const allowedAction = (action: PeriodAction, hasRequest: boolean) =>
+    action === 'reopen' ? hasRequest || can(access, 'requestReopen') : can(access, PERIOD_ACTIONS[action]);
   const [periods, setPeriods] = useState<Period[] | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -219,7 +228,7 @@ export default function PeriodsPage() {
                                 Checklist
                               </button>
                             )}
-                            {actionsFor(period.state).map((action) => (
+                            {actionsFor(period.state).filter((action) => allowedAction(action, requests.has(period.id))).map((action) => (
                               <button key={action} type="button" disabled={!token || busy === period.id}
                                 className={action === 'close' ? 'button' : 'button secondary'}
                                 onClick={() => start(period, action)}>
