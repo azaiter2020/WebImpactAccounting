@@ -1,0 +1,431 @@
+/**
+ * Customer and supplier invoices, receipts and payments (API: /api/v1/entities/:id/
+ * ar-invoices, ap-invoices, ar-receipts, ap-payments, cash-accounts).
+ *
+ * A document in a foreign currency states its exchange rate: typed, or a
+ * recorded rate the user chose (its id is sent, so the source is kept). The
+ * screens may offer the latest recorded rate, but the user decides; the API
+ * never picks one. An invoice's rate can wait until it is posted: the approver
+ * gives it then. Amounts are exact (lib/amounts.ts), as the API checks them.
+ */
+
+import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
+
+export type Kind = 'ar' | 'ap';
+
+export const KIND_TEXT = {
+  ar: {
+    party: 'customer', parties: 'customers', Party: 'Customer', invoices: 'Customer invoices', settlement: 'receipt',
+    Settlement: 'Receipt', settlements: 'Receipts', partyPath: 'customers', settlementPath: 'ar-receipts', account: 'receivable',
+  },
+  ap: {
+    party: 'supplier', parties: 'suppliers', Party: 'Supplier', invoices: 'Supplier invoices', settlement: 'payment',
+    Settlement: 'Payment', settlements: 'Payments', partyPath: 'suppliers', settlementPath: 'ap-payments', account: 'payable',
+  },
+} as const;
+
+export type Party = { id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean };
+export type CashAccount = { id: string; code: string; name: string; accountType: string; currency: string; isActive: boolean };
+
+export type Invoice = {
+  id: string;
+  invoiceNumber: string;
+  partyId: string;
+  partyName: string;
+  supplierReference: string | null;
+  invoiceDate: string;
+  dueDate: string;
+  currency: string;
+  subtotal: string;
+  taxAmount: string;
+  total: string;
+  paid: string;
+  open: string;
+  status: 'DRAFT' | 'POSTED' | 'PAID';
+  exchangeRate: string | null;
+  exchangeRateId: string | null;
+  totalFunc: string | null;
+  journalId: string | null;
+  taxAccountId: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type InvoiceDetail = Invoice & {
+  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string }>;
+  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string }>;
+};
+
+export type Settlement = {
+  id: string;
+  number: string;
+  partyId: string;
+  partyName: string;
+  date: string;
+  currency: string;
+  amount: string;
+  unapplied: string;
+  paymentMethod: string;
+  reference: string | null;
+  exchangeRate: string | null;
+  realizedFx: string;
+  journalId: string | null;
+  createdAt: string;
+  allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: string; realizedFx: string }>;
+};
+
+export type InvoiceFilter = { status?: string | undefined; partyId?: string | undefined };
+
+type Fetch = typeof fetch;
+
+function headers(token: string, json = false): Record<string, string> {
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+/** The document needs its exchange rate (422 missingRate). */
+export class MissingRateError extends Error {}
+/** The settlement makes a realized gain or loss and the entity has no accounts for it (422). */
+export class MissingRealizedAccountsError extends Error {}
+
+async function failure(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await response.json();
+    const message = body?.issues?.[0]?.message ?? body?.error;
+    if (typeof message === 'string') {
+      if (body?.missingRate) return new MissingRateError(message);
+      if (body?.missingRealizedFxAccounts) return new MissingRealizedAccountsError(message);
+      return new Error(message);
+    }
+  } catch {
+    // Not JSON: use the fallback.
+  }
+  return new Error(fallback);
+}
+
+const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
+
+async function getJson<T>(url: string, token: string, fallback: string, fetcher: Fetch): Promise<T> {
+  const response = await fetcher(url, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, fallback);
+  return response.json();
+}
+
+async function postJson<T>(url: string, token: string, body: unknown, fallback: string, fetcher: Fetch): Promise<T> {
+  const response = await fetcher(url, { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
+  if (!response.ok) throw await failure(response, fallback);
+  return response.json();
+}
+
+// ---------- Reading ----------
+
+export async function listParties(token: string, entityId: string, kind: Kind, fetcher: Fetch = fetch): Promise<Party[]> {
+  const path = KIND_TEXT[kind].partyPath;
+  const body = await getJson<Record<string, Party[]>>(`${base(entityId)}/${path}`, token, `Unable to load the ${path}`, fetcher);
+  return body[path] ?? [];
+}
+
+export async function listCashAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<CashAccount[]> {
+  return (await getJson<{ cashAccounts: CashAccount[] }>(`${base(entityId)}/cash-accounts`, token, 'Unable to load the cash accounts', fetcher)).cashAccounts;
+}
+
+export async function listInvoices(
+  token: string, entityId: string, kind: Kind, filter: InvoiceFilter = {}, cursor: string | null = null, fetcher: Fetch = fetch,
+): Promise<{ invoices: Invoice[]; nextCursor: string | null }> {
+  const query = new globalThis.URLSearchParams({ limit: '50' });
+  if (filter.status) query.set('status', filter.status);
+  if (filter.partyId) query.set('partyId', filter.partyId);
+  if (cursor) query.set('cursor', cursor);
+  return getJson(`${base(entityId)}/${kind}-invoices?${query}`, token, 'Unable to load the invoices', fetcher);
+}
+
+/** A party's posted, unpaid invoices in a currency, oldest due first: what a receipt or payment can settle. */
+export async function listOpenInvoices(
+  token: string, entityId: string, kind: Kind, partyId: string, currency: string, fetcher: Fetch = fetch,
+): Promise<Invoice[]> {
+  const query = new globalThis.URLSearchParams({ open: 'true', partyId, currency, limit: '200' });
+  const { invoices } = await getJson<{ invoices: Invoice[] }>(`${base(entityId)}/${kind}-invoices?${query}`, token, 'Unable to load the open invoices', fetcher);
+  return [...invoices].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.invoiceNumber.localeCompare(b.invoiceNumber));
+}
+
+export async function getInvoice(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch): Promise<InvoiceDetail> {
+  return getJson(`${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}`, token, 'Unable to load the invoice', fetcher);
+}
+
+export async function listSettlements(
+  token: string, entityId: string, kind: Kind, cursor: string | null = null, fetcher: Fetch = fetch,
+): Promise<{ settlements: Settlement[]; nextCursor: string | null }> {
+  const query = new globalThis.URLSearchParams({ limit: '50' });
+  if (cursor) query.set('cursor', cursor);
+  const body = await getJson<Record<string, unknown>>(
+    `${base(entityId)}/${KIND_TEXT[kind].settlementPath}?${query}`, token, `Unable to load the ${KIND_TEXT[kind].settlement}s`, fetcher,
+  );
+  return { settlements: (body[kind === 'ar' ? 'receipts' : 'payments'] as Settlement[]) ?? [], nextCursor: (body['nextCursor'] as string | null) ?? null };
+}
+
+// ---------- Writing ----------
+
+export type StatedRate = { exchangeRate?: number; exchangeRateId?: string };
+
+export async function createInvoice(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {
+  return postJson<{ id: string; invoice_number: string; status: string; exchangeRate: string | null }>(
+    `${base(entityId)}/${kind}-invoices`, token, body, 'Unable to save the invoice', fetcher,
+  );
+}
+
+/** Posts (approves) an invoice; `rate` when the invoice has none yet. */
+export async function postInvoice(token: string, entityId: string, kind: Kind, id: string, rate: StatedRate = {}, fetcher: Fetch = fetch) {
+  return postJson<{ id: string; status: string; journalId: string; exchangeRate: string }>(
+    `${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}/post`, token, rate, 'Unable to post the invoice', fetcher,
+  );
+}
+
+export async function createSettlement(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {
+  return postJson<{ id: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }>(
+    `${base(entityId)}/${KIND_TEXT[kind].settlementPath}`, token, body, `Unable to record the ${KIND_TEXT[kind].settlement}`, fetcher,
+  );
+}
+
+// ---------- Rates ----------
+
+/** The rate a form states: a typed rate and, when it is a recorded rate left as offered, that rate's id. */
+export type RateField = { rate: string; rateId: string | null; recordedRate: string | null };
+
+export const noRate = (): RateField => ({ rate: '', rateId: null, recordedRate: null });
+
+/** What to send for the rate field (nothing for the entity's currency or a blank rate). */
+export function statedRate(field: RateField, currency: string, baseCurrency: string): StatedRate {
+  if (!currency || currency === baseCurrency || !field.rate.trim()) return {};
+  const rate = parseRate(field.rate);
+  if (rate === null) return {};
+  const asOffered = field.rateId !== null && field.recordedRate !== null && parseRate(field.recordedRate) === rate;
+  return { exchangeRate: Number(rateString(rate)), ...(asOffered ? { exchangeRateId: field.rateId! } : {}) };
+}
+
+export function rateProblem(field: RateField, currency: string, baseCurrency: string, required: boolean): string | null {
+  if (!currency || currency === baseCurrency) return null;
+  if (!field.rate.trim()) return required ? `Give the exchange rate: how much 1 ${currency} is in ${baseCurrency}.` : null;
+  return parseRate(field.rate) === null ? 'The exchange rate is a positive number with at most 8 decimals.' : null;
+}
+
+// ---------- Invoice form ----------
+
+export type InvoiceLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string };
+export type InvoiceForm = {
+  partyId: string;
+  invoiceNumber: string;
+  supplierReference: string;
+  invoiceDate: string;
+  dueDate: string;
+  currency: string;
+  rate: RateField;
+  taxAccountId: string;
+  lines: InvoiceLineForm[];
+};
+
+export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: '' });
+
+export function newInvoiceForm(today: string, currency: string): InvoiceForm {
+  return {
+    partyId: '', invoiceNumber: '', supplierReference: '', invoiceDate: today, dueDate: addDays(today, 30), currency,
+    rate: noRate(), taxAccountId: '', lines: [emptyInvoiceLine()],
+  };
+}
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+const FACTOR = BigInt(10000);
+/** quantity x price, both in ten-thousandths, rounded half-up to ten-thousandths (as the API does). */
+function times(quantity: bigint, price: bigint): bigint {
+  return (quantity * price + FACTOR / BigInt(2)) / FACTOR;
+}
+
+export type InvoiceTotals = { lines: Array<{ net: bigint; tax: bigint } | null>; subtotal: bigint; tax: bigint; total: bigint; valid: boolean };
+
+export function invoiceTotals(form: InvoiceForm): InvoiceTotals {
+  const lines = form.lines.map((l) => {
+    const quantity = parseAmount(l.quantity);
+    const price = parseAmount(l.unitPrice);
+    const tax = parseAmount(l.taxAmount);
+    if (quantity === null || price === null || tax === null) return null;
+    return { net: times(quantity, price), tax };
+  });
+  const valid = lines.every((l) => l !== null);
+  const subtotal = lines.reduce((sum, l) => sum + (l?.net ?? BigInt(0)), BigInt(0));
+  const tax = lines.reduce((sum, l) => sum + (l?.tax ?? BigInt(0)), BigInt(0));
+  return { lines, subtotal, tax, total: subtotal + tax, valid };
+}
+
+/** The invoice total in the entity's currency at the stated rate, or null without one. */
+export function functionalTotal(total: bigint, form: { currency: string; rate: RateField }, baseCurrency: string): bigint | null {
+  if (form.currency === baseCurrency) return total;
+  const rate = parseRate(form.rate.rate);
+  return rate === null ? null : convert(total, rate);
+}
+
+export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string): string | null {
+  const party = parties.find((p) => p.id === form.partyId);
+  if (!party) return `Choose the ${KIND_TEXT[kind].party}.`;
+  if (!party.account_id) return `${party.name} has no ${KIND_TEXT[kind].account} account: set one on the ${KIND_TEXT[kind].party} first.`;
+  if (!form.invoiceNumber.trim()) return 'Give the invoice number.';
+  if (!form.invoiceDate) return 'Give the invoice date.';
+  if (!form.dueDate || form.dueDate < form.invoiceDate) return 'The due date is on or after the invoice date.';
+  if (!form.currency) return 'Choose the currency.';
+  if (form.lines.length === 0) return 'Add a line.';
+  for (const [index, line] of form.lines.entries()) {
+    const n = index + 1;
+    if (!line.accountId) return `Line ${n}: choose the ${kind === 'ar' ? 'revenue' : 'expense'} account.`;
+    const quantity = parseAmount(line.quantity);
+    if (quantity === null || quantity <= BigInt(0)) return `Line ${n}: the quantity is a positive number with at most 4 decimals.`;
+    if (parseAmount(line.unitPrice) === null) return `Line ${n}: the price is a number with at most 4 decimals.`;
+    if (parseAmount(line.taxAmount) === null) return `Line ${n}: the tax is a number with at most 4 decimals.`;
+  }
+  const totals = invoiceTotals(form);
+  if (totals.total <= BigInt(0)) return 'The invoice total must be above zero.';
+  if (totals.tax > BigInt(0) && !form.taxAccountId) return 'Choose the tax account for the tax amounts.';
+  return rateProblem(form.rate, form.currency, baseCurrency, false);
+}
+
+/** The body of POST /{ar|ap}-invoices. */
+export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, idempotencyKey: string) {
+  const party = parties.find((p) => p.id === form.partyId)!;
+  const totals = invoiceTotals(form);
+  return {
+    ...(kind === 'ar' ? { customerId: party.id, arAccountId: party.account_id } : { supplierId: party.id, apAccountId: party.account_id }),
+    invoiceNumber: form.invoiceNumber.trim(),
+    ...(kind === 'ap' && form.supplierReference.trim() ? { supplierReference: form.supplierReference.trim() } : {}),
+    invoiceDate: form.invoiceDate,
+    dueDate: form.dueDate,
+    currency: form.currency,
+    ...(totals.tax > BigInt(0) ? { taxAccountId: form.taxAccountId } : {}),
+    idempotencyKey,
+    lines: form.lines.map((l) => ({
+      ...(l.description.trim() ? { description: l.description.trim() } : {}),
+      quantity: Number(amountString(parseAmount(l.quantity)!)),
+      unitPrice: Number(amountString(parseAmount(l.unitPrice)!)),
+      taxAmount: Number(amountString(parseAmount(l.taxAmount)!)),
+      accountId: l.accountId,
+    })),
+    ...statedRate(form.rate, form.currency, baseCurrency),
+  };
+}
+
+/** Whether this user may post the invoice: a draft they did not enter (segregation of duties). */
+export function canPostInvoice(invoice: Invoice, userId: string | null): boolean {
+  return invoice.status === 'DRAFT' && (userId === null || invoice.createdBy !== userId);
+}
+
+// ---------- Receipt / payment form ----------
+
+export type SettlementForm = {
+  partyId: string;
+  number: string;
+  date: string;
+  cashAccountId: string;
+  amount: string;
+  rate: RateField;
+  paymentMethod: string;
+  reference: string;
+  /** Allocated amount per open invoice id (blank: none). */
+  allocations: Record<string, string>;
+};
+
+export const PAYMENT_METHODS = ['BANK_TRANSFER', 'CHEQUE', 'CASH', 'CARD'] as const;
+export const PAYMENT_METHOD_TEXT: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash', CARD: 'Card' };
+
+export function newSettlementForm(today: string): SettlementForm {
+  return { partyId: '', number: '', date: today, cashAccountId: '', amount: '', rate: noRate(), paymentMethod: 'BANK_TRANSFER', reference: '', allocations: {} };
+}
+
+/** Spreads the amount over the open invoices, oldest due first. */
+export function autoAllocate(amountText: string, open: Invoice[]): Record<string, string> {
+  let left = parseAmount(amountText) ?? BigInt(0);
+  const allocations: Record<string, string> = {};
+  for (const invoice of open) {
+    if (left <= BigInt(0)) break;
+    const due = parseAmount(invoice.open) ?? BigInt(0);
+    const take = due < left ? due : left;
+    if (take > BigInt(0)) allocations[invoice.id] = amountString(take);
+    left -= take;
+  }
+  return allocations;
+}
+
+export type SettlementPreview = {
+  amount: bigint;
+  allocated: bigint;
+  unapplied: bigint;
+  /** In the entity's currency, at the document's rate (null without a rate). */
+  amountFunc: bigint | null;
+  /** Realized gain (positive) or loss per invoice and in all, before the last-cent rounding the server applies. */
+  realized: Array<{ invoiceId: string; realized: bigint }> | null;
+  realizedTotal: bigint | null;
+};
+
+export function settlementPreview(kind: Kind, form: SettlementForm, open: Invoice[], currency: string, baseCurrency: string): SettlementPreview {
+  const amount = parseAmount(form.amount) ?? BigInt(0);
+  const entries = open
+    .map((invoice) => ({ invoice, allocated: parseAmount(form.allocations[invoice.id] ?? '') ?? BigInt(0) }))
+    .filter((e) => e.allocated > BigInt(0));
+  const allocated = entries.reduce((sum, e) => sum + e.allocated, BigInt(0));
+  const rate = currency === baseCurrency ? parseRate('1') : parseRate(form.rate.rate);
+  if (rate === null) return { amount, allocated, unapplied: amount - allocated, amountFunc: null, realized: null, realizedTotal: null };
+  const realized = entries.map(({ invoice, allocated: a }) => {
+    const atInvoice = convert(a, parseRate(invoice.exchangeRate ?? '1') ?? rate);
+    const atDocument = convert(a, rate);
+    return { invoiceId: invoice.id, realized: kind === 'ar' ? atDocument - atInvoice : atInvoice - atDocument };
+  });
+  return {
+    amount, allocated, unapplied: amount - allocated, amountFunc: convert(amount, rate),
+    realized, realizedTotal: realized.reduce((sum, r) => sum + r.realized, BigInt(0)),
+  };
+}
+
+export function settlementFormProblem(
+  kind: Kind, form: SettlementForm, open: Invoice[], cashAccount: CashAccount | undefined, baseCurrency: string,
+): string | null {
+  const t = KIND_TEXT[kind];
+  if (!form.partyId) return `Choose the ${t.party}.`;
+  if (!form.number.trim()) return `Give the ${t.settlement} number.`;
+  if (!form.date) return 'Give the date.';
+  if (!cashAccount) return 'Choose the cash or bank account.';
+  const amount = parseAmount(form.amount);
+  if (amount === null || amount <= BigInt(0)) return 'The amount is a positive number with at most 4 decimals.';
+  for (const invoice of open) {
+    const text = form.allocations[invoice.id] ?? '';
+    const allocated = parseAmount(text);
+    if (allocated === null) return `Invoice ${invoice.invoiceNumber}: the amount is a number with at most 4 decimals.`;
+    if (allocated > (parseAmount(invoice.open) ?? BigInt(0))) return `Invoice ${invoice.invoiceNumber}: more than it still owes (${invoice.open}).`;
+  }
+  const preview = settlementPreview(kind, form, open, cashAccount.currency, baseCurrency);
+  if (preview.allocated > amount) return `The allocations add up to more than the ${t.settlement}.`;
+  if (!form.paymentMethod.trim()) return 'Choose how it was paid.';
+  return rateProblem(form.rate, cashAccount.currency, baseCurrency, true);
+}
+
+/** The body of POST /ar-receipts or /ap-payments. */
+export function settlementRequest(kind: Kind, form: SettlementForm, cashAccount: CashAccount, baseCurrency: string, idempotencyKey: string) {
+  const allocations = Object.entries(form.allocations)
+    .map(([invoiceId, text]) => ({ invoiceId, amount: parseAmount(text) ?? BigInt(0) }))
+    .filter((a) => a.amount > BigInt(0))
+    .map((a) => ({ invoiceId: a.invoiceId, amount: Number(amountString(a.amount)) }));
+  return {
+    ...(kind === 'ar'
+      ? { customerId: form.partyId, receiptNumber: form.number.trim(), receiptDate: form.date }
+      : { supplierId: form.partyId, paymentNumber: form.number.trim(), paymentDate: form.date }),
+    currency: cashAccount.currency,
+    amount: Number(amountString(parseAmount(form.amount)!)),
+    paymentMethod: form.paymentMethod,
+    ...(form.reference.trim() ? { reference: form.reference.trim() } : {}),
+    cashAccountId: cashAccount.id,
+    allocations,
+    idempotencyKey,
+    ...statedRate(form.rate, cashAccount.currency, baseCurrency),
+  };
+}
+
+export const STATUS_TEXT: Record<string, string> = { DRAFT: 'Draft', POSTED: 'Posted', PAID: 'Paid' };

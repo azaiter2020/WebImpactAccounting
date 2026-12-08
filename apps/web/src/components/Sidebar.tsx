@@ -8,7 +8,11 @@ import { useSession } from './SessionProvider';
 const LINKS = [
   { key: 'journals', href: '/journals', label: 'Journals' },
   { key: 'ar', href: '/ar', label: 'Receivables' },
+  { key: 'ar-invoices', href: '/ar/invoices', label: 'Customer invoices' },
+  { key: 'ar-receipts', href: '/ar/receipts', label: 'Receipts' },
   { key: 'ap', href: '/ap', label: 'Payables' },
+  { key: 'ap-invoices', href: '/ap/invoices', label: 'Supplier invoices' },
+  { key: 'ap-payments', href: '/ap/payments', label: 'Payments' },
   { key: 'cash', href: '/cash', label: 'Cash' },
   { key: 'inventory', href: '/inventory', label: 'Inventory' },
   { key: 'phase4', href: '/phase4', label: 'Operations' },

@@ -155,6 +155,17 @@ export function requirePermission(permission: string) {
   };
 }
 
+/** Passes when the user holds at least one of the permissions. */
+export function requireAnyPermission(...permissions: string[]) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const user = await authenticateToken(request, reply);
+    if (!permissions.some((p) => user.permissions.includes(p))) {
+      reply.code(403).send({ error: 'Insufficient permissions' });
+      throw new Error('Forbidden');
+    }
+  };
+}
+
 export function requireRole(role: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);

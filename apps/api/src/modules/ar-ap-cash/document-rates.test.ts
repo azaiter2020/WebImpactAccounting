@@ -218,4 +218,65 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     )).rows[0];
     expect(payable).toEqual({ txn: '0.000000', func: '0.0000' });
   });
+
+  it('lists invoices, receipts, payments and cash accounts for the screens', async () => {
+    const get = async (path: string) => {
+      const res = await call(app, 'GET', `/entities/${T.entityId}/${path}`, { token: bob });
+      expect(res.status).toBe(200);
+      return res.body;
+    };
+    const all = await get('ar-invoices?limit=200');
+    expect(all.invoices.length).toBeGreaterThanOrEqual(4);
+    const paid = all.invoices.find((i: { id: string }) => i.id === invoiceAt110);
+    expect(paid).toMatchObject({
+      partyId: customerId, partyName: 'Euro customer', currency: 'EUR', total: '1000.0000', paid: '1000.0000', open: '0.0000',
+      status: 'PAID', exchangeRate: '1.10000000', totalFunc: '1100.0000',
+    });
+    // Open invoices only: posted and not fully paid (for allocating a receipt).
+    const open = await get(`ar-invoices?open=true&partyId=${customerId}&currency=EUR`);
+    expect(open.invoices.every((i: { status: string; open: string }) => i.status === 'POSTED' && Number(i.open) > 0)).toBe(true);
+    expect(open.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(false);
+
+    // Pages without gaps or repeats.
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { invoices: Array<{ id: string }>; nextCursor: string | null } = await get(`ar-invoices?limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+      seen.push(...page.invoices.map((i) => i.id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(all.invoices.map((i: { id: string }) => i.id));
+
+    const detail = await get(`ar-invoices/${invoiceAt110}`);
+    expect(detail.lines).toEqual([
+      { lineNumber: 1, description: null, quantity: '1.000000', unitPrice: '600.0000', taxAmount: '0.0000', lineTotal: '600.0000', accountId: accounts['4000'] },
+      { lineNumber: 2, description: null, quantity: '1.000000', unitPrice: '400.0000', taxAmount: '0.0000', lineTotal: '400.0000', accountId: accounts['4000'] },
+    ]);
+    expect(detail.settlements).toHaveLength(1);
+    expect(detail.settlements[0]).toMatchObject({ amount: '1000.0000', settledFunc: '1100.0000', realizedFx: '20.0000' });
+
+    const receipts = await get('ar-receipts');
+    expect(receipts.receipts[0]).toMatchObject({
+      partyName: 'Euro customer', currency: 'EUR', amount: '1000.0000', unapplied: '0.0000', exchangeRate: '1.12000000', realizedFx: '20.0000',
+    });
+    expect(receipts.receipts[0].allocations).toEqual([
+      { invoiceId: invoiceAt110, invoiceNumber: paid.invoiceNumber, amount: '1000.0000', realizedFx: '20.0000' },
+    ]);
+    const payments = await get('ap-payments');
+    expect(payments.payments.map((p: { realizedFx: string }) => p.realizedFx)).toEqual(['-49.9850', '0.0150']);
+    expect((await get('cash-accounts')).cashAccounts.map((c: { code: string; currency: string }) => [c.code, c.currency]))
+      .toEqual([['BANK-EUR', 'EUR'], ['BANK-USD', 'USD']]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ar-invoices/${randomUUID()}`, { token: bob })).status).toBe(404);
+  });
+
+  it('refuses a number already used with 409, and a reader without the permission', async () => {
+    const first = await arInvoice({ invoiceNumber: 'DUP-1', exchangeRate: 1.1 });
+    expect(first.status).toBe(201);
+    const again = await arInvoice({ invoiceNumber: 'DUP-1', exchangeRate: 1.1 });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('That invoice number is already used');
+    const procurement = (await login(app, (await data.user('doc-fx-procurement', { tenant: T, role: 'procurement_officer' })).email)).accessToken;
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ar-invoices`, { token: procurement })).status).toBe(403);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/cash-accounts`, { token: procurement })).status).toBe(403);
+  });
 });

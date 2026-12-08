@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
+import { arApReadRoutes } from './read-routes.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 
@@ -148,6 +149,8 @@ export async function arApCashRoutes(fastify: any) {
     await fastify.requireTenantContext(request, reply);
   });
 
+  await arApReadRoutes(fastify);
+
   fastify.post(
     '/entities/:entityId/customers',
     { preHandler: [requireEntityContext, requirePermission('ar.customer.create')] },
@@ -175,7 +178,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ar.customer.read')] },
     async (request) => {
       const result = await fastify.pg.query(
-        'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, credit_limit, is_active FROM customer WHERE legal_entity_id = $1 ORDER BY name',
+        'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, credit_limit, account_id, is_active FROM customer WHERE legal_entity_id = $1 ORDER BY name',
         [request.params.entityId]
       );
       return { customers: result.rows };
@@ -209,7 +212,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('ap.supplier.read')] },
     async (request) => {
       const result = await fastify.pg.query(
-        'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, withholding_tax_rate, is_active FROM supplier WHERE legal_entity_id = $1 ORDER BY name',
+        'SELECT id, code, name, name_ar, email, phone, currency, payment_term_days, withholding_tax_rate, account_id, is_active FROM supplier WHERE legal_entity_id = $1 ORDER BY name',
         [request.params.entityId]
       );
       return { suppliers: result.rows };
@@ -243,6 +246,12 @@ export async function arApCashRoutes(fastify: any) {
       return await work();
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      // A number the entity already used (the database's unique keys decide).
+      const constraint = String((error as any)?.constraint ?? '');
+      if ((error as any)?.code === '23505' && /(invoice|receipt|payment)_number/.test(constraint)) {
+        const what = constraint.includes('invoice') ? 'invoice' : constraint.includes('receipt') ? 'receipt' : 'payment';
+        return reply.code(409).send({ error: `That ${what} number is already used` });
+      }
       throw error;
     }
   }

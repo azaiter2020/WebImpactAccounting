@@ -1,0 +1,61 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { RateField as Rate } from '../lib/ar-ap';
+import { suggestRate, type SuggestedRate } from '../lib/journals';
+
+/**
+ * The exchange rate a document states (1 `currency` in `baseCurrency`). The
+ * latest recorded rate on or before `date` is offered, never filled in: which
+ * rate applies is the user's decision. Taking the offer keeps the recorded
+ * rate's id, so the document names its source; editing the figure drops it.
+ */
+export function RateField({ id, token, currency, baseCurrency, date, value, onChange, required = false }: {
+  id: string;
+  token: string;
+  currency: string;
+  baseCurrency: string;
+  date: string;
+  value: Rate;
+  onChange: (value: Rate) => void;
+  required?: boolean;
+}) {
+  const [offer, setOffer] = useState<SuggestedRate | null>(null);
+
+  useEffect(() => {
+    setOffer(null);
+    if (!token || !currency || !baseCurrency || currency === baseCurrency || !date) return;
+    let current = true;
+    suggestRate(token, currency, baseCurrency, date).then((found) => { if (current) setOffer(found); }, () => { /* Only an offer. */ });
+    return () => { current = false; };
+  }, [token, currency, baseCurrency, date]);
+
+  if (!currency || currency === baseCurrency) return null;
+  const offered = offer ? String(offer.rate) : null;
+  return (
+    <div className="field">
+      <label htmlFor={id}>Exchange rate: 1 {currency} in {baseCurrency}</label>
+      <input
+        id={id}
+        inputMode="decimal"
+        required={required}
+        placeholder={required ? '' : 'Or let the approver give it'}
+        value={value.rate}
+        onChange={(e) => onChange({ ...value, rate: e.target.value })}
+      />
+      {offer && offered !== value.rate && (
+        <span className="muted">
+          Recorded: {offered} ({offer.rateType.toLowerCase()}, {offer.effectiveAt.slice(0, 10)}).{' '}
+          <button
+            className="link-button"
+            type="button"
+            onClick={() => onChange({ rate: offered!, rateId: offer.id ?? null, recordedRate: offered })}
+          >
+            Use it
+          </button>
+        </span>
+      )}
+      {value.rateId && offered === value.rate && <span className="muted">The recorded {offer?.rateType.toLowerCase()} rate of {offer?.effectiveAt.slice(0, 10)}.</span>}
+    </div>
+  );
+}

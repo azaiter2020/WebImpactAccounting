@@ -461,7 +461,7 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
 // The currencies a journal can be in: listCurrencies in ./currencies.
 
 /** A recorded rate offered for the journal. */
-export type SuggestedRate = { rate: number; rateType: string; effectiveAt: string; source: string };
+export type SuggestedRate = { id?: string; rate: number; rateType: string; effectiveAt: string; source: string };
 
 /**
  * The latest recorded rate from `from` to `to` on or before the date: a spot

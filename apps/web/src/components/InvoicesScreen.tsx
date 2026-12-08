@@ -1,0 +1,411 @@
+'use client';
+
+import Link from 'next/link';
+import { FormEvent, useEffect, useState } from 'react';
+import { can } from '../lib/access';
+import { amountString, formatAmount } from '../lib/amounts';
+import {
+  KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, createInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  invoiceFormProblem, invoiceRequest, invoiceTotals, listInvoices, listParties, newInvoiceForm, noRate, postInvoice, rateProblem, statedRate,
+  type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate,
+} from '../lib/ar-ap';
+import { listCurrencies, type Currency } from '../lib/currencies';
+import { listAccounts, type Account } from '../lib/fx-revaluation';
+import { localToday } from '../lib/periods';
+import { listEntities } from '../lib/session';
+import { RateField } from './RateField';
+import { SessionNotice } from './SessionNotice';
+import { useSession } from './SessionProvider';
+import { Sidebar } from './Sidebar';
+
+const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const LINE_TYPES: Record<Kind, string[]> = { ar: ['REVENUE'], ap: ['EXPENSE', 'ASSET'] };
+const TAX_TYPES = ['LIABILITY', 'ASSET'];
+
+/** Customer invoices (kind 'ar') or supplier invoices ('ap'): enter drafts, post them, see what settled them. */
+export function InvoicesScreen({ kind }: { kind: Kind }) {
+  const t = KIND_TEXT[kind];
+  const { token, entityId, access, session } = useSession();
+  const userId = session?.user?.id ?? null;
+  const allowed = {
+    create: can(access, kind === 'ar' ? 'createArInvoice' : 'createApInvoice'),
+    post: can(access, kind === 'ar' ? 'postArInvoice' : 'postApInvoice'),
+  };
+  const [baseCurrency, setBaseCurrency] = useState('');
+  const [parties, setParties] = useState<Party[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [filter, setFilter] = useState<InvoiceFilter>({});
+  const [invoices, setInvoices] = useState<Invoice[] | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [form, setForm] = useState<InvoiceForm | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [formKey, setFormKey] = useState(newKey);
+  const [selected, setSelected] = useState<InvoiceDetail | null>(null);
+  const [postRate, setPostRate] = useState<Rate>(noRate());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (!token || !entityId) return;
+    let current = true;
+    const keep = <T,>(set: (v: T) => void) => (v: T) => { if (current) set(v); };
+    listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
+    listParties(token, entityId, kind).then(keep(setParties), () => {});
+    listAccounts(token, entityId).then(keep(setAccounts), () => {});
+    listCurrencies(token).then(keep(setCurrencies), () => {});
+    return () => { current = false; };
+  }, [token, entityId, kind]);
+
+  useEffect(() => {
+    if (!token || !entityId) return;
+    let current = true;
+    listInvoices(token, entityId, kind, filter).then(
+      (page) => { if (current) { setInvoices(page.invoices); setNextCursor(page.nextCursor); } },
+      (e: unknown) => { if (current) setError(message(e, 'Unable to load the invoices')); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, kind, filter]);
+
+  async function reload() {
+    const page = await listInvoices(token, entityId, kind, filter);
+    setInvoices(page.invoices);
+    setNextCursor(page.nextCursor);
+  }
+
+  async function loadMore() {
+    if (!nextCursor) return;
+    setBusy(true);
+    try {
+      const page = await listInvoices(token, entityId, kind, filter, nextCursor);
+      setInvoices((list) => [...(list ?? []), ...page.invoices.filter((i) => !list?.some((k) => k.id === i.id))]);
+      setNextCursor(page.nextCursor);
+    } catch (e) {
+      setError(message(e, 'Unable to load the invoices'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function open(id: string) {
+    setError('');
+    setPostRate(noRate());
+    try {
+      setSelected(await getInvoice(token, entityId, kind, id));
+    } catch (e) {
+      setError(message(e, 'Unable to load the invoice'));
+    }
+  }
+
+  const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency) : null;
+  const totals = form ? invoiceTotals(form) : null;
+  const edit = (change: Partial<InvoiceForm>) => setForm((f) => (f ? { ...f, ...change } : f));
+  const editLine = (index: number, change: Partial<InvoiceLineForm>) =>
+    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) } : f));
+
+  function chooseParty(partyId: string) {
+    const party = parties.find((p) => p.id === partyId);
+    const usual = party?.currency && currencies.some((c) => c.code === party.currency) ? party.currency : null;
+    edit({ partyId, ...(usual ? { currency: usual, rate: noRate() } : {}) });
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form) return;
+    setSubmitted(true);
+    if (problem) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await createInvoice(token, entityId, kind, invoiceRequest(form, kind, parties, baseCurrency, formKey));
+      setNotice(`Saved draft invoice ${saved.invoice_number}. ${allowed.post ? 'Another user posts it' : 'An approver posts it'}: the person who entered an invoice cannot post it.`);
+      setForm(null);
+      setSubmitted(false);
+      setFormKey(newKey());
+      await reload();
+      await open(saved.id);
+    } catch (e) {
+      setError(message(e, 'Unable to save the invoice'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function post(invoice: InvoiceDetail) {
+    const needsRate = invoice.currency !== baseCurrency && invoice.exchangeRate === null;
+    const rateIssue = needsRate ? rateProblem(postRate, invoice.currency, baseCurrency, true) : null;
+    if (rateIssue) { setError(rateIssue); return; }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const posted = await postInvoice(token, entityId, kind, invoice.id, needsRate ? statedRate(postRate, invoice.currency, baseCurrency) : {});
+      setNotice(`Posted invoice ${invoice.invoiceNumber}${invoice.currency !== baseCurrency ? ` at ${posted.exchangeRate}` : ''}.`);
+      await reload();
+      await open(invoice.id);
+    } catch (e) {
+      setError(e instanceof MissingRateError ? `${e.message}.` : message(e, 'Unable to post the invoice'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const lineAccounts = accounts.filter((a) => LINE_TYPES[kind].includes(a.accountType));
+  const taxAccounts = accounts.filter((a) => TAX_TYPES.includes(a.accountType));
+  const accountName = (id: string | null) => {
+    const a = accounts.find((x) => x.id === id);
+    return a ? `${a.code} ${a.nameEn}` : (id ?? '');
+  };
+  const functional = form && totals ? functionalTotal(totals.total, form, baseCurrency) : null;
+
+  return (
+    <div className="shell">
+      <Sidebar active={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} />
+      <main className="main">
+        <div className="topbar">
+          <h1>{t.invoices}</h1>
+          <span className="row-actions">
+            <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{t.Party}s</Link>
+            <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{t.settlements}</Link>
+          </span>
+        </div>
+
+        <SessionNotice />
+        {error && <p className="error" role="alert">{error}</p>}
+        {notice && <p className="success" role="status">{notice}</p>}
+
+        {allowed.create && !form && (
+          <div className="actions">
+            <button className="button" type="button" disabled={!entityId || !baseCurrency}
+              onClick={() => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setSubmitted(false); }}>
+              New invoice
+            </button>
+          </div>
+        )}
+
+        {form && totals && (
+          <section className="panel">
+            <h2>New {t.party} invoice</h2>
+            <form className="form" onSubmit={(e) => void save(e)}>
+              <div className="field">
+                <label htmlFor="inv-party">{t.Party}</label>
+                <select id="inv-party" required value={form.partyId} onChange={(e) => chooseParty(e.target.value)}>
+                  <option value="">Choose a {t.party}</option>
+                  {parties.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
+                </select>
+                {parties.length === 0 && <span className="muted">No {t.parties} yet: <Link href={kind === 'ar' ? '/ar' : '/ap'}>add one</Link>.</span>}
+              </div>
+              <div className="field">
+                <label htmlFor="inv-number">Invoice number</label>
+                <input id="inv-number" required maxLength={100} value={form.invoiceNumber} onChange={(e) => edit({ invoiceNumber: e.target.value })} />
+              </div>
+              {kind === 'ap' && (
+                <div className="field">
+                  <label htmlFor="inv-ref">Supplier&apos;s reference</label>
+                  <input id="inv-ref" maxLength={255} value={form.supplierReference} onChange={(e) => edit({ supplierReference: e.target.value })} />
+                </div>
+              )}
+              <div className="field">
+                <label htmlFor="inv-date">Invoice date</label>
+                <input id="inv-date" type="date" required value={form.invoiceDate} onChange={(e) => edit({ invoiceDate: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="inv-due">Due date</label>
+                <input id="inv-due" type="date" required value={form.dueDate} onChange={(e) => edit({ dueDate: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="inv-currency">Currency</label>
+                <select id="inv-currency" value={form.currency} onChange={(e) => edit({ currency: e.target.value, rate: noRate() })}>
+                  {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>)}
+                </select>
+              </div>
+              <RateField id="inv-rate" token={token} currency={form.currency} baseCurrency={baseCurrency} date={form.invoiceDate}
+                value={form.rate} onChange={(rate) => edit({ rate })} />
+
+              <div className="table-wrap full-line">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Description</th><th className="number">Quantity</th><th className="number">Price</th><th className="number">Tax</th>
+                      <th>{kind === 'ar' ? 'Revenue' : 'Expense'} account</th><th className="number">Line total</th><th aria-label="Actions" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {form.lines.map((line, index) => {
+                      const amounts = totals.lines[index];
+                      return (
+                        <tr key={index}>
+                          <td><input aria-label={`Line ${index + 1} description`} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
+                          <td><input aria-label={`Line ${index + 1} quantity`} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
+                          <td><input aria-label={`Line ${index + 1} price`} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
+                          <td><input aria-label={`Line ${index + 1} tax`} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
+                          <td>
+                            <select aria-label={`Line ${index + 1} account`} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
+                              <option value="">Choose</option>
+                              {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+                            </select>
+                          </td>
+                          <td className="number">{amounts ? formatAmount(amountString(amounts.net + amounts.tax)) : '-'}</td>
+                          <td className="row-actions">
+                            {form.lines.length > 1 && (
+                              <button className="button secondary" type="button" onClick={() => edit({ lines: form.lines.filter((_, i) => i !== index) })}>Remove</button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="actions full-line">
+                <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>Add a line</button>
+              </div>
+              {totals.tax > BigInt(0) && (
+                <div className="field">
+                  <label htmlFor="inv-tax">Tax account</label>
+                  <select id="inv-tax" required value={form.taxAccountId} onChange={(e) => edit({ taxAccountId: e.target.value })}>
+                    <option value="">Choose the tax account</option>
+                    {taxAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+                  </select>
+                </div>
+              )}
+              <dl className="facts full-line">
+                <dt>Subtotal</dt><dd>{formatAmount(amountString(totals.subtotal))} {form.currency}</dd>
+                <dt>Tax</dt><dd>{formatAmount(amountString(totals.tax))} {form.currency}</dd>
+                <dt>Total</dt><dd><strong>{formatAmount(amountString(totals.total))} {form.currency}</strong></dd>
+                {form.currency !== baseCurrency && (
+                  <>
+                    <dt>In {baseCurrency}</dt>
+                    <dd>{functional !== null ? `${formatAmount(amountString(functional))} ${baseCurrency}` : 'At the rate the approver gives'}</dd>
+                  </>
+                )}
+              </dl>
+              {submitted && problem && <p className="error full-line">{problem}</p>}
+              <div className="actions">
+                <button className="button" type="submit" disabled={busy}>Save draft</button>
+                <button className="button secondary" type="button" onClick={() => setForm(null)}>Cancel</button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {selected && (
+          <section className="panel">
+            <div className="topbar">
+              <h2>Invoice {selected.invoiceNumber}</h2>
+              <button className="button secondary" type="button" onClick={() => setSelected(null)}>Close</button>
+            </div>
+            <dl className="facts">
+              <dt>{t.Party}</dt><dd>{selected.partyName}</dd>
+              {selected.supplierReference && (<><dt>Supplier&apos;s reference</dt><dd>{selected.supplierReference}</dd></>)}
+              <dt>Dates</dt><dd>{selected.invoiceDate}, due {selected.dueDate}</dd>
+              <dt>Total</dt><dd>{formatAmount(selected.total)} {selected.currency} (tax {formatAmount(selected.taxAmount)})</dd>
+              <dt>Still owed</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
+              {selected.currency !== baseCurrency && (
+                <>
+                  <dt>Exchange rate</dt>
+                  <dd>{selected.exchangeRate ?? 'Not given yet: the approver gives it when posting'}{selected.exchangeRateId ? ' (a recorded rate)' : ''}</dd>
+                </>
+              )}
+              {selected.totalFunc && (<><dt>In {baseCurrency}</dt><dd>{formatAmount(selected.totalFunc)} {baseCurrency}</dd></>)}
+              <dt>Status</dt>
+              <dd>
+                {STATUS_TEXT[selected.status]}
+                {selected.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>journal</Link></>}
+              </dd>
+            </dl>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Description</th><th className="number">Quantity</th><th className="number">Price</th><th className="number">Tax</th><th>Account</th><th className="number">Total</th></tr></thead>
+                <tbody>
+                  {selected.lines.map((l) => (
+                    <tr key={l.lineNumber}>
+                      <td>{l.lineNumber}</td><td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
+                      <td className="number">{formatAmount(l.unitPrice)}</td><td className="number">{formatAmount(l.taxAmount)}</td>
+                      <td>{accountName(l.accountId)}</td><td className="number">{formatAmount(l.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {selected.settlements.length > 0 && (
+              <>
+                <h3>{t.settlements}</h3>
+                <ul>
+                  {selected.settlements.map((s) => (
+                    <li key={s.id}>
+                      {s.date} {t.settlement} {s.number}: {formatAmount(s.amount)} {selected.currency}
+                      {Number(s.realizedFx) !== 0 && <> (realized {Number(s.realizedFx) > 0 ? 'gain' : 'loss'} {formatAmount(s.realizedFx.replace('-', ''))} {baseCurrency})</>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {allowed.post && selected.status === 'DRAFT' && (
+              canPostInvoice(selected, userId) ? (
+                <div className="form">
+                  {selected.currency !== baseCurrency && selected.exchangeRate === null && (
+                    <RateField id="post-rate" token={token} currency={selected.currency} baseCurrency={baseCurrency} date={selected.invoiceDate}
+                      value={postRate} onChange={setPostRate} required />
+                  )}
+                  <div className="actions">
+                    <button className="button" type="button" disabled={busy} onClick={() => void post(selected)}>Post the invoice</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="muted">You entered this invoice: another user posts it.</p>
+              )
+            )}
+          </section>
+        )}
+
+        <section className="panel">
+          <h2>Invoices</h2>
+          <div className="inline-form">
+            <label htmlFor="inv-status">Status</label>
+            <select id="inv-status" value={filter.status ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, status: e.target.value || undefined }); }}>
+              <option value="">Any</option>
+              {Object.entries(STATUS_TEXT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <label htmlFor="inv-filter-party">{t.Party}</label>
+            <select id="inv-filter-party" value={filter.partyId ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, partyId: e.target.value || undefined }); }}>
+              <option value="">Any</option>
+              {parties.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
+            </select>
+          </div>
+          {entityId && !invoices && !error && <p className="empty">Loading the invoices…</p>}
+          {invoices && invoices.length === 0 && <p className="empty">No invoice matches.</p>}
+          {invoices && invoices.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Date</th><th>Number</th><th>{t.Party}</th><th className="number">Total</th><th className="number">Still owed</th><th>Rate</th><th>Status</th><th aria-label="Actions" /></tr>
+                </thead>
+                <tbody>
+                  {invoices.map((i) => (
+                    <tr key={i.id}>
+                      <td>{i.invoiceDate}</td>
+                      <td>{i.invoiceNumber}</td>
+                      <td>{i.partyName}</td>
+                      <td className="number">{formatAmount(i.total)} {i.currency}</td>
+                      <td className="number">{formatAmount(i.open)}</td>
+                      <td>{i.currency === baseCurrency ? '' : i.exchangeRate ?? 'Not given'}</td>
+                      <td><span className="status">{STATUS_TEXT[i.status] ?? i.status}</span></td>
+                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(i.id)}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {nextCursor && (
+            <div className="actions"><button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>Show more</button></div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
