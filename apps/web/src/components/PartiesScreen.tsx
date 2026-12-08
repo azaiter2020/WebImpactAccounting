@@ -12,7 +12,7 @@ import { listCurrencies, type Currency } from '../lib/currencies';
 import { listAccounts, type Account } from '../lib/fx-revaluation';
 import { listEntities } from '../lib/session';
 import {
-  PARTY_TEXT, accountLockReason, createParty, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
+  PARTY_TEXT, accountLockReason, assignControlAccount, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
   updateParty, updatePartyRequest, type PartyForm, type PartyRecord,
 } from '../lib/parties';
 
@@ -31,6 +31,8 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [editing, setEditing] = useState<{ record: PartyRecord | null; form: PartyForm } | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The account chosen for the parties that have none. */
+  const [backfillAccount, setBackfillAccount] = useState('');
 
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
@@ -97,6 +99,28 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
     }
   }
 
+  async function backfill() {
+    if (!token || !entityId || !backfillAccount) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await assignControlAccount(token, entityId, kind, backfillAccount);
+      const account = accounts.find((a) => a.id === backfillAccount);
+      setMessage({
+        text: `Set ${account ? `${account.code} ${account.nameEn}` : 'the account'} on ${result.updated} ${result.updated === 1 ? t.party : t.parties}`
+          + `${result.codes.length > 0 ? ` (${result.codes.slice(0, 10).join(', ')}${result.codes.length > 10 ? ', …' : ''})` : ''}.`,
+        ok: true,
+      });
+      setBackfillAccount('');
+      await load();
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : `Unable to set the ${t.account} account`, ok: false });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const missing = partiesWithoutAccount(records);
   const shown = records.filter((r) => showInactive || r.is_active);
   const accountName = (id: string | null) => {
     const account = accounts.find((a) => a.id === id);
@@ -129,6 +153,27 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           </div>
           {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
         </section>
+
+        {canEdit && missing.length > 0 && !editing && (
+          <section className="panel">
+            <h2>{missing.length} {missing.length === 1 ? t.party : t.parties} without a {t.account} account</h2>
+            <p className="muted">
+              {missing.slice(0, 10).map((r) => r.code).join(', ')}{missing.length > 10 ? ', …' : ''}: they can&apos;t take invoices,
+              {' '}{t.settlements.toLowerCase()} or postings until one is set. Choose the account to set on all of them, or edit them one by one.
+              {' '}Accounts already set are not changed.
+            </p>
+            <div className="inline-form">
+              <label htmlFor="backfill-account">{t.account === 'receivable' ? 'Receivable' : 'Payable'} account</label>
+              <select id="backfill-account" value={backfillAccount} onChange={(e) => setBackfillAccount(e.target.value)}>
+                <option value="">Choose the account</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+              </select>
+              <button className="button" type="button" disabled={saving || !backfillAccount} onClick={() => void backfill()}>
+                Set it on all {missing.length}
+              </button>
+            </div>
+          </section>
+        )}
 
         {editing && form && (
           <section className="panel">

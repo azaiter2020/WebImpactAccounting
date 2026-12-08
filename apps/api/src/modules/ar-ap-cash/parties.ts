@@ -65,6 +65,12 @@ const UpdateSchema = {
 
 const PartyParams = z.object({ entityId: z.string().uuid(), partyId: z.string().uuid() });
 
+/** Sets the control account on parties that have none: all of the entity's, or those listed. */
+const AssignAccountSchema = z.object({
+  accountId: z.string().uuid(),
+  partyIds: z.array(z.string().uuid()).min(1).max(1000).optional(),
+});
+
 class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
@@ -149,6 +155,31 @@ export async function partyRoutes(fastify: any) {
       async (request: any) => {
         const result = await fastify.pg.query(`${listSelect(kind)} WHERE p.legal_entity_id = $1 ORDER BY p.name`, [request.params.entityId]);
         return { [s.path]: result.rows };
+      }
+    );
+
+    // Backfill: parties created before a control account was required have none,
+    // and can't take documents. The user chooses the account; it is set only
+    // where none is (an account already set is never replaced here).
+    fastify.post(
+      `/entities/:entityId/${s.path}/assign-account`,
+      { preHandler: [requireEntityContext, requirePermission(s.update)] },
+      async (request: any, reply: any) => {
+        const body = parseRequest(AssignAccountSchema, request.body);
+        const entityId = request.params.entityId;
+        return refusing(reply, kind, async () => {
+          await checkAccount(kind, entityId, body.accountId);
+          const updated = await fastify.pg.query(
+            `UPDATE ${s.table} SET account_id = $2, updated_at = NOW()
+             WHERE legal_entity_id = $1 AND account_id IS NULL ${body.partyIds ? 'AND id = ANY($3::uuid[])' : ''}
+             RETURNING code`,
+            [entityId, body.accountId, ...(body.partyIds ? [body.partyIds] : [])]
+          );
+          const remaining = (await fastify.pg.query(
+            `SELECT count(*)::int AS n FROM ${s.table} WHERE legal_entity_id = $1 AND account_id IS NULL`, [entityId]
+          )).rows[0].n;
+          return { updated: updated.rows.length, codes: updated.rows.map((r: any) => r.code).sort(), remaining };
+        });
       }
     );
 

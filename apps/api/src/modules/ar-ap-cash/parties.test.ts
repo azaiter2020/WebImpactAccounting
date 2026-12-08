@@ -125,6 +125,33 @@ describe.skipIf(!integrationEnabled)('Customers and suppliers', () => {
     expect(same.body).toMatchObject({ phone: '+961 1 000000', account_locked: true });
   });
 
+  it('sets a chosen control account on the parties that have none, and only those', async () => {
+    const assign = (kind: 'customers' | 'suppliers', body: object, token = alice) =>
+      call(app, 'POST', path(`${kind}/assign-account`), { token, body });
+    const bare1 = (await create('suppliers', { code: 'BF-1', name: 'Old supplier 1' })).body.id;
+    const bare2 = (await create('suppliers', { code: 'BF-2', name: 'Old supplier 2' })).body.id;
+    const bare3 = (await create('suppliers', { code: 'BF-3', name: 'Old supplier 3' })).body.id;
+    const set = (await create('suppliers', { code: 'BF-4', name: 'Has one', accountId: accounts['2100'] })).body.id;
+
+    expect((await assign('suppliers', { accountId: accounts['1100'] })).body.error).toBe('The payable account 1100 must be a liability account');
+    expect((await assign('suppliers', { accountId: accounts['2100'] }, auditor)).status).toBe(403);
+    expect((await assign('suppliers', { accountId: 'x' })).status).toBe(400);
+
+    // Only the listed ones first.
+    const some = await assign('suppliers', { accountId: accounts['2100'], partyIds: [bare1, set] });
+    expect(some.status).toBe(200);
+    expect(some.body).toMatchObject({ updated: 1, codes: ['BF-1'] });
+    const before = some.body.remaining;
+    expect(before).toBeGreaterThanOrEqual(2);
+
+    const all = await assign('suppliers', { accountId: accounts['2100'] });
+    expect(all.body).toMatchObject({ updated: before, remaining: 0 });
+    expect(all.body.codes).toEqual(expect.arrayContaining(['BF-2', 'BF-3']));
+    const listed = (await call(app, 'GET', path('suppliers'), { token: alice })).body.suppliers;
+    for (const id of [bare1, bare2, bare3, set]) expect(listed.find((x: any) => x.id === id).account_id).toBe(accounts['2100']);
+    expect((await assign('suppliers', { accountId: accounts['2100'] })).body).toEqual({ updated: 0, codes: [], remaining: 0 });
+  });
+
   it('answers 409 for a duplicate code', async () => {
     await create('customers', { code: 'DUP', name: 'First' });
     const again = await create('customers', { code: 'DUP', name: 'Second' });

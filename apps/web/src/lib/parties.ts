@@ -177,3 +177,21 @@ export function accountLockReason(record: PartyRecord | null, kind: Kind): strin
   if (!record?.account_locked || !record.account_id) return null;
   return `${record.name} has posted documents, so their balance is on this ${KIND_TEXT[kind].account} account, which stays.`;
 }
+
+export type AssignResult = { updated: number; codes: string[]; remaining: number };
+
+/** Sets `accountId` as the control account of the parties that have none (all of them, or `partyIds`). */
+export async function assignControlAccount(
+  token: string, entityId: string, kind: Kind, accountId: string, partyIds?: string[], fetcher: Fetch = fetch,
+): Promise<AssignResult> {
+  const response = await fetcher(`${url(entityId, kind)}/assign-account`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify({ accountId, ...(partyIds ? { partyIds } : {}) }),
+  });
+  if (!response.ok) throw await failure(response, `Unable to set the ${KIND_TEXT[kind].account} account`);
+  return response.json();
+}
+
+/** The parties with no control account: they can't take documents until one is set. */
+export function partiesWithoutAccount(records: PartyRecord[]): PartyRecord[] {
+  return records.filter((r) => !r.account_id);
+}

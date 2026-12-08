@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  accountLockReason, createPartyRequest, newPartyForm, partyForm, partyFormProblem, updateParty, updatePartyRequest, type PartyRecord,
+  accountLockReason, assignControlAccount, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, updateParty, updatePartyRequest, type PartyRecord,
 } from './parties';
 
 const customer = (over: Partial<PartyRecord> = {}): PartyRecord => ({
@@ -66,5 +66,17 @@ describe('customer and supplier forms', () => {
     }));
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Acme has posted documents' }), { status: 409 }));
     await expect(updateParty('tok', 'e1', 'ar', 'c1', { accountId: 'x' }, fetcher)).rejects.toThrow('Acme has posted documents');
+  });
+
+  it('finds the parties without a control account and sets one on them', async () => {
+    expect(partiesWithoutAccount([customer(), customer({ id: 'c2', account_id: null })]).map((r) => r.id)).toEqual(['c2']);
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ updated: 2, codes: ['S1', 'S2'], remaining: 0 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'The payable account 1100 must be a liability account' }), { status: 400 }));
+    expect(await assignControlAccount('tok', 'e1', 'ap', 'pay', undefined, fetcher)).toEqual({ updated: 2, codes: ['S1', 'S2'], remaining: 0 });
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/entities/e1/suppliers/assign-account', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ accountId: 'pay' }),
+    }));
+    await expect(assignControlAccount('tok', 'e1', 'ap', 'recv', ['s1'], fetcher)).rejects.toThrow('must be a liability account');
   });
 });
