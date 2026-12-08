@@ -135,3 +135,8 @@ td strong + .state { margin-inline-start: 6px; }
 .sidebar .session { margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.15); display: grid; gap: 4px; font-size: 13px; }
 .sidebar .session a { color: inherit; }
 button.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; text-align: start; }
+
+/* Users */
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.role-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; border: 0; padding: 0; }
+.role-picker legend { margin-bottom: 6px; }

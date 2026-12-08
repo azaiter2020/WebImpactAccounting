@@ -13,6 +13,7 @@ const LINKS = [
   { key: 'phase5', href: '/phase5', label: 'Consolidation' },
   { key: 'periods', href: '/periods', label: 'Periods' },
   { key: 'fiscal-years', href: '/fiscal-years', label: 'Fiscal years' },
+  { key: 'users', href: '/users', label: 'Users' },
   { key: 'external-auditors', href: '/external-auditors', label: 'External auditors' },
 ] as const;
 

@@ -1,0 +1,254 @@
+'use client';
+
+import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { SessionNotice } from '../../components/SessionNotice';
+import { useSession } from '../../components/SessionProvider';
+import { Sidebar } from '../../components/Sidebar';
+import {
+  MANAGED_ELSEWHERE, MIN_PASSWORD_LENGTH, STATUS_LABELS, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
+  newUserProblem, roleIds, roleLabel, selfLockoutWarning, updateUser, type Role, type User, type UserChanges,
+} from '../../lib/users';
+
+const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const EMPTY_FORM = { email: '', firstName: '', lastName: '', password: '', roles: [] as string[] };
+
+export default function UsersPage() {
+  const { token, session } = useSession();
+  const me = session?.user?.id ?? null;
+  const [users, setUsers] = useState<User[] | null>(null);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+
+  async function reload() {
+    const [loadedUsers, loadedRoles] = await Promise.all([listUsers(token), listRoles(token)]);
+    setUsers(loadedUsers);
+    setRoles(loadedRoles);
+  }
+
+  useEffect(() => {
+    if (!token) return;
+    let current = true;
+    Promise.all([listUsers(token), listRoles(token)]).then(
+      ([loadedUsers, loadedRoles]) => { if (current) { setUsers(loadedUsers); setRoles(loadedRoles); } },
+      (e: unknown) => { if (current) setError(message(e, 'Unable to load users')); },
+    );
+    return () => { current = false; };
+  }, [token]);
+
+  async function run(work: () => Promise<string>, fallback: string) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      setNotice(await work());
+      await reload();
+      return true;
+    } catch (e) {
+      setError(message(e, fallback));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const formProblem = newUserProblem(form);
+
+  async function submitNew(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (formProblem) { setError(formProblem); return; }
+    const ok = await run(async () => {
+      const created = await createUser(token, {
+        email: form.email.trim().toLowerCase(), firstName: form.firstName.trim(), lastName: form.lastName.trim(), roles: form.roles,
+        ...(form.password ? { password: form.password } : {}),
+      });
+      return form.password
+        ? `${created.email} can now sign in with the password you set.`
+        : `${created.email} was added without a password: they cannot sign in until one is set (npm run dev:user -- --email ${created.email}).`;
+    }, 'Unable to create the user');
+    if (ok) { setForm(EMPTY_FORM); setAdding(false); }
+  }
+
+  async function save(user: User, changes: UserChanges) {
+    const ok = await run(async () => {
+      const updated = await updateUser(token, user.id, changes);
+      return `${displayName(updated)} saved.`;
+    }, 'Unable to update the user');
+    if (ok) setEditing(null);
+  }
+
+  const assignable = assignableRoles(roles);
+  const shown = users ? filterUsers(users, search) : [];
+  const roleName = (name: string) => {
+    const role = roles.find((r) => r.name === name);
+    return role ? roleLabel(role) : name;
+  };
+
+  return (
+    <div className="shell">
+      <Sidebar active="users" />
+      <main className="main">
+        <div className="topbar">
+          <h1>Users</h1>
+          <div className="topbar-actions">
+            <a className="button secondary" href="/external-auditors">External auditors</a>
+            <button className="button" type="button" disabled={!token} onClick={() => { setAdding((a) => !a); setError(''); setNotice(''); }}
+              aria-expanded={adding}>New user</button>
+          </div>
+        </div>
+
+        <SessionNotice needsEntity={false} />
+        {error && <p className="error" role="alert">{error}</p>}
+        {notice && <p className="success" role="status">{notice}</p>}
+
+        {adding && (
+          <section className="panel">
+            <h2>New user</h2>
+            <form className="form" onSubmit={submitNew}>
+              <div className="field">
+                <label htmlFor="nu-email">Email</label>
+                <input id="nu-email" type="email" required autoComplete="off" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="nu-password">Password</label>
+                <input id="nu-password" type="password" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} value={form.password}
+                  placeholder={`Optional, at least ${MIN_PASSWORD_LENGTH} characters`} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="nu-first">First name</label>
+                <input id="nu-first" required maxLength={100} value={form.firstName} onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="nu-last">Last name</label>
+                <input id="nu-last" required maxLength={100} value={form.lastName} onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))} />
+              </div>
+              <RolePicker idPrefix="nu" roles={assignable} selected={form.roles}
+                onChange={(ids) => setForm((f) => ({ ...f, roles: ids }))} />
+              <div className="actions">
+                <button className="button" type="submit" disabled={busy || Boolean(formProblem)}>Create user</button>
+                <button className="button secondary" type="button" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }}>Cancel</button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>{users ? `${users.length} user${users.length === 1 ? '' : 's'}` : 'Users'}</h2>
+            <input type="search" aria-label="Find a user" placeholder="Find by name or email" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          {users && shown.length === 0 && <p className="empty">{search ? 'No user matches.' : 'This company has no users yet.'}</p>}
+          {shown.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>User</th><th>Status</th><th>Roles</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {shown.map((user) => (
+                    <Fragment key={user.id}>
+                      <tr className={user.status === 'ACTIVE' ? undefined : 'muted'}>
+                        <td>
+                          <strong>{displayName(user)}</strong>{user.id === me && <span className="status">You</span>}
+                          <br /><span className="muted">{user.email}</span>
+                        </td>
+                        <td>{user.status === 'ACTIVE' ? STATUS_LABELS[user.status] : <span className="status warning">{STATUS_LABELS[user.status] ?? user.status}</span>}</td>
+                        <td>{user.roles.length ? user.roles.map(roleName).join(', ') : <span className="muted">No role</span>}</td>
+                        <td className="row-actions">
+                          <button className="button secondary" type="button" disabled={!token || busy}
+                            aria-expanded={editing === user.id}
+                            onClick={() => { setError(''); setNotice(''); setEditing(editing === user.id ? null : user.id); }}>Edit</button>
+                        </td>
+                      </tr>
+                      {editing === user.id && (
+                        <tr className="inline-row"><td colSpan={4}>
+                          <EditUser user={user} roles={roles} assignable={assignable} me={me} busy={busy}
+                            onSave={(changes) => void save(user, changes)} onCancel={() => setEditing(null)} />
+                        </td></tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function RolePicker({ idPrefix, roles, selected, onChange }: {
+  idPrefix: string; roles: Role[]; selected: string[]; onChange: (ids: string[]) => void;
+}) {
+  const toggle = (id: string, on: boolean) => onChange(on ? [...selected, id] : selected.filter((r) => r !== id));
+  return (
+    <fieldset className="field full role-picker">
+      <legend>Roles</legend>
+      {roles.map((role) => (
+        <label key={role.id} htmlFor={`${idPrefix}-role-${role.id}`} title={role.description ?? undefined}>
+          <input id={`${idPrefix}-role-${role.id}`} type="checkbox" checked={selected.includes(role.id)} onChange={(e) => toggle(role.id, e.target.checked)} />
+          {' '}{roleLabel(role)}{!role.isSystem && <span className="muted"> (custom)</span>}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function EditUser({ user, roles, assignable, me, busy, onSave, onCancel }: {
+  user: User; roles: Role[]; assignable: Role[]; me: string | null; busy: boolean;
+  onSave: (changes: UserChanges) => void; onCancel: () => void;
+}) {
+  const elsewhere = user.roles.filter((name) => name in MANAGED_ELSEWHERE);
+  const [firstName, setFirstName] = useState(user.firstName);
+  const [lastName, setLastName] = useState(user.lastName);
+  const [status, setStatus] = useState(user.status === 'PENDING_VERIFICATION' ? 'ACTIVE' : user.status);
+  const [selected, setSelected] = useState(roleIds(user.roles.filter((name) => !(name in MANAGED_ELSEWHERE)), roles));
+
+  const selectedNames = [...roles.filter((r) => selected.includes(r.id)).map((r) => r.name), ...elsewhere];
+  const rolesChanged = [...selected].sort().join() !== [...roleIds(user.roles.filter((n) => !(n in MANAGED_ELSEWHERE)), roles)].sort().join();
+  const changes: UserChanges = {
+    ...(firstName.trim() !== user.firstName ? { firstName: firstName.trim() } : {}),
+    ...(lastName.trim() !== user.lastName ? { lastName: lastName.trim() } : {}),
+    ...(status !== user.status ? { status } : {}),
+    ...(rolesChanged ? { roles: selected } : {}),
+  };
+  const warning = selfLockoutWarning(user, me, { ...(changes.status ? { status: changes.status } : {}), ...(rolesChanged ? { roleNames: selectedNames } : {}) });
+  const nothing = Object.keys(changes).length === 0;
+
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); if (!nothing && firstName.trim() && lastName.trim()) onSave(changes); }}>
+      <div className="field">
+        <label htmlFor={`fn-${user.id}`}>First name</label>
+        <input id={`fn-${user.id}`} required maxLength={100} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor={`ln-${user.id}`}>Last name</label>
+        <input id={`ln-${user.id}`} required maxLength={100} value={lastName} onChange={(e) => setLastName(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor={`st-${user.id}`}>Status</label>
+        <select id={`st-${user.id}`} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+          <option value="ACTIVE">Active: can sign in</option>
+          <option value="SUSPENDED">Suspended: cannot sign in</option>
+          <option value="LOCKED">Locked: cannot sign in</option>
+        </select>
+      </div>
+      <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} />
+      {elsewhere.length > 0 && (
+        <p className="field full muted">
+          {elsewhere.map((name) => `${name.replace(/_/g, ' ')}: ${MANAGED_ELSEWHERE[name]}`).join(' ')}
+          {elsewhere.includes('external_auditor') && <> <a href="/external-auditors">Manage it there.</a></>}
+        </p>
+      )}
+      {warning && <p className="field full warning-text">{warning}</p>}
+      <div className="actions">
+        <button className={warning ? 'button danger' : 'button'} type="submit" disabled={busy || nothing}>Save</button>
+        <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}

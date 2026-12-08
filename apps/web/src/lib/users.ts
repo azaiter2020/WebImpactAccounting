@@ -1,0 +1,143 @@
+/** The tenant's users and their roles (API: /api/v1/users, /api/v1/roles). */
+
+export type UserStatus = 'ACTIVE' | 'LOCKED' | 'SUSPENDED' | 'PENDING_VERIFICATION';
+
+export type User = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  status: UserStatus;
+  /** Role names (tenant-wide grants that have not expired). */
+  roles: string[];
+  createdAt: string;
+};
+
+export type Role = { id: string; name: string; description: string | null; isSystem: boolean };
+
+export type NewUser = { email: string; firstName: string; lastName: string; password?: string; roles: string[] };
+
+export type UserChanges = { firstName?: string; lastName?: string; status?: Exclude<UserStatus, 'PENDING_VERIFICATION'>; roles?: string[] };
+
+type Fetch = typeof fetch;
+
+/** Roles handed out elsewhere: external auditors on their own screen, platform operators by the platform. */
+export const MANAGED_ELSEWHERE: Record<string, string> = {
+  external_auditor: 'Engaged on the External auditors screen, with an end date.',
+  platform_operator: 'Granted by platform operators only.',
+};
+
+export const STATUS_LABELS: Record<UserStatus, string> = {
+  ACTIVE: 'Active',
+  LOCKED: 'Locked',
+  SUSPENDED: 'Suspended',
+  PENDING_VERIFICATION: 'Pending verification',
+};
+
+export const MIN_PASSWORD_LENGTH = 12;
+
+function headers(token: string, json = false): Record<string, string> {
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+async function failure(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await response.json();
+    const message = body?.issues?.[0]?.message ?? body?.error;
+    if (typeof message === 'string') return new Error(message);
+  } catch {
+    // Not JSON: use the fallback.
+  }
+  return new Error(fallback);
+}
+
+/** Every user of the tenant, following the pages of /users. */
+export async function listUsers(token: string, fetcher: Fetch = fetch): Promise<User[]> {
+  const users: User[] = [];
+  let cursor: string | null = null;
+  do {
+    const query: string = `?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const response = await fetcher(`/api/v1/users${query}`, { headers: headers(token), cache: 'no-store' });
+    if (!response.ok) throw await failure(response, 'Unable to load users');
+    const page: { users: User[]; nextCursor: string | null } = await response.json();
+    users.push(...page.users);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return users;
+}
+
+export async function listRoles(token: string, fetcher: Fetch = fetch): Promise<Role[]> {
+  const response = await fetcher('/api/v1/roles', { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load roles');
+  return (await response.json()).roles;
+}
+
+/** Creates a member of this tenant. Without a password they cannot sign in until one is set. */
+export async function createUser(token: string, input: NewUser, fetcher: Fetch = fetch): Promise<{ id: string; email: string; status: string }> {
+  const body = { ...input, ...(input.password ? {} : { password: undefined }) };
+  const response = await fetcher('/api/v1/users', { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
+  if (!response.ok) throw await failure(response, 'Unable to create the user');
+  return response.json();
+}
+
+/** Changes names, status and/or roles (role ids; the list replaces the user's tenant-wide roles). */
+export async function updateUser(token: string, id: string, changes: UserChanges, fetcher: Fetch = fetch): Promise<User> {
+  const response = await fetcher(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'PATCH', headers: headers(token, true), body: JSON.stringify(changes) });
+  if (!response.ok) throw await failure(response, 'Unable to update the user');
+  return response.json();
+}
+
+export function displayName(user: Pick<User, 'firstName' | 'lastName' | 'email'>): string {
+  return `${user.firstName} ${user.lastName}`.trim() || user.email;
+}
+
+/** "Tenant administration" for tenant_admin; the name itself when a role has no description. */
+export function roleLabel(role: Pick<Role, 'name' | 'description'>): string {
+  return role.description?.split(':')[0]?.trim() || role.name.replace(/_/g, ' ');
+}
+
+/** Roles this screen hands out: the tenant's own and system roles, except those managed elsewhere; system roles first. */
+export function assignableRoles(roles: Role[]): Role[] {
+  return roles
+    .filter((r) => !(r.name in MANAGED_ELSEWHERE))
+    .sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || roleLabel(a).localeCompare(roleLabel(b)));
+}
+
+/** The ids of a user's roles (the API lists names), preferring the tenant's own role over a system role of the same name. */
+export function roleIds(names: string[], roles: Role[]): string[] {
+  return names.flatMap((name) => {
+    const matches = roles.filter((r) => r.name === name).sort((a, b) => Number(a.isSystem) - Number(b.isSystem));
+    return matches[0] ? [matches[0].id] : [];
+  });
+}
+
+/** Users whose name or email contains the text (any case), active ones first, then by name. */
+export function filterUsers(users: User[], text: string): User[] {
+  const needle = text.trim().toLowerCase();
+  return users
+    .filter((u) => !needle || `${displayName(u)} ${u.email}`.toLowerCase().includes(needle))
+    .sort((a, b) => Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE') || displayName(a).localeCompare(displayName(b)));
+}
+
+/** Why the new-user form cannot be sent, or null. */
+export function newUserProblem(input: { email: string; firstName: string; lastName: string; password: string }): string | null {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) return 'Enter the user\'s email address.';
+  if (!input.firstName.trim() || !input.lastName.trim()) return 'Enter the user\'s first and last name.';
+  if (input.password && input.password.length < MIN_PASSWORD_LENGTH) return `The password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  return null;
+}
+
+/**
+ * A warning before saving changes to your own account that would lock you out of
+ * managing users: dropping tenant_admin, or suspending or locking yourself.
+ */
+export function selfLockoutWarning(
+  user: Pick<User, 'id'>, currentUserId: string | null, change: { status?: string; roleNames?: string[] }
+): string | null {
+  if (!currentUserId || user.id !== currentUserId) return null;
+  if (change.status && change.status !== 'ACTIVE') return 'This is your own account: you will be signed out and unable to sign in.';
+  if (change.roleNames && !change.roleNames.includes('tenant_admin')) {
+    return 'This is your own account: without Tenant administration you can no longer manage users.';
+  }
+  return null;
+}
