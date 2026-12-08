@@ -11,7 +11,7 @@ const fy = (over: Partial<FiscalYear>): FiscalYear => ({
 });
 const period = (n: number, startDate: string, endDate: string): Period => ({
   id: `p${n}`, periodNumber: n, name: null, startDate, endDate, state: 'FUTURE', fiscalYear: 2025, calendarName: 'FY2025',
-  closedAt: null, reopenedAt: null, reopenReason: null, pendingJournals: { draft: 0, submitted: 0, approved: 0 },
+  closedAt: null, lockedAt: null, reopenedAt: null, reopenReason: null, pendingJournals: { draft: 0, submitted: 0, approved: 0 },
 });
 const reply = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

@@ -5,7 +5,7 @@ import { ChecklistPanel } from '../../components/ChecklistPanel';
 import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
 import { Sidebar } from '../../components/Sidebar';
 import {
-  ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday,
+  ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, lockBlocker,
   periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
 } from '../../lib/periods';
 import {
@@ -15,6 +15,7 @@ import {
 /** What the row under a period shows while an action needs more from the user. */
 type Pending =
   | { periodId: string; kind: 'confirm-close'; journals: PendingJournals }
+  | { periodId: string; kind: 'confirm-lock' }
   | { periodId: string; kind: 'reopen' }
   | { periodId: string; kind: 'checklist' }
   | { periodId: string; kind: 'reopen-request' };
@@ -78,6 +79,12 @@ export default function PeriodsPage() {
         // The close checklist is not complete: show it with the reason.
         setPending({ periodId: period.id, kind: 'checklist' });
         setError(e.message);
+      } else if (e instanceof PeriodError && e.unlockedEarlierPeriods?.length) {
+        // Someone else changed an earlier period: point at the first one to lock.
+        setPending(null);
+        setError(e.message);
+        setHighlight(`period-${e.unlockedEarlierPeriods[0]}`);
+        await refresh().catch(() => undefined);
       } else if (e instanceof PeriodError && e.pendingJournals) {
         // The server saw journals this page did not: ask again with its numbers.
         setPending({ periodId: period.id, kind: 'confirm-close', journals: e.pendingJournals });
@@ -94,6 +101,8 @@ export default function PeriodsPage() {
     setMessage('');
     if (action === 'reopen') {
       setPending({ periodId: period.id, kind: requests.has(period.id) ? 'reopen-request' : 'reopen' });
+    } else if (action === 'lock') {
+      setPending({ periodId: period.id, kind: 'confirm-lock' });
     } else if (action === 'close' && unposted(period.pendingJournals) > 0) {
       setPending({ periodId: period.id, kind: 'confirm-close', journals: period.pendingJournals });
     } else {
@@ -193,6 +202,9 @@ export default function PeriodsPage() {
                             <span className={`state state-${period.state.toLowerCase()}`}>{STATE_LABELS[period.state]}</span>
                             {late && <span className="status warning">Ended</span>}
                             {requests.has(period.id) && <span className="status warning">Reopen requested</span>}
+                            {period.state === 'LOCKED' && period.lockedAt && (
+                              <div className="note" title={period.lockedAt}>Locked {period.lockedAt.slice(0, 10)}</div>
+                            )}
                             {period.state === 'OPEN' && period.reopenReason && (
                               <div className="note" title={period.reopenedAt ?? undefined}>Reopened: {period.reopenReason}</div>
                             )}
@@ -227,6 +239,14 @@ export default function PeriodsPage() {
                                   onClick={() => void run(period, 'close', { force: true })}>Close anyway</button>
                                 <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>
                               </div>
+                            </td>
+                          </tr>
+                        )}
+                        {waiting?.kind === 'confirm-lock' && (
+                          <tr className="inline-row">
+                            <td colSpan={5}>
+                              <LockConfirmation period={period} blocker={lockBlocker(period, all, requests.has(period.id))}
+                                busy={busy === period.id} onLock={() => void run(period, 'lock')} onCancel={() => setPending(null)} />
                             </td>
                           </tr>
                         )}
@@ -273,6 +293,33 @@ export default function PeriodsPage() {
           </section>
         ))}
       </main>
+    </div>
+  );
+}
+
+function LockConfirmation({ period, blocker, busy, onLock, onCancel }: {
+  period: Period;
+  blocker: string | null;
+  busy: boolean;
+  onLock: () => void;
+  onCancel: () => void;
+}) {
+  if (blocker) {
+    return (
+      <div className="inline-form">
+        <span>{blocker}</span>
+        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+  return (
+    <div className="inline-form">
+      <span>
+        Lock <strong>{periodLabel(period)} {period.fiscalYear}</strong>? A locked period can only be unlocked (back to closed)
+        {' '}with the approval of the CFO and the external auditor, and evidence.
+      </span>
+      <button className="button danger" type="button" disabled={busy} onClick={onLock}>Lock period</button>
+      <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
     </div>
   );
 }

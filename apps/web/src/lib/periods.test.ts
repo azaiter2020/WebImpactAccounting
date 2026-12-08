@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  PeriodError, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, periodAction, periodLabel, unposted,
+  PeriodError, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, unposted,
   type Period,
 } from './periods';
 import { notificationLink } from './notifications';
 
 const period = (over: Partial<Period>): Period => ({
   id: 'p', periodNumber: 1, name: null, startDate: '2026-01-01', endDate: '2026-01-31', state: 'OPEN',
-  fiscalYear: 2026, calendarName: 'FY2026', closedAt: null, reopenedAt: null, reopenReason: null,
+  fiscalYear: 2026, calendarName: 'FY2026', closedAt: null, lockedAt: null, reopenedAt: null, reopenReason: null,
   pendingJournals: { draft: 0, submitted: 0, approved: 0 }, ...over,
 });
 
@@ -27,10 +27,12 @@ describe('API calls', () => {
     await periodAction('tok', 'p1', 'close', { force: true }, fetcher);
     await periodAction('tok', 'p1', 'open', {}, fetcher);
     await periodAction('tok', 'p1', 'soft-close', {}, fetcher);
+    await periodAction('tok', 'p1', 'lock', {}, fetcher);
     expect(fetcher.mock.calls.map((c) => [c[0], c[1].body])).toEqual([
       ['/api/v1/periods/p1/close', '{"force":true}'],
       ['/api/v1/periods/p1/open', undefined],
       ['/api/v1/periods/p1/soft-close', undefined],
+      ['/api/v1/periods/p1/lock', undefined],
     ]);
     expect(fetcher.mock.calls[0]![1].headers).toMatchObject({ 'Content-Type': 'application/json' });
     expect(fetcher.mock.calls[1]![1].headers).not.toHaveProperty('Content-Type');
@@ -42,6 +44,12 @@ describe('API calls', () => {
     const error = await periodAction('tok', 'p1', 'close', {}, fetcher).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(PeriodError);
     expect(error).toMatchObject({ message: '3 journal(s) ...', status: 409, pendingJournals });
+  });
+
+  it('carries the earlier periods of a refused lock', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(409, { error: 'Periods lock in order: ...', unlockedEarlierPeriods: ['p0'] }));
+    const error = await periodAction('tok', 'p1', 'lock', {}, fetcher).catch((e: unknown) => e);
+    expect(error).toMatchObject({ message: 'Periods lock in order: ...', status: 409, unlockedEarlierPeriods: ['p0'] });
   });
 
   it('prefers the first validation issue, then the error, then a fallback', async () => {
@@ -59,7 +67,7 @@ describe('actionsFor', () => {
     expect(actionsFor('FUTURE')).toEqual(['open']);
     expect(actionsFor('OPEN')).toEqual(['soft-close', 'close']);
     expect(actionsFor('SOFT_CLOSE')).toEqual(['close', 'reopen']);
-    expect(actionsFor('CLOSED')).toEqual(['reopen']);
+    expect(actionsFor('CLOSED')).toEqual(['lock', 'reopen']);
     expect(actionsFor('LOCKED')).toEqual(['reopen']);
   });
 });
@@ -95,6 +103,29 @@ describe('helpers', () => {
 
   it('formats the local date', () => {
     expect(localToday(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+  });
+});
+
+describe('lockBlocker', () => {
+  const sep = period({ id: 's', name: 'September', startDate: '2026-09-01', endDate: '2026-09-30', state: 'LOCKED' });
+  const oct = period({ id: 'o', name: 'October', startDate: '2026-10-01', endDate: '2026-10-31', state: 'CLOSED' });
+  const nov = period({ id: 'n', name: 'November', startDate: '2026-11-01', endDate: '2026-11-30', state: 'CLOSED' });
+  const dec = period({ id: 'd', name: 'December', startDate: '2026-12-01', endDate: '2026-12-31', state: 'OPEN' });
+  const all = [dec, nov, sep, oct];
+
+  it('allows the earliest closed period once everything before it is locked', () => {
+    expect(lockBlocker(oct, all, false)).toBeNull();
+  });
+
+  it('names the first earlier period to lock', () => {
+    expect(lockBlocker(nov, all, false)).toBe('Periods lock in date order: lock October 2026 (closed) first.');
+    const jan = period({ id: 'j', name: 'January', fiscalYear: 2027, startDate: '2027-01-01', endDate: '2027-01-31', state: 'CLOSED' });
+    expect(lockBlocker(jan, [...all, jan], false)).toBe('Periods lock in date order: lock October 2026 (closed) and 2 other earlier periods first.');
+  });
+
+  it('waits for a pending reopen request, and only locks closed periods', () => {
+    expect(lockBlocker(oct, all, true)).toBe('A reopen request for this period is pending: approve, reject or cancel it first.');
+    expect(lockBlocker(dec, all, false)).toBe('Only a closed period can be locked; this one is open.');
   });
 });
 

@@ -14,18 +14,20 @@ export type Period = {
   fiscalYear: number;
   calendarName: string;
   closedAt: string | null;
+  lockedAt: string | null;
   reopenedAt: string | null;
   reopenReason: string | null;
   pendingJournals: PendingJournals;
 };
 
 /** What a period offers. 'reopen' asks for approval (lib/reopen-requests.ts); the rest change the state at once. */
-export type PeriodAction = 'open' | 'soft-close' | 'close' | 'reopen';
+export type PeriodAction = 'open' | 'soft-close' | 'close' | 'lock' | 'reopen';
 export type TransitionAction = Exclude<PeriodAction, 'reopen'>;
 
 /**
  * An API refusal. A refused close carries why: remainingSteps (the close checklist
- * is not complete) or pendingJournals (journals are not posted).
+ * is not complete) or pendingJournals (journals are not posted). A refused lock may
+ * carry unlockedEarlierPeriods (periods lock in date order).
  */
 export class PeriodError extends Error {
   constructor(
@@ -33,6 +35,7 @@ export class PeriodError extends Error {
     readonly status: number,
     readonly pendingJournals?: PendingJournals,
     readonly remainingSteps?: string[],
+    readonly unlockedEarlierPeriods?: string[],
   ) {
     super(message);
     this.name = 'PeriodError';
@@ -46,14 +49,16 @@ function headers(token: string, json = false): Record<string, string> {
 }
 
 async function failure(response: Response, fallback: string): Promise<PeriodError> {
-  let body: { error?: unknown; pendingJournals?: PendingJournals; remainingSteps?: string[]; issues?: { message: string }[] } | null = null;
+  let body: {
+    error?: unknown; pendingJournals?: PendingJournals; remainingSteps?: string[]; unlockedEarlierPeriods?: string[]; issues?: { message: string }[];
+  } | null = null;
   try {
     body = await response.json();
   } catch {
     // Not JSON: use the fallback.
   }
   const message = body?.issues?.[0]?.message ?? (typeof body?.error === 'string' ? body.error : fallback);
-  return new PeriodError(message, response.status, body?.pendingJournals, body?.remainingSteps);
+  return new PeriodError(message, response.status, body?.pendingJournals, body?.remainingSteps, body?.unlockedEarlierPeriods);
 }
 
 export async function listPeriods(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Period[]> {
@@ -62,7 +67,7 @@ export async function listPeriods(token: string, entityId: string, fetcher: Fetc
   return (await response.json()).periods;
 }
 
-/** Opens, soft-closes or closes a period (close takes `force`). Returns the updated period. */
+/** Opens, soft-closes, closes (with `force`) or locks a period. Returns the updated period. */
 export async function periodAction(
   token: string,
   id: string,
@@ -86,7 +91,7 @@ export function actionsFor(state: PeriodState): PeriodAction[] {
     case 'FUTURE': return ['open'];
     case 'OPEN': return ['soft-close', 'close'];
     case 'SOFT_CLOSE': return ['close', 'reopen'];
-    case 'CLOSED': return ['reopen'];
+    case 'CLOSED': return ['lock', 'reopen'];
     case 'LOCKED': return ['reopen'];
     default: return [];
   }
@@ -96,6 +101,7 @@ export const ACTION_LABELS: Record<PeriodAction, string> = {
   open: 'Open',
   'soft-close': 'Soft close',
   close: 'Close',
+  lock: 'Lock',
   reopen: 'Request reopening',
 };
 
@@ -122,6 +128,26 @@ export function describePending(pending: PendingJournals): string {
     pending.submitted ? `${pending.submitted} awaiting approval` : '',
     pending.approved ? `${pending.approved} approved, not posted` : '',
   ].filter(Boolean).join(', ');
+}
+
+/**
+ * Why locking this closed period would be refused, or null: periods lock in date
+ * order (every earlier period of the entity locked first), and not while a reopen
+ * request is pending. The server checks the same.
+ */
+export function lockBlocker(period: Period, all: Period[], reopenRequested: boolean): string | null {
+  if (period.state !== 'CLOSED') return `Only a closed period can be locked; this one is ${STATE_LABELS[period.state].toLowerCase()}.`;
+  const earlier = all
+    .filter((p) => p.startDate < period.startDate && p.state !== 'LOCKED')
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (earlier.length > 0) {
+    const first = earlier[0]!;
+    const others = earlier.length - 1;
+    return `Periods lock in date order: lock ${periodLabel(first)} ${first.fiscalYear} (${STATE_LABELS[first.state].toLowerCase()})` +
+      `${others > 0 ? ` and ${others} other earlier period${others === 1 ? '' : 's'}` : ''} first.`;
+  }
+  if (reopenRequested) return 'A reopen request for this period is pending: approve, reject or cancel it first.';
+  return null;
 }
 
 /** Ended (before today, YYYY-MM-DD) and still taking postings: it should be closed. */
