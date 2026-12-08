@@ -1,7 +1,8 @@
 import fp from 'fastify-plugin';
 import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
-import { runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
+import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
+import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 import { createEmailTransport, deliverPendingEmails, mailTransportSetting } from '../services/email.js';
@@ -59,10 +60,12 @@ async function queuePlugin(fastify: any) {
     fastify.log.info({ today, runs: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled depreciation done');
   }));
 
-  boss.work('fx_revaluation', { localConcurrency: 2 }, eachJob(async (data: any) => {
-    const { legalEntityId } = data;
-    fastify.log.info({ legalEntityId }, 'Running FX revaluation');
-    // TODO: fxRevaluationService
+  // Nightly: drafts the FX revaluation of each entity's oldest ended, still open period
+  // (entities with a recorded policy only); the journal then goes through approval.
+  boss.work('fx_revaluation', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const results = await runScheduledFxRevaluation(fastify, { today, actorId: SYSTEM_ACTOR_ID });
+    fastify.log.info({ today, drafted: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled FX revaluation done');
   }));
 
   boss.work('payroll_accrual', { localConcurrency: 2 }, eachJob(async (data: any) => {
@@ -157,7 +160,7 @@ async function queuePlugin(fastify: any) {
 
   // Scheduled jobs
   await boss.schedule('depreciation_run', '0 2 * * *', {});
-  await boss.schedule('fx_revaluation', '0 3 * * *', { legalEntityId: 'all' });
+  await boss.schedule('fx_revaluation', '0 3 * * *', {});
   await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});

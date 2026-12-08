@@ -16,6 +16,7 @@ import { buildTrialBalance } from './trial-balance.js';
 import { resolveReportWindow } from './report-windows.js';
 import { statementLayoutRoutes } from './statement-layout-routes.js';
 import { statementRunRoutes } from './statement-run-routes.js';
+import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 
 /**
@@ -2253,4 +2254,5 @@ export async function accountingRoutes(fastify: any) {
 
   await statementLayoutRoutes(fastify);
   await statementRunRoutes(fastify);
+  await fxRevaluationRoutes(fastify);
 }
