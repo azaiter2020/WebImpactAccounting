@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  SignInError, afterSignIn, listEntities, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
+  SignInError, afterSignIn, changePassword, listEntities, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
   tokenExpiry, userName, type Session,
 } from './session';
 
@@ -98,5 +98,28 @@ describe('keeping the session', () => {
     expect(afterSignIn('/sign-in')).toBe('/periods');
     expect(userName(user)).toBe('Ada L');
     expect(userName({ ...user, firstName: '', lastName: '' })).toBe('a@x.test');
+  });
+});
+
+describe('changing the password', () => {
+  it('sends the current and new password with the session token', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { message: 'Password changed successfully' }));
+    await changePassword('at', 'Temporary-pass-77', 'My-own-password-42', fetcher);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me/password');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({
+      method: 'POST', headers: { Authorization: 'Bearer at', 'Content-Type': 'application/json' },
+      body: '{"currentPassword":"Temporary-pass-77","newPassword":"My-own-password-42"}',
+    });
+    const wrong = vi.fn().mockImplementation(async () => reply(400, { error: 'Current password is incorrect' }));
+    await expect(changePassword('at', 'x', 'My-own-password-42', wrong)).rejects.toThrow('Current password is incorrect');
+  });
+
+  it('checks the new password before sending it', () => {
+    expect(newPasswordProblem('Temporary-pass-77', 'My-own-password-42', 'My-own-password-42')).toBeNull();
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-42')).toBeNull();
+    expect(newPasswordProblem('', 'My-own-password-42', 'My-own-password-42')).toBe('Enter your current password.');
+    expect(newPasswordProblem(null, 'short', 'short')).toMatch(/at least 12/);
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43')).toBe('The two new passwords do not match.');
+    expect(newPasswordProblem('Same-password-123', 'Same-password-123', 'Same-password-123')).toMatch(/different/);
   });
 });

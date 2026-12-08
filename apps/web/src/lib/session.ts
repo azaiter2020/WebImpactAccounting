@@ -13,6 +13,8 @@ export type SessionUser = {
   lastName: string;
   tenantId: string;
   roles: string[];
+  /** An administrator reset the password: the API answers nothing else until the user chooses a new one. */
+  passwordChangeRequired?: boolean;
 };
 
 export type Session = {
@@ -75,6 +77,25 @@ export async function refreshSession(session: Session, fetcher: Fetch = fetch): 
 export async function signOutOnServer(session: Session, fetcher: Fetch = fetch): Promise<void> {
   if (!session.refreshToken) return;
   await fetcher('/api/v1/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.accessToken}` } });
+}
+
+export const MIN_PASSWORD_LENGTH = 12;
+
+/** Why the new password cannot be used, or null. `current` is null when the form does not ask for it. */
+export function newPasswordProblem(current: string | null, next: string, confirm: string): string | null {
+  if (current !== null && !current) return 'Enter your current password.';
+  if (next.length < MIN_PASSWORD_LENGTH) return `Your new password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  if (next !== confirm) return 'The two new passwords do not match.';
+  if (current !== null && next === current) return 'Choose a password different from the current one.';
+  return null;
+}
+
+/** Changes the signed-in user's password. The server then ends every session: sign in again with the new one. */
+export async function changePassword(token: string, currentPassword: string, newPassword: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher('/api/v1/me/password', {
+    method: 'POST', headers: { ...json, Authorization: `Bearer ${token}` }, body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  if (!response.ok) throw new Error((await message(response, 'Unable to change the password')).text);
 }
 
 /** The tenant's active legal entities, by name. */

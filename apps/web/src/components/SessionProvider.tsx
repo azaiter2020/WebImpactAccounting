@@ -9,6 +9,7 @@ type SessionContext = {
   /** False until the stored session has been read (on the first render in the browser). */
   ready: boolean;
   session: Session | null;
+  /** The access token for the screens; empty while the user must change their password (the API would refuse it). */
   token: string;
   entityId: string;
   /** Replaces the session (after signing in or choosing an entity) and stores it for this tab. */
@@ -53,7 +54,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SessionContext>(() => ({
     ready, session, setSession, signOut,
-    token: session?.accessToken ?? '',
+    token: session?.user?.passwordChangeRequired ? '' : session?.accessToken ?? '',
     entityId: session?.entityId ?? '',
   }), [ready, session, setSession, signOut]);
 

@@ -2,11 +2,16 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useSession } from '../../components/SessionProvider';
-import { SignInError, afterSignIn, listEntities, signIn, userName, type Entity } from '../../lib/session';
+import {
+  MIN_PASSWORD_LENGTH, SignInError, afterSignIn, changePassword, listEntities, newPasswordProblem, signIn, userName, type Entity,
+} from '../../lib/session';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
-/** Sign in, then choose the legal entity the screens work on. Also where "Switch entity" leads. */
+/**
+ * Sign in, choose a new password if an administrator reset it, then choose the
+ * legal entity the screens work on. Also where "Switch entity" leads.
+ */
 export default function SignInPage() {
   const { ready, session, setSession, signOut } = useSession();
   const [form, setForm] = useState({ email: '', password: '', mfaCode: '' });
@@ -14,8 +19,12 @@ export default function SignInPage() {
   const [entities, setEntities] = useState<Entity[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  // The temporary password just typed, so the change form need not ask for it again. Never stored.
+  const [typedPassword, setTypedPassword] = useState<string | null>(null);
 
-  const signedIn = Boolean(session?.user);
+  const mustChange = Boolean(session?.user?.passwordChangeRequired);
+  const signedIn = Boolean(session?.user) && !mustChange;
   const token = session?.accessToken ?? '';
 
   // Signed in: load the entities to choose from.
@@ -41,8 +50,10 @@ export default function SignInPage() {
       const next = await signIn({
         email: form.email.trim(), password: form.password, ...(mfaRequired && form.mfaCode ? { mfaCode: form.mfaCode.trim() } : {}),
       });
+      setTypedPassword(next.user?.passwordChangeRequired ? form.password : null);
       setForm({ email: '', password: '', mfaCode: '' });
       setMfaRequired(false);
+      setNotice('');
       setSession(next);
     } catch (e) {
       if (e instanceof SignInError && e.mfaRequired) {
@@ -51,6 +62,33 @@ export default function SignInPage() {
       } else {
         setError(message(e, 'Unable to sign in'));
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeAndSignIn(currentPassword: string, newPassword: string) {
+    if (!session?.user) return;
+    const email = session.user.email;
+    setBusy(true);
+    setError('');
+    try {
+      await changePassword(session.accessToken, currentPassword, newPassword);
+    } catch (e) {
+      setError(message(e, 'Unable to change the password'));
+      setBusy(false);
+      return;
+    }
+    // The change ended every session: sign in again with the new password.
+    setTypedPassword(null);
+    try {
+      setSession(await signIn({ email, password: newPassword }));
+      setNotice('Your password was changed.');
+    } catch {
+      // E.g. an authenticator code is needed: sign in by hand.
+      setSession(null);
+      setForm({ email, password: '', mfaCode: '' });
+      setNotice('Your password was changed. Sign in with your new password.');
     } finally {
       setBusy(false);
     }
@@ -73,8 +111,15 @@ export default function SignInPage() {
       <section className="panel">
         <h1>Impact ERP</h1>
         {error && <p className="error" role="alert">{error}</p>}
+        {notice && <p className="success" role="status">{notice}</p>}
 
-        {ready && !signedIn && (
+        {ready && mustChange && session?.user && (
+          <ChangePasswordForm email={session.user.email} knownCurrent={typedPassword} busy={busy}
+            onSubmit={(current, next) => void changeAndSignIn(current, next)}
+            onCancel={() => { setTypedPassword(null); void signOut(); }} />
+        )}
+
+        {ready && !signedIn && !mustChange && (
           <form className="form single" onSubmit={submit}>
             <div className="field">
               <label htmlFor="si-email">Email</label>
@@ -128,5 +173,52 @@ export default function SignInPage() {
         )}
       </section>
     </main>
+  );
+}
+
+function ChangePasswordForm({ email, knownCurrent, busy, onSubmit, onCancel }: {
+  email: string;
+  /** The temporary password typed a moment ago, or null to ask for it. */
+  knownCurrent: string | null;
+  busy: boolean;
+  onSubmit: (currentPassword: string, newPassword: string) => void;
+  onCancel: () => void;
+}) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const currentPassword = knownCurrent ?? current;
+  const problem = newPasswordProblem(knownCurrent === null ? current : currentPassword, next, confirm);
+  const show = next.length > 0 && confirm.length > 0;
+
+  return (
+    <form className="form single" onSubmit={(e) => { e.preventDefault(); if (!problem) onSubmit(currentPassword, next); }}>
+      <h2>Choose a new password</h2>
+      <p className="muted">
+        An administrator reset the password of <strong>{email}</strong>. Choose your own to continue; nobody else will know it.
+      </p>
+      {/* Lets password managers file the new password under the right account. */}
+      <input type="email" autoComplete="username" value={email} readOnly hidden />
+      {knownCurrent === null && (
+        <div className="field">
+          <label htmlFor="cp-current">Temporary password</label>
+          <input id="cp-current" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor="cp-new">New password</label>
+        <input id="cp-new" type="password" autoComplete="new-password" required minLength={MIN_PASSWORD_LENGTH} autoFocus value={next}
+          placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`} onChange={(e) => setNext(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="cp-confirm">New password again</label>
+        <input id="cp-confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+      </div>
+      {show && problem && <p className="warning-text" aria-live="polite">{problem}</p>}
+      <div className="actions">
+        <button className="button" type="submit" disabled={busy || Boolean(problem)}>Change password</button>
+        <button className="button secondary" type="button" onClick={onCancel}>Sign out</button>
+      </div>
+    </form>
   );
 }
