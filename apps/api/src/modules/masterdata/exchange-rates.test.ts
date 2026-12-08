@@ -48,7 +48,9 @@ describe.skipIf(!integrationEnabled)('exchange rates', () => {
     token: tok,
     body: { fromCurrency: 'CHF', toCurrency: 'JPY', rateType: 'SPOT', rate: 171.5, effectiveAt: at, source: 'MANUAL', ...body },
   });
-  const list = async (tok: string, query = 'fromCurrency=CHF&toCurrency=JPY') =>
+  // Only the instant this test writes: the database may hold other CHF/JPY rates
+  // (shared ones from the rate feed, say) on other dates.
+  const list = async (tok: string, query = `fromCurrency=CHF&toCurrency=JPY&effectiveFrom=${at}&effectiveTo=${at}`) =>
     (await call(app, 'GET', `/exchange-rates?${query}`, { token: tok })).body;
 
   it("records a company's own rate", async () => {
@@ -93,7 +95,7 @@ describe.skipIf(!integrationEnabled)('exchange rates', () => {
     let cursor: string | null = null;
     do {
       const page: { rates: Array<{ rate: number }>; nextCursor: string | null } =
-        await list(tokenA, `fromCurrency=GBP&toCurrency=JPY&limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+        await list(tokenA, `fromCurrency=GBP&toCurrency=JPY&effectiveFrom=2026-10-01T00:00:00Z&effectiveTo=2026-10-03T00:00:00Z&limit=2${cursor ? `&cursor=${cursor}` : ''}`);
       seen.push(...page.rates.map((r) => r.rate));
       cursor = page.nextCursor;
     } while (cursor);
