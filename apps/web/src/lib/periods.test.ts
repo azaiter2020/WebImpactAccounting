@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, periodAction, periodLabel, unposted,
+  PeriodError, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, periodAction, periodLabel, unposted,
   type Period,
 } from './periods';
 import { notificationLink } from './notifications';
@@ -107,5 +107,32 @@ describe('notificationLink', () => {
       .toEqual({ href: `/periods#period-${id}`, label: 'View period' });
     expect(notificationLink({ kind: 'period_close_reminder', data: { periodId: '"><script>' } })).toBeNull();
     expect(notificationLink({ kind: 'other', data: { periodId: id } })).toBeNull();
+  });
+});
+
+describe('close checklist', () => {
+  it('loads the checklist and signs steps off', async () => {
+    const checklist = { periodId: 'p1', periodState: 'OPEN', editable: true, complete: false, remaining: 7, steps: [] };
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, checklist));
+    expect(await fetchChecklist('tok', 'p1', fetcher)).toEqual(checklist);
+    await signOffStep('tok', 'p1', 'ACCRUALS', 'DONE', undefined, fetcher);
+    await signOffStep('tok', 'p1', 'FX_REVALUATION', 'NOT_APPLICABLE', 'Single currency', fetcher);
+    expect(fetcher.mock.calls.map((c) => [c[1].method ?? 'GET', c[0], c[1].body])).toEqual([
+      ['GET', '/api/v1/periods/p1/checklist', undefined],
+      ['PUT', '/api/v1/periods/p1/checklist/ACCRUALS', '{"status":"DONE"}'],
+      ['PUT', '/api/v1/periods/p1/checklist/FX_REVALUATION', '{"status":"NOT_APPLICABLE","note":"Single currency"}'],
+    ]);
+  });
+
+  it('carries the remaining steps of a refused close', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(409, { error: 'The close checklist is not complete', remainingSteps: ['ACCRUALS'] }));
+    const error = await periodAction('tok', 'p1', 'close', {}, fetcher).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 409, remainingSteps: ['ACCRUALS'] });
+    expect((error as PeriodError).pendingJournals).toBeUndefined();
+  });
+
+  it('describes progress', () => {
+    const steps = Array.from({ length: 9 }, () => ({}));
+    expect(checklistProgress({ steps: steps as never, remaining: 3 })).toBe('6 of 9 steps complete');
   });
 });

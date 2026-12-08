@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { ChecklistPanel } from '../../components/ChecklistPanel';
 import { Sidebar } from '../../components/Sidebar';
 import {
   ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday,
@@ -10,7 +11,8 @@ import {
 /** What the row under a period shows while an action needs more from the user. */
 type Pending =
   | { periodId: string; kind: 'confirm-close'; journals: PendingJournals }
-  | { periodId: string; kind: 'reopen' };
+  | { periodId: string; kind: 'reopen' }
+  | { periodId: string; kind: 'checklist' };
 
 export default function PeriodsPage() {
   const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
@@ -51,7 +53,11 @@ export default function PeriodsPage() {
       setPending(null);
       setMessage(`${periodLabel(updated)} ${updated.fiscalYear} is now ${STATE_LABELS[updated.state].toLowerCase()}.`);
     } catch (e) {
-      if (e instanceof PeriodError && e.pendingJournals) {
+      if (e instanceof PeriodError && e.remainingSteps) {
+        // The close checklist is not complete: show it with the reason.
+        setPending({ periodId: period.id, kind: 'checklist' });
+        setError(e.message);
+      } else if (e instanceof PeriodError && e.pendingJournals) {
         // The server saw journals this page did not: ask again with its numbers.
         setPending({ periodId: period.id, kind: 'confirm-close', journals: e.pendingJournals });
       } else {
@@ -141,6 +147,13 @@ export default function PeriodsPage() {
                           </td>
                           <td>{describePending(period.pendingJournals) || <span className="muted">None</span>}</td>
                           <td className="row-actions">
+                            {period.state !== 'FUTURE' && (
+                              <button type="button" className="button secondary"
+                                aria-expanded={waiting?.kind === 'checklist'}
+                                onClick={() => setPending(waiting?.kind === 'checklist' ? null : { periodId: period.id, kind: 'checklist' })}>
+                                Checklist
+                              </button>
+                            )}
                             {actionsFor(period.state).map((action) => (
                               <button key={action} type="button" disabled={!token || busy === period.id}
                                 className={action === 'close' ? 'button' : 'button secondary'}
@@ -165,11 +178,16 @@ export default function PeriodsPage() {
                             </td>
                           </tr>
                         )}
+                        {waiting?.kind === 'checklist' && (
+                          <tr className="inline-row">
+                            <td colSpan={5}><ChecklistPanel token={token} periodId={period.id} /></td>
+                          </tr>
+                        )}
                         {waiting?.kind === 'reopen' && (
                           <tr className="inline-row">
                             <td colSpan={5}>
                               <form className="inline-form" onSubmit={(event) => reopen(period, event)}>
-                                <label htmlFor={`reason-${period.id}`}>Reason for reopening</label>
+                                <label htmlFor={`reason-${period.id}`}>Reason for reopening (this clears the close checklist)</label>
                                 <input id={`reason-${period.id}`} name="reason" required maxLength={1000} autoFocus />
                                 <button className="button" type="submit" disabled={busy === period.id}>Reopen</button>
                                 <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>

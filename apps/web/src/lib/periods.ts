@@ -21,9 +21,17 @@ export type Period = {
 
 export type PeriodAction = 'open' | 'soft-close' | 'close' | 'reopen';
 
-/** An API refusal; pendingJournals is set when a close was refused for unposted journals. */
+/**
+ * An API refusal. A refused close carries why: remainingSteps (the close checklist
+ * is not complete) or pendingJournals (journals are not posted).
+ */
 export class PeriodError extends Error {
-  constructor(message: string, readonly status: number, readonly pendingJournals?: PendingJournals) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly pendingJournals?: PendingJournals,
+    readonly remainingSteps?: string[],
+  ) {
     super(message);
     this.name = 'PeriodError';
   }
@@ -36,14 +44,14 @@ function headers(token: string, json = false): Record<string, string> {
 }
 
 async function failure(response: Response, fallback: string): Promise<PeriodError> {
-  let body: { error?: unknown; pendingJournals?: PendingJournals; issues?: { message: string }[] } | null = null;
+  let body: { error?: unknown; pendingJournals?: PendingJournals; remainingSteps?: string[]; issues?: { message: string }[] } | null = null;
   try {
     body = await response.json();
   } catch {
     // Not JSON: use the fallback.
   }
   const message = body?.issues?.[0]?.message ?? (typeof body?.error === 'string' ? body.error : fallback);
-  return new PeriodError(message, response.status, body?.pendingJournals);
+  return new PeriodError(message, response.status, body?.pendingJournals, body?.remainingSteps);
 }
 
 export async function listPeriods(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Period[]> {
@@ -135,4 +143,58 @@ export function groupByYear(periods: Period[]): { year: number; periods: Period[
 export function localToday(now: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
+
+export type ChecklistStep = {
+  number: number;
+  code: string;
+  kind: 'MANUAL' | 'AUTOMATIC';
+  title: string;
+  description: string;
+  status: StepStatus;
+  note: string | null;
+  completedBy: { id: string; email: string | null } | null;
+  completedAt: string | null;
+};
+
+export type Checklist = {
+  periodId: string;
+  periodState: PeriodState;
+  editable: boolean;
+  complete: boolean;
+  remaining: number;
+  steps: ChecklistStep[];
+};
+
+export async function fetchChecklist(token: string, periodId: string, fetcher: Fetch = fetch): Promise<Checklist> {
+  const response = await fetcher(`/api/v1/periods/${encodeURIComponent(periodId)}/checklist`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the close checklist');
+  return response.json();
+}
+
+/** Signs a step off (DONE, NOT_APPLICABLE with a note) or takes the sign-off back (PENDING). Returns the new checklist. */
+export async function signOffStep(
+  token: string,
+  periodId: string,
+  step: string,
+  status: StepStatus,
+  note?: string,
+  fetcher: Fetch = fetch
+): Promise<Checklist> {
+  const response = await fetcher(`/api/v1/periods/${encodeURIComponent(periodId)}/checklist/${encodeURIComponent(step)}`, {
+    method: 'PUT',
+    headers: headers(token, true),
+    body: JSON.stringify(note ? { status, note } : { status }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to update the checklist');
+  return response.json();
+}
+
+export const STEP_STATUS_LABELS: Record<StepStatus, string> = { PENDING: 'To do', DONE: 'Done', NOT_APPLICABLE: 'Not applicable' };
+
+/** "6 of 9 steps complete". */
+export function checklistProgress(checklist: Pick<Checklist, 'steps' | 'remaining'>): string {
+  return `${checklist.steps.length - checklist.remaining} of ${checklist.steps.length} steps complete`;
 }
