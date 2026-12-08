@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  addPeriod, canDelete, createFiscalYear, deleteFiscalYear, describeStates, listFiscalYears, previewFiscalYear, suggestNextPeriod, suggestNextYear,
+  addPeriod, canDelete, createFiscalYear, deleteFiscalYear, describeStates, isLocked, listFiscalYears, lockFiscalYear, lockYearBlocker,
+  previewFiscalYear, suggestNextPeriod, suggestNextYear,
   type FiscalYear,
 } from './fiscal-years';
 import type { Period } from './periods';
@@ -30,6 +31,15 @@ describe('API calls', () => {
       ['DELETE', '/api/v1/entities/e1/fiscal-years/y1', undefined],
       ['POST', '/api/v1/entities/e1/periods', '{"fiscalCalendarId":"y1","periodNumber":3,"startDate":"2025-09-01","endDate":"2025-09-30"}'],
     ]);
+  });
+
+  it('locks a fiscal year', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { ...fy({ periodStates: { LOCKED: 12 } }), periods: [] }));
+    expect(isLocked(await lockFiscalYear('tok', 'e1', 'y1', fetcher))).toBe(true);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/fiscal-years/y1/lock');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer tok' } });
+    const unclosed = vi.fn().mockImplementation(async () => reply(409, { error: 'FY2026 has not been closed to retained earnings', unclosedAccounts: 2 }));
+    await expect(lockFiscalYear('tok', 'e1', 'y1', unclosed)).rejects.toThrow('not been closed to retained earnings');
   });
 
   it("surfaces the server's reason", async () => {
@@ -106,5 +116,31 @@ describe('helpers', () => {
     expect(describeStates({ FUTURE: 8, CLOSED: 3, OPEN: 1 })).toBe('1 open, 3 closed, 8 future');
     expect(describeStates({ SOFT_CLOSE: 1, LOCKED: 12 })).toBe('1 soft closed, 12 locked');
     expect(describeStates({})).toBe('No periods');
+  });
+});
+
+describe('locking a year', () => {
+  const y24 = fy({ id: 'a', name: 'FY2024', year: 2024, startDate: '2024-01-01', endDate: '2024-12-31', periodStates: { LOCKED: 12 } });
+  const y25 = fy({ id: 'b', name: 'FY2025', year: 2025, startDate: '2025-01-01', endDate: '2025-12-31', periodStates: { CLOSED: 10, LOCKED: 2 } });
+  const y26 = fy({ id: 'c', name: 'FY2026', periodStates: { CLOSED: 12 } });
+  const years = [y26, y25, y24];
+
+  it('knows a locked year', () => {
+    expect(isLocked(y24)).toBe(true);
+    expect(isLocked(y25)).toBe(false);
+    expect(isLocked(fy({ periodCount: 0, periodStates: {} }))).toBe(false);
+  });
+
+  it('allows a year whose periods are closed once earlier years are locked', () => {
+    expect(lockYearBlocker(y25, years)).toBeNull();
+    expect(lockYearBlocker(y26, years)).toBe('Years lock in order: lock FY2025 first.');
+    const y23 = fy({ id: 'z', name: 'FY2023', year: 2023, startDate: '2023-01-01', endDate: '2023-12-31', periodStates: { CLOSED: 12 } });
+    expect(lockYearBlocker(y26, [...years, y23])).toBe('Years lock in order: lock FY2023 and 1 other earlier year first.');
+  });
+
+  it('says what stops it', () => {
+    expect(lockYearBlocker(fy({ periodStates: { OPEN: 1, CLOSED: 10, FUTURE: 1 } }), [])).toBe('Close every period of FY2026 first: 1 open, 1 future.');
+    expect(lockYearBlocker(y24, years)).toBe('FY2024 is already locked.');
+    expect(lockYearBlocker(fy({ periodCount: 0, periodStates: {} }), [])).toBe('FY2026 has no periods to lock.');
   });
 });

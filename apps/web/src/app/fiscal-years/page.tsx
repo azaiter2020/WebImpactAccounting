@@ -3,12 +3,16 @@
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import {
-  addPeriod, canDelete, createFiscalYear, deleteFiscalYear, describeStates, getFiscalYear, listFiscalYears, previewFiscalYear,
+  addPeriod, canDelete, createFiscalYear, deleteFiscalYear, describeStates, getFiscalYear, isLocked, listFiscalYears, lockFiscalYear,
+  lockYearBlocker, previewFiscalYear,
   suggestNextPeriod, suggestNextYear, type FiscalYear, type FiscalYearDetail, type PeriodPlan,
 } from '../../lib/fiscal-years';
 import { localToday } from '../../lib/periods';
 
-type Row = { id: string; kind: 'add-period'; detail: FiscalYearDetail | null } | { id: string; kind: 'confirm-delete' };
+type Row =
+  | { id: string; kind: 'add-period'; detail: FiscalYearDetail | null }
+  | { id: string; kind: 'confirm-delete' }
+  | { id: string; kind: 'confirm-lock' };
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
@@ -95,6 +99,22 @@ export default function FiscalYearsPage() {
       await reload();
     } catch (e) {
       setError(message(e, 'Unable to delete the fiscal year'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function lock(year: FiscalYear) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const locked = await lockFiscalYear(token, entityId, year.id);
+      setRow(null);
+      setNotice(`${locked.name} is locked: its ${locked.periodCount} period(s) take no more postings. Unlocking a period needs the CFO and the external auditor.`);
+      await reload();
+    } catch (e) {
+      setError(message(e, 'Unable to lock the fiscal year'));
     } finally {
       setBusy(false);
     }
@@ -211,12 +231,20 @@ export default function FiscalYearsPage() {
                   {years.map((year) => (
                     <Fragment key={year.id}>
                       <tr>
-                        <td><strong>{year.name}</strong>{!year.isActive && <span className="status warning">Inactive</span>}</td>
+                        <td>
+                          <strong>{year.name}</strong>
+                          {isLocked(year) && <span className="state state-locked">Locked</span>}
+                          {!year.isActive && <span className="status warning">Inactive</span>}
+                        </td>
                         <td>{year.startDate} – {year.endDate}</td>
                         <td>{year.periodCount === 0 ? 'No periods' : `${year.periodCount}: ${describeStates(year.periodStates)}`}</td>
                         <td className="row-actions">
                           <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>Periods</a>
                           <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void openAddPeriod(year)}>Add period</button>
+                          {year.periodCount > 0 && !isLocked(year) && (
+                            <button className="button secondary" type="button" disabled={!token || busy}
+                              onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-lock' }); }}>Lock year</button>
+                          )}
                           {canDelete(year) && (
                             <button className="button secondary" type="button" disabled={!token || busy}
                               onClick={() => { setError(''); setNotice(''); setRow({ id: year.id, kind: 'confirm-delete' }); }}>Delete</button>
@@ -230,6 +258,12 @@ export default function FiscalYearsPage() {
                             <button className="button danger" type="button" disabled={busy} onClick={() => void remove(year)}>Delete</button>
                             <button className="button secondary" type="button" onClick={() => setRow(null)}>Cancel</button>
                           </div>
+                        </td></tr>
+                      )}
+                      {row?.id === year.id && row.kind === 'confirm-lock' && (
+                        <tr className="inline-row"><td colSpan={4}>
+                          <LockYearConfirmation year={year} blocker={lockYearBlocker(year, years)} busy={busy}
+                            onLock={() => void lock(year)} onCancel={() => setRow(null)} />
                         </td></tr>
                       )}
                       {row?.id === year.id && row.kind === 'add-period' && (
@@ -281,5 +315,33 @@ function AddPeriodForm({ year, detail, busy, onSubmit, onCancel }: {
       <button className="button" type="submit" disabled={busy}>Add period</button>
       <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
     </form>
+  );
+}
+
+function LockYearConfirmation({ year, blocker, busy, onLock, onCancel }: {
+  year: FiscalYear;
+  blocker: string | null;
+  busy: boolean;
+  onLock: () => void;
+  onCancel: () => void;
+}) {
+  if (blocker) {
+    return (
+      <div className="inline-form">
+        <span>{blocker}</span>
+        <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>Periods</a>
+        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+  return (
+    <div className="inline-form">
+      <span>
+        Lock <strong>{year.name}</strong>? All its periods are locked at once. Run the year-end close first: a locked year can no longer
+        {' '}be closed to retained earnings. Unlocking a period later needs the CFO, the external auditor and evidence.
+      </span>
+      <button className="button danger" type="button" disabled={busy} onClick={onLock}>Lock {year.name}</button>
+      <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+    </div>
   );
 }

@@ -69,6 +69,42 @@ export async function addPeriod(token: string, entityId: string, input: NewPerio
   if (!response.ok) throw await failure(response, 'Unable to add the period');
 }
 
+/**
+ * Locks every closed period of the year (year-end). The server refuses while a period is
+ * not closed, an earlier period is not locked, a reopen request is pending, or the
+ * year-end close has not taken revenue and expenses to retained earnings.
+ */
+export async function lockFiscalYear(token: string, entityId: string, id: string, fetcher: Fetch = fetch): Promise<FiscalYearDetail> {
+  const response = await fetcher(`${base(entityId)}/fiscal-years/${encodeURIComponent(id)}/lock`, { method: 'POST', headers: headers(token) });
+  if (!response.ok) throw await failure(response, 'Unable to lock the fiscal year');
+  return response.json();
+}
+
+/** Every period of the year is locked (a year without periods is not). */
+export function isLocked(year: Pick<FiscalYear, 'periodCount' | 'periodStates'>): boolean {
+  return year.periodCount > 0 && (year.periodStates['LOCKED'] ?? 0) === year.periodCount;
+}
+
+/**
+ * Why locking the year would be refused, as far as this screen can tell, or null:
+ * it needs periods, all of them closed (or locked), and every earlier year locked.
+ * The server also checks reopen requests and the year-end close.
+ */
+export function lockYearBlocker(year: FiscalYear, years: FiscalYear[]): string | null {
+  if (year.periodCount === 0) return `${year.name} has no periods to lock.`;
+  if (isLocked(year)) return `${year.name} is already locked.`;
+  const notClosed = Object.fromEntries(Object.entries(year.periodStates).filter(([state]) => state !== 'CLOSED' && state !== 'LOCKED'));
+  if (Object.keys(notClosed).length > 0) return `Close every period of ${year.name} first: ${describeStates(notClosed)}.`;
+  const earlier = years
+    .filter((y) => y.startDate < year.startDate && y.periodCount > 0 && !isLocked(y))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (earlier.length > 0) {
+    const others = earlier.length - 1;
+    return `Years lock in order: lock ${earlier[0]!.name}${others > 0 ? ` and ${others} other earlier year${others === 1 ? '' : 's'}` : ''} first.`;
+  }
+  return null;
+}
+
 /** Only a year whose periods are all still FUTURE may be deleted (the server also refuses one with journals). */
 export function canDelete(year: Pick<FiscalYear, 'periodStates'>): boolean {
   return Object.keys(year.periodStates).every((state) => state === 'FUTURE');

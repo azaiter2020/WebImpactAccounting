@@ -124,3 +124,4 @@ fieldset.choice label { display: flex; align-items: center; gap: 6px; font-size:
 /* External auditors */
 .explain { color: #475467; max-width: 72ch; margin: 0 0 12px; }
 tr.muted td { color: #98a2b3; }
+td strong + .state { margin-inline-start: 6px; }
