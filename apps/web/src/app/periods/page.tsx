@@ -96,7 +96,10 @@ export default function PeriodsPage() {
       <main className="main">
         <div className="topbar">
           <h1>Accounting periods</h1>
-          {overdue.length > 0 && <span className="status warning">{overdue.length} to close</span>}
+          <div className="topbar-actions">
+            {overdue.length > 0 && <span className="status warning">{overdue.length} to close</span>}
+            <a className="button secondary" href="/fiscal-years">Fiscal years</a>
+          </div>
         </div>
         <section className="cards">
           <div className="card"><h2>Open for posting</h2><strong>{open.length}</strong></div>
@@ -107,10 +110,12 @@ export default function PeriodsPage() {
         {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {message && <p className="success" role="status">{message}</p>}
-        {entityId && periods && periods.length === 0 && <section className="panel"><p className="empty">This entity has no periods yet.</p></section>}
+        {entityId && periods && periods.length === 0 && (
+          <section className="panel"><p className="empty">This entity has no periods yet. <a href="/fiscal-years">Create a fiscal year</a> to add them.</p></section>
+        )}
 
         {groupByYear(all).map(({ year, periods: yearPeriods }) => (
-          <section className="panel" key={year}>
+          <section className="panel" key={year} id={`fiscal-year-${year}`}>
             <h2>Fiscal year {year}</h2>
             <div className="table-wrap">
               <table>

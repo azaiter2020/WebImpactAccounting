@@ -4,6 +4,10 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./fiscal-calendar": { "types": "./dist/fiscal-calendar.d.ts", "default": "./dist/fiscal-calendar.js" }
+  },
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",

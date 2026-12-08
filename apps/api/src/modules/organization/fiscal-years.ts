@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defaultFiscalYearEnd, fiscalYearDatesProblem, isIsoDate, monthlyPeriods } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { constraintConflict } from './calendar-conflicts.js';
@@ -16,8 +17,7 @@ import { PERIOD_GROUP, PERIOD_SELECT, PeriodSchema, toPeriod } from './periods.j
  * and no journal is dated in it.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format')
-  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'Invalid date');
+const dateSchema = z.string().refine(isIsoDate, 'Invalid date (expected YYYY-MM-DD)');
 
 const EntityParamsSchema = z.object({ entityId: z.string().uuid() });
 const FiscalYearParamsSchema = z.object({ entityId: z.string().uuid(), fiscalYearId: z.string().uuid() });
@@ -41,70 +41,6 @@ const FiscalYearSchema = z.object({
   periodStates: z.record(z.string(), z.number()),
 });
 const FiscalYearDetailSchema = FiscalYearSchema.extend({ periods: z.array(PeriodSchema) });
-
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-const toDate = (d: string) => new Date(`${d}T00:00:00Z`);
-const fromDate = (d: Date) => d.toISOString().slice(0, 10);
-
-/** The date n months after `date` (YYYY-MM-DD), on the same day of the month or the month's last day. */
-export function addMonths(date: string, n: number): string {
-  const d = toDate(date);
-  const day = d.getUTCDate();
-  const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
-  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  first.setUTCDate(Math.min(day, last));
-  return fromDate(first);
-}
-
-export function addDays(date: string, n: number): string {
-  const d = toDate(date);
-  d.setUTCDate(d.getUTCDate() + n);
-  return fromDate(d);
-}
-
-/** The default end of a fiscal year starting on `startDate`: twelve months later, less a day. */
-export function defaultEndDate(startDate: string): string {
-  return addDays(addMonths(startDate, 12), -1);
-}
-
-export interface PlannedPeriod {
-  periodNumber: number;
-  name: string | null;
-  startDate: string;
-  endDate: string;
-}
-
-/**
- * One period per month from startDate, the last one ending on endDate.
- * A period that is exactly a calendar month is named after it ("March 2026").
- */
-export function monthlyPeriods(startDate: string, endDate: string): PlannedPeriod[] {
-  const periods: PlannedPeriod[] = [];
-  for (let i = 0; ; i++) {
-    const start = addMonths(startDate, i);
-    if (start > endDate) break;
-    // Step from the fiscal year's start, not from the previous period, so a 31st start keeps its day.
-    const nextStart = addMonths(startDate, i + 1);
-    const end = addDays(nextStart, -1) < endDate ? addDays(nextStart, -1) : endDate;
-    const s = toDate(start);
-    const wholeMonth = s.getUTCDate() === 1 && addDays(end, 1).endsWith('-01') && end.slice(0, 7) === start.slice(0, 7);
-    periods.push({
-      periodNumber: i + 1,
-      name: wholeMonth ? `${MONTHS[s.getUTCMonth()]} ${s.getUTCFullYear()}` : null,
-      startDate: start,
-      endDate: end,
-    });
-  }
-  return periods;
-}
-
-/** Why a fiscal year's dates are not acceptable, or null. */
-export function fiscalYearDatesProblem(startDate: string, endDate: string): string | null {
-  if (endDate < startDate) return 'endDate must not be before startDate';
-  if (endDate > addDays(addMonths(startDate, 13), -1)) return 'A fiscal year is at most 13 months long';
-  return null;
-}
 
 const YEAR_SELECT = `
   SELECT fc.id, fc.name, fc.year, fc.start_date, fc.end_date, fc.is_active,
@@ -178,7 +114,7 @@ export async function fiscalYearRoutes(fastify: any) {
     const { entityId } = request.params;
     const { year, periods } = request.body;
     const startDate: string = request.body.startDate ?? `${year}-01-01`;
-    const endDate: string = request.body.endDate ?? defaultEndDate(startDate);
+    const endDate: string = request.body.endDate ?? defaultFiscalYearEnd(startDate);
     const name: string = request.body.name ?? `FY${year}`;
     const problem = fiscalYearDatesProblem(startDate, endDate);
     if (problem) return reply.code(400).send({ error: problem });

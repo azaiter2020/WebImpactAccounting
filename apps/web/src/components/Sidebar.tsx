@@ -10,6 +10,7 @@ const LINKS = [
   { key: 'phase4', href: '/phase4', label: 'Operations' },
   { key: 'phase5', href: '/phase5', label: 'Consolidation' },
   { key: 'periods', href: '/periods', label: 'Periods' },
+  { key: 'fiscal-years', href: '/fiscal-years', label: 'Fiscal years' },
 ] as const;
 
 export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications';

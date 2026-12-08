@@ -21,6 +21,7 @@
     "baseUrl": ".",
     "paths": {
       "@impact-erp/domain": ["packages/domain/src"],
+      "@impact-erp/domain/fiscal-calendar": ["packages/domain/src/fiscal-calendar.ts"],
       "@impact-erp/testing": ["packages/testing/src"],
       "@impact-erp/api-contracts": ["packages/api-contracts/src"],
       "@impact-erp/db": ["packages/db/src"],
