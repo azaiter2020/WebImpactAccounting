@@ -83,11 +83,31 @@ export function formatCurrencyAmount(amount: number, code: CurrencyCode, locale 
   }).format(amount);
 }
 
+/**
+ * Parses a user-entered amount such as "1,234.56", "1.234,56", "$ 1 234.5" or "-12,5".
+ * When both separators appear, the last one is the decimal separator. A lone comma
+ * is a thousands separator only in groups of three ("1,234" / "1,234,567"),
+ * otherwise it is the decimal separator ("12,5").
+ */
 export function parseCurrencyAmount(value: string, _code: CurrencyCode): number {
-  const cleaned = value.replace(/[^\d.,-]/g, '').replace(',', '.');
-  const parsed = parseFloat(cleaned);
-  if (Number.isNaN(parsed)) {
+  const negative = /^\s*[-(]|-\s*$|\)\s*$/.test(value.replace(/[^\d.,()\-\s]/g, '').trim());
+  let digits = value.replace(/[^\d.,]/g, '');
+
+  const lastDot = digits.lastIndexOf('.');
+  const lastComma = digits.lastIndexOf(',');
+  if (lastDot !== -1 && lastComma !== -1) {
+    const decimalSep = lastDot > lastComma ? '.' : ',';
+    const groupSep = decimalSep === '.' ? ',' : '.';
+    digits = digits.split(groupSep).join('').replace(decimalSep, '.');
+  } else if (lastComma !== -1) {
+    digits = /^\d{1,3}(,\d{3})+$/.test(digits) ? digits.split(',').join('') : digits.replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3}){2,}$/.test(digits)) {
+    digits = digits.split('.').join(''); // "1.234.567" — dots as thousands separators
+  }
+
+  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(digits)) {
     throw new Error(`Invalid currency amount: ${value}`);
   }
-  return parsed;
+  const parsed = parseFloat(digits);
+  return negative ? -parsed : parsed;
 }

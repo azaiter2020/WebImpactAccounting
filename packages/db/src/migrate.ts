@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import pg from 'pg';
 const { Pool: PoolClass } = pg;
 import { readFileSync, readdirSync } from 'fs';
-import { join, extname, basename } from 'path';
+import { join, extname, basename, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { createHash } from 'crypto';
@@ -12,9 +12,9 @@ import { z } from 'zod';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'migrations');
+export const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'migrations');
 
-const MigrationSchema = z.object({
+export const MigrationSchema = z.object({
   version: z.string(),
   name: z.string(),
   up: z.string(),
@@ -25,7 +25,7 @@ const MigrationSchema = z.object({
   affectedTables: z.array(z.string()).default([]),
 });
 
-type Migration = z.infer<typeof MigrationSchema>;
+export type Migration = z.infer<typeof MigrationSchema>;
 
 interface MigrationRecord {
   version: string;
@@ -49,13 +49,16 @@ function getPool(): Pool {
   });
 }
 
-function computeChecksum(up: string, down: string): string {
+export function computeChecksum(up: string, down: string): string {
   return createHash('sha256').update(up + down).digest('hex');
 }
 
 function parseMigrationFile(filePath: string): Migration {
-  const content = readFileSync(filePath, 'utf-8');
-  const fileName = basename(filePath);
+  return parseMigration(basename(filePath), readFileSync(filePath, 'utf-8'));
+}
+
+/** Parses a migration from its file name and contents (no I/O). */
+export function parseMigration(fileName: string, content: string): Migration {
   const fileNameParts = fileName.split('_');
   const version = fileNameParts[0] ?? '';
   const name = fileNameParts.slice(1).join('_').replace('.sql', '');
@@ -112,7 +115,7 @@ async function getAppliedMigrations(pool: Pool): Promise<MigrationRecord[]> {
   return result.rows;
 }
 
-async function loadMigrations(): Promise<Migration[]> {
+export async function loadMigrations(): Promise<Migration[]> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter(f => extname(f) === '.sql')
     .sort((a, b) => a.localeCompare(b));
@@ -291,6 +294,35 @@ export async function migrateStatus(): Promise<void> {
   }
 }
 
+/**
+ * Records every migration up to and including `version` as applied, without
+ * running it. For databases whose schema was applied outside this runner
+ * (e.g. by the psql scripts in /scripts). Already-recorded versions are left as is.
+ */
+export async function migrateBaseline(version: string): Promise<void> {
+  const pool = getPool();
+  try {
+    await ensureMigrationsTable(pool);
+    const migrations = await loadMigrations();
+    if (!migrations.some(m => m.version === version)) {
+      throw new Error(`Migration version ${version} not found`);
+    }
+    let recorded = 0;
+    for (const m of migrations.filter(m => m.version <= version)) {
+      const result = await pool.query(
+        `INSERT INTO schema_migrations (version, name, checksum, execution_time_ms, success)
+         VALUES ($1, $2, $3, 0, true)
+         ON CONFLICT (version) DO NOTHING`,
+        [m.version, m.name, m.checksum]
+      );
+      recorded += result.rowCount ?? 0;
+    }
+    console.log(`✅ Baseline at ${version}: recorded ${recorded} migration(s) as applied`);
+  } finally {
+    await pool.end();
+  }
+}
+
 export async function migrateCreate(name: string): Promise<void> {
   const version = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
   const fileName = `${version}_${name.toLowerCase().replace(/\s+/g, '_')}.sql`;
@@ -339,6 +371,13 @@ async function main(): Promise<void> {
     case 'status':
       await migrateStatus();
       break;
+    case 'baseline':
+      if (!args[1]) {
+        console.error('Usage: npm run migrate:baseline <version>');
+        process.exit(1);
+      }
+      await migrateBaseline(args[1]);
+      break;
     case 'create':
       if (!args[1]) {
         console.error('Usage: npm run migrate:create <name>');
@@ -352,11 +391,14 @@ async function main(): Promise<void> {
       console.log('  npm run migrate:down [ver]  - Rollback to version (or last)');
       console.log('  npm run migrate:status      - Show migration status');
       console.log('  npm run migrate:create <name> - Create new migration file');
+      console.log('  npm run migrate:baseline <ver> - Mark migrations up to <ver> as applied without running them');
       process.exit(1);
   }
 }
 
-main().catch(error => {
+// Run only when executed directly (node dist/migrate.js ...), not when imported.
+const isEntryPoint = process.argv[1] !== undefined && resolve(process.argv[1]) === __filename;
+if (isEntryPoint) main().catch(error => {
   console.error('❌ Migration failed:', error);
   process.exit(1);
 });

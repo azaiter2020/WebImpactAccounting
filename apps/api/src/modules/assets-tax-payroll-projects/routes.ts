@@ -1,6 +1,10 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { Money, type MoneyInput } from '@impact-erp/domain';
+import { runDepreciation } from './depreciation.js';
+import { parseRequest } from '../../utils/request-validation.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -9,6 +13,8 @@ const AssetCategorySchema = z.object({
   name: z.string().min(1).max(255),
   depreciationMethod: z.enum(['STRAIGHT_LINE', 'DECLINING_BALANCE', 'UNITS_OF_PRODUCTION']).default('STRAIGHT_LINE'),
   usefulLifeMonths: z.number().int().positive(),
+  // Declining balance: the multiple of the straight-line rate (2 = double declining). Defaults to 2.
+  decliningBalanceFactor: z.number().positive().max(10).optional(),
   residualValueMethod: z.enum(['NONE', 'FIXED', 'PERCENTAGE']).default('NONE'),
   assetAccountId: z.string().uuid().optional(),
   accumulatedDepreciationAccountId: z.string().uuid().optional(),
@@ -24,9 +30,16 @@ const AssetSchema = z.object({
   inServiceDate: dateSchema,
   acquisitionCost: z.number().min(0),
   residualValue: z.number().min(0).default(0),
+  // Units of production: the units the asset is expected to produce over its life.
+  totalUnits: z.number().positive().optional(),
   acquisitionAccountId: z.string().uuid().optional(),
   cashAccountId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
+});
+
+const AssetUsageSchema = z.object({
+  units: z.number().min(0),
+  note: z.string().max(1000).optional(),
 });
 
 const DepreciationRunSchema = z.object({
@@ -106,7 +119,7 @@ const ProjectCostSchema = z.object({
 });
 
 async function createSimpleJournal(
-  fastify: any,
+  fastify: FastifyInstance,
   request: any,
   params: {
     entityId: string;
@@ -116,10 +129,11 @@ async function createSimpleJournal(
     source: string;
     debitAccountId: string;
     creditAccountId: string;
-    amount: number;
+    amount: MoneyInput;
   }
 ) {
-  if (params.amount <= 0) return null;
+  const amount = Money.round(params.amount);
+  if (!Money.isPositive(amount)) return null;
   const existing = await fastify.pg.query(
     'SELECT id, journal_number, status FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2',
     [params.entityId, params.idempotencyKey]
@@ -173,7 +187,7 @@ async function createSimpleJournal(
         header.rows[0].id,
         params.debitAccountId,
         entity.rows[0].base_currency,
-        params.amount,
+        Money.toString(amount),
         params.creditAccountId,
       ]
     );
@@ -181,35 +195,33 @@ async function createSimpleJournal(
   });
 }
 
-export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
+export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
-    const user = (request as any).user;
-    request.tenantContext = {
-      tenantId: user.tenantId,
-      entityId: user.entityId,
-      userId: user.userId,
-    };
-    (request as any).tenantContext = request.tenantContext;
+    await fastify.requireTenantContext(request, reply);
   });
 
   fastify.post(
     '/entities/:entityId/asset-categories',
     { preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request: any, reply: any) => {
-      const body = AssetCategorySchema.parse(request.body);
+      const body = parseRequest(AssetCategorySchema, request.body);
+      const declining = body.depreciationMethod === 'DECLINING_BALANCE';
+      if (!declining && body.decliningBalanceFactor !== undefined) {
+        return reply.code(400).send({ error: 'decliningBalanceFactor applies only to DECLINING_BALANCE' });
+      }
       const result = await fastify.pg.query(
         `INSERT INTO asset_category (
           tenant_id, legal_entity_id, code, name, depreciation_method,
           useful_life_months, residual_value_method, asset_account_id,
-          accumulated_depreciation_account_id, depreciation_expense_account_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        RETURNING id, code, name, depreciation_method, useful_life_months, is_active`,
+          accumulated_depreciation_account_id, depreciation_expense_account_id, declining_balance_factor
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, is_active`,
         [
           request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
           body.depreciationMethod, body.usefulLifeMonths, body.residualValueMethod,
           body.assetAccountId || null, body.accumulatedDepreciationAccountId || null,
-          body.depreciationExpenseAccountId || null,
+          body.depreciationExpenseAccountId || null, declining ? body.decliningBalanceFactor ?? 2 : null,
         ]
       );
       reply.code(201).send(result.rows[0]);
@@ -220,7 +232,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/assets',
     { preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
     async (request: any, reply: any) => {
-      const body = AssetSchema.parse(request.body);
+      const body = parseRequest(AssetSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id, asset_number, status FROM fixed_asset WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
@@ -228,24 +240,31 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
       if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
       const category = await fastify.pg.query(
-        'SELECT id, asset_account_id FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
+        'SELECT id, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
         [body.categoryId, request.params.entityId]
       );
       if (category.rows.length === 0) return reply.code(404).send({ error: 'Asset category not found' });
+      const byUnits = category.rows[0].depreciation_method === 'UNITS_OF_PRODUCTION';
+      if (byUnits && body.totalUnits === undefined) {
+        return reply.code(400).send({ error: 'A units-of-production asset needs totalUnits' });
+      }
+      if (!byUnits && body.totalUnits !== undefined) {
+        return reply.code(400).send({ error: 'totalUnits applies only to units-of-production assets' });
+      }
 
       const result = await fastify.pg.query(
         `INSERT INTO fixed_asset (
           tenant_id, legal_entity_id, category_id, asset_number, name, description,
           acquisition_date, in_service_date, acquisition_cost, accumulated_depreciation,
-          residual_value, current_book_value, status, idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13)
-        RETURNING id, asset_number, name, acquisition_cost, current_book_value, status`,
+          residual_value, current_book_value, status, idempotency_key, created_by, total_units
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13,$14)
+        RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status`,
         [
           request.tenantContext.tenantId, request.params.entityId, body.categoryId,
           body.assetNumber, body.name, body.description || null, body.acquisitionDate,
           body.inServiceDate, body.acquisitionCost, body.residualValue,
-          body.acquisitionCost - body.residualValue, body.idempotencyKey,
-          request.tenantContext.userId,
+          body.acquisitionCost, body.idempotencyKey,
+          request.tenantContext.userId, body.totalUnits ?? null,
         ]
       );
       if (body.acquisitionAccountId && body.cashAccountId) {
@@ -285,85 +304,99 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     }
   );
 
+  // Usage of a units-of-production asset in a period. It can be changed until
+  // the period has been depreciated; after that, record more in a later period.
+  fastify.put(
+    '/entities/:entityId/assets/:assetId/usage/:periodId',
+    { preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
+    async (request: any, reply: any) => {
+      const body = parseRequest(AssetUsageSchema, request.body);
+      const { entityId, assetId, periodId } = request.params;
+      const outcome = await fastify.pg.transaction(async (client: any) => {
+        // Locking the asset waits out a depreciation run, which locks it too.
+        const asset = await client.query(
+          `SELECT f.id, c.depreciation_method FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
+           WHERE f.id = $1 AND f.legal_entity_id = $2 FOR UPDATE OF f`,
+          [assetId, entityId]
+        );
+        if (asset.rows.length === 0) return { status: 404, body: { error: 'Asset not found' } };
+        if (asset.rows[0].depreciation_method !== 'UNITS_OF_PRODUCTION') {
+          return { status: 400, body: { error: 'Usage is recorded only for units-of-production assets' } };
+        }
+        const period = await client.query(
+          `SELECT p.id FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
+           WHERE p.id = $1 AND c.legal_entity_id = $2`,
+          [periodId, entityId]
+        );
+        if (period.rows.length === 0) return { status: 404, body: { error: 'Period not found' } };
+        const run = await client.query(
+          'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND period_id = $2', [entityId, periodId]
+        );
+        if (run.rows.length > 0) {
+          return { status: 409, body: { error: 'This period has been depreciated; record the usage in a later period' } };
+        }
+        const saved = await client.query(
+          `INSERT INTO asset_usage (tenant_id, legal_entity_id, asset_id, period_id, units, note, recorded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (asset_id, period_id) DO UPDATE
+             SET units = EXCLUDED.units, note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, recorded_at = NOW()
+           RETURNING period_id AS "periodId", units, note, recorded_by AS "recordedBy", recorded_at AS "recordedAt"`,
+          [request.tenantContext.tenantId, entityId, assetId, periodId, body.units, body.note ?? null, request.tenantContext.userId]
+        );
+        return { status: 200, body: saved.rows[0] };
+      });
+      return reply.code(outcome.status).send(outcome.body);
+    }
+  );
+
+  fastify.get(
+    '/entities/:entityId/assets/:assetId/usage',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request: any, reply: any) => {
+      const { entityId, assetId } = request.params;
+      const asset = await fastify.pg.query(
+        'SELECT total_units FROM fixed_asset WHERE id = $1 AND legal_entity_id = $2', [assetId, entityId]
+      );
+      if (asset.rows.length === 0) return reply.code(404).send({ error: 'Asset not found' });
+      const usage = await fastify.pg.query(
+        `SELECT u.period_id AS "periodId", p.name AS "periodName", p.start_date AS "startDate", p.end_date AS "endDate",
+                u.units, u.note, u.recorded_by AS "recordedBy", u.recorded_at AS "recordedAt"
+         FROM asset_usage u JOIN period p ON p.id = u.period_id
+         WHERE u.asset_id = $1 ORDER BY p.start_date`,
+        [assetId]
+      );
+      const used = usage.rows.reduce((sum: Money, row: any) => Money.add(sum, row.units), Money.ZERO);
+      return { totalUnits: asset.rows[0].total_units, unitsRecorded: Money.toString(used), usage: usage.rows };
+    }
+  );
+
   fastify.post(
     '/entities/:entityId/depreciation-runs',
     { preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
     async (request: any, reply: any) => {
-      const body = DepreciationRunSchema.parse(request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id, status, total_depreciation, journal_id FROM depreciation_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
-
-      const assets = await fastify.pg.query(
-        `SELECT f.id, f.current_book_value, f.residual_value, c.useful_life_months,
-                c.accumulated_depreciation_account_id, c.depreciation_expense_account_id
-         FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
-         WHERE f.legal_entity_id = $1 AND f.status = 'ACTIVE'
-           AND f.in_service_date <= $2::date
-           AND f.current_book_value > f.residual_value`,
-        [request.params.entityId, body.runDate]
-      );
-
-      const run = await fastify.pg.transaction(async (client: any) => {
-        const header = await client.query(
-          `INSERT INTO depreciation_run (
-            tenant_id, legal_entity_id, period_id, run_date, status,
-            idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,'POSTED',$5,$6)
-          RETURNING id`,
-          [
-            request.tenantContext.tenantId, request.params.entityId,
-            body.periodId || null, body.runDate, body.idempotencyKey,
-            request.tenantContext.userId,
-          ]
-        );
-        let total = 0;
-        for (const asset of assets.rows) {
-          const depreciable = Math.max(0, Number(asset.current_book_value) - Number(asset.residual_value));
-          const amount = Math.min(depreciable, depreciable / Number(asset.useful_life_months));
-          if (amount <= 0) continue;
-          const closing = Number(asset.current_book_value) - amount;
-          await client.query(
-            'INSERT INTO depreciation_line (run_id, asset_id, amount, opening_book_value, closing_book_value) VALUES ($1,$2,$3,$4,$5)',
-            [header.rows[0].id, asset.id, amount, asset.current_book_value, closing]
-          );
-          await client.query(
-            `UPDATE fixed_asset
-             SET accumulated_depreciation = accumulated_depreciation + $1,
-                 current_book_value = $2, updated_at = NOW()
-             WHERE id = $3`,
-            [amount, closing, asset.id]
-          );
-          total += amount;
-        }
-        const updated = await client.query(
-          'UPDATE depreciation_run SET total_depreciation = $1 WHERE id = $2 RETURNING id, total_depreciation',
-          [total, header.rows[0].id]
-        );
-        return updated.rows[0];
+      const body = parseRequest(DepreciationRunSchema, request.body);
+      const outcome = await runDepreciation(fastify, {
+        tenantId: request.tenantContext.tenantId, entityId: request.params.entityId, runDate: body.runDate,
+        periodId: body.periodId, idempotencyKey: body.idempotencyKey, actorId: request.tenantContext.userId,
       });
+      if (outcome.kind === 'problem') return reply.code(outcome.status).send({ error: outcome.error });
+      if (outcome.kind === 'nothing-due') return reply.code(201).send({ skipped: outcome.skipped });
+      return reply.code(outcome.kind === 'created' ? 201 : 200).send(outcome.run);
+    }
+  );
 
-      const firstAsset = assets.rows[0];
-      let journalId: string | null = null;
-      if (firstAsset?.accumulated_depreciation_account_id && firstAsset?.depreciation_expense_account_id) {
-        const journal = await createSimpleJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: body.runDate,
-          description: `Depreciation run ${run.id}`,
-          idempotencyKey: `depreciation-run-post:${run.id}`,
-          source: 'DEPRECIATION',
-          debitAccountId: firstAsset.depreciation_expense_account_id,
-          creditAccountId: firstAsset.accumulated_depreciation_account_id,
-          amount: Number(run.total_depreciation),
-        });
-        if (journal) {
-          journalId = journal.id;
-          await fastify.pg.query('UPDATE depreciation_run SET journal_id = $1 WHERE id = $2', [journalId, run.id]);
-        }
-      }
-      reply.code(201).send({ id: run.id, status: 'POSTED', totalDepreciation: run.total_depreciation, journalId });
+  fastify.get(
+    '/entities/:entityId/depreciation-runs',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request: any) => {
+      const result = await fastify.pg.query(
+        `SELECT id, period_id AS "periodId", run_date AS "runDate", status,
+                total_depreciation AS "totalDepreciation", journal_id AS "journalId", created_by AS "createdBy",
+                created_at AS "createdAt"
+         FROM depreciation_run WHERE legal_entity_id = $1 ORDER BY run_date DESC, created_at DESC`,
+        [request.params.entityId]
+      );
+      return { runs: result.rows };
     }
   );
 
@@ -371,7 +404,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/tax-transactions',
     { preHandler: [requireEntityContext, requirePermission('tax.transaction.create')] },
     async (request: any, reply: any) => {
-      const body = TaxTransactionSchema.parse(request.body);
+      const body = parseRequest(TaxTransactionSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id FROM tax_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
@@ -420,7 +453,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/payroll-employees',
     { preHandler: [requireEntityContext, requirePermission('payroll.employee.manage')] },
     async (request: any, reply: any) => {
-      const body = PayrollEmployeeSchema.parse(request.body);
+      const body = parseRequest(PayrollEmployeeSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO payroll_employee (
           tenant_id, legal_entity_id, employee_number, first_name, last_name,
@@ -442,16 +475,16 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/payroll-runs',
     { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: any, reply: any) => {
-      const body = PayrollRunSchema.parse(request.body);
+      const body = parseRequest(PayrollRunSchema, request.body);
       const existing = await fastify.pg.query(
         'SELECT id, status, gross_total, net_total, journal_id FROM payroll_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
         [request.params.entityId, body.idempotencyKey]
       );
       if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
-      let grossTotal = 0;
-      let deductionTotal = 0;
-      let employerCostTotal = 0;
+      let grossTotal = Money.ZERO;
+      let deductionTotal = Money.ZERO;
+      let employerCostTotal = Money.ZERO;
       const run = await fastify.pg.transaction(async (client: any) => {
         const header = await client.query(
           `INSERT INTO payroll_run (
@@ -470,19 +503,22 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
           ]
         );
         for (const line of body.lines) {
-          const netPay = line.grossPay - line.employeeDeductions;
-          if (netPay < 0) throw new Error('Employee net pay cannot be negative');
+          const grossPay = Money.round(line.grossPay);
+          const deductions = Money.round(line.employeeDeductions);
+          const contributions = Money.round(line.employerContributions);
+          const netPay = Money.sub(grossPay, deductions);
+          if (Money.isNegative(netPay)) throw new Error('Employee net pay cannot be negative');
           await client.query(
             `INSERT INTO payroll_line (
               run_id, employee_id, gross_pay, employee_deductions,
               employer_contributions, net_pay
             ) VALUES ($1,$2,$3,$4,$5,$6)`,
-            [header.rows[0].id, line.employeeId, line.grossPay, line.employeeDeductions,
-              line.employerContributions, netPay]
+            [header.rows[0].id, line.employeeId, Money.toString(grossPay), Money.toString(deductions),
+              Money.toString(contributions), Money.toString(netPay)]
           );
-          grossTotal += line.grossPay;
-          deductionTotal += line.employeeDeductions;
-          employerCostTotal += line.employerContributions;
+          grossTotal = Money.add(grossTotal, grossPay);
+          deductionTotal = Money.add(deductionTotal, deductions);
+          employerCostTotal = Money.add(employerCostTotal, contributions);
         }
         const result = await client.query(
           `UPDATE payroll_run
@@ -490,12 +526,12 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
                net_total=$1-$2, employer_cost_total=$3, status='POSTED', updated_at=NOW()
            WHERE id=$4
            RETURNING id, status, gross_total, deduction_total, net_total, employer_cost_total`,
-          [grossTotal, deductionTotal, employerCostTotal, header.rows[0].id]
+          [Money.toString(grossTotal), Money.toString(deductionTotal), Money.toString(employerCostTotal), header.rows[0].id]
         );
         return result.rows[0];
       });
       if (body.payrollExpenseAccountId && body.payrollLiabilityAccountId) {
-        const payrollAmount = Number(run.gross_total) + Number(run.employer_cost_total);
+        const payrollAmount = Money.add(run.gross_total, run.employer_cost_total);
         const journal = await createSimpleJournal(fastify, request, {
           entityId: request.params.entityId,
           accountingDate: body.payrollDate,
@@ -520,9 +556,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/projects',
-    {},
+    { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
     async (request: any, reply: any) => {
-      const body = ProjectSchema.parse(request.body);
+      const body = parseRequest(ProjectSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO project (
           legal_entity_id, code, name, start_date, end_date, budget_amount, status
@@ -559,7 +595,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/project-costs',
     { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
     async (request: any, reply: any) => {
-      const body = ProjectCostSchema.parse(request.body);
+      const body = parseRequest(ProjectCostSchema, request.body);
       const project = await fastify.pg.query(
         'SELECT id FROM project WHERE id = $1 AND legal_entity_id = $2',
         [body.projectId, request.params.entityId]
@@ -596,7 +632,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: any) {
     '/entities/:entityId/budgets',
     { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request: any, reply: any) => {
-      const body = BudgetSchema.parse(request.body);
+      const body = parseRequest(BudgetSchema, request.body);
       const budget = await fastify.pg.transaction(async (client: any) => {
         const header = await client.query(
           `INSERT INTO budget (

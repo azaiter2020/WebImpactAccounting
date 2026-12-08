@@ -1,0 +1,229 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
+
+/**
+ * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
+ * (its authentication hook applies).
+ *
+ * The receivable/payable (control) account must be an active account of the
+ * entity: an asset for a customer, a liability for a supplier. Once the party
+ * has posted documents its balance sits on that account, so the account stays:
+ * moving it would leave the balance behind and settle against the new one.
+ */
+
+type Kind = 'customer' | 'supplier';
+
+const SHAPE = {
+  customer: {
+    table: 'customer', path: 'customers', create: 'ar.customer.create', read: 'ar.customer.read', update: 'ar.customer.update',
+    accountType: 'ASSET', account: 'receivable', invoice: 'ar_invoice', settlement: 'ar_receipt', extra: 'credit_limit',
+  },
+  supplier: {
+    table: 'supplier', path: 'suppliers', create: 'ap.supplier.create', read: 'ap.supplier.read', update: 'ap.supplier.update',
+    accountType: 'LIABILITY', account: 'payable', invoice: 'ap_invoice', settlement: 'ap_payment', extra: 'withholding_tax_rate',
+  },
+} as const;
+
+const optionalText = (max: number) => z.string().trim().max(max).optional();
+const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
+
+const CreateBase = z.object({
+  code: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(255),
+  nameAr: optionalText(255),
+  taxId: optionalText(100),
+  email: z.string().trim().email().optional(),
+  phone: optionalText(50),
+  currency: z.string().length(3).toUpperCase().optional(),
+  paymentTermDays: z.number().int().min(0).max(3650).default(0),
+  accountId: z.string().uuid().optional(),
+});
+const CreateSchema = {
+  customer: CreateBase.extend({ creditLimit: z.number().min(0).default(0) }),
+  supplier: CreateBase.extend({ withholdingTaxRate: z.number().min(0).max(100).default(0) }),
+};
+
+/** A field left out is unchanged; null clears an optional one. The code does not change. */
+const UpdateBase = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: nullableText(255),
+  taxId: nullableText(100),
+  email: z.string().trim().email().nullable().optional(),
+  phone: nullableText(50),
+  currency: z.string().length(3).toUpperCase().nullable().optional(),
+  paymentTermDays: z.number().int().min(0).max(3650).optional(),
+  accountId: z.string().uuid().optional(),
+  isActive: z.boolean().optional(),
+});
+const UpdateSchema = {
+  customer: UpdateBase.extend({ creditLimit: z.number().min(0).optional() }),
+  supplier: UpdateBase.extend({ withholdingTaxRate: z.number().min(0).max(100).optional() }),
+};
+
+const PartyParams = z.object({ entityId: z.string().uuid(), partyId: z.string().uuid() });
+
+/** Sets the control account on parties that have none: all of the entity's, or those listed. */
+const AssignAccountSchema = z.object({
+  accountId: z.string().uuid(),
+  partyIds: z.array(z.string().uuid()).min(1).max(1000).optional(),
+});
+
+class Refused extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+export async function partyRoutes(fastify: FastifyInstance) {
+  /** Refuses an account that is not the entity's active control account of the right type. */
+  async function checkAccount(kind: Kind, entityId: string, accountId: string) {
+    const found = await fastify.pg.query(
+      `SELECT a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+       WHERE a.id = $1 AND c.legal_entity_id = $2`,
+      [accountId, entityId]
+    );
+    const account = found.rows[0];
+    const s = SHAPE[kind];
+    if (!account) throw new Refused(400, `The ${s.account} account is not an account of this entity`);
+    if (!account.is_active) throw new Refused(400, `The ${s.account} account ${account.code} is not active`);
+    if (account.account_type !== s.accountType) {
+      throw new Refused(400, `The ${s.account} account ${account.code} must be ${s.accountType === 'ASSET' ? 'an asset' : 'a liability'} account`);
+    }
+  }
+
+  async function checkCurrency(request: any, currency: string | null | undefined) {
+    if (!currency) return;
+    const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [currency]);
+    if (notInUse.length > 0) throw new Refused(400, `Not a currency this company uses: ${notInUse.join(', ')}`);
+  }
+
+  async function refusing(reply: any, kind: Kind, work: () => Promise<unknown>) {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof Refused) return reply.code(error.status).send({ error: error.message });
+      if ((error as any)?.code === '23505') return reply.code(409).send({ error: `That ${kind} code is already used` });
+      throw error;
+    }
+  }
+
+  /** Whether the party has posted documents (then its control account stays). */
+  const LOCKED_SQL = (kind: Kind, party: string) => {
+    const s = SHAPE[kind];
+    const column = kind === 'customer' ? 'customer_id' : 'supplier_id';
+    return `(EXISTS (SELECT 1 FROM ${s.invoice} WHERE ${column} = ${party} AND journal_id IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM ${s.settlement} WHERE ${column} = ${party}))`;
+  };
+  const listSelect = (kind: Kind) => `
+    SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, p.payment_term_days,
+           p.${SHAPE[kind].extra}, p.account_id, p.is_active, ${LOCKED_SQL(kind, 'p.id')} AS account_locked
+    FROM ${SHAPE[kind].table} p`;
+
+  for (const kind of ['customer', 'supplier'] as Kind[]) {
+    const s = SHAPE[kind];
+
+    fastify.post(
+      `/entities/:entityId/${s.path}`,
+      { preHandler: [requireEntityContext, requirePermission(s.create)] },
+      async (request: any, reply: any) => {
+        const body = parseRequest(CreateSchema[kind], request.body) as any;
+        return refusing(reply, kind, async () => {
+          await checkCurrency(request, body.currency);
+          if (body.accountId) await checkAccount(kind, request.params.entityId, body.accountId);
+          const result = await fastify.pg.query(
+            `INSERT INTO ${s.table} (
+              tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
+              currency, payment_term_days, ${s.extra}, account_id, is_active
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)
+            RETURNING id, code, name, is_active, created_at`,
+            [
+              request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
+              body.nameAr || null, body.taxId || null, body.email || null, body.phone || null,
+              body.currency || null, body.paymentTermDays, kind === 'customer' ? body.creditLimit : body.withholdingTaxRate,
+              body.accountId || null,
+            ]
+          );
+          reply.code(201).send(result.rows[0]);
+        });
+      }
+    );
+
+    fastify.get(
+      `/entities/:entityId/${s.path}`,
+      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      async (request: any) => {
+        const result = await fastify.pg.query(`${listSelect(kind)} WHERE p.legal_entity_id = $1 ORDER BY p.name`, [request.params.entityId]);
+        return { [s.path]: result.rows };
+      }
+    );
+
+    // Backfill: parties created before a control account was required have none,
+    // and can't take documents. The user chooses the account; it is set only
+    // where none is (an account already set is never replaced here).
+    fastify.post(
+      `/entities/:entityId/${s.path}/assign-account`,
+      { preHandler: [requireEntityContext, requirePermission(s.update)] },
+      async (request: any, reply: any) => {
+        const body = parseRequest(AssignAccountSchema, request.body);
+        const entityId = request.params.entityId;
+        return refusing(reply, kind, async () => {
+          await checkAccount(kind, entityId, body.accountId);
+          const updated = await fastify.pg.query(
+            `UPDATE ${s.table} SET account_id = $2, updated_at = NOW()
+             WHERE legal_entity_id = $1 AND account_id IS NULL ${body.partyIds ? 'AND id = ANY($3::uuid[])' : ''}
+             RETURNING code`,
+            [entityId, body.accountId, ...(body.partyIds ? [body.partyIds] : [])]
+          );
+          const remaining = (await fastify.pg.query(
+            `SELECT count(*)::int AS n FROM ${s.table} WHERE legal_entity_id = $1 AND account_id IS NULL`, [entityId]
+          )).rows[0].n;
+          return { updated: updated.rows.length, codes: updated.rows.map((r: any) => r.code).sort(), remaining };
+        });
+      }
+    );
+
+    fastify.patch(
+      `/entities/:entityId/${s.path}/:partyId`,
+      { preHandler: [requireEntityContext, requirePermission(s.update)] },
+      async (request: any, reply: any) => {
+        const { entityId, partyId } = parseRequest(PartyParams, request.params);
+        const body = parseRequest(UpdateSchema[kind], request.body ?? {}) as any;
+        return refusing(reply, kind, async () => {
+          const current = (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1 AND p.legal_entity_id = $2`, [partyId, entityId])).rows[0];
+          if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`);
+
+          const fields: Array<[string, unknown]> = [];
+          const set = (column: string, value: unknown) => { if (value !== undefined) fields.push([column, value === '' ? null : value]); };
+          set('name', body.name);
+          set('name_ar', body.nameAr);
+          set('tax_id', body.taxId);
+          set('email', body.email);
+          set('phone', body.phone);
+          set('payment_term_days', body.paymentTermDays);
+          set(s.extra, kind === 'customer' ? body.creditLimit : body.withholdingTaxRate);
+          set('is_active', body.isActive);
+          if (body.currency !== undefined) {
+            await checkCurrency(request, body.currency);
+            set('currency', body.currency);
+          }
+          if (body.accountId !== undefined && body.accountId !== current.account_id) {
+            if (current.account_locked) {
+              throw new Refused(409, `${current.name} has posted documents: their balance is on the ${s.account} account, which stays`);
+            }
+            await checkAccount(kind, entityId, body.accountId);
+            set('account_id', body.accountId);
+          }
+          if (fields.length > 0) {
+            await fastify.pg.query(
+              `UPDATE ${s.table} SET ${fields.map(([column], i) => `${column} = $${i + 2}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
+              [partyId, ...fields.map(([, value]) => value)]
+            );
+          }
+          return (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1`, [partyId])).rows[0];
+        });
+      }
+    );
+  }
+}

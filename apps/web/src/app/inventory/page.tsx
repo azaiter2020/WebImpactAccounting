@@ -1,6 +1,10 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, useCallback } from 'react';
+import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { can } from '../../lib/access';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Item = {
   id: string;
@@ -18,10 +22,9 @@ export default function InventoryPage() {
   const [stockValue, setStockValue] = useState('0');
   const [onHandQuantity, setOnHandQuantity] = useState('0');
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId, access } = useSession();
 
-  async function loadInventory() {
+  const loadInventory = useCallback(async () => {
     if (!entityId) return;
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const [itemsResponse, reconciliationResponse] = await Promise.all([
@@ -34,9 +37,9 @@ export default function InventoryPage() {
       setStockValue(String(data.stockValue ?? 0));
       setOnHandQuantity(String(data.onHandQuantity ?? 0));
     }
-  }
+  }, [entityId, token]);
 
-  useEffect(() => { void loadInventory(); }, [entityId, token]);
+  useEffect(() => { void loadInventory(); }, [loadInventory]);
 
   async function createItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,25 +69,17 @@ export default function InventoryPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Impact ERP</div>
-        <nav className="nav">
-          <a href="/ar">Receivables</a>
-          <a href="/ap">Payables</a>
-          <a href="/cash">Cash</a>
-          <a className="active" href="/inventory">Inventory</a>
-        </nav>
-      </aside>
+      <Sidebar active="inventory" />
       <main className="main">
         <div className="topbar"><h1>Inventory</h1><span className="status">Stock</span></div>
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
         <section className="cards">
           <div className="card"><h2>Items</h2><strong>{items.length}</strong></div>
           <div className="card"><h2>On-hand quantity</h2><strong>{onHandQuantity}</strong></div>
           <div className="card"><h2>Stock value</h2><strong>{stockValue}</strong></div>
         </section>
-        <section className="panel">
+        {can(access, 'createItem') && (<section className="panel">
           <h2>New item</h2>
           <form className="form" onSubmit={createItem}>
             <div className="field"><label htmlFor="code">Item code</label><input id="code" name="code" required /></div>
@@ -96,7 +91,7 @@ export default function InventoryPage() {
             <div className="field"><label htmlFor="standardCost">Standard cost</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
             <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create item</button></div>
           </form>
-        </section>
+        </section>)}
         <section className="panel">
           <h2>Items</h2>
           <div className="table-wrap">

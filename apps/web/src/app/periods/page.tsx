@@ -1,0 +1,335 @@
+'use client';
+
+import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { ChecklistPanel } from '../../components/ChecklistPanel';
+import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
+import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
+import { can, type Action } from '../../lib/access';
+import {
+  ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, lockBlocker,
+  periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
+} from '../../lib/periods';
+import {
+  REOPEN_RULES, describeCapacities, listReopenRequests, pendingByPeriod, requestReopen, type ReopenRequest,
+} from '../../lib/reopen-requests';
+
+/** The permission behind each period action (reopen: asking; see allowedAction). */
+const PERIOD_ACTIONS: Record<Exclude<PeriodAction, 'reopen'>, Action> = {
+  open: 'openPeriod', 'soft-close': 'closePeriod', close: 'closePeriod', lock: 'lockPeriod',
+};
+
+/** What the row under a period shows while an action needs more from the user. */
+type Pending =
+  | { periodId: string; kind: 'confirm-close'; journals: PendingJournals }
+  | { periodId: string; kind: 'confirm-lock' }
+  | { periodId: string; kind: 'reopen' }
+  | { periodId: string; kind: 'checklist' }
+  | { periodId: string; kind: 'reopen-request' };
+
+export default function PeriodsPage() {
+  const { token, entityId, access } = useSession();
+  // Actions the user's current permissions allow; an existing reopen request can always be viewed.
+  const allowedAction = (action: PeriodAction, hasRequest: boolean) =>
+    action === 'reopen' ? hasRequest || can(access, 'requestReopen') : can(access, PERIOD_ACTIONS[action]);
+  const [periods, setPeriods] = useState<Period[] | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState('');
+  const [requests, setRequests] = useState<Map<string, ReopenRequest>>(new Map());
+
+  useEffect(() => {
+    if (!entityId) return;
+    let current = true;
+    Promise.all([listPeriods(token, entityId), listReopenRequests(token, entityId, 'PENDING')]).then(
+      ([loaded, pendingRequests]) => {
+        if (!current) return;
+        setPeriods(loaded);
+        setRequests(pendingByPeriod(pendingRequests));
+      },
+      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : 'Unable to load periods'); },
+    );
+    return () => { current = false; };
+  }, [entityId, token]);
+
+  async function refresh() {
+    const [loaded, pendingRequests] = await Promise.all([listPeriods(token, entityId), listReopenRequests(token, entityId, 'PENDING')]);
+    setPeriods(loaded);
+    setRequests(pendingByPeriod(pendingRequests));
+  }
+
+  // A link such as /periods#period-<id> (from a close reminder) points at one period.
+  useEffect(() => {
+    if (!periods) return;
+    const target = globalThis.location.hash.replace(/^#/, '');
+    if (!target) return;
+    setHighlight(target);
+    // A pending reopen request of that period (the link came from its notification) is opened too.
+    const periodId = target.replace(/^period-/, '');
+    if (requests.has(periodId)) setPending({ periodId, kind: 'reopen-request' });
+    globalThis.document.getElementById(target)?.scrollIntoView({ block: 'center' });
+    // Only when the periods arrive (with their requests), not on every request change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periods]);
+
+  async function run(period: Period, action: TransitionAction, options: { force?: boolean } = {}) {
+    setError('');
+    setMessage('');
+    setBusy(period.id);
+    try {
+      const updated = await periodAction(token, period.id, action, options);
+      setPeriods((list) => list?.map((p) => (p.id === updated.id ? updated : p)) ?? list);
+      setPending(null);
+      setMessage(`${periodLabel(updated)} ${updated.fiscalYear} is now ${STATE_LABELS[updated.state].toLowerCase()}.`);
+    } catch (e) {
+      if (e instanceof PeriodError && e.remainingSteps) {
+        // The close checklist is not complete: show it with the reason.
+        setPending({ periodId: period.id, kind: 'checklist' });
+        setError(e.message);
+      } else if (e instanceof PeriodError && e.unlockedEarlierPeriods?.length) {
+        // Someone else changed an earlier period: point at the first one to lock.
+        setPending(null);
+        setError(e.message);
+        setHighlight(`period-${e.unlockedEarlierPeriods[0]}`);
+        await refresh().catch(() => undefined);
+      } else if (e instanceof PeriodError && e.pendingJournals) {
+        // The server saw journals this page did not: ask again with its numbers.
+        setPending({ periodId: period.id, kind: 'confirm-close', journals: e.pendingJournals });
+      } else {
+        setError(e instanceof Error ? e.message : 'Unable to update the period');
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function start(period: Period, action: PeriodAction) {
+    setError('');
+    setMessage('');
+    if (action === 'reopen') {
+      setPending({ periodId: period.id, kind: requests.has(period.id) ? 'reopen-request' : 'reopen' });
+    } else if (action === 'lock') {
+      setPending({ periodId: period.id, kind: 'confirm-lock' });
+    } else if (action === 'close' && unposted(period.pendingJournals) > 0) {
+      setPending({ periodId: period.id, kind: 'confirm-close', journals: period.pendingJournals });
+    } else {
+      void run(period, action);
+    }
+  }
+
+  async function reopen(period: Period, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const reason = String(form.get('reason') ?? '').trim();
+    const evidence = String(form.get('evidence') ?? '').trim();
+    if (!reason) {
+      setError('Give a reason for reopening the period.');
+      return;
+    }
+    setError('');
+    setBusy(period.id);
+    try {
+      const created = await requestReopen(token, period.id, { reason, ...(evidence ? { evidence } : {}) });
+      setRequests((map) => new Map(map).set(period.id, created));
+      setPending({ periodId: period.id, kind: 'reopen-request' });
+      setMessage(`Reopening ${periodLabel(period)} ${period.fiscalYear} requested: it needs ${describeCapacities(created.requiredCapacities).toLowerCase()} approval.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to request reopening');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function decided(period: Period, request: ReopenRequest) {
+    if (request.status === 'PENDING') {
+      setRequests((map) => new Map(map).set(period.id, request));
+      setMessage(`Approval recorded. Still needed: ${describeCapacities(request.outstandingCapacities).toLowerCase()}.`);
+      return;
+    }
+    setPending(null);
+    setMessage(request.status === 'APPROVED'
+      ? `${periodLabel(period)} ${period.fiscalYear} is now ${request.toState.toLowerCase()}.`
+      : `The reopen request was ${request.status.toLowerCase()}.`);
+    try {
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to load periods');
+    }
+  }
+
+  const today = localToday(new Date());
+  const all = periods ?? [];
+  const overdue = all.filter((p) => isOverdue(p, today));
+  const open = all.filter((p) => p.state === 'OPEN' || p.state === 'SOFT_CLOSE');
+  const openUnposted = open.reduce((sum, p) => sum + unposted(p.pendingJournals), 0);
+
+  return (
+    <div className="shell">
+      <Sidebar active="periods" />
+      <main className="main">
+        <div className="topbar">
+          <h1>Accounting periods</h1>
+          <div className="topbar-actions">
+            {overdue.length > 0 && <span className="status warning">{overdue.length} to close</span>}
+            <a className="button secondary" href="/fiscal-years">Fiscal years</a>
+          </div>
+        </div>
+        <section className="cards">
+          <div className="card"><h2>Open for posting</h2><strong>{open.length}</strong></div>
+          <div className="card"><h2>Ended, still open</h2><strong>{overdue.length}</strong></div>
+          <div className="card"><h2>Unposted journals in open periods</h2><strong>{openUnposted}</strong></div>
+        </section>
+
+        <SessionNotice />
+        {error && <p className="error" role="alert">{error}</p>}
+        {message && <p className="success" role="status">{message}</p>}
+        {entityId && periods && periods.length === 0 && (
+          <section className="panel"><p className="empty">This entity has no periods yet. <a href="/fiscal-years">Create a fiscal year</a> to add them.</p></section>
+        )}
+
+        {groupByYear(all).map(({ year, periods: yearPeriods }) => (
+          <section className="panel" key={year} id={`fiscal-year-${year}`}>
+            <h2>Fiscal year {year}</h2>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Period</th><th>Dates</th><th>State</th><th>Unposted journals</th><th aria-label="Actions" /></tr>
+                </thead>
+                <tbody>
+                  {yearPeriods.map((period) => {
+                    const rowId = `period-${period.id}`;
+                    const late = isOverdue(period, today);
+                    const waiting = pending?.periodId === period.id ? pending : null;
+                    return (
+                      <Fragment key={period.id}>
+                        <tr id={rowId} className={highlight === rowId ? 'highlight' : undefined}>
+                          <td><strong>{periodLabel(period)}</strong></td>
+                          <td>{period.startDate} – {period.endDate}</td>
+                          <td>
+                            <span className={`state state-${period.state.toLowerCase()}`}>{STATE_LABELS[period.state]}</span>
+                            {late && <span className="status warning">Ended</span>}
+                            {requests.has(period.id) && <span className="status warning">Reopen requested</span>}
+                            {period.state === 'LOCKED' && period.lockedAt && (
+                              <div className="note" title={period.lockedAt}>Locked {period.lockedAt.slice(0, 10)}</div>
+                            )}
+                            {period.state === 'OPEN' && period.reopenReason && (
+                              <div className="note" title={period.reopenedAt ?? undefined}>Reopened: {period.reopenReason}</div>
+                            )}
+                          </td>
+                          <td>{describePending(period.pendingJournals) || <span className="muted">None</span>}</td>
+                          <td className="row-actions">
+                            {period.state !== 'FUTURE' && (
+                              <button type="button" className="button secondary"
+                                aria-expanded={waiting?.kind === 'checklist'}
+                                onClick={() => setPending(waiting?.kind === 'checklist' ? null : { periodId: period.id, kind: 'checklist' })}>
+                                Checklist
+                              </button>
+                            )}
+                            {actionsFor(period.state).filter((action) => allowedAction(action, requests.has(period.id))).map((action) => (
+                              <button key={action} type="button" disabled={!token || busy === period.id}
+                                className={action === 'close' ? 'button' : 'button secondary'}
+                                onClick={() => start(period, action)}>
+                                {action === 'reopen' && requests.has(period.id) ? 'Reopen request' : ACTION_LABELS[action]}
+                              </button>
+                            ))}
+                          </td>
+                        </tr>
+                        {waiting?.kind === 'confirm-close' && (
+                          <tr className="inline-row">
+                            <td colSpan={5}>
+                              <div className="inline-form">
+                                <span>
+                                  <strong>{unposted(waiting.journals)} journal(s) are not posted</strong> ({describePending(waiting.journals)}).
+                                  {' '}Once the period is closed they cannot be posted in it.
+                                </span>
+                                <button className="button danger" type="button" disabled={busy === period.id}
+                                  onClick={() => void run(period, 'close', { force: true })}>Close anyway</button>
+                                <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {waiting?.kind === 'confirm-lock' && (
+                          <tr className="inline-row">
+                            <td colSpan={5}>
+                              <LockConfirmation period={period} blocker={lockBlocker(period, all, requests.has(period.id))}
+                                busy={busy === period.id} onLock={() => void run(period, 'lock')} onCancel={() => setPending(null)} />
+                            </td>
+                          </tr>
+                        )}
+                        {waiting?.kind === 'checklist' && (
+                          <tr className="inline-row">
+                            <td colSpan={5}><ChecklistPanel token={token} periodId={period.id} /></td>
+                          </tr>
+                        )}
+                        {waiting?.kind === 'reopen' && REOPEN_RULES[period.state] && (
+                          <tr className="inline-row">
+                            <td colSpan={5}>
+                              <form className="inline-form" onSubmit={(event) => void reopen(period, event)}>
+                                <span className="muted full-line">
+                                  Moving it to {REOPEN_RULES[period.state]!.to.toLowerCase()} needs {describeCapacities(REOPEN_RULES[period.state]!.approvals).toLowerCase()} approval.
+                                  {REOPEN_RULES[period.state]!.to === 'OPEN' && ' Once approved, the close checklist starts again.'}
+                                </span>
+                                <label htmlFor={`reason-${period.id}`}>Reason</label>
+                                <input id={`reason-${period.id}`} name="reason" required maxLength={2000} autoFocus />
+                                {REOPEN_RULES[period.state]!.evidence && (
+                                  <>
+                                    <label htmlFor={`evidence-${period.id}`}>Evidence</label>
+                                    <input id={`evidence-${period.id}`} name="evidence" required maxLength={4000} placeholder="e.g. auditor's letter reference" />
+                                  </>
+                                )}
+                                <button className="button" type="submit" disabled={busy === period.id}>Request reopening</button>
+                                <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>
+                              </form>
+                            </td>
+                          </tr>
+                        )}
+                        {waiting?.kind === 'reopen-request' && requests.get(period.id) && (
+                          <tr className="inline-row">
+                            <td colSpan={5}>
+                              <ReopenRequestPanel token={token} request={requests.get(period.id)!} onChange={(r) => void decided(period, r)} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ))}
+      </main>
+    </div>
+  );
+}
+
+function LockConfirmation({ period, blocker, busy, onLock, onCancel }: {
+  period: Period;
+  blocker: string | null;
+  busy: boolean;
+  onLock: () => void;
+  onCancel: () => void;
+}) {
+  if (blocker) {
+    return (
+      <div className="inline-form">
+        <span>{blocker}</span>
+        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+  return (
+    <div className="inline-form">
+      <span>
+        Lock <strong>{periodLabel(period)} {period.fiscalYear}</strong>? A locked period can only be unlocked (back to closed)
+        {' '}with the approval of the CFO and the external auditor, and evidence.
+      </span>
+      <button className="button danger" type="button" disabled={busy} onClick={onLock}>Lock period</button>
+      <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+    </div>
+  );
+}

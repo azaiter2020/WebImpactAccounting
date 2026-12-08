@@ -33,6 +33,18 @@ export interface JournalHeader {
   reversedBy: UUID | null;
   reversedAt: string | null;
   reversalJournalId: UUID | null;
+  /** Set on a reversal journal: the journal it reverses. */
+  reversesJournalId: UUID | null;
+  rejectedBy: UUID | null;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  cancelledBy: UUID | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  lastEditedBy: UUID | null;
+  lastEditedAt: string | null;
+  /** Raised by one on every change; send it back when editing (optimistic concurrency). */
+  version: number;
   reversalReason: string | null;
 }
 
@@ -143,7 +155,7 @@ export function createExchangeRate(
 }
 
 export function convertAmount(amount: Money, rate: ExchangeRate): Money {
-  return (amount * rate.rate) as Money;
+  return Money.round(Money.mul(amount, rate.rate));
 }
 
 export function getExchangeRateId(er: ExchangeRate): UUID {

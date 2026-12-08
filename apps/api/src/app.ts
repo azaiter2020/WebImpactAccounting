@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { hasZodFastifySchemaValidationErrors, validatorCompiler, serializerCompiler } from 'fastify-type-provider-zod';
+import { getEnv } from './config/index.js';
+import databasePlugin from './plugins/database.js';
+import redisPlugin from './plugins/redis.js';
+import queuePlugin from './plugins/queue.js';
+import swaggerPlugin from './plugins/swagger.js';
+import { platformRoutes } from './modules/platform/routes.js';
+import { platformExchangeRateRoutes } from './modules/platform/exchange-rates.js';
+import { platformRateFeedRoutes } from './modules/platform/rate-feed-routes.js';
+import { platformCurrencyRoutes } from './modules/platform/currencies.js';
+import { organizationRoutes } from './modules/organization/routes.js';
+import { identityRoutes } from './modules/identity/routes.js';
+import { masterdataRoutes } from './modules/masterdata/routes.js';
+import { accountingRoutes } from './modules/accounting/routes.js';
+import { auditRoutes } from './modules/audit/routes.js';
+import { arApCashRoutes } from './modules/ar-ap-cash/routes.js';
+import { salesProcurementInventoryRoutes } from './modules/sales-procurement-inventory/routes.js';
+import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-projects/routes.js';
+import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
+import { notificationRoutes } from './modules/notifications/routes.js';
+import { authenticateToken } from './middleware/auth.js';
+import { requireTenantContext } from './middleware/tenant-context.js';
+import { RequestValidationError } from './utils/request-validation.js';
+
+export interface BuildAppOptions {
+  /** Fastify logger option; defaults to the configured LOG_LEVEL. Tests pass false. */
+  logger?: FastifyServerOptions['logger'];
+}
+
+/** Builds the API with all plugins and routes registered, without listening. */
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const env = getEnv();
+
+  const fastify = Fastify({
+    logger: options.logger ?? { level: env.LOG_LEVEL },
+    // Request ids are UUIDs so they can be stored as the audit correlation id.
+    // Client-supplied ids are ignored.
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
+    ajv: {
+      customOptions: {
+        strict: false,
+        coerceTypes: 'array',
+      },
+    },
+  });
+  fastify.setValidatorCompiler(validatorCompiler);
+  fastify.setSerializerCompiler(serializerCompiler);
+
+  fastify.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
+
+  // Register plugins
+  await fastify.register(databasePlugin);
+  await fastify.register(redisPlugin);
+  await fastify.register(queuePlugin);
+  await fastify.register(swaggerPlugin);
+
+  // Register core middleware
+  fastify.decorate('authenticateToken', authenticateToken);
+  fastify.decorate('requireTenantContext', requireTenantContext);
+
+  // CORS
+  await fastify.register(cors, {
+    origin: env.CORS_ORIGIN,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'Accept-Language'],
+  });
+
+  // Helmet for security headers
+  await fastify.register(helmet, {
+    contentSecurityPolicy: false, // We'll configure CSP separately if needed
+  });
+
+  // Rate limiting
+  await fastify.register(rateLimit, {
+    max: env.RATE_LIMIT_MAX,
+    timeWindow: env.RATE_LIMIT_WINDOW_MS,
+  });
+
+  // Request validation with Zod
+  // Health checks
+  fastify.get('/health', async () => ({ status: 'healthy', timestamp: new Date().toISOString() }));
+  fastify.get('/health/ready', async (request: any, reply: any) => {
+    try {
+      await request.server.pg.query('SELECT 1');
+      await request.server.redis.ping();
+      return { status: 'ready', checks: { database: true, redis: true, migrations: true } };
+    } catch {
+      reply.code(503);
+      return { status: 'not ready', checks: { database: false, redis: false } };
+    }
+  });
+  fastify.get('/health/startup', async () => ({ status: 'started', timestamp: new Date().toISOString() }));
+
+  // Metrics endpoint
+  fastify.get('/metrics', async () => {
+    return [
+      '# HELP impact_erp_up Whether the ERP API process is available.',
+      '# TYPE impact_erp_up gauge',
+      'impact_erp_up 1',
+      '# HELP impact_erp_process_timestamp_seconds Server process timestamp.',
+      '# TYPE impact_erp_process_timestamp_seconds gauge',
+      `impact_erp_process_timestamp_seconds ${Math.floor(Date.now() / 1000)}`,
+      '',
+    ].join('\n');
+  });
+
+  // Error handler. Set before the routes are registered: a plugin keeps the
+  // handler in force when it is registered, so one set afterwards never runs.
+  fastify.setErrorHandler((error: unknown, request, reply) => {
+    // A route's zod schema (validatorCompiler) refused the request: answer as parseRequest does.
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      const part = (error as { validationContext?: string }).validationContext ?? 'body';
+      const invalid = new RequestValidationError(error.validation.map((issue) => ({
+        path: issue.instancePath.replace(/^\//, '').replace(/\//g, '.') || part,
+        message: issue.message ?? 'Invalid value',
+      })));
+      reply.code(400).send({ error: invalid.message, issues: invalid.issues });
+      return;
+    }
+    // parseRequest: the request did not match its schema.
+    if (error instanceof RequestValidationError) {
+      reply.code(400).send({ error: error.message, issues: error.issues });
+      return;
+    }
+    // Segregation-of-duties triggers (migration 20261207130000) raise SOD01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'SOD01') {
+      reply.code(403).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
+    // The journal status-transition trigger (migration 20261207150000) raises JST01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JST01') {
+      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
+    const statusCode =
+      typeof error === 'object' && error !== null && 'statusCode' in error
+        ? Number(error.statusCode) || 500
+        : 500;
+    if (statusCode >= 500) request.log.error(error);
+    else request.log.info({ err: error }, 'Request rejected');
+    const message =
+      statusCode === 500
+        ? 'Internal server error'
+        : typeof error === 'object' && error !== null && 'message' in error
+          ? String(error.message)
+          : 'Request failed';
+    reply.code(statusCode).send({ error: message });
+  });
+
+  // Register routes
+  await fastify.register(platformRoutes, { prefix: '/api/v1/platform' });
+  await fastify.register(platformExchangeRateRoutes, { prefix: '/api/v1/platform/exchange-rates' });
+  await fastify.register(platformRateFeedRoutes, { prefix: '/api/v1/platform/exchange-rate-feed' });
+  await fastify.register(platformCurrencyRoutes, { prefix: '/api/v1/platform/currencies' });
+  await fastify.register(organizationRoutes, { prefix: '/api/v1' });
+  await fastify.register(identityRoutes, { prefix: '/api/v1' });
+  await fastify.register(masterdataRoutes, { prefix: '/api/v1' });
+  await fastify.register(accountingRoutes, { prefix: '/api/v1' });
+  await fastify.register(auditRoutes, { prefix: '/api/v1/audit' });
+  await fastify.register(arApCashRoutes, { prefix: '/api/v1' });
+  await fastify.register(salesProcurementInventoryRoutes, { prefix: '/api/v1' });
+  await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });
+  await fastify.register(consolidationReportingIntegrationsRoutes, { prefix: '/api/v1' });
+  await fastify.register(notificationRoutes, { prefix: '/api/v1' });
+
+  // 404 handler
+  fastify.setNotFoundHandler((request, reply) => {
+    reply.code(404).send({ error: 'Not found', path: request.url });
+  });
+
+
+  return fastify;
+}

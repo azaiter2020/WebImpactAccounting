@@ -1,44 +1,23 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { CurrencyCode } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
+import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
-const optionalDateSchema = dateSchema.optional();
-
-const CreateCurrencySchema = z.object({
-  code: z.string().length(3).toUpperCase(),
-  nameEn: z.string().min(1).max(100),
-  nameAr: z.string().max(100).optional(),
-  symbol: z.string().max(10).optional(),
-  minorUnits: z.number().int().min(0).max(6).default(2),
-  precision: z.number().int().min(2).max(10).default(4),
-  isActive: z.boolean().default(true),
-  isBase: z.boolean().default(false),
-});
-
-const UpdateCurrencySchema = z.object({
-  nameEn: z.string().min(1).max(100).optional(),
-  nameAr: z.string().max(100).optional().nullable(),
-  symbol: z.string().max(10).optional().nullable(),
-  minorUnits: z.number().int().min(0).max(6).optional(),
-  precision: z.number().int().min(2).max(10).optional(),
-  isActive: z.boolean().optional(),
-});
 
 const CurrencyParamsSchema = z.object({
   code: z.string().length(3),
 });
 
 const CreateExchangeRateSchema = z.object({
-  fromCurrency: z.string().length(3),
-  toCurrency: z.string().length(3),
+  fromCurrency: z.string().length(3).toUpperCase(),
+  toCurrency: z.string().length(3).toUpperCase(),
   rateType: z.enum(['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL']),
   rate: z.number().positive(),
   effectiveAt: z.string().datetime(),
   source: z.enum(['CENTRAL_BANK', 'PROVIDER', 'MANUAL', 'CALCULATED']),
-  sourceReference: z.string().optional(),
+  sourceReference: z.string().max(500).optional(),
   isOfficial: z.boolean().default(false),
 });
 
@@ -70,18 +49,6 @@ const CreateTaxCodeSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-const UpdateTaxCodeSchema = z.object({
-  nameEn: z.string().min(1).max(255).optional(),
-  nameAr: z.string().max(255).optional().nullable(),
-  rate: z.number().min(0).max(100).optional(),
-  recoverability: z.enum(['FULL', 'PARTIAL', 'NONE']).optional().nullable(),
-  calculationBasis: z.string().max(50).optional().nullable(),
-  effectiveFrom: dateSchema.optional(),
-  effectiveTo: dateSchema.optional().nullable(),
-  reportingBox: z.string().max(50).optional().nullable(),
-  isActive: z.boolean().optional(),
-});
-
 const TaxCodeParamsSchema = z.object({
   id: z.string().uuid(),
 });
@@ -101,409 +68,343 @@ export async function masterdataRoutes(fastify: any) {
   });
 
   // ==================== CURRENCIES ====================
+  //
+  // The catalogue is the platform's (/api/v1/platform/currencies); a company
+  // reads it and chooses the currencies it uses (migration 20261208220000).
 
-  fastify.post<{
-    Body: z.infer<typeof CreateCurrencySchema>;
-  }>('/currencies', {
-    schema: {
-      body: CreateCurrencySchema,
-      response: {
-        201: z.object({
-          code: z.string(),
-          nameEn: z.string(),
-          nameAr: z.string().nullable(),
-          symbol: z.string().nullable(),
-          minorUnits: z.number(),
-          precision: z.number(),
-          isActive: z.boolean(),
-          isBase: z.boolean(),
-        }),
-      },
-      tags: ['Currencies'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('masterdata.currency.create')],
-  }, async (request, reply) => {
-    const { code, nameEn, nameAr, symbol, minorUnits, precision, isActive, isBase } = request.body;
-
-    const existing = await fastify.pg.query('SELECT code FROM currency WHERE code = $1', [code]);
-    if (existing.rows.length > 0) {
-      reply.code(400).send({ error: 'Currency code already exists' });
-      return;
-    }
-
-    // If this is base, unset other base currencies
-    if (isBase) {
-      await fastify.pg.query('UPDATE currency SET is_base = false WHERE is_base = true');
-    }
-
-    const result = await fastify.pg.query(
-      `INSERT INTO currency (code, name_en, name_ar, symbol, minor_units, precision, is_active, is_base, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
-       RETURNING code, name_en, name_ar, symbol, minor_units, precision, is_active, is_base`,
-      [code, nameEn, nameAr || null, symbol || null, minorUnits, precision, isActive, isBase]
-    );
-
-    const currency = result.rows[0];
-    reply.code(201).send(currency);
+  const CurrencySchema = z.object({
+    code: z.string(),
+    nameEn: z.string(),
+    nameAr: z.string().nullable(),
+    symbol: z.string().nullable(),
+    minorUnits: z.number(),
+    precision: z.number(),
+    isActive: z.boolean(),
+    /** The company uses it: chose it, or it is an entity's base currency. */
+    enabled: z.boolean(),
+    /** The base currency of one of the company's legal entities: always in use. */
+    entityCurrency: z.boolean(),
+    /** Active accounts of the company limited to it: it stays in use while there are any. */
+    restrictedAccounts: z.number().int(),
+    /** Active cash and bank accounts of the company in it: it stays in use while there are any. */
+    cashAccounts: z.number().int(),
+    /** Active consolidation groups of the company reporting in it: it stays in use while there are any. */
+    consolidationGroups: z.number().int(),
+  });
+  const currencySelect = (tenant: string) => `
+    SELECT c.code, c.name_en, c.name_ar, c.symbol, c.minor_units, c.precision, c.is_active,
+           (${IN_USE_SQL(tenant)}) AS enabled,
+           EXISTS (SELECT 1 FROM legal_entity e WHERE e.tenant_id = ${tenant} AND e.base_currency = c.code) AS entity_currency,
+           (SELECT count(*) FROM account a
+              JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
+              JOIN legal_entity e ON e.id = coa.legal_entity_id
+            WHERE e.tenant_id = ${tenant} AND a.currency_restriction = c.code AND a.is_active)::int AS restricted_accounts,
+           (SELECT count(*) FROM cash_account ca WHERE ca.tenant_id = ${tenant} AND ca.currency = c.code AND ca.is_active)::int AS cash_accounts,
+           (SELECT count(*) FROM consolidation_group g
+            WHERE g.tenant_id = ${tenant} AND g.functional_currency = c.code AND g.status = 'ACTIVE')::int AS consolidation_groups
+    FROM currency c`;
+  const currencyOut = (c: any) => ({
+    code: c.code.trim(),
+    nameEn: c.name_en,
+    nameAr: c.name_ar,
+    symbol: c.symbol,
+    minorUnits: c.minor_units,
+    precision: c.precision,
+    isActive: c.is_active,
+    enabled: c.enabled,
+    entityCurrency: c.entity_currency,
+    restrictedAccounts: c.restricted_accounts,
+    cashAccounts: c.cash_accounts,
+    consolidationGroups: c.consolidation_groups,
   });
 
+  // The active catalogue, with what the company uses. ?enabled=true: only those (for pickers).
   fastify.get('/currencies', {
     schema: {
       querystring: z.object({
-        isActive: z.boolean().optional(),
-        limit: z.coerce.number().min(1).max(100).default(50),
-        cursor: z.string().optional(),
+        enabled: z.enum(['true', 'false']).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(100),
+        cursor: z.string().length(3).optional(),
       }),
-      response: {
-        200: z.object({
-          currencies: z.array(z.object({
-            code: z.string(),
-            nameEn: z.string(),
-            nameAr: z.string().nullable(),
-            symbol: z.string().nullable(),
-            minorUnits: z.number(),
-            precision: z.number(),
-            isActive: z.boolean(),
-            isBase: z.boolean(),
-          })),
-          nextCursor: z.string().nullable(),
-        }),
-      },
+      response: { 200: z.object({ currencies: z.array(CurrencySchema), nextCursor: z.string().nullable() }) },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
-    const { isActive, limit, cursor } = request.query;
-
-    let query = 'SELECT code, name_en, name_ar, symbol, minor_units, precision, is_active, is_base FROM currency WHERE 1=1';
-    const params: unknown[] = [];
-
-    if (isActive !== undefined) {
-      params.push(isActive);
-      query += ` AND is_active = $${params.length}`;
+    preHandler: [requirePermission('masterdata.currency.read')],
+  }, async (request: any, reply: any) => {
+    const { enabled, limit, cursor } = request.query;
+    const params: unknown[] = [request.tenantContext!.tenantId];
+    let query = `SELECT * FROM (${currencySelect('$1')} WHERE c.is_active) listed WHERE true`;
+    if (enabled !== undefined) {
+      params.push(enabled === 'true');
+      query += ` AND enabled = $${params.length}`;
     }
-
     if (cursor) {
-      params.push(cursor);
+      params.push(cursor.toUpperCase());
       query += ` AND code > $${params.length}`;
     }
-
-    query += ` ORDER BY code LIMIT $${params.length + 1}`;
     params.push(limit + 1);
-
-    const result = await fastify.pg.query(query, params);
-    const currencies = result.rows.slice(0, limit);
-    const nextCursor = result.rows.length > limit ? currencies[currencies.length - 1].code : null;
-
-    reply.send({ currencies, nextCursor });
+    query += ` ORDER BY code LIMIT $${params.length}`;
+    const rows = (await fastify.pg.query(query, params)).rows;
+    const page = rows.slice(0, limit);
+    reply.send({ currencies: page.map(currencyOut), nextCursor: rows.length > limit ? page[page.length - 1].code.trim() : null });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof CurrencyParamsSchema>;
-  }>('/currencies/:code', {
+  fastify.get('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
-      response: {
-        200: z.object({
-          code: z.string(),
-          nameEn: z.string(),
-          nameAr: z.string().nullable(),
-          symbol: z.string().nullable(),
-          minorUnits: z.number(),
-          precision: z.number(),
-          isActive: z.boolean(),
-          isBase: z.boolean(),
-        }),
-        404: z.object({ error: z.string() }),
-      },
+      response: { 200: CurrencySchema, 404: z.object({ error: z.string() }) },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
-    const { code } = request.params;
-
-    const result = await fastify.pg.query(
-      'SELECT code, name_en, name_ar, symbol, minor_units, precision, is_active, is_base FROM currency WHERE code = $1',
-      [code]
-    );
-
+    preHandler: [requirePermission('masterdata.currency.read')],
+  }, async (request: any, reply: any) => {
+    const result = await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [request.tenantContext!.tenantId, request.params.code.toUpperCase()]);
     if (result.rows.length === 0) {
       reply.code(404).send({ error: 'Currency not found' });
       return;
     }
-
-    reply.send(result.rows[0]);
+    reply.send(currencyOut(result.rows[0]));
   });
 
-  fastify.patch<{
-    Params: z.infer<typeof CurrencyParamsSchema>;
-    Body: z.infer<typeof UpdateCurrencySchema>;
-  }>('/currencies/:code', {
+  // Starts or stops the company using a currency. Stopping hides it from new entries;
+  // what was recorded in it stays. An entity's base currency stays in use, and so
+  // does a currency an active account takes only (the account would be unusable),
+  // an active cash or bank account is in, or an active consolidation group reports in.
+  fastify.put('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
-      body: UpdateCurrencySchema,
-      response: {
-        200: z.object({
-          code: z.string(),
-          nameEn: z.string(),
-          nameAr: z.string().nullable(),
-          symbol: z.string().nullable(),
-          minorUnits: z.number(),
-          precision: z.number(),
-          isActive: z.boolean(),
-          isBase: z.boolean(),
-        }),
-        404: z.object({ error: z.string() }),
-      },
+      body: z.object({ enabled: z.boolean() }),
+      response: { 200: CurrencySchema, 400: z.object({ error: z.string() }), 404: z.object({ error: z.string() }), 409: z.object({ error: z.string() }) },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.update')],
-  }, async (request, reply) => {
-    const { code } = request.params;
-    const updates = request.body;
-
-    const setParts: string[] = [];
-    const params: unknown[] = [];
-    let paramIndex = 1;
-
-    if (updates.nameEn !== undefined) {
-      setParts.push(`name_en = $${paramIndex++}`);
-      params.push(updates.nameEn);
-    }
-    if (updates.nameAr !== undefined) {
-      setParts.push(`name_ar = $${paramIndex++}`);
-      params.push(updates.nameAr);
-    }
-    if (updates.symbol !== undefined) {
-      setParts.push(`symbol = $${paramIndex++}`);
-      params.push(updates.symbol);
-    }
-    if (updates.minorUnits !== undefined) {
-      setParts.push(`minor_units = $${paramIndex++}`);
-      params.push(updates.minorUnits);
-    }
-    if (updates.precision !== undefined) {
-      setParts.push(`precision = $${paramIndex++}`);
-      params.push(updates.precision);
-    }
-    if (updates.isActive !== undefined) {
-      setParts.push(`is_active = $${paramIndex++}`);
-      params.push(updates.isActive);
-    }
-    if (updates.isBase !== undefined) {
-      setParts.push(`is_base = $${paramIndex++}`);
-      params.push(updates.isBase);
-      // If setting this as base, unset others
-      if (updates.isBase) {
-        await fastify.pg.query('UPDATE currency SET is_base = false WHERE is_base = true AND code != $1', [code]);
-      }
-    }
-
-    if (setParts.length === 0) {
-      reply.code(400).send({ error: 'No valid fields to update' });
-      return;
-    }
-
-    setParts.push(`updated_at = NOW()`);
-    params.push(code);
-
-    const query = `UPDATE currency SET ${setParts.join(', ')} WHERE code = $${paramIndex} RETURNING code, name_en, name_ar, symbol, minor_units, precision, is_active, is_base`;
-    const result = await fastify.pg.query(query, params);
-
-    if (result.rows.length === 0) {
+  }, async (request: any, reply: any) => {
+    const tenantId = request.tenantContext!.tenantId;
+    const code = request.params.code.toUpperCase();
+    const current = (await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [tenantId, code])).rows[0];
+    if (!current) {
       reply.code(404).send({ error: 'Currency not found' });
       return;
     }
-
-    reply.send(result.rows[0]);
+    if (request.body.enabled) {
+      if (!current.is_active) {
+        reply.code(400).send({ error: `${code} is no longer in the currency catalogue` });
+        return;
+      }
+      await fastify.pg.query(
+        'INSERT INTO tenant_currency (tenant_id, currency_code, enabled_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [tenantId, code, request.user.userId]
+      );
+    } else {
+      if (current.entity_currency) {
+        reply.code(409).send({ error: `${code} is the base currency of one of the company's legal entities: it stays in use` });
+        return;
+      }
+      if (current.restricted_accounts > 0) {
+        const accounts = await fastify.pg.query(
+          `SELECT a.code FROM account a
+             JOIN chart_of_accounts coa ON coa.id = a.chart_of_accounts_id
+             JOIN legal_entity e ON e.id = coa.legal_entity_id
+           WHERE e.tenant_id = $1 AND a.currency_restriction = $2 AND a.is_active
+           ORDER BY a.code LIMIT 3`,
+          [tenantId, code]
+        );
+        const codes = accounts.rows.map((a: { code: string }) => a.code).join(', ');
+        const more = current.restricted_accounts > accounts.rows.length ? ` and ${current.restricted_accounts - accounts.rows.length} more` : '';
+        reply.code(409).send({ error: `${code} stays in use: accounts ${codes}${more} take only ${code}. Deactivate them first.` });
+        return;
+      }
+      if (current.cash_accounts > 0) {
+        const cash = await fastify.pg.query(
+          'SELECT code FROM cash_account WHERE tenant_id = $1 AND currency = $2 AND is_active ORDER BY code LIMIT 3',
+          [tenantId, code]
+        );
+        const codes = cash.rows.map((a: { code: string }) => a.code).join(', ');
+        const more = current.cash_accounts > cash.rows.length ? ` and ${current.cash_accounts - cash.rows.length} more` : '';
+        reply.code(409).send({ error: `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.` });
+        return;
+      }
+      if (current.consolidation_groups > 0) {
+        const groups = await fastify.pg.query(
+          `SELECT name FROM consolidation_group WHERE tenant_id = $1 AND functional_currency = $2 AND status = 'ACTIVE' ORDER BY name LIMIT 3`,
+          [tenantId, code]
+        );
+        const names = groups.rows.map((g: { name: string }) => g.name).join(', ');
+        const more = current.consolidation_groups > groups.rows.length ? ` and ${current.consolidation_groups - groups.rows.length} more` : '';
+        reply.code(409).send({ error: `${code} stays in use: consolidation groups ${names}${more} report in ${code}.` });
+        return;
+      }
+      await fastify.pg.query('DELETE FROM tenant_currency WHERE tenant_id = $1 AND currency_code = $2', [tenantId, code]);
+    }
+    reply.send(currencyOut((await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [tenantId, code])).rows[0]));
   });
 
   // ==================== EXCHANGE RATES ====================
+  //
+  // A rate is the tenant's own (entered here) or shared (tenant_id NULL: market
+  // data loaded for every tenant). Tenants read both and change only their own
+  // (row-level security, migration 20261208200000). Rates are not edited: FX
+  // revaluation runs reference the row they used.
 
-  fastify.post<{
-    Body: z.infer<typeof CreateExchangeRateSchema>;
-  }>('/exchange-rates', {
+  const RateSchema = z.object({
+    id: z.string().uuid(),
+    fromCurrency: z.string(),
+    toCurrency: z.string(),
+    rateType: z.string(),
+    rate: z.number(),
+    effectiveAt: z.string(),
+    source: z.string(),
+    sourceReference: z.string().nullable(),
+    isOfficial: z.boolean(),
+    /** Shared market data, not entered by this tenant: read-only here. */
+    shared: z.boolean(),
+    createdAt: z.string(),
+  });
+  const RATE_COLUMNS = `id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official,
+    tenant_id IS NULL AS shared, created_at`;
+  const rateOut = (r: any) => ({
+    id: r.id,
+    fromCurrency: r.from_currency,
+    toCurrency: r.to_currency,
+    rateType: r.rate_type,
+    rate: Number(r.rate),
+    effectiveAt: new Date(r.effective_at).toISOString(),
+    source: r.source,
+    sourceReference: r.source_reference,
+    isOfficial: r.is_official,
+    shared: r.shared,
+    createdAt: new Date(r.created_at).toISOString(),
+  });
+  const ErrorSchema = z.object({ error: z.string() });
+
+  fastify.post('/exchange-rates', {
     schema: {
       body: CreateExchangeRateSchema,
-      response: {
-        201: z.object({
-          id: z.string().uuid(),
-          fromCurrency: z.string(),
-          toCurrency: z.string(),
-          rateType: z.string(),
-          rate: z.number(),
-          effectiveAt: z.string(),
-          source: z.string(),
-        }),
-      },
+      response: { 201: RateSchema, 400: ErrorSchema, 409: ErrorSchema },
       tags: ['Exchange Rates'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.create')],
-  }, async (request, reply) => {
+  }, async (request: any, reply: any) => {
     const { fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference, isOfficial } = request.body;
-
-    // Validate currencies exist
-    const currencies = await fastify.pg.query(
-      'SELECT code FROM currency WHERE code IN ($1, $2)',
-      [fromCurrency, toCurrency]
-    );
-    if (currencies.rows.length !== 2) {
-      reply.code(400).send({ error: 'One or both currencies not found' });
+    if (fromCurrency === toCurrency) {
+      reply.code(400).send({ error: 'A rate is between two different currencies' });
       return;
     }
 
-    const result = await fastify.pg.query(
-      `INSERT INTO exchange_rate (from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_by, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-       RETURNING id, from_currency, to_currency, rate_type, rate, effective_at, source`,
-      [fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference || null, isOfficial, (request as any).user.userId]
-    );
+    const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [fromCurrency, toCurrency]);
+    if (notInUse.length > 0) {
+      reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      return;
+    }
 
-    reply.code(201).send(result.rows[0]);
+    try {
+      const result = await fastify.pg.query(
+        `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+         RETURNING ${RATE_COLUMNS}`,
+        [request.tenantContext!.tenantId, fromCurrency, toCurrency, rateType, rate, effectiveAt, source,
+          sourceReference?.trim() || null, isOfficial, request.user.userId]
+      );
+      reply.code(201).send(rateOut(result.rows[0]));
+    } catch (error: any) {
+      if (error?.code === '23505') {
+        reply.code(409).send({ error: `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}` });
+        return;
+      }
+      throw error;
+    }
   });
 
   fastify.get('/exchange-rates', {
     schema: {
       querystring: ExchangeRateQuerySchema,
-      response: {
-        200: z.object({
-          rates: z.array(z.object({
-            id: z.string().uuid(),
-            fromCurrency: z.string(),
-            toCurrency: z.string(),
-            rateType: z.string(),
-            rate: z.number(),
-            effectiveAt: z.string(),
-            source: z.string(),
-            sourceReference: z.string().nullable(),
-            isOfficial: z.boolean(),
-            createdAt: z.string(),
-          })),
-          nextCursor: z.string().uuid().nullable(),
-        }),
-      },
+      response: { 200: z.object({ rates: z.array(RateSchema), nextCursor: z.string().uuid().nullable() }) },
       tags: ['Exchange Rates'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
+    preHandler: [requirePermission('masterdata.exchangerate.read')],
+  }, async (request: any, reply: any) => {
     const { fromCurrency, toCurrency, rateType, effectiveFrom, effectiveTo, limit, cursor } = request.query;
-
-    let query = `
-      SELECT id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at
-      FROM exchange_rate
-      WHERE 1=1
-    `;
+    // Row-level security limits this to the tenant's own and the shared rates.
+    let query = `SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE true`;
     const params: unknown[] = [];
-
-    if (fromCurrency) {
-      params.push(fromCurrency);
-      query += ` AND from_currency = $${params.length}`;
-    }
-    if (toCurrency) {
-      params.push(toCurrency);
-      query += ` AND to_currency = $${params.length}`;
-    }
-    if (rateType) {
-      params.push(rateType);
-      query += ` AND rate_type = $${params.length}`;
-    }
-    if (effectiveFrom) {
-      params.push(effectiveFrom);
-      query += ` AND effective_at >= $${params.length}`;
-    }
-    if (effectiveTo) {
-      params.push(effectiveTo);
-      query += ` AND effective_at <= $${params.length}`;
-    }
-
+    const filter = (sql: string, value: unknown) => {
+      params.push(value);
+      query += ` AND ${sql.replace('?', `$${params.length}`)}`;
+    };
+    if (fromCurrency) filter('from_currency = ?', fromCurrency);
+    if (toCurrency) filter('to_currency = ?', toCurrency);
+    if (rateType) filter('rate_type = ?', rateType);
+    if (effectiveFrom) filter('effective_at >= ?', effectiveFrom);
+    if (effectiveTo) filter('effective_at <= ?', effectiveTo);
+    // Latest first; on the same instant the tenant's own rate before a shared one.
+    // The cursor is the last rate's id: the next page starts after its sort key.
     if (cursor) {
-      params.push(cursor);
-      query += ` AND id > $${params.length}`;
+      filter(`(effective_at, tenant_id IS NOT NULL, id) <
+        (SELECT c.effective_at, c.tenant_id IS NOT NULL, c.id FROM exchange_rate c WHERE c.id = ?)`, cursor);
     }
-
-    query += ` ORDER BY effective_at DESC, id LIMIT $${params.length + 1}`;
+    query += ` ORDER BY effective_at DESC, (tenant_id IS NOT NULL) DESC, id DESC LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
     const rates = result.rows.slice(0, limit);
-    const nextCursor = result.rows.length > limit ? rates[rates.length - 1].id : null;
-
     reply.send({
-      rates: rates.map(r => ({
-        id: r.id,
-        fromCurrency: r.from_currency,
-        toCurrency: r.to_currency,
-        rateType: r.rate_type,
-        rate: Number(r.rate),
-        effectiveAt: r.effective_at,
-        source: r.source,
-        sourceReference: r.source_reference,
-        isOfficial: r.is_official,
-        createdAt: r.created_at,
-      })),
-      nextCursor,
+      rates: rates.map(rateOut),
+      nextCursor: result.rows.length > limit ? rates[rates.length - 1].id : null,
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof ExchangeRateParamsSchema>;
-  }>('/exchange-rates/:id', {
+  fastify.get('/exchange-rates/:id', {
     schema: {
       params: ExchangeRateParamsSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          fromCurrency: z.string(),
-          toCurrency: z.string(),
-          rateType: z.string(),
-          rate: z.number(),
-          effectiveAt: z.string(),
-          source: z.string(),
-          sourceReference: z.string().nullable(),
-          isOfficial: z.boolean(),
-          createdAt: z.string(),
-        }),
-        404: z.object({ error: z.string() }),
-      },
+      response: { 200: RateSchema, 404: ErrorSchema },
       tags: ['Exchange Rates'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request, reply) => {
-    const { id } = request.params;
-
-    const result = await fastify.pg.query(
-      'SELECT id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at FROM exchange_rate WHERE id = $1',
-      [id]
-    );
-
+    preHandler: [requirePermission('masterdata.exchangerate.read')],
+  }, async (request: any, reply: any) => {
+    const result = await fastify.pg.query(`SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE id = $1`, [request.params.id]);
     if (result.rows.length === 0) {
       reply.code(404).send({ error: 'Exchange rate not found' });
       return;
     }
+    reply.send(rateOut(result.rows[0]));
+  });
 
-    const r = result.rows[0];
-    reply.send({
-      id: r.id,
-      fromCurrency: r.from_currency,
-      toCurrency: r.to_currency,
-      rateType: r.rate_type,
-      rate: Number(r.rate),
-      effectiveAt: r.effective_at,
-      source: r.source,
-      sourceReference: r.source_reference,
-      isOfficial: r.is_official,
-      createdAt: r.created_at,
-    });
+  // Removes a rate the tenant entered by mistake, unless a revaluation or a document used it.
+  fastify.delete('/exchange-rates/:id', {
+    schema: {
+      params: ExchangeRateParamsSchema,
+      response: { 204: z.null(), 403: ErrorSchema, 404: ErrorSchema, 409: ErrorSchema },
+      tags: ['Exchange Rates'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requirePermission('masterdata.exchangerate.update')],
+  }, async (request: any, reply: any) => {
+    const found = await fastify.pg.query('SELECT tenant_id IS NULL AS shared FROM exchange_rate WHERE id = $1', [request.params.id]);
+    if (found.rows.length === 0) {
+      reply.code(404).send({ error: 'Exchange rate not found' });
+      return;
+    }
+    if (found.rows[0].shared) {
+      reply.code(403).send({ error: 'This is a shared rate: it cannot be deleted by a company' });
+      return;
+    }
+    const used = await fastify.pg.query(RATE_USED_SQL, [request.params.id]);
+    if (used.rows.length > 0) {
+      reply.code(409).send({ error: RATE_USED_ERROR });
+      return;
+    }
+    await fastify.pg.query('DELETE FROM exchange_rate WHERE id = $1', [request.params.id]);
+    reply.code(204).send(null);
   });
 
   // ==================== TAX CODES ====================
 
-  fastify.post<{
-    Params: z.infer<typeof CreateTaxCodeSchema>;
-  }>('/entities/:entityId/tax-codes', {
+  fastify.post('/entities/:entityId/tax-codes', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       body: CreateTaxCodeSchema,
@@ -627,9 +528,7 @@ export async function masterdataRoutes(fastify: any) {
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof TaxCodeParamsSchema>;
-  }>('/tax-codes/:id', {
+  fastify.get('/tax-codes/:id', {
     schema: {
       params: TaxCodeParamsSchema,
       response: {

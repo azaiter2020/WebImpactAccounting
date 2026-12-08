@@ -1,0 +1,75 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../test/fixtures.js';
+import { eachJob } from './queue.js';
+
+describe('eachJob', () => {
+  it('handles every job of a batch, in order, with its data', async () => {
+    const seen: number[] = [];
+    await eachJob(async (data: { n: number }) => { seen.push(data.n); })([{ data: { n: 1 } }, { data: { n: 2 } }, { data: { n: 3 } }]);
+    expect(seen).toEqual([1, 2, 3]);
+  });
+
+  it('fails the batch when a job fails', async () => {
+    const seen: number[] = [];
+    const worker = eachJob(async (data: { n: number }) => {
+      if (data.n === 2) throw new Error('job 2 failed');
+      seen.push(data.n);
+    });
+    await expect(worker([{ data: { n: 1 } }, { data: { n: 2 } }, { data: { n: 3 } }])).rejects.toThrow('job 2 failed');
+    expect(seen).toEqual([1]);
+  });
+
+  it('accepts an empty batch', async () => {
+    await expect(eachJob(async () => { throw new Error('not called'); })([])).resolves.toBeUndefined();
+  });
+});
+
+describe.skipIf(!integrationEnabled)('background jobs', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let token: string;
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('queue-jobs');
+    token = (await login(app, (await data.user('queue-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  /** Waits for the queue worker to finish a job's row. */
+  async function completed(table: 'data_import' | 'data_export', id: string) {
+    for (let i = 0; i < 100; i++) {
+      const row = (await data.owner.query(`SELECT * FROM ${table} WHERE id = $1`, [id])).rows[0];
+      if (row.status !== 'QUEUED') return row;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(`${table} ${id} was never picked up`);
+  }
+
+  it('runs a queued data import', async () => {
+    const res = await call(app, 'POST', '/integrations/imports', {
+      token, body: { type: 'JOURNALS', format: 'CSV', legalEntityId: T.entityId, idempotencyKey: randomUUID() },
+    });
+    expect(res.status).toBe(202);
+    expect(res.body.status).toBe('QUEUED');
+    const row = await completed('data_import', res.body.id);
+    expect(row).toMatchObject({ status: 'COMPLETED', summary: { queued: true } });
+  });
+
+  it('runs a queued data export', async () => {
+    const res = await call(app, 'POST', '/integrations/exports', {
+      token, body: { type: 'TRIAL_BALANCE', format: 'JSON', legalEntityId: T.entityId, idempotencyKey: randomUUID() },
+    });
+    expect(res.status).toBe(202);
+    expect(res.body.status).toBe('QUEUED');
+    expect((await completed('data_export', res.body.id)).status).toBe('COMPLETED');
+  });
+});

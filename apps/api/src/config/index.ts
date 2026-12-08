@@ -1,11 +1,23 @@
 import { z } from 'zod';
+import { config as loadDotenv } from 'dotenv';
+import { fileURLToPath } from 'node:url';
+
+// Load the repo-root .env before validating. Resolved relative to this module (src/config or
+// dist/config) so it works from any working directory. Existing env vars take precedence.
+// Bundled builds (the worker image) have no module URL; containers get real env vars.
+if (import.meta.url) {
+  loadDotenv({ path: fileURLToPath(new URL('../../../../.env', import.meta.url)) });
+}
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3001),
   HOST: z.string().default('0.0.0.0'),
 
+  // Privileged owner connection: migrations, background jobs, auth lookups, platform admin.
   DATABASE_URL: z.string().url(),
+  // RLS-restricted role (no SUPERUSER/BYPASSRLS) used for all tenant requests.
+  DATABASE_APP_URL: z.string().url(),
   REDIS_URL: z.string().url(),
 
   JWT_SECRET: z.string().min(32),
@@ -26,6 +38,21 @@ const EnvSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
 
   SWAGGER_ENABLED: z.coerce.boolean().default(true),
+
+  // Email (services/email.ts). MAIL_TRANSPORT: smtp sends through SMTP_URL; log writes
+  // each email to the log instead (the default in development); none leaves emails
+  // queued (the default in test and production until SMTP is set up).
+  MAIL_TRANSPORT: z.enum(['none', 'log', 'smtp']).optional(),
+  // e.g. smtps://user:password@smtp.example.com:465 (TLS is verified).
+  SMTP_URL: z.string().url().optional(),
+  MAIL_FROM: z.string().default('Impact ERP <no-reply@impact-erp.local>'),
+  // Where links in emails point; defaults to CORS_ORIGIN (the web app).
+  APP_URL: z.string().url().optional(),
+
+  // Exchange-rate feed (modules/platform/rate-feed.ts): the registered provider to
+  // load shared rates from each weekday: 'ecb' (European Central Bank reference
+  // rates). Unset or 'none': no feed.
+  EXCHANGE_RATE_FEED_PROVIDER: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

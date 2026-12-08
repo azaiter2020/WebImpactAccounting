@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
 import { createClient, RedisClientType } from 'redis';
 import { getEnv } from '../config/index.js';
@@ -8,7 +9,7 @@ declare module 'fastify' {
   }
 }
 
-async function redisPlugin(fastify: any) {
+async function redisPlugin(fastify: FastifyInstance) {
   const env = getEnv();
   const client = createClient({
     url: env.REDIS_URL,

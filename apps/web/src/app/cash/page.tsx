@@ -1,25 +1,27 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
+import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type Reconciliation = { asOfDate: string; ar: { invoiceCount: number; openBalance: string }; ap: { invoiceCount: number; openBalance: string } };
 
 export default function CashPage() {
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId } = useSession();
 
-  async function loadReconciliation() {
+  const loadReconciliation = useCallback(async () => {
     if (!entityId) return;
     const response = await fetch(`/api/v1/entities/${entityId}/ar-ap-reconciliation`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       cache: 'no-store',
     });
     if (response.ok) setReconciliation(await response.json());
-  }
+  }, [entityId, token]);
 
-  useEffect(() => { void loadReconciliation(); }, [entityId, token]);
+  useEffect(() => { void loadReconciliation(); }, [loadReconciliation]);
 
   async function refresh() {
     setMessage('');
@@ -29,10 +31,10 @@ export default function CashPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar"><div className="brand">Impact ERP</div><nav className="nav"><a href="/ar">Receivables</a><a href="/ap">Payables</a><a className="active" href="/cash">Cash</a><a href="/inventory">Inventory</a></nav></aside>
+      <Sidebar active="cash" />
       <main className="main">
         <div className="topbar"><h1>Cash and Reconciliation</h1><span className="status">Treasury</span></div>
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {message && <p className="success">{message}</p>}
         <section className="cards">
           <div className="card"><h2>AR open invoices</h2><strong>{reconciliation?.ar.invoiceCount ?? 0}</strong></div>

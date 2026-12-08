@@ -1,0 +1,160 @@
+import type { FastifyInstance } from 'fastify';
+/**
+ * Email delivery from the email_message outbox (migration 20261208180000).
+ *
+ * Producers (the period close reminders) add PENDING rows in their own
+ * transaction. The email_delivery worker (plugins/queue.ts) claims due rows,
+ * sends them through the configured transport and records the outcome: SENT;
+ * PENDING again with back-off after a failure; FAILED after MAX_ATTEMPTS; or
+ * CANCELLED when the notification it was for is gone or the person no longer
+ * belongs to the company.
+ */
+import { getEnv, type Env } from '../config/index.js';
+
+export interface OutgoingEmail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export interface EmailTransport {
+  /** Recorded in email_message.delivered_via. */
+  name: string;
+  send(email: OutgoingEmail & { from: string }): Promise<void>;
+}
+
+export const MAX_ATTEMPTS = 5;
+/** Minutes to wait after the nth failed attempt. */
+const RETRY_MINUTES = [5, 15, 60, 240];
+/** A claimed email not finished by then (the worker stopped) is tried again. */
+const CLAIM_MINUTES = 10;
+const BATCH = 50;
+
+export function retryDelayMinutes(attempts: number): number {
+  return RETRY_MINUTES[Math.min(Math.max(attempts, 1), RETRY_MINUTES.length) - 1]!;
+}
+
+/** The transport setting, with its default for the environment. */
+export function mailTransportSetting(env: Pick<Env, 'NODE_ENV' | 'MAIL_TRANSPORT'>): 'none' | 'log' | 'smtp' {
+  return env.MAIL_TRANSPORT ?? (env.NODE_ENV === 'development' ? 'log' : 'none');
+}
+
+/** Where links in emails point. */
+export function appUrl(env: Pick<Env, 'APP_URL' | 'CORS_ORIGIN'> = getEnv()): string {
+  return (env.APP_URL ?? env.CORS_ORIGIN.split(',')[0]!.trim()).replace(/\/+$/, '');
+}
+
+/** Writes each email to the log instead of sending it (development). */
+export function logTransport(log: { info: (obj: object, msg: string) => void }): EmailTransport {
+  return {
+    name: 'log',
+    async send(email) {
+      log.info({ to: email.to, subject: email.subject, text: email.text }, 'Email (MAIL_TRANSPORT=log: not sent)');
+    },
+  };
+}
+
+/**
+ * Sends through SMTP_URL with nodemailer, loaded only when this transport is chosen.
+ * TLS certificates are verified (nodemailer's default; not overridable here).
+ */
+export async function smtpTransport(smtpUrl: string): Promise<EmailTransport> {
+  let nodemailer: any;
+  try {
+    const moduleName = 'nodemailer';
+    nodemailer = await import(moduleName);
+  } catch {
+    throw new Error('MAIL_TRANSPORT=smtp needs the nodemailer package: npm install nodemailer -w apps/api');
+  }
+  const transporter = (nodemailer.default ?? nodemailer).createTransport(smtpUrl);
+  return {
+    name: 'smtp',
+    async send(email) {
+      await transporter.sendMail({ from: email.from, to: email.to, subject: email.subject, text: email.text });
+    },
+  };
+}
+
+/** The configured transport, or null when emails stay queued (MAIL_TRANSPORT=none). */
+export async function createEmailTransport(
+  env: Pick<Env, 'NODE_ENV' | 'MAIL_TRANSPORT' | 'SMTP_URL'>,
+  log: { info: (obj: object, msg: string) => void }
+): Promise<EmailTransport | null> {
+  const setting = mailTransportSetting(env);
+  if (setting === 'none') return null;
+  if (setting === 'log') return logTransport(log);
+  if (!env.SMTP_URL) throw new Error('MAIL_TRANSPORT=smtp needs SMTP_URL');
+  return smtpTransport(env.SMTP_URL);
+}
+
+export interface DeliveryResult {
+  sent: number;
+  retrying: number;
+  failed: number;
+  cancelled: number;
+}
+
+/**
+ * Sends the emails that are due. Runs on the owner connection (all tenants);
+ * `tenantId` limits it to one (tests). Safe to run concurrently: rows are claimed
+ * with SKIP LOCKED and a claim lasts CLAIM_MINUTES.
+ */
+export async function deliverPendingEmails(
+  fastify: FastifyInstance, transport: EmailTransport, options: { tenantId?: string; from?: string; limit?: number } = {}
+): Promise<DeliveryResult> {
+  const result: DeliveryResult = { sent: 0, retrying: 0, failed: 0, cancelled: 0 };
+  const from = options.from ?? getEnv().MAIL_FROM;
+  const db = fastify.pg.system;
+
+  // No longer worth sending: the notification is gone (period closed) or the person
+  // is no longer an active member.
+  const cancelled = await db.query(
+    `UPDATE email_message e SET status = 'CANCELLED', updated_at = now(),
+       last_error = CASE WHEN e.notification_id IS NULL THEN 'The notification no longer exists'
+                         ELSE 'The recipient is no longer an active member' END
+     WHERE e.status = 'PENDING' AND ($1::uuid IS NULL OR e.tenant_id = $1::uuid)
+       AND (e.notification_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM membership m JOIN "user" u ON u.id = m.user_id
+         WHERE m.user_id = e.user_id AND m.tenant_id = e.tenant_id AND m.status = 'ACTIVE' AND u.status = 'ACTIVE'))
+     RETURNING e.id`,
+    [options.tenantId ?? null]
+  );
+  result.cancelled = cancelled.rows.length;
+
+  const claimed = await db.query(
+    `WITH due AS (
+       SELECT id FROM email_message
+       WHERE status = 'PENDING' AND next_attempt_at <= now() AND ($1::uuid IS NULL OR tenant_id = $1::uuid)
+       ORDER BY next_attempt_at
+       LIMIT $2
+       FOR UPDATE SKIP LOCKED
+     )
+     UPDATE email_message e SET attempts = e.attempts + 1, next_attempt_at = now() + make_interval(mins => $3), updated_at = now()
+     FROM due WHERE e.id = due.id
+     RETURNING e.id, e.to_address, e.subject, e.body_text, e.attempts`,
+    [options.tenantId ?? null, options.limit ?? BATCH, CLAIM_MINUTES]
+  );
+
+  for (const email of claimed.rows) {
+    try {
+      await transport.send({ from, to: email.to_address, subject: email.subject, text: email.body_text });
+      await db.query(
+        `UPDATE email_message SET status = 'SENT', sent_at = now(), delivered_via = $2, last_error = NULL, updated_at = now() WHERE id = $1`,
+        [email.id, transport.name]
+      );
+      result.sent++;
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+      const giveUp = email.attempts >= MAX_ATTEMPTS;
+      await db.query(
+        `UPDATE email_message SET status = $2, last_error = $3, updated_at = now(),
+           next_attempt_at = now() + make_interval(mins => $4)
+         WHERE id = $1`,
+        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts)]
+      );
+      fastify.log.warn({ emailId: email.id, attempts: email.attempts, giveUp, error: message }, 'Email delivery failed');
+      if (giveUp) result.failed++; else result.retrying++;
+    }
+  }
+  return result;
+}

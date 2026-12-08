@@ -56,7 +56,17 @@ export interface Account {
   blockedForPosting: boolean;
   reconciliationRequired: boolean;
   currencyRestriction: CurrencyCode | null;
-  cashFlowClassification: 'OPERATING' | 'INVESTING' | 'FINANCING';
+  /** CASH (assets only) or the activity its movements belong to; null when not classified yet. */
+  cashFlowClassification: 'CASH' | 'OPERATING' | 'INVESTING' | 'FINANCING' | null;
+  /** Assets and liabilities only; null when not classified yet. */
+  balanceSheetClassification: 'CURRENT' | 'NON_CURRENT' | null;
+  /** Revenue and expense accounts only; null on an expense account when not classified yet. */
+  plClassification:
+    | 'REVENUE' | 'OTHER_INCOME' | 'FINANCE_INCOME'
+    | 'COST_OF_SALES' | 'DISTRIBUTION' | 'ADMINISTRATIVE' | 'OTHER_EXPENSES' | 'FINANCE_COSTS' | 'INCOME_TAX'
+    | null;
+  /** Equity reserves holding other comprehensive income only; null otherwise. */
+  ociClassification: 'NOT_RECLASSIFIED' | 'MAY_BE_RECLASSIFIED' | null;
   intercompanyDesignation: boolean;
   dimensionRequirements: Array<{ dimension: string; required: boolean }>;
   taxReportingMappings: Record<string, unknown>;
@@ -99,6 +109,18 @@ export interface JournalHeader {
   reversedBy: UUID | null;
   reversedAt: UtcDateTime | null;
   reversalJournalId: UUID | null;
+  /** Set on a reversal journal: the journal it reverses. */
+  reversesJournalId: UUID | null;
+  rejectedBy: UUID | null;
+  rejectedAt: UtcDateTime | null;
+  rejectionReason: string | null;
+  cancelledBy: UUID | null;
+  cancelledAt: UtcDateTime | null;
+  cancellationReason: string | null;
+  lastEditedBy: UUID | null;
+  lastEditedAt: UtcDateTime | null;
+  /** Raised by one on every change; send it back when editing (optimistic concurrency). */
+  version: number;
   reversalReason: string | null;
 }
 
@@ -228,10 +250,13 @@ export const createAccount = (chartOfAccountsId: UUID, overrides: Partial<Accoun
     reconciliationRequired: false,
     currencyRestriction: null,
     cashFlowClassification: 'OPERATING',
+    balanceSheetClassification: null,
+    plClassification: null,
+    ociClassification: null,
     intercompanyDesignation: false,
     dimensionRequirements: [],
     taxReportingMappings: {},
-    openingBalance: 0 as Money,
+    openingBalance: Money.ZERO,
     openingBalanceCurrency: createCurrencyCode('LBP'),
     sortOrder: faker.number.int({ min: 1, max: 1000 }),
     createdAt: createUtcDateTime(new Date('2026-01-01T00:00:00Z')),
@@ -298,24 +323,26 @@ export const createBalancedJournal = (
   legalEntityId: UUID,
   lineCount: number = 2
 ): { header: JournalHeader; lines: JournalLine[] } => {
+  // All lines belong to the header created below.
+  const journalId = createUuid();
   const lines: JournalLine[] = [];
-  let totalDebit = 0;
-  let totalCredit = 0;
+  let totalDebit: Money = Money.ZERO;
+  let totalCredit: Money = Money.ZERO;
 
   for (let i = 0; i < lineCount - 1; i++) {
     const isDebit = faker.datatype.boolean();
-    const amount = faker.number.float({ min: 1, max: 10000 });
+    const amount = faker.number.float({ min: 1, max: 10000, fractionDigits: 2 });
     if (isDebit) {
-      totalDebit += amount;
+      totalDebit = Money.add(totalDebit, amount);
       lines.push({
         id: createUuid(),
-        journalId: createUuid(),
+        journalId,
         lineNumber: i + 1,
         accountId: createUuid(),
         debitTxn: amount,
         creditTxn: null,
-        debitFunc: amount as Money,
-        creditFunc: 0 as Money,
+        debitFunc: Money.of(amount),
+        creditFunc: Money.ZERO,
         currency: createCurrencyCode('LBP'),
         exchangeRate: 1,
         customerId: null,
@@ -335,16 +362,16 @@ export const createBalancedJournal = (
         sourceLineReference: null,
       });
     } else {
-      totalCredit += amount;
+      totalCredit = Money.add(totalCredit, amount);
       lines.push({
         id: createUuid(),
-        journalId: createUuid(),
+        journalId,
         lineNumber: i + 1,
         accountId: createUuid(),
         debitTxn: null,
         creditTxn: amount,
-        debitFunc: 0 as Money,
-        creditFunc: amount as Money,
+        debitFunc: Money.ZERO,
+        creditFunc: Money.of(amount),
         currency: createCurrencyCode('LBP'),
         exchangeRate: 1,
         customerId: null,
@@ -366,18 +393,19 @@ export const createBalancedJournal = (
     }
   }
 
-  const balance = totalDebit - totalCredit;
+  // Exact decimal arithmetic, so the balancing line closes the journal exactly.
+  const balance = Money.sub(totalDebit, totalCredit);
   const lastLineNum = lineCount;
-  if (balance > 0) {
+  if (Money.isPositive(balance)) {
     lines.push({
       id: createUuid(),
-      journalId: createUuid(),
+      journalId,
       lineNumber: lastLineNum,
       accountId: createUuid(),
       debitTxn: null,
-      creditTxn: balance,
-      debitFunc: 0 as Money,
-      creditFunc: balance as Money,
+      creditTxn: Money.toNumber(balance),
+      debitFunc: Money.ZERO,
+      creditFunc: balance,
       currency: createCurrencyCode('LBP'),
       exchangeRate: 1,
       customerId: null,
@@ -396,16 +424,16 @@ export const createBalancedJournal = (
       descriptionAr: null,
       sourceLineReference: null,
     });
-  } else if (balance < 0) {
+  } else if (Money.isNegative(balance)) {
     lines.push({
       id: createUuid(),
-      journalId: createUuid(),
+      journalId,
       lineNumber: lastLineNum,
       accountId: createUuid(),
-      debitTxn: Math.abs(balance),
+      debitTxn: Money.toNumber(Money.abs(balance)),
       creditTxn: null,
-      debitFunc: Math.abs(balance) as Money,
-      creditFunc: 0 as Money,
+      debitFunc: Money.abs(balance),
+      creditFunc: Money.ZERO,
       currency: createCurrencyCode('LBP'),
       exchangeRate: 1,
       customerId: null,
@@ -428,7 +456,7 @@ export const createBalancedJournal = (
 
   return {
     header: {
-      id: createUuid(),
+      id: journalId,
       tenantId: createUuid(),
       legalEntityId,
       journalNumber: `JE-${faker.number.int({ min: 100000, max: 999999 })}`,
@@ -457,6 +485,16 @@ export const createBalancedJournal = (
       reversedBy: null,
       reversedAt: null,
       reversalJournalId: null,
+      reversesJournalId: null,
+      rejectedBy: null,
+      rejectedAt: null,
+      rejectionReason: null,
+      cancelledBy: null,
+      cancelledAt: null,
+      cancellationReason: null,
+      lastEditedBy: null,
+      lastEditedAt: null,
+      version: 1,
       reversalReason: null,
     },
     lines,
@@ -493,6 +531,16 @@ export const createJournalHeader = (legalEntityId: UUID, overrides: Partial<Jour
   reversedBy: null,
   reversedAt: null,
   reversalJournalId: null,
+  reversesJournalId: null,
+  rejectedBy: null,
+  rejectedAt: null,
+  rejectionReason: null,
+  cancelledBy: null,
+  cancelledAt: null,
+  cancellationReason: null,
+  lastEditedBy: null,
+  lastEditedAt: null,
+  version: 1,
   reversalReason: null,
   ...overrides,
 });
@@ -507,8 +555,8 @@ export const createJournalLine = (journalId: UUID, accountId: UUID, overrides: P
     accountId,
     debitTxn: isDebit ? amount : null,
     creditTxn: isDebit ? null : amount,
-    debitFunc: isDebit ? amount as Money : 0 as Money,
-    creditFunc: isDebit ? 0 as Money : amount as Money,
+    debitFunc: isDebit ? Money.of(amount) : Money.ZERO,
+    creditFunc: isDebit ? Money.ZERO : Money.of(amount),
     currency: createCurrencyCode('LBP'),
     exchangeRate: 1,
     customerId: null,

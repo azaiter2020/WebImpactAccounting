@@ -1,8 +1,8 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { UUID } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext } from '../../middleware/tenant-context.js';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
 const CreateTenantSchema = z.object({
   name: z.string().min(1).max(255),
@@ -19,13 +19,15 @@ const UpdateTenantSchema = z.object({
 });
 
 const TenantParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
-export async function platformRoutes(fastify: FastifyInstance) {
-  // All platform routes require platform_operator role
+export async function platformRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  // All platform routes require the platform_operator role, as held now (not the token's copy).
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
+    await requireCurrentAccess(request, reply);
     const user = (request as any).user;
     if (!user.roles.includes('platform_operator')) {
       reply.code(403).send({ error: 'Platform operator access required' });
@@ -41,7 +43,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
       body: CreateTenantSchema,
       response: {
         201: z.object({
-          id: z.string().uuid(),
+          id: z.guid(),
           name: z.string(),
           legalName: z.string().nullable(),
           plan: z.string(),
@@ -56,7 +58,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     const { name, legalName, plan } = request.body;
 
-    const tenant = await fastify.pg.transaction(async (client) => {
+    const tenant = await fastify.pg.system.transaction(async (client) => {
       const result = await client.query(
         `INSERT INTO tenant (name, legal_name, plan, status, created_at, updated_at)
          VALUES ($1, $2, $3, 'ACTIVE', NOW(), NOW())
@@ -81,20 +83,20 @@ export async function platformRoutes(fastify: FastifyInstance) {
     schema: {
       querystring: z.object({
         limit: z.coerce.number().min(1).max(100).default(50),
-        cursor: z.string().uuid().optional(),
+        cursor: z.guid().optional(),
         status: z.enum(['ACTIVE', 'SUSPENDED', 'CANCELLED']).optional(),
       }),
       response: {
         200: z.object({
           tenants: z.array(z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             name: z.string(),
             legalName: z.string().nullable(),
             plan: z.string(),
             status: z.string(),
             createdAt: z.string(),
           })),
-          nextCursor: z.string().uuid().nullable(),
+          nextCursor: z.guid().nullable(),
         }),
       },
       tags: ['Tenants'],
@@ -120,7 +122,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
     query += ` ORDER BY id LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
-    const result = await fastify.pg.query(query, params);
+    const result = await fastify.pg.system.query(query, params);
     const tenants = result.rows.slice(0, limit);
     const nextCursor = result.rows.length > limit ? tenants[tenants.length - 1].id : null;
 
@@ -145,7 +147,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
       params: TenantParamsSchema,
       response: {
         200: z.object({
-          id: z.string().uuid(),
+          id: z.guid(),
           name: z.string(),
           legalName: z.string().nullable(),
           plan: z.string(),
@@ -163,7 +165,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     const { id } = request.params;
 
-    const result = await fastify.pg.query(
+    const result = await fastify.pg.system.query(
       'SELECT id, name, legal_name, plan, status, settings, created_at, updated_at FROM tenant WHERE id = $1',
       [id]
     );
@@ -196,7 +198,7 @@ export async function platformRoutes(fastify: FastifyInstance) {
       body: UpdateTenantSchema,
       response: {
         200: z.object({
-          id: z.string().uuid(),
+          id: z.guid(),
           name: z.string(),
           legalName: z.string().nullable(),
           plan: z.string(),
@@ -245,10 +247,10 @@ export async function platformRoutes(fastify: FastifyInstance) {
     }
 
     setParts.push(`updated_at = NOW()`);
-    params.push(request.params.id);
+    params.push(id);
 
     const query = `UPDATE tenant SET ${setParts.join(', ')} WHERE id = $${paramIndex} RETURNING id, name, legal_name, plan, status, settings, updated_at`;
-    const result = await fastify.pg.query(query, params);
+    const result = await fastify.pg.system.query(query, params);
 
     if (result.rows.length === 0) {
       reply.code(404).send({ error: 'Tenant not found' });

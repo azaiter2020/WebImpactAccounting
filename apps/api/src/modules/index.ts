@@ -8,3 +8,4 @@ export { arApCashRoutes } from './ar-ap-cash/routes.js';
 export { salesProcurementInventoryRoutes } from './sales-procurement-inventory/routes.js';
 export { assetsTaxPayrollProjectsRoutes } from './assets-tax-payroll-projects/routes.js';
 export { consolidationReportingIntegrationsRoutes } from './consolidation-reporting-integrations/routes.js';
+export { notificationRoutes } from './notifications/routes.js';

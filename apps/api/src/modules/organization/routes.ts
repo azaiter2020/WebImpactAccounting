@@ -1,10 +1,10 @@
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { UUID, CurrencyCode, BusinessDate } from '@impact-erp/domain';
-import { authenticateToken, requirePermission } from '../../middleware/auth.js';
-import { requireTenantContext, requireEntityContext } from '../../middleware/tenant-context.js';
-
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { closeChecklistRoutes } from './close-checklist.js';
+import { fiscalYearRoutes } from './fiscal-years.js';
+import { periodRoutes } from './periods.js';
+import { reopenRequestRoutes } from './reopen-requests.js';
 
 const CreateEntitySchema = z.object({
   name: z.string().min(1).max(255),
@@ -33,17 +33,15 @@ const EntityParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
+// For /entities/:entityId/... routes (guid: seeded ids aren't RFC 4122 UUIDs).
+const EntityIdParamsSchema = z.object({
+  entityId: z.guid(),
+});
+
 const CreateBranchSchema = z.object({
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
   address: z.record(z.string(), z.unknown()).optional(),
-});
-
-const UpdateBranchSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
-  nameAr: z.string().max(255).optional().nullable(),
-  address: z.record(z.string(), z.unknown()).optional().nullable(),
-  isActive: z.boolean().optional(),
 });
 
 const BranchParamsSchema = z.object({
@@ -58,33 +56,9 @@ const CreateDimensionSchema = z.object({
   departmentId: z.string().uuid().optional().nullable(),
 });
 
-const UpdateDimensionSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
-  nameAr: z.string().max(255).optional().nullable(),
-  code: z.string().max(50).optional().nullable(),
-  departmentId: z.string().uuid().optional().nullable(),
-  isActive: z.boolean().optional(),
-});
-
 const DimensionParamsSchema = z.object({
   entityId: z.string().uuid(),
   id: z.string().uuid(),
-});
-
-const CreatePeriodSchema = z.object({
-  fiscalCalendarId: z.string().uuid(),
-  periodNumber: z.number().int().min(1).max(13),
-  name: z.string().max(100).optional(),
-  startDate: dateSchema,
-  endDate: dateSchema,
-});
-
-const PeriodParamsSchema = z.object({
-  id: z.string().uuid(),
-});
-
-const ClosePeriodSchema = z.object({
-  force: z.boolean().default(false),
 });
 
 export async function organizationRoutes(fastify: any) {
@@ -96,9 +70,7 @@ export async function organizationRoutes(fastify: any) {
   // ==================== LEGAL ENTITIES ====================
 
   // Create legal entity
-  fastify.post<{
-    Body: z.infer<typeof CreateEntitySchema>;
-  }>('/entities', {
+  fastify.post('/entities', {
     schema: {
       body: CreateEntitySchema,
       response: {
@@ -124,7 +96,7 @@ export async function organizationRoutes(fastify: any) {
         `INSERT INTO legal_entity (tenant_id, name, legal_name, registration_number, tax_id, base_currency, fiscal_year_start, coa_template, status, settings, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9, NOW(), NOW())
          RETURNING id, name, legal_name, base_currency, status, created_at`,
-        [request.tenantContext!.tenantId, name, legalName, registrationNumber || null, taxId || null, baseCurrency, fiscalYearStart, coaTemplate || null, JSON.stringify(settings || {})]
+        [tenantId, name, legalName, registrationNumber || null, taxId || null, baseCurrency, fiscalYearStart, coaTemplate || null, JSON.stringify(settings || {})]
       );
       return result.rows[0];
     });
@@ -169,7 +141,7 @@ export async function organizationRoutes(fastify: any) {
     const tenantId = request.tenantContext!.tenantId;
 
     let query = 'SELECT id, name, legal_name, base_currency, status, created_at FROM legal_entity WHERE tenant_id = $1';
-    const params: unknown[] = [request.tenantContext!.tenantId];
+    const params: unknown[] = [tenantId];
 
     if (status) {
       params.push(status);
@@ -202,9 +174,7 @@ export async function organizationRoutes(fastify: any) {
   });
 
   // Get legal entity
-  fastify.get<{
-    Params: z.infer<typeof EntityParamsSchema>;
-  }>('/entities/:id', {
+  fastify.get('/entities/:id', {
     schema: {
       params: EntityParamsSchema,
       response: {
@@ -259,10 +229,7 @@ export async function organizationRoutes(fastify: any) {
   });
 
   // Update legal entity
-  fastify.patch<{
-    Params: z.infer<typeof EntityParamsSchema>;
-    Body: z.infer<typeof UpdateEntitySchema>;
-  }>('/entities/:id', {
+  fastify.patch('/entities/:id', {
     schema: {
       params: EntityParamsSchema,
       body: UpdateEntitySchema,
@@ -335,7 +302,7 @@ export async function organizationRoutes(fastify: any) {
 
     setParts.push(`updated_at = NOW()`);
     params.push(id);
-    params.push(request.tenantContext!.tenantId);
+    params.push(tenantId);
 
     const query = `UPDATE legal_entity SET ${setParts.join(', ')} WHERE id = $${paramIndex} AND tenant_id = $${paramIndex + 1} RETURNING id, name, legal_name, base_currency, status, settings, updated_at`;
     const result = await fastify.pg.query(query, params);
@@ -359,12 +326,9 @@ export async function organizationRoutes(fastify: any) {
 
   // ==================== BRANCHES ====================
 
-  fastify.post<{
-    Params: z.infer<typeof EntityParamsSchema>;
-    Body: z.infer<typeof CreateBranchSchema>;
-  }>('/entities/:entityId/branches', {
+  fastify.post('/entities/:entityId/branches', {
     schema: {
-      params: EntityParamsSchema,
+      params: EntityIdParamsSchema,
       body: CreateBranchSchema,
       response: {
         201: z.object({
@@ -412,7 +376,7 @@ export async function organizationRoutes(fastify: any) {
 
   fastify.get('/entities/:entityId/branches', {
     schema: {
-      params: EntityParamsSchema,
+      params: EntityIdParamsSchema,
       response: {
         200: z.object({
           branches: z.array(z.object({
@@ -447,9 +411,7 @@ export async function organizationRoutes(fastify: any) {
     });
   });
 
-  fastify.get<{
-    Params: z.infer<typeof BranchParamsSchema>;
-  }>('/entities/:entityId/branches/:id', {
+  fastify.get('/entities/:entityId/branches/:id', {
     schema: {
       params: BranchParamsSchema,
       response: {
@@ -504,12 +466,9 @@ export async function organizationRoutes(fastify: any) {
 
   for (const dim of dimensionTypes) {
     // Create
-    fastify.post<{
-      Params: z.infer<typeof EntityParamsSchema>;
-      Body: z.infer<typeof CreateDimensionSchema>;
-    }>(`/entities/:entityId/${dim.table}s`, {
+    fastify.post(`/entities/:entityId/${dim.table}s`, {
       schema: {
-        params: EntityParamsSchema,
+        params: EntityIdParamsSchema,
         body: CreateDimensionSchema,
         response: {
           201: z.object({
@@ -528,27 +487,25 @@ export async function organizationRoutes(fastify: any) {
       const { entityId } = request.params;
       const { name, nameAr, code, departmentId } = request.body;
 
-      const columns = ['legal_entity_id', 'name', 'name_ar', 'is_active', 'created_at', 'updated_at'];
-      const values = [request.params.entityId, name, nameAr || null, true, 'NOW()', 'NOW()'];
-      const params = [request.params.entityId, name, nameAr || null];
+      // Every value is bound as a parameter; only fixed column names are interpolated.
+      const columns = ['legal_entity_id', 'name', 'name_ar'];
+      const params: unknown[] = [entityId, name, nameAr || null];
 
       if (code !== undefined) {
-        columns.splice(3, 0, 'code');
-        values.splice(3, 0, `$${values.length + 1}`);
+        columns.push('code');
         params.push(code);
       }
       if (departmentId !== undefined && dim.table === 'department') {
         // For sub-departments
-        columns.splice(3, 0, 'parent_id');
-        values.splice(3, 0, `$${values.length + 1}`);
+        columns.push('parent_id');
         params.push(departmentId);
       } else if (departmentId !== undefined && dim.table === 'cost_center') {
-        columns.splice(3, 0, 'department_id');
-        values.splice(3, 0, `$${values.length + 1}`);
+        columns.push('department_id');
         params.push(departmentId);
       }
 
-      const query = `INSERT INTO ${dim.table} (${columns.join(', ')}) VALUES (${values.join(', ')}) RETURNING id, name, name_ar, ${dim.table === 'department' ? 'code' : 'code'}, created_at`;
+      const placeholders = params.map((_, i) => `$${i + 1}`);
+      const query = `INSERT INTO ${dim.table} (${columns.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING id, name, name_ar, code, created_at`;
       const result = await fastify.pg.query(query, params);
 
       const row = result.rows[0];
@@ -564,7 +521,7 @@ export async function organizationRoutes(fastify: any) {
     // List
     fastify.get(`/entities/:entityId/${dim.table}s`, {
       schema: {
-        params: EntityParamsSchema,
+        params: EntityIdParamsSchema,
         response: {
           200: z.object({
             items: z.array(z.object({
@@ -583,7 +540,6 @@ export async function organizationRoutes(fastify: any) {
       preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.read`)],
     }, async (request, reply) => {
       const { entityId } = request.params;
-      const pk = dim.table === 'department' ? 'department' : dim.table;
 
       const result = await fastify.pg.query(
         `SELECT id, name, name_ar, code, is_active, created_at FROM ${dim.table} WHERE legal_entity_id = $1 ORDER BY created_at`,
@@ -603,9 +559,7 @@ export async function organizationRoutes(fastify: any) {
     });
 
     // Get
-    fastify.get<{
-      Params: z.infer<typeof DimensionParamsSchema>;
-    }>(`/entities/:entityId/${dim.table}s/:id`, {
+    fastify.get(`/entities/:entityId/${dim.table}s/:id`, {
       schema: {
         params: DimensionParamsSchema,
         response: {
@@ -652,170 +606,9 @@ export async function organizationRoutes(fastify: any) {
     });
   }
 
-  // ==================== PERIODS ====================
-
-  fastify.post<{
-    Params: z.infer<typeof EntityParamsSchema>;
-    Body: z.infer<typeof CreatePeriodSchema>;
-  }>('/entities/:entityId/periods', {
-    schema: {
-      params: EntityParamsSchema,
-      body: CreatePeriodSchema,
-      response: {
-        201: z.object({
-          id: z.string().uuid(),
-          periodNumber: z.number(),
-          startDate: z.string(),
-          endDate: z.string(),
-          state: z.string(),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requireEntityContext, requirePermission('organization.period.manage')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-    const { fiscalCalendarId, periodNumber, name, startDate, endDate } = request.body;
-
-    const result = await fastify.pg.query(
-      `INSERT INTO period (fiscal_calendar_id, period_number, name, start_date, end_date, state, created_at)
-       VALUES ($1, $2, $3, $4, $5, 'FUTURE', NOW())
-       RETURNING id, period_number, start_date, end_date, state`,
-      [fiscalCalendarId, periodNumber, name || null, startDate, endDate]
-    );
-
-    const period = result.rows[0];
-    reply.code(201).send({
-      id: period.id,
-      periodNumber: period.period_number,
-      startDate: period.start_date,
-      endDate: period.end_date,
-      state: period.state,
-    });
-  });
-
-  fastify.get('/entities/:entityId/periods', {
-    schema: {
-      params: EntityParamsSchema,
-      response: {
-        200: z.object({
-          periods: z.array(z.object({
-            id: z.string().uuid(),
-            periodNumber: z.number(),
-            name: z.string().nullable(),
-            startDate: z.string(),
-            endDate: z.string(),
-            state: z.string(),
-          })),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requireEntityContext, requirePermission('organization.period.read')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-
-    const result = await fastify.pg.query(
-      `SELECT p.id, p.period_number, p.name, p.start_date, p.end_date, p.state
-       FROM period p
-       JOIN fiscal_calendar fc ON p.fiscal_calendar_id = fc.id
-       WHERE fc.legal_entity_id = $1
-       ORDER BY p.period_number`,
-      [entityId]
-    );
-
-    reply.send({
-      periods: result.rows.map(p => ({
-        id: p.id,
-        periodNumber: p.period_number,
-        name: p.name,
-        startDate: p.start_date,
-        endDate: p.end_date,
-        state: p.state,
-      })),
-    });
-  });
-
-  fastify.post<{
-    Params: z.infer<typeof PeriodParamsSchema>;
-    Body: z.infer<typeof ClosePeriodSchema>;
-  }>('/periods/:id/close', {
-    schema: {
-      params: PeriodParamsSchema,
-      body: ClosePeriodSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          state: z.string(),
-          closedAt: z.string(),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('organization.period.close')],
-  }, async (request, reply) => {
-    const { id } = request.params;
-    const { force } = request.body;
-
-    const result = await fastify.pg.query(
-      `UPDATE period
-       SET state = 'CLOSED', closed_at = NOW(), closed_by = $1
-       WHERE id = $2 AND (state IN ('OPEN', 'SOFT_CLOSE') OR $3 = true)
-       RETURNING id, state, closed_at`,
-      [request.tenantContext!.userId, id, force]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Period cannot be closed (already closed/locked or force=false)' });
-      return;
-    }
-
-    const period = result.rows[0];
-    reply.send({
-      id: period.id,
-      state: period.state,
-      closedAt: period.closed_at,
-    });
-  });
-
-  fastify.post<{
-    Params: z.infer<typeof PeriodParamsSchema>;
-  }>('/periods/:id/reopen', {
-    schema: {
-      params: PeriodParamsSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          state: z.string(),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('organization.period.reopen')],
-  }, async (request, reply) => {
-    const { id } = request.params;
-
-    const result = await fastify.pg.query(
-      `UPDATE period
-       SET state = 'OPEN', closed_at = NULL, closed_by = NULL
-       WHERE id = $1 AND state = 'CLOSED'
-       RETURNING id, state`,
-      [id]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Period cannot be reopened (not closed or locked)' });
-      return;
-    }
-
-    const period = result.rows[0];
-    reply.send({
-      id: period.id,
-      state: period.state,
-    });
-  });
+  // ==================== FISCAL YEARS AND PERIODS ====================
+  await fiscalYearRoutes(fastify);
+  await periodRoutes(fastify);
+  await closeChecklistRoutes(fastify);
+  await reopenRequestRoutes(fastify);
 }

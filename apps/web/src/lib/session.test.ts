@@ -1,0 +1,182 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
+  tokenExpiry, userName, type Session,
+} from './session';
+
+const reply = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const jwt = (payload: object) => `h.${globalThis.btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.s`;
+const user = { id: 'u', email: 'a@x.test', firstName: 'Ada', lastName: 'L', tenantId: 't', roles: ['tenant_admin'] };
+const session: Session = { accessToken: 'at', refreshToken: 'rt', user, entityId: 'e1', entityName: 'Main' };
+
+function memoryStore() {
+  const items = new Map<string, string>();
+  return {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => { items.set(k, v); },
+    removeItem: (k: string) => { items.delete(k); },
+  };
+}
+
+describe('signing in', () => {
+  it('posts the credentials and starts a session without an entity', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { accessToken: 'at', refreshToken: 'rt', user }));
+    expect(await signIn({ email: 'a@x.test', password: 'pw' }, fetcher)).toEqual({ ...session, entityId: null, entityName: null });
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/login');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'POST', body: '{"email":"a@x.test","password":"pw"}' });
+  });
+
+  it('says when an authenticator code is needed, and passes other refusals on', async () => {
+    const mfa = vi.fn().mockImplementation(async () => reply(401, { error: 'MFA required', mfaRequired: true }));
+    const error = await signIn({ email: 'a@x.test', password: 'pw' }, mfa).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SignInError);
+    expect(error).toMatchObject({ message: 'MFA required', mfaRequired: true });
+    const wrong = vi.fn().mockImplementation(async () => reply(401, { error: 'Invalid credentials' }));
+    await expect(signIn({ email: 'a@x.test', password: 'x' }, wrong)).rejects.toMatchObject({ message: 'Invalid credentials', mfaRequired: false });
+  });
+
+  it('refreshes the tokens, keeping the entity', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { accessToken: 'at2', refreshToken: 'rt2' }));
+    expect(await refreshSession(session, fetcher)).toEqual({ ...session, accessToken: 'at2', refreshToken: 'rt2' });
+    expect(fetcher.mock.calls[0]![1].body).toBe('{"refreshToken":"rt"}');
+    await expect(refreshSession({ ...session, refreshToken: null }, fetcher)).rejects.toThrow('cannot be refreshed');
+    await expect(refreshSession(session, vi.fn().mockImplementation(async () => reply(401, { error: 'Invalid refresh token' }))))
+      .rejects.toThrow('Invalid refresh token');
+  });
+
+  it('signs out on the server, unless the token came from the environment', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { message: 'ok' }));
+    await signOutOnServer(session, fetcher);
+    await signOutOnServer({ ...session, refreshToken: null }, fetcher);
+    expect(fetcher.mock.calls).toHaveLength(1);
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer at' } });
+  });
+
+  it('lists the active entities by name, across pages', async () => {
+    const entity = (id: string, name: string) => ({ id, name, legalName: `${name} SAL`, baseCurrency: 'USD', status: 'ACTIVE' });
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { entities: [entity('2', 'Zahle')], nextCursor: '2' }))
+      .mockImplementationOnce(async () => reply(200, { entities: [entity('1', 'Beirut')], nextCursor: null }));
+    expect((await listEntities('at', fetcher)).map((e) => e.name)).toEqual(['Beirut', 'Zahle']);
+    expect(fetcher.mock.calls.map((c) => c[0])).toEqual(['/api/v1/entities?status=ACTIVE&limit=100', '/api/v1/entities?status=ACTIVE&limit=100&cursor=2']);
+  });
+});
+
+describe('keeping the session', () => {
+  it('reads when a token expires and refreshes a minute early', () => {
+    expect(tokenExpiry(jwt({ exp: 1_800_000_000 }))).toBe(1_800_000_000_000);
+    expect(tokenExpiry(jwt({ sub: 'u' }))).toBeNull();
+    expect(tokenExpiry('not-a-jwt')).toBeNull();
+    expect(refreshDelay(1_000_000 + 15 * 60_000, 1_000_000)).toBe(14 * 60_000);
+    expect(refreshDelay(1_000_000 + 90_000, 1_000_000)).toBe(45_000);
+    expect(refreshDelay(1_000_000 - 5_000, 1_000_000)).toBe(0);
+  });
+
+  it('stores the session for the tab, and forgets it', () => {
+    const store = memoryStore();
+    expect(loadSession(store)).toBeNull();
+    saveSession(store, session);
+    expect(loadSession(store)).toEqual(session);
+    saveSession(store, null);
+    expect(loadSession(store)).toBeNull();
+    store.setItem('impact-erp.session', '{broken');
+    expect(loadSession(store)).toBeNull();
+  });
+
+  it('falls back to the environment token', () => {
+    expect(sessionFromEnv(undefined, 'e1')).toBeNull();
+    expect(sessionFromEnv('at', 'e1')).toEqual({ accessToken: 'at', refreshToken: null, user: null, entityId: 'e1', entityName: null });
+    expect(sessionFromEnv('at', '')).toMatchObject({ entityId: null });
+  });
+
+  it('returns only to pages of this app after signing in', () => {
+    expect(afterSignIn('/fiscal-years')).toBe('/fiscal-years');
+    expect(afterSignIn(null)).toBe('/periods');
+    expect(afterSignIn('https://evil.test')).toBe('/periods');
+    expect(afterSignIn('//evil.test')).toBe('/periods');
+    expect(afterSignIn('/sign-in')).toBe('/periods');
+    expect(userName(user)).toBe('Ada L');
+    expect(userName({ ...user, firstName: '', lastName: '' })).toBe('a@x.test');
+  });
+});
+
+describe('changing the password', () => {
+  it('sends the current and new password with the session token', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { message: 'Password changed successfully' }));
+    await changePassword('at', 'Temporary-pass-77', 'My-own-password-42', fetcher);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me/password');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({
+      method: 'POST', headers: { Authorization: 'Bearer at', 'Content-Type': 'application/json' },
+      body: '{"currentPassword":"Temporary-pass-77","newPassword":"My-own-password-42"}',
+    });
+    const wrong = vi.fn().mockImplementation(async () => reply(400, { error: 'Current password is incorrect' }));
+    await expect(changePassword('at', 'x', 'My-own-password-42', wrong)).rejects.toThrow('Current password is incorrect');
+  });
+
+  it('checks the new password before sending it', () => {
+    expect(newPasswordProblem('Temporary-pass-77', 'My-own-password-42', 'My-own-password-42')).toBeNull();
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-42')).toBeNull();
+    expect(newPasswordProblem('', 'My-own-password-42', 'My-own-password-42')).toBe('Enter your current password.');
+    expect(newPasswordProblem(null, 'short', 'short')).toMatch(/at least 12/);
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43')).toBe('The two new passwords do not match.');
+    expect(newPasswordProblem('Same-password-123', 'Same-password-123', 'Same-password-123')).toMatch(/different/);
+  });
+});
+
+describe('changing the password and signing in again', () => {
+  it('keeps the chosen entity on the fresh session', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { message: 'Password changed successfully' }))
+      .mockImplementationOnce(async () => reply(200, { accessToken: 'at2', refreshToken: 'rt2', user }));
+    expect(await changePasswordAndSignIn(session, 'Old-password-123', 'New-password-456', fetcher)).toEqual({
+      session: { accessToken: 'at2', refreshToken: 'rt2', user, entityId: 'e1', entityName: 'Main' },
+    });
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ email: 'a@x.test', password: 'New-password-456', tenantId: 't' });
+  });
+
+  it('leaves signing in to the user when it needs more (an authenticator code)', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { message: 'Password changed successfully' }))
+      .mockImplementationOnce(async () => reply(401, { error: 'MFA required', mfaRequired: true }));
+    expect(await changePasswordAndSignIn(session, 'Old-password-123', 'New-password-456', fetcher)).toEqual({ session: null });
+  });
+
+  it('stops when the change is refused', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(400, { error: 'Current password is incorrect' }));
+    await expect(changePasswordAndSignIn(session, 'wrong', 'New-password-456', fetcher)).rejects.toThrow('Current password is incorrect');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('choosing the company', () => {
+  const companies = [{ id: 't', name: 'Alpha', current: true }, { id: 't2', name: 'Beta', current: false }];
+
+  it('lists the companies the user belongs to', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { tenants: companies }));
+    expect(await listCompanies('at', fetcher)).toEqual(companies);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me/tenants');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ headers: { Authorization: 'Bearer at' } });
+    await expect(listCompanies('at', vi.fn().mockImplementation(async () => reply(401, { error: 'Unauthorized' })))).rejects.toThrow('Unauthorized');
+  });
+
+  it('switches company: new tokens, no entity until one is chosen there', async () => {
+    const other = { ...user, tenantId: 't2', roles: ['ar_clerk'] };
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { accessToken: 'at2', refreshToken: 'rt2', user: other }));
+    expect(await switchCompany(session, companies[1]!, fetcher)).toEqual({
+      accessToken: 'at2', refreshToken: 'rt2', user: other, entityId: null, entityName: null, companyName: 'Beta',
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me/tenant');
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer at' }, body: '{"tenantId":"t2"}' });
+    const refused = vi.fn().mockImplementation(async () => reply(403, { error: 'You are not an active member of that company' }));
+    await expect(switchCompany(session, companies[1]!, refused)).rejects.toThrow('not an active member');
+  });
+
+  it('keeps the company name only when there is more than one to tell apart', () => {
+    expect(withCompanyName(session, companies).companyName).toBe('Alpha');
+    expect(withCompanyName(session, [companies[0]!])).toBe(session);
+    expect(withCompanyName({ ...session, companyName: 'Alpha' }, [companies[0]!]).companyName).toBeNull();
+    const named = { ...session, companyName: 'Alpha' };
+    expect(withCompanyName(named, companies)).toBe(named);
+  });
+});

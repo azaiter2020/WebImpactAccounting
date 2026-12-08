@@ -1,0 +1,162 @@
+/**
+ * What the signed-in user may use, for showing only those screens. The API checks
+ * every request against the roles held now; the token's copy can be 15 minutes old,
+ * so the app re-reads them from GET /api/v1/me (on load, on returning to the tab,
+ * every minute and after each token refresh).
+ */
+
+export type Access = { roles: string[]; permissions: string[] };
+
+type Fetch = typeof fetch;
+
+/** How often the menu re-reads the user's roles while the tab is open. */
+export const ACCESS_REFRESH_MS = 60_000;
+
+/**
+ * The permissions that open each screen (any one of them), by its address: the
+ * permission of the list the screen loads first.
+ */
+export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
+  '/ar': ['ar.customer.read'],
+  '/ap': ['ap.supplier.read'],
+  '/ar/invoices': ['ar.invoice.read'],
+  '/ar/receipts': ['ar.invoice.read'],
+  '/ap/invoices': ['ap.invoice.read'],
+  '/ap/payments': ['ap.invoice.read'],
+  '/cash': ['accounting.reconcile'],
+  '/inventory': ['inventory.item.read'],
+  '/phase4': ['assets.asset.read', 'projects.project.read', 'tax.report.read'],
+  '/phase5': ['consolidation.group.read', 'integration.export.create', 'integration.import.create', 'integration.webhook.manage'],
+  '/periods': ['organization.period.read'],
+  '/fiscal-years': ['organization.period.read'],
+  '/journals': ['accounting.journal.read'],
+  '/currencies': ['masterdata.currency.read'],
+  '/exchange-rates': ['masterdata.exchangerate.read'],
+  '/platform/exchange-rates': ['platform.exchangerate.manage'],
+  '/platform/currencies': ['platform.currency.manage'],
+  '/fx-revaluation': ['accounting.report.view'],
+  '/users': ['identity.user.read'],
+  '/external-auditors': ['identity.role.read'],
+};
+
+/** Whether to show the screen. Unknown access (not loaded yet, or a screen not listed) shows it: the API still decides. */
+export function canOpen(href: string, access: Access | null): boolean {
+  const needed = SCREEN_PERMISSIONS[href];
+  if (!access || !needed) return true;
+  return needed.some((p) => access.permissions.includes(p));
+}
+
+/**
+ * The permission each action button needs (the one its API call checks). Buttons
+ * the user cannot use are hidden; the API still refuses them either way.
+ */
+export const ACTION_PERMISSIONS = {
+  createUser: 'identity.user.create',
+  editUser: 'identity.user.update',
+  assignRoles: 'identity.role.assign',
+  resetPassword: 'identity.user.reset_password',
+  removeUser: 'identity.user.delete',
+  restoreUser: 'identity.user.create',
+  engageAuditor: 'identity.role.assign',
+  manageCalendar: 'organization.period.manage',
+  openPeriod: 'organization.period.manage',
+  closePeriod: 'organization.period.close',
+  lockPeriod: 'organization.period.lock',
+  signOffChecklist: 'organization.period.checklist',
+  requestReopen: 'organization.period.reopen',
+  yearEndClose: 'accounting.period.close',
+  createJournal: 'accounting.journal.create',
+  editJournal: 'accounting.journal.update',
+  submitJournal: 'accounting.journal.submit',
+  approveJournal: 'accounting.journal.approve',
+  cancelJournal: 'accounting.journal.delete',
+  postJournal: 'accounting.journal.post',
+  reverseJournal: 'accounting.journal.reverse',
+  manageCurrencies: 'masterdata.currency.update',
+  createRate: 'masterdata.exchangerate.create',
+  deleteRate: 'masterdata.exchangerate.update',
+  fxPolicy: 'accounting.fx.policy',
+  fxRevalue: 'accounting.fx.revalue',
+  createCustomer: 'ar.customer.create',
+  createSupplier: 'ap.supplier.create',
+  editCustomer: 'ar.customer.update',
+  editSupplier: 'ap.supplier.update',
+  createArInvoice: 'ar.invoice.create',
+  postArInvoice: 'ar.invoice.approve',
+  createReceipt: 'ar.receipt.create',
+  createApInvoice: 'ap.invoice.create',
+  postApInvoice: 'ap.invoice.approve',
+  createPayment: 'ap.payment.create',
+  createItem: 'inventory.item.create',
+  createAsset: 'assets.asset.create',
+  manageProjects: 'projects.project.manage',
+  manageGroups: 'consolidation.group.manage',
+  queueImport: 'integration.import.create',
+  queueExport: 'integration.export.create',
+} as const;
+
+export type Action = keyof typeof ACTION_PERMISSIONS;
+
+/** Whether to show the action. Unknown access shows it: the API still decides. */
+export function can(access: Access | null, action: Action): boolean {
+  return !access || access.permissions.includes(ACTION_PERMISSIONS[action]);
+}
+
+/** The permission to approve a reopen request in a capacity (CONTROLLER -> ...reopen_approve_controller). */
+export function reopenApprovePermission(capacity: string): string {
+  return `organization.period.reopen_approve_${capacity.toLowerCase()}`;
+}
+
+/**
+ * The decisions this user may take on a reopen request, mirroring the server: approve in
+ * each outstanding capacity whose permission they hold, reject if they could approve
+ * it (in any capacity it needs), cancel if they asked. Nobody approves twice; the requester never approves
+ * or rejects their own request. Unknown access or user shows everything.
+ */
+export function reopenDecisions(
+  access: Access | null, userId: string | null,
+  request: {
+    requestedBy: { id: string }; requiredCapacities: string[]; outstandingCapacities: string[];
+    approvals?: { approver: { id: string } }[];
+  }
+): { approve: string[]; reject: boolean; cancel: boolean } {
+  if (!access || !userId) return { approve: request.outstandingCapacities, reject: true, cancel: true };
+  const mine = request.requestedBy.id === userId;
+  // Each approval comes from a different person.
+  const approvedAlready = (request.approvals ?? []).some((a) => a.approver.id === userId);
+  const holds = (capacity: string) => access.permissions.includes(reopenApprovePermission(capacity));
+  return {
+    approve: mine || approvedAlready ? [] : request.outstandingCapacities.filter(holds),
+    reject: !mine && request.requiredCapacities.some(holds),
+    cancel: mine,
+  };
+}
+
+/** The roles and permissions in an access token, until /me answers. Null when the token can't be read. */
+export function accessFromToken(token: string): Access | null {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=');
+    const payload = JSON.parse(globalThis.atob(base64));
+    if (!Array.isArray(payload.permissions)) return null;
+    return { roles: Array.isArray(payload.roles) ? payload.roles : [], permissions: payload.permissions };
+  } catch {
+    return null;
+  }
+}
+
+/** The roles and permissions held now. */
+export async function loadAccess(token: string, fetcher: Fetch = fetch): Promise<Access> {
+  const response = await fetcher('/api/v1/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  if (!response.ok) throw new Error('Unable to load your access');
+  const body = await response.json();
+  return { roles: body.roles ?? [], permissions: body.permissions ?? [] };
+}
+
+/** Whether two reads differ (to avoid re-rendering the menu when nothing changed). */
+export function sameAccess(a: Access | null, b: Access | null): boolean {
+  if (!a || !b) return a === b;
+  const key = (x: Access) => `${[...x.roles].sort().join()}|${[...x.permissions].sort().join()}`;
+  return key(a) === key(b);
+}

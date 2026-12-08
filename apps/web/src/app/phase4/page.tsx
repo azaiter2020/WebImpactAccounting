@@ -1,6 +1,10 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, useCallback } from 'react';
+import { Sidebar } from '../../components/Sidebar';
+import { useSession } from '../../components/SessionProvider';
+import { can } from '../../lib/access';
+import { SessionNotice } from '../../components/SessionNotice';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 
@@ -10,10 +14,9 @@ export default function PhaseFourPage() {
   const [tax, setTax] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<SummaryItem[]>([]);
   const [message, setMessage] = useState('');
-  const entityId = process.env['NEXT_PUBLIC_ENTITY_ID'] || '';
-  const token = process.env['NEXT_PUBLIC_API_TOKEN'] || '';
+  const { token, entityId, access } = useSession();
 
-  async function loadData() {
+  const loadData = useCallback(async () => {
     if (!entityId) return;
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const [assetsResponse, taxResponse, projectsResponse] = await Promise.all([
@@ -24,9 +27,9 @@ export default function PhaseFourPage() {
     if (assetsResponse.ok) setAssets((await assetsResponse.json()).assets || []);
     if (taxResponse.ok) setTax((await taxResponse.json()).summary || []);
     if (projectsResponse.ok) setProjects((await projectsResponse.json()).projects || []);
-  }
+  }, [entityId, token]);
 
-  useEffect(() => { void loadData(); }, [entityId, token]);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   async function submitAsset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,19 +114,10 @@ export default function PhaseFourPage() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Impact ERP</div>
-        <nav className="nav">
-          <a href="/ar">Receivables</a>
-          <a href="/ap">Payables</a>
-          <a href="/cash">Cash</a>
-          <a href="/inventory">Inventory</a>
-          <a className="active" href="/phase4">Operations</a>
-        </nav>
-      </aside>
+      <Sidebar active="phase4" />
       <main className="main">
         <div className="topbar"><h1>Assets, Tax, Payroll, and Projects</h1><span className="status">Phase 4</span></div>
-        {!entityId && <p className="error">Set NEXT_PUBLIC_ENTITY_ID to use this screen.</p>}
+        <SessionNotice />
         {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
 
         <div className="nav" style={{ gridTemplateColumns: 'repeat(5, max-content)', marginBottom: 16 }}>
@@ -141,7 +135,7 @@ export default function PhaseFourPage() {
               <div className="card"><h2>Active assets</h2><strong>{assets.filter((asset) => asset.status === 'ACTIVE').length}</strong></div>
               <div className="card"><h2>Book value</h2><strong>{assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0).toFixed(4)}</strong></div>
             </section>
-            <section className="panel">
+            {can(access, 'createAsset') && (<section className="panel">
               <h2>Register asset</h2>
               <form className="form" onSubmit={submitAsset}>
                 <div className="field"><label htmlFor="categoryId">Category ID</label><input id="categoryId" name="categoryId" required /></div>
@@ -153,7 +147,7 @@ export default function PhaseFourPage() {
                 <div className="field"><label htmlFor="residualValue">Residual value</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
                 <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create asset</button></div>
               </form>
-            </section>
+            </section>)}
           </>
         )}
 
@@ -173,7 +167,7 @@ export default function PhaseFourPage() {
 
         {section === 'projects' && (
           <>
-            <section className="panel">
+            {can(access, 'manageProjects') && (<section className="panel">
               <h2>New project</h2>
               <form className="form" onSubmit={submitProject}>
                 <div className="field"><label htmlFor="code">Project code</label><input id="code" name="code" required /></div>
@@ -183,8 +177,8 @@ export default function PhaseFourPage() {
                 <div className="field"><label htmlFor="budgetAmount">Budget</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
                 <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create project</button></div>
               </form>
-            </section>
-            <section className="panel">
+            </section>)}
+            {can(access, 'manageProjects') && (<section className="panel">
               <h2>Record project cost</h2>
               <form className="form" onSubmit={submitProjectCost}>
                 <div className="field"><label htmlFor="projectId">Project ID</label><input id="projectId" name="projectId" required /></div>
@@ -194,7 +188,7 @@ export default function PhaseFourPage() {
                 <div className="field full"><label htmlFor="documentReference">Document reference</label><input id="documentReference" name="documentReference" /></div>
                 <div className="actions"><button className="button" type="submit" disabled={!entityId}>Record cost</button></div>
               </form>
-            </section>
+            </section>)}
             <section className="panel"><h2>Project profitability</h2><div className="table-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Budget</th><th>Actual cost</th></tr></thead><tbody>{projects.map((project) => <tr key={String(project.id)}><td>{String(project['code'])}</td><td>{String(project['name'])}</td><td>{String(project['budget_amount'])}</td><td>{String(project['actual_cost'])}</td></tr>)}</tbody></table></div></section>
           </>
         )}

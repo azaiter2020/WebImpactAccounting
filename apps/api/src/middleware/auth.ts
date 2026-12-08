@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
+import { setDbActor } from '../plugins/database.js';
 
 interface UserContext {
   userId: UUID;
@@ -11,6 +12,19 @@ interface UserContext {
   permissions: string[];
   email: string;
   mfaVerified: boolean;
+  /** An administrator reset the password: only PASSWORD_CHANGE_ROUTES answer until the user picks their own. */
+  passwordChangeRequired: boolean;
+}
+
+/** What a user who must change their password may still call (route URL suffixes, by method). */
+export const PASSWORD_CHANGE_ROUTES: ReadonlyArray<[method: string, suffix: string]> = [
+  ['GET', '/me'],
+  ['POST', '/me/password'],
+  ['POST', '/logout'],
+];
+
+export function allowedWhilePasswordChangeRequired(method: string, url: string | undefined): boolean {
+  return Boolean(url) && PASSWORD_CHANGE_ROUTES.some(([m, suffix]) => m === method && url!.endsWith(suffix));
 }
 
 interface JWTPayloadExtended extends JWTPayload {
@@ -21,6 +35,23 @@ interface JWTPayloadExtended extends JWTPayload {
   permissions: string[];
   email: string;
   mfa_verified: boolean;
+  pwd_change?: boolean;
+}
+
+/**
+ * The roles and permissions the user holds now, read from the database for this
+ * request (tenant-context.ts). They replace the token's copy, which can be up to 15
+ * minutes old: a role taken away stops working at once, a role given works at once.
+ */
+const currentGrants = new WeakMap<FastifyRequest, { roles: string[]; permissions: string[] }>();
+
+export function setCurrentGrants(request: FastifyRequest, grants: { roles: string[]; permissions: string[] }): void {
+  currentGrants.set(request, grants);
+  const user = (request as any).user as UserContext | undefined;
+  if (user) {
+    user.roles = grants.roles;
+    user.permissions = grants.permissions;
+  }
 }
 
 let JWKS: ReturnType<typeof createRemoteJWKSet> | null = null;
@@ -68,21 +99,35 @@ export async function authenticateToken(
       payload = oidcPayload as JWTPayloadExtended;
     }
 
+    // Refresh tokens are signed with the same key; they must not work as access tokens.
+    if ((payload as JWTPayload & { type?: string }).type === 'refresh') {
+      throw new Error('Refresh token used as access token');
+    }
+
     const userContext: UserContext = {
       userId: payload.sub as UUID,
       tenantId: payload.tenant_id as UUID,
       entityId: payload.entity_id as UUID | null,
-      roles: payload.roles || [],
-      permissions: payload.permissions || [],
+      roles: currentGrants.get(request)?.roles ?? payload.roles ?? [],
+      permissions: currentGrants.get(request)?.permissions ?? payload.permissions ?? [],
       email: payload.email,
       mfaVerified: payload.mfa_verified || false,
+      passwordChangeRequired: payload.pwd_change === true,
     };
+
+    if (userContext.passwordChangeRequired && !allowedWhilePasswordChangeRequired(request.method, request.routeOptions?.url)) {
+      reply.code(403).send({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
+      throw new Error('Password change required');
+    }
 
     // Attach to request for downstream use
     (request as any).user = userContext;
+    // Attribute this request's database writes to the user (audit trail).
+    setDbActor(userContext.userId);
 
     return userContext;
   } catch (error) {
+    if (reply.sent) throw error; // already answered (password change required)
     request.log.warn({ error }, 'Token verification failed');
     reply.code(401).send({ error: 'Invalid or expired token' });
     throw new Error('Unauthorized');
@@ -95,10 +140,26 @@ export function requireAuth() {
   };
 }
 
+/**
+ * Requires a permission from the user's roles. There is no role bypass:
+ * platform operators hold only platform.* permissions and so have no access to
+ * tenant or financial data (docs/phase-0/05_TENANCY_AND_SECURITY.md §4.4).
+ */
 export function requirePermission(permission: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
-    if (!user.permissions.includes(permission) && !user.roles.includes('platform_operator')) {
+    if (!user.permissions.includes(permission)) {
+      reply.code(403).send({ error: 'Insufficient permissions' });
+      throw new Error('Forbidden');
+    }
+  };
+}
+
+/** Passes when the user holds at least one of the permissions. */
+export function requireAnyPermission(...permissions: string[]) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const user = await authenticateToken(request, reply);
+    if (!permissions.some((p) => user.permissions.includes(p))) {
       reply.code(403).send({ error: 'Insufficient permissions' });
       throw new Error('Forbidden');
     }
@@ -108,7 +169,7 @@ export function requirePermission(permission: string) {
 export function requireRole(role: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
-    if (!user.roles.includes(role) && !user.roles.includes('platform_operator')) {
+    if (!user.roles.includes(role)) {
       reply.code(403).send({ error: 'Insufficient role' });
       throw new Error('Forbidden');
     }

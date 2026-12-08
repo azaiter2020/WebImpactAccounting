@@ -1,9 +1,10 @@
+import type { FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import { getEnv } from '../config/index.js';
 
-async function swaggerPlugin(fastify: any) {
+async function swaggerPlugin(fastify: FastifyInstance) {
   const env = getEnv();
 
   if (!env.SWAGGER_ENABLED) {

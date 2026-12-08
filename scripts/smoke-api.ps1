@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $baseUrl = 'http://127.0.0.1:3001'
-$entityId = '22222222-2222-2222-2222-222222222222'
+$entityId = '22222222-2222-4222-a222-222222222222'
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
 $headers = @{
   Authorization = "Bearer $Token"

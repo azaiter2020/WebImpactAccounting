@@ -1,13 +1,26 @@
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
+import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const ConsolidationGroupSchema = z.object({
   parentEntityId: z.string().uuid(),
   name: z.string().min(1).max(255),
-  functionalCurrency: z.string().length(3),
+  functionalCurrency: z.string().length(3).toUpperCase(),
   consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).default('FULL'),
+});
+
+/** A field left out stays. Parent, currency and method are fixed once the group has runs. */
+const ConsolidationGroupUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  parentEntityId: z.string().uuid().optional(),
+  functionalCurrency: z.string().length(3).toUpperCase().optional(),
+  consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 
 const ConsolidationMemberSchema = z.object({
@@ -74,24 +87,59 @@ const DataJobSchema = z.object({
   idempotencyKey: z.string().min(1).max(255),
 });
 
-export async function consolidationReportingIntegrationsRoutes(fastify: any) {
+const GroupParams = z.object({ groupId: z.string().uuid() });
+const MemberParams = z.object({ groupId: z.string().uuid(), memberId: z.string().uuid() });
+
+/** A field left out stays. The member's entity doesn't change: remove it and add the other. */
+const ConsolidationMemberUpdateSchema = z.object({
+  ownershipPercentage: z.number().min(0).max(100).optional(),
+  controlPercentage: z.number().min(0).max(100).optional(),
+  consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).optional(),
+  isActive: z.boolean().optional(),
+});
+const RunParams = z.object({ runId: z.string().uuid() });
+
+export async function consolidationReportingIntegrationsRoutes(fastify: FastifyInstance) {
+  // Consolidation routes carry no :entityId, so requireEntityContext checks
+  // nothing for them: each route checks that what it names (group, run, member
+  // entities, intercompany transaction) is the tenant's. Foreign keys don't
+  // apply RLS, so an unchecked id could point at another tenant's row.
+  async function tenantGroup(request: any, reply: any, { active = false } = {}): Promise<string | null> {
+    const { groupId } = parseRequest(GroupParams, request.params, 'params');
+    const group = await fastify.pg.query(
+      'SELECT id, name, status FROM consolidation_group WHERE id = $1 AND tenant_id = $2', [groupId, request.tenantContext.tenantId]
+    );
+    if (group.rows.length === 0) {
+      reply.code(404).send({ error: 'Consolidation group not found' });
+      return null;
+    }
+    // An inactive group keeps its history but takes nothing new.
+    if (active && group.rows[0].status !== 'ACTIVE') {
+      reply.code(409).send({ error: `Consolidation group ${group.rows[0].name} is inactive: reactivate it first` });
+      return null;
+    }
+    return groupId;
+  }
+
+  const GROUP_SELECT = `
+    SELECT g.id, g.parent_entity_id, g.name, trim(g.functional_currency) AS functional_currency,
+           g.consolidation_method, g.status, g.created_at, g.updated_at,
+           (SELECT count(*) FROM consolidation_run r WHERE r.group_id = g.id)::int AS runs
+    FROM consolidation_group g`;
+
+  /** The group name is unique within the tenant. */
+  const duplicateName = (error: any) => error?.code === '23505' && String(error?.constraint ?? '').includes('name');
+
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
-    const user = (request as any).user;
-    const tenantContext = {
-      tenantId: user.tenantId,
-      entityId: user.entityId,
-      userId: user.userId,
-    };
-    request.tenantContext = tenantContext;
-    (request as any).tenantContext = tenantContext;
+    await fastify.requireTenantContext(request, reply);
   });
 
   fastify.post(
     '/consolidation/groups',
     { preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: any, reply: any) => {
-      const body = ConsolidationGroupSchema.parse(request.body);
+      const body = parseRequest(ConsolidationGroupSchema, request.body);
       const parent = await fastify.pg.query(
         'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
         [body.parentEntityId, request.tenantContext.tenantId]
@@ -99,18 +147,28 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
       if (parent.rows.length === 0) {
         return reply.code(404).send({ error: 'Parent legal entity not found' });
       }
-      const result = await fastify.pg.query(
-        `INSERT INTO consolidation_group (
-          tenant_id, parent_entity_id, name, functional_currency,
-          consolidation_method, status
-        ) VALUES ($1,$2,$3,$4,$5,'ACTIVE')
-        RETURNING id, name, functional_currency, consolidation_method, status`,
-        [
-          request.tenantContext.tenantId, body.parentEntityId, body.name,
-          body.functionalCurrency, body.consolidationMethod,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      // Group figures are reported in one of the company's currencies.
+      const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext.tenantId, [body.functionalCurrency]);
+      if (notInUse.length > 0) {
+        return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      }
+      try {
+        const result = await fastify.pg.query(
+          `INSERT INTO consolidation_group (
+            tenant_id, parent_entity_id, name, functional_currency,
+            consolidation_method, status
+          ) VALUES ($1,$2,$3,$4,$5,'ACTIVE')
+          RETURNING id, name, functional_currency, consolidation_method, status`,
+          [
+            request.tenantContext.tenantId, body.parentEntityId, body.name,
+            body.functionalCurrency, body.consolidationMethod,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      } catch (error) {
+        if (duplicateName(error)) return reply.code(409).send({ error: `A consolidation group is already named ${body.name}` });
+        throw error;
+      }
     }
   );
 
@@ -118,15 +176,68 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/consolidation/groups',
     { preHandler: [requirePermission('consolidation.group.read')] },
     async (request: any) => {
-      const result = await fastify.pg.query(
-        `SELECT id, parent_entity_id, name, functional_currency,
-                consolidation_method, status, created_at
-         FROM consolidation_group
-         WHERE tenant_id = $1
-         ORDER BY name`,
-        [request.tenantContext.tenantId]
-      );
+      const result = await fastify.pg.query(`${GROUP_SELECT} WHERE g.tenant_id = $1 ORDER BY g.name`, [request.tenantContext.tenantId]);
       return { groups: result.rows };
+    }
+  );
+
+  // Edits a group, or deactivates/reactivates it (status). Once the group has
+  // consolidation runs, its parent, currency and method are what those runs
+  // used, so they stay; the name and status can still change.
+  fastify.patch(
+    '/consolidation/groups/:groupId',
+    { preHandler: [requirePermission('consolidation.group.manage')] },
+    async (request: any, reply: any) => {
+      const body = parseRequest(ConsolidationGroupUpdateSchema, request.body ?? {});
+      const groupId = await tenantGroup(request, reply);
+      if (!groupId) return reply;
+      const tenantId = request.tenantContext.tenantId;
+      const current = (await fastify.pg.query(`${GROUP_SELECT} WHERE g.id = $1`, [groupId])).rows[0];
+
+      const changes: Array<[string, unknown]> = [];
+      const changed = (value: unknown, now: unknown) => value !== undefined && value !== now;
+      if (changed(body.name, current.name)) changes.push(['name', body.name]);
+      const fixed: string[] = [];
+      if (changed(body.parentEntityId, current.parent_entity_id)) {
+        const parent = await fastify.pg.query('SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.parentEntityId, tenantId]);
+        if (parent.rows.length === 0) return reply.code(404).send({ error: 'Parent legal entity not found' });
+        fixed.push('parent entity');
+        changes.push(['parent_entity_id', body.parentEntityId]);
+      }
+      if (changed(body.functionalCurrency, current.functional_currency)) {
+        fixed.push('currency');
+        changes.push(['functional_currency', body.functionalCurrency]);
+      }
+      if (changed(body.consolidationMethod, current.consolidation_method)) {
+        fixed.push('method');
+        changes.push(['consolidation_method', body.consolidationMethod]);
+      }
+      if (fixed.length > 0 && current.runs > 0) {
+        const list = fixed.length > 1 ? `${fixed.slice(0, -1).join(', ')} and ${fixed[fixed.length - 1]}` : fixed[0];
+        return reply.code(409).send({ error: `${current.name} has consolidation runs: its ${list} ${fixed.length > 1 ? 'stay' : 'stays'} as those runs used` });
+      }
+      if (changed(body.status, current.status)) changes.push(['status', body.status]);
+
+      // An active group reports in one of the company's currencies (a reactivated one too).
+      const currency = body.functionalCurrency ?? current.functional_currency;
+      const becomesActive = (body.status ?? current.status) === 'ACTIVE';
+      if (becomesActive && (changed(body.functionalCurrency, current.functional_currency) || changed(body.status, current.status))) {
+        const notInUse = await currenciesNotInUse(fastify.pg, tenantId, [currency]);
+        if (notInUse.length > 0) return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      }
+
+      if (changes.length > 0) {
+        try {
+          await fastify.pg.query(
+            `UPDATE consolidation_group SET ${changes.map(([column], i) => `${column} = $${i + 2}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
+            [groupId, ...changes.map(([, value]) => value)]
+          );
+        } catch (error) {
+          if (duplicateName(error)) return reply.code(409).send({ error: `A consolidation group is already named ${body.name}` });
+          throw error;
+        }
+      }
+      return (await fastify.pg.query(`${GROUP_SELECT} WHERE g.id = $1`, [groupId])).rows[0];
     }
   );
 
@@ -134,14 +245,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/consolidation/groups/:groupId/members',
     { preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: any, reply: any) => {
-      const body = ConsolidationMemberSchema.parse(request.body);
-      const group = await fastify.pg.query(
-        'SELECT id FROM consolidation_group WHERE id = $1 AND tenant_id = $2',
-        [request.params.groupId, request.tenantContext.tenantId]
-      );
-      if (group.rows.length === 0) {
-        return reply.code(404).send({ error: 'Consolidation group not found' });
-      }
+      const body = parseRequest(ConsolidationMemberSchema, request.body);
+      if (!(await tenantGroup(request, reply, { active: true }))) return reply;
       const entity = await fastify.pg.query(
         'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
         [body.legalEntityId, request.tenantContext.tenantId]
@@ -149,19 +254,110 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
       if (entity.rows.length === 0) {
         return reply.code(404).send({ error: 'Member legal entity not found' });
       }
-      const result = await fastify.pg.query(
-        `INSERT INTO consolidation_member (
-          tenant_id, group_id, legal_entity_id, ownership_percentage,
-          control_percentage, consolidation_method, is_active
-        ) VALUES ($1,$2,$3,$4,$5,$6,true)
-        RETURNING id, legal_entity_id, ownership_percentage, control_percentage,
-                  consolidation_method, is_active`,
-        [
-          request.tenantContext.tenantId, request.params.groupId, body.legalEntityId,
-          body.ownershipPercentage, body.controlPercentage, body.consolidationMethod,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      try {
+        const result = await fastify.pg.query(
+          `INSERT INTO consolidation_member (
+            tenant_id, group_id, legal_entity_id, ownership_percentage,
+            control_percentage, consolidation_method, is_active
+          ) VALUES ($1,$2,$3,$4,$5,$6,true)
+          RETURNING id, legal_entity_id, ownership_percentage, control_percentage,
+                    consolidation_method, is_active`,
+          [
+            request.tenantContext.tenantId, request.params.groupId, body.legalEntityId,
+            body.ownershipPercentage, body.controlPercentage, body.consolidationMethod,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      } catch (error) {
+        if ((error as any)?.code === '23505') return reply.code(409).send({ error: 'That entity is already a member of this group' });
+        throw error;
+      }
+    }
+  );
+
+  // A member's ownership, control and method, and whether it is in the group's
+  // consolidations (is_active). The group's runs record only counts, so the
+  // audit log is where earlier ownership is kept.
+  const MEMBER_SELECT = `
+    SELECT m.id, m.legal_entity_id, e.name AS entity_name, m.ownership_percentage::text AS ownership_percentage,
+           m.control_percentage::text AS control_percentage, m.consolidation_method, m.is_active, m.created_at,
+           (g.parent_entity_id = m.legal_entity_id) AS is_parent
+    FROM consolidation_member m
+    JOIN legal_entity e ON e.id = m.legal_entity_id
+    JOIN consolidation_group g ON g.id = m.group_id`;
+
+  /** The tenant's member of the tenant's group, or a 404 reply (null). */
+  async function tenantMember(request: any, reply: any) {
+    const { groupId, memberId } = parseRequest(MemberParams, request.params, 'params');
+    if (!(await tenantGroup(request, reply))) return null;
+    const member = (await fastify.pg.query(`${MEMBER_SELECT} WHERE m.id = $1 AND m.group_id = $2`, [memberId, groupId])).rows[0];
+    if (!member) {
+      reply.code(404).send({ error: 'Consolidation group member not found' });
+      return null;
+    }
+    return member;
+  }
+
+  fastify.get(
+    '/consolidation/groups/:groupId/members',
+    { preHandler: [requirePermission('consolidation.group.read')] },
+    async (request: any, reply: any) => {
+      const groupId = await tenantGroup(request, reply);
+      if (!groupId) return reply;
+      const result = await fastify.pg.query(`${MEMBER_SELECT} WHERE m.group_id = $1 ORDER BY e.name`, [groupId]);
+      return { members: result.rows };
+    }
+  );
+
+  fastify.patch(
+    '/consolidation/groups/:groupId/members/:memberId',
+    { preHandler: [requirePermission('consolidation.group.manage')] },
+    async (request: any, reply: any) => {
+      const body = parseRequest(ConsolidationMemberUpdateSchema, request.body ?? {});
+      const member = await tenantMember(request, reply);
+      if (!member) return reply;
+      const changes: Array<[string, unknown]> = [];
+      if (body.ownershipPercentage !== undefined) changes.push(['ownership_percentage', body.ownershipPercentage]);
+      if (body.controlPercentage !== undefined) changes.push(['control_percentage', body.controlPercentage]);
+      if (body.consolidationMethod !== undefined) changes.push(['consolidation_method', body.consolidationMethod]);
+      if (body.isActive !== undefined) changes.push(['is_active', body.isActive]);
+      if (changes.length > 0) {
+        await fastify.pg.query(
+          `UPDATE consolidation_member SET ${changes.map(([column], i) => `${column} = $${i + 2}`).join(', ')} WHERE id = $1`,
+          [member.id, ...changes.map(([, value]) => value)]
+        );
+      }
+      return (await fastify.pg.query(`${MEMBER_SELECT} WHERE m.id = $1`, [member.id])).rows[0];
+    }
+  );
+
+  // Removing a member is for a mistake: once the group has runs, or the member
+  // has intercompany entries or account mappings in it, the membership is part
+  // of the record, so it is deactivated instead.
+  fastify.delete(
+    '/consolidation/groups/:groupId/members/:memberId',
+    { preHandler: [requirePermission('consolidation.group.manage')] },
+    async (request: any, reply: any) => {
+      const member = await tenantMember(request, reply);
+      if (!member) return reply;
+      const used = (await fastify.pg.query(
+        `SELECT
+           (SELECT count(*) FROM consolidation_run r WHERE r.group_id = $1)::int AS runs,
+           (SELECT count(*) FROM intercompany_transaction t
+             WHERE t.group_id = $1 AND $2 IN (t.source_entity_id, t.counterparty_entity_id))::int AS intercompany,
+           (SELECT count(*) FROM consolidation_account_mapping a WHERE a.group_id = $1 AND a.member_entity_id = $2)::int AS mappings`,
+        [request.params.groupId, member.legal_entity_id]
+      )).rows[0];
+      const reasons = [
+        used.runs > 0 ? 'the group has consolidation runs' : null,
+        used.intercompany > 0 ? `it has intercompany entries in the group` : null,
+        used.mappings > 0 ? 'it has account mappings in the group' : null,
+      ].filter(Boolean);
+      if (reasons.length > 0) {
+        return reply.code(409).send({ error: `${member.entity_name} stays a member because ${reasons.join(' and ')}: deactivate it instead` });
+      }
+      await fastify.pg.query('DELETE FROM consolidation_member WHERE id = $1', [member.id]);
+      reply.code(204).send();
     }
   );
 
@@ -169,7 +365,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/consolidation/groups/:groupId/runs',
     { preHandler: [requirePermission('consolidation.run.create')] },
     async (request: any, reply: any) => {
-      const body = ConsolidationRunSchema.parse(request.body);
+      const body = parseRequest(ConsolidationRunSchema, request.body);
+      if (!(await tenantGroup(request, reply, { active: true }))) return reply;
       const existing = await fastify.pg.query(
         'SELECT id, run_number, status FROM consolidation_run WHERE tenant_id = $1 AND idempotency_key = $2',
         [request.tenantContext.tenantId, body.idempotencyKey]
@@ -178,7 +375,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
         return reply.code(200).send(existing.rows[0]);
       }
       const members = await fastify.pg.query(
-        'SELECT COUNT(*) AS count FROM consolidation_member WHERE group_id = $1 AND tenant_id = $2',
+        'SELECT COUNT(*) AS count FROM consolidation_member WHERE group_id = $1 AND tenant_id = $2 AND is_active',
         [request.params.groupId, request.tenantContext.tenantId]
       );
       if (Number(members.rows[0].count) === 0) {
@@ -204,13 +401,28 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/consolidation/groups/:groupId/intercompany',
     { preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: any, reply: any) => {
-      const body = IntercompanySchema.parse(request.body);
+      const body = parseRequest(IntercompanySchema, request.body);
+      const groupId = await tenantGroup(request, reply, { active: true });
+      if (!groupId) return reply;
       const existing = await fastify.pg.query(
         'SELECT id, status FROM intercompany_transaction WHERE tenant_id = $1 AND idempotency_key = $2',
         [request.tenantContext.tenantId, body.idempotencyKey]
       );
       if (existing.rows.length > 0) {
         return reply.code(200).send(existing.rows[0]);
+      }
+      if (body.sourceEntityId === body.counterpartyEntityId) {
+        return reply.code(400).send({ error: 'The source and counterparty entities must differ' });
+      }
+      const members = await fastify.pg.query(
+        `SELECT legal_entity_id FROM consolidation_member
+         WHERE group_id = $1 AND tenant_id = $2 AND is_active AND legal_entity_id = ANY($3::uuid[])`,
+        [groupId, request.tenantContext.tenantId, [body.sourceEntityId, body.counterpartyEntityId]]
+      );
+      const found = new Set(members.rows.map((row: any) => row.legal_entity_id));
+      const missing = [body.sourceEntityId, body.counterpartyEntityId].filter((id) => !found.has(id));
+      if (missing.length > 0) {
+        return reply.code(400).send({ error: `Not an active member of this consolidation group: ${missing.join(', ')}` });
       }
       const result = await fastify.pg.query(
         `INSERT INTO intercompany_transaction (
@@ -234,13 +446,23 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/consolidation/runs/:runId/eliminations',
     { preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: any, reply: any) => {
-      const body = EliminationSchema.parse(request.body);
+      const body = parseRequest(EliminationSchema, request.body);
+      const { runId } = parseRequest(RunParams, request.params, 'params');
       const run = await fastify.pg.query(
-        'SELECT id FROM consolidation_run WHERE id = $1 AND tenant_id = $2',
-        [request.params.runId, request.tenantContext.tenantId]
+        'SELECT id, group_id FROM consolidation_run WHERE id = $1 AND tenant_id = $2',
+        [runId, request.tenantContext.tenantId]
       );
       if (run.rows.length === 0) {
         return reply.code(404).send({ error: 'Consolidation run not found' });
+      }
+      if (body.intercompanyTransactionId) {
+        const transaction = await fastify.pg.query(
+          'SELECT 1 FROM intercompany_transaction WHERE id = $1 AND tenant_id = $2 AND group_id = $3',
+          [body.intercompanyTransactionId, request.tenantContext.tenantId, run.rows[0].group_id]
+        );
+        if (transaction.rows.length === 0) {
+          return reply.code(400).send({ error: "Intercompany transaction not found in this run's consolidation group" });
+        }
       }
       const result = await fastify.pg.query(
         `INSERT INTO elimination_entry (
@@ -267,7 +489,21 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/reports/definitions',
     { preHandler: [requirePermission('report.definition.manage')] },
     async (request: any, reply: any) => {
-      const body = ReportDefinitionSchema.parse(request.body);
+      const body = parseRequest(ReportDefinitionSchema, request.body);
+      // A STATEMENT report runs a financial statement: its layout names which.
+      if (body.reportType === 'STATEMENT' && !statementTarget(body.layout)) {
+        reply.code(400).send({
+          error: 'A STATEMENT report\'s layout names the statement it runs: {"statement": "balance-sheet" | "profit-and-loss" | "cash-flow" | "changes-in-equity"} or {"statementLayoutCode": "<code>"}',
+        });
+        return;
+      }
+      if (body.legalEntityId) {
+        const entity = await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.legalEntityId, request.tenantContext.tenantId]);
+        if (entity.rows.length === 0) {
+          reply.code(400).send({ error: 'Legal entity not found' });
+          return;
+        }
+      }
       const result = await fastify.pg.query(
         `INSERT INTO management_report_definition (
           tenant_id, legal_entity_id, code, name, report_type,
@@ -288,7 +524,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/reports/schedules',
     { preHandler: [requirePermission('report.schedule.manage')] },
     async (request: any, reply: any) => {
-      const body = ReportScheduleSchema.parse(request.body);
+      const body = parseRequest(ReportScheduleSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO report_schedule (
           tenant_id, report_definition_id, name, cron_expression,
@@ -306,28 +542,114 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     }
   );
 
+  // Queues a run of a report definition. The run records the definition as
+  // it is now; a STATEMENT report's parameters are checked here, so a run
+  // that cannot work is refused rather than queued. The worker runs it
+  // (management-report-run.ts) and saves what it produced.
   fastify.post(
     '/reports/:reportDefinitionId/run',
     { preHandler: [requirePermission('report.run.create')] },
     async (request: any, reply: any) => {
-      const body = z.object({ parameters: z.record(z.string(), z.unknown()).default({}) }).parse(request.body);
+      const { reportDefinitionId } = parseRequest(z.object({ reportDefinitionId: z.string().uuid() }), request.params, 'params');
+      const body = parseRequest(z.object({ parameters: z.record(z.string(), z.unknown()).default({}) }), request.body ?? {});
+      const tenantId = request.tenantContext.tenantId;
+      const definition = await fastify.pg.query(
+        `SELECT id, code, name, report_type, legal_entity_id, parameters_schema, layout, updated_at, is_active
+         FROM management_report_definition WHERE id = $1 AND tenant_id = $2`,
+        [reportDefinitionId, tenantId]
+      );
+      if (definition.rows.length === 0 || !definition.rows[0].is_active) {
+        reply.code(404).send({ error: 'Report definition not found' });
+        return;
+      }
+      const d = definition.rows[0];
+      const snapshot: DefinitionSnapshot = {
+        id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
+        parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
+      };
+      const problem = await statementRunProblem(snapshot, body.parameters, async (id) =>
+        (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
+      if (problem) {
+        reply.code(400).send({ error: problem });
+        return;
+      }
+
       const result = await fastify.pg.query(
         `INSERT INTO report_run (
-          tenant_id, report_definition_id, parameters, status, created_by
-        ) VALUES ($1,$2,$3,'QUEUED',$4)
+          tenant_id, report_definition_id, parameters, definition_snapshot, status, created_by
+        ) VALUES ($1,$2,$3,$4,'QUEUED',$5)
         RETURNING id, status, created_at`,
-        [
-          request.tenantContext.tenantId, request.params.reportDefinitionId,
-          JSON.stringify(body.parameters), request.tenantContext.userId,
-        ]
+        [tenantId, reportDefinitionId, JSON.stringify(body.parameters), JSON.stringify(snapshot), request.tenantContext.userId]
       );
+      // send puts the job on the report_run queue (publish would only reach
+      // queues subscribed to a 'report_run' event, and none is).
       if (fastify.queue) {
-        await fastify.queue.publish('report_run', {
-          reportRunId: result.rows[0].id,
-          tenantId: request.tenantContext.tenantId,
-        });
+        await fastify.queue.send('report_run', { reportRunId: result.rows[0].id, tenantId });
       }
       reply.code(202).send(result.rows[0]);
+    }
+  );
+
+  const RUN_COLUMNS = `r.id, r.report_definition_id, r.schedule_id, r.parameters, r.definition_snapshot, r.status,
+    r.error_message, r.statement_run_id, r.started_at, r.completed_at, r.created_by, r.created_at,
+    sr.legal_entity_id AS statement_entity_id, sr.output_hash`;
+  const runBody = (r: any) => ({
+    id: r.id,
+    reportDefinitionId: r.report_definition_id,
+    scheduleId: r.schedule_id,
+    // QUEUED, PROCESSING, COMPLETED or FAILED (see errorMessage).
+    status: r.status,
+    parameters: r.parameters,
+    // The definition as it was when the run was asked for.
+    definition: r.definition_snapshot,
+    errorMessage: r.error_message,
+    // What a completed STATEMENT run produced: a saved statement run of that entity
+    // (GET or reproduce it at /entities/:entityId/statement-runs/:id).
+    statementRun: r.statement_run_id ? { id: r.statement_run_id, legalEntityId: r.statement_entity_id, outputHash: r.output_hash } : null,
+    startedAt: r.started_at,
+    completedAt: r.completed_at,
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+  });
+
+  // The tenant's report runs, newest first, without their output.
+  fastify.get(
+    '/reports/runs',
+    { preHandler: [requirePermission('accounting.report.view')] },
+    async (request: any, reply: any) => {
+      const q = parseRequest(z.object({
+        reportDefinitionId: z.string().uuid().optional(),
+        status: z.enum(['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+        offset: z.coerce.number().int().min(0).default(0),
+      }), request.query, 'query');
+      const result = await fastify.pg.query(
+        `SELECT ${RUN_COLUMNS} FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
+         WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.report_definition_id = $2) AND ($3::text IS NULL OR r.status = $3)
+         ORDER BY r.created_at DESC, r.id LIMIT $4 OFFSET $5`,
+        [request.tenantContext.tenantId, q.reportDefinitionId ?? null, q.status ?? null, q.limit, q.offset]
+      );
+      reply.send({ runs: result.rows.map(runBody) });
+    }
+  );
+
+  // A report run, with the report it produced once completed.
+  fastify.get(
+    '/reports/runs/:runId',
+    { preHandler: [requirePermission('accounting.report.view')] },
+    async (request: any, reply: any) => {
+      const { runId } = parseRequest(z.object({ runId: z.string().uuid() }), request.params, 'params');
+      const result = await fastify.pg.query(
+        `SELECT ${RUN_COLUMNS}, sr.output FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
+         WHERE r.id = $1 AND r.tenant_id = $2`,
+        [runId, request.tenantContext.tenantId]
+      );
+      if (result.rows.length === 0) {
+        reply.code(404).send({ error: 'Report run not found' });
+        return;
+      }
+      const row = result.rows[0];
+      reply.send({ ...runBody(row), report: row.output ?? null });
     }
   );
 
@@ -335,7 +657,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/integrations/webhooks',
     { preHandler: [requirePermission('integration.webhook.manage')] },
     async (request: any, reply: any) => {
-      const body = WebhookSchema.parse(request.body);
+      const body = parseRequest(WebhookSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO webhook_subscription (
           tenant_id, endpoint_url, event_types, secret_reference, status, is_active
@@ -354,7 +676,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/integrations/imports',
     { preHandler: [requirePermission('integration.import.create')] },
     async (request: any, reply: any) => {
-      const body = DataJobSchema.parse(request.body);
+      const body = parseRequest(DataJobSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO data_import (
           tenant_id, legal_entity_id, import_type, source_format,
@@ -368,7 +690,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
         ]
       );
       if (fastify.queue) {
-        await fastify.queue.publish('data_import', {
+        await fastify.queue.send('data_import', {
           importId: result.rows[0].id,
           tenantId: request.tenantContext.tenantId,
         });
@@ -381,7 +703,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/integrations/exports',
     { preHandler: [requirePermission('integration.export.create')] },
     async (request: any, reply: any) => {
-      const body = DataJobSchema.parse(request.body);
+      const body = parseRequest(DataJobSchema, request.body);
       const result = await fastify.pg.query(
         `INSERT INTO data_export (
           tenant_id, legal_entity_id, export_type, destination_format,
@@ -395,7 +717,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
         ]
       );
       if (fastify.queue) {
-        await fastify.queue.publish('data_export', {
+        await fastify.queue.send('data_export', {
           exportId: result.rows[0].id,
           tenantId: request.tenantContext.tenantId,
         });

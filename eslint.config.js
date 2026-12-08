@@ -93,4 +93,11 @@ export default [
       'no-redeclare': 'off',
     },
   },
+  {
+    // Command-line tools: printing progress to the console is their output.
+    files: ['packages/db/src/migrate.ts', 'packages/db/src/seed.ts'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
 ];

@@ -1,0 +1,184 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { PASSWORD, TestData, call, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { totp } from '../../utils/totp.js';
+
+describe.skipIf(!integrationEnabled)('identity', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let tenantA: TestTenant;
+  let tenantB: TestTenant;
+  let admin: { id: string; email: string };
+  let orphan: { id: string; email: string };
+  let roleIds: Record<string, string>;
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    tenantA = await data.tenant('id-a');
+    tenantB = await data.tenant('id-b');
+    admin = await data.user('admin', { tenant: tenantA, role: 'tenant_admin', profile: { firstName: 'Ada', lastName: 'Admin' } });
+    orphan = await data.user('orphan');
+    const roles = await data.owner.query(`SELECT name, id FROM role WHERE tenant_id IS NULL`);
+    roleIds = Object.fromEntries(roles.rows.map((r) => [r.name, r.id]));
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  describe('login', () => {
+    it('rejects a wrong password', async () => {
+      const res = await call(app, 'POST', '/login', { body: { email: admin.email, password: 'wrong-password' } });
+      expect(res.status).toBe(401);
+    });
+
+    it('rejects users without an active membership', async () => {
+      const res = await call(app, 'POST', '/login', { body: { email: orphan.email, password: PASSWORD } });
+      expect(res.status).toBe(403);
+    });
+
+    it('rejects a tenant the user does not belong to', async () => {
+      const res = await call(app, 'POST', '/login', { body: { email: admin.email, password: PASSWORD, tenantId: tenantB.tenantId } });
+      expect(res.status).toBe(403);
+    });
+
+    it('issues tokens carrying tenant, roles and permissions', async () => {
+      const { accessToken, user } = await login(app, admin.email);
+      expect(user.tenantId).toBe(tenantA.tenantId);
+      expect(user.roles).toContain('tenant_admin');
+      const claims = decodeJwt(accessToken);
+      expect(claims['tenant_id']).toBe(tenantA.tenantId);
+      expect(claims['type']).toBe('access');
+      expect(claims['permissions']).toContain('identity.user.read');
+    });
+
+    it('locks the account after 5 failures, even for the right password', async () => {
+      const victim = await data.user('lock', { tenant: tenantA });
+      for (let i = 0; i < 5; i++) {
+        await call(app, 'POST', '/login', { body: { email: victim.email, password: 'nope' } });
+      }
+      const res = await call(app, 'POST', '/login', { body: { email: victim.email, password: PASSWORD } });
+      expect(res.status).toBe(401);
+      expect(res.body.error).toBe('Account temporarily locked');
+    });
+  });
+
+  describe('profile and users', () => {
+    let token: string;
+    beforeAll(async () => {
+      token = (await login(app, admin.email)).accessToken;
+    });
+
+    it('GET /me reads names from the profile', async () => {
+      const res = await call(app, 'GET', '/me', { token });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ firstName: 'Ada', lastName: 'Admin', tenantId: tenantA.tenantId });
+      expect(res.body.roles).toContain('tenant_admin');
+      expect(Date.parse(res.body.createdAt)).not.toBeNaN();
+    });
+
+    it('PATCH /me merges into the profile', async () => {
+      const res = await call(app, 'PATCH', '/me', { token, body: { lastNameAr: 'أدمن', timezone: 'UTC' } });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ firstName: 'Ada', lastNameAr: 'أدمن', timezone: 'UTC' });
+    });
+
+    it('creates, reads, updates and lists users with roles', async () => {
+      const created = await call(app, 'POST', '/users', {
+        token,
+        body: { email: data.email('new'), firstName: 'New', lastName: 'User', password: 'Another-Pass-123', roles: [roleIds['ap_clerk']] },
+      });
+      expect(created.status).toBe(201);
+      data.trackUser(created.body.id);
+
+      const read = await call(app, 'GET', `/users/${created.body.id}`, { token });
+      expect(read.status).toBe(200);
+      expect(read.body).toMatchObject({ firstName: 'New', roles: ['ap_clerk'] });
+
+      const updated = await call(app, 'PATCH', `/users/${created.body.id}`, { token, body: { firstName: 'Renamed', roles: [] } });
+      expect(updated.status).toBe(200);
+      expect(updated.body).toMatchObject({ firstName: 'Renamed', roles: [] });
+
+      const list = await call(app, 'GET', '/users', { token });
+      expect(list.status).toBe(200);
+      expect(list.body.users.map((u: { id: string }) => u.id)).toEqual(expect.arrayContaining([admin.id, created.body.id]));
+    });
+
+    it('a tenant admin cannot grant platform_operator', async () => {
+      const res = await call(app, 'POST', '/users', {
+        token,
+        body: { email: data.email('escalate'), firstName: 'E', lastName: 'S', roles: [roleIds['platform_operator']] },
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it('cannot read users outside the tenant', async () => {
+      expect((await call(app, 'GET', `/users/${orphan.id}`, { token })).status).toBe(404);
+    });
+
+    it('lists roles and permissions', async () => {
+      expect((await call(app, 'GET', '/roles', { token })).status).toBe(200);
+      expect((await call(app, 'GET', '/permissions', { token })).status).toBe(200);
+    });
+  });
+
+  describe('refresh tokens', () => {
+    it('rotate, cannot be reused, and do not work as access tokens', async () => {
+      const { refreshToken } = await login(app, admin.email);
+      expect((await call(app, 'GET', '/me', { token: refreshToken })).status).toBe(401);
+
+      const refreshed = await call(app, 'POST', '/refresh', { body: { refreshToken } });
+      expect(refreshed.status).toBe(200);
+      expect(decodeJwt(refreshed.body.accessToken)['tenant_id']).toBe(tenantA.tenantId);
+
+      expect((await call(app, 'POST', '/refresh', { body: { refreshToken } })).status).toBe(401);
+      expect((await call(app, 'POST', '/refresh', { body: { refreshToken: 'garbage' } })).status).toBe(401);
+    });
+
+    it('are revoked by logout', async () => {
+      const { accessToken, refreshToken } = await login(app, admin.email);
+      expect((await call(app, 'POST', '/logout', { token: accessToken })).status).toBe(200);
+      expect((await call(app, 'POST', '/refresh', { body: { refreshToken } })).status).toBe(401);
+    });
+  });
+
+  describe('MFA (TOTP)', () => {
+    it('enrolls, enforces codes, and accepts single-use recovery codes', async () => {
+      const user = await data.user('mfa', { tenant: tenantA });
+      const { accessToken } = await login(app, user.email);
+
+      const setup = await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp' } });
+      expect(setup.status).toBe(200);
+      expect(setup.body.secret).toMatch(/^[A-Z2-7]{32}$/);
+      expect(setup.body.otpauthUrl).toMatch(/^otpauth:\/\/totp\//);
+      const { secret } = setup.body;
+
+      // Not enforced until verified.
+      await login(app, user.email);
+
+      const wrong = totp(secret) === '000000' ? '111111' : '000000';
+      expect((await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: wrong } })).status).toBe(400);
+      const verified = await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: totp(secret) } });
+      expect(verified.status).toBe(200);
+      const recovery: string[] = verified.body.recoveryCodes;
+      expect(recovery).toHaveLength(10);
+
+      const noCode = await call(app, 'POST', '/login', { body: { email: user.email, password: PASSWORD } });
+      expect(noCode.status).toBe(401);
+      expect(noCode.body.mfaRequired).toBe(true);
+
+      const withCode = await login(app, user.email, { mfaCode: totp(secret) });
+      expect(decodeJwt(withCode.accessToken)['mfa_verified']).toBe(true);
+
+      await login(app, user.email, { mfaRecoveryCode: recovery[0] });
+      const reused = await call(app, 'POST', '/login', { body: { email: user.email, password: PASSWORD, mfaRecoveryCode: recovery[0] } });
+      expect(reused.status).toBe(401);
+
+      const stored = (await data.owner.query('SELECT recovery_codes FROM "user" WHERE id = $1', [user.id])).rows[0].recovery_codes;
+      expect(stored).toHaveLength(9);
+      expect(stored).not.toContain(recovery[1]); // hashed, not plaintext
+    });
+  });
+});
