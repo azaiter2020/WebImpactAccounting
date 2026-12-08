@@ -41,7 +41,7 @@ const UpdateUserSchema = z.object({
 const UpdateMeSchema = UpdateUserSchema.omit({ status: true, roles: true });
 
 const UserParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 const LoginSchema = z.object({
@@ -73,7 +73,7 @@ const RefreshTokenSchema = z.object({
 
 const UserQuerySchema = z.object({
   limit: z.coerce.number().min(1).max(100).default(50),
-  cursor: z.string().uuid().optional(),
+  cursor: z.guid().optional(),
   status: z.enum(['ACTIVE', 'LOCKED', 'SUSPENDED', 'PENDING_VERIFICATION']).optional(),
   email: z.string().email().optional(),
 });
@@ -526,7 +526,7 @@ export async function identityRoutes(fastify: any) {
         body: UpdateMeSchema,
         response: {
           200: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             firstName: z.string(),
             lastName: z.string(),
             firstNameAr: z.string().nullable(),
@@ -696,7 +696,7 @@ export async function identityRoutes(fastify: any) {
         body: CreateUserSchema,
         response: {
           201: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             email: z.string(),
             status: z.string(),
           }),
@@ -768,7 +768,7 @@ export async function identityRoutes(fastify: any) {
         response: {
           200: z.object({
             users: z.array(z.object({
-              id: z.string().uuid(),
+              id: z.guid(),
               email: z.string(),
               firstName: z.string(),
               lastName: z.string(),
@@ -776,7 +776,7 @@ export async function identityRoutes(fastify: any) {
               roles: z.array(z.string()),
               createdAt: z.string(),
             })),
-            nextCursor: z.string().uuid().nullable(),
+            nextCursor: z.guid().nullable(),
           }),
         },
         tags: ['Users'],
@@ -837,7 +837,7 @@ export async function identityRoutes(fastify: any) {
         params: UserParamsSchema,
         response: {
           200: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             email: z.string(),
             firstName: z.string(),
             lastName: z.string(),
@@ -889,7 +889,7 @@ export async function identityRoutes(fastify: any) {
         body: UpdateUserSchema,
         response: {
           200: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             firstName: z.string(),
             lastName: z.string(),
             firstNameAr: z.string().nullable(),
@@ -1018,7 +1018,7 @@ export async function identityRoutes(fastify: any) {
         }),
         response: {
           201: z.object({
-            id: z.string().uuid(),
+            id: z.guid(),
             name: z.string(),
             description: z.string().nullable(),
           }),
@@ -1044,7 +1044,7 @@ export async function identityRoutes(fastify: any) {
         response: {
           200: z.object({
             permissions: z.array(z.object({
-              id: z.string().uuid(),
+              id: z.guid(),
               module: z.string(),
               action: z.string(),
               description: z.string().nullable(),
