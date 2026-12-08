@@ -343,6 +343,8 @@ export async function accountingRoutes(fastify: any) {
           cashFlowClassification: CashFlowClassificationSchema,
           ociClassification: OciClassificationSchema,
         }),
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
       },
       tags: ['Chart of Accounts'],
       security: [{ bearerAuth: [] }],
@@ -354,11 +356,20 @@ export async function accountingRoutes(fastify: any) {
 
     // Verify entity belongs to tenant
     const entityCheck = await fastify.pg.query(
-      'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
+      'SELECT id, base_currency FROM legal_entity WHERE id = $1 AND tenant_id = $2',
       [entityId, request.tenantContext!.tenantId]
     );
     if (entityCheck.rows.length === 0) {
       reply.code(404).send({ error: 'Legal entity not found' });
+      return;
+    }
+
+    // An account limited to a currency, or opened in one, uses a currency the company uses.
+    const balanceCurrency = (openingBalanceCurrency || entityCheck.rows[0].base_currency).toUpperCase();
+    const restriction = currencyRestriction ? currencyRestriction.toUpperCase() : null;
+    const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [restriction, balanceCurrency].filter((c): c is string => c !== null));
+    if (notInUse.length > 0) {
+      reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
       return;
     }
 
@@ -395,7 +406,7 @@ export async function accountingRoutes(fastify: any) {
       `INSERT INTO account (chart_of_accounts_id, parent_id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, blocked_for_posting, reconciliation_required, currency_restriction, cash_flow_classification, intercompany_designation, dimension_requirements, tax_reporting_mappings, opening_balance, opening_balance_currency, sort_order, balance_sheet_classification, pl_classification, oci_classification, created_at, updated_at, created_by, updated_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23, $24, $25, NOW(), NOW(), $22, $22)
        RETURNING id, code, name_en, name_ar, account_type, balance_sheet_classification, pl_classification, cash_flow_classification, oci_classification`,
-      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, currencyRestriction || null, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, openingBalanceCurrency || 'LBP', sortOrder, (request as any).user.userId, balanceSheetClassification ?? null, plClassification ?? null, ociClassification ?? null]
+      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, restriction, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, balanceCurrency, sortOrder, (request as any).user.userId, balanceSheetClassification ?? null, plClassification ?? null, ociClassification ?? null]
     );
 
     reply.code(201).send(accountSummary(result.rows[0]));

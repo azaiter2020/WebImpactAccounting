@@ -129,4 +129,35 @@ describe.skipIf(!integrationEnabled)('the currencies a company uses', () => {
     });
     expect(again.status).toBe(201);
   });
+
+  it("limits an account to a currency the company uses, and keeps that currency in use while the account is active", async () => {
+    const account = (code: string, extra: object) => call(app, 'POST', `/entities/${A.entityId}/accounts`, {
+      token: adminA,
+      body: { name: code, nameAr: code, code, accountType: 'ASSET', normalBalance: 'DEBIT', activeFrom: '2026-01-01', ...extra },
+    });
+    const refused = await account('1150', { currencyRestriction: 'CHF' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe('Not a currency this company uses: CHF');
+    const opened = await account('1151', { openingBalance: 10, openingBalanceCurrency: 'chf' });
+    expect(opened.status).toBe(400);
+    expect(opened.body.error).toBe('Not a currency this company uses: CHF');
+
+    expect((await choose(adminA, 'CHF', true)).status).toBe(200);
+    const created = await account('1150', { currencyRestriction: 'chf' });
+    expect(created.status).toBe(201);
+    const row = (await data.owner.query('SELECT currency_restriction, opening_balance_currency FROM account WHERE id = $1', [created.body.id])).rows[0];
+    // The opening balance is in the entity's currency unless another is given.
+    expect(row).toEqual({ currency_restriction: 'CHF', opening_balance_currency: 'USD' });
+
+    expect((await call(app, 'GET', '/currencies/CHF', { token: adminA })).body).toMatchObject({ enabled: true, restrictedAccounts: 1 });
+    const kept = await choose(adminA, 'CHF', false);
+    expect(kept.status).toBe(409);
+    expect(kept.body.error).toBe('CHF stays in use: accounts 1150 take only CHF. Deactivate them first.');
+    // Another company's choice is not held by A's account.
+    expect((await choose(adminB, 'CHF', true)).status).toBe(200);
+    expect((await choose(adminB, 'CHF', false)).status).toBe(200);
+
+    await data.owner.query('UPDATE account SET is_active = false WHERE id = $1', [created.body.id]);
+    expect((await choose(adminA, 'CHF', false)).status).toBe(200);
+  });
 });

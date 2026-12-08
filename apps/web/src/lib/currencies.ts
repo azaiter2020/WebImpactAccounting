@@ -17,6 +17,8 @@ export type Currency = {
   enabled: boolean;
   /** The base currency of one of the company's legal entities: always in use. */
   entityCurrency: boolean;
+  /** Active accounts limited to it: it stays in use while there are any. */
+  restrictedAccounts: number;
 };
 
 type Fetch = typeof fetch;
@@ -75,7 +77,12 @@ export async function setCurrencyUse(token: string, code: string, enabled: boole
 
 /** Why the company can't stop using the currency, or null when it can. */
 export function lockedReason(currency: Currency): string | null {
-  return currency.entityCurrency ? 'Base currency of a legal entity: always in use' : null;
+  if (currency.entityCurrency) return 'Base currency of a legal entity: always in use';
+  if (currency.restrictedAccounts > 0) {
+    const n = currency.restrictedAccounts;
+    return `${n} active ${n === 1 ? 'account takes' : 'accounts take'} only ${currency.code}: deactivate ${n === 1 ? 'it' : 'them'} first`;
+  }
+  return null;
 }
 
 /** The catalogue narrowed by a search on code or name; the ones in use first. */
