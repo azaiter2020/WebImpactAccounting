@@ -60,6 +60,8 @@ function invoiceOut(row: any) {
     taxAccountId: row.tax_account_id,
     createdBy: row.created_by,
     createdAt: new Date(row.created_at).toISOString(),
+    lastEditedBy: row.last_edited_by ?? null,
+    lastEditedAt: row.last_edited_at ? new Date(row.last_edited_at).toISOString() : null,
   };
 }
 

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  MissingRateError, MissingRealizedAccountsError, autoAllocate, canPostInvoice, createSettlement, functionalTotal, invoiceFormProblem,
+  MissingRateError, MissingRealizedAccountsError, autoAllocate, canPostInvoice, createSettlement, deleteInvoice, functionalTotal,
+  invoiceEditForm, invoiceFormProblem, isEditableInvoice, updateInvoice,
   invoiceRequest, invoiceTotals, listInvoices, listOpenInvoices, listSettlements, newInvoiceForm, newSettlementForm, noRate, postInvoice,
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
-  type CashAccount, type Invoice, type InvoiceForm, type Party,
+  type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -129,5 +130,53 @@ describe('receipts and payments', () => {
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ap-payments?limit=50');
     await expect(createSettlement('tok', 'e1', 'ar', {}, fetcher)).rejects.toBeInstanceOf(MissingRealizedAccountsError);
     expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/ar-receipts');
+  });
+});
+
+describe('editing draft invoices', () => {
+  const draft: InvoiceDetail = {
+    ...invoice('d1', { status: 'DRAFT', journalId: null, totalFunc: null, exchangeRate: '1.08500000', exchangeRateId: 'rate-7', taxAccountId: 'vat' }),
+    lines: [
+      { lineNumber: 1, description: 'Consulting', quantity: '2.500000', unitPrice: '400.0000', taxAmount: '0.0000', lineTotal: '1000.0000', accountId: 'rev' },
+      { lineNumber: 2, description: null, quantity: '1.000000', unitPrice: '0.0000', taxAmount: '11.0000', lineTotal: '11.0000', accountId: 'rev' },
+    ],
+    settlements: [],
+  };
+
+  it('fills the form from the draft, keeping its recorded rate', () => {
+    const form = invoiceEditForm(draft);
+    expect(form).toMatchObject({
+      partyId: 'c1', invoiceNumber: 'D1', currency: 'EUR', taxAccountId: 'vat',
+      rate: { rate: '1.085', rateId: 'rate-7', recordedRate: '1.085' },
+    });
+    expect(form.lines).toEqual([
+      { description: 'Consulting', quantity: '2.5', unitPrice: '400', taxAmount: '', accountId: 'rev' },
+      { description: '', quantity: '1', unitPrice: '0', taxAmount: '11', accountId: 'rev' },
+    ]);
+    const body = invoiceRequest(form, 'ar', parties, 'USD', null);
+    expect(body).not.toHaveProperty('idempotencyKey');
+    expect(body).toMatchObject({ customerId: 'c1', exchangeRate: 1.085, exchangeRateId: 'rate-7', taxAccountId: 'vat' });
+    // A changed rate is the user's own: the recorded rate's id is dropped.
+    expect(invoiceRequest({ ...form, rate: { ...form.rate, rate: '1.09' } }, 'ar', parties, 'USD', null)).not.toHaveProperty('exchangeRateId');
+  });
+
+  it('edits only drafts, and the last editor does not post', () => {
+    expect(isEditableInvoice(draft)).toBe(true);
+    expect(isEditableInvoice(invoice('p'))).toBe(false);
+    expect(canPostInvoice({ ...draft, lastEditedBy: 'bob' }, 'bob')).toBe(false);
+    expect(canPostInvoice({ ...draft, lastEditedBy: 'bob' }, 'carol')).toBe(true);
+    expect(canPostInvoice(draft, 'alice')).toBe(false);
+  });
+
+  it('sends the edit and the deletion', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(reply(200, { id: 'd1', invoice_number: 'D1', status: 'DRAFT', exchangeRate: null }))
+      .mockResolvedValueOnce(reply(204))
+      .mockResolvedValueOnce(reply(409, { error: 'Invoice D1 is posted: only a draft can be changed or deleted' }));
+    expect((await updateInvoice('tok', 'e1', 'ar', 'd1', { invoiceNumber: 'D1' }, fetcher)).status).toBe('DRAFT');
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/entities/e1/ar-invoices/d1', expect.objectContaining({ method: 'PUT' }));
+    await deleteInvoice('tok', 'e1', 'ap', 'd1', fetcher);
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/entities/e1/ap-invoices/d1', expect.objectContaining({ method: 'DELETE' }));
+    await expect(deleteInvoice('tok', 'e1', 'ar', 'd1', fetcher)).rejects.toThrow('only a draft can be changed or deleted');
   });
 });

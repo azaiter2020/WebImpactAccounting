@@ -49,6 +49,9 @@ export type Invoice = {
   taxAccountId: string | null;
   createdBy: string;
   createdAt: string;
+  /** Who last edited the draft (they can't post it either), and when. */
+  lastEditedBy?: string | null;
+  lastEditedAt?: string | null;
 };
 
 export type InvoiceDetail = Invoice & {
@@ -172,6 +175,21 @@ export async function createInvoice(token: string, entityId: string, kind: Kind,
   );
 }
 
+/** Replaces a draft invoice (the body of create, without the idempotency key). */
+export async function updateInvoice(token: string, entityId: string, kind: Kind, id: string, body: unknown, fetcher: Fetch = fetch) {
+  const response = await fetcher(`${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}`, {
+    method: 'PUT', headers: headers(token, true), body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to save the invoice');
+  return response.json() as Promise<{ id: string; invoice_number: string; status: string; exchangeRate: string | null }>;
+}
+
+/** Deletes a draft invoice. */
+export async function deleteInvoice(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher(`${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}`, { method: 'DELETE', headers: headers(token) });
+  if (!response.ok) throw await failure(response, 'Unable to delete the invoice');
+}
+
 /** Posts (approves) an invoice; `rate` when the invoice has none yet. */
 export async function postInvoice(token: string, entityId: string, kind: Kind, id: string, rate: StatedRate = {}, fetcher: Fetch = fetch) {
   return postJson<{ id: string; status: string; journalId: string; exchangeRate: string }>(
@@ -290,8 +308,41 @@ export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party
   return rateProblem(form.rate, form.currency, baseCurrency, false);
 }
 
-/** The body of POST /{ar|ap}-invoices. */
-export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, idempotencyKey: string) {
+/** A stored decimal as typed text: '2.500000' -> '2.5', '100.0000' -> '100'. */
+function plainDecimal(value: string | null): string {
+  if (!value) return '';
+  return value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
+}
+
+/** The form for editing a draft, filled from the invoice. Its stated rate stays (with its recorded-rate id, if any). */
+export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
+  const rate = plainDecimal(invoice.exchangeRate);
+  return {
+    partyId: invoice.partyId,
+    invoiceNumber: invoice.invoiceNumber,
+    supplierReference: invoice.supplierReference ?? '',
+    invoiceDate: invoice.invoiceDate,
+    dueDate: invoice.dueDate,
+    currency: invoice.currency,
+    rate: { rate, rateId: invoice.exchangeRateId, recordedRate: invoice.exchangeRateId ? rate : null },
+    taxAccountId: invoice.taxAccountId ?? '',
+    lines: invoice.lines.map((l) => ({
+      description: l.description ?? '',
+      quantity: plainDecimal(l.quantity),
+      unitPrice: plainDecimal(l.unitPrice),
+      taxAmount: Number(l.taxAmount) === 0 ? '' : plainDecimal(l.taxAmount),
+      accountId: l.accountId,
+    })),
+  };
+}
+
+/** Whether the invoice can still be edited or deleted: a draft with no journal. */
+export function isEditableInvoice(invoice: Invoice): boolean {
+  return invoice.status === 'DRAFT' && invoice.journalId === null;
+}
+
+/** The body of POST /{ar|ap}-invoices (with the idempotency key) or PUT /{ar|ap}-invoices/:id (null). */
+export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, idempotencyKey: string | null) {
   const party = parties.find((p) => p.id === form.partyId)!;
   const totals = invoiceTotals(form);
   return {
@@ -302,7 +353,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
     dueDate: form.dueDate,
     currency: form.currency,
     ...(totals.tax > BigInt(0) ? { taxAccountId: form.taxAccountId } : {}),
-    idempotencyKey,
+    ...(idempotencyKey !== null ? { idempotencyKey } : {}),
     lines: form.lines.map((l) => ({
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
       quantity: Number(amountString(parseAmount(l.quantity)!)),
@@ -314,9 +365,9 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
   };
 }
 
-/** Whether this user may post the invoice: a draft they did not enter (segregation of duties). */
+/** Whether this user may post the invoice: a draft they neither entered nor last edited (segregation of duties). */
 export function canPostInvoice(invoice: Invoice, userId: string | null): boolean {
-  return invoice.status === 'DRAFT' && (userId === null || invoice.createdBy !== userId);
+  return invoice.status === 'DRAFT' && (userId === null || (invoice.createdBy !== userId && invoice.lastEditedBy !== userId));
 }
 
 // ---------- Receipt / payment form ----------

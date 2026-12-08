@@ -5,8 +5,9 @@ import { FormEvent, useEffect, useState } from 'react';
 import { can } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, createInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
-  invoiceFormProblem, invoiceRequest, invoiceTotals, listInvoices, listParties, newInvoiceForm, noRate, postInvoice, rateProblem, statedRate,
+  KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, newInvoiceForm, noRate,
+  postInvoice, rateProblem, statedRate, updateInvoice,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
@@ -40,6 +41,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [form, setForm] = useState<InvoiceForm | null>(null);
+  /** The draft the form edits, or null for a new invoice. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [formKey, setFormKey] = useState(newKey);
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
@@ -92,6 +96,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   async function open(id: string) {
     setError('');
     setPostRate(noRate());
+    setConfirmDelete(false);
     try {
       setSelected(await getInvoice(token, entityId, kind, id));
     } catch (e) {
@@ -120,15 +125,51 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     setError('');
     setNotice('');
     try {
-      const saved = await createInvoice(token, entityId, kind, invoiceRequest(form, kind, parties, baseCurrency, formKey));
-      setNotice(`Saved draft invoice ${saved.invoice_number}. ${allowed.post ? 'Another user posts it' : 'An approver posts it'}: the person who entered an invoice cannot post it.`);
+      const saved = editingId
+        ? await updateInvoice(token, entityId, kind, editingId, invoiceRequest(form, kind, parties, baseCurrency, null))
+        : await createInvoice(token, entityId, kind, invoiceRequest(form, kind, parties, baseCurrency, formKey));
+      setNotice(editingId
+        ? `Saved your changes to draft invoice ${saved.invoice_number}. Another user posts it: whoever last edited an invoice cannot post it.`
+        : `Saved draft invoice ${saved.invoice_number}. ${allowed.post ? 'Another user posts it' : 'An approver posts it'}: the person who entered an invoice cannot post it.`);
       setForm(null);
+      setEditingId(null);
       setSubmitted(false);
       setFormKey(newKey());
       await reload();
       await open(saved.id);
     } catch (e) {
       setError(message(e, 'Unable to save the invoice'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit(invoice: InvoiceDetail) {
+    setForm(invoiceEditForm(invoice));
+    setEditingId(invoice.id);
+    setSubmitted(false);
+    setSelected(null);
+    setError('');
+    setNotice('');
+  }
+
+  function closeForm() {
+    setForm(null);
+    setEditingId(null);
+  }
+
+  async function remove(invoice: InvoiceDetail) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await deleteInvoice(token, entityId, kind, invoice.id);
+      setNotice(`Deleted draft invoice ${invoice.invoiceNumber}.`);
+      setSelected(null);
+      setConfirmDelete(false);
+      await reload();
+    } catch (e) {
+      setError(message(e, 'Unable to delete the invoice'));
     } finally {
       setBusy(false);
     }
@@ -180,7 +221,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         {allowed.create && !form && (
           <div className="actions">
             <button className="button" type="button" disabled={!entityId || !baseCurrency}
-              onClick={() => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setSubmitted(false); }}>
+              onClick={() => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); }}>
               New invoice
             </button>
           </div>
@@ -188,7 +229,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
         {form && totals && (
           <section className="panel">
-            <h2>New {t.party} invoice</h2>
+            <h2>{editingId ? `Edit draft invoice ${form.invoiceNumber}` : `New ${t.party} invoice`}</h2>
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="inv-party">{t.Party}</label>
@@ -285,8 +326,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               </dl>
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
-                <button className="button" type="submit" disabled={busy}>Save draft</button>
-                <button className="button secondary" type="button" onClick={() => setForm(null)}>Cancel</button>
+                <button className="button" type="submit" disabled={busy}>{editingId ? 'Save changes' : 'Save draft'}</button>
+                <button className="button secondary" type="button" onClick={closeForm}>Cancel</button>
               </div>
             </form>
           </section>
@@ -356,8 +397,22 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   </div>
                 </div>
               ) : (
-                <p className="muted">You entered this invoice: another user posts it.</p>
+                <p className="muted">You entered or last edited this invoice: another user posts it.</p>
               )
+            )}
+            {allowed.create && isEditableInvoice(selected) && !form && (
+              <div className="actions">
+                <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>Edit</button>
+                {confirmDelete ? (
+                  <>
+                    <span className="warning-text">Delete draft invoice {selected.invoiceNumber}?</span>
+                    <button className="button danger" type="button" disabled={busy} onClick={() => void remove(selected)}>Delete it</button>
+                    <button className="button secondary" type="button" onClick={() => setConfirmDelete(false)}>Keep it</button>
+                  </>
+                ) : (
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete</button>
+                )}
+              </div>
             )}
           </section>
         )}
