@@ -1,0 +1,88 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+
+describe.skipIf(!integrationEnabled)('GET /entities/:entityId/journals', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let token: string;
+  let cash: string;
+  let bank: string;
+  let revenue: string;
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('jlist');
+    const u = await data.user('jl-preparer', { tenant: T, role: 'general_accountant' });
+    token = (await login(app, u.email)).accessToken;
+    const coa = (await data.owner.query(
+      `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'List test') RETURNING id`,
+      [T.entityId]
+    )).rows[0].id;
+    const account = async (code: string, type: string, normal: string) => (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`,
+      [coa, code, type, normal]
+    )).rows[0].id as string;
+    cash = await account('1000', 'ASSET', 'DEBIT');
+    bank = await account('1010', 'ASSET', 'DEBIT');
+    revenue = await account('4000', 'REVENUE', 'CREDIT');
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  const create = async (accountingDate: string, debitAccount: string, amount: number) => {
+    const res = await call(app, 'POST', `/entities/${T.entityId}/journals`, {
+      token,
+      body: {
+        accountingDate, transactionCurrency: 'USD', exchangeRate: 1, description: `on ${accountingDate}`, idempotencyKey: randomUUID(),
+        lines: [
+          { accountId: debitAccount, debitFunc: amount, currency: 'USD', exchangeRate: 1, description: 'dr' },
+          { accountId: revenue, creditFunc: amount, currency: 'USD', exchangeRate: 1, description: 'cr' },
+        ],
+      },
+    });
+    expect(res.status).toBe(201);
+    return res.body.journalNumber as string;
+  };
+
+  it('lists newest first and pages without gaps or repeats', async () => {
+    const a = await create('2026-12-01', cash, 10);
+    const b = await create('2026-12-09', cash, 20);
+    const c = await create('2026-12-05', cash, 30);
+    const d = await create('2026-12-09', bank, 40);
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await call(app, 'GET', `/entities/${T.entityId}/journals?limit=3${cursor ? `&cursor=${cursor}` : ''}`, { token });
+      expect(res.status).toBe(200);
+      seen.push(...res.body.journals.map((j: { journalNumber: string }) => j.journalNumber));
+      cursor = res.body.nextCursor;
+    } while (cursor);
+    // Same date: the higher number first.
+    expect(seen).toEqual([d, b, c, a]);
+
+    const first = await call(app, 'GET', `/entities/${T.entityId}/journals?limit=1`, { token });
+    expect(first.body.journals[0]).toMatchObject({ journalNumber: d, source: 'MANUAL', status: 'DRAFT', description: 'on 2026-12-09' });
+  });
+
+  it('filters by account but totals every line of the journal', async () => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/journals?accountId=${bank}`, { token });
+    expect(res.status).toBe(200);
+    expect(res.body.journals).toHaveLength(1);
+    expect(res.body.journals[0]).toMatchObject({ totalDebitFunc: 40, totalCreditFunc: 40 });
+  });
+
+  it('gives the source in the detail', async () => {
+    const list = await call(app, 'GET', `/entities/${T.entityId}/journals?limit=1`, { token });
+    const detail = await call(app, 'GET', `/journals/${list.body.journals[0].id}`, { token });
+    expect(detail.body).toMatchObject({ source: 'MANUAL', version: 1 });
+  });
+});

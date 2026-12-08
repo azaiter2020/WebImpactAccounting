@@ -5,6 +5,8 @@
 
 import type { Period } from './periods';
 
+export { formatAmount } from './amounts';
+
 export const RATE_TYPES = ['CLOSING', 'SPOT', 'AVERAGE', 'AGREED', 'HISTORICAL'] as const;
 export type RateType = (typeof RATE_TYPES)[number];
 
@@ -209,22 +211,6 @@ const JOURNAL_STATUS: Record<string, string> = {
 export function describeJournalStatus(status: string | null): string {
   if (!status) return 'No journal';
   return Object.hasOwn(JOURNAL_STATUS, status) ? JOURNAL_STATUS[status]! : status;
-}
-
-/** An exact decimal string with thousands separators, rounded to `places` (half away from zero). */
-export function formatAmount(value: string, places = 2): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value.trim());
-  if (!match) return value;
-  const [, sign, whole, fraction = ''] = match;
-  let digits = (whole! + fraction.padEnd(places, '0').slice(0, places)).replace(/^0+(?=\d)/, '');
-  if (Number(fraction[places] ?? '0') >= 5) {
-    digits = (BigInt(digits) + BigInt(1)).toString();
-  }
-  digits = digits.padStart(places + 1, '0');
-  const intPart = digits.slice(0, digits.length - places).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const decPart = places > 0 ? `.${digits.slice(-places)}` : '';
-  const isZero = /^[0,]*$/.test(intPart) && /^\.?0*$/.test(decPart);
-  return `${sign && !isZero ? '-' : ''}${intPart}${decPart}`;
 }
 
 export function accountLabel(accounts: Account[], id: string): string {

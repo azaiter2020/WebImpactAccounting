@@ -916,6 +916,7 @@ export async function accountingRoutes(fastify: any) {
             accountingDate: z.string(),
             documentDate: z.string(),
             status: z.string(),
+            source: z.string(),
             description: z.string(),
             transactionCurrency: z.string(),
             exchangeRate: z.number(),
@@ -934,8 +935,9 @@ export async function accountingRoutes(fastify: any) {
     const { entityId } = request.params;
     const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId } = request.query;
 
+    // Totals are of all the journal's lines, also when filtering by account.
     let query = `
-      SELECT jh.id, jh.journal_number, jh.accounting_date, jh.document_date, jh.status,
+      SELECT jh.id, jh.journal_number, jh.accounting_date, jh.document_date, jh.status, jh.source,
              jh.description, jh.transaction_currency, jh.exchange_rate,
              COALESCE(SUM(jl.debit_func), 0) as total_debit_func,
              COALESCE(SUM(jl.credit_func), 0) as total_credit_func,
@@ -960,14 +962,17 @@ export async function accountingRoutes(fastify: any) {
     }
     if (accountId) {
       params.push(accountId);
-      query += ` AND jl.account_id = $${params.length}`;
+      query += ` AND EXISTS (SELECT 1 FROM journal_line f WHERE f.journal_id = jh.id AND f.account_id = $${params.length})`;
     }
+    // Newest first: by accounting date, then number. The cursor is the last journal's id;
+    // the next page starts after its (date, number, id).
     if (cursor) {
       params.push(cursor);
-      query += ` AND jh.id > $${params.length}`;
+      query += ` AND (jh.accounting_date, jh.journal_number, jh.id) <
+        (SELECT c.accounting_date, c.journal_number, c.id FROM journal_header c WHERE c.id = $${params.length} AND c.legal_entity_id = $1)`;
     }
 
-    query += ` GROUP BY jh.id ORDER BY jh.id LIMIT $${params.length + 1}`;
+    query += ` GROUP BY jh.id ORDER BY jh.accounting_date DESC, jh.journal_number DESC, jh.id DESC LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -981,7 +986,8 @@ export async function accountingRoutes(fastify: any) {
         accountingDate: j.accounting_date,
         documentDate: j.document_date,
         status: j.status,
-        description: j.description,
+        source: j.source,
+        description: j.description ?? '',
         transactionCurrency: j.transaction_currency,
         exchangeRate: Number(j.exchange_rate),
         totalDebitFunc: Number(j.total_debit_func),
@@ -1008,6 +1014,7 @@ export async function accountingRoutes(fastify: any) {
           description: z.string(),
           descriptionAr: z.string().nullable(),
           status: z.string(),
+          source: z.string(),
           postingRuleVersion: z.string(),
           idempotencyKey: z.string(),
           createdBy: z.string().uuid(),
@@ -1105,6 +1112,7 @@ export async function accountingRoutes(fastify: any) {
       description: header.description ?? '',
       descriptionAr: header.description_ar,
       status: header.status,
+      source: header.source,
       postingRuleVersion: header.posting_rule_version ?? '',
       idempotencyKey: header.idempotency_key,
       createdBy: header.created_by,

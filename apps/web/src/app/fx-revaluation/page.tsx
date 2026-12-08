@@ -200,7 +200,11 @@ export default function FxRevaluationPage() {
                         </td>
                         <td>{formatAmount(run.totalGain)}</td>
                         <td>{formatAmount(run.totalLoss)}</td>
-                        <td>{describeJournalStatus(run.journalStatus)}</td>
+                        <td>
+                          {run.journalId
+                            ? <a href={`/journals?id=${encodeURIComponent(run.journalId)}`}>{describeJournalStatus(run.journalStatus)}</a>
+                            : describeJournalStatus(run.journalStatus)}
+                        </td>
                         <td>
                           <details>
                             <summary>{run.lines.length} line(s)</summary>

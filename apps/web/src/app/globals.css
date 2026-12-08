@@ -147,3 +147,14 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .facts dd { margin: 0; }
 .account-checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; max-height: 280px; overflow: auto; border: 1px solid #e4e7ec; border-radius: 6px; padding: 8px; }
 .account-checklist label { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 400; }
+th.number, td.number, input.number { text-align: end; font-variant-numeric: tabular-nums; }
+tr.selected td { background: #f3f7fc; }
+tfoot th { color: #172033; font-size: 13px; text-transform: none; }
+.history { margin: 0; padding-inline-start: 18px; }
+.journal-draft { background: #eef2f8; color: #4c5a70; }
+.journal-submitted { background: #e8f1fb; color: #1d5a91; }
+.journal-approved { background: #fff4e5; color: #9a5b00; }
+.journal-posted { background: #e7f5ec; color: #23683d; }
+.journal-rejected { background: #fdecec; color: #a12b2b; }
+.journal-cancelled, .journal-reversed { background: #f1f1f4; color: #3b4255; }
+.journal-lines select, .journal-lines input { width: 100%; min-width: 120px; }

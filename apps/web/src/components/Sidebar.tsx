@@ -6,6 +6,7 @@ import { NotificationsLink } from './NotificationsLink';
 import { useSession } from './SessionProvider';
 
 const LINKS = [
+  { key: 'journals', href: '/journals', label: 'Journals' },
   { key: 'ar', href: '/ar', label: 'Receivables' },
   { key: 'ap', href: '/ap', label: 'Payables' },
   { key: 'cash', href: '/cash', label: 'Cash' },
