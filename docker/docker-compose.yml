@@ -1,3 +1,7 @@
+# Database passwords come from the environment (your shell or docker/.env, which
+# git ignores); compose stops if one is missing. DB_PASSWORD must match
+# .secrets/db_password.txt; API_DB_PASSWORD is the impact_api role's password
+# (scripts/create-api-db-role.sql).
 version: '3.8'
 
 services:
@@ -46,10 +50,10 @@ services:
       dockerfile: docker/Dockerfile.app
     container_name: impact-erp-app
     environment:
-      DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:5432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:5432/impact_erp
       # RLS-restricted role (scripts/create-api-db-role.sql). Must connect directly or via a
       # session-mode pooler: per-request tenant settings are session-level.
-      DATABASE_APP_URL: postgresql://impact_api:impact_api@postgres:5432/impact_erp
+      DATABASE_APP_URL: postgresql://impact_api:${API_DB_PASSWORD:?set API_DB_PASSWORD (the impact_api role password)}@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
       NODE_ENV: development
       JWT_SECRET_FILE: /run/secrets/jwt_secret
@@ -87,10 +91,10 @@ services:
       dockerfile: docker/Dockerfile.worker
     container_name: impact-erp-worker
     environment:
-      DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:5432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:5432/impact_erp
       # RLS-restricted role (scripts/create-api-db-role.sql). Must connect directly or via a
       # session-mode pooler: per-request tenant settings are session-level.
-      DATABASE_APP_URL: postgresql://impact_api:impact_api@postgres:5432/impact_erp
+      DATABASE_APP_URL: postgresql://impact_api:${API_DB_PASSWORD:?set API_DB_PASSWORD (the impact_api role password)}@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
       NODE_ENV: development
     depends_on:
@@ -116,7 +120,7 @@ services:
     image: edoburu/pgbouncer:latest
     container_name: impact-erp-pgbouncer
     environment:
-      DATABASE_URL: postgresql://impact_erp:impact_erp@postgres:6432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:6432/impact_erp
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 10000
       DEFAULT_POOL_SIZE: 100
