@@ -159,8 +159,8 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
 
     const res = await put(policyBody());
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ...policyBody(), accountIds: [accounts['1100'], accounts['2100']].sort(), updatedBy: director.id });
-    expect(res.body.accountIds.sort()).toEqual([accounts['1100'], accounts['2100']].sort());
+    // The revalued accounts come back in account-code order.
+    expect(res.body).toMatchObject({ ...policyBody(), accountIds: [accounts['1100'], accounts['2100']], updatedBy: director.id });
   });
 
   it('drafts the oldest ended period each night, as the system', async () => {
