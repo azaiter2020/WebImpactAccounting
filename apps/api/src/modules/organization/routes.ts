@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+import { periodRoutes } from './periods.js';
 
 const CreateEntitySchema = z.object({
   name: z.string().min(1).max(255),
@@ -57,22 +56,6 @@ const CreateDimensionSchema = z.object({
 const DimensionParamsSchema = z.object({
   entityId: z.string().uuid(),
   id: z.string().uuid(),
-});
-
-const CreatePeriodSchema = z.object({
-  fiscalCalendarId: z.string().uuid(),
-  periodNumber: z.number().int().min(1).max(13),
-  name: z.string().max(100).optional(),
-  startDate: dateSchema,
-  endDate: dateSchema,
-});
-
-const PeriodParamsSchema = z.object({
-  id: z.string().uuid(),
-});
-
-const ClosePeriodSchema = z.object({
-  force: z.boolean().default(false),
 });
 
 export async function organizationRoutes(fastify: any) {
@@ -621,168 +604,5 @@ export async function organizationRoutes(fastify: any) {
   }
 
   // ==================== PERIODS ====================
-
-  fastify.post('/entities/:entityId/periods', {
-    schema: {
-      params: EntityIdParamsSchema,
-      body: CreatePeriodSchema,
-      response: {
-        201: z.object({
-          id: z.string().uuid(),
-          periodNumber: z.number(),
-          startDate: z.string(),
-          endDate: z.string(),
-          state: z.string(),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requireEntityContext, requirePermission('organization.period.manage')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-    const { fiscalCalendarId, periodNumber, name, startDate, endDate } = request.body;
-
-    const result = await fastify.pg.query(
-      `INSERT INTO period (fiscal_calendar_id, period_number, name, start_date, end_date, state, created_at)
-       SELECT fc.id, $2, $3, $4, $5, 'FUTURE', NOW()
-       FROM fiscal_calendar fc
-       WHERE fc.id = $1 AND fc.legal_entity_id = $6
-       RETURNING id, period_number, start_date, end_date, state`,
-      [fiscalCalendarId, periodNumber, name || null, startDate, endDate, entityId]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Fiscal calendar not found for this entity' });
-      return;
-    }
-
-    const period = result.rows[0];
-    reply.code(201).send({
-      id: period.id,
-      periodNumber: period.period_number,
-      startDate: period.start_date,
-      endDate: period.end_date,
-      state: period.state,
-    });
-  });
-
-  fastify.get('/entities/:entityId/periods', {
-    schema: {
-      params: EntityIdParamsSchema,
-      response: {
-        200: z.object({
-          periods: z.array(z.object({
-            id: z.string().uuid(),
-            periodNumber: z.number(),
-            name: z.string().nullable(),
-            startDate: z.string(),
-            endDate: z.string(),
-            state: z.string(),
-          })),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requireEntityContext, requirePermission('organization.period.read')],
-  }, async (request, reply) => {
-    const { entityId } = request.params;
-
-    const result = await fastify.pg.query(
-      `SELECT p.id, p.period_number, p.name, p.start_date, p.end_date, p.state
-       FROM period p
-       JOIN fiscal_calendar fc ON p.fiscal_calendar_id = fc.id
-       WHERE fc.legal_entity_id = $1
-       ORDER BY p.period_number`,
-      [entityId]
-    );
-
-    reply.send({
-      periods: result.rows.map(p => ({
-        id: p.id,
-        periodNumber: p.period_number,
-        name: p.name,
-        startDate: p.start_date,
-        endDate: p.end_date,
-        state: p.state,
-      })),
-    });
-  });
-
-  fastify.post('/periods/:id/close', {
-    schema: {
-      params: PeriodParamsSchema,
-      body: ClosePeriodSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          state: z.string(),
-          closedAt: z.string(),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('organization.period.close')],
-  }, async (request, reply) => {
-    const { id } = request.params;
-    const { force } = request.body;
-
-    const result = await fastify.pg.query(
-      `UPDATE period
-       SET state = 'CLOSED', closed_at = NOW(), closed_by = $1
-       WHERE id = $2 AND (state IN ('OPEN', 'SOFT_CLOSE') OR $3 = true)
-       RETURNING id, state, closed_at`,
-      [request.tenantContext!.userId, id, force]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Period cannot be closed (already closed/locked or force=false)' });
-      return;
-    }
-
-    const period = result.rows[0];
-    reply.send({
-      id: period.id,
-      state: period.state,
-      closedAt: period.closed_at,
-    });
-  });
-
-  fastify.post('/periods/:id/reopen', {
-    schema: {
-      params: PeriodParamsSchema,
-      response: {
-        200: z.object({
-          id: z.string().uuid(),
-          state: z.string(),
-        }),
-      },
-      tags: ['Periods'],
-      security: [{ bearerAuth: [] }],
-    },
-    preHandler: [requirePermission('organization.period.reopen')],
-  }, async (request, reply) => {
-    const { id } = request.params;
-
-    const result = await fastify.pg.query(
-      `UPDATE period
-       SET state = 'OPEN', closed_at = NULL, closed_by = NULL
-       WHERE id = $1 AND state = 'CLOSED'
-       RETURNING id, state`,
-      [id]
-    );
-
-    if (result.rows.length === 0) {
-      reply.code(400).send({ error: 'Period cannot be reopened (not closed or locked)' });
-      return;
-    }
-
-    const period = result.rows[0];
-    reply.send({
-      id: period.id,
-      state: period.state,
-    });
-  });
+  await periodRoutes(fastify);
 }
