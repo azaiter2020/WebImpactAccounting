@@ -4,6 +4,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { closeChecklistRoutes } from './close-checklist.js';
 import { fiscalYearRoutes } from './fiscal-years.js';
 import { periodRoutes } from './periods.js';
+import { reopenRequestRoutes } from './reopen-requests.js';
 
 const CreateEntitySchema = z.object({
   name: z.string().min(1).max(255),
@@ -609,4 +610,5 @@ export async function organizationRoutes(fastify: any) {
   await fiscalYearRoutes(fastify);
   await periodRoutes(fastify);
   await closeChecklistRoutes(fastify);
+  await reopenRequestRoutes(fastify);
 }

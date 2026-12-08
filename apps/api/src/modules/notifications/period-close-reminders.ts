@@ -13,6 +13,7 @@
  */
 
 import { loadChecklist } from '../organization/close-checklist.js';
+import { usersWithPermission } from './notify.js';
 
 export const PERIOD_CLOSE_KIND = 'period_close_reminder';
 /** Either permission lets a user close periods (organization routes, accounting routes). */
@@ -74,25 +75,6 @@ export function reminderText(input: {
   };
 }
 
-/** Users in the tenant who may close periods: active, active member, tenant-wide grant. */
-async function recipients(fastify: any, tenantId: string): Promise<string[]> {
-  const result = await fastify.pg.system.query(
-    `SELECT DISTINCT u.id
-     FROM "user" u
-     JOIN membership m ON m.user_id = u.id AND m.tenant_id = $1 AND m.status = 'ACTIVE'
-       AND (m.expires_at IS NULL OR m.expires_at > now())
-     JOIN role_assignment ra ON ra.user_id = u.id AND ra.tenant_id = $1 AND ra.scope_type IN ('TENANT', 'GLOBAL')
-       AND (ra.expires_at IS NULL OR ra.expires_at > now())
-     JOIN role_permission rp ON rp.role_id = ra.role_id AND rp.scope_type IN ('GLOBAL', 'TENANT')
-       AND (rp.expires_at IS NULL OR rp.expires_at > now())
-     JOIN permission p ON p.id = rp.permission_id AND p.module || '.' || p.action = ANY($2::text[])
-     WHERE u.status = 'ACTIVE'
-     ORDER BY u.id`,
-    [tenantId, CLOSE_PERMISSIONS]
-  );
-  return result.rows.map((r: any) => r.id);
-}
-
 export async function runPeriodCloseReminders(
   fastify: any,
   options: { today: string; tenantId?: string }
@@ -133,7 +115,7 @@ export async function runPeriodCloseReminders(
         );
         if (due.rows.length === 0) return;
 
-        if (!recipientsByTenant.has(tenantId)) recipientsByTenant.set(tenantId, await recipients(fastify, tenantId));
+        if (!recipientsByTenant.has(tenantId)) recipientsByTenant.set(tenantId, await usersWithPermission(fastify, tenantId, CLOSE_PERMISSIONS));
         const users = recipientsByTenant.get(tenantId)!;
 
         for (const period of due.rows) {

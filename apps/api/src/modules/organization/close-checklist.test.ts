@@ -53,6 +53,8 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
   let clerk: string;
   let outsider: string;
   let author: string;
+  let director: string;
+  let controller: string;
 
   const checklist = (token = admin) => call(app, 'GET', `/periods/${T.periodId}/checklist`, { token });
   const sign = (step: string, body: object, token = admin) => call(app, 'PUT', `/periods/${T.periodId}/checklist/${step}`, { token, body });
@@ -68,6 +70,8 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     admin = (await login(app, user.email)).accessToken;
     clerk = (await login(app, (await data.user('checklist-clerk', { tenant: T, role: 'ap_clerk' })).email)).accessToken;
     outsider = (await login(app, (await data.user('checklist-outsider', { tenant: U, role: 'tenant_admin' })).email)).accessToken;
+    director = (await login(app, (await data.user('checklist-director', { tenant: T, role: 'finance_director' })).email)).accessToken;
+    controller = (await login(app, (await data.user('checklist-controller', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
   });
 
   afterAll(async () => {
@@ -137,7 +141,9 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect([frozen.status, frozen.body.error]).toEqual([409, 'The checklist of a CLOSED period cannot change']);
     expect((await checklist()).body.editable).toBe(false);
 
-    expect((await call(app, 'POST', `/periods/${T.periodId}/reopen`, { token: admin, body: { reason: 'Late invoice' } })).body.state).toBe('OPEN');
+    const asked = await call(app, 'POST', `/periods/${T.periodId}/reopen-requests`, { token: admin, body: { reason: 'Late invoice' } });
+    expect((await call(app, 'POST', `/reopen-requests/${asked.body.id}/approve`, { token: director, body: {} })).status).toBe(200);
+    expect((await call(app, 'POST', `/reopen-requests/${asked.body.id}/approve`, { token: controller, body: {} })).body.status).toBe('APPROVED');
     // Depreciation stays done (its run still exists); every sign-off is cleared.
     expect((await checklist()).body).toMatchObject({ complete: false, remaining: 8 });
   });

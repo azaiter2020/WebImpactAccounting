@@ -126,18 +126,9 @@ describe.skipIf(!integrationEnabled)('period lifecycle', () => {
       expect(res.status).toBe(409);
       expect(res.body.error).toBe(`Cannot close a period that is ${state}`);
     }
-    expect((await act(admin, periods['October']!, 'reopen', { reason: 'x' })).status).toBe(409);
-  });
-
-  it('reopens with a reason', async () => {
-    const missing = await act(admin, periods['November']!, 'reopen', { reason: '  ' });
-    expect(missing.status).toBe(400);
-    const reopened = await act(admin, periods['November']!, 'reopen', { reason: 'Late supplier invoice' });
-    expect(reopened.status).toBe(200);
-    expect(reopened.body).toMatchObject({ state: 'OPEN', closedAt: null, reopenReason: 'Late supplier invoice' });
-    expect(Date.parse(reopened.body.reopenedAt)).not.toBeNaN();
-    const row = (await data.owner.query('SELECT reopened_by FROM period WHERE id = $1', [periods['November']])).rows[0];
-    expect(row.reopened_by).toBe(author);
+    // Reopening goes through a request (reopen-requests.test.ts); a locked period's needs evidence.
+    expect((await call(app, 'POST', `/periods/${periods['October']}/reopen-requests`, { token: admin, body: { reason: 'x' } })).status).toBe(400);
+    expect((await act(admin, periods['November']!, 'reopen', { reason: 'x' })).status).toBe(404);
   });
 
   it('refuses without permission, and for periods of another tenant', async () => {

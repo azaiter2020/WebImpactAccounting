@@ -9,13 +9,13 @@ import { loadChecklist } from './close-checklist.js';
  *
  *   FUTURE --open--> OPEN --soft-close--> SOFT_CLOSE --close--> CLOSED
  *                     |------------------close------------------^
- *   SOFT_CLOSE / CLOSED --reopen (reason)--> OPEN
+ *   SOFT_CLOSE / CLOSED / LOCKED --reopen request + approvals--> OPEN / OPEN / CLOSED
+ *   (reopen-requests.ts)
  *
  * Journals post only in OPEN and SOFT_CLOSE. A period with journals that are not
  * posted (draft, rejected, submitted, approved) closes only with force: those
  * journals could never be posted afterwards. Closing also needs the close
  * checklist (close-checklist.ts) complete; reopening clears its sign-offs.
- * LOCKED (year-end) is never changed here.
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
@@ -31,7 +31,6 @@ const CreatePeriodSchema = z.object({
 });
 
 const ClosePeriodSchema = z.object({ force: z.boolean().default(false) });
-const ReopenPeriodSchema = z.object({ reason: z.string().trim().min(1, 'A reason is required').max(1000) });
 
 const PendingJournalsSchema = z.object({ draft: z.number(), submitted: z.number(), approved: z.number() });
 
@@ -262,22 +261,5 @@ export async function periodRoutes(fastify: any) {
       }
     );
     return answer(reply, outcome, 'close');
-  });
-
-  fastify.post('/periods/:id/reopen', {
-    schema: transitionSchema(ReopenPeriodSchema),
-    preHandler: [requirePermission('organization.period.reopen')],
-  }, async (request: any, reply: any) => {
-    const outcome = await transition(fastify, request.params.id, ['SOFT_CLOSE', 'CLOSED'], async (client) => {
-      await client.query(
-        `UPDATE period SET state = 'OPEN', closed_at = NULL, closed_by = NULL,
-           reopened_at = now(), reopened_by = $2, reopen_reason = $3
-         WHERE id = $1`,
-        [request.params.id, request.tenantContext.userId, request.body.reason]
-      );
-      // What made the period ready to close may no longer hold: its checklist starts again.
-      await client.query('DELETE FROM period_close_task WHERE period_id = $1', [request.params.id]);
-    });
-    return answer(reply, outcome, 'reopen');
   });
 }
