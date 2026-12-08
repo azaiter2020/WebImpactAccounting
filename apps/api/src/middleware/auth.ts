@@ -12,6 +12,19 @@ interface UserContext {
   permissions: string[];
   email: string;
   mfaVerified: boolean;
+  /** An administrator reset the password: only PASSWORD_CHANGE_ROUTES answer until the user picks their own. */
+  passwordChangeRequired: boolean;
+}
+
+/** What a user who must change their password may still call (route URL suffixes, by method). */
+export const PASSWORD_CHANGE_ROUTES: ReadonlyArray<[method: string, suffix: string]> = [
+  ['GET', '/me'],
+  ['POST', '/me/password'],
+  ['POST', '/logout'],
+];
+
+export function allowedWhilePasswordChangeRequired(method: string, url: string | undefined): boolean {
+  return Boolean(url) && PASSWORD_CHANGE_ROUTES.some(([m, suffix]) => m === method && url!.endsWith(suffix));
 }
 
 interface JWTPayloadExtended extends JWTPayload {
@@ -22,6 +35,7 @@ interface JWTPayloadExtended extends JWTPayload {
   permissions: string[];
   email: string;
   mfa_verified: boolean;
+  pwd_change?: boolean;
 }
 
 let JWKS: ReturnType<typeof createRemoteJWKSet> | null = null;
@@ -82,7 +96,13 @@ export async function authenticateToken(
       permissions: payload.permissions || [],
       email: payload.email,
       mfaVerified: payload.mfa_verified || false,
+      passwordChangeRequired: payload.pwd_change === true,
     };
+
+    if (userContext.passwordChangeRequired && !allowedWhilePasswordChangeRequired(request.method, request.routeOptions?.url)) {
+      reply.code(403).send({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
+      throw new Error('Password change required');
+    }
 
     // Attach to request for downstream use
     (request as any).user = userContext;
@@ -91,6 +111,7 @@ export async function authenticateToken(
 
     return userContext;
   } catch (error) {
+    if (reply.sent) throw error; // already answered (password change required)
     request.log.warn({ error }, 'Token verification failed');
     reply.code(401).send({ error: 'Invalid or expired token' });
     throw new Error('Unauthorized');

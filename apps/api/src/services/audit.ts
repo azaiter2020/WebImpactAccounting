@@ -13,11 +13,16 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 export type AuthAuditAction =
   | 'auth.login'
   | 'auth.logout'
-  | 'auth.refresh';
+  | 'auth.refresh'
+  | 'auth.password_change'
+  | 'auth.password_reset';
 
 export interface AuthAuditEvent {
   action: AuthAuditAction;
+  /** The user the event is about. */
   userId: string;
+  /** Who acted, when not that user (an administrator resetting their password). */
+  actorId?: string;
   result: 'SUCCESS' | 'FAILURE' | 'DENIED';
   errorCode?: string;
   tenantId?: string | null;
@@ -34,7 +39,7 @@ export async function recordAuthEvent(
     `INSERT INTO audit_event (
        correlation_id, actor_type, actor_id, actor_ip, actor_user_agent,
        action, subject_type, subject_id, tenant_id, result, error_code, metadata)
-     SELECT $1, 'USER', $2, $3::inet, $4, $5, 'user', $2, m.tenant_id, $6, $7, $8::jsonb
+     SELECT $1, 'USER', COALESCE($10::uuid, $2::uuid), $3::inet, $4, $5, 'user', $2, m.tenant_id, $6, $7, $8::jsonb
      FROM membership m
      WHERE m.user_id = $2 AND ($9::uuid IS NULL OR m.tenant_id = $9::uuid)`,
     [
@@ -47,6 +52,7 @@ export async function recordAuthEvent(
       event.errorCode ?? null,
       JSON.stringify(event.metadata ?? {}),
       event.tenantId ?? null,
+      event.actorId ?? null,
     ]
   );
 }

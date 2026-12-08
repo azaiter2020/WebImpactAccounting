@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import argon2 from 'argon2';
+import { randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { getEnv } from '../../config/index.js';
 import { recordAuthEvent } from '../../services/audit.js';
@@ -182,6 +183,8 @@ async function issueTokens(
   claims: SessionClaims,
   mfaVerified: boolean
 ): Promise<{ accessToken: string; refreshToken: string }> {
+  // After an administrator's reset, the token works only to change the password (middleware/auth.ts).
+  const flags = await pg.query('SELECT password_change_required FROM "user" WHERE id = $1', [user.id]);
   const accessToken = await generateAccessToken({
     sub: user.id,
     tenant_id: claims.tenantId,
@@ -189,6 +192,7 @@ async function issueTokens(
     permissions: claims.permissions,
     email: user.email,
     mfa_verified: mfaVerified,
+    ...(flags.rows[0]?.password_change_required ? { pwd_change: true } : {}),
   });
   const refreshToken = await generateRefreshToken(user.id, claims.tenantId, mfaVerified);
 
@@ -262,6 +266,8 @@ export async function identityRoutes(fastify: any) {
             mfaEnabled: z.boolean(),
             tenantId: z.guid(),
             roles: z.array(z.string()),
+            /** The password was reset by an administrator: POST /me/password before anything else. */
+            passwordChangeRequired: z.boolean(),
           }),
         }),
         401: z.object({ error: z.string(), mfaRequired: z.boolean().optional() }),
@@ -273,7 +279,7 @@ export async function identityRoutes(fastify: any) {
     const { email, password, tenantId, mfaCode, mfaRecoveryCode } = request.body;
 
     const result = await fastify.pg.system.query(
-      'SELECT id, email, password_hash, mfa_enabled, mfa_methods, recovery_codes, status, profile, locked_until FROM "user" WHERE email = $1',
+      'SELECT id, email, password_hash, mfa_enabled, mfa_methods, recovery_codes, status, profile, locked_until, password_change_required FROM "user" WHERE email = $1',
       [email.toLowerCase()]
     );
 
@@ -376,6 +382,7 @@ export async function identityRoutes(fastify: any) {
         mfaEnabled: user.mfa_enabled,
         tenantId: claims.tenantId,
         roles: claims.roles,
+        passwordChangeRequired: user.password_change_required === true,
       },
     });
   });
@@ -489,6 +496,7 @@ export async function identityRoutes(fastify: any) {
             tenantId: z.guid(),
             roles: z.array(z.string()),
             createdAt: z.string(),
+            passwordChangeRequired: z.boolean(),
           }),
           404: ErrorSchema,
         },
@@ -498,7 +506,7 @@ export async function identityRoutes(fastify: any) {
     }, async (request, reply) => {
       const { userId, tenantId } = request.tenantContext!;
       const result = await fastify.pg.query(
-        `SELECT ${USER_COLUMNS}, ${userRolesSql(2)} FROM "user" u WHERE u.id = $1`,
+        `SELECT ${USER_COLUMNS}, u.password_change_required, ${userRolesSql(2)} FROM "user" u WHERE u.id = $1`,
         [userId, tenantId]
       );
 
@@ -509,6 +517,7 @@ export async function identityRoutes(fastify: any) {
 
       const u = result.rows[0];
       reply.send({
+        passwordChangeRequired: u.password_change_required === true,
         id: u.id,
         email: u.email,
         ...profileFields(u.profile),
@@ -588,12 +597,19 @@ export async function identityRoutes(fastify: any) {
         reply.code(400).send({ error: 'Current password is incorrect' });
         return;
       }
+      if (newPassword === currentPassword) {
+        reply.code(400).send({ error: 'Choose a password different from the current one' });
+        return;
+      }
 
       // Revoke the refresh token so other sessions must sign in with the new password.
+      // This also ends a reset: the user chose their own password.
       await fastify.pg.query(
-        'UPDATE "user" SET password_hash = $1, refresh_token_hash = NULL, updated_at = NOW() WHERE id = $2',
+        `UPDATE "user" SET password_hash = $1, refresh_token_hash = NULL, password_change_required = false, updated_at = NOW()
+         WHERE id = $2`,
         [await argon2.hash(newPassword), userId]
       );
+      await recordAuthEvent(fastify, request, { action: 'auth.password_change', userId, result: 'SUCCESS' });
 
       reply.send({ message: 'Password changed successfully' });
     });
@@ -972,6 +988,77 @@ export async function identityRoutes(fastify: any) {
         status: updated.status,
         roles: updated.roles,
       });
+    });
+
+    // Reset another user's password to a temporary one (given, or generated and returned once).
+    // Signs them out everywhere and clears a lockout; they must choose their own password
+    // before the API answers anything else (middleware/auth.ts).
+    fastify.post('/users/:id/password-reset', {
+      schema: {
+        params: UserParamsSchema,
+        body: z.object({
+          password: z.string().min(12, 'The temporary password must be at least 12 characters').max(200).optional(),
+        }),
+        response: {
+          200: z.object({
+            /** The generated password, shown this once; null when the administrator gave one. */
+            temporaryPassword: z.string().nullable(),
+            passwordChangeRequired: z.literal(true),
+          }),
+          403: ErrorSchema,
+          404: ErrorSchema,
+          409: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.reset_password')],
+    }, async (request, reply) => {
+      const { id } = request.params;
+      const { tenantId, userId: actorId } = request.tenantContext!;
+
+      if (id === actorId) {
+        reply.code(403).send({ error: 'Change your own password with POST /me/password' });
+        return;
+      }
+      const target = await fastify.pg.query(
+        `SELECT u.id FROM "user" u JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2 WHERE u.id = $1`,
+        [id, tenantId]
+      );
+      if (target.rows.length === 0) {
+        reply.code(404).send({ error: 'User not found' });
+        return;
+      }
+      // The password works in every tenant the user belongs to, and for platform access:
+      // one tenant's administrator must not take over those.
+      const reach = await fastify.pg.system.query(
+        `SELECT
+           (SELECT count(*)::int FROM membership WHERE user_id = $1 AND tenant_id <> $2 AND status = 'ACTIVE') AS other_tenants,
+           EXISTS (SELECT 1 FROM role_assignment ra JOIN role r ON r.id = ra.role_id
+                   WHERE ra.user_id = $1 AND r.name = '${PLATFORM_OPERATOR}' AND r.tenant_id IS NULL) AS platform_operator`,
+        [id, tenantId]
+      );
+      if (reach.rows[0].platform_operator) {
+        reply.code(403).send({ error: 'A platform operator\'s password cannot be reset by a tenant administrator' });
+        return;
+      }
+      if (reach.rows[0].other_tenants > 0) {
+        reply.code(409).send({ error: 'This user also belongs to other companies; they must reset their own password' });
+        return;
+      }
+
+      const temporaryPassword = request.body.password ? null : randomBytes(18).toString('base64url');
+      await fastify.pg.query(
+        `UPDATE "user" SET password_hash = $2, password_change_required = true, refresh_token_hash = NULL,
+           failed_login_attempts = 0, locked_until = NULL, updated_at = NOW()
+         WHERE id = $1`,
+        [id, await argon2.hash(request.body.password ?? temporaryPassword!)]
+      );
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.password_reset', userId: id, actorId, tenantId, result: 'SUCCESS',
+        metadata: { generated: temporaryPassword !== null },
+      });
+      reply.send({ temporaryPassword, passwordChangeRequired: true });
     });
 
     // ==================== Roles & permissions ====================

@@ -75,7 +75,7 @@ describe.skipIf(!integrationEnabled)('system role permissions', () => {
     });
 
     it('limits user and role administration to tenant admins', () => {
-      for (const p of ['identity.user.create', 'identity.user.update', 'identity.role.assign', 'identity.role.create']) {
+      for (const p of ['identity.user.create', 'identity.user.update', 'identity.user.reset_password', 'identity.role.assign', 'identity.role.create']) {
         expect(holders(p)).toEqual(['tenant_admin']);
       }
     });
