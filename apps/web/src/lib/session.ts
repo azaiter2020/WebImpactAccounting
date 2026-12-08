@@ -98,6 +98,25 @@ export async function changePassword(token: string, currentPassword: string, new
   if (!response.ok) throw new Error((await message(response, 'Unable to change the password')).text);
 }
 
+/**
+ * Changes the password, then signs in again with it (the change ends every session),
+ * keeping the chosen entity. `session` is null when signing in again needs the user
+ * (an authenticator code, say); the password is changed either way. Throws when the
+ * change itself is refused.
+ */
+export async function changePasswordAndSignIn(
+  session: Session, currentPassword: string, newPassword: string, fetcher: Fetch = fetch
+): Promise<{ session: Session | null }> {
+  await changePassword(session.accessToken, currentPassword, newPassword, fetcher);
+  if (!session.user) return { session: null };
+  try {
+    const fresh = await signIn({ email: session.user.email, password: newPassword, tenantId: session.user.tenantId }, fetcher);
+    return { session: { ...fresh, entityId: session.entityId, entityName: session.entityName } };
+  } catch {
+    return { session: null };
+  }
+}
+
 /** The tenant's active legal entities, by name. */
 export async function listEntities(token: string, fetcher: Fetch = fetch): Promise<Entity[]> {
   const entities: Entity[] = [];

@@ -17,7 +17,7 @@ const LINKS = [
   { key: 'external-auditors', href: '/external-auditors', label: 'External auditors' },
 ] as const;
 
-export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications';
+export type SidebarKey = (typeof LINKS)[number]['key'] | 'notifications' | 'account';
 
 /** The app's navigation. `unread` overrides the notification badge (the notifications page knows it already). */
 export function Sidebar({ active, unread }: { active: SidebarKey; unread?: number }) {
@@ -40,6 +40,8 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
             <>
               <div title={session.user.email}>{userName(session.user)}</div>
               <a href="/sign-in">{session.entityName ?? 'Choose an entity'}</a>
+              <a href="/account/password" className={active === 'account' ? 'active' : undefined}
+                aria-current={active === 'account' ? 'page' : undefined}>Change password</a>
               <button type="button" className="link" onClick={() => void signOut().then(() => globalThis.location.assign('/sign-in'))}>Sign out</button>
             </>
           ) : (

@@ -141,3 +141,4 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .role-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; border: 0; padding: 0; }
 .role-picker legend { margin-bottom: 6px; }
 .temporary-password code { font-size: 16px; padding: 6px 10px; background: #f2f4f7; border-radius: 6px; user-select: all; }
+.narrow-panel { max-width: 520px; }

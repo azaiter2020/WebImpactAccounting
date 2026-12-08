@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  SignInError, afterSignIn, changePassword, listEntities, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
+  SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listEntities, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
   tokenExpiry, userName, type Session,
 } from './session';
 
@@ -121,5 +121,30 @@ describe('changing the password', () => {
     expect(newPasswordProblem(null, 'short', 'short')).toMatch(/at least 12/);
     expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43')).toBe('The two new passwords do not match.');
     expect(newPasswordProblem('Same-password-123', 'Same-password-123', 'Same-password-123')).toMatch(/different/);
+  });
+});
+
+describe('changing the password and signing in again', () => {
+  it('keeps the chosen entity on the fresh session', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { message: 'Password changed successfully' }))
+      .mockImplementationOnce(async () => reply(200, { accessToken: 'at2', refreshToken: 'rt2', user }));
+    expect(await changePasswordAndSignIn(session, 'Old-password-123', 'New-password-456', fetcher)).toEqual({
+      session: { accessToken: 'at2', refreshToken: 'rt2', user, entityId: 'e1', entityName: 'Main' },
+    });
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ email: 'a@x.test', password: 'New-password-456', tenantId: 't' });
+  });
+
+  it('leaves signing in to the user when it needs more (an authenticator code)', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(200, { message: 'Password changed successfully' }))
+      .mockImplementationOnce(async () => reply(401, { error: 'MFA required', mfaRequired: true }));
+    expect(await changePasswordAndSignIn(session, 'Old-password-123', 'New-password-456', fetcher)).toEqual({ session: null });
+  });
+
+  it('stops when the change is refused', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(400, { error: 'Current password is incorrect' }));
+    await expect(changePasswordAndSignIn(session, 'wrong', 'New-password-456', fetcher)).rejects.toThrow('Current password is incorrect');
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
