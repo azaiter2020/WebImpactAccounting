@@ -1,52 +1,16 @@
 'use client';
 
-import { CurrencySelect } from '../../components/CurrencySelect';
-import { FormEvent, useEffect, useState } from 'react';
+import { ConsolidationGroups } from '../../components/ConsolidationGroups';
+import { FormEvent, useState } from 'react';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
 
-type Group = { id: string; name: string; functional_currency: string; status: string };
-
 export default function PhaseFivePage() {
-  const [groups, setGroups] = useState<Group[]>([]);
   const [section, setSection] = useState('consolidation');
   const [message, setMessage] = useState('');
-  const { token, entityId, access } = useSession();
-
-  async function loadGroups() {
-    const response = await fetch('/api/v1/consolidation/groups', {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      cache: 'no-store',
-    });
-    if (response.ok) setGroups((await response.json()).groups || []);
-  }
-
-  useEffect(() => { void loadGroups(); }, [token]);
-
-  async function createGroup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage('');
-    const form = new FormData(event.currentTarget);
-    const response = await fetch('/api/v1/consolidation/groups', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({
-        parentEntityId: form.get('parentEntityId'),
-        name: form.get('name'),
-        functionalCurrency: form.get('functionalCurrency'),
-        consolidationMethod: form.get('consolidationMethod'),
-      }),
-    });
-    if (!response.ok) {
-      setMessage((await response.json()).error || 'Unable to create consolidation group');
-      return;
-    }
-    event.currentTarget.reset();
-    setMessage('Consolidation group created successfully.');
-    await loadGroups();
-  }
+  const { token, access } = useSession();
 
   async function createJob(event: FormEvent<HTMLFormElement>, kind: 'imports' | 'exports') {
     event.preventDefault();
@@ -85,26 +49,7 @@ export default function PhaseFivePage() {
           ))}
         </div>
 
-        {section === 'consolidation' && (
-          <>
-            <section className="cards">
-              <div className="card"><h2>Consolidation groups</h2><strong>{groups.length}</strong></div>
-              <div className="card"><h2>Active groups</h2><strong>{groups.filter((group) => group.status === 'ACTIVE').length}</strong></div>
-              <div className="card"><h2>Elimination runs</h2><strong>API managed</strong></div>
-            </section>
-            {can(access, 'manageGroups') && (<section className="panel">
-              <h2>New consolidation group</h2>
-              <form className="form" onSubmit={createGroup}>
-                <div className="field"><label htmlFor="parentEntityId">Parent entity ID</label><input id="parentEntityId" name="parentEntityId" defaultValue={entityId} required /></div>
-                <div className="field"><label htmlFor="name">Group name</label><input id="name" name="name" required /></div>
-                <CurrencySelect id="functionalCurrency" name="functionalCurrency" label="Functional currency" />
-                <div className="field"><label htmlFor="consolidationMethod">Method</label><select id="consolidationMethod" name="consolidationMethod"><option value="FULL">Full</option><option value="PROPORTIONATE">Proportionate</option><option value="EQUITY">Equity</option></select></div>
-                <div className="actions"><button className="button" type="submit">Create group</button></div>
-              </form>
-            </section>)}
-            <section className="panel"><h2>Consolidation groups</h2><div className="table-wrap"><table><thead><tr><th>Name</th><th>Currency</th><th>Status</th></tr></thead><tbody>{groups.map((group) => <tr key={group.id}><td>{group.name}</td><td>{group.functional_currency}</td><td><span className="status">{group.status}</span></td></tr>)}</tbody></table></div></section>
-          </>
-        )}
+        {section === 'consolidation' && <ConsolidationGroups />}
 
         {section === 'reporting' && (
           <section className="panel"><h2>Advanced reporting</h2><p>Report definitions, schedules, dashboards, and asynchronous report runs are available through the API.</p></section>

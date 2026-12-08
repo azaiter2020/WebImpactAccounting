@@ -13,6 +13,15 @@ const ConsolidationGroupSchema = z.object({
   consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).default('FULL'),
 });
 
+/** A field left out stays. Parent, currency and method are fixed once the group has runs. */
+const ConsolidationGroupUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  parentEntityId: z.string().uuid().optional(),
+  functionalCurrency: z.string().length(3).toUpperCase().optional(),
+  consolidationMethod: z.enum(['FULL', 'PROPORTIONATE', 'EQUITY']).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+});
+
 const ConsolidationMemberSchema = z.object({
   legalEntityId: z.string().uuid(),
   ownershipPercentage: z.number().min(0).max(100).default(100),
@@ -85,17 +94,31 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
   // nothing for them: each route checks that what it names (group, run, member
   // entities, intercompany transaction) is the tenant's. Foreign keys don't
   // apply RLS, so an unchecked id could point at another tenant's row.
-  async function tenantGroup(request: any, reply: any): Promise<string | null> {
+  async function tenantGroup(request: any, reply: any, { active = false } = {}): Promise<string | null> {
     const { groupId } = parseRequest(GroupParams, request.params, 'params');
     const group = await fastify.pg.query(
-      'SELECT id FROM consolidation_group WHERE id = $1 AND tenant_id = $2', [groupId, request.tenantContext.tenantId]
+      'SELECT id, name, status FROM consolidation_group WHERE id = $1 AND tenant_id = $2', [groupId, request.tenantContext.tenantId]
     );
     if (group.rows.length === 0) {
       reply.code(404).send({ error: 'Consolidation group not found' });
       return null;
     }
+    // An inactive group keeps its history but takes nothing new.
+    if (active && group.rows[0].status !== 'ACTIVE') {
+      reply.code(409).send({ error: `Consolidation group ${group.rows[0].name} is inactive: reactivate it first` });
+      return null;
+    }
     return groupId;
   }
+
+  const GROUP_SELECT = `
+    SELECT g.id, g.parent_entity_id, g.name, trim(g.functional_currency) AS functional_currency,
+           g.consolidation_method, g.status, g.created_at, g.updated_at,
+           (SELECT count(*) FROM consolidation_run r WHERE r.group_id = g.id)::int AS runs
+    FROM consolidation_group g`;
+
+  /** The group name is unique within the tenant. */
+  const duplicateName = (error: any) => error?.code === '23505' && String(error?.constraint ?? '').includes('name');
 
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
@@ -119,18 +142,23 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
       if (notInUse.length > 0) {
         return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
       }
-      const result = await fastify.pg.query(
-        `INSERT INTO consolidation_group (
-          tenant_id, parent_entity_id, name, functional_currency,
-          consolidation_method, status
-        ) VALUES ($1,$2,$3,$4,$5,'ACTIVE')
-        RETURNING id, name, functional_currency, consolidation_method, status`,
-        [
-          request.tenantContext.tenantId, body.parentEntityId, body.name,
-          body.functionalCurrency, body.consolidationMethod,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      try {
+        const result = await fastify.pg.query(
+          `INSERT INTO consolidation_group (
+            tenant_id, parent_entity_id, name, functional_currency,
+            consolidation_method, status
+          ) VALUES ($1,$2,$3,$4,$5,'ACTIVE')
+          RETURNING id, name, functional_currency, consolidation_method, status`,
+          [
+            request.tenantContext.tenantId, body.parentEntityId, body.name,
+            body.functionalCurrency, body.consolidationMethod,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      } catch (error) {
+        if (duplicateName(error)) return reply.code(409).send({ error: `A consolidation group is already named ${body.name}` });
+        throw error;
+      }
     }
   );
 
@@ -138,15 +166,68 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     '/consolidation/groups',
     { preHandler: [requirePermission('consolidation.group.read')] },
     async (request: any) => {
-      const result = await fastify.pg.query(
-        `SELECT id, parent_entity_id, name, functional_currency,
-                consolidation_method, status, created_at
-         FROM consolidation_group
-         WHERE tenant_id = $1
-         ORDER BY name`,
-        [request.tenantContext.tenantId]
-      );
+      const result = await fastify.pg.query(`${GROUP_SELECT} WHERE g.tenant_id = $1 ORDER BY g.name`, [request.tenantContext.tenantId]);
       return { groups: result.rows };
+    }
+  );
+
+  // Edits a group, or deactivates/reactivates it (status). Once the group has
+  // consolidation runs, its parent, currency and method are what those runs
+  // used, so they stay; the name and status can still change.
+  fastify.patch(
+    '/consolidation/groups/:groupId',
+    { preHandler: [requirePermission('consolidation.group.manage')] },
+    async (request: any, reply: any) => {
+      const body = parseRequest(ConsolidationGroupUpdateSchema, request.body ?? {});
+      const groupId = await tenantGroup(request, reply);
+      if (!groupId) return reply;
+      const tenantId = request.tenantContext.tenantId;
+      const current = (await fastify.pg.query(`${GROUP_SELECT} WHERE g.id = $1`, [groupId])).rows[0];
+
+      const changes: Array<[string, unknown]> = [];
+      const changed = (value: unknown, now: unknown) => value !== undefined && value !== now;
+      if (changed(body.name, current.name)) changes.push(['name', body.name]);
+      const fixed: string[] = [];
+      if (changed(body.parentEntityId, current.parent_entity_id)) {
+        const parent = await fastify.pg.query('SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.parentEntityId, tenantId]);
+        if (parent.rows.length === 0) return reply.code(404).send({ error: 'Parent legal entity not found' });
+        fixed.push('parent entity');
+        changes.push(['parent_entity_id', body.parentEntityId]);
+      }
+      if (changed(body.functionalCurrency, current.functional_currency)) {
+        fixed.push('currency');
+        changes.push(['functional_currency', body.functionalCurrency]);
+      }
+      if (changed(body.consolidationMethod, current.consolidation_method)) {
+        fixed.push('method');
+        changes.push(['consolidation_method', body.consolidationMethod]);
+      }
+      if (fixed.length > 0 && current.runs > 0) {
+        const list = fixed.length > 1 ? `${fixed.slice(0, -1).join(', ')} and ${fixed[fixed.length - 1]}` : fixed[0];
+        return reply.code(409).send({ error: `${current.name} has consolidation runs: its ${list} ${fixed.length > 1 ? 'stay' : 'stays'} as those runs used` });
+      }
+      if (changed(body.status, current.status)) changes.push(['status', body.status]);
+
+      // An active group reports in one of the company's currencies (a reactivated one too).
+      const currency = body.functionalCurrency ?? current.functional_currency;
+      const becomesActive = (body.status ?? current.status) === 'ACTIVE';
+      if (becomesActive && (changed(body.functionalCurrency, current.functional_currency) || changed(body.status, current.status))) {
+        const notInUse = await currenciesNotInUse(fastify.pg, tenantId, [currency]);
+        if (notInUse.length > 0) return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      }
+
+      if (changes.length > 0) {
+        try {
+          await fastify.pg.query(
+            `UPDATE consolidation_group SET ${changes.map(([column], i) => `${column} = $${i + 2}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
+            [groupId, ...changes.map(([, value]) => value)]
+          );
+        } catch (error) {
+          if (duplicateName(error)) return reply.code(409).send({ error: `A consolidation group is already named ${body.name}` });
+          throw error;
+        }
+      }
+      return (await fastify.pg.query(`${GROUP_SELECT} WHERE g.id = $1`, [groupId])).rows[0];
     }
   );
 
@@ -155,7 +236,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(ConsolidationMemberSchema, request.body);
-      if (!(await tenantGroup(request, reply))) return reply;
+      if (!(await tenantGroup(request, reply, { active: true }))) return reply;
       const entity = await fastify.pg.query(
         'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
         [body.legalEntityId, request.tenantContext.tenantId]
@@ -184,7 +265,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.run.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(ConsolidationRunSchema, request.body);
-      if (!(await tenantGroup(request, reply))) return reply;
+      if (!(await tenantGroup(request, reply, { active: true }))) return reply;
       const existing = await fastify.pg.query(
         'SELECT id, run_number, status FROM consolidation_run WHERE tenant_id = $1 AND idempotency_key = $2',
         [request.tenantContext.tenantId, body.idempotencyKey]
@@ -220,7 +301,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: any) {
     { preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(IntercompanySchema, request.body);
-      const groupId = await tenantGroup(request, reply);
+      const groupId = await tenantGroup(request, reply, { active: true });
       if (!groupId) return reply;
       const existing = await fastify.pg.query(
         'SELECT id, status FROM intercompany_transaction WHERE tenant_id = $1 AND idempotency_key = $2',

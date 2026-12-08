@@ -112,7 +112,55 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
     expect(kept.status).toBe(409);
     expect(kept.body.error).toBe(`EUR stays in use: consolidation groups ${created.body.name} report in EUR.`);
 
-    await data.owner.query(`UPDATE consolidation_group SET status = 'INACTIVE' WHERE id = $1`, [created.body.id]);
+    const deactivated = await call(app, 'PATCH', `/consolidation/groups/${created.body.id}`, { token: tokenA, body: { status: 'INACTIVE' } });
+    expect(deactivated.status).toBe(200);
     expect((await call(app, 'PUT', '/currencies/EUR', { token: tokenA, body: { enabled: false } })).status).toBe(200);
+    // Reactivating needs its currency back in use.
+    const back = await call(app, 'PATCH', `/consolidation/groups/${created.body.id}`, { token: tokenA, body: { status: 'ACTIVE' } });
+    expect(back.status).toBe(400);
+    expect(back.body.error).toBe('Not a currency this company uses: EUR');
+  });
+
+  it('edits a group, and fixes its parent, currency and method once it has runs', async () => {
+    const patch = (groupId: string, body: object, token = tokenA) => call(app, 'PATCH', `/consolidation/groups/${groupId}`, { token, body });
+    const fresh = (await group(tokenA, A.entityId)).body;
+
+    const edited = await patch(fresh.id, { name: `${fresh.name} renamed`, parentEntityId: subsidiary, consolidationMethod: 'EQUITY' });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({
+      name: `${fresh.name} renamed`, parent_entity_id: subsidiary, consolidation_method: 'EQUITY', functional_currency: 'USD', status: 'ACTIVE', runs: 0,
+    });
+    expect((await patch(fresh.id, { functionalCurrency: 'GBP' })).body.error).toBe('Not a currency this company uses: GBP');
+    expect((await patch(fresh.id, { parentEntityId: B.entityId })).status).toBe(404);
+    expect((await patch(fresh.id, { name: '' })).status).toBe(400);
+
+    // Group A has a run: its parent and method stay; the name and status may change.
+    const groupAName = (await call(app, 'GET', '/consolidation/groups', { token: tokenA })).body.groups.find((g: any) => g.id === groupA).name;
+    const fixed = await patch(groupA, { parentEntityId: subsidiary, consolidationMethod: 'EQUITY' });
+    expect(fixed.status).toBe(409);
+    expect(fixed.body.error).toBe(`${groupAName} has consolidation runs: its parent entity and method stay as those runs used`);
+    expect((await patch(groupA, { name: `${fresh.name} renamed` })).status).toBe(409);
+    expect((await patch(groupA, { parentEntityId: A.entityId, name: groupAName })).status).toBe(200);
+
+    // Another tenant's group, or a non-manager, can't.
+    expect((await patch(groupB, { name: 'Taken over' })).status).toBe(404);
+    expect((await call(app, 'POST', '/consolidation/groups', {
+      token: tokenA, body: { parentEntityId: A.entityId, name: `${fresh.name} renamed`, functionalCurrency: 'USD' },
+    })).status).toBe(409);
+  });
+
+  it('takes nothing new into an inactive group, and keeps it listed', async () => {
+    const g = (await group(tokenA, A.entityId)).body.id;
+    expect((await member(tokenA, g, A.entityId)).status).toBe(201);
+    expect((await call(app, 'PATCH', `/consolidation/groups/${g}`, { token: tokenA, body: { status: 'INACTIVE' } })).body.status).toBe('INACTIVE');
+    const refused = await run(tokenA, g);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatch(/is inactive: reactivate it first$/);
+    expect((await member(tokenA, g, subsidiary)).status).toBe(409);
+    expect((await intercompany(tokenA, g, A.entityId, subsidiary)).status).toBe(409);
+    expect((await call(app, 'GET', '/consolidation/groups', { token: tokenA })).body.groups.find((x: any) => x.id === g).status).toBe('INACTIVE');
+
+    expect((await call(app, 'PATCH', `/consolidation/groups/${g}`, { token: tokenA, body: { status: 'ACTIVE' } })).status).toBe(200);
+    expect((await run(tokenA, g)).status).toBe(201);
   });
 });

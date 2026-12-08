@@ -1,0 +1,223 @@
+'use client';
+
+import Link from 'next/link';
+import { FormEvent, useEffect, useState } from 'react';
+import { can } from '../lib/access';
+import {
+  METHOD_TEXT, groupForm, groupFormProblem, groupLockReason, groupUpdateRequest, listGroups, updateGroup,
+  type ConsolidationMethod, type Group, type GroupForm,
+} from '../lib/consolidation';
+import { listCurrencies, type Currency } from '../lib/currencies';
+import { listEntities, type Entity } from '../lib/session';
+import { CurrencySelect } from './CurrencySelect';
+import { useSession } from './SessionProvider';
+
+const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** Consolidation groups: create, list, edit, deactivate and reactivate. */
+export function ConsolidationGroups() {
+  const { token, entityId, access } = useSession();
+  const canManage = can(access, 'manageGroups');
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [editing, setEditing] = useState<{ group: Group; form: GroupForm } | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    if (!token) return;
+    try {
+      setGroups(await listGroups(token));
+    } catch (e) {
+      setMessage({ text: errorText(e, 'Unable to load the consolidation groups'), ok: false });
+    }
+  }
+
+  useEffect(() => {
+    if (!token) return;
+    let current = true;
+    void load();
+    listEntities(token).then((list) => { if (current) setEntities(list); }, () => {});
+    listCurrencies(token).then((list) => { if (current) setCurrencies(list); }, () => {});
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  const entityName = (id: string) => entities.find((e) => e.id === id)?.name ?? id;
+
+  async function createGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage(null);
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    const response = await fetch('/api/v1/consolidation/groups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({
+        parentEntityId: form.get('parentEntityId'),
+        name: form.get('name'),
+        functionalCurrency: form.get('functionalCurrency'),
+        consolidationMethod: form.get('consolidationMethod'),
+      }),
+    });
+    if (!response.ok) {
+      setMessage({ text: (await response.json().catch(() => ({}))).error || 'Unable to create the consolidation group', ok: false });
+      return;
+    }
+    element.reset();
+    setMessage({ text: `Created ${String(form.get('name'))}.`, ok: true });
+    await load();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing || groupFormProblem(editing.form)) return;
+    const changes = groupUpdateRequest(editing.form, editing.group);
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (Object.keys(changes).length > 0) await updateGroup(token, editing.group.id, changes);
+      setMessage({ text: `Saved ${editing.form.name.trim()}.`, ok: true });
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setMessage({ text: errorText(e, 'Unable to save the consolidation group'), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setStatus(group: Group, status: Group['status']) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await updateGroup(token, group.id, { status });
+      setMessage({ text: `${group.name} is ${status === 'ACTIVE' ? 'active again' : 'inactive: it takes no new members, runs or intercompany entries'}.`, ok: true });
+      if (editing?.group.id === group.id) setEditing(null);
+      await load();
+    } catch (e) {
+      setMessage({ text: errorText(e, 'Unable to change the group'), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const change = (field: keyof GroupForm, value: string) =>
+    setEditing((e) => (e ? { ...e, form: { ...e.form, [field]: value } } : e));
+  const form = editing?.form;
+  const lock = editing ? groupLockReason(editing.group) : null;
+  const problem = form ? groupFormProblem(form) : null;
+  // The group's own currency stays choosable even if the company no longer uses it.
+  const currencyOptions = form && !currencies.some((c) => c.code === form.functionalCurrency)
+    ? [...currencies.map((c) => ({ code: c.code, label: `${c.code} ${c.nameEn}` })), { code: form.functionalCurrency, label: `${form.functionalCurrency} (no longer used)` }]
+    : currencies.map((c) => ({ code: c.code, label: `${c.code} ${c.nameEn}` }));
+
+  return (
+    <>
+      <section className="cards">
+        <div className="card"><h2>Consolidation groups</h2><strong>{groups.length}</strong></div>
+        <div className="card"><h2>Active groups</h2><strong>{groups.filter((g) => g.status === 'ACTIVE').length}</strong></div>
+        <div className="card"><h2>Consolidation runs</h2><strong>{groups.reduce((sum, g) => sum + (g.runs ?? 0), 0)}</strong></div>
+      </section>
+      {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+
+      {canManage && !editing && (
+        <section className="panel">
+          <h2>New consolidation group</h2>
+          <form className="form" onSubmit={(e) => void createGroup(e)}>
+            <div className="field">
+              <label htmlFor="parentEntityId">Parent entity</label>
+              <select id="parentEntityId" name="parentEntityId" key={entityId} defaultValue={entityId || undefined} required>
+                {entities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              </select>
+            </div>
+            <div className="field"><label htmlFor="name">Group name</label><input id="name" name="name" required maxLength={255} /></div>
+            <CurrencySelect id="functionalCurrency" name="functionalCurrency" label="Functional currency" />
+            <div className="field">
+              <label htmlFor="consolidationMethod">Method</label>
+              <select id="consolidationMethod" name="consolidationMethod">
+                {Object.entries(METHOD_TEXT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
+            <div className="actions"><button className="button" type="submit">Create group</button></div>
+          </form>
+        </section>
+      )}
+
+      {editing && form && (
+        <section className="panel">
+          <h2>Edit {editing.group.name}</h2>
+          <form className="form" onSubmit={(e) => void save(e)}>
+            <div className="field">
+              <label htmlFor="group-name">Group name</label>
+              <input id="group-name" value={form.name} maxLength={255} onChange={(e) => change('name', e.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="group-parent">Parent entity</label>
+              <select id="group-parent" value={form.parentEntityId} disabled={lock !== null} onChange={(e) => change('parentEntityId', e.target.value)}>
+                {!entities.some((e) => e.id === form.parentEntityId) && <option value={form.parentEntityId}>{form.parentEntityId}</option>}
+                {entities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="group-currency">Functional currency</label>
+              <select id="group-currency" value={form.functionalCurrency} disabled={lock !== null} onChange={(e) => change('functionalCurrency', e.target.value)}>
+                {currencyOptions.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+              </select>
+              <span className="muted">Only the company&apos;s currencies: <Link href="/currencies">choose more</Link>.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="group-method">Method</label>
+              <select id="group-method" value={form.consolidationMethod} disabled={lock !== null}
+                onChange={(e) => change('consolidationMethod', e.target.value as ConsolidationMethod)}>
+                {Object.entries(METHOD_TEXT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
+            {lock && <p className="muted full-line">{lock}</p>}
+            {problem && <p className="warning-text full-line">{problem}</p>}
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy || problem !== null}>Save</button>
+              <button className="button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section className="panel">
+        <h2>Consolidation groups</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Parent entity</th><th>Currency</th><th>Method</th><th className="number">Runs</th><th>Status</th><th aria-label="Actions" /></tr>
+            </thead>
+            <tbody>
+              {groups.length === 0 && <tr><td colSpan={7} className="empty">No consolidation groups yet.</td></tr>}
+              {groups.map((g) => (
+                <tr key={g.id}>
+                  <td>{g.name}</td>
+                  <td>{entityName(g.parent_entity_id)}</td>
+                  <td>{g.functional_currency}</td>
+                  <td>{METHOD_TEXT[g.consolidation_method] ?? g.consolidation_method}</td>
+                  <td className="number">{g.runs ?? 0}</td>
+                  <td><span className="status">{g.status === 'ACTIVE' ? 'Active' : 'Inactive'}</span></td>
+                  <td className="row-actions">
+                    {canManage && (
+                      <>
+                        <button className="link-button" type="button" disabled={busy}
+                          onClick={() => { setMessage(null); setEditing({ group: g, form: groupForm(g) }); }}>Edit</button>
+                        {g.status === 'ACTIVE'
+                          ? <button className="link-button" type="button" disabled={busy} onClick={() => void setStatus(g, 'INACTIVE')}>Deactivate</button>
+                          : <button className="link-button" type="button" disabled={busy} onClick={() => void setStatus(g, 'ACTIVE')}>Reactivate</button>}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
