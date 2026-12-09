@@ -1,9 +1,9 @@
 'use client';
 
 import {
-  ArrowLeftRight, BookOpen, Boxes, Briefcase, Building2, CalendarDays, CalendarRange, ChevronsUpDown, Coins, Contact,
-  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, ListTree, LogIn, LogOut, Network, ShieldCheck, TrendingUp, Truck,
-  Users, Wallet, type LucideIcon,
+  ArrowLeftRight, BookOpen, ChartColumn, ChartLine, Scale, Boxes, Briefcase, Building2, CalendarDays, CalendarRange, ChevronsUpDown, Coins, Contact,
+  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, ListTree, LogIn, LogOut, Network, ShieldCheck, TrendingUp, Truck,
+  Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { canOpen } from '../lib/access';
@@ -37,6 +37,16 @@ const SECTIONS: readonly { title: string; links: readonly NavLink[] }[] = [
       { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen },
       { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation', icon: TrendingUp },
       { key: 'phase5', href: '/phase5', label: 'Consolidation', icon: Network },
+    ],
+  },
+  {
+    title: 'Reports',
+    links: [
+      { key: 'trial-balance', href: '/reports/trial-balance', label: 'Trial balance', icon: Scale },
+      { key: 'balance-sheet', href: '/reports/balance-sheet', label: 'Balance sheet', icon: Layers },
+      { key: 'profit-and-loss', href: '/reports/profit-and-loss', label: 'Profit and loss', icon: ChartColumn },
+      { key: 'cash-flow', href: '/reports/cash-flow', label: 'Cash flow', icon: Waves },
+      { key: 'changes-in-equity', href: '/reports/changes-in-equity', label: 'Changes in equity', icon: ChartLine },
     ],
   },
   {
@@ -76,6 +86,7 @@ const SECTIONS: readonly { title: string; links: readonly NavLink[] }[] = [
 export type SidebarKey =
   | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
   | 'accounts' | 'journals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
+  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'
   | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';
 

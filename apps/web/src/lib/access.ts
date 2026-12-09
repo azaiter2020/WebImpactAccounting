@@ -36,6 +36,11 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/platform/exchange-rates': ['platform.exchangerate.manage'],
   '/platform/currencies': ['platform.currency.manage'],
   '/fx-revaluation': ['accounting.report.view'],
+  '/reports/trial-balance': ['accounting.report.view'],
+  '/reports/balance-sheet': ['accounting.report.view'],
+  '/reports/profit-and-loss': ['accounting.report.view'],
+  '/reports/cash-flow': ['accounting.report.view'],
+  '/reports/changes-in-equity': ['accounting.report.view'],
   '/users': ['identity.user.read'],
   '/external-auditors': ['identity.role.read'],
 };

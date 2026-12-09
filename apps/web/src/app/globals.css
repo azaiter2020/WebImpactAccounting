@@ -449,3 +449,62 @@ tr.context-row .type-pill, tr.context-row .tag { opacity: 0.6; }
 .form > .full, .form > fieldset.full { grid-column: 1 / -1; }
 .edit-form > p.note { margin: 0; }
 @media (max-width: 900px) { .search-input input[type="search"] { width: 100%; } }
+
+/* ── Reports ───────────────────────────────────────────────── */
+.report-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: -8px 0 16px; border-bottom: 1px solid var(--border); }
+.report-tabs a { padding: 8px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-secondary); font-weight: 500; text-decoration: none; }
+.report-tabs a:hover { color: var(--text); }
+.report-tabs a.active { color: var(--brand-700); border-bottom-color: var(--brand-600); }
+.report-options { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 16px 20px; }
+.report-options .field { min-width: 180px; }
+.report-options .field select#rp-period { min-width: 320px; }
+.report-options .tabs { align-self: flex-end; margin-bottom: 1px; }
+.report-options .check-label { padding-bottom: 10px; }
+.report-stale { opacity: 0.55; transition: opacity 0.15s ease; }
+.report-table { font-size: 13.5px; }
+.report-table td.strong, .report-table th.strong, td.strong { font-weight: 600; }
+.report-table th.center { text-align: center; }
+.report-table tr.group-head th { padding-bottom: 0; border-bottom: 0; }
+.report-table .account-code { margin-inline-end: 10px; }
+.tb-table tr.clickable { cursor: pointer; }
+.drill-toggle { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-inline-end: 4px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--gray-400); cursor: pointer; vertical-align: -6px; }
+.drill-toggle:hover, .drill-toggle[aria-expanded="true"] { background: var(--gray-100); color: var(--gray-700); }
+tr.drill-row > td { padding: 4px 14px 14px 44px; }
+.drill { display: grid; gap: 8px; }
+.drill-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.drill-table { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; font-size: 13px; }
+.drill-table th, .drill-table td { padding: 7px 12px; }
+.drill-table .tag { margin-inline-start: 6px; }
+tr.drill-opening td { color: var(--text-muted); font-style: italic; }
+.statement-table th:first-child, .statement-table td:first-child { width: 55%; }
+.statement-table tr.row-section td { padding-top: 20px; font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--border); }
+.statement-table tr.row-section:first-child td { padding-top: 12px; }
+.statement-table tr.row-heading td { padding-top: 14px; font-weight: 600; border-bottom: 0; }
+.statement-table tr.row-line td { border-bottom: 0; padding-top: 5px; padding-bottom: 5px; }
+.statement-table tr.row-line td:first-child { padding-inline-start: 30px; color: var(--text-secondary); }
+.statement-table tr.row-subtotal td { font-weight: 600; border-top: 1px solid var(--border); }
+.statement-table tr.row-subtotal td:first-child { padding-inline-start: 30px; }
+.statement-table tr.row-total td { font-weight: 700; background: var(--gray-50); border-top: 1px solid var(--border-strong); }
+.statement-table tr.row-grand td { font-weight: 700; font-size: 14.5px; background: var(--brand-50); border-top: 1px solid var(--brand-200); border-bottom: 3px double var(--brand-200); }
+.statement-table tbody tr:hover td { background: inherit; }
+.statement-table tbody tr.row-line:hover td { background: var(--gray-25); }
+td.muted-number { color: var(--text-muted); }
+td.variance.good { color: var(--success-700); }
+td.variance.bad { color: var(--danger-700); }
+.equity-table tr.row-total td { font-weight: 700; background: var(--gray-50); }
+.equity-table tr.row-subtotal td { font-weight: 600; border-top: 1px solid var(--border); }
+.comparative-head { margin: 24px 0 10px; font-size: 14px; color: var(--text-secondary); }
+.report-body p.error svg, .report-body p.warning-text svg, .report-body .note svg { vertical-align: -3px; margin-inline-end: 4px; }
+
+@media print {
+  @page { margin: 14mm; }
+  :root { background: white; font-size: 12px; }
+  .sidebar, .no-print, .session-notice { display: none !important; }
+  .shell { display: block; }
+  .main { padding: 0; max-width: none; }
+  .topbar { border: 0; padding: 0; margin-bottom: 8px; }
+  .panel { border: 0; box-shadow: none; padding: 0; }
+  .table-wrap { border: 0; overflow: visible; }
+  .report-table tr { break-inside: avoid; }
+  .drill-toggle { display: none; }
+}
