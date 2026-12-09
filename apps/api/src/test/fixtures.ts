@@ -123,13 +123,16 @@ export class TestData {
     );
   }
 
-  /** An active user with PASSWORD, optionally a member of a tenant with a system role. */
-  async user(label: string, options: { tenant?: TestTenant; role?: string; profile?: object } = {}): Promise<{ id: string; email: string }> {
+  /**
+   * An active user with PASSWORD, optionally a member of a tenant with a system role.
+   * `id` fixes the user's id, e.g. one that is not an RFC 9562 UUID, like the seeded users'.
+   */
+  async user(label: string, options: { tenant?: TestTenant; role?: string; profile?: object; id?: string } = {}): Promise<{ id: string; email: string }> {
     this.passwordHash ??= argon2.hash(PASSWORD);
     const email = this.email(label);
     const id = (await this.owner.query(
-      `INSERT INTO "user" (email, password_hash, status, profile) VALUES ($1, $2, 'ACTIVE', $3) RETURNING id`,
-      [email, await this.passwordHash, JSON.stringify(options.profile ?? {})]
+      `INSERT INTO "user" (id, email, password_hash, status, profile) VALUES (COALESCE($4::uuid, gen_random_uuid()), $1, $2, 'ACTIVE', $3) RETURNING id`,
+      [email, await this.passwordHash, JSON.stringify(options.profile ?? {}), options.id ?? null]
     )).rows[0].id;
     this.users.push(id);
     if (options.tenant) {

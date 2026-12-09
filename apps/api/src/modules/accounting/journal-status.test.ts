@@ -45,6 +45,18 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
     [id]
   )).rows[0];
 
+  it('shows a journal whose preparer has a seeded, non-RFC user id', async () => {
+    // Like the seeded users' ids: version and variant nibbles 0, so z.uuid() refuses them.
+    const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    const seeded = await data.user('js-seeded', { tenant: T, role: 'general_accountant', id: `${hex(8)}-${hex(4)}-0${hex(3)}-0${hex(3)}-${hex(12)}` });
+    const id = await data.journal(T, seeded.id, 'DRAFT');
+    await data.owner.query(`UPDATE journal_header SET status = 'SUBMITTED', submitted_by = $2, submitted_at = now() WHERE id = $1`, [id, seeded.id]);
+
+    const got = await call(app, 'GET', `/journals/${id}`, { token: reviewer.token });
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({ createdBy: seeded.id, submittedBy: seeded.id });
+  });
+
   describe('reject', () => {
     it('sends a submitted journal back; the preparer can resubmit and it can then be approved', async () => {
       const id = await journal('DRAFT');

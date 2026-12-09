@@ -37,7 +37,7 @@ const RunSummarySchema = z.object({
   currency: z.string(),
   // SHA-256 of the output's canonical JSON.
   outputHash: z.string(),
-  createdBy: z.string().uuid(),
+  createdBy: z.guid(),
   createdAt: z.string(),
 });
 // A layout report, or a fixed statement's report as its GET route gives it.

@@ -45,7 +45,7 @@ const LayoutSummarySchema = z.object({
   effectiveTo: z.string().nullable(),
   // An entity layout copied from a template: the template version it came from.
   copiedFromTemplateId: z.string().uuid().nullable(),
-  createdBy: z.string().uuid(),
+  createdBy: z.guid(),
   createdAt: z.string(),
 });
 const LayoutSchema = LayoutSummarySchema.extend({ lines: z.array(LayoutLineSchema) });
