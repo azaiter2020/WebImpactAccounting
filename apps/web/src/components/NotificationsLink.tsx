@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { fetchUnreadCount } from '../lib/notifications';
 import { useSession } from './SessionProvider';
 
-/** Sidebar link to /notifications with the number of unread notifications. */
+/** The header's bell: a link to /notifications with the number of unread notifications. */
 export function NotificationsLink({ active = false, unread }: { active?: boolean; unread?: number }) {
   const { token } = useSession();
   const [fetched, setFetched] = useState<number | null>(null);
@@ -18,11 +18,12 @@ export function NotificationsLink({ active = false, unread }: { active?: boolean
   }, [token, unread]);
 
   const count = unread ?? fetched ?? 0;
+  const label = count > 0 ? `Notifications, ${count} unread` : 'Notifications';
   return (
-    <a className={active ? 'active' : undefined} href="/notifications" aria-current={active ? 'page' : undefined}>
-      <Bell size={17} aria-hidden="true" />
-      <span className="nav-label">Notifications</span>
-      {count > 0 && <span className="badge" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}
+    <a className={active ? 'header-icon active' : 'header-icon'} href="/notifications" aria-current={active ? 'page' : undefined}
+      aria-label={label} title={label}>
+      <Bell size={18} aria-hidden="true" />
+      {count > 0 && <span className="badge" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
     </a>
   );
 }

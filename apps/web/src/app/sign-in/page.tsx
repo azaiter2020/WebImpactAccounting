@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  ArrowLeftRight, ArrowRight, BookOpen, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, LoaderCircle, ShieldCheck,
+  ArrowLeftRight, ArrowRight, BookOpen, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { ChangePasswordForm } from '../../components/ChangePasswordForm';
@@ -154,18 +154,37 @@ export default function SignInPage() {
           <span>Impact ERP<small>Finance &amp; accounting</small></span>
         </div>
         <div className="auth-pitch">
+          <span className="auth-eyebrow">Enterprise finance platform</span>
           <h2>Your books, closed with confidence.</h2>
           <p>One place for ledgers, receivables, payables, multi-currency and the period close, with every change on the record.</p>
+          {/* An illustration of the product, not data. */}
+          <div className="auth-preview">
+            <div className="auth-preview-head">
+              <span className="dots"><i /><i /><i /></span>
+              <span>Trial balance</span>
+              <span className="auth-preview-pill"><Check size={12} /> Balanced</span>
+            </div>
+            {[['Assets', 82], ['Liabilities', 46], ['Equity', 36], ['Revenue', 64], ['Expenses', 41]].map(([label, width]) => (
+              <div key={label} className="auth-preview-row">
+                <span>{label}</span>
+                <span className="bar"><span style={{ width: `${width}%` }} /></span>
+              </div>
+            ))}
+          </div>
           <ul className="auth-features">
             <li><BookOpen size={18} /><span><strong>Double-entry at the core</strong>Balanced journals, approvals and reversals.</span></li>
             <li><ArrowLeftRight size={18} /><span><strong>Multi-currency</strong>Central-bank rates, revaluation and realized FX.</span></li>
             <li><ShieldCheck size={18} /><span><strong>Built for audit</strong>Separation of duties and a tamper-evident trail.</span></li>
           </ul>
         </div>
-        <div className="auth-foot">© {new Date().getFullYear()} Impact ERP</div>
+        <div className="auth-foot">© {new Date().getFullYear()} Impact ERP · Finance &amp; accounting</div>
       </aside>
 
       <section className="auth-main">
+        <div className="auth-mobile-brand" aria-hidden="true">
+          <span className="brand-mark">I</span>
+          <strong>Impact ERP</strong>
+        </div>
         <div className="auth-card">
           {!ready && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> Loading…</p>}
 
@@ -231,6 +250,9 @@ export default function SignInPage() {
                 <p className="muted">Using the token from NEXT_PUBLIC_API_TOKEN until you sign in.</p>
               )}
             </form>
+          )}
+          {ready && !signedIn && !mustChange && (
+            <p className="auth-trust"><Lock size={14} aria-hidden="true" /> Access is role-based, and every sign-in and change is recorded in the audit trail.</p>
           )}
 
           {signedIn && session?.user && (

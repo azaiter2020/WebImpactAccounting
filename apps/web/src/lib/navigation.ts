@@ -1,0 +1,144 @@
+/**
+ * The app's screens, grouped by area, and what the shell does with them: the
+ * links the user may open, the breadcrumb of the current screen and the
+ * screens a search in the command menu finds.
+ */
+import {
+  ArrowLeftRight, BookOpen, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
+  FileInput, FileOutput, Globe, HandCoins, Landmark, Layers, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
+  Users, Wallet, Waves, type LucideIcon,
+} from 'lucide-react';
+import { canOpen, type Access } from './access';
+
+export interface NavLink { key: string; href: string; label: string; icon: LucideIcon; platform?: true; keywords?: string }
+export interface NavSection { title: string; links: readonly NavLink[] }
+
+export const SECTIONS: readonly NavSection[] = [
+  {
+    title: 'Sales',
+    links: [
+      { key: 'ar', href: '/ar', label: 'Customers', icon: Contact, keywords: 'receivables ar clients' },
+      { key: 'ar-invoices', href: '/ar/invoices', label: 'Customer invoices', icon: FileOutput, keywords: 'sales invoices billing ar' },
+      { key: 'ar-receipts', href: '/ar/receipts', label: 'Receipts', icon: HandCoins, keywords: 'collections ar payments received' },
+    ],
+  },
+  {
+    title: 'Purchases',
+    links: [
+      { key: 'ap', href: '/ap', label: 'Suppliers', icon: Truck, keywords: 'payables ap vendors' },
+      { key: 'ap-invoices', href: '/ap/invoices', label: 'Supplier invoices', icon: FileInput, keywords: 'bills purchase invoices ap' },
+      { key: 'ap-payments', href: '/ap/payments', label: 'Payments', icon: Wallet, keywords: 'ap pay suppliers' },
+    ],
+  },
+  {
+    title: 'Accounting',
+    links: [
+      { key: 'accounts', href: '/accounts', label: 'Chart of accounts', icon: ListTree, keywords: 'coa ledger accounts gl' },
+      { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen, keywords: 'journal entries je gl approve post' },
+      { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation', icon: TrendingUp, keywords: 'foreign exchange unrealized' },
+      { key: 'phase5', href: '/phase5', label: 'Consolidation', icon: Network, keywords: 'group eliminations integrations' },
+    ],
+  },
+  {
+    title: 'Reports',
+    links: [
+      { key: 'trial-balance', href: '/reports/trial-balance', label: 'Trial balance', icon: Scale, keywords: 'tb' },
+      { key: 'balance-sheet', href: '/reports/balance-sheet', label: 'Balance sheet', icon: Layers, keywords: 'financial position' },
+      { key: 'profit-and-loss', href: '/reports/profit-and-loss', label: 'Profit and loss', icon: ChartColumn, keywords: 'income statement p&l pnl' },
+      { key: 'cash-flow', href: '/reports/cash-flow', label: 'Cash flow', icon: Waves, keywords: 'cash flows statement' },
+      { key: 'changes-in-equity', href: '/reports/changes-in-equity', label: 'Changes in equity', icon: ChartLine, keywords: 'equity statement' },
+    ],
+  },
+  {
+    title: 'Operations',
+    links: [
+      { key: 'cash', href: '/cash', label: 'Cash', icon: Landmark, keywords: 'bank cash accounts reconciliation' },
+      { key: 'inventory', href: '/inventory', label: 'Inventory', icon: Boxes, keywords: 'stock items warehouse' },
+      { key: 'phase4', href: '/phase4', label: 'Operations', icon: Briefcase, keywords: 'payroll assets projects' },
+    ],
+  },
+  {
+    title: 'Period close',
+    links: [
+      { key: 'periods', href: '/periods', label: 'Periods', icon: CalendarDays, keywords: 'close open lock checklist' },
+      { key: 'fiscal-years', href: '/fiscal-years', label: 'Fiscal years', icon: CalendarRange, keywords: 'financial year calendar' },
+    ],
+  },
+  {
+    title: 'Settings',
+    links: [
+      { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
+      { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
+      { key: 'users', href: '/users', label: 'Users', icon: Users, keywords: 'people roles permissions team' },
+      { key: 'external-auditors', href: '/external-auditors', label: 'External auditors', icon: ShieldCheck, keywords: 'audit engagement' },
+    ],
+  },
+  {
+    // Platform screens: shown only once the user's access is known to open them.
+    title: 'Platform',
+    links: [
+      { key: 'platform-rates', href: '/platform/exchange-rates', label: 'Shared rates', icon: Globe, platform: true, keywords: 'ecb feed exchange rates' },
+      { key: 'platform-currencies', href: '/platform/currencies', label: 'Currency catalogue', icon: Coins, platform: true, keywords: 'currencies iso' },
+    ],
+  },
+];
+
+export type SidebarKey =
+  | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
+  | 'accounts' | 'journals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
+  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity'
+  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'
+  | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';
+
+/** Screens outside the menu: reached from the header instead. */
+const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
+  notifications: { section: 'Workspace', label: 'Notifications' },
+  account: { section: 'My account', label: 'Change password' },
+};
+
+/**
+ * The sections and links the user's access opens (all of them until it is
+ * known; platform screens only once it is), plus the one being shown.
+ */
+export function visibleSections(active: string, access: Access | null): NavSection[] {
+  const visible = (link: NavLink) => link.key === active || (canOpen(link.href, access) && (!link.platform || access !== null));
+  return SECTIONS
+    .map((section) => ({ ...section, links: section.links.filter(visible) }))
+    .filter((section) => section.links.length > 0);
+}
+
+/** Where the current screen sits, for the header's breadcrumb. */
+export function breadcrumb(active: string): { section: string; label: string } | null {
+  for (const section of SECTIONS) {
+    const link = section.links.find((l) => l.key === active);
+    if (link) return { section: section.title, label: link.label };
+  }
+  return OTHER_SCREENS[active] ?? null;
+}
+
+export interface ScreenMatch { link: NavLink; section: string }
+
+/**
+ * The screens a command-menu search finds, best first: a label starting with
+ * the query, then a word of the label starting with it, then a match in the
+ * section's name or the screen's keywords. Every word of the query must match.
+ * An empty query lists every screen in menu order.
+ */
+export function searchScreens(sections: readonly NavSection[], query: string): ScreenMatch[] {
+  const all = sections.flatMap((section) => section.links.map((link) => ({ link, section: section.title })));
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return all;
+  const scored = all.flatMap((match, index) => {
+    const label = match.link.label.toLowerCase();
+    const labelWords = label.split(/\s+/);
+    const haystack = `${label} ${match.section.toLowerCase()} ${match.link.keywords ?? ''}`;
+    if (!words.every((w) => haystack.includes(w))) return [];
+    const first = words[0]!;
+    const score = label.startsWith(first) ? 0 : labelWords.some((w) => w.startsWith(first)) ? 1 : 2;
+    return [{ match, score, index }];
+  });
+  return scored.sort((a, b) => a.score - b.score || a.index - b.index).map((s) => s.match);
+}
+
+/** Where the browser keeps whether the menu is collapsed to icons. */
+export const SIDEBAR_COLLAPSED_KEY = 'impact.sidebarCollapsed';

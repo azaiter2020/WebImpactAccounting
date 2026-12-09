@@ -2,6 +2,8 @@
 const nextConfig = {
   output: 'standalone',
   reactStrictMode: true,
+  // The side menu's account and collapse controls sit at the bottom left.
+  devIndicators: { position: 'bottom-right' },
   experimental: {
     optimizePackageImports: ['@impact-erp/ui', 'lucide-react'],
   },
