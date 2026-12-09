@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
-  tokenExpiry, userName, type Session,
+  tokenExpiry, userInitials, userName, type Session,
 } from './session';
 
 const reply = (status: number, body?: unknown) =>
@@ -98,6 +98,9 @@ describe('keeping the session', () => {
     expect(afterSignIn('/sign-in')).toBe('/periods');
     expect(userName(user)).toBe('Ada L');
     expect(userName({ ...user, firstName: '', lastName: '' })).toBe('a@x.test');
+    expect(userInitials(user)).toBe('AL');
+    expect(userInitials({ ...user, firstName: 'ada', lastName: '' })).toBe('A');
+    expect(userInitials({ ...user, firstName: '', lastName: '' })).toBe('A');
   });
 });
 

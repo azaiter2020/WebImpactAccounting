@@ -1,5 +1,6 @@
 'use client';
 
+import { Bell } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { fetchUnreadCount } from '../lib/notifications';
 import { useSession } from './SessionProvider';
@@ -19,7 +20,8 @@ export function NotificationsLink({ active = false, unread }: { active?: boolean
   const count = unread ?? fetched ?? 0;
   return (
     <a className={active ? 'active' : undefined} href="/notifications" aria-current={active ? 'page' : undefined}>
-      Notifications
+      <Bell size={17} aria-hidden="true" />
+      <span className="nav-label">Notifications</span>
       {count > 0 && <span className="badge" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}
     </a>
   );

@@ -213,3 +213,9 @@ export function afterSignIn(next: string | null): string {
 export function userName(user: Pick<SessionUser, 'firstName' | 'lastName' | 'email'>): string {
   return `${user.firstName} ${user.lastName}`.trim() || user.email;
 }
+
+/** Up to two letters for the user's avatar: first and last name, else the email's first letter. */
+export function userInitials(user: Pick<SessionUser, 'firstName' | 'lastName' | 'email'>): string {
+  const letters = [user.firstName, user.lastName].map((part) => part.trim().charAt(0)).join('');
+  return (letters || user.email.trim().charAt(0) || '?').toUpperCase();
+}
