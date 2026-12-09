@@ -19,6 +19,7 @@ import { resolveReportWindow } from './report-windows.js';
 import { statementLayoutRoutes } from './statement-layout-routes.js';
 import { statementRunRoutes } from './statement-run-routes.js';
 import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
+import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 
 /**
@@ -393,11 +394,15 @@ export async function accountingRoutes(fastify: any) {
     // Validate parent if provided
     if (parentId) {
       const parentCheck = await fastify.pg.query(
-        'SELECT id FROM account WHERE id = $1 AND chart_of_accounts_id = $2',
+        'SELECT id, account_type FROM account WHERE id = $1 AND chart_of_accounts_id = $2',
         [parentId, coaId]
       );
       if (parentCheck.rows.length === 0) {
         reply.code(400).send({ error: 'Parent account not found' });
+        return;
+      }
+      if (parentCheck.rows[0].account_type !== accountType) {
+        reply.code(400).send({ error: PARENT_TYPE_ERROR });
         return;
       }
     }
@@ -503,31 +508,16 @@ export async function accountingRoutes(fastify: any) {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: z.object({
-        isActive: z.boolean().optional(),
-        isControlAccount: z.boolean().optional(),
+        // Query strings are text: "true" / "false".
+        isActive: z.stringbool().optional(),
+        isControlAccount: z.stringbool().optional(),
         accountType: z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']).optional(),
         limit: z.coerce.number().min(1).max(100).default(50),
         cursor: z.string().uuid().optional(),
       }),
       response: {
         200: z.object({
-          accounts: z.array(z.object({
-            id: z.string().uuid(),
-            code: z.string(),
-            nameEn: z.string(),
-            nameAr: z.string(),
-            accountType: z.string(),
-            normalBalance: z.string(),
-            isControlAccount: z.boolean(),
-            isActive: z.boolean(),
-            activeFrom: z.string(),
-            activeTo: z.string().nullable(),
-            parentId: z.string().uuid().nullable(),
-            balanceSheetClassification: BalanceSheetClassificationSchema,
-            plClassification: PlClassificationSchema,
-            cashFlowClassification: CashFlowClassificationSchema,
-            ociClassification: OciClassificationSchema,
-          })),
+          accounts: z.array(AccountSchema),
           nextCursor: z.string().uuid().nullable(),
         }),
       },
@@ -550,28 +540,30 @@ export async function accountingRoutes(fastify: any) {
     }
     const coaId = coaResult.rows[0].id;
 
-    let query = 'SELECT id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, parent_id, balance_sheet_classification, pl_classification, cash_flow_classification, oci_classification FROM account WHERE chart_of_accounts_id = $1';
+    let query = `SELECT ${ACCOUNT_COLUMNS} FROM account a WHERE a.chart_of_accounts_id = $1`;
     const params: unknown[] = [coaId];
 
     if (isActive !== undefined) {
       params.push(isActive);
-      query += ` AND is_active = $${params.length}`;
+      query += ` AND a.is_active = $${params.length}`;
     }
     if (isControlAccount !== undefined) {
       params.push(isControlAccount);
-      query += ` AND is_control_account = $${params.length}`;
+      query += ` AND a.is_control_account = $${params.length}`;
     }
     if (accountType) {
       params.push(accountType);
-      query += ` AND account_type = $${params.length}`;
+      query += ` AND a.account_type = $${params.length}`;
     }
 
+    // Pages follow the code order: the cursor is the last account listed, and the next
+    // page starts after its code (codes are unique within a chart).
     if (cursor) {
       params.push(cursor);
-      query += ` AND id > $${params.length}`;
+      query += ` AND a.code > (SELECT code FROM account WHERE id = $${params.length})`;
     }
 
-    query += ` ORDER BY code LIMIT $${params.length + 1}`;
+    query += ` ORDER BY a.code LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -579,23 +571,7 @@ export async function accountingRoutes(fastify: any) {
     const nextCursor = result.rows.length > limit ? accounts[accounts.length - 1].id : null;
 
     reply.send({
-      accounts: accounts.map(a => ({
-        id: a.id,
-        code: a.code,
-        nameEn: a.name_en,
-        nameAr: a.name_ar,
-        accountType: a.account_type,
-        normalBalance: a.normal_balance,
-        isControlAccount: a.is_control_account,
-        isActive: a.is_active,
-        activeFrom: a.active_from,
-        activeTo: a.active_to,
-        parentId: a.parent_id,
-        balanceSheetClassification: a.balance_sheet_classification,
-        plClassification: a.pl_classification,
-        cashFlowClassification: a.cash_flow_classification,
-        ociClassification: a.oci_classification,
-      })),
+      accounts: accounts.map(toAccount),
       nextCursor,
     });
   });
@@ -2288,4 +2264,5 @@ export async function accountingRoutes(fastify: any) {
   await statementLayoutRoutes(fastify);
   await statementRunRoutes(fastify);
   await fxRevaluationRoutes(fastify);
+  await accountRoutes(fastify);
 }

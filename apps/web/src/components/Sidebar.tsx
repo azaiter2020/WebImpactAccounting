@@ -2,7 +2,7 @@
 
 import {
   ArrowLeftRight, BookOpen, Boxes, Briefcase, Building2, CalendarDays, CalendarRange, ChevronsUpDown, Coins, Contact,
-  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, LogIn, LogOut, Network, ShieldCheck, TrendingUp, Truck,
+  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, ListTree, LogIn, LogOut, Network, ShieldCheck, TrendingUp, Truck,
   Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, type ComponentRef } from 'react';
@@ -33,6 +33,7 @@ const SECTIONS: readonly { title: string; links: readonly NavLink[] }[] = [
   {
     title: 'Accounting',
     links: [
+      { key: 'accounts', href: '/accounts', label: 'Chart of accounts', icon: ListTree },
       { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen },
       { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation', icon: TrendingUp },
       { key: 'phase5', href: '/phase5', label: 'Consolidation', icon: Network },
@@ -74,7 +75,7 @@ const SECTIONS: readonly { title: string; links: readonly NavLink[] }[] = [
 
 export type SidebarKey =
   | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
-  | 'journals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
+  | 'accounts' | 'journals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'
   | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';
 
