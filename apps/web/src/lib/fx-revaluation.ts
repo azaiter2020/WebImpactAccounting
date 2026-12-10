@@ -56,7 +56,7 @@ export type Run = {
   lines: RunLine[];
 };
 
-export type Account = { id: string; code: string; nameEn: string; accountType: string; isActive: boolean };
+export type Account = { id: string; code: string; nameEn: string; nameAr?: string; accountType: string; isActive: boolean };
 
 /** What a run request did: drafted a journal (or returned the one already drafted for the key), or found nothing to do. */
 export type RunOutcome = { kind: 'run'; run: Run; created: boolean } | { kind: 'nothing'; message: string };

@@ -6,6 +6,7 @@
  */
 
 import { can, type Access } from './access';
+import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 import { RATE_SCALE, SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
@@ -244,35 +245,16 @@ export function journalActions(journal: Journal, access: Access | null, userId: 
   };
 }
 
-const STATUS_TEXT: Record<string, string> = {
-  DRAFT: 'Draft',
-  SUBMITTED: 'Waiting for approval',
-  APPROVED: 'Approved, not posted',
-  POSTED: 'Posted',
-  REJECTED: 'Sent back',
-  CANCELLED: 'Cancelled',
-  REVERSED: 'Reversed',
-};
-
-export function describeStatus(status: string): string {
-  return Object.hasOwn(STATUS_TEXT, status) ? STATUS_TEXT[status]! : status;
+/** A status in words (the code itself when unknown). */
+export function describeStatus(status: string, locale: Locale = 'en'): string {
+  const key = `jstatus.${status}`;
+  return Object.hasOwn(MESSAGES.en, key) ? translate(locale, key as MessageKey) : status;
 }
 
-const SOURCE_TEXT: Record<string, string> = {
-  MANUAL: 'Manual',
-  REVERSAL: 'Reversal',
-  FX_REVALUATION: 'FX revaluation',
-  YEAR_END_CLOSE: 'Year-end close',
-  DEPRECIATION: 'Depreciation',
-  AR_INVOICE: 'Customer invoice',
-  AR_RECEIPT: 'Customer receipt',
-  AP_INVOICE: 'Supplier invoice',
-  AP_PAYMENT: 'Supplier payment',
-};
-
 /** A source as words: known ones by name, others from their code (ASSET_ACQUISITION -> Asset acquisition). */
-export function describeSource(source: string): string {
-  if (Object.hasOwn(SOURCE_TEXT, source)) return SOURCE_TEXT[source]!;
+export function describeSource(source: string, locale: Locale = 'en'): string {
+  const key = `jsource.${source}`;
+  if (Object.hasOwn(MESSAGES.en, key)) return translate(locale, key as MessageKey);
   const words = source.toLowerCase().replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -400,39 +382,34 @@ export function formTotals(form: JournalForm, functionalCurrency: string): FormT
 const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
 
 /** What stops the form being saved (the API checks the same and more), or null. */
-export function journalFormProblem(form: JournalForm, functionalCurrency: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return 'Give the accounting date.';
-  if (!form.description.trim()) return 'Give the journal a description.';
-  if (form.description.trim().length > 500) return 'The description is at most 500 characters.';
-  if (!/^[A-Z]{3}$/.test(form.currency)) return 'Choose the journal currency.';
+export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en'): string | null {
+  const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, { base: functionalCurrency, currency: form.currency, ...vars });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return T('jf.date');
+  if (!form.description.trim()) return T('jf.description');
+  if (form.description.trim().length > 500) return T('jf.descriptionLong');
+  if (!/^[A-Z]{3}$/.test(form.currency)) return T('jf.currency');
   const foreign = form.currency !== functionalCurrency;
-  if (foreign && formRate(form, functionalCurrency) === null) {
-    return `Give the rate: how many ${functionalCurrency} one ${form.currency} is worth (at most eight decimals).`;
-  }
-  if (form.lines.length < 2) return 'A journal needs at least two lines.';
+  if (foreign && formRate(form, functionalCurrency) === null) return T('jf.rate');
+  if (form.lines.length < 2) return T('jf.twoLines');
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.accountId) return `Line ${n}: choose an account.`;
+    if (!line.accountId) return T('jf.lineAccount', { n });
     const debit = parseAmount(line.debit);
     const credit = parseAmount(line.credit);
-    if (debit === null || credit === null) return `Line ${n}: amounts are positive numbers with at most four decimals.`;
-    if (debit > BigInt(0) && credit > BigInt(0)) return `Line ${n}: give a debit or a credit, not both.`;
-    if (debit === BigInt(0) && credit === BigInt(0)) return `Line ${n}: give a debit or a credit amount.`;
+    if (debit === null || credit === null) return T('jf.lineAmounts', { n });
+    if (debit > BigInt(0) && credit > BigInt(0)) return T('jf.lineBoth', { n });
+    if (debit === BigInt(0) && credit === BigInt(0)) return T('jf.lineNone', { n });
     const a = lineAmounts(line, form, functionalCurrency);
-    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) {
-      return `Line ${n}: the amount is less than 0.0001 ${functionalCurrency} at this rate.`;
-    }
-    if (line.description.trim().length > 500) return `Line ${n}: the description is at most 500 characters.`;
+    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) return T('jf.lineTiny', { n });
+    if (line.description.trim().length > 500) return T('jf.lineDescriptionLong', { n });
   }
   const totals = formTotals(form, functionalCurrency);
   if (totals.difference !== BigInt(0)) {
     const hasBaseLine = form.lines.some((l) => l.base);
     const foreignOnly = foreign && !hasBaseLine;
-    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) {
-      return `The ${form.currency} amounts balance, but rounding to ${functionalCurrency} leaves ${amountString(abs(totals.difference))} `
-        + `${functionalCurrency}: add a ${functionalCurrency} line for it.`;
-    }
-    return `Debits and credits differ by ${amountString(abs(totals.difference))} ${functionalCurrency}.`;
+    const amount = amountString(abs(totals.difference));
+    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) return T('jf.rounding', { amount });
+    return T('jf.unbalanced', { amount });
   }
   return null;
 }
