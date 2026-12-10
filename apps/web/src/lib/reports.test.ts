@@ -111,6 +111,18 @@ describe('statement rows', () => {
     expect(profitAndLossRows(pl)[1]).toMatchObject({ accountId: 'r', code: '4100' });
   });
 
+  it('lays out the same statement in Arabic, with Arabic totals, and exports it in Arabic', () => {
+    expect(profitAndLossRows(pl, 'ar').map((r) => [r.kind, r.label])).toEqual([
+      ['heading', 'الإيرادات'], ['line', 'Sales'], ['subtotal', 'مجموع الإيرادات'],
+      ['heading', 'تكلفة المبيعات'], ['subtotal', 'مجموع تكلفة المبيعات'],
+      ['total', 'مجمل الربح'],
+      ['heading', 'المصاريف الإدارية'], ['line', 'Rent'], ['subtotal', 'مجموع المصاريف الإدارية'],
+      ['total', 'الربح التشغيلي'], ['total', 'الربح قبل الضريبة'],
+      ['grand', 'صافي ربح الفترة'], ['grand', 'مجموع الدخل الشامل'],
+    ]);
+    expect(reportCsv('profit-and-loss', pl, 'ar').split('\r\n')[0]).toBe('الرمز,البند,المبلغ');
+  });
+
   it('shows other comprehensive income when there is some', () => {
     const withOci = { ...pl, otherComprehensiveIncome: { notReclassified: section([{ accountCode: '3500', accountName: 'Revaluation reserve', amount: 40 }], 40), mayBeReclassified: section(), total: 40 }, totalComprehensiveIncome: 740 };
     const labels = profitAndLossRows(withOci).map((r) => r.label);

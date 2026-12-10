@@ -3,10 +3,11 @@
 import { CalendarRange, ChevronDown, ChevronRight, Download, FileBarChart, Printer, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { listAccounts } from '../lib/accounts';
 import { listPeriods, localToday } from '../lib/periods';
 import {
-  COMPARE_LABELS, EQUITY_MOVEMENTS, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
-  fetchReport, isFlow, money, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
+  EQUITY_MOVEMENTS, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
+  compareLabel, fetchReport, isFlow, money, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
   type AccountLines, type ChangesInEquity, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
   type StatementRow, type TrialBalance, type WindowMode,
 } from '../lib/reports';
@@ -17,11 +18,12 @@ import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
-const MODES: [WindowMode, string][] = [['PERIOD', 'Period'], ['YEAR_TO_DATE', 'Year to date'], ['CUSTOM', 'Custom range']];
+const MODES: WindowMode[] = ['PERIOD', 'YEAR_TO_DATE', 'CUSTOM'];
 
 /** One account's posted lines, under its trial balance row. */
 function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; options: ReportOptions; colSpan: number }) {
   const { token, entityId } = useSession();
+  const { locale, t } = useLocale();
   const [data, setData] = useState<AccountLines | null>(null);
   const [error, setError] = useState('');
 
@@ -48,20 +50,20 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
     <tr className="inline-row drill-row">
       <td colSpan={colSpan}>
         {error && <p className="error">{error}</p>}
-        {!data && !error && <p className="muted">Loading lines…</p>}
+        {!data && !error && <p className="muted">{t('rep.loadingLines')}</p>}
         {data && (
           <div className="drill">
             <div className="drill-head">
-              <strong>{data.account.accountCode} · {data.account.accountNameEn}</strong>
-              <span className="muted">{data.fromDate} – {data.toDate} · {data.pagination.total} posted line{data.pagination.total === 1 ? '' : 's'}</span>
+              <strong>{data.account.accountCode} · {locale === 'ar' ? data.account.accountNameAr || data.account.accountNameEn : data.account.accountNameEn}</strong>
+              <span className="muted">{data.fromDate} – {data.toDate} · {t('rep.postedLines', { count: data.pagination.total })}</span>
             </div>
-            {data.lines.length === 0 ? <p className="muted">No posted lines in this window.</p> : (
+            {data.lines.length === 0 ? <p className="muted">{t('rep.noLines')}</p> : (
               <table className="drill-table">
                 <thead>
-                  <tr><th>Date</th><th>Journal</th><th>Description</th><th className="number">Debit</th><th className="number">Credit</th><th className="number">Balance</th></tr>
+                  <tr><th>{t('rep.date')}</th><th>{t('rep.journal')}</th><th>{t('rep.description')}</th><th className="number">{t('rep.debit')}</th><th className="number">{t('rep.credit')}</th><th className="number">{t('rep.balance')}</th></tr>
                 </thead>
                 <tbody>
-                  <tr className="drill-opening"><td colSpan={5}>Opening balance</td><td className="number">{money(data.opening.debit - data.opening.credit)}</td></tr>
+                  <tr className="drill-opening"><td colSpan={5}>{t('rep.openingBalance')}</td><td className="number">{money(data.opening.debit - data.opening.credit)}</td></tr>
                   {data.lines.map((l) => (
                     <tr key={`${l.journalId}-${l.lineNumber}`}>
                       <td>{l.accountingDate}</td>
@@ -75,7 +77,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
                 </tbody>
               </table>
             )}
-            {data.pagination.hasMore && <button type="button" className="link-button" onClick={() => void more()}>Show more lines</button>}
+            {data.pagination.hasMore && <button type="button" className="link-button" onClick={() => void more()}>{t('rep.moreLines')}</button>}
           </div>
         )}
       </td>
@@ -86,27 +88,27 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
 function TrialBalanceTable({ data, options }: { data: TrialBalance; options: ReportOptions }) {
   const [open, setOpen] = useState<string | null>(null);
   // In Arabic, each account's Arabic name (the chart keeps both).
-  const { locale } = useLocale();
+  const { locale, t: tr } = useLocale();
   const t = data.totals;
   const balanced = Math.abs(t.totalClosingDebit - t.totalClosingCredit) < 0.005;
-  if (data.accounts.length === 0) return <p className="empty">No account has a balance or movement in this window.</p>;
+  if (data.accounts.length === 0) return <p className="empty">{tr('rep.noBalances')}</p>;
   return (
     <>
-      {!balanced && <p className="error"><TriangleAlert size={16} aria-hidden="true" /> Debits and credits differ by {money(t.totalClosingDebit - t.totalClosingCredit)}.</p>}
+      {!balanced && <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {tr('rep.tbOut', { amount: money(t.totalClosingDebit - t.totalClosingCredit) })}</p>}
       <div className="table-wrap">
         <table className="report-table tb-table">
           <thead>
             <tr className="group-head">
               <th colSpan={2} />
-              <th colSpan={2} className="center">Opening</th>
-              <th colSpan={2} className="center">Movements</th>
-              <th colSpan={2} className="center">Closing</th>
+              <th colSpan={2} className="center">{tr('rep.opening')}</th>
+              <th colSpan={2} className="center">{tr('rep.movements')}</th>
+              <th colSpan={2} className="center">{tr('rep.closing')}</th>
             </tr>
             <tr>
-              <th>Code</th><th>Account</th>
-              <th className="number">Debit</th><th className="number">Credit</th>
-              <th className="number">Debit</th><th className="number">Credit</th>
-              <th className="number">Debit</th><th className="number">Credit</th>
+              <th>{tr('rep.code')}</th><th>{tr('rep.account')}</th>
+              <th className="number">{tr('rep.debit')}</th><th className="number">{tr('rep.credit')}</th>
+              <th className="number">{tr('rep.debit')}</th><th className="number">{tr('rep.credit')}</th>
+              <th className="number">{tr('rep.debit')}</th><th className="number">{tr('rep.credit')}</th>
             </tr>
           </thead>
           <tbody>
@@ -116,7 +118,7 @@ function TrialBalanceTable({ data, options }: { data: TrialBalance; options: Rep
                 <Fragment key={a.accountId}>
                   <tr className={`clickable${expanded ? ' selected' : ''}`} onClick={() => setOpen(expanded ? null : a.accountId)}>
                     <td>
-                      <button type="button" className="drill-toggle" aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} the lines of ${a.accountCode}`}
+                      <button type="button" className="drill-toggle" aria-expanded={expanded} aria-label={tr(expanded ? 'rep.hideLines' : 'rep.showLines', { code: a.accountCode })}
                         onClick={(e) => { e.stopPropagation(); setOpen(expanded ? null : a.accountId); }}>
                         {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
                       </button>
@@ -137,7 +139,7 @@ function TrialBalanceTable({ data, options }: { data: TrialBalance; options: Rep
           </tbody>
           <tfoot>
             <tr>
-              <th colSpan={2}>Total {balanced && <span className="status">Balanced</span>}</th>
+              <th colSpan={2}>{tr('rep.total')} {balanced && <span className="status">{tr('rep.balanced')}</span>}</th>
               <th className="number">{money(t.totalOpeningDebit)}</th><th className="number">{money(t.totalOpeningCredit)}</th>
               <th className="number">{money(t.totalPeriodDebit)}</th><th className="number">{money(t.totalPeriodCredit)}</th>
               <th className="number">{money(t.totalClosingDebit)}</th><th className="number">{money(t.totalClosingCredit)}</th>
@@ -150,6 +152,7 @@ function TrialBalanceTable({ data, options }: { data: TrialBalance; options: Rep
 }
 
 function StatementTable({ rows, comparisonLabel }: { rows: StatementRow[]; comparisonLabel: string | null }) {
+  const { t } = useLocale();
   const compared = comparisonLabel !== null;
   return (
     <div className="table-wrap">
@@ -157,8 +160,8 @@ function StatementTable({ rows, comparisonLabel }: { rows: StatementRow[]; compa
         <thead>
           <tr>
             <th />
-            <th className="number">Amount</th>
-            {compared && <><th className="number">{comparisonLabel}</th><th className="number">Change</th><th className="number">%</th></>}
+            <th className="number">{t('rep.amount')}</th>
+            {compared && <><th className="number">{comparisonLabel}</th><th className="number">{t('rep.change')}</th><th className="number">%</th></>}
           </tr>
         </thead>
         <tbody>
@@ -186,6 +189,7 @@ function StatementTable({ rows, comparisonLabel }: { rows: StatementRow[]; compa
 }
 
 function EquityTable({ data }: { data: ChangesInEquity }) {
+  const { locale, t } = useLocale();
   return (
     <div className="table-wrap">
       <table className="report-table equity-table">
@@ -193,13 +197,13 @@ function EquityTable({ data }: { data: ChangesInEquity }) {
           <tr>
             <th />
             {data.components.map((c) => <th key={c.accountId ?? c.name} className="number">{c.accountCode && <span className="account-code">{c.accountCode}</span>}{c.name}</th>)}
-            <th className="number">Total equity</th>
+            <th className="number">{t('rep.totalEquity')}</th>
           </tr>
         </thead>
         <tbody>
-          {EQUITY_MOVEMENTS.map(([key, label]) => (
+          {EQUITY_MOVEMENTS.map(([key]) => (
             <tr key={key} className={key === 'opening' || key === 'closing' ? 'row-total' : key === 'comprehensiveIncome' ? 'row-subtotal' : 'row-line'}>
-              <td>{label}</td>
+              <td>{movementLabel(key, locale)}</td>
               {data.components.map((c) => <td key={c.accountId ?? c.name} className="number">{money(c[key])}</td>)}
               <td className="number strong">{money(data.total[key])}</td>
             </tr>
@@ -216,13 +220,24 @@ function EquityTable({ data }: { data: ChangesInEquity }) {
  */
 export function ReportsScreen({ kind }: { kind: ReportKind }) {
   const { token, entityId, session } = useSession();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [periods, setPeriods] = useState<PeriodChoice[] | null>(null);
   const [options, setOptions] = useState<ReportOptions | null>(null);
   const [data, setData] = useState<ReportData[ReportKind] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ReportError | Error | null>(null);
   const info = REPORTS[kind];
+  // In Arabic, statement lines show each account's Arabic name (by code, from the chart; the report itself stays as the API gives it).
+  const [arabicNames, setArabicNames] = useState<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (locale !== 'ar' || !token || !entityId || arabicNames) return;
+    let current = true;
+    listAccounts(token, entityId).then(
+      (accounts) => { if (current) setArabicNames(new Map(accounts.filter((a) => a.nameAr).map((a) => [a.code, a.nameAr]))); },
+      () => { /* Then the English names stay. */ },
+    );
+    return () => { current = false; };
+  }, [locale, token, entityId, arabicNames]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -254,16 +269,16 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
 
   const set = <K extends keyof ReportOptions>(key: K, value: ReportOptions[K]) => setOptions((o) => (o ? { ...o, [key]: value } : o));
   const rows = useMemo(
-    () => (data && (kind === 'balance-sheet' || kind === 'profit-and-loss' || kind === 'cash-flow') ? statementRows(kind, data as never) : null),
-    [data, kind],
+    () => (data && (kind === 'balance-sheet' || kind === 'profit-and-loss' || kind === 'cash-flow') ? statementRows(kind, data as never, locale).map((r) => (locale === 'ar' && r.code && arabicNames?.get(r.code) ? { ...r, label: arabicNames.get(r.code)! } : r)) : null),
+    [data, kind, locale, arabicNames],
   );
-  const comparisonLabel = data && 'comparative' in data && data.comparative && options?.compareTo ? COMPARE_LABELS[options.compareTo as Exclude<CompareTo, ''>] : null;
-  const dates = data ? ('fromDate' in data && kind !== 'balance-sheet' ? `${data.fromDate} – ${data.toDate}` : `At ${'reportDate' in data ? data.reportDate : ''}`) : '';
+  const comparisonLabel = data && 'comparative' in data && data.comparative && options?.compareTo ? compareLabel(options.compareTo as Exclude<CompareTo, ''>, locale) : null;
+  const dates = data ? ('fromDate' in data && kind !== 'balance-sheet' ? `${data.fromDate} – ${data.toDate}` : t('rep.at', { date: 'reportDate' in data ? data.reportDate : '' })) : '';
   const noPeriods = periods !== null && periods.length === 0;
 
   function exportCsv() {
     if (!data) return;
-    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), reportCsv(kind, data)], { type: 'text/csv;charset=utf-8' });
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), reportCsv(kind, data, locale)], { type: 'text/csv;charset=utf-8' });
     const url = globalThis.URL.createObjectURL(blob);
     const link = globalThis.document.createElement('a');
     link.href = url;
@@ -277,7 +292,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
       <Sidebar active={kind} />
       <main className="main report-main">
         <PageHeader screen={kind} title={info.title}
-          subtitle={<>{session?.entityName ?? 'Legal entity'}{data ? ` · ${dates} · ${data.currency}` : ` · ${info.blurb}`}</>}
+          subtitle={<>{session?.entityName ?? t('rep.legalEntity')}{data ? ` · ${dates} · ${data.currency}` : ''}</>}
           actionsClassName="no-print"
           actions={<>
             <button type="button" className="button secondary" disabled={!data} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
@@ -293,84 +308,84 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
         <SessionNotice />
 
         {options && (
-          <section className="panel report-options no-print" aria-label="Report options">
+          <section className="panel report-options no-print" aria-label={t('rep.options')}>
             {isFlow(kind) && (
-              <div className="tabs" role="tablist" aria-label="Window">
-                {MODES.map(([mode, label]) => (
-                  <button key={mode} type="button" role="tab" aria-selected={options.mode === mode} className={`tab${options.mode === mode ? ' active' : ''}`} onClick={() => set('mode', mode)}>{label}</button>
+              <div className="tabs" role="tablist" aria-label={t('rep.window')}>
+                {MODES.map((mode) => (
+                  <button key={mode} type="button" role="tab" aria-selected={options.mode === mode} className={`tab${options.mode === mode ? ' active' : ''}`} onClick={() => set('mode', mode)}>{t(`rep.mode.${mode}`)}</button>
                 ))}
               </div>
             )}
             {kind !== 'balance-sheet' && !(isFlow(kind) && options.mode === 'CUSTOM') && (
               <div className="field">
-                <label htmlFor="rp-period">{isFlow(kind) && options.mode === 'YEAR_TO_DATE' ? 'Up to the end of' : 'Fiscal period'}</label>
+                <label htmlFor="rp-period">{isFlow(kind) && options.mode === 'YEAR_TO_DATE' ? t('rep.upToEndOf') : t('rep.fiscalPeriod')}</label>
                 <select id="rp-period" value={options.periodId} onChange={(e) => set('periodId', e.target.value)} disabled={!periods?.length}>
-                  {!periods?.length && <option value="">No fiscal periods</option>}
+                  {!periods?.length && <option value="">{t('rep.noPeriods')}</option>}
                   {periods?.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
                 </select>
               </div>
             )}
             {kind === 'trial-balance' && (
               <div className="field">
-                <label htmlFor="rp-date">Up to (optional)</label>
+                <label htmlFor="rp-date">{t('rep.upTo')}</label>
                 <input id="rp-date" type="date" value={options.date} onChange={(e) => set('date', e.target.value)} />
               </div>
             )}
             {kind === 'balance-sheet' && (
               <div className="field">
-                <label htmlFor="rp-asof">As of</label>
+                <label htmlFor="rp-asof">{t('rep.asOf')}</label>
                 <input id="rp-asof" type="date" required value={options.date} onChange={(e) => set('date', e.target.value)} />
               </div>
             )}
             {isFlow(kind) && options.mode === 'CUSTOM' && (
               <>
                 <div className="field">
-                  <label htmlFor="rp-from">From</label>
+                  <label htmlFor="rp-from">{t('rep.from')}</label>
                   <input id="rp-from" type="date" value={options.fromDate} onChange={(e) => set('fromDate', e.target.value)} />
                 </div>
                 <div className="field">
-                  <label htmlFor="rp-to">To</label>
+                  <label htmlFor="rp-to">{t('rep.to')}</label>
                   <input id="rp-to" type="date" value={options.toDate} onChange={(e) => set('toDate', e.target.value)} />
                 </div>
               </>
             )}
             {compareChoices(kind).length > 0 && (
               <div className="field">
-                <label htmlFor="rp-compare">Compare with</label>
+                <label htmlFor="rp-compare">{t('rep.compareWith')}</label>
                 <select id="rp-compare" value={options.compareTo} onChange={(e) => set('compareTo', e.target.value as CompareTo)}>
-                  <option value="">No comparison</option>
-                  {compareChoices(kind).map((c) => <option key={c} value={c}>{COMPARE_LABELS[c]}</option>)}
+                  <option value="">{t('rep.noComparison')}</option>
+                  {compareChoices(kind).map((c) => <option key={c} value={c}>{compareLabel(c, locale)}</option>)}
                 </select>
               </div>
             )}
             {kind === 'trial-balance' && (
-              <label className="check-label"><input type="checkbox" checked={options.includeZero} onChange={(e) => set('includeZero', e.target.checked)} /> Show accounts with no balance</label>
+              <label className="check-label"><input type="checkbox" checked={options.includeZero} onChange={(e) => set('includeZero', e.target.checked)} /> {t('rep.showZero')}</label>
             )}
           </section>
         )}
 
         <section className="panel report-body">
-          {!options && entityId && <p className="empty">Loading…</p>}
+          {!options && entityId && <p className="empty">{t('rep.loading')}</p>}
           {problem && !(noPeriods && kind !== 'balance-sheet') && <p className="empty">{problem}</p>}
           {(noPeriods && kind !== 'balance-sheet' && !(isFlow(kind) && options?.mode === 'CUSTOM')) || (error instanceof ReportError && /fiscal period/i.test(error.message)) ? (
             <div className="empty-state">
               <span className="empty-icon"><CalendarRange size={26} aria-hidden="true" /></span>
-              <h3>No fiscal period to report on</h3>
-              <p>The {info.title.toLowerCase()} runs over fiscal periods. Create the entity&apos;s fiscal year first{isFlow(kind) ? ', or choose a custom range' : ''}.</p>
-              <Link className="button" href="/fiscal-years">Set up fiscal years</Link>
+              <h3>{t('rep.noPeriodTitle')}</h3>
+              <p>{isFlow(kind) ? t('rep.noPeriodTextFlow') : t('rep.noPeriodText')}</p>
+              <Link className="button" href="/fiscal-years">{t('rep.setUpYears')}</Link>
             </div>
           ) : error ? (
             <p className="error" role="alert">{error.message}</p>
           ) : null}
-          {loading && !data && <p className="empty">Running the report…</p>}
+          {loading && !data && <p className="empty">{t('rep.running')}</p>}
 
           {data && !error && (
             <div className={loading ? 'report-stale' : undefined}>
               {kind === 'balance-sheet' && 'balanced' in data && !data.balanced && (
-                <p className="error"><TriangleAlert size={16} aria-hidden="true" /> The balance sheet is out by {money((data as { difference: number }).difference)}.</p>
+                <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.bsOut', { amount: money((data as { difference: number }).difference) })}</p>
               )}
               {kind === 'cash-flow' && 'balanced' in data && !data.balanced && (
-                <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> The movements explain the cash balance up to {money((data as { difference: number }).difference)}: some accounts may lack a cash flow classification.</p>
+                <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.cashOut', { amount: money((data as { difference: number }).difference) })}</p>
               )}
               {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} />}
               {rows && <StatementTable rows={rows} comparisonLabel={comparisonLabel} />}
@@ -386,7 +401,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
                 </>
               )}
               {rows && rows.every((r) => !r.amount && !r.comparative) && (
-                <p className="note"><FileBarChart size={14} aria-hidden="true" /> Nothing has been posted in this window yet.</p>
+                <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t('rep.nothingPosted')}</p>
               )}
             </div>
           )}

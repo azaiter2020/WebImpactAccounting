@@ -9,6 +9,12 @@ describe('translate', () => {
     expect(translate('en', 'overview.toPost')).toBe('{count} approved, waiting to post');
   });
 
+  it('keeps dates in order inside Arabic text, and leaves plain numbers and English as they are', () => {
+    expect(translate('ar', 'rep.at', { date: '2026-12-10' })).toBe('في \u20662026-12-10\u2069');
+    expect(translate('en', 'rep.at', { date: '2026-12-10' })).toBe('At 2026-12-10');
+    expect(translate('ar', 'overview.daysLeft', { count: 22 })).toBe('الأيام المتبقية: 22');
+  });
+
   it('has Arabic text for every key, with the same placeholders', () => {
     const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     for (const key of Object.keys(MESSAGES.en) as MessageKey[]) {

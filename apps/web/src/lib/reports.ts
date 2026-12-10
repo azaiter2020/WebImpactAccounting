@@ -5,6 +5,7 @@
  * into rows the screens render and export.
  */
 import { formatAmount } from './amounts';
+import { translate, type Locale, type MessageKey } from './i18n';
 
 export const REPORTS = {
   'trial-balance': { title: 'Trial balance', blurb: 'Opening balances, movements and closing balances of every account.' },
@@ -22,6 +23,7 @@ export const isFlow = (kind: ReportKind) => kind === 'profit-and-loss' || kind =
 export type WindowMode = 'PERIOD' | 'YEAR_TO_DATE' | 'CUSTOM';
 export type CompareTo = '' | 'PREVIOUS_PERIOD' | 'PREVIOUS_YEAR' | 'PREVIOUS_YEAR_END';
 
+/** The comparison's name (in English; compareLabel gives it in a language). */
 export const COMPARE_LABELS: Record<Exclude<CompareTo, ''>, string> = {
   PREVIOUS_PERIOD: 'Previous period',
   PREVIOUS_YEAR: 'Same time last year',
@@ -195,8 +197,11 @@ export type StatementRow = {
 const at = (value: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>((v, key) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined), value);
 
-function rowsBuilder(data: WithComparison<object>) {
+function rowsBuilder(data: WithComparison<object>, locale: Locale) {
   const rows: StatementRow[] = [];
+  const L = (key: MessageKey) => translate(locale, key);
+  /** "Total current assets" / "مجموع الأصول المتداولة". */
+  const totalOf = (label: string) => translate(locale, 'st.totalOf', { label: locale === 'en' ? label.toLowerCase() : label });
   const compared = Boolean(data.comparative);
   const lineRow = (l: Line): StatementRow => ({
     kind: 'line', label: l.accountName, code: l.accountCode, amount: l.amount,
@@ -215,100 +220,105 @@ function rowsBuilder(data: WithComparison<object>) {
       ...(compared ? { comparative: Number(at(data.comparative, path) ?? 0), variance: variance ?? { amount: amount - Number(at(data.comparative, path) ?? 0), percent: null } } : {}),
     };
   };
-  return { rows, lineRow, valueRow };
+  return { rows, lineRow, valueRow, L, totalOf };
 }
 
-export function balanceSheetRows(data: BalanceSheet): StatementRow[] {
-  const { rows, lineRow, valueRow } = rowsBuilder(data);
-  const classified = (key: 'assets' | 'liabilities', title: string, noun: string) => {
-    rows.push({ kind: 'section', label: title });
-    const groups = [['current', `Current ${noun}`], ['nonCurrent', `Non-current ${noun}`], ['unclassified', `Unclassified ${noun}`]] as const;
-    for (const [group, label] of groups) {
+export function balanceSheetRows(data: BalanceSheet, locale: Locale = 'en'): StatementRow[] {
+  const { rows, lineRow, valueRow, L, totalOf } = rowsBuilder(data, locale);
+  const classified = (key: 'assets' | 'liabilities', title: MessageKey, groupLabels: [MessageKey, MessageKey, MessageKey]) => {
+    rows.push({ kind: 'section', label: L(title) });
+    const groups = [['current', groupLabels[0]], ['nonCurrent', groupLabels[1]], ['unclassified', groupLabels[2]]] as const;
+    for (const [group, labelKey] of groups) {
       const section = data[key][group];
       if (group === 'unclassified' && section.accounts.length === 0 && section.total === 0) continue;
-      rows.push({ kind: 'heading', label });
+      rows.push({ kind: 'heading', label: L(labelKey) });
       rows.push(...section.accounts.map(lineRow));
-      rows.push(valueRow('subtotal', `Total ${label.toLowerCase()}`, `${key}.${group}.total`));
+      rows.push(valueRow('subtotal', totalOf(L(labelKey)), `${key}.${group}.total`));
     }
-    rows.push(valueRow('total', `Total ${noun}`, `${key}.total`));
+    rows.push(valueRow('total', totalOf(L(title)), `${key}.total`));
   };
-  classified('assets', 'Assets', 'assets');
-  classified('liabilities', 'Liabilities', 'liabilities');
-  rows.push({ kind: 'section', label: 'Equity' });
+  classified('assets', 'st.assets', ['st.currentAssets', 'st.nonCurrentAssets', 'st.unclassifiedAssets']);
+  classified('liabilities', 'st.liabilities', ['st.currentLiabilities', 'st.nonCurrentLiabilities', 'st.unclassifiedLiabilities']);
+  rows.push({ kind: 'section', label: L('st.equity') });
   rows.push(...data.equity.accounts.map(lineRow));
-  rows.push(valueRow('line', 'Earnings not yet closed to equity', 'equity.currentEarnings'));
-  rows.push(valueRow('total', 'Total equity', 'equity.total'));
-  rows.push(valueRow('grand', 'Total liabilities and equity', 'totalLiabilitiesAndEquity'));
+  rows.push(valueRow('line', L('st.unclosedEarnings'), 'equity.currentEarnings'));
+  rows.push(valueRow('total', totalOf(L('st.equity')), 'equity.total'));
+  rows.push(valueRow('grand', L('st.totalLiabilitiesEquity'), 'totalLiabilitiesAndEquity'));
   return rows;
 }
 
-export function profitAndLossRows(data: ProfitAndLoss): StatementRow[] {
-  const { rows, lineRow, valueRow } = rowsBuilder(data);
-  const section = (key: string, label: string, always = false) => {
+export function profitAndLossRows(data: ProfitAndLoss, locale: Locale = 'en'): StatementRow[] {
+  const { rows, lineRow, valueRow, L, totalOf } = rowsBuilder(data, locale);
+  const section = (key: string, labelKey: MessageKey, always = false) => {
     const s = at(data, key) as Section;
     if (!always && s.accounts.length === 0 && s.total === 0) return;
-    rows.push({ kind: 'heading', label });
+    rows.push({ kind: 'heading', label: L(labelKey) });
     rows.push(...s.accounts.map(lineRow));
-    rows.push(valueRow('subtotal', `Total ${label.toLowerCase()}`, `${key}.total`));
+    rows.push(valueRow('subtotal', totalOf(L(labelKey)), `${key}.total`));
   };
-  section('revenue', 'Revenue', true);
-  section('costOfSales', 'Cost of sales', true);
-  rows.push(valueRow('total', 'Gross profit', 'grossProfit'));
-  section('otherIncome', 'Other income');
-  section('distributionCosts', 'Distribution costs');
-  section('administrativeExpenses', 'Administrative expenses');
-  section('otherExpenses', 'Other expenses');
-  section('unclassifiedExpenses', 'Unclassified expenses');
-  rows.push(valueRow('total', 'Operating profit', 'operatingProfit'));
-  section('financeIncome', 'Finance income');
-  section('financeCosts', 'Finance costs');
-  rows.push(valueRow('total', 'Profit before tax', 'profitBeforeTax'));
-  section('incomeTax', 'Income tax');
-  rows.push(valueRow('grand', 'Net profit for the period', 'netProfit'));
+  section('revenue', 'st.revenue', true);
+  section('costOfSales', 'st.costOfSales', true);
+  rows.push(valueRow('total', L('st.grossProfit'), 'grossProfit'));
+  section('otherIncome', 'st.otherIncome');
+  section('distributionCosts', 'st.distributionCosts');
+  section('administrativeExpenses', 'st.administrativeExpenses');
+  section('otherExpenses', 'st.otherExpenses');
+  section('unclassifiedExpenses', 'st.unclassifiedExpenses');
+  rows.push(valueRow('total', L('st.operatingProfit'), 'operatingProfit'));
+  section('financeIncome', 'st.financeIncome');
+  section('financeCosts', 'st.financeCosts');
+  rows.push(valueRow('total', L('st.profitBeforeTax'), 'profitBeforeTax'));
+  section('incomeTax', 'st.incomeTax');
+  rows.push(valueRow('grand', L('st.netProfitPeriod'), 'netProfit'));
   const oci = data.otherComprehensiveIncome;
   if (oci.notReclassified.accounts.length + oci.mayBeReclassified.accounts.length > 0 || oci.total !== 0) {
-    rows.push({ kind: 'section', label: 'Other comprehensive income' });
-    section('otherComprehensiveIncome.notReclassified', 'Not reclassified to profit');
-    section('otherComprehensiveIncome.mayBeReclassified', 'May be reclassified to profit');
-    rows.push(valueRow('total', 'Total other comprehensive income', 'otherComprehensiveIncome.total'));
+    rows.push({ kind: 'section', label: L('st.oci') });
+    section('otherComprehensiveIncome.notReclassified', 'st.ociNotReclassified');
+    section('otherComprehensiveIncome.mayBeReclassified', 'st.ociMayBeReclassified');
+    rows.push(valueRow('total', totalOf(L('st.oci')), 'otherComprehensiveIncome.total'));
   }
-  rows.push(valueRow('grand', 'Total comprehensive income', 'totalComprehensiveIncome'));
+  rows.push(valueRow('grand', L('st.totalComprehensive'), 'totalComprehensiveIncome'));
   return rows;
 }
 
-export function cashFlowRows(data: CashFlow): StatementRow[] {
-  const { rows, lineRow, valueRow } = rowsBuilder(data);
-  rows.push({ kind: 'section', label: 'Operating activities' });
-  rows.push(valueRow('line', 'Net profit', 'operating.netProfit'));
+export function cashFlowRows(data: CashFlow, locale: Locale = 'en'): StatementRow[] {
+  const { rows, lineRow, valueRow, L } = rowsBuilder(data, locale);
+  rows.push({ kind: 'section', label: L('st.operating') });
+  rows.push(valueRow('line', L('st.netProfit'), 'operating.netProfit'));
   if (data.operating.reclassified.length > 0) {
-    rows.push({ kind: 'heading', label: 'Adjustments for items shown elsewhere' });
+    rows.push({ kind: 'heading', label: L('st.adjustments') });
     rows.push(...data.operating.reclassified.map(lineRow));
   }
   if (data.operating.changes.length > 0) {
-    rows.push({ kind: 'heading', label: 'Changes in working capital and other items' });
+    rows.push({ kind: 'heading', label: L('st.workingCapital') });
     rows.push(...data.operating.changes.map(lineRow));
   }
-  rows.push(valueRow('total', 'Net cash from operating activities', 'operating.total'));
-  const section = (key: 'investing' | 'financing' | 'unclassified', title: string, total: string) => {
+  rows.push(valueRow('total', L('st.netOperating'), 'operating.total'));
+  const section = (key: 'investing' | 'financing' | 'unclassified', title: MessageKey, total: MessageKey) => {
     if (key === 'unclassified' && data.unclassified.accounts.length === 0 && data.unclassified.total === 0) return;
-    rows.push({ kind: 'section', label: title });
+    rows.push({ kind: 'section', label: L(title) });
     rows.push(...data[key].accounts.map(lineRow));
-    rows.push(valueRow('total', total, `${key}.total`));
+    rows.push(valueRow('total', L(total), `${key}.total`));
   };
-  section('investing', 'Investing activities', 'Net cash from investing activities');
-  section('financing', 'Financing activities', 'Net cash from financing activities');
-  section('unclassified', 'Not classified', 'Net cash from unclassified accounts');
-  rows.push(valueRow('grand', 'Net change in cash', 'netChange'));
-  rows.push(valueRow('line', 'Cash at the start', 'openingCash'));
-  rows.push(valueRow('grand', 'Cash at the end', 'closingCash'));
+  section('investing', 'st.investing', 'st.netInvesting');
+  section('financing', 'st.financing', 'st.netFinancing');
+  section('unclassified', 'st.notClassified', 'st.netUnclassified');
+  rows.push(valueRow('grand', L('st.netChange'), 'netChange'));
+  rows.push(valueRow('line', L('st.cashStart'), 'openingCash'));
+  rows.push(valueRow('grand', L('st.cashEnd'), 'closingCash'));
   return rows;
 }
 
-export function statementRows(kind: 'balance-sheet' | 'profit-and-loss' | 'cash-flow', data: BalanceSheet | ProfitAndLoss | CashFlow): StatementRow[] {
-  if (kind === 'balance-sheet') return balanceSheetRows(data as BalanceSheet);
-  if (kind === 'profit-and-loss') return profitAndLossRows(data as ProfitAndLoss);
-  return cashFlowRows(data as CashFlow);
+export function statementRows(kind: 'balance-sheet' | 'profit-and-loss' | 'cash-flow', data: BalanceSheet | ProfitAndLoss | CashFlow, locale: Locale = 'en'): StatementRow[] {
+  if (kind === 'balance-sheet') return balanceSheetRows(data as BalanceSheet, locale);
+  if (kind === 'profit-and-loss') return profitAndLossRows(data as ProfitAndLoss, locale);
+  return cashFlowRows(data as CashFlow, locale);
 }
+
+/** A comparison's name in the language. */
+export const compareLabel = (compareTo: Exclude<CompareTo, ''>, locale: Locale = 'en') => translate(locale, `cmp.${compareTo}`);
+/** An equity movement's name in the language. */
+export const movementLabel = (movement: EquityMovement, locale: Locale = 'en') => translate(locale, `eq.${movement}`);
 
 // ── Formatting and export ───────────────────────────────────────────────
 
@@ -341,26 +351,28 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
 }
 
 /** The report as spreadsheet rows (raw numbers, so a spreadsheet can add them up). */
-export function reportCsv(kind: ReportKind, data: ReportData[ReportKind]): string {
+/** The report as CSV, its headings and labels in the language (amounts as numbers). */
+export function reportCsv(kind: ReportKind, data: ReportData[ReportKind], locale: Locale = 'en'): string {
+  const L = (key: MessageKey) => translate(locale, key);
   if (kind === 'trial-balance') {
     const tb = data as TrialBalance;
     return toCsv([
-      ['Code', 'Account', 'Type', 'Opening debit', 'Opening credit', 'Period debit', 'Period credit', 'Closing debit', 'Closing credit'],
-      ...tb.accounts.map((a) => [a.accountCode, a.accountNameEn, a.accountType, a.openingDebit, a.openingCredit, a.periodDebit, a.periodCredit, a.closingDebit, a.closingCredit]),
-      ['', 'Total', '', tb.totals.totalOpeningDebit, tb.totals.totalOpeningCredit, tb.totals.totalPeriodDebit, tb.totals.totalPeriodCredit, tb.totals.totalClosingDebit, tb.totals.totalClosingCredit],
+      [L('rep.code'), L('rep.account'), L('csv.type'), L('csv.openingDebit'), L('csv.openingCredit'), L('csv.periodDebit'), L('csv.periodCredit'), L('csv.closingDebit'), L('csv.closingCredit')],
+      ...tb.accounts.map((a) => [a.accountCode, locale === 'ar' ? a.accountNameAr || a.accountNameEn : a.accountNameEn, a.accountType, a.openingDebit, a.openingCredit, a.periodDebit, a.periodCredit, a.closingDebit, a.closingCredit]),
+      ['', L('rep.total'), '', tb.totals.totalOpeningDebit, tb.totals.totalOpeningCredit, tb.totals.totalPeriodDebit, tb.totals.totalPeriodCredit, tb.totals.totalClosingDebit, tb.totals.totalClosingCredit],
     ]);
   }
   if (kind === 'changes-in-equity') {
     const ce = data as ChangesInEquity;
     return toCsv([
-      ['', ...ce.components.map((c) => c.name), 'Total'],
-      ...EQUITY_MOVEMENTS.map(([key, label]) => [label, ...ce.components.map((c) => c[key]), ce.total[key]]),
+      ['', ...ce.components.map((c) => c.name), L('rep.total')],
+      ...EQUITY_MOVEMENTS.map(([key]) => [movementLabel(key, locale), ...ce.components.map((c) => c[key]), ce.total[key]]),
     ]);
   }
-  const rows = statementRows(kind, data as BalanceSheet);
+  const rows = statementRows(kind, data as BalanceSheet, locale);
   const compared = rows.some((r) => r.comparative !== undefined);
   return toCsv([
-    ['Code', 'Line', 'Amount', ...(compared ? ['Comparative', 'Variance', 'Variance %'] : [])],
+    [L('rep.code'), L('csv.line'), L('rep.amount'), ...(compared ? [L('csv.comparative'), L('csv.variance'), L('csv.variancePct')] : [])],
     ...rows.map((r) => [r.code ?? '', r.label, r.amount ?? '', ...(compared ? [r.comparative ?? '', r.variance?.amount ?? '', r.variance?.percent ?? ''] : [])]),
   ]);
 }
