@@ -80,3 +80,14 @@ describe('customer and supplier forms', () => {
     await expect(assignControlAccount('tok', 'e1', 'ap', 'recv', ['s1'], fetcher)).rejects.toThrow('must be a liability account');
   });
 });
+
+describe('in Arabic', () => {
+  it('explains problems for customers and suppliers in Arabic, and English stays as it was', async () => {
+    const lib = await import('./parties');
+    const form = { ...lib.newPartyForm('LBP'), code: 'C1', name: 'Acme', accountId: '', paymentTermDays: '30', extra: '0' };
+    expect(lib.partyFormProblem(form, 'ar', true, 'ar')).toBe('اختر حساب الذمم المدينة');
+    expect(lib.partyFormProblem(form, 'ap', true, 'ar')).toBe('اختر حساب الذمم الدائنة');
+    expect(lib.partyFormProblem({ ...form, extra: 'x' }, 'ap', true, 'ar')).toBe('الضريبة المقتطعة (%): رقم صفر أو أكثر بأربع خانات عشرية على الأكثر');
+    expect(lib.partyFormProblem(form, 'ar', true)).toBe('Choose the receivable account');
+  });
+});

@@ -6,6 +6,7 @@
  */
 
 import { amountString, parseAmount } from './amounts';
+import { translate, type Locale } from './i18n';
 import { KIND_TEXT, type Kind } from './ar-ap';
 
 export type PartyRecord = {
@@ -118,18 +119,17 @@ export function partyForm(record: PartyRecord, kind: Kind): PartyForm {
   };
 }
 
-/** What stops the form being sent, or null. */
-export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean): string | null {
-  const t = KIND_TEXT[kind];
-  if (creating && !form.code.trim()) return `Enter the ${t.party} code`;
-  if (!form.name.trim()) return `Enter the ${t.party}'s name`;
-  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address, or leave it empty';
+/** What stops the form being sent, or null (in the language). */
+export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean, locale: Locale = 'en'): string | null {
+  if (creating && !form.code.trim()) return translate(locale, `party.${kind}.problemCode`);
+  if (!form.name.trim()) return translate(locale, `party.${kind}.problemName`);
+  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return translate(locale, 'party.problemEmail');
   const days = form.paymentTermDays.trim();
-  if (!/^\d+$/.test(days) || Number(days) > 3650) return 'Payment terms are whole days, from 0 to 3650';
+  if (!/^\d+$/.test(days) || Number(days) > 3650) return translate(locale, 'party.problemTerms');
   const extra = parseAmount(form.extra);
-  if (extra === null) return `${PARTY_TEXT[kind].extraLabel} must be a number of at most 4 decimals, zero or more`;
-  if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return 'Withholding tax is at most 100%';
-  if (!form.accountId) return `Choose the ${t.account} account`;
+  if (extra === null) return translate(locale, 'party.problemExtra', { label: translate(locale, `party.${kind}.extra`) });
+  if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return translate(locale, 'party.problemWithholding');
+  if (!form.accountId) return translate(locale, `party.${kind}.problemAccount`);
   return null;
 }
 
@@ -172,10 +172,10 @@ export function updatePartyRequest(form: PartyForm, record: PartyRecord, kind: K
   return changes;
 }
 
-/** Why the control account can't change, or null. */
-export function accountLockReason(record: PartyRecord | null, kind: Kind): string | null {
+/** Why the control account can't change, or null (in the language). */
+export function accountLockReason(record: PartyRecord | null, kind: Kind, locale: Locale = 'en'): string | null {
   if (!record?.account_locked || !record.account_id) return null;
-  return `${record.name} has posted documents, so their balance is on this ${KIND_TEXT[kind].account} account, which stays.`;
+  return translate(locale, `party.${kind}.lock`, { name: record.name });
 }
 
 export type AssignResult = { updated: number; codes: string[]; remaining: number };
