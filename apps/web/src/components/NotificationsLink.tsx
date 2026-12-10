@@ -3,11 +3,13 @@
 import { Bell } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { fetchUnreadCount } from '../lib/notifications';
+import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 
 /** The header's bell: a link to /notifications with the number of unread notifications. */
 export function NotificationsLink({ active = false, unread }: { active?: boolean; unread?: number }) {
   const { token } = useSession();
+  const { t } = useLocale();
   const [fetched, setFetched] = useState<number | null>(null);
 
   useEffect(() => {
@@ -18,7 +20,7 @@ export function NotificationsLink({ active = false, unread }: { active?: boolean
   }, [token, unread]);
 
   const count = unread ?? fetched ?? 0;
-  const label = count > 0 ? `Notifications, ${count} unread` : 'Notifications';
+  const label = count > 0 ? t('notifications.unread', { count }) : t('notifications');
   return (
     <a className={active ? 'header-icon active' : 'header-icon'} href="/notifications" aria-current={active ? 'page' : undefined}
       aria-label={label} title={label}>

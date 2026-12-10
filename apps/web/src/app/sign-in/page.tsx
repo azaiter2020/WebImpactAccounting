@@ -1,10 +1,11 @@
 'use client';
 
 import {
-  ArrowLeftRight, ArrowRight, BookOpen, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck,
+  ArrowLeftRight, ArrowRight, BookOpen, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, Languages, LoaderCircle, Lock, ShieldCheck,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { ChangePasswordForm } from '../../components/ChangePasswordForm';
+import { useLocale } from '../../components/LocaleProvider';
 import { useSession } from '../../components/SessionProvider';
 import {
   SignInError, afterSignIn, changePasswordAndSignIn, listCompanies, listEntities, signIn, switchCompany, userInitials, userName, withCompanyName,
@@ -21,6 +22,7 @@ const message = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
  */
 export default function SignInPage() {
   const { ready, session, setSession, signOut } = useSession();
+  const { locale, setLocale, t } = useLocale();
   const [form, setForm] = useState({ email: '', password: '', mfaCode: '' });
   const [mfaRequired, setMfaRequired] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -151,59 +153,63 @@ export default function SignInPage() {
       <aside className="auth-aside" aria-hidden="true">
         <div className="brand">
           <span className="brand-mark">I</span>
-          <span>Impact ERP<small>Finance &amp; accounting</small></span>
+          <span>Impact ERP<small>{t('brand.tagline')}</small></span>
         </div>
         <div className="auth-pitch">
-          <span className="auth-eyebrow">Enterprise finance platform</span>
-          <h2>Your books, closed with confidence.</h2>
-          <p>One place for ledgers, receivables, payables, multi-currency and the period close, with every change on the record.</p>
+          <span className="auth-eyebrow">{t('signIn.eyebrow')}</span>
+          <h2>{t('signIn.pitchTitle')}</h2>
+          <p>{t('signIn.pitch')}</p>
           {/* An illustration of the product, not data. */}
           <div className="auth-preview">
             <div className="auth-preview-head">
               <span className="dots"><i /><i /><i /></span>
-              <span>Trial balance</span>
-              <span className="auth-preview-pill"><Check size={12} /> Balanced</span>
+              <span>{t('signIn.previewTitle')}</span>
+              <span className="auth-preview-pill"><Check size={12} /> {t('signIn.previewBalanced')}</span>
             </div>
-            {[['Assets', 82], ['Liabilities', 46], ['Equity', 36], ['Revenue', 64], ['Expenses', 41]].map(([label, width]) => (
+            {([['signIn.previewAssets', 82], ['signIn.previewLiabilities', 46], ['signIn.previewEquity', 36], ['signIn.previewRevenue', 64], ['signIn.previewExpenses', 41]] as const).map(([label, width]) => (
               <div key={label} className="auth-preview-row">
-                <span>{label}</span>
+                <span>{t(label)}</span>
                 <span className="bar"><span style={{ width: `${width}%` }} /></span>
               </div>
             ))}
           </div>
           <ul className="auth-features">
-            <li><BookOpen size={18} /><span><strong>Double-entry at the core</strong>Balanced journals, approvals and reversals.</span></li>
-            <li><ArrowLeftRight size={18} /><span><strong>Multi-currency</strong>Central-bank rates, revaluation and realized FX.</span></li>
-            <li><ShieldCheck size={18} /><span><strong>Built for audit</strong>Separation of duties and a tamper-evident trail.</span></li>
+            <li><BookOpen size={18} /><span><strong>{t('signIn.feature1Title')}</strong>{t('signIn.feature1')}</span></li>
+            <li><ArrowLeftRight size={18} /><span><strong>{t('signIn.feature2Title')}</strong>{t('signIn.feature2')}</span></li>
+            <li><ShieldCheck size={18} /><span><strong>{t('signIn.feature3Title')}</strong>{t('signIn.feature3')}</span></li>
           </ul>
         </div>
-        <div className="auth-foot">© {new Date().getFullYear()} Impact ERP · Finance &amp; accounting</div>
+        <div className="auth-foot">© {new Date().getFullYear()} Impact ERP · {t('brand.tagline')}</div>
       </aside>
 
       <section className="auth-main">
+        <button type="button" className="auth-language" lang={locale === 'en' ? 'ar' : 'en'} title={t('language.switch')}
+          onClick={() => setLocale(locale === 'en' ? 'ar' : 'en')}>
+          <Languages size={16} aria-hidden="true" /> {t('language.other')}
+        </button>
         <div className="auth-mobile-brand" aria-hidden="true">
           <span className="brand-mark">I</span>
           <strong>Impact ERP</strong>
         </div>
         <div className="auth-card">
-          {!ready && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> Loading…</p>}
+          {!ready && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> {t('signIn.loading')}</p>}
 
           {ready && !signedIn && !mustChange && (
             <>
-              <h1>Welcome back</h1>
-              <p className="lead">Sign in to your Impact ERP account.</p>
+              <h1>{t('signIn.welcome')}</h1>
+              <p className="lead">{t('signIn.lead')}</p>
             </>
           )}
           {ready && mustChange && (
             <>
-              <h1>Secure your account</h1>
-              <p className="lead">One more step before you continue.</p>
+              <h1>{t('signIn.secureTitle')}</h1>
+              <p className="lead">{t('signIn.secureLead')}</p>
             </>
           )}
           {signedIn && (
             <>
-              <h1>Choose where to work</h1>
-              <p className="lead">Pick the {companies && companies.length > 1 ? 'company and ' : ''}legal entity for this session.</p>
+              <h1>{t('signIn.chooseTitle')}</h1>
+              <p className="lead">{companies && companies.length > 1 ? t('signIn.chooseLeadCompany') : t('signIn.chooseLead')}</p>
             </>
           )}
 
@@ -221,38 +227,38 @@ export default function SignInPage() {
           {ready && !signedIn && !mustChange && (
             <form className="form single" onSubmit={submit}>
               <div className="field">
-                <label htmlFor="si-email">Email</label>
+                <label htmlFor="si-email">{t('signIn.email')}</label>
                 <input id="si-email" type="email" autoComplete="username" required autoFocus placeholder="you@company.com" value={form.email}
                   onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
               </div>
               <div className="field">
-                <label htmlFor="si-password">Password</label>
+                <label htmlFor="si-password">{t('signIn.password')}</label>
                 <div className="password-input">
                   <input id="si-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={form.password}
                     onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} />
                   <button type="button" className="password-toggle" onClick={() => setShowPassword((shown) => !shown)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>
+                    aria-label={showPassword ? t('signIn.hidePassword') : t('signIn.showPassword')} aria-pressed={showPassword}>
                     {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                   </button>
                 </div>
               </div>
               {mfaRequired && (
                 <div className="field">
-                  <label htmlFor="si-mfa">Authenticator code</label>
-                  <input id="si-mfa" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" required autoFocus placeholder="6-digit code" value={form.mfaCode}
+                  <label htmlFor="si-mfa">{t('signIn.mfa')}</label>
+                  <input id="si-mfa" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" required autoFocus placeholder={t('signIn.mfaPlaceholder')} value={form.mfaCode}
                     onChange={(e) => setForm((f) => ({ ...f, mfaCode: e.target.value }))} />
                 </div>
               )}
               <button className="button block" type="submit" disabled={busy}>
-                {busy ? <><LoaderCircle size={18} className="spin" aria-hidden="true" /> Signing in…</> : <>Sign in <ArrowRight size={18} aria-hidden="true" /></>}
+                {busy ? <><LoaderCircle size={18} className="spin" aria-hidden="true" /> {t('signIn.signingIn')}</> : <>{t('signIn.submit')} <ArrowRight size={18} aria-hidden="true" className="flip-rtl" /></>}
               </button>
               {session && !session.user && (
-                <p className="muted">Using the token from NEXT_PUBLIC_API_TOKEN until you sign in.</p>
+                <p className="muted">{t('signIn.envToken')}</p>
               )}
             </form>
           )}
           {ready && !signedIn && !mustChange && (
-            <p className="auth-trust"><Lock size={14} aria-hidden="true" /> Access is role-based, and every sign-in and change is recorded in the audit trail.</p>
+            <p className="auth-trust"><Lock size={14} aria-hidden="true" /> {t('signIn.trust')}</p>
           )}
 
           {signedIn && session?.user && (
@@ -267,7 +273,7 @@ export default function SignInPage() {
 
               {companies && companies.length > 1 && (
                 <>
-                  <h2>Company</h2>
+                  <h2>{t('signIn.company')}</h2>
                   <ul className="choice-list">
                     {companies.map((company) => (
                       <li key={company.id}>
@@ -276,7 +282,7 @@ export default function SignInPage() {
                           <span className="choice-icon"><Briefcase size={18} aria-hidden="true" /></span>
                           <span className="choice-text">
                             <strong>{company.name}</strong>
-                            {company.current && <span>Signed in to this company</span>}
+                            {company.current && <span>{t('signIn.currentCompany')}</span>}
                           </span>
                           {company.current ? <Check size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
                         </button>
@@ -286,9 +292,9 @@ export default function SignInPage() {
                 </>
               )}
 
-              <h2>Legal entity</h2>
-              {!entities && !error && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> Loading…</p>}
-              {entities?.length === 0 && <p className="empty">This company has no active legal entity yet.</p>}
+              <h2>{t('signIn.entity')}</h2>
+              {!entities && !error && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> {t('signIn.loading')}</p>}
+              {entities?.length === 0 && <p className="empty">{t('signIn.noEntity')}</p>}
               {entities && entities.length > 0 && (
                 <ul className="choice-list">
                   {entities.map((entity) => (
@@ -308,9 +314,9 @@ export default function SignInPage() {
 
               <div className="auth-secondary">
                 {session.entityId
-                  ? <button type="button" onClick={proceed}>Continue with {session.entityName ?? 'the current entity'} →</button>
+                  ? <button type="button" onClick={proceed}>{t('signIn.continueWith', { name: session.entityName ?? t('signIn.currentEntity') })}</button>
                   : <span />}
-                <button type="button" onClick={() => void signOut()}>Sign out</button>
+                <button type="button" onClick={() => void signOut()}>{t('signIn.signOut')}</button>
               </div>
             </>
           )}

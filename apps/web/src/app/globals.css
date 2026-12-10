@@ -757,6 +757,30 @@ td.variance.bad { color: var(--danger-700); }
   .meter-list li { grid-template-columns: minmax(110px, 160px) 1fr 56px 36px; }
 }
 
+/* ── Arabic, right to left ─────────────────────────────────── */
+html[lang="ar"] {
+  --font: "Segoe UI", "Noto Sans Arabic", "Noto Kufi Arabic", Tahoma, "Geeza Pro", system-ui, sans-serif;
+  font-family: var(--font);
+}
+html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .stat-value, html[lang="ar"] .brand { letter-spacing: 0; }
+/* Arrows and chevrons that mean "forward" or "back" point the other way. */
+[dir="rtl"] .flip-rtl, [dir="rtl"] .breadcrumb svg, [dir="rtl"] .choice-card > svg:last-child,
+[dir="rtl"] .collapse-toggle svg, [dir="rtl"] .tree-branch { transform: scaleX(-1); }
+[dir="rtl"] .nav a.active::before { border-radius: 3px 0 0 3px; }
+/* Codes, amounts and email addresses stay left to right inside Arabic text. */
+[dir="rtl"] .account-code, [dir="rtl"] td.number, [dir="rtl"] .stat-value, [dir="rtl"] .menu-head span, [dir="rtl"] .user-card-text span { unicode-bidi: plaintext; }
+[dir="rtl"] .meter-share, [dir="rtl"] .meter-figure { direction: ltr; unicode-bidi: isolate; }
+.auth-language {
+  position: absolute; top: 20px; inset-inline-end: 24px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--gray-700); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.auth-language:hover { border-color: var(--brand-200); background: var(--brand-50); color: var(--brand-700); }
+@media (max-width: 900px) {
+  [dir="rtl"] .sidebar, [dir="rtl"] .sidebar.collapsed { transform: translateX(100%); }
+  [dir="rtl"] .sidebar.open { transform: none; }
+}
+
 @media print {
   @page { margin: 14mm; }
   :root { background: white; font-size: 12px; }

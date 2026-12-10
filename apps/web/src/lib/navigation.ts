@@ -9,6 +9,7 @@ import {
   Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
+import type { Locale } from './i18n';
 
 export interface NavLink { key: string; href: string; label: string; icon: LucideIcon; platform?: true; keywords?: string }
 export interface NavSection { title: string; links: readonly NavLink[] }
@@ -104,6 +105,26 @@ const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
   account: { section: 'My account', label: 'Change password' },
 };
 
+/** The menu in Arabic: section titles and screen labels by key (a first draft, see lib/i18n.ts). */
+const SECTION_AR: Record<string, string> = {
+  Workspace: 'مساحة العمل', Sales: 'المبيعات', Purchases: 'المشتريات', Accounting: 'المحاسبة', Reports: 'التقارير', Operations: 'العمليات',
+  'Period close': 'إقفال الفترات', Settings: 'الإعدادات', Platform: 'المنصة', 'My account': 'حسابي',
+};
+const LABEL_AR: Record<string, string> = {
+  overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
+  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', accounts: 'دليل الحسابات', journals: 'القيود اليومية', approvals: 'الموافقات',
+  'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
+  'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
+  'custom-statements': 'القوائم المخصصة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
+  'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون',
+  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور',
+};
+
+/** A screen's label in the locale. */
+export const screenLabel = (key: string, english: string, locale: Locale = 'en') => (locale === 'ar' ? LABEL_AR[key] ?? english : english);
+/** A menu section's title in the locale. */
+export const sectionTitle = (title: string, locale: Locale = 'en') => (locale === 'ar' ? SECTION_AR[title] ?? title : title);
+
 /**
  * The sections and links the user's access opens (all of them until it is
  * known; platform screens only once it is), plus the one being shown.
@@ -123,30 +144,34 @@ export function screenIcon(key: SidebarKey): LucideIcon {
 }
 
 /** Where the current screen sits, for the header's breadcrumb. */
-export function breadcrumb(active: string): { section: string; label: string } | null {
+export function breadcrumb(active: string, locale: Locale = 'en'): { section: string; label: string } | null {
   for (const section of SECTIONS) {
     const link = section.links.find((l) => l.key === active);
-    if (link) return { section: section.title, label: link.label };
+    if (link) return { section: sectionTitle(section.title, locale), label: screenLabel(link.key, link.label, locale) };
   }
-  return OTHER_SCREENS[active] ?? null;
+  const other = OTHER_SCREENS[active];
+  return other ? { section: sectionTitle(other.section, locale), label: screenLabel(active, other.label, locale) } : null;
 }
 
-export interface ScreenMatch { link: NavLink; section: string }
+/** A screen found by the search, with its label and section in the locale. */
+export interface ScreenMatch { link: NavLink; section: string; label: string }
 
 /**
  * The screens a command-menu search finds, best first: a label starting with
  * the query, then a word of the label starting with it, then a match in the
- * section's name or the screen's keywords. Every word of the query must match.
- * An empty query lists every screen in menu order.
+ * section's name or the screen's keywords, in either language. Every word of
+ * the query must match. An empty query lists every screen in menu order.
  */
-export function searchScreens(sections: readonly NavSection[], query: string): ScreenMatch[] {
-  const all = sections.flatMap((section) => section.links.map((link) => ({ link, section: section.title })));
+export function searchScreens(sections: readonly NavSection[], query: string, locale: Locale = 'en'): ScreenMatch[] {
+  const all = sections.flatMap((section) => section.links.map((link) => ({
+    link, section: sectionTitle(section.title, locale), label: screenLabel(link.key, link.label, locale),
+  })));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return all;
   const scored = all.flatMap((match, index) => {
-    const label = match.link.label.toLowerCase();
-    const labelWords = label.split(/\s+/);
-    const haystack = `${label} ${match.section.toLowerCase()} ${match.link.keywords ?? ''}`;
+    const label = match.label.toLowerCase();
+    const labelWords = [...label.split(/\s+/), ...match.link.label.toLowerCase().split(/\s+/)];
+    const haystack = [label, match.link.label.toLowerCase(), match.section.toLowerCase(), LABEL_AR[match.link.key] ?? '', match.link.keywords ?? ''].join(' ');
     if (!words.every((w) => haystack.includes(w))) return [];
     const first = words[0]!;
     const score = label.startsWith(first) ? 0 : labelWords.some((w) => w.startsWith(first)) ? 1 : 2;

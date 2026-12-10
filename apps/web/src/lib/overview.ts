@@ -81,9 +81,9 @@ export function balanceSheetDate(period: { startDate: string; endDate: string },
   return today;
 }
 
-/** A greeting for the time of day (local hour). */
-export function greeting(hour: number): string {
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
+/** The part of the day, for the greeting (local hour). */
+export function partOfDay(hour: number): 'morning' | 'afternoon' | 'evening' {
+  if (hour < 12) return 'morning';
+  if (hour < 18) return 'afternoon';
+  return 'evening';
 }

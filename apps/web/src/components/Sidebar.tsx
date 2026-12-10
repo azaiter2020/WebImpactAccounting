@@ -2,8 +2,9 @@
 
 import { Building2, ChevronRight, ChevronsUpDown, LogIn, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
-import { breadcrumb, SIDEBAR_COLLAPSED_KEY, visibleSections, type SidebarKey } from '../lib/navigation';
+import { breadcrumb, screenLabel, sectionTitle, SIDEBAR_COLLAPSED_KEY, visibleSections, type SidebarKey } from '../lib/navigation';
 import { CommandMenu } from './CommandMenu';
+import { useLocale } from './LocaleProvider';
 import { NotificationsLink } from './NotificationsLink';
 import { useSession } from './SessionProvider';
 import { UserMenu } from './UserMenu';
@@ -32,11 +33,12 @@ function setCollapsed(collapsed: boolean) {
  */
 export function Sidebar({ active, unread }: { active: SidebarKey; unread?: number }) {
   const { ready, session, signOut, access } = useSession();
+  const { locale, t } = useLocale();
   const sections = visibleSections(active, access);
   const user = session?.user;
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const crumb = breadcrumb(active);
+  const crumb = breadcrumb(active, locale);
 
   // Keep the current screen's link in view when the menu is taller than the window.
   const navRef = useRef<ComponentRef<'nav'>>(null);
@@ -49,23 +51,23 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
 
   return (
     <>
-      <aside className={sidebarClass} aria-label="Main menu">
+      <aside className={sidebarClass} aria-label={t('menu.main')}>
         <div className="sidebar-top">
           <a className="brand" href="/" title="Impact ERP">
             <span className="brand-mark" aria-hidden="true">I</span>
-            <span className="brand-text">Impact ERP<small>Finance &amp; accounting</small></span>
+            <span className="brand-text">Impact ERP<small>{t('brand.tagline')}</small></span>
           </a>
-          <button type="button" className="drawer-close" aria-label="Close menu" onClick={() => setDrawerOpen(false)}>
+          <button type="button" className="drawer-close" aria-label={t('menu.close')} onClick={() => setDrawerOpen(false)}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         {ready && user && (
-          <a className="workspace" href="/sign-in" title={`${session.entityName ?? 'Choose an entity'} — switch company or legal entity`}>
+          <a className="workspace" href="/sign-in" title={`${session.entityName ?? t('workspace.choose')} — ${t('workspace.switch')}`}>
             <span className="workspace-icon"><Building2 size={16} aria-hidden="true" /></span>
             <span className="workspace-text">
-              <strong>{session.entityName ?? 'Choose an entity'}</strong>
-              <span>{session.companyName ?? 'Legal entity'}</span>
+              <strong>{session.entityName ?? t('workspace.choose')}</strong>
+              <span>{session.companyName ?? t('workspace.legalEntity')}</span>
             </span>
             <ChevronsUpDown size={15} aria-hidden="true" />
           </a>
@@ -73,16 +75,17 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
 
         <nav className="nav" aria-label="Main" ref={navRef}>
           {sections.map((section) => (
-            <div key={section.title} role="group" aria-label={section.title} className="nav-group">
-              <div className="nav-section" aria-hidden="true">{section.title}</div>
+            <div key={section.title} role="group" aria-label={sectionTitle(section.title, locale)} className="nav-group">
+              <div className="nav-section" aria-hidden="true">{sectionTitle(section.title, locale)}</div>
               {section.links.map((link) => {
                 const Icon = link.icon;
                 const current = active === link.key;
+                const label = screenLabel(link.key, link.label, locale);
                 return (
                   <a key={link.key} href={link.href} className={current ? 'active' : undefined} aria-current={current ? 'page' : undefined}
-                    title={collapsed ? link.label : undefined}>
+                    title={collapsed ? label : undefined}>
                     <Icon size={18} aria-hidden="true" />
-                    <span className="nav-label">{link.label}</span>
+                    <span className="nav-label">{label}</span>
                   </a>
                 );
               })}
@@ -92,20 +95,20 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
 
         <div className="sidebar-foot">
           <button type="button" className="collapse-toggle" onClick={() => setCollapsed(!collapsed)}
-            aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} title={collapsed ? 'Expand menu' : 'Collapse menu'}>
+            aria-label={collapsed ? t('menu.expand') : t('menu.collapse')} title={collapsed ? t('menu.expand') : t('menu.collapse')}>
             {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
-            <span className="nav-label">Collapse menu</span>
+            <span className="nav-label">{t('menu.collapse')}</span>
           </button>
         </div>
       </aside>
       {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
 
       <header className="app-header">
-        <button type="button" className="header-icon menu-button" aria-label="Open menu" onClick={() => setDrawerOpen(true)}>
+        <button type="button" className="header-icon menu-button" aria-label={t('menu.open')} onClick={() => setDrawerOpen(true)}>
           <Menu size={20} aria-hidden="true" />
         </button>
         {crumb && (
-          <nav className="breadcrumb" aria-label="Breadcrumb">
+          <nav className="breadcrumb" aria-label={t('breadcrumb')}>
             <span>{crumb.section}</span>
             <ChevronRight size={14} aria-hidden="true" />
             <span aria-current="page">{crumb.label}</span>
@@ -118,7 +121,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
             ? <UserMenu user={user} onSignOut={signOutAndLeave} />
             : (
               <a className="button secondary" href="/sign-in">
-                <LogIn size={16} aria-hidden="true" /> {session ? 'Sign in (using the env token)' : 'Sign in'}
+                <LogIn size={16} aria-hidden="true" /> {session ? t('user.signInEnv') : t('user.signIn')}
               </a>
             ))}
         </div>

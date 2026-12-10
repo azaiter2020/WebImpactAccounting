@@ -1,22 +1,17 @@
 'use client';
 
-import { Building2, ChevronDown, KeyRound, LogOut } from 'lucide-react';
+import { Building2, ChevronDown, KeyRound, Languages, LogOut } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { roleName } from '../lib/i18n';
 import type { SessionUser } from '../lib/session';
 import { userInitials, userName } from '../lib/session';
+import { useLocale } from './LocaleProvider';
 
-const ROLE_LABELS: Record<string, string> = {
-  tenant_admin: 'Administrator', chief_accountant: 'Chief accountant', general_accountant: 'Accountant', finance_director: 'Finance director',
-  ap_clerk: 'AP clerk', ar_clerk: 'AR clerk', cashier: 'Cashier', auditor: 'Auditor', external_auditor: 'External auditor', executive: 'Executive',
-  payroll_officer: 'Payroll officer', procurement_officer: 'Procurement officer', sales_officer: 'Sales officer', warehouse_operator: 'Warehouse operator',
-  platform_operator: 'Platform operator',
-};
-const roleLabel = (role: string) => ROLE_LABELS[role] ?? role.replace(/_/g, ' ');
-
-/** The header's account button: who is signed in, and the account actions. */
+/** The header's account button: who is signed in, the account actions, and the interface language. */
 export function UserMenu({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<ComponentRef<'div'>>(null);
+  const { locale, setLocale, t } = useLocale();
 
   // Close on a click elsewhere or Esc.
   useEffect(() => {
@@ -35,7 +30,7 @@ export function UserMenu({ user, onSignOut }: { user: SessionUser; onSignOut: ()
         <span className="avatar" aria-hidden="true">{userInitials(user)}</span>
         <span className="user-button-text">
           <strong>{userName(user)}</strong>
-          {role && <span>{roleLabel(role)}</span>}
+          {role && <span>{roleName(locale, role)}</span>}
         </span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
@@ -49,12 +44,16 @@ export function UserMenu({ user, onSignOut }: { user: SessionUser; onSignOut: ()
             </div>
           </div>
           {user.roles.length > 0 && (
-            <div className="menu-roles">{user.roles.map((r) => <span key={r} className="tag">{roleLabel(r)}</span>)}</div>
+            <div className="menu-roles">{user.roles.map((r) => <span key={r} className="tag">{roleName(locale, r)}</span>)}</div>
           )}
-          <a role="menuitem" href="/sign-in"><Building2 size={16} aria-hidden="true" /> Switch company or entity</a>
-          <a role="menuitem" href="/account/password"><KeyRound size={16} aria-hidden="true" /> Change password</a>
+          <a role="menuitem" href="/sign-in"><Building2 size={16} aria-hidden="true" /> {t('user.switch')}</a>
+          <a role="menuitem" href="/account/password"><KeyRound size={16} aria-hidden="true" /> {t('user.password')}</a>
+          <button role="menuitem" type="button" lang={locale === 'en' ? 'ar' : 'en'} title={t('language.switch')}
+            onClick={() => { setLocale(locale === 'en' ? 'ar' : 'en'); setOpen(false); }}>
+            <Languages size={16} aria-hidden="true" /> {t('language.other')}
+          </button>
           <hr />
-          <button role="menuitem" type="button" className="danger-item" onClick={onSignOut}><LogOut size={16} aria-hidden="true" /> Sign out</button>
+          <button role="menuitem" type="button" className="danger-item" onClick={onSignOut}><LogOut size={16} aria-hidden="true" /> {t('user.signOut')}</button>
         </div>
       )}
     </div>

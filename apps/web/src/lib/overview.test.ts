@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, greeting, profitMargin, totalIncome } from './overview';
+import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin, totalIncome } from './overview';
 import type { ProfitAndLoss } from './reports';
 
 const section = (total: number) => ({ accounts: [], total });
@@ -76,8 +76,8 @@ describe('dates', () => {
   });
 
   it('greets by the hour', () => {
-    expect(greeting(8)).toBe('Good morning');
-    expect(greeting(14)).toBe('Good afternoon');
-    expect(greeting(20)).toBe('Good evening');
+    expect(partOfDay(8)).toBe('morning');
+    expect(partOfDay(14)).toBe('afternoon');
+    expect(partOfDay(20)).toBe('evening');
   });
 });

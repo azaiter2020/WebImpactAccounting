@@ -6,14 +6,17 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { useLocale } from '../../components/LocaleProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { canOpen } from '../../lib/access';
-import { describeStatus, listJournals, type JournalSummary } from '../../lib/journals';
-import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, greeting, profitMargin } from '../../lib/overview';
-import { STATE_LABELS, listPeriods, localToday, periodLabel, unposted, type Period } from '../../lib/periods';
+import type { MessageKey, Translate } from '../../lib/i18n';
+import { listJournals, type JournalSummary } from '../../lib/journals';
+import { screenLabel } from '../../lib/navigation';
+import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from '../../lib/overview';
+import { listPeriods, localToday, periodLabel, unposted, type Period } from '../../lib/periods';
 import { defaultPeriodId, fetchReport, money, type BalanceSheet, type CashFlow, type ProfitAndLoss, type ReportOptions } from '../../lib/reports';
 
 type Load<T> = { data: T | null; error: string; loading: boolean };
@@ -41,15 +44,20 @@ const options = (periodId: string, extra: Partial<ReportOptions> = {}): ReportOp
   periodId, mode: 'PERIOD', date: '', fromDate: '', toDate: '', compareTo: '', includeZero: false, ...extra,
 });
 
+const EXPENSE_KEYS: Record<string, MessageKey> = {
+  costOfSales: 'overview.costOfSales', administrativeExpenses: 'overview.administrative', distributionCosts: 'overview.distribution',
+  otherExpenses: 'overview.otherExpenses', unclassifiedExpenses: 'overview.unclassified', financeCosts: 'overview.financeCosts', incomeTax: 'overview.incomeTax',
+};
+
 /** "+12.5% vs previous period", coloured by whether up is good. */
-function Delta({ now, before, upIsGood = true }: { now: number; before: number | undefined; upIsGood?: boolean }) {
-  if (before === undefined || Math.abs(before) < 0.005) return <span className="muted">No figures for the previous period</span>;
+function Delta({ now, before, upIsGood = true, t }: { now: number; before: number | undefined; upIsGood?: boolean; t: Translate }) {
+  if (before === undefined || Math.abs(before) < 0.005) return <span className="muted">{t('overview.noPrevious')}</span>;
   const change = ((now - before) / Math.abs(before)) * 100;
   const good = change >= 0 === upIsGood;
   const Icon = change >= 0 ? ArrowUpRight : ArrowDownRight;
   return (
     <span className={good ? 'delta good' : 'delta bad'}>
-      <Icon size={14} aria-hidden="true" />{change >= 0 ? '+' : ''}{change.toFixed(1)}% <span className="muted">vs previous period</span>
+      <Icon size={14} aria-hidden="true" />{change >= 0 ? '+' : ''}{change.toFixed(1)}% <span className="muted">{t('overview.vsPrevious')}</span>
     </span>
   );
 }
@@ -60,6 +68,7 @@ function Delta({ now, before, upIsGood = true }: { now: number; before: number |
  */
 export default function OverviewPage() {
   const { ready, session, token, entityId, access } = useSession();
+  const { locale, t } = useLocale();
   const today = useMemo(() => localToday(new Date()), []);
   const [hour] = useState(() => new Date().getHours());
   const canReports = canOpen('/reports/profit-and-loss', access);
@@ -104,14 +113,14 @@ export default function OverviewPage() {
       <main className="main overview">
         <div className="topbar">
           <div>
-            <h1>{ready && user ? `${greeting(hour)}, ${user.firstName || 'there'}` : 'Overview'}</h1>
+            <h1>{ready && user ? t(`overview.${partOfDay(hour)}`, { name: user.firstName || t('overview.there') }) : t('overview.title')}</h1>
             <p className="subtitle">
-              {session?.entityName ?? 'Your entity'}
+              {session?.entityName ?? t('overview.yourEntity')}
               {period && <> · {periodLabel(period)} · {currency}</>}
             </p>
           </div>
           <div className="topbar-actions">
-            {canJournals && <Link className="button" href="/journals"><FilePlus2 size={16} aria-hidden="true" /> Journals</Link>}
+            {canJournals && <Link className="button" href="/journals"><FilePlus2 size={16} aria-hidden="true" /> {t('overview.journals')}</Link>}
           </div>
         </div>
         <SessionNotice />
@@ -119,34 +128,34 @@ export default function OverviewPage() {
         {ready && signedIn && !periods.loading && periods.data && !period && (
           <div className="panel empty-state">
             <span className="empty-icon"><CalendarDays size={24} aria-hidden="true" /></span>
-            <h3>No fiscal period yet</h3>
-            <p>Create the fiscal year to see the entity&apos;s figures here.</p>
-            <Link className="button" href="/fiscal-years">Set up fiscal years</Link>
+            <h3>{t('overview.noPeriod')}</h3>
+            <p>{t('overview.noPeriodText')}</p>
+            <Link className="button" href="/fiscal-years">{t('overview.setUpYears')}</Link>
           </div>
         )}
 
         {(period || periods.loading) && (
           <>
             {canReports && (
-              <section className="kpi-row" aria-label="Key figures for the period">
-                <StatTile label="Revenue" icon={<TrendingUp size={16} />} loading={reportLoading} error={pnl.error}
+              <section className="kpi-row" aria-label={t('overview.keyFigures')}>
+                <StatTile label={t('overview.revenue')} icon={<TrendingUp size={16} />} loading={reportLoading} error={pnl.error}
                   value={pnl.data ? `${compactAmount(pnl.data.revenue.total)} ${currency}` : ''} exact={pnl.data ? `${money(pnl.data.revenue.total)} ${currency}` : undefined}
-                  foot={pnl.data && <Delta now={pnl.data.revenue.total} before={pnl.data.comparative?.revenue.total} />} />
-                <StatTile label="Net profit" icon={<ChartColumn size={16} />} loading={reportLoading} error={pnl.error}
+                  foot={pnl.data && <Delta now={pnl.data.revenue.total} before={pnl.data.comparative?.revenue.total} t={t} />} />
+                <StatTile label={t('overview.netProfit')} icon={<ChartColumn size={16} />} loading={reportLoading} error={pnl.error}
                   value={pnl.data ? `${compactAmount(pnl.data.netProfit)} ${currency}` : ''} exact={pnl.data ? `${money(pnl.data.netProfit)} ${currency}` : undefined}
-                  foot={pnl.data && (margin === null ? <span className="muted">No revenue this period</span> : <span className="muted">{margin.toFixed(1)}% margin on revenue</span>)} />
-                <StatTile label="Cash at period end" icon={<Landmark size={16} />} loading={reportLoading} error={cash.error}
+                  foot={pnl.data && (margin === null ? <span className="muted">{t('overview.noRevenue')}</span> : <span className="muted">{t('overview.margin', { value: margin.toFixed(1) })}</span>)} />
+                <StatTile label={t('overview.cash')} icon={<Landmark size={16} />} loading={reportLoading} error={cash.error}
                   value={cash.data ? `${compactAmount(cash.data.closingCash)} ${currency}` : ''} exact={cash.data ? `${money(cash.data.closingCash)} ${currency}` : undefined}
                   foot={cash.data && (
                     <span className={cash.data.netChange >= 0 ? 'delta good' : 'delta bad'}>
                       {cash.data.netChange >= 0 ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowDownRight size={14} aria-hidden="true" />}
-                      {cash.data.netChange >= 0 ? '+' : ''}{compactAmount(cash.data.netChange)} <span className="muted">net change in the period</span>
+                      {cash.data.netChange >= 0 ? '+' : ''}{compactAmount(cash.data.netChange)} <span className="muted">{t('overview.netChange')}</span>
                     </span>
                   )} />
                 {canJournals && (
-                  <StatTile label="Awaiting approval" icon={<Clock size={16} />} loading={submitted.loading} error={submitted.error}
+                  <StatTile label={t('overview.awaiting')} icon={<Clock size={16} />} loading={submitted.loading} error={submitted.error}
                     value={submitted.data ? `${waiting.length}${submitted.data.nextCursor ? '+' : ''}` : ''}
-                    foot={<Link href="/approvals">{toPost === 0 ? 'Open the approvals inbox' : `${toPost} approved, waiting to post`}</Link>} />
+                    foot={<Link href="/approvals">{toPost === 0 ? t('overview.openInbox') : t('overview.toPost', { count: toPost })}</Link>} />
                 )}
               </section>
             )}
@@ -155,18 +164,18 @@ export default function OverviewPage() {
               {canReports && (
                 <section className="panel" aria-labelledby="ov-expenses">
                   <div className="panel-head">
-                    <h2 id="ov-expenses">Expenses by function</h2>
-                    <Link href="/reports/profit-and-loss" className="panel-link">Profit and loss <ArrowRight size={14} aria-hidden="true" /></Link>
+                    <h2 id="ov-expenses">{t('overview.expensesTitle')}</h2>
+                    <Link href="/reports/profit-and-loss" className="panel-link">{screenLabel('profit-and-loss', 'Profit and loss', locale)} <ArrowRight size={14} aria-hidden="true" className="flip-rtl" /></Link>
                   </div>
-                  <p className="panel-sub">Share of the period&apos;s expenses on each P&amp;L line{pnl.data && <> · total {compactAmount(expenses.reduce((s, e) => s + Math.abs(e.amount), 0))} {currency}</>}</p>
-                  {pnl.loading && <p className="muted">Loading…</p>}
+                  <p className="panel-sub">{t('overview.expensesSub')}{pnl.data && <> · {t('overview.total')} {compactAmount(expenses.reduce((s, e) => s + Math.abs(e.amount), 0))} {currency}</>}</p>
+                  {pnl.loading && <p className="muted">{t('overview.loading')}</p>}
                   {pnl.error && <p className="error">{pnl.error}</p>}
-                  {pnl.data && expenses.length === 0 && <p className="muted">No expenses posted in this period.</p>}
+                  {pnl.data && expenses.length === 0 && <p className="muted">{t('overview.noExpenses')}</p>}
                   {expenses.length > 0 && (
                     <ul className="meter-list">
                       {expenses.map((e) => (
-                        <li key={e.key} title={`${e.label}: ${money(e.amount)} ${currency}`}>
-                          <span className="meter-name">{e.label}</span>
+                        <li key={e.key} title={`${EXPENSE_KEYS[e.key] ? t(EXPENSE_KEYS[e.key]!) : e.label}: ${money(e.amount)} ${currency}`}>
+                          <span className="meter-name">{EXPENSE_KEYS[e.key] ? t(EXPENSE_KEYS[e.key]!) : e.label}</span>
                           <span className="meter-track" aria-hidden="true"><span className="meter-fill" style={{ width: `${Math.max(e.share * 100, 1)}%` }} /></span>
                           <span className="meter-figure">{compactAmount(e.amount)}</span>
                           <span className="meter-share">{e.share < 0.005 ? '<1' : (e.share * 100).toFixed(0)}%</span>
@@ -180,8 +189,8 @@ export default function OverviewPage() {
               {period && (
                 <section className="panel period-card" aria-labelledby="ov-period">
                   <div className="panel-head">
-                    <h2 id="ov-period">Current period</h2>
-                    <span className={`state state-${period.state.toLowerCase()}`}>{STATE_LABELS[period.state]}</span>
+                    <h2 id="ov-period">{t('overview.currentPeriod')}</h2>
+                    <span className={`state state-${period.state.toLowerCase()}`}>{t(`state.${period.state}`)}</span>
                   </div>
                   <p className="period-name">{period.name ?? `Period ${period.periodNumber}`} <span className="muted">FY{period.fiscalYear}</span></p>
                   <p className="muted">{period.startDate} – {period.endDate}</p>
@@ -190,51 +199,51 @@ export default function OverviewPage() {
                     const left = daysLeft(period.endDate, today);
                     const elapsed = total === 0 ? 1 : (total - left) / total;
                     return (
-                      <div className="period-progress" title={`${Math.round(elapsed * 100)}% of the period has passed`}>
+                      <div className="period-progress" title={t('overview.passed', { value: Math.round(elapsed * 100) })}>
                         <span className="meter-track"><span className="meter-fill" style={{ width: `${Math.min(100, Math.max(0, elapsed * 100))}%` }} /></span>
-                        <span className="muted">{left === 0 ? 'Period has ended' : `${left} day${left === 1 ? '' : 's'} left`}</span>
+                        <span className="muted">{left === 0 ? t('overview.periodEnded') : left === 1 ? t('overview.dayLeft') : t('overview.daysLeft', { count: left })}</span>
                       </div>
                     );
                   })()}
                   <ul className="fact-list">
-                    <li><span>Unposted journals</span><strong>{unposted(period.pendingJournals)}</strong></li>
-                    {bs.data && <li><span>Total assets</span><strong title={`${money(bs.data.assets.total)} ${currency}`}>{compactAmount(bs.data.assets.total)}</strong></li>}
-                    {bs.data && <li><span>Liabilities and equity</span><strong title={`${money(bs.data.totalLiabilitiesAndEquity)} ${currency}`}>{compactAmount(bs.data.totalLiabilitiesAndEquity)}</strong></li>}
+                    <li><span>{t('overview.unposted')}</span><strong>{unposted(period.pendingJournals)}</strong></li>
+                    {bs.data && <li><span>{t('overview.totalAssets')}</span><strong title={`${money(bs.data.assets.total)} ${currency}`}>{compactAmount(bs.data.assets.total)}</strong></li>}
+                    {bs.data && <li><span>{t('overview.liabilitiesEquity')}</span><strong title={`${money(bs.data.totalLiabilitiesAndEquity)} ${currency}`}>{compactAmount(bs.data.totalLiabilitiesAndEquity)}</strong></li>}
                     {bs.data && (
                       <li>
-                        <span>Balance sheet</span>
+                        <span>{t('overview.balanceSheet')}</span>
                         {bs.data.balanced
-                          ? <strong className="ok"><CircleCheck size={14} aria-hidden="true" /> Balanced</strong>
-                          : <strong className="bad"><TriangleAlert size={14} aria-hidden="true" /> Off by {money(bs.data.difference)}</strong>}
+                          ? <strong className="ok"><CircleCheck size={14} aria-hidden="true" /> {t('overview.balanced')}</strong>
+                          : <strong className="bad"><TriangleAlert size={14} aria-hidden="true" /> {t('overview.offBy', { amount: money(bs.data.difference) })}</strong>}
                       </li>
                     )}
                   </ul>
-                  <Link href="/periods" className="panel-link">Period close <ArrowRight size={14} aria-hidden="true" /></Link>
+                  <Link href="/periods" className="panel-link">{t('overview.periodClose')} <ArrowRight size={14} aria-hidden="true" className="flip-rtl" /></Link>
                 </section>
               )}
 
               {canJournals && (
                 <section className="panel wide" aria-labelledby="ov-queue">
                   <div className="panel-head">
-                    <h2 id="ov-queue">Waiting for approval</h2>
-                    <Link href="/journals" className="panel-link">All journals <ArrowRight size={14} aria-hidden="true" /></Link>
+                    <h2 id="ov-queue">{t('overview.waiting')}</h2>
+                    <Link href="/journals" className="panel-link">{t('overview.allJournals')} <ArrowRight size={14} aria-hidden="true" className="flip-rtl" /></Link>
                   </div>
-                  {submitted.loading && <p className="muted">Loading…</p>}
+                  {submitted.loading && <p className="muted">{t('overview.loading')}</p>}
                   {submitted.error && <p className="error">{submitted.error}</p>}
                   {submitted.data && waiting.length === 0 && (
-                    <p className="all-clear"><CircleCheck size={18} aria-hidden="true" /> Nothing is waiting for approval.</p>
+                    <p className="all-clear"><CircleCheck size={18} aria-hidden="true" /> {t('overview.nothingWaiting')}</p>
                   )}
                   {waiting.length > 0 && (
                     <div className="table-wrap">
                       <table>
-                        <thead><tr><th>Journal</th><th>Date</th><th>Description</th><th>Status</th><th className="number">Amount ({currency})</th></tr></thead>
+                        <thead><tr><th>{t('overview.colJournal')}</th><th>{t('overview.colDate')}</th><th>{t('overview.colDescription')}</th><th>{t('overview.colStatus')}</th><th className="number">{t('overview.colAmount', { currency })}</th></tr></thead>
                         <tbody>
                           {waiting.slice(0, 6).map((j: JournalSummary) => (
                             <tr key={j.id}>
                               <td><Link href={`/journals?id=${encodeURIComponent(j.id)}`}>{j.journalNumber}</Link></td>
                               <td>{j.accountingDate}</td>
                               <td>{j.description}</td>
-                              <td><span className="status warning">{describeStatus(j.status)}</span></td>
+                              <td><span className="status warning">{t('overview.waitingStatus')}</span></td>
                               <td className="number">{money(j.totalDebitFunc)}</td>
                             </tr>
                           ))}
@@ -242,21 +251,20 @@ export default function OverviewPage() {
                       </table>
                     </div>
                   )}
-                  {waiting.length > 6 && <p className="muted">And {waiting.length - 6} more.</p>}
+                  {waiting.length > 6 && <p className="muted">{t('overview.andMore', { count: waiting.length - 6 })}</p>}
                 </section>
               )}
 
               <section className="panel shortcuts" aria-labelledby="ov-shortcuts">
-                <h2 id="ov-shortcuts">Shortcuts</h2>
+                <h2 id="ov-shortcuts">{t('overview.shortcuts')}</h2>
                 <div className="shortcut-grid">
-                  {[
-                    ['/journals', 'Journals', BookOpen], ['/reports/trial-balance', 'Trial balance', Scale],
-                    ['/reports/balance-sheet', 'Balance sheet', Layers], ['/reports/profit-and-loss', 'Profit and loss', ChartColumn],
-                    ['/ar/receipts', 'Receipts', Wallet], ['/periods', 'Periods', CalendarDays],
-                  ].filter(([href]) => canOpen(href as string, access)).map(([href, label, Icon]) => {
-                    const I = Icon as typeof BookOpen;
-                    return <Link key={href as string} href={href as string} className="shortcut"><I size={18} aria-hidden="true" />{label as string}</Link>;
-                  })}
+                  {([
+                    ['/journals', 'journals', 'Journals', BookOpen], ['/reports/trial-balance', 'trial-balance', 'Trial balance', Scale],
+                    ['/reports/balance-sheet', 'balance-sheet', 'Balance sheet', Layers], ['/reports/profit-and-loss', 'profit-and-loss', 'Profit and loss', ChartColumn],
+                    ['/ar/receipts', 'ar-receipts', 'Receipts', Wallet], ['/periods', 'periods', 'Periods', CalendarDays],
+                  ] as const).filter(([href]) => canOpen(href, access)).map(([href, key, label, Icon]) => (
+                    <Link key={href} href={href} className="shortcut"><Icon size={18} aria-hidden="true" />{screenLabel(key, label, locale)}</Link>
+                  ))}
                 </div>
               </section>
             </div>

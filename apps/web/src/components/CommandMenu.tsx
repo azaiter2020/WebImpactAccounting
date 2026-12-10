@@ -3,6 +3,7 @@
 import { CornerDownLeft, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type KeyboardEvent } from 'react';
 import { searchScreens, type NavSection } from '../lib/navigation';
+import { useLocale } from './LocaleProvider';
 
 /**
  * "Go to" search over the screens the user can open: the header's search
@@ -13,7 +14,8 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
   const inputRef = useRef<ComponentRef<'input'>>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
-  const matches = useMemo(() => searchScreens(sections, query), [sections, query]);
+  const { locale, t } = useLocale();
+  const matches = useMemo(() => searchScreens(sections, query, locale), [sections, query, locale]);
 
   function open() {
     setQuery('');
@@ -56,21 +58,21 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
     <>
       <button type="button" className="header-search" onClick={open} aria-haspopup="dialog">
         <Search size={16} aria-hidden="true" />
-        <span>Search screens…</span>
+        <span>{t('search.button')}</span>
         <kbd suppressHydrationWarning>{isMac ? '⌘' : 'Ctrl'} K</kbd>
       </button>
 
-      <dialog ref={dialogRef} className="command-menu" aria-label="Go to a screen"
+      <dialog ref={dialogRef} className="command-menu" aria-label={t('search.dialog')}
         onClick={(event) => { if (event.target === dialogRef.current) dialogRef.current?.close(); }}>
         <div className="command-input">
           <Search size={18} aria-hidden="true" />
-          <input ref={inputRef} type="text" placeholder="Search screens, reports and settings" value={query} autoComplete="off"
+          <input ref={inputRef} type="text" placeholder={t('search.placeholder')} value={query} autoComplete="off"
             role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={matches[selected] ? `cmd-${matches[selected]!.link.key}` : undefined}
             onChange={(event) => { setQuery(event.target.value); setSelected(0); }} onKeyDown={onInputKey} />
           <kbd>Esc</kbd>
         </div>
         {matches.length === 0
-          ? <p className="command-empty">No screen matches “{query}”.</p>
+          ? <p className="command-empty">{t('search.none', { query })}</p>
           : (
             <ul id="command-results" role="listbox" ref={listRef} className="command-results">
               {matches.map((match, index) => {
@@ -79,7 +81,7 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
                   <li key={match.link.key} id={`cmd-${match.link.key}`} role="option" aria-selected={index === selected}
                     onMouseMove={() => setSelected(index)} onClick={() => go(index)}>
                     <span className="command-icon"><Icon size={16} aria-hidden="true" /></span>
-                    <span className="command-label">{match.link.label}</span>
+                    <span className="command-label">{match.label}</span>
                     <span className="command-section">{match.section}</span>
                     {index === selected && <CornerDownLeft size={14} aria-hidden="true" className="command-enter" />}
                   </li>
@@ -87,7 +89,7 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
               })}
             </ul>
           )}
-        <div className="command-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span></div>
+        <div className="command-foot"><span><kbd>↑</kbd><kbd>↓</kbd> {t('search.move')}</span><span><kbd>Enter</kbd> {t('search.open')}</span></div>
       </dialog>
     </>
   );
