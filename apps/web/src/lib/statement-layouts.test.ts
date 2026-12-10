@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import {
+  LAYOUT_STATEMENTS, exampleLayout, formatFormula, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters,
+  type Layout,
+} from './statement-layouts';
+
+describe('ranges', () => {
+  it('reads ranges and single codes, separated by commas or spaces, and writes them back', () => {
+    expect(parseRanges('1100-1199, 1500 ; 2100 – 2499')).toEqual([{ from: '1100', to: '1199' }, { from: '1500', to: '1500' }, { from: '2100', to: '2499' }]);
+    expect(parseRanges('')).toEqual([]);
+    expect(parseRanges('1-2-3')).toBeNull();
+    expect(formatRanges([{ from: '1100', to: '1199' }, { from: '1500', to: '1500' }])).toBe('1100-1199, 1500');
+  });
+});
+
+describe('formula', () => {
+  it('reads signed terms, a first term without a sign adding, and writes them back', () => {
+    expect(parseFormula('GP + OI - OPEX')).toEqual([{ line: 'GP', sign: 1 }, { line: 'OI', sign: 1 }, { line: 'OPEX', sign: -1 }]);
+    expect(parseFormula('-COS+REV')).toEqual([{ line: 'COS', sign: -1 }, { line: 'REV', sign: 1 }]);
+    expect(parseFormula('GP + - OPEX')).toBeNull();
+    expect(parseFormula('GP -')).toBeNull();
+    expect(parseFormula('GP * 2')).toBeNull();
+    expect(formatFormula([{ line: 'GP', sign: 1 }, { line: 'OPEX', sign: -1 }])).toBe('GP - OPEX');
+  });
+});
+
+describe('examples', () => {
+  it.each(LAYOUT_STATEMENTS.map((s) => [s]))('%s is complete and round-trips through the form', (statement) => {
+    const form = exampleLayout(statement);
+    expect(layoutFormProblem(form)).toBeNull();
+    const request = layoutRequest(form) as { lines: Record<string, unknown>[]; statement: string };
+    expect(request.statement).toBe(statement);
+    // Totals refer only to lines of the layout.
+    const codes = new Set(request.lines.map((l) => l['code']));
+    for (const l of request.lines) for (const t of (l['formula'] as { line: string }[] | undefined) ?? []) expect(codes.has(t.line)).toBe(true);
+  });
+
+  it('gives balance sheet and P&L account lines a side, and the others none', () => {
+    const bs = layoutRequest(exampleLayout('BALANCE_SHEET')) as { lines: Record<string, unknown>[] };
+    expect(bs.lines.find((l) => l['code'] === 'CA')).toMatchObject({ balance: 'DEBIT', accountRanges: [{ from: '1100', to: '1499' }] });
+    const cf = layoutRequest(exampleLayout('CASH_FLOW')) as { lines: Record<string, unknown>[] };
+    expect(cf.lines.find((l) => l['code'] === 'OPS')).not.toHaveProperty('balance');
+    expect(cf.lines.find((l) => l['code'] === 'OPEN')).toMatchObject({ kind: 'CASH_BALANCE', cash: 'OPENING' });
+  });
+});
+
+describe('layoutFormProblem', () => {
+  it('asks for codes, unique line codes, labels and readable ranges and formulas', () => {
+    const form = exampleLayout('PROFIT_AND_LOSS');
+    expect(layoutFormProblem({ ...form, code: 'P L' })).toMatch(/layout code/);
+    expect(layoutFormProblem({ ...form, lines: [form.lines[0]!, { ...form.lines[1]!, code: 'REV' }] })).toBe('Line 2 (REV): code REV is used twice.');
+    expect(layoutFormProblem({ ...form, lines: [{ ...form.lines[0]!, label: ' ' }] })).toBe('Line 1 (REV): give it a label.');
+    expect(layoutFormProblem({ ...form, lines: [{ ...form.lines[2]!, formula: 'REV -' }] })).toMatch(/formula/);
+  });
+});
+
+describe('editing a saved layout', () => {
+  it('keeps the account ids a line picks', () => {
+    const layout: Layout = {
+      id: 'l1', scope: 'ENTITY', code: 'PL', version: 2, statement: 'PROFIT_AND_LOSS', name: 'P&L', nameAr: null, framework: 'IFRS',
+      effectiveFrom: null, effectiveTo: null, copiedFromTemplateId: null, createdBy: 'u', createdAt: '',
+      lines: [{ code: 'REV', label: 'Revenue', kind: 'ACCOUNTS', balance: 'CREDIT', accountIds: ['a1'], accountRanges: [{ from: '4000', to: '4099' }] }],
+    };
+    const request = layoutRequest(layoutForm(layout)) as { lines: Record<string, unknown>[] };
+    expect(request.lines[0]).toMatchObject({ accountIds: ['a1'], accountRanges: [{ from: '4000', to: '4099' }], balance: 'CREDIT' });
+  });
+});
+
+describe('runParameters', () => {
+  const o = { periodId: 'p12', date: '', yearToDate: true, compareTo: 'PREVIOUS_PERIOD' as const };
+  it('asks a balance sheet for a date or a period, and flows for a period or year to date', () => {
+    expect(runParameters('BALANCE_SHEET', { ...o, date: '2026-12-10' })).toEqual({ accountingDate: '2026-12-10', compareTo: 'PREVIOUS_PERIOD' });
+    expect(runParameters('BALANCE_SHEET', o)).toEqual({ periodId: 'p12', compareTo: 'PREVIOUS_PERIOD' });
+    expect(runParameters('PROFIT_AND_LOSS', o)).toEqual({ periodId: 'p12', yearToDate: true, compareTo: 'PREVIOUS_PERIOD' });
+  });
+});

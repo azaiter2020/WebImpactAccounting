@@ -5,7 +5,7 @@
  */
 import {
   ArrowLeftRight, Bell, BookOpen, ClipboardCheck, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
-  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
+  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
   Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
@@ -54,6 +54,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'profit-and-loss', href: '/reports/profit-and-loss', label: 'Profit and loss', icon: ChartColumn, keywords: 'income statement p&l pnl' },
       { key: 'cash-flow', href: '/reports/cash-flow', label: 'Cash flow', icon: Waves, keywords: 'cash flows statement' },
       { key: 'changes-in-equity', href: '/reports/changes-in-equity', label: 'Changes in equity', icon: ChartLine, keywords: 'equity statement' },
+      { key: 'custom-statements', href: '/reports/custom', label: 'Custom statements', icon: LayoutList, keywords: 'layout designer presentation runs reproduce' },
     ],
   },
   {
@@ -93,7 +94,7 @@ export const SECTIONS: readonly NavSection[] = [
 export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
   | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
-  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity'
+  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'
   | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';
 

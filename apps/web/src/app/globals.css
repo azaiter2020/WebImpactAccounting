@@ -368,6 +368,17 @@ tr.muted td { color: var(--gray-400); }
 .state.tone-danger { background: var(--danger-50); color: var(--danger-700); }
 .toolbar > h2 { margin: 0; }
 .section-tabs { margin-bottom: 16px; }
+.compact-select { width: auto; min-width: 170px; }
+.editor-subhead { display: flex; align-items: center; gap: 6px; margin: 22px 0 10px; font-size: 14px; }
+.layout-lines td { vertical-align: top; padding: 8px 10px; }
+.layout-lines input, .layout-lines select { min-width: 0; width: 100%; }
+.layout-lines input[type="checkbox"] { width: 16px; }
+.layout-lines .code-input { width: 110px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+.line-detail { display: grid; gap: 6px; }
+.editor-help { margin: 10px 0 0; font-size: 12.5px; }
+.layout-editor .actions { align-items: center; margin-top: 14px; }
+.spacer { flex: 1; }
+.page-foot { margin-top: 18px; font-size: 13px; }
 .select-cell { width: 1%; }
 .reject-form { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--warning-50); border-radius: var(--radius); background: var(--warning-50); }
 .reject-form input { flex: 1; min-width: 240px; }
