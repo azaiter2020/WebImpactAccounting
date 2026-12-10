@@ -61,6 +61,7 @@ describe('helpers', () => {
   it('describes the approvals needed', () => {
     expect(describeCapacities([])).toBe('');
     expect(describeCapacities(['CONTROLLER'])).toBe('Controller');
+    expect(describeCapacities(['CFO', 'EXTERNAL_AUDITOR'], 'ar')).toBe('الرئيس التنفيذي للشؤون المالية والمدقق الخارجي');
     expect(describeCapacities(['FINANCE_DIRECTOR', 'CONTROLLER'])).toBe('Finance director and controller');
     expect(describeCapacities(['CFO', 'EXTERNAL_AUDITOR', 'CONTROLLER'])).toBe('CFO, external auditor and controller');
   });

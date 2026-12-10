@@ -1,5 +1,7 @@
 /** Accounting periods of a legal entity (API: /api/v1/entities/:entityId/periods, /api/v1/periods/:id/...). */
 
+import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
+
 export type PeriodState = 'FUTURE' | 'OPEN' | 'SOFT_CLOSE' | 'CLOSED' | 'LOCKED';
 
 export type PendingJournals = { draft: number; submitted: number; approved: number };
@@ -113,8 +115,34 @@ export const STATE_LABELS: Record<PeriodState, string> = {
   LOCKED: 'Locked',
 };
 
-export function periodLabel(period: Pick<Period, 'name' | 'periodNumber'>): string {
-  return period.name || `Period ${period.periodNumber}`;
+/**
+ * A period's name: its own, or "Period N". In Arabic a name that is just the month
+ * and year of its start (as the API names them) shows the Levantine month name.
+ */
+export function periodLabel(period: Pick<Period, 'name' | 'periodNumber'> & { startDate?: string }, locale: Locale = 'en'): string {
+  if (!period.name) return translate(locale, 'per.periodN', { n: period.periodNumber });
+  if (locale !== 'en' && period.startDate) {
+    const start = new Date(`${period.startDate}T00:00:00Z`);
+    const month = (tag: string) => new Intl.DateTimeFormat(tag, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(start);
+    if (!Number.isNaN(start.getTime()) && month('en-US') === period.name) return month('ar-LB-u-nu-latn');
+  }
+  return period.name;
+}
+
+/** A period with its fiscal year, for messages: "Period 3 2026"; a name that already has the year keeps it once. */
+export function periodTitle(period: Pick<Period, 'name' | 'periodNumber' | 'fiscalYear'> & { startDate?: string }, locale: Locale = 'en'): string {
+  const label = periodLabel(period, locale);
+  return label.includes(String(period.fiscalYear)) ? label : `${label} ${period.fiscalYear}`;
+}
+
+/** A period action's button text in the locale. */
+export const actionLabel = (action: PeriodAction, locale: Locale = 'en') =>
+  (locale === 'en' ? ACTION_LABELS[action] : translate(locale, `per.action.${action}`));
+
+/** A period state's name in the locale; an unknown state as it is. */
+export function stateLabel(state: string, locale: Locale = 'en'): string {
+  if (!Object.hasOwn(STATE_LABELS, state)) return state;
+  return locale === 'en' ? STATE_LABELS[state as PeriodState] : translate(locale, `state.${state as PeriodState}`);
 }
 
 export function unposted(pending: PendingJournals): number {
@@ -122,12 +150,12 @@ export function unposted(pending: PendingJournals): number {
 }
 
 /** "2 drafts, 1 awaiting approval", or "" when every journal is posted. */
-export function describePending(pending: PendingJournals): string {
+export function describePending(pending: PendingJournals, locale: Locale = 'en'): string {
   return [
-    pending.draft ? `${pending.draft} draft${pending.draft === 1 ? '' : 's'}` : '',
-    pending.submitted ? `${pending.submitted} awaiting approval` : '',
-    pending.approved ? `${pending.approved} approved, not posted` : '',
-  ].filter(Boolean).join(', ');
+    pending.draft ? translate(locale, pending.draft === 1 ? 'per.pending.draft' : 'per.pending.drafts', { n: pending.draft }) : '',
+    pending.submitted ? translate(locale, 'per.pending.submitted', { n: pending.submitted }) : '',
+    pending.approved ? translate(locale, 'per.pending.approved', { n: pending.approved }) : '',
+  ].filter(Boolean).join(translate(locale, 'per.sep'));
 }
 
 /**
@@ -135,18 +163,21 @@ export function describePending(pending: PendingJournals): string {
  * order (every earlier period of the entity locked first), and not while a reopen
  * request is pending. The server checks the same.
  */
-export function lockBlocker(period: Period, all: Period[], reopenRequested: boolean): string | null {
-  if (period.state !== 'CLOSED') return `Only a closed period can be locked; this one is ${STATE_LABELS[period.state].toLowerCase()}.`;
+export function lockBlocker(period: Period, all: Period[], reopenRequested: boolean, locale: Locale = 'en'): string | null {
+  if (period.state !== 'CLOSED') return translate(locale, 'per.lock.notClosed', { state: stateLabel(period.state, locale).toLowerCase() });
   const earlier = all
     .filter((p) => p.startDate < period.startDate && p.state !== 'LOCKED')
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
   if (earlier.length > 0) {
     const first = earlier[0]!;
     const others = earlier.length - 1;
-    return `Periods lock in date order: lock ${periodLabel(first)} ${first.fiscalYear} (${STATE_LABELS[first.state].toLowerCase()})` +
-      `${others > 0 ? ` and ${others} other earlier period${others === 1 ? '' : 's'}` : ''} first.`;
+    return translate(locale, 'per.lock.order', {
+      period: periodTitle(first, locale),
+      state: stateLabel(first.state, locale).toLowerCase(),
+      others: others > 0 ? translate(locale, others === 1 ? 'per.lock.other' : 'per.lock.others', { n: others }) : '',
+    });
   }
-  if (reopenRequested) return 'A reopen request for this period is pending: approve, reject or cancel it first.';
+  if (reopenRequested) return translate(locale, 'per.lock.pendingRequest');
   return null;
 }
 
@@ -223,7 +254,24 @@ export async function signOffStep(
 
 export const STEP_STATUS_LABELS: Record<StepStatus, string> = { PENDING: 'To do', DONE: 'Done', NOT_APPLICABLE: 'Not applicable' };
 
+/** A checklist step status's name in the locale. */
+export const stepStatusLabel = (status: StepStatus, locale: Locale = 'en') =>
+  (locale === 'en' ? STEP_STATUS_LABELS[status] : translate(locale, `chk.status.${status}`));
+
 /** "6 of 9 steps complete". */
-export function checklistProgress(checklist: Pick<Checklist, 'steps' | 'remaining'>): string {
-  return `${checklist.steps.length - checklist.remaining} of ${checklist.steps.length} steps complete`;
+export function checklistProgress(checklist: Pick<Checklist, 'steps' | 'remaining'>, locale: Locale = 'en'): string {
+  return translate(locale, 'chk.progress', { done: checklist.steps.length - checklist.remaining, total: checklist.steps.length });
+}
+
+/**
+ * A step's title and description in the locale: the API sends English, keyed by a
+ * fixed code; Arabic text for a known code, the API's text otherwise.
+ */
+export function stepText(step: Pick<ChecklistStep, 'code' | 'title' | 'description'>, locale: Locale = 'en'): { title: string; description: string } {
+  const key = `step.${step.code}.title`;
+  if (locale === 'en' || !Object.hasOwn(MESSAGES.en, key)) return { title: step.title, description: step.description };
+  return {
+    title: translate(locale, key as MessageKey),
+    description: translate(locale, `step.${step.code}.description` as MessageKey),
+  };
 }

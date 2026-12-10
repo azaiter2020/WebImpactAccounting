@@ -3,6 +3,7 @@
 import { CalendarCheck, CalendarClock, CalendarRange, FileClock } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
+import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { StatTile } from '../../components/StatTile';
 import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
@@ -11,8 +12,8 @@ import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { can, type Action } from '../../lib/access';
 import {
-  ACTION_LABELS, STATE_LABELS, PeriodError, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, lockBlocker,
-  periodAction, periodLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
+  PeriodError, actionLabel, actionsFor, describePending, groupByYear, isOverdue, listPeriods, localToday, lockBlocker,
+  periodAction, periodLabel, periodTitle, stateLabel, unposted, type PendingJournals, type Period, type PeriodAction, type TransitionAction,
 } from '../../lib/periods';
 import {
   REOPEN_RULES, describeCapacities, listReopenRequests, pendingByPeriod, requestReopen, type ReopenRequest,
@@ -33,6 +34,8 @@ type Pending =
 
 export default function PeriodsPage() {
   const { token, entityId, access } = useSession();
+  const { locale, t } = useLocale();
+  const named = (p: Period) => periodTitle(p, locale);
   // Actions the user's current permissions allow; an existing reopen request can always be viewed.
   const allowedAction = (action: PeriodAction, hasRequest: boolean) =>
     action === 'reopen' ? hasRequest || can(access, 'requestReopen') : can(access, PERIOD_ACTIONS[action]);
@@ -53,10 +56,10 @@ export default function PeriodsPage() {
         setPeriods(loaded);
         setRequests(pendingByPeriod(pendingRequests));
       },
-      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : 'Unable to load periods'); },
+      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : t('per.err.load')); },
     );
     return () => { current = false; };
-  }, [entityId, token]);
+  }, [entityId, token, t]);
 
   async function refresh() {
     const [loaded, pendingRequests] = await Promise.all([listPeriods(token, entityId), listReopenRequests(token, entityId, 'PENDING')]);
@@ -86,7 +89,7 @@ export default function PeriodsPage() {
       const updated = await periodAction(token, period.id, action, options);
       setPeriods((list) => list?.map((p) => (p.id === updated.id ? updated : p)) ?? list);
       setPending(null);
-      setMessage(`${periodLabel(updated)} ${updated.fiscalYear} is now ${STATE_LABELS[updated.state].toLowerCase()}.`);
+      setMessage(t('per.nowState', { period: named(updated), state: stateLabel(updated.state, locale).toLowerCase() }));
     } catch (e) {
       if (e instanceof PeriodError && e.remainingSteps) {
         // The close checklist is not complete: show it with the reason.
@@ -102,7 +105,7 @@ export default function PeriodsPage() {
         // The server saw journals this page did not: ask again with its numbers.
         setPending({ periodId: period.id, kind: 'confirm-close', journals: e.pendingJournals });
       } else {
-        setError(e instanceof Error ? e.message : 'Unable to update the period');
+        setError(e instanceof Error ? e.message : t('per.err.update'));
       }
     } finally {
       setBusy(null);
@@ -129,7 +132,7 @@ export default function PeriodsPage() {
     const reason = String(form.get('reason') ?? '').trim();
     const evidence = String(form.get('evidence') ?? '').trim();
     if (!reason) {
-      setError('Give a reason for reopening the period.');
+      setError(t('per.err.reason'));
       return;
     }
     setError('');
@@ -138,9 +141,9 @@ export default function PeriodsPage() {
       const created = await requestReopen(token, period.id, { reason, ...(evidence ? { evidence } : {}) });
       setRequests((map) => new Map(map).set(period.id, created));
       setPending({ periodId: period.id, kind: 'reopen-request' });
-      setMessage(`Reopening ${periodLabel(period)} ${period.fiscalYear} requested: it needs ${describeCapacities(created.requiredCapacities).toLowerCase()} approval.`);
+      setMessage(t('per.requested', { period: named(period), who: describeCapacities(created.requiredCapacities, locale).toLowerCase() }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to request reopening');
+      setError(e instanceof Error ? e.message : t('per.err.request'));
     } finally {
       setBusy(null);
     }
@@ -149,17 +152,17 @@ export default function PeriodsPage() {
   async function decided(period: Period, request: ReopenRequest) {
     if (request.status === 'PENDING') {
       setRequests((map) => new Map(map).set(period.id, request));
-      setMessage(`Approval recorded. Still needed: ${describeCapacities(request.outstandingCapacities).toLowerCase()}.`);
+      setMessage(t('per.approvalRecorded', { who: describeCapacities(request.outstandingCapacities, locale).toLowerCase() }));
       return;
     }
     setPending(null);
     setMessage(request.status === 'APPROVED'
-      ? `${periodLabel(period)} ${period.fiscalYear} is now ${request.toState.toLowerCase()}.`
-      : `The reopen request was ${request.status.toLowerCase()}.`);
+      ? t('per.nowState', { period: named(period), state: stateLabel(request.toState, locale).toLowerCase() })
+      : t(request.status === 'REJECTED' ? 'per.requestRejected' : 'per.requestCancelled'));
     try {
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load periods');
+      setError(e instanceof Error ? e.message : t('per.err.load'));
     }
   }
 
@@ -174,30 +177,30 @@ export default function PeriodsPage() {
       <Sidebar active="periods" />
       <main className="main">
         <PageHeader screen="periods" title="Accounting periods"
-          actions={<a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> Fiscal years</a>} />
-        <section className="kpi-row kpi-3" aria-label="Period figures">
-          <StatTile label="Open for posting" icon={<CalendarCheck size={16} />} value={String(open.length)}
-            foot={<span className="muted">Open or soft-closed</span>} />
-          <StatTile label="Ended, still open" icon={<CalendarClock size={16} />} value={String(overdue.length)}
-            foot={overdue.length > 0 ? <span className="delta bad">Due to be closed</span> : <span className="muted">Nothing overdue</span>} />
-          <StatTile label="Unposted journals" icon={<FileClock size={16} />} value={String(openUnposted)}
-            foot={<span className="muted">In open periods</span>} />
+          actions={<a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> {t('per.fiscalYears')}</a>} />
+        <section className="kpi-row kpi-3" aria-label={t('per.figures')}>
+          <StatTile label={t('per.kpi.open')} icon={<CalendarCheck size={16} />} value={String(open.length)}
+            foot={<span className="muted">{t('per.kpi.openFoot')}</span>} />
+          <StatTile label={t('per.kpi.overdue')} icon={<CalendarClock size={16} />} value={String(overdue.length)}
+            foot={overdue.length > 0 ? <span className="delta bad">{t('per.kpi.due')}</span> : <span className="muted">{t('per.kpi.noneOverdue')}</span>} />
+          <StatTile label={t('per.kpi.unposted')} icon={<FileClock size={16} />} value={String(openUnposted)}
+            foot={<span className="muted">{t('per.kpi.inOpen')}</span>} />
         </section>
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {message && <p className="success" role="status">{message}</p>}
         {entityId && periods && periods.length === 0 && (
-          <section className="panel"><p className="empty">This entity has no periods yet. <a href="/fiscal-years">Create a fiscal year</a> to add them.</p></section>
+          <section className="panel"><p className="empty">{t('per.none')} <a href="/fiscal-years">{t('per.createFy')}</a> {t('per.toAdd')}</p></section>
         )}
 
         {groupByYear(all).map(({ year, periods: yearPeriods }) => (
           <section className="panel" key={year} id={`fiscal-year-${year}`}>
-            <h2>Fiscal year {year}</h2>
+            <h2>{t('per.fy', { year })}</h2>
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Period</th><th>Dates</th><th>State</th><th>Unposted journals</th><th aria-label="Actions" /></tr>
+                  <tr><th>{t('per.col.period')}</th><th>{t('per.col.dates')}</th><th>{t('per.col.state')}</th><th>{t('per.col.unposted')}</th><th aria-label={t('per.col.actions')} /></tr>
                 </thead>
                 <tbody>
                   {yearPeriods.map((period) => {
@@ -207,33 +210,33 @@ export default function PeriodsPage() {
                     return (
                       <Fragment key={period.id}>
                         <tr id={rowId} className={highlight === rowId ? 'highlight' : undefined}>
-                          <td><strong>{periodLabel(period)}</strong></td>
-                          <td>{period.startDate} – {period.endDate}</td>
+                          <td><strong>{periodLabel(period, locale)}</strong></td>
+                          <td>{t('per.range', { start: period.startDate, end: period.endDate })}</td>
                           <td>
-                            <span className={`state state-${period.state.toLowerCase()}`}>{STATE_LABELS[period.state]}</span>
-                            {late && <span className="status warning">Ended</span>}
-                            {requests.has(period.id) && <span className="status warning">Reopen requested</span>}
+                            <span className={`state state-${period.state.toLowerCase()}`}>{stateLabel(period.state, locale)}</span>
+                            {late && <span className="status warning">{t('per.ended')}</span>}
+                            {requests.has(period.id) && <span className="status warning">{t('per.reopenRequested')}</span>}
                             {period.state === 'LOCKED' && period.lockedAt && (
-                              <div className="note" title={period.lockedAt}>Locked {period.lockedAt.slice(0, 10)}</div>
+                              <div className="note" title={period.lockedAt}>{t('per.lockedOn', { date: period.lockedAt.slice(0, 10) })}</div>
                             )}
                             {period.state === 'OPEN' && period.reopenReason && (
-                              <div className="note" title={period.reopenedAt ?? undefined}>Reopened: {period.reopenReason}</div>
+                              <div className="note" title={period.reopenedAt ?? undefined}>{t('per.reopened', { reason: period.reopenReason })}</div>
                             )}
                           </td>
-                          <td>{describePending(period.pendingJournals) || <span className="muted">None</span>}</td>
+                          <td>{describePending(period.pendingJournals, locale) || <span className="muted">{t('per.noneUnposted')}</span>}</td>
                           <td className="row-actions">
                             {period.state !== 'FUTURE' && (
                               <button type="button" className="button secondary"
                                 aria-expanded={waiting?.kind === 'checklist'}
                                 onClick={() => setPending(waiting?.kind === 'checklist' ? null : { periodId: period.id, kind: 'checklist' })}>
-                                Checklist
+                                {t('per.checklist')}
                               </button>
                             )}
                             {actionsFor(period.state).filter((action) => allowedAction(action, requests.has(period.id))).map((action) => (
                               <button key={action} type="button" disabled={!token || busy === period.id}
                                 className={action === 'close' ? 'button' : 'button secondary'}
                                 onClick={() => start(period, action)}>
-                                {action === 'reopen' && requests.has(period.id) ? 'Reopen request' : ACTION_LABELS[action]}
+                                {action === 'reopen' && requests.has(period.id) ? t('per.reopenRequest') : actionLabel(action, locale)}
                               </button>
                             ))}
                           </td>
@@ -243,12 +246,12 @@ export default function PeriodsPage() {
                             <td colSpan={5}>
                               <div className="inline-form">
                                 <span>
-                                  <strong>{unposted(waiting.journals)} journal(s) are not posted</strong> ({describePending(waiting.journals)}).
-                                  {' '}Once the period is closed they cannot be posted in it.
+                                  <strong>{t('per.close.notPosted', { n: unposted(waiting.journals) })}</strong> ({describePending(waiting.journals, locale)}).
+                                  {' '}{t('per.close.warn')}
                                 </span>
                                 <button className="button danger" type="button" disabled={busy === period.id}
-                                  onClick={() => void run(period, 'close', { force: true })}>Close anyway</button>
-                                <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>
+                                  onClick={() => void run(period, 'close', { force: true })}>{t('per.close.anyway')}</button>
+                                <button className="button secondary" type="button" onClick={() => setPending(null)}>{t('per.cancel')}</button>
                               </div>
                             </td>
                           </tr>
@@ -256,7 +259,7 @@ export default function PeriodsPage() {
                         {waiting?.kind === 'confirm-lock' && (
                           <tr className="inline-row">
                             <td colSpan={5}>
-                              <LockConfirmation period={period} blocker={lockBlocker(period, all, requests.has(period.id))}
+                              <LockConfirmation period={period} blocker={lockBlocker(period, all, requests.has(period.id), locale)}
                                 busy={busy === period.id} onLock={() => void run(period, 'lock')} onCancel={() => setPending(null)} />
                             </td>
                           </tr>
@@ -271,19 +274,22 @@ export default function PeriodsPage() {
                             <td colSpan={5}>
                               <form className="inline-form" onSubmit={(event) => void reopen(period, event)}>
                                 <span className="muted full-line">
-                                  Moving it to {REOPEN_RULES[period.state]!.to.toLowerCase()} needs {describeCapacities(REOPEN_RULES[period.state]!.approvals).toLowerCase()} approval.
-                                  {REOPEN_RULES[period.state]!.to === 'OPEN' && ' Once approved, the close checklist starts again.'}
+                                  {t('per.reopen.needs', {
+                                    state: stateLabel(REOPEN_RULES[period.state]!.to, locale).toLowerCase(),
+                                    who: describeCapacities(REOPEN_RULES[period.state]!.approvals, locale).toLowerCase(),
+                                  })}
+                                  {REOPEN_RULES[period.state]!.to === 'OPEN' && t('per.reopen.restart')}
                                 </span>
-                                <label htmlFor={`reason-${period.id}`}>Reason</label>
+                                <label htmlFor={`reason-${period.id}`}>{t('per.reason')}</label>
                                 <input id={`reason-${period.id}`} name="reason" required maxLength={2000} autoFocus />
                                 {REOPEN_RULES[period.state]!.evidence && (
                                   <>
-                                    <label htmlFor={`evidence-${period.id}`}>Evidence</label>
-                                    <input id={`evidence-${period.id}`} name="evidence" required maxLength={4000} placeholder="e.g. auditor's letter reference" />
+                                    <label htmlFor={`evidence-${period.id}`}>{t('per.evidence')}</label>
+                                    <input id={`evidence-${period.id}`} name="evidence" required maxLength={4000} placeholder={t('per.evidenceHint')} />
                                   </>
                                 )}
-                                <button className="button" type="submit" disabled={busy === period.id}>Request reopening</button>
-                                <button className="button secondary" type="button" onClick={() => setPending(null)}>Cancel</button>
+                                <button className="button" type="submit" disabled={busy === period.id}>{actionLabel('reopen', locale)}</button>
+                                <button className="button secondary" type="button" onClick={() => setPending(null)}>{t('per.cancel')}</button>
                               </form>
                             </td>
                           </tr>
@@ -315,22 +321,22 @@ function LockConfirmation({ period, blocker, busy, onLock, onCancel }: {
   onLock: () => void;
   onCancel: () => void;
 }) {
+  const { locale, t } = useLocale();
   if (blocker) {
     return (
       <div className="inline-form">
         <span>{blocker}</span>
-        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+        <button className="button secondary" type="button" onClick={onCancel}>{t('per.closeBox')}</button>
       </div>
     );
   }
   return (
     <div className="inline-form">
       <span>
-        Lock <strong>{periodLabel(period)} {period.fiscalYear}</strong>? A locked period can only be unlocked (back to closed)
-        {' '}with the approval of the CFO and the external auditor, and evidence.
+        <strong>{t('per.lock.ask', { period: periodTitle(period, locale) })}</strong> {t('per.lock.explain')}
       </span>
-      <button className="button danger" type="button" disabled={busy} onClick={onLock}>Lock period</button>
-      <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+      <button className="button danger" type="button" disabled={busy} onClick={onLock}>{t('per.lockPeriod')}</button>
+      <button className="button secondary" type="button" onClick={onCancel}>{t('per.cancel')}</button>
     </div>
   );
 }

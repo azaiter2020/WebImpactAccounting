@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  PeriodError, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, unposted,
+  PeriodError, actionLabel, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, periodTitle, stateLabel, stepText, unposted,
   type Period,
 } from './periods';
 import { notificationLink } from './notifications';
@@ -163,5 +163,38 @@ describe('close checklist', () => {
   it('describes progress', () => {
     const steps = Array.from({ length: 9 }, () => ({}));
     expect(checklistProgress({ steps: steps as never, remaining: 3 })).toBe('6 of 9 steps complete');
+  });
+});
+
+describe('periods in Arabic', () => {
+  it('names periods, pending journals, blockers and progress in Arabic', () => {
+    expect(periodLabel(period({ periodNumber: 3 }), 'ar')).toBe('الفترة 3');
+    expect(stateLabel('SOFT_CLOSE', 'ar')).toBe('مقفلة مبدئياً');
+    expect(stateLabel('ODD', 'ar')).toBe('ODD');
+    expect(actionLabel('reopen', 'ar')).toBe('طلب إعادة فتح');
+    expect(describePending({ draft: 2, submitted: 1, approved: 0 }, 'ar')).toBe('مسودات: 2، بانتظار الموافقة: 1');
+    expect(lockBlocker(period({ state: 'OPEN' }), [], false, 'ar')).toBe('لا تُغلق نهائياً إلا فترة مقفلة؛ وهذه الفترة مفتوحة.');
+    const steps = Array.from({ length: 9 }, () => ({}));
+    expect(checklistProgress({ steps: steps as never, remaining: 3 }, 'ar')).toBe('الخطوات المكتملة: 6 من 9');
+  });
+
+  it('shows Arabic step text for a known code and the API text otherwise', () => {
+    const step = { code: 'BANK_RECONCILIATION', title: 'Bank reconciliation', description: 'Every bank account is reconciled.' };
+    expect(stepText(step, 'ar').title).toBe('التسوية المصرفية');
+    expect(stepText(step, 'en')).toEqual({ title: step.title, description: step.description });
+    expect(stepText({ ...step, code: 'NEW_STEP' }, 'ar').title).toBe('Bank reconciliation');
+  });
+});
+
+describe('period names', () => {
+  it('shows a month-named period in Arabic and keeps other names', () => {
+    expect(periodLabel(period({ name: 'January 2026', startDate: '2026-01-01' }), 'ar')).toBe('كانون الثاني 2026');
+    expect(periodLabel(period({ name: 'January 2026', startDate: '2026-01-01' }))).toBe('January 2026');
+    expect(periodLabel(period({ name: 'Opening', startDate: '2026-01-01' }), 'ar')).toBe('Opening');
+  });
+
+  it('adds the fiscal year only when the name lacks it', () => {
+    expect(periodTitle(period({ periodNumber: 3 }))).toBe('Period 3 2026');
+    expect(periodTitle(period({ name: 'January 2026' }))).toBe('January 2026');
   });
 });
