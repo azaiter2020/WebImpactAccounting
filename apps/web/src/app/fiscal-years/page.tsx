@@ -199,7 +199,7 @@ export default function FiscalYearsPage() {
     <div className="shell">
       <Sidebar active="fiscal-years" />
       <main className="main">
-        <PageHeader screen="fiscal-years" title="Fiscal years" subtitle="The entity's financial years and their periods: create, close at year end, and lock."
+        <PageHeader screen="fiscal-years" title="Fiscal years"
           actions={<a className="button secondary" href="/periods">Periods</a>} />
 
         <SessionNotice />

@@ -765,7 +765,7 @@ html[lang="ar"] {
 html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .stat-value, html[lang="ar"] .brand { letter-spacing: 0; }
 /* Arrows and chevrons that mean "forward" or "back" point the other way. */
 [dir="rtl"] .flip-rtl, [dir="rtl"] .breadcrumb svg, [dir="rtl"] .choice-card > svg:last-child,
-[dir="rtl"] .collapse-toggle svg, [dir="rtl"] .tree-branch { transform: scaleX(-1); }
+[dir="rtl"] .collapse-toggle svg, [dir="rtl"] .tree-branch, [dir="rtl"] .drill-toggle[aria-expanded="false"] svg { transform: scaleX(-1); }
 [dir="rtl"] .nav a.active::before { border-radius: 3px 0 0 3px; }
 /* Codes, amounts and email addresses stay left to right inside Arabic text. */
 [dir="rtl"] .account-code, [dir="rtl"] td.number, [dir="rtl"] .stat-value, [dir="rtl"] .menu-head span, [dir="rtl"] .user-card-text span { unicode-bidi: plaintext; }

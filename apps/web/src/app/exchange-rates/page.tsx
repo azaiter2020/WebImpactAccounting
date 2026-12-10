@@ -147,7 +147,7 @@ export default function ExchangeRatesPage() {
     <div className="shell">
       <Sidebar active="exchange-rates" />
       <main className="main">
-        <PageHeader screen="exchange-rates" title="Exchange rates" subtitle="Rates this company records, and the shared central-bank rates it can use." />
+        <PageHeader screen="exchange-rates" title="Exchange rates" />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}

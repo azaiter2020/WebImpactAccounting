@@ -91,7 +91,7 @@ export default function InventoryPage() {
     <div className="shell">
       <Sidebar active="inventory" />
       <main className="main">
-        <PageHeader screen="inventory" title="Inventory" subtitle="Items you stock, sell or buy, how they are valued, and what is on hand." actions={newButton} />
+        <PageHeader screen="inventory" title="Inventory" actions={newButton} />
         <SessionNotice />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
         <section className="kpi-row kpi-3" aria-label="Stock figures">

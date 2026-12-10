@@ -47,7 +47,6 @@ export default function CashPage() {
       <Sidebar active="cash" />
       <main className="main">
         <PageHeader screen="cash" title="Cash and reconciliation"
-          subtitle={`Open receivables and payables from the posted subledgers${r ? `, as of ${r.asOfDate}` : ''}.`}
           actions={<button className="button secondary" type="button" onClick={() => void refresh()} disabled={!entityId || busy}><RefreshCw size={16} aria-hidden="true" className={busy ? 'spin' : undefined} /> Refresh</button>} />
         <SessionNotice />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}

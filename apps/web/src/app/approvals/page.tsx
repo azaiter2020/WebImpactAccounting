@@ -4,6 +4,7 @@ import { CheckCheck, CircleCheck, Clock, Hourglass, Inbox, RefreshCw, Send, Undo
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
+import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
@@ -35,6 +36,7 @@ async function allWithStatus(token: string, entityId: string, status: string): P
  */
 export default function ApprovalsPage() {
   const { token, entityId, access, session } = useSession();
+  const { locale, t } = useLocale();
   const userId = session?.user?.id ?? null;
   const [submitted, setSubmitted] = useState<JournalSummary[] | null>(null);
   const [approved, setApproved] = useState<JournalSummary[] | null>(null);
@@ -107,9 +109,9 @@ export default function ApprovalsPage() {
   const reject = () => run((j) => journalAction(token, j.id, 'reject', version(j), reason), 'sent back');
 
   const tabs: [Tab, string, number, boolean][] = [
-    ['approve', 'To approve', queue.toApprove.length, mayApprove],
-    ['post', 'To post', queue.toPost.length, mayPost],
-    ['mine', 'Submitted by me', queue.mine.length, true],
+    ['approve', t('approvals.toApprove'), queue.toApprove.length, mayApprove],
+    ['post', t('approvals.toPost'), queue.toPost.length, mayPost],
+    ['mine', t('approvals.mine'), queue.mine.length, true],
   ];
 
   return (
@@ -117,24 +119,23 @@ export default function ApprovalsPage() {
       <Sidebar active="approvals" />
       <main className="main">
         <PageHeader screen="approvals" title="Approvals"
-          subtitle="Journals waiting on you: approve or send back what others submitted, and post what is approved."
-          actions={<button type="button" className="button secondary" disabled={busy || loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>} />
+          actions={<button type="button" className="button secondary" disabled={busy || loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> {t('approvals.refresh')}</button>} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {outcome && <p className={outcome.ok ? 'success' : 'warning-text'} role="status">{outcome.text}</p>}
 
-        <section className="kpi-row kpi-3" aria-label="Waiting">
-          <StatTile label="To approve" icon={<Inbox size={16} />} loading={loading} value={String(queue.toApprove.length)}
-            foot={<span className="muted">{queue.toApprove.length > 0 ? `Oldest waiting ${waitingFor(queue.toApprove[0]!.submittedAt, now)}` : 'Nothing waiting'}</span>} />
-          <StatTile label="To post" icon={<Send size={16} />} loading={loading} value={String(queue.toPost.length)}
-            foot={<span className="muted">Approved, not yet in the ledger</span>} />
-          <StatTile label="Submitted by me" icon={<Hourglass size={16} />} loading={loading} value={String(queue.mine.length)}
-            foot={<span className="muted">Waiting for another reviewer</span>} />
+        <section className="kpi-row kpi-3" aria-label={t('approvals.waitingLabel')}>
+          <StatTile label={t('approvals.toApprove')} icon={<Inbox size={16} />} loading={loading} value={String(queue.toApprove.length)}
+            foot={<span className="muted">{queue.toApprove.length > 0 ? t('approvals.oldest', { time: waitingFor(queue.toApprove[0]!.submittedAt, now, locale) }) : t('approvals.nothingWaiting')}</span>} />
+          <StatTile label={t('approvals.toPost')} icon={<Send size={16} />} loading={loading} value={String(queue.toPost.length)}
+            foot={<span className="muted">{t('approvals.notInLedger')}</span>} />
+          <StatTile label={t('approvals.mine')} icon={<Hourglass size={16} />} loading={loading} value={String(queue.mine.length)}
+            foot={<span className="muted">{t('approvals.otherReviewer')}</span>} />
         </section>
 
         <section className="panel">
           <div className="toolbar">
-            <div className="tabs" role="tablist" aria-label="Queue">
+            <div className="tabs" role="tablist" aria-label={t('approvals.queue')}>
               {tabs.filter(([, , , allowed]) => allowed).map(([key, label, count]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'tab active' : 'tab'} onClick={() => switchTab(key)}>
                   {label} <span className="tab-count">{count}</span>
@@ -143,21 +144,21 @@ export default function ApprovalsPage() {
             </div>
             {tab !== 'mine' && list.length > 0 && (
               <div className="toolbar-end">
-                <span className="muted">{chosen.length} selected</span>
+                <span className="muted">{t('approvals.selected', { count: chosen.length })}</span>
                 {tab === 'approve' && <>
                   <button type="button" className="button secondary" disabled={busy || chosen.length === 0} onClick={() => setRejecting((r) => !r)} aria-expanded={rejecting}>
-                    <Undo2 size={16} aria-hidden="true" /> Send back
+                    <Undo2 size={16} aria-hidden="true" /> {t('approvals.sendBack')}
                   </button>
                   {mayPost && <button type="button" className="button secondary" disabled={busy || chosen.length === 0} onClick={() => void approveAndPost()}>
-                    <CheckCheck size={16} aria-hidden="true" /> Approve and post
+                    <CheckCheck size={16} aria-hidden="true" /> {t('approvals.approveAndPost')}
                   </button>}
                   <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void approve()}>
-                    <CircleCheck size={16} aria-hidden="true" /> Approve
+                    <CircleCheck size={16} aria-hidden="true" /> {t('approvals.approve')}
                   </button>
                 </>}
                 {tab === 'post' && (
                   <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void post()}>
-                    <Send size={16} aria-hidden="true" /> Post
+                    <Send size={16} aria-hidden="true" /> {t('approvals.post')}
                   </button>
                 )}
               </div>
@@ -166,18 +167,18 @@ export default function ApprovalsPage() {
 
           {rejecting && tab === 'approve' && (
             <form className="inline-form reject-form" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void reject(); }}>
-              <label htmlFor="reject-reason">Why send {chosen.length === 1 ? 'it' : `these ${chosen.length}`} back?</label>
-              <input id="reject-reason" required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="The preparer sees this reason" autoFocus />
-              <button type="submit" className="button danger" disabled={busy || !reason.trim()}>Send back {chosen.length}</button>
-              <button type="button" className="button secondary" onClick={() => setRejecting(false)}>Cancel</button>
+              <label htmlFor="reject-reason">{t('approvals.why')}</label>
+              <input id="reject-reason" required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('approvals.reasonPlaceholder')} autoFocus />
+              <button type="submit" className="button danger" disabled={busy || !reason.trim()}>{t('approvals.sendBackCount', { count: chosen.length })}</button>
+              <button type="button" className="button secondary" onClick={() => setRejecting(false)}>{t('approvals.cancel')}</button>
             </form>
           )}
 
-          {loading && !error && <p className="empty">Loading…</p>}
+          {loading && !error && <p className="empty">{t('approvals.loading')}</p>}
           {!loading && list.length === 0 && (
-            tab === 'approve' ? <EmptyState icon={CircleCheck} title="Nothing to approve">Journals other people submit appear here.</EmptyState>
-              : tab === 'post' ? <EmptyState icon={CircleCheck} title="Nothing to post">Approved journals appear here until someone posts them.</EmptyState>
-                : <EmptyState icon={Clock} title="Nothing of yours is waiting">Journals you submit wait here until someone else approves them.</EmptyState>
+            tab === 'approve' ? <EmptyState icon={CircleCheck} title={t('approvals.noneToApprove')}>{t('approvals.noneToApproveText')}</EmptyState>
+              : tab === 'post' ? <EmptyState icon={CircleCheck} title={t('approvals.noneToPost')}>{t('approvals.noneToPostText')}</EmptyState>
+                : <EmptyState icon={Clock} title={t('approvals.noneMine')}>{t('approvals.noneMineText')}</EmptyState>
           )}
           {!loading && list.length > 0 && (
             <div className="table-wrap">
@@ -186,24 +187,24 @@ export default function ApprovalsPage() {
                   <tr>
                     {tab !== 'mine' && (
                       <th className="select-cell">
-                        <input type="checkbox" aria-label="Select all" checked={allChosen}
+                        <input type="checkbox" aria-label={t('approvals.selectAll')} checked={allChosen}
                           onChange={() => setSelected(allChosen ? new Set() : new Set(list.map((j) => j.id)))} />
                       </th>
                     )}
-                    <th>Journal</th><th>Date</th><th>Description</th><th>Prepared by</th><th>Waiting</th><th className="number">Amount</th>
+                    <th>{t('approvals.colJournal')}</th><th>{t('approvals.colDate')}</th><th>{t('approvals.colDescription')}</th><th>{t('approvals.colPreparedBy')}</th><th>{t('approvals.colWaiting')}</th><th className="number">{t('approvals.colAmount')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {list.map((j) => (
                     <tr key={j.id} className={selected.has(j.id) ? 'selected' : undefined}>
                       {tab !== 'mine' && (
-                        <td className="select-cell"><input type="checkbox" aria-label={`Select ${j.journalNumber}`} checked={selected.has(j.id)} onChange={() => toggle(j.id)} /></td>
+                        <td className="select-cell"><input type="checkbox" aria-label={t('approvals.select', { number: j.journalNumber })} checked={selected.has(j.id)} onChange={() => toggle(j.id)} /></td>
                       )}
                       <td><Link href={`/journals?id=${encodeURIComponent(j.id)}`}><strong>{j.journalNumber}</strong></Link></td>
                       <td>{j.accountingDate}</td>
                       <td>{j.description}</td>
-                      <td>{j.createdBy === userId ? 'You' : j.createdByEmail ?? '—'}</td>
-                      <td>{waitingFor(j.submittedAt, now)}</td>
+                      <td>{j.createdBy === userId ? t('approvals.you') : j.createdByEmail ?? '—'}</td>
+                      <td>{waitingFor(j.submittedAt, now, locale)}</td>
                       <td className="number" title="In the entity's functional currency">{formatAmount(j.totalDebitFunc)}</td>
                     </tr>
                   ))}

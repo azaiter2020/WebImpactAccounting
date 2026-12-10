@@ -116,7 +116,7 @@ export default function SharedRatesPage() {
     <div className="shell">
       <Sidebar active="platform-rates" />
       <main className="main">
-        <PageHeader screen="platform-rates" title="Shared exchange rates" subtitle="Platform: central-bank rates loaded by the feed, shared with every company."
+        <PageHeader screen="platform-rates" title="Shared exchange rates"
           actions={<a className="button secondary" href="/exchange-rates">Company rates</a>} />
 
         <SessionNotice needsEntity={false} />

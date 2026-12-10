@@ -44,6 +44,16 @@ describe('waitingFor', () => {
     expect(waitingFor('2026-12-08T11:00:00Z', now)).toBe('2 days');
     expect(waitingFor(null, now)).toBe('—');
   });
+
+  it('counts in Arabic with its plural forms', () => {
+    expect(waitingFor('2026-12-10T11:59:30Z', now, 'ar')).toBe('الآن');
+    expect(waitingFor('2026-12-10T11:00:00Z', now, 'ar')).toBe('ساعة واحدة');
+    expect(waitingFor('2026-12-10T10:00:00Z', now, 'ar')).toBe('ساعتان');
+    expect(waitingFor('2026-12-10T07:00:00Z', now, 'ar')).toBe('5 ساعات');
+    expect(waitingFor('2026-12-09T12:00:00Z', now, 'ar')).toBe('يوم واحد');
+    expect(waitingFor('2026-11-25T12:00:00Z', now, 'ar')).toBe('15 يوماً');
+    expect(waitingFor('2026-12-10T11:35:00Z', now, 'ar')).toBe('25 دقيقة');
+  });
 });
 
 describe('runBatch and batchSummary', () => {

@@ -147,9 +147,6 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       <Sidebar active={kind} />
       <main className="main">
         <PageHeader screen={kind} title={`${t.Party}s`}
-          subtitle={kind === 'ar'
-            ? 'The people and companies you invoice, with their receivable account, terms and credit limit.'
-            : 'The people and companies you buy from, with their payable account, terms and withholding tax.'}
           actions={<>
             <Link className="button secondary" href={`/${kind}/invoices`}>{t.invoices}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{t.settlements}</Link>

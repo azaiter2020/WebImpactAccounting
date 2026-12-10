@@ -95,7 +95,7 @@ export default function PlatformCurrenciesPage() {
     <div className="shell">
       <Sidebar active="platform-currencies" />
       <main className="main">
-        <PageHeader screen="platform-currencies" title="Currency catalogue" subtitle="Platform: the currencies every company can choose from." />
+        <PageHeader screen="platform-currencies" title="Currency catalogue" />
 
         <SessionNotice needsEntity={false} />
         {access && !allowed && <p className="error">This screen is for platform operators.</p>}

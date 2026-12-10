@@ -212,9 +212,6 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       <Sidebar active={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} />
       <main className="main">
         <PageHeader screen={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} title={t.invoices}
-          subtitle={kind === 'ar'
-            ? 'Draft, post and follow the invoices you send, down to what is still owed.'
-            : 'Enter the invoices you receive, post them, and see what is still to pay.'}
           actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{t.Party}s</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{t.settlements}</Link>

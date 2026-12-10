@@ -3,6 +3,7 @@
  * action over several of them. The API still checks every action itself.
  */
 import { can, type Access } from './access';
+import type { Locale } from './i18n';
 import type { JournalSummary } from './journals';
 
 export type ReviewQueue = {
@@ -35,16 +36,30 @@ export function reviewQueue(submitted: JournalSummary[], approved: JournalSummar
   };
 }
 
-/** How long it has waited: "just now", "25 minutes", "3 hours", "2 days". */
-export function waitingFor(since: string | null | undefined, now: number): string {
+type Unit = 'minute' | 'hour' | 'day';
+// Arabic counts: one, two, 3–10 (plural), 11 and more (singular).
+const AR_UNITS: Record<Unit, [string, string, string, string]> = {
+  minute: ['دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],
+  hour: ['ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'],
+  day: ['يوم واحد', 'يومان', 'أيام', 'يوماً'],
+};
+function count(n: number, unit: Unit, locale: Locale): string {
+  if (locale === 'en') return `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const [one, two, few, many] = AR_UNITS[unit];
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return `${n} ${n <= 10 ? few : many}`;
+}
+
+/** How long it has waited: "just now", "25 minutes", "3 hours", "2 days" (or in Arabic). */
+export function waitingFor(since: string | null | undefined, now: number, locale: Locale = 'en'): string {
   if (!since) return '—';
   const minutes = Math.floor((now - Date.parse(since)) / 60_000);
-  if (Number.isNaN(minutes) || minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  if (Number.isNaN(minutes) || minutes < 1) return locale === 'ar' ? 'الآن' : 'just now';
+  if (minutes < 60) return count(minutes, 'minute', locale);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'}`;
-  const days = Math.floor(hours / 24);
-  return `${days} day${days === 1 ? '' : 's'}`;
+  if (hours < 24) return count(hours, 'hour', locale);
+  return count(Math.floor(hours / 24), 'day', locale);
 }
 
 export type BatchResult = { id: string; journalNumber: string; ok: boolean; error?: string };

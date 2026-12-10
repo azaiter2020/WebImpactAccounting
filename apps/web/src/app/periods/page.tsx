@@ -174,7 +174,6 @@ export default function PeriodsPage() {
       <Sidebar active="periods" />
       <main className="main">
         <PageHeader screen="periods" title="Accounting periods"
-          subtitle="Open, close and lock the entity's periods, with the close checklist and reopening approvals."
           actions={<a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> Fiscal years</a>} />
         <section className="kpi-row kpi-3" aria-label="Period figures">
           <StatTile label="Open for posting" icon={<CalendarCheck size={16} />} value={String(open.length)}

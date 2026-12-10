@@ -119,7 +119,7 @@ export default function FxRevaluationPage() {
     <div className="shell">
       <Sidebar active="fx-revaluation" />
       <main className="main">
-        <PageHeader screen="fx-revaluation" title="FX revaluation" subtitle="Revalue foreign-currency balances at period end, and set the accounts for realized and unrealized differences."
+        <PageHeader screen="fx-revaluation" title="FX revaluation"
           actions={<a className="button secondary" href="/periods">Periods</a>} />
 
         <SessionNotice />

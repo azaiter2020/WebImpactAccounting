@@ -170,7 +170,7 @@ export default function UsersPage() {
     <div className="shell">
       <Sidebar active="users" />
       <main className="main">
-        <PageHeader screen="users" title="Users" subtitle="The people who can sign in to this company, and the roles that decide what they can do."
+        <PageHeader screen="users" title="Users"
           actions={<>
             <a className="button secondary" href="/external-auditors">External auditors</a>
             {allowed.create && (

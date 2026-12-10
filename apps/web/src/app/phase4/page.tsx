@@ -116,7 +116,6 @@ export default function PhaseFourPage() {
       <Sidebar active="phase4" />
       <main className="main">
         <PageHeader screen="phase4" title="Assets, tax, payroll and projects"
-          subtitle="Fixed assets and their book value, tax collected and paid, and what projects cost against their budget."
           actions={(section === 'assets' && mayAddAsset && addButton('Register asset')) || (section === 'projects' && mayManageProjects && addButton('New project')) || undefined} />
         <SessionNotice />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}

@@ -202,7 +202,6 @@ export default function CustomStatementsPage() {
       <Sidebar active="custom-statements" />
       <main className="main">
         <PageHeader screen="custom-statements" title="Custom statements"
-          subtitle="Your own presentation of the financial statements: lines, headings and totals over account ranges, run for any period."
           actions={manage && !editor ? (
             <span className="topbar-actions">
               <select aria-label="Statement for a new layout" className="compact-select" defaultValue="" onChange={(e) => { if (e.target.value) startNew(e.target.value as LayoutStatement); e.target.value = ''; }}>

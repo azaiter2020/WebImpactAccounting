@@ -12,6 +12,7 @@ import {
 } from '../lib/reports';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
+import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 
@@ -84,6 +85,8 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
 
 function TrialBalanceTable({ data, options }: { data: TrialBalance; options: ReportOptions }) {
   const [open, setOpen] = useState<string | null>(null);
+  // In Arabic, each account's Arabic name (the chart keeps both).
+  const { locale } = useLocale();
   const t = data.totals;
   const balanced = Math.abs(t.totalClosingDebit - t.totalClosingCredit) < 0.005;
   if (data.accounts.length === 0) return <p className="empty">No account has a balance or movement in this window.</p>;
@@ -119,7 +122,7 @@ function TrialBalanceTable({ data, options }: { data: TrialBalance; options: Rep
                       </button>
                       <span className="account-code">{a.accountCode}</span>
                     </td>
-                    <td>{a.accountNameEn}</td>
+                    <td>{locale === 'ar' ? a.accountNameAr || a.accountNameEn : a.accountNameEn}</td>
                     <td className="number">{a.openingDebit ? money(a.openingDebit) : ''}</td>
                     <td className="number">{a.openingCredit ? money(a.openingCredit) : ''}</td>
                     <td className="number">{a.periodDebit ? money(a.periodDebit) : ''}</td>
@@ -213,6 +216,7 @@ function EquityTable({ data }: { data: ChangesInEquity }) {
  */
 export function ReportsScreen({ kind }: { kind: ReportKind }) {
   const { token, entityId, session } = useSession();
+  const { t } = useLocale();
   const [periods, setPeriods] = useState<PeriodChoice[] | null>(null);
   const [options, setOptions] = useState<ReportOptions | null>(null);
   const [data, setData] = useState<ReportData[ReportKind] | null>(null);
@@ -276,13 +280,13 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
           subtitle={<>{session?.entityName ?? 'Legal entity'}{data ? ` · ${dates} · ${data.currency}` : ` · ${info.blurb}`}</>}
           actionsClassName="no-print"
           actions={<>
-            <button type="button" className="button secondary" disabled={!data} onClick={exportCsv}><Download size={16} aria-hidden="true" /> Export CSV</button>
-            <button type="button" className="button secondary" disabled={!data} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> Print</button>
+            <button type="button" className="button secondary" disabled={!data} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+            <button type="button" className="button secondary" disabled={!data} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
           </>} />
 
-        <nav className="report-tabs no-print" aria-label="Reports">
+        <nav className="report-tabs no-print" aria-label={t('report.tabs')}>
           {REPORT_KINDS.map((k) => (
-            <Link key={k} href={`/reports/${k}`} className={k === kind ? 'active' : undefined} aria-current={k === kind ? 'page' : undefined}>{REPORTS[k].title}</Link>
+            <Link key={k} href={`/reports/${k}`} className={k === kind ? 'active' : undefined} aria-current={k === kind ? 'page' : undefined}>{t(`report.${k}`)}</Link>
           ))}
         </nav>
 

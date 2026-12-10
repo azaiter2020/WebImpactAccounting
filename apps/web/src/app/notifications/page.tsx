@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
@@ -17,6 +18,7 @@ function LinkTo({ notification }: { notification: Notification }) {
 
 export default function NotificationsPage() {
   const { token } = useSession();
+  const { t } = useLocale();
   const [filter, setFilter] = useState<Filter>('unread');
   const [list, setList] = useState<NotificationList | null>(null);
   const [error, setError] = useState('');
@@ -63,7 +65,7 @@ export default function NotificationsPage() {
     <div className="shell">
       <Sidebar active="notifications" unread={unreadCount} />
       <main className="main">
-        <PageHeader screen="notifications" title="Notifications" subtitle={unreadCount > 0 ? `${unreadCount} unread: approvals and requests that need you.` : 'Approvals and requests that need you.'} />
+        <PageHeader screen="notifications" title="Notifications" subtitle={unreadCount > 0 ? t('notifications.unreadSub', { count: unreadCount }) : t('page.notifications')} />
         <section className="panel">
           <div className="toolbar">
             <div className="tabs" role="tablist" aria-label="Show">

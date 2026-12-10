@@ -98,7 +98,7 @@ export default function ExternalAuditorsPage() {
     <div className="shell">
       <Sidebar active="external-auditors" />
       <main className="main">
-        <PageHeader screen="external-auditors" title="External auditors" subtitle="Time-limited, read-only access for the company's auditors, who also approve unlocking periods."
+        <PageHeader screen="external-auditors" title="External auditors"
           actions={<a className="button secondary" href="/periods">Periods</a>} />
 
         <SessionNotice needsEntity={false} />

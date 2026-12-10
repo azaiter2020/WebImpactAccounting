@@ -47,8 +47,7 @@ export default function PhaseFivePage() {
     <div className="shell">
       <Sidebar active="phase5" />
       <main className="main">
-        <PageHeader screen="phase5" title="Consolidation and integrations"
-          subtitle="Group entities into consolidated reports, and move data in and out of the system." />
+        <PageHeader screen="phase5" title="Consolidation and integrations" />
         <SessionNotice needsEntity={false} />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
         <div className="tabs section-tabs" role="tablist" aria-label="Area">

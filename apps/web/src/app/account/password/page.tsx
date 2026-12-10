@@ -43,7 +43,7 @@ export default function ChangePasswordPage() {
     <div className="shell">
       <Sidebar active="account" />
       <main className="main">
-        <PageHeader screen="account" title="Change password" subtitle="Choose a new password for your account. You stay signed in." />
+        <PageHeader screen="account" title="Change password" />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
         {ready && !user && (

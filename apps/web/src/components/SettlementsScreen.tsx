@@ -134,9 +134,6 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       <Sidebar active={kind === 'ar' ? 'ar-receipts' : 'ap-payments'} />
       <main className="main">
         <PageHeader screen={kind === 'ar' ? 'ar-receipts' : 'ap-payments'} title={t.settlements}
-          subtitle={kind === 'ar'
-            ? 'Money received from customers, matched to the invoices it settles.'
-            : 'Money paid to suppliers, matched to the invoices it settles.'}
           actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/invoices' : '/ap/invoices'}>{t.invoices}</Link>
             {allowCreate && !form && (
