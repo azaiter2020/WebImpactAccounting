@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, Bell, BookOpen, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
+  ArrowLeftRight, Bell, BookOpen, ClipboardCheck, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
   FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
   Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
@@ -40,7 +40,8 @@ export const SECTIONS: readonly NavSection[] = [
     title: 'Accounting',
     links: [
       { key: 'accounts', href: '/accounts', label: 'Chart of accounts', icon: ListTree, keywords: 'coa ledger accounts gl' },
-      { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen, keywords: 'journal entries je gl approve post' },
+      { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen, keywords: 'journal entries je gl' },
+      { key: 'approvals', href: '/approvals', label: 'Approvals', icon: ClipboardCheck, keywords: 'inbox approve post review queue waiting' },
       { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation', icon: TrendingUp, keywords: 'foreign exchange unrealized' },
       { key: 'phase5', href: '/phase5', label: 'Consolidation', icon: Network, keywords: 'group eliminations integrations' },
     ],
@@ -91,7 +92,7 @@ export const SECTIONS: readonly NavSection[] = [
 
 export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
-  | 'accounts' | 'journals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
+  | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'
   | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';

@@ -368,6 +368,9 @@ tr.muted td { color: var(--gray-400); }
 .state.tone-danger { background: var(--danger-50); color: var(--danger-700); }
 .toolbar > h2 { margin: 0; }
 .section-tabs { margin-bottom: 16px; }
+.select-cell { width: 1%; }
+.reject-form { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--warning-50); border-radius: var(--radius); background: var(--warning-50); }
+.reject-form input { flex: 1; min-width: 240px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .import-choices { margin-bottom: 8px; }
 .import-choices .choice-text span { white-space: normal; }

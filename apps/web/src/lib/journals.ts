@@ -29,6 +29,13 @@ export type JournalSummary = {
   totalDebitFunc: number;
   totalCreditFunc: number;
   createdAt: string;
+  /** Who prepared, submitted and last edited it (a reviewer can't approve those), and its version. */
+  createdBy?: string;
+  createdByEmail?: string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+  lastEditedBy?: string | null;
+  version?: number;
 };
 
 export type JournalLine = {
@@ -175,13 +182,16 @@ const ACTION_FALLBACK: Record<WorkflowAction, string> = {
 };
 
 /** Submits, approves, rejects (with a reason), cancels (reason optional) or posts the journal at the version loaded. */
+/** Moves the journal on; returns its new version (null if the answer has none). */
 export async function journalAction(
   token: string, id: string, action: WorkflowAction, expectedVersion: number, reason?: string, fetcher: Fetch = fetch
-): Promise<void> {
+): Promise<number | null> {
   const body: Record<string, unknown> = { expectedVersion };
   if ((action === 'reject' || action === 'cancel') && reason?.trim()) body['reason'] = reason.trim();
   const response = await fetcher(`${journalUrl(id)}/${action}`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) throw await failure(response, ACTION_FALLBACK[action]);
+  const answer: { version?: unknown } = await response.json().catch(() => ({}));
+  return typeof answer.version === 'number' ? answer.version : null;
 }
 
 /** Drafts a full reversal of a posted journal, dated `reversalDate`. It still needs approval and posting. */

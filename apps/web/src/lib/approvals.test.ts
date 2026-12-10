@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { batchSummary, isOwnWork, reviewQueue, runBatch, waitingFor } from './approvals';
+import type { JournalSummary } from './journals';
+
+const journal = (journalNumber: string, status: string, over: Partial<JournalSummary> = {}): JournalSummary => ({
+  id: journalNumber, journalNumber, accountingDate: '2026-12-01', documentDate: '2026-12-01', status, source: 'MANUAL', description: '',
+  transactionCurrency: 'LBP', exchangeRate: 1, totalDebitFunc: 1, totalCreditFunc: 1, createdAt: '', createdBy: 'prep', submittedBy: 'prep',
+  lastEditedBy: null, submittedAt: '2026-12-09T10:00:00Z', version: 2, ...over,
+});
+const reviewer = { roles: ['chief_accountant'], permissions: ['accounting.journal.approve', 'accounting.journal.post'] };
+
+describe('reviewQueue', () => {
+  it("puts others' submitted journals to approve, approved ones to post, and the user's own aside, oldest first", () => {
+    const q = reviewQueue(
+      [journal('J3', 'SUBMITTED', { submittedAt: '2026-12-09T12:00:00Z' }), journal('J1', 'SUBMITTED', { submittedAt: '2026-12-08T09:00:00Z' }),
+        journal('J2', 'SUBMITTED', { createdBy: 'me' }), journal('J4', 'SUBMITTED', { lastEditedBy: 'me' })],
+      [journal('J5', 'APPROVED'), journal('J6', 'POSTED')],
+      reviewer, 'me',
+    );
+    expect(q.toApprove.map((j) => j.journalNumber)).toEqual(['J1', 'J3']);
+    expect(q.toPost.map((j) => j.journalNumber)).toEqual(['J5']);
+    expect(q.mine.map((j) => j.journalNumber)).toEqual(['J2', 'J4']);
+  });
+
+  it('leaves out what the user may not do', () => {
+    const preparer = { roles: ['general_accountant'], permissions: ['accounting.journal.submit'] };
+    const q = reviewQueue([journal('J1', 'SUBMITTED'), journal('J2', 'SUBMITTED', { submittedBy: 'me' })], [journal('J5', 'APPROVED')], preparer, 'me');
+    expect(q).toMatchObject({ toApprove: [], toPost: [] });
+    expect(q.mine.map((j) => j.journalNumber)).toEqual(['J2']);
+  });
+
+  it('knows own work only when the user is known', () => {
+    expect(isOwnWork(journal('J1', 'SUBMITTED'), null)).toBe(false);
+    expect(isOwnWork(journal('J1', 'SUBMITTED'), 'prep')).toBe(true);
+  });
+});
+
+describe('waitingFor', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  it('says how long in the largest whole unit', () => {
+    expect(waitingFor('2026-12-10T11:59:30Z', now)).toBe('just now');
+    expect(waitingFor('2026-12-10T11:35:00Z', now)).toBe('25 minutes');
+    expect(waitingFor('2026-12-10T09:00:00Z', now)).toBe('3 hours');
+    expect(waitingFor('2026-12-08T11:00:00Z', now)).toBe('2 days');
+    expect(waitingFor(null, now)).toBe('—');
+  });
+});
+
+describe('runBatch and batchSummary', () => {
+  it('runs every journal in turn, keeping going after a failure', async () => {
+    const order: string[] = [];
+    const results = await runBatch([journal('J1', 'SUBMITTED'), journal('J2', 'SUBMITTED'), journal('J3', 'SUBMITTED')], async (j) => {
+      order.push(j.journalNumber);
+      if (j.journalNumber === 'J2') throw new Error('Journal changed since you loaded it');
+    });
+    expect(order).toEqual(['J1', 'J2', 'J3']);
+    expect(batchSummary(results, 'approved')).toBe('2 journals approved; 1 could not be: J2 (Journal changed since you loaded it).');
+    expect(batchSummary(results.slice(0, 1), 'posted')).toBe('1 journal posted.');
+    expect(batchSummary([results[1]!], 'posted')).toBe('No journal posted; 1 could not be: J2 (Journal changed since you loaded it).');
+  });
+});

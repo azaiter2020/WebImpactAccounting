@@ -146,7 +146,7 @@ export default function OverviewPage() {
                 {canJournals && (
                   <StatTile label="Awaiting approval" icon={<Clock size={16} />} loading={submitted.loading} error={submitted.error}
                     value={submitted.data ? `${waiting.length}${submitted.data.nextCursor ? '+' : ''}` : ''}
-                    foot={<span className="muted">{toPost === 0 ? 'Nothing approved waiting to post' : `${toPost} approved, waiting to post`}</span>} />
+                    foot={<Link href="/approvals">{toPost === 0 ? 'Open the approvals inbox' : `${toPost} approved, waiting to post`}</Link>} />
                 )}
               </section>
             )}

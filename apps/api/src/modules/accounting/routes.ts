@@ -925,6 +925,13 @@ export async function accountingRoutes(fastify: any) {
             totalDebitFunc: z.number(),
             totalCreditFunc: z.number(),
             createdAt: z.string(),
+            // Who prepared, submitted and last edited it: a reviewer can't approve those (segregation of duties).
+            createdBy: z.guid(),
+            createdByEmail: z.string().nullable(),
+            submittedBy: z.guid().nullable(),
+            submittedAt: z.string().nullable(),
+            lastEditedBy: z.guid().nullable(),
+            version: z.number().int(),
           })),
           nextCursor: z.string().uuid().nullable(),
         }),
@@ -943,9 +950,10 @@ export async function accountingRoutes(fastify: any) {
              jh.description, jh.transaction_currency, jh.exchange_rate,
              COALESCE(SUM(jl.debit_func), 0) as total_debit_func,
              COALESCE(SUM(jl.credit_func), 0) as total_credit_func,
-             jh.created_at
+             jh.created_at, jh.created_by, cu.email AS created_by_email, jh.submitted_by, jh.submitted_at, jh.last_edited_by, jh.version
       FROM journal_header jh
       LEFT JOIN journal_line jl ON jh.id = jl.journal_id
+      LEFT JOIN "user" cu ON cu.id = jh.created_by
       WHERE jh.legal_entity_id = $1
     `;
     const params: unknown[] = [entityId];
@@ -974,7 +982,7 @@ export async function accountingRoutes(fastify: any) {
         (SELECT c.accounting_date, c.journal_number, c.id FROM journal_header c WHERE c.id = $${params.length} AND c.legal_entity_id = $1)`;
     }
 
-    query += ` GROUP BY jh.id ORDER BY jh.accounting_date DESC, jh.journal_number DESC, jh.id DESC LIMIT $${params.length + 1}`;
+    query += ` GROUP BY jh.id, cu.id ORDER BY jh.accounting_date DESC, jh.journal_number DESC, jh.id DESC LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -995,6 +1003,12 @@ export async function accountingRoutes(fastify: any) {
         totalDebitFunc: Number(j.total_debit_func),
         totalCreditFunc: Number(j.total_credit_func),
         createdAt: j.created_at,
+        createdBy: j.created_by,
+        createdByEmail: j.created_by_email ?? null,
+        submittedBy: j.submitted_by ?? null,
+        submittedAt: j.submitted_at ?? null,
+        lastEditedBy: j.last_edited_by ?? null,
+        version: j.version,
       })),
       nextCursor,
     });

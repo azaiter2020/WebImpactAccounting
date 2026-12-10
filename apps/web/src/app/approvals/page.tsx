@@ -1,0 +1,218 @@
+'use client';
+
+import { CheckCheck, CircleCheck, Clock, Hourglass, Inbox, RefreshCw, Send, Undo2 } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { EmptyState } from '../../components/EmptyState';
+import { PageHeader } from '../../components/PageHeader';
+import { SessionNotice } from '../../components/SessionNotice';
+import { useSession } from '../../components/SessionProvider';
+import { Sidebar } from '../../components/Sidebar';
+import { StatTile } from '../../components/StatTile';
+import { can } from '../../lib/access';
+import { formatAmount } from '../../lib/amounts';
+import { batchSummary, reviewQueue, runBatch, waitingFor, type BatchResult } from '../../lib/approvals';
+import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
+
+type Tab = 'approve' | 'post' | 'mine';
+const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** Every journal in one status (the list pages by 50). */
+async function allWithStatus(token: string, entityId: string, status: string): Promise<JournalSummary[]> {
+  const out: JournalSummary[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await listJournals(token, entityId, { status }, cursor);
+    out.push(...page.journals);
+    cursor = page.nextCursor;
+  } while (cursor && out.length < 1000);
+  return out;
+}
+
+/**
+ * The reviewer's inbox: journals others submitted, to approve or send back;
+ * approved journals to post; and the user's own, waiting on someone else.
+ */
+export default function ApprovalsPage() {
+  const { token, entityId, access, session } = useSession();
+  const userId = session?.user?.id ?? null;
+  const [submitted, setSubmitted] = useState<JournalSummary[] | null>(null);
+  const [approved, setApproved] = useState<JournalSummary[] | null>(null);
+  const [tab, setTab] = useState<Tab>('approve');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [outcome, setOutcome] = useState<{ text: string; ok: boolean } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const load = useCallback(async () => {
+    if (!token || !entityId) return;
+    try {
+      const [s, a] = await Promise.all([allWithStatus(token, entityId, 'SUBMITTED'), allWithStatus(token, entityId, 'APPROVED')]);
+      setSubmitted(s);
+      setApproved(a);
+      setNow(Date.now());
+      setError('');
+    } catch (e) {
+      setError(message(e, 'Unable to load the journals'));
+    }
+  }, [token, entityId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const queue = useMemo(() => reviewQueue(submitted ?? [], approved ?? [], access, userId), [submitted, approved, access, userId]);
+  const mayApprove = can(access, 'approveJournal');
+  const mayPost = can(access, 'postJournal');
+  const list = tab === 'approve' ? queue.toApprove : tab === 'post' ? queue.toPost : queue.mine;
+  const chosen = list.filter((j) => selected.has(j.id));
+  const allChosen = list.length > 0 && chosen.length === list.length;
+  const loading = !submitted || !approved;
+
+  function switchTab(next: Tab) {
+    setTab(next);
+    setSelected(new Set());
+    setRejecting(false);
+  }
+
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  async function run(step: (j: JournalSummary) => Promise<unknown>, done: string) {
+    if (chosen.length === 0) return;
+    setBusy(true);
+    setOutcome(null);
+    const results: BatchResult[] = await runBatch(chosen, step);
+    setOutcome({ text: batchSummary(results, done), ok: results.every((r) => r.ok) });
+    setSelected(new Set(results.filter((r) => !r.ok).map((r) => r.id)));
+    setRejecting(false);
+    setReason('');
+    setBusy(false);
+    await load();
+  }
+
+  const version = (j: JournalSummary) => j.version ?? 1;
+  const approve = () => run((j) => journalAction(token, j.id, 'approve', version(j)), 'approved');
+  const approveAndPost = () => run(async (j) => {
+    const next = await journalAction(token, j.id, 'approve', version(j));
+    await journalAction(token, j.id, 'post', next ?? version(j) + 1);
+  }, 'approved and posted');
+  const post = () => run((j) => journalAction(token, j.id, 'post', version(j)), 'posted');
+  const reject = () => run((j) => journalAction(token, j.id, 'reject', version(j), reason), 'sent back');
+
+  const tabs: [Tab, string, number, boolean][] = [
+    ['approve', 'To approve', queue.toApprove.length, mayApprove],
+    ['post', 'To post', queue.toPost.length, mayPost],
+    ['mine', 'Submitted by me', queue.mine.length, true],
+  ];
+
+  return (
+    <div className="shell">
+      <Sidebar active="approvals" />
+      <main className="main">
+        <PageHeader screen="approvals" title="Approvals"
+          subtitle="Journals waiting on you: approve or send back what others submitted, and post what is approved."
+          actions={<button type="button" className="button secondary" disabled={busy || loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>} />
+        <SessionNotice />
+        {error && <p className="error" role="alert">{error}</p>}
+        {outcome && <p className={outcome.ok ? 'success' : 'warning-text'} role="status">{outcome.text}</p>}
+
+        <section className="kpi-row kpi-3" aria-label="Waiting">
+          <StatTile label="To approve" icon={<Inbox size={16} />} loading={loading} value={String(queue.toApprove.length)}
+            foot={<span className="muted">{queue.toApprove.length > 0 ? `Oldest waiting ${waitingFor(queue.toApprove[0]!.submittedAt, now)}` : 'Nothing waiting'}</span>} />
+          <StatTile label="To post" icon={<Send size={16} />} loading={loading} value={String(queue.toPost.length)}
+            foot={<span className="muted">Approved, not yet in the ledger</span>} />
+          <StatTile label="Submitted by me" icon={<Hourglass size={16} />} loading={loading} value={String(queue.mine.length)}
+            foot={<span className="muted">Waiting for another reviewer</span>} />
+        </section>
+
+        <section className="panel">
+          <div className="toolbar">
+            <div className="tabs" role="tablist" aria-label="Queue">
+              {tabs.filter(([, , , allowed]) => allowed).map(([key, label, count]) => (
+                <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'tab active' : 'tab'} onClick={() => switchTab(key)}>
+                  {label} <span className="tab-count">{count}</span>
+                </button>
+              ))}
+            </div>
+            {tab !== 'mine' && list.length > 0 && (
+              <div className="toolbar-end">
+                <span className="muted">{chosen.length} selected</span>
+                {tab === 'approve' && <>
+                  <button type="button" className="button secondary" disabled={busy || chosen.length === 0} onClick={() => setRejecting((r) => !r)} aria-expanded={rejecting}>
+                    <Undo2 size={16} aria-hidden="true" /> Send back
+                  </button>
+                  {mayPost && <button type="button" className="button secondary" disabled={busy || chosen.length === 0} onClick={() => void approveAndPost()}>
+                    <CheckCheck size={16} aria-hidden="true" /> Approve and post
+                  </button>}
+                  <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void approve()}>
+                    <CircleCheck size={16} aria-hidden="true" /> Approve
+                  </button>
+                </>}
+                {tab === 'post' && (
+                  <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void post()}>
+                    <Send size={16} aria-hidden="true" /> Post
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {rejecting && tab === 'approve' && (
+            <form className="inline-form reject-form" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void reject(); }}>
+              <label htmlFor="reject-reason">Why send {chosen.length === 1 ? 'it' : `these ${chosen.length}`} back?</label>
+              <input id="reject-reason" required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="The preparer sees this reason" autoFocus />
+              <button type="submit" className="button danger" disabled={busy || !reason.trim()}>Send back {chosen.length}</button>
+              <button type="button" className="button secondary" onClick={() => setRejecting(false)}>Cancel</button>
+            </form>
+          )}
+
+          {loading && !error && <p className="empty">Loading…</p>}
+          {!loading && list.length === 0 && (
+            tab === 'approve' ? <EmptyState icon={CircleCheck} title="Nothing to approve">Journals other people submit appear here.</EmptyState>
+              : tab === 'post' ? <EmptyState icon={CircleCheck} title="Nothing to post">Approved journals appear here until someone posts them.</EmptyState>
+                : <EmptyState icon={Clock} title="Nothing of yours is waiting">Journals you submit wait here until someone else approves them.</EmptyState>
+          )}
+          {!loading && list.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {tab !== 'mine' && (
+                      <th className="select-cell">
+                        <input type="checkbox" aria-label="Select all" checked={allChosen}
+                          onChange={() => setSelected(allChosen ? new Set() : new Set(list.map((j) => j.id)))} />
+                      </th>
+                    )}
+                    <th>Journal</th><th>Date</th><th>Description</th><th>Prepared by</th><th>Waiting</th><th className="number">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((j) => (
+                    <tr key={j.id} className={selected.has(j.id) ? 'selected' : undefined}>
+                      {tab !== 'mine' && (
+                        <td className="select-cell"><input type="checkbox" aria-label={`Select ${j.journalNumber}`} checked={selected.has(j.id)} onChange={() => toggle(j.id)} /></td>
+                      )}
+                      <td><Link href={`/journals?id=${encodeURIComponent(j.id)}`}><strong>{j.journalNumber}</strong></Link></td>
+                      <td>{j.accountingDate}</td>
+                      <td>{j.description}</td>
+                      <td>{j.createdBy === userId ? 'You' : j.createdByEmail ?? '—'}</td>
+                      <td>{waitingFor(j.submittedAt, now)}</td>
+                      <td className="number" title="In the entity's functional currency">{formatAmount(j.totalDebitFunc)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

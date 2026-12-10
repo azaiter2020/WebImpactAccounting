@@ -11,13 +11,17 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/journals', () => {
   let cash: string;
   let bank: string;
   let revenue: string;
+  let preparer: { id: string; email: string };
+  let reviewerToken: string;
 
   beforeAll(async () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('jlist');
     const u = await data.user('jl-preparer', { tenant: T, role: 'general_accountant' });
+    preparer = u;
     token = (await login(app, u.email)).accessToken;
+    reviewerToken = (await login(app, (await data.user('jl-reviewer', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
     const coa = (await data.owner.query(
       `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'List test') RETURNING id`,
       [T.entityId]
@@ -84,5 +88,16 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/journals', () => {
     const list = await call(app, 'GET', `/entities/${T.entityId}/journals?limit=1`, { token });
     const detail = await call(app, 'GET', `/journals/${list.body.journals[0].id}`, { token });
     expect(detail.body).toMatchObject({ source: 'MANUAL', version: 1 });
+  });
+
+  it('says who prepared and submitted each journal, and its version, to another user too', async () => {
+    const number = await create('2026-12-10', cash, 50);
+    const mine = (await call(app, 'GET', `/entities/${T.entityId}/journals?limit=50`, { token })).body.journals.find((j: { journalNumber: string }) => j.journalNumber === number);
+    expect(mine).toMatchObject({ createdBy: preparer.id, createdByEmail: preparer.email, submittedBy: null, submittedAt: null, lastEditedBy: null, version: 1 });
+    const submit = await call(app, 'POST', `/journals/${mine.id}/submit`, { token, body: { expectedVersion: 1 } });
+    expect(submit.status).toBe(200);
+    const seen = (await call(app, 'GET', `/entities/${T.entityId}/journals?status=SUBMITTED`, { token: reviewerToken })).body.journals.find((j: { id: string }) => j.id === mine.id);
+    expect(seen).toMatchObject({ createdBy: preparer.id, createdByEmail: preparer.email, submittedBy: preparer.id, version: submit.body.version });
+    expect(seen.submittedAt).toEqual(expect.any(String));
   });
 });
