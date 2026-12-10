@@ -5,7 +5,7 @@
  */
 import {
   ArrowLeftRight, BookOpen, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
-  FileInput, FileOutput, Globe, HandCoins, Landmark, Layers, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
+  FileInput, FileOutput, Globe, HandCoins, Landmark, Layers, LayoutDashboard, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
   Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
@@ -14,6 +14,12 @@ export interface NavLink { key: string; href: string; label: string; icon: Lucid
 export interface NavSection { title: string; links: readonly NavLink[] }
 
 export const SECTIONS: readonly NavSection[] = [
+  {
+    title: 'Workspace',
+    links: [
+      { key: 'overview', href: '/overview', label: 'Overview', icon: LayoutDashboard, keywords: 'dashboard home kpi summary' },
+    ],
+  },
   {
     title: 'Sales',
     links: [
@@ -84,7 +90,7 @@ export const SECTIONS: readonly NavSection[] = [
 ];
 
 export type SidebarKey =
-  | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
+  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
   | 'accounts' | 'journals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'

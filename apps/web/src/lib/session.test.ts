@@ -92,10 +92,10 @@ describe('keeping the session', () => {
 
   it('returns only to pages of this app after signing in', () => {
     expect(afterSignIn('/fiscal-years')).toBe('/fiscal-years');
-    expect(afterSignIn(null)).toBe('/periods');
-    expect(afterSignIn('https://evil.test')).toBe('/periods');
-    expect(afterSignIn('//evil.test')).toBe('/periods');
-    expect(afterSignIn('/sign-in')).toBe('/periods');
+    expect(afterSignIn(null)).toBe('/overview');
+    expect(afterSignIn('https://evil.test')).toBe('/overview');
+    expect(afterSignIn('//evil.test')).toBe('/overview');
+    expect(afterSignIn('/sign-in')).toBe('/overview');
     expect(userName(user)).toBe('Ada L');
     expect(userName({ ...user, firstName: '', lastName: '' })).toBe('a@x.test');
     expect(userInitials(user)).toBe('AL');

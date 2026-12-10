@@ -207,7 +207,7 @@ export function sessionFromEnv(token: string | undefined, entityId: string | und
 
 /** Where to go after signing in: the page that sent the user here, if it is one of ours. */
 export function afterSignIn(next: string | null): string {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/sign-in') ? next : '/periods';
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/sign-in') ? next : '/overview';
 }
 
 export function userName(user: Pick<SessionUser, 'firstName' | 'lastName' | 'email'>): string {
