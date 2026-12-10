@@ -4,6 +4,8 @@
  * its names, parent, dates, flags and reporting classifications can change.
  */
 
+import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
+
 export const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 export type NormalBalance = 'DEBIT' | 'CREDIT';
@@ -14,6 +16,12 @@ export const TYPE_LABELS: Record<AccountType, string> = {
 export const TYPE_PLURALS: Record<AccountType, string> = {
   ASSET: 'Assets', LIABILITY: 'Liabilities', EQUITY: 'Equity', REVENUE: 'Revenue', EXPENSE: 'Expenses',
 };
+
+/** An account type's name, one account (Asset) or the group (Assets), in the language. */
+export const typeLabel = (type: AccountType, locale: Locale = 'en') => translate(locale, `acc.type.${type}`);
+export const typePlural = (type: AccountType, locale: Locale = 'en') => translate(locale, `acc.types.${type}`);
+/** A reporting classification's field name in the language. */
+export const classificationTitle = (field: Classification, locale: Locale = 'en') => translate(locale, `acc.field.${field}`);
 
 /** The usual side an account type grows on. Contra accounts (e.g. depreciation) take the other. */
 export function defaultNormalBalance(type: AccountType): NormalBalance {
@@ -69,8 +77,16 @@ export const CLASSIFICATION_LABELS: Record<Classification, string> = {
   ociClassification: 'Other comprehensive income',
 };
 
-/** The reporting classifications an account type takes, with their choices (the server refuses others). */
-export function classificationOptions(type: AccountType): Partial<Record<Classification, Option[]>> {
+/** The reporting classifications an account type takes, with their choices (the server refuses others), labelled in the language. */
+export function classificationOptions(type: AccountType, locale: Locale = 'en'): Partial<Record<Classification, Option[]>> {
+  const options = englishClassificationOptions(type);
+  if (locale === 'en') return options;
+  return Object.fromEntries(Object.entries(options).map(([field, list]) => [
+    field, list!.map((o) => ({ value: o.value, label: translate(locale, `acc.cls.${o.value}` as MessageKey) })),
+  ])) as Partial<Record<Classification, Option[]>>;
+}
+
+function englishClassificationOptions(type: AccountType): Partial<Record<Classification, Option[]>> {
   switch (type) {
     case 'ASSET': return { balanceSheetClassification: BALANCE_SHEET, cashFlowClassification: [{ value: 'CASH', label: 'Cash and cash equivalents' }, ...CASH_FLOW] };
     case 'LIABILITY': return { balanceSheetClassification: BALANCE_SHEET, cashFlowClassification: CASH_FLOW };
@@ -80,9 +96,13 @@ export function classificationOptions(type: AccountType): Partial<Record<Classif
   }
 }
 
-/** The label of a classification value, for the list. */
-export function classificationLabel(value: string | null): string | null {
+/** The label of a classification value, for the list, in the language. */
+export function classificationLabel(value: string | null, locale: Locale = 'en'): string | null {
   if (!value) return null;
+  if (locale !== 'en') {
+    const key = `acc.cls.${value}`;
+    return Object.hasOwn(MESSAGES.en, key) ? translate(locale, key as MessageKey) : value;
+  }
   const all = [...BALANCE_SHEET, ...INCOME, ...EXPENSES, ...CASH_FLOW, ...OCI, { value: 'CASH', label: 'Cash and cash equivalents' }];
   return all.find((o) => o.value === value)?.label ?? value;
 }
@@ -169,15 +189,16 @@ export function newAccountForm(today: string, accountType: AccountType = 'ASSET'
 }
 
 /** What stops the form from being sent, or null. Mirrors the server's own checks. */
-export function newAccountProblem(form: NewAccountForm, accounts: Account[]): string | null {
+export function newAccountProblem(form: NewAccountForm, accounts: Account[], locale: Locale = 'en'): string | null {
   const code = form.code.trim();
-  if (!code) return 'Give the account a code.';
-  if (code.length > 50) return 'The code is at most 50 characters.';
-  if (accounts.some((a) => a.code === code)) return `Account ${code} already exists.`;
-  if (!form.name.trim()) return 'Give the account a name.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.activeFrom)) return 'Choose the first day the account is active.';
+  if (!code) return translate(locale, 'acc.problem.code');
+  if (code.length > 50) return translate(locale, 'acc.problem.codeLong');
+  if (accounts.some((a) => a.code === code)) return translate(locale, 'acc.problem.exists', { code });
+  if (!form.name.trim()) return translate(locale, 'acc.problem.name');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.activeFrom)) return translate(locale, 'acc.problem.from');
   if (form.parentId && !parentChoices(accounts, form.accountType).some((a) => a.id === form.parentId)) {
-    return `The parent must be another ${TYPE_LABELS[form.accountType].toLowerCase()} account.`;
+    const type = typeLabel(form.accountType, locale);
+    return translate(locale, 'acc.problem.parent', { type: locale === 'en' ? type.toLowerCase() : type });
   }
   return null;
 }

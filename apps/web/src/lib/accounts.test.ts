@@ -131,3 +131,18 @@ describe('chart of accounts', () => {
     await expect(saveAccount('tok', 'ent', cash, { ...accountEdit(cash), isActive: false }, refused)).rejects.toThrow(/posted balance/);
   });
 });
+
+describe('in Arabic', () => {
+  it('names types, classifications and their choices, and explains problems in Arabic', async () => {
+    const lib = await import('./accounts');
+    expect(lib.typeLabel('LIABILITY', 'ar')).toBe('التزام');
+    expect(lib.typePlural('EXPENSE', 'ar')).toBe('المصاريف');
+    expect(lib.classificationTitle('plClassification', 'ar')).toBe('بند الأرباح والخسائر');
+    expect(lib.classificationOptions('ASSET', 'ar').cashFlowClassification?.[0]).toEqual({ value: 'CASH', label: 'النقد وما يعادله' });
+    expect(lib.classificationLabel('ADMINISTRATIVE', 'ar')).toBe('المصاريف الإدارية');
+    expect(lib.classificationLabel('SOMETHING_NEW', 'ar')).toBe('SOMETHING_NEW');
+    expect(lib.newAccountProblem(lib.newAccountForm('2026-12-10', 'ASSET'), [], 'ar')).toBe('أدخل رمز الحساب.');
+    // English stays as it was.
+    expect(lib.classificationOptions('ASSET').cashFlowClassification?.[0]).toEqual({ value: 'CASH', label: 'Cash and cash equivalents' });
+  });
+});

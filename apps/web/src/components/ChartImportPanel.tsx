@@ -2,7 +2,8 @@
 
 import { Check, FileSpreadsheet, LayoutTemplate, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type ComponentRef } from 'react';
-import { TYPE_LABELS } from '../lib/accounts';
+import { typeLabel, type AccountType } from '../lib/accounts';
+import { useLocale } from './LocaleProvider';
 import {
   ImportError, MAX_FILE_BYTES, importChart, importSummary, listTemplates,
   type ChartTemplate, type ImportProblem, type ImportResult, type ImportSource,
@@ -18,6 +19,7 @@ const PREVIEW_ROWS = 15;
 export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCancel }: {
   token: string; entityId: string; chartIsEmpty: boolean; onDone: (created: number) => void; onCancel?: (() => void) | undefined;
 }) {
+  const { locale } = useLocale();
   const [templates, setTemplates] = useState<ChartTemplate[] | null>(null);
   const [source, setSource] = useState<ImportSource | null>(null);
   const [preview, setPreview] = useState<ImportResult | null>(null);
@@ -140,7 +142,7 @@ export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCanc
                     <tr key={a.code}>
                       <td><span className="account-code">{a.code}</span></td>
                       <td>{a.heading ? <strong>{a.nameEn}</strong> : a.nameEn}<span className="secondary-name">{a.nameAr}</span></td>
-                      <td><span className={`type-pill type-${a.accountType.toLowerCase()}`}>{TYPE_LABELS[a.accountType as keyof typeof TYPE_LABELS] ?? a.accountType}</span></td>
+                      <td><span className={`type-pill type-${a.accountType.toLowerCase()}`}>{typeLabel(a.accountType as AccountType, locale)}</span></td>
                       <td>{a.parentCode ? <span className="account-code">{a.parentCode}</span> : '—'}</td>
                     </tr>
                   ))}
