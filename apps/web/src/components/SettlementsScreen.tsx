@@ -1,7 +1,10 @@
 'use client';
 
+import { HandCoins, Plus, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { EmptyState } from './EmptyState';
+import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
@@ -124,16 +127,24 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
+  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setSubmitted(false); };
+
   return (
     <div className="shell">
       <Sidebar active={kind === 'ar' ? 'ar-receipts' : 'ap-payments'} />
       <main className="main">
-        <div className="topbar">
-          <h1>{t.settlements}</h1>
-          <span className="row-actions">
+        <PageHeader screen={kind === 'ar' ? 'ar-receipts' : 'ap-payments'} title={t.settlements}
+          subtitle={kind === 'ar'
+            ? 'Money received from customers, matched to the invoices it settles.'
+            : 'Money paid to suppliers, matched to the invoices it settles.'}
+          actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/invoices' : '/ap/invoices'}>{t.invoices}</Link>
-          </span>
-        </div>
+            {allowCreate && !form && (
+              <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
+                <Plus size={16} aria-hidden="true" /> New {t.settlement}
+              </button>
+            )}
+          </>} />
 
         <SessionNotice />
         {error && (
@@ -143,15 +154,6 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           </div>
         )}
         {notice && <p className="success" role="status">{notice}</p>}
-
-        {allowCreate && !form && (
-          <div className="actions">
-            <button className="button" type="button" disabled={!entityId || !baseCurrency}
-              onClick={() => { setForm(newSettlementForm(localToday(new Date()))); setSubmitted(false); }}>
-              New {t.settlement}
-            </button>
-          </div>
-        )}
 
         {form && (
           <section className="panel">
@@ -264,7 +266,12 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
         <section className="panel">
           <h2>{t.settlements}</h2>
           {entityId && !settlements && !error && <p className="empty">Loading…</p>}
-          {settlements && settlements.length === 0 && <p className="empty">No {t.settlement}s yet.</p>}
+          {settlements && settlements.length === 0 && (
+            <EmptyState icon={kind === 'ar' ? HandCoins : Wallet} title={`No ${t.settlement}s yet`}
+              action={allowCreate && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> New {t.settlement}</button> : undefined}>
+              {kind === 'ar' ? 'Record a receipt when a customer pays; it is posted at once and clears their invoices.' : 'Record a payment when you pay a supplier; it is posted at once and clears their invoices.'}
+            </EmptyState>
+          )}
           {settlements && settlements.length > 0 && (
             <div className="table-wrap">
               <table>

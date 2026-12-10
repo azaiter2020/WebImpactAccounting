@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ChangePasswordForm } from '../../../components/ChangePasswordForm';
 import { useSession } from '../../../components/SessionProvider';
+import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { changePasswordAndSignIn } from '../../../lib/session';
 
@@ -42,7 +43,7 @@ export default function ChangePasswordPage() {
     <div className="shell">
       <Sidebar active="account" />
       <main className="main">
-        <div className="topbar"><h1>Change password</h1></div>
+        <PageHeader screen="account" title="Change password" subtitle="Choose a new password for your account. You stay signed in." />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
         {ready && !user && (

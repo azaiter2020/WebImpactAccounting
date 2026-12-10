@@ -12,6 +12,7 @@ import {
 } from '../lib/reports';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
+import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -271,19 +272,13 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
     <div className="shell">
       <Sidebar active={kind} />
       <main className="main report-main">
-        <div className="topbar">
-          <div>
-            <h1>{info.title}</h1>
-            <p className="subtitle">
-              {session?.entityName ?? 'Legal entity'}
-              {data ? ` · ${dates} · ${data.currency}` : ` · ${info.blurb}`}
-            </p>
-          </div>
-          <div className="topbar-actions no-print">
+        <PageHeader screen={kind} title={info.title}
+          subtitle={<>{session?.entityName ?? 'Legal entity'}{data ? ` · ${dates} · ${data.currency}` : ` · ${info.blurb}`}</>}
+          actionsClassName="no-print"
+          actions={<>
             <button type="button" className="button secondary" disabled={!data} onClick={exportCsv}><Download size={16} aria-hidden="true" /> Export CSV</button>
             <button type="button" className="button secondary" disabled={!data} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> Print</button>
-          </div>
-        </div>
+          </>} />
 
         <nav className="report-tabs no-print" aria-label="Reports">
           {REPORT_KINDS.map((k) => (

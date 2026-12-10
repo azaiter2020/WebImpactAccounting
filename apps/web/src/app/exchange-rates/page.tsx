@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -146,7 +147,7 @@ export default function ExchangeRatesPage() {
     <div className="shell">
       <Sidebar active="exchange-rates" />
       <main className="main">
-        <div className="topbar"><h1>Exchange rates</h1></div>
+        <PageHeader screen="exchange-rates" title="Exchange rates" subtitle="Rates this company records, and the shared central-bank rates it can use." />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}

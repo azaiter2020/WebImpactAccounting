@@ -1,19 +1,35 @@
 'use client';
 
-import { FormEvent, useEffect, useState, useCallback } from 'react';
-import { Sidebar } from '../../components/Sidebar';
-import { useSession } from '../../components/SessionProvider';
-import { can } from '../../lib/access';
+import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { EmptyState } from '../../components/EmptyState';
+import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
+import { useSession } from '../../components/SessionProvider';
+import { Sidebar } from '../../components/Sidebar';
+import { StatTile } from '../../components/StatTile';
+import { can } from '../../lib/access';
+import { formatAmount } from '../../lib/amounts';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
+type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
+const SECTIONS: [Section, string][] = [['assets', 'Fixed assets'], ['tax', 'Tax'], ['payroll', 'Payroll'], ['projects', 'Projects'], ['budgets', 'Budgets']];
+const ASSET_STATUS: Record<string, [string, string]> = {
+  ACTIVE: ['Active', 'tone-success'], DRAFT: ['Draft', 'tone-neutral'], FULLY_DEPRECIATED: ['Fully depreciated', 'tone-info'],
+  DISPOSED: ['Disposed', 'tone-neutral'], IMPAIRED: ['Impaired', 'tone-warning'],
+};
+const amount = (value: unknown) => formatAmount(String(value ?? 0));
+const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).toLowerCase().replace(/_/g, ' ');
 
+/** Fixed assets, the tax summary, payroll, projects and budgets of the entity. */
 export default function PhaseFourPage() {
-  const [section, setSection] = useState('assets');
+  const [section, setSection] = useState<Section>('assets');
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<SummaryItem[]>([]);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [adding, setAdding] = useState(false);
   const { token, entityId, access } = useSession();
 
   const loadData = useCallback(async () => {
@@ -31,17 +47,30 @@ export default function PhaseFourPage() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
-  async function submitAsset(event: FormEvent<HTMLFormElement>) {
+  /** Posts a form to the API; on success clears it (the element is kept: React clears the event after an await). */
+  async function send(event: FormEvent<HTMLFormElement>, path: string, body: Record<string, unknown>, done: string, failed: string) {
     event.preventDefault();
-    setMessage('');
-    const form = new FormData(event.currentTarget);
-    const categoryId = String(form.get('categoryId') || '');
-    if (!categoryId) {
-      setMessage('Select or provide an asset category ID.');
+    const formElement = event.currentTarget;
+    setMessage(null);
+    const response = await fetch(`/api/v1/entities/${entityId}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      setMessage({ text: (await response.json().catch(() => ({}))).error || failed, ok: false });
       return;
     }
-    const body = {
-      categoryId,
+    formElement.reset();
+    setAdding(false);
+    setMessage({ text: done, ok: true });
+    await loadData();
+  }
+
+  function submitAsset(event: FormEvent<HTMLFormElement>) {
+    const form = new FormData(event.currentTarget);
+    return send(event, 'assets', {
+      categoryId: String(form.get('categoryId') || ''),
       assetNumber: form.get('assetNumber'),
       name: form.get('name'),
       acquisitionDate: form.get('acquisitionDate'),
@@ -49,154 +78,212 @@ export default function PhaseFourPage() {
       acquisitionCost: Number(form.get('acquisitionCost') || 0),
       residualValue: Number(form.get('residualValue') || 0),
       idempotencyKey: `ui-${Date.now()}`,
-    };
-    const response = await fetch(`/api/v1/entities/${entityId}/assets`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      setMessage((await response.json()).error || 'Unable to create asset');
-      return;
-    }
-    event.currentTarget.reset();
-    setMessage('Asset created successfully.');
-    await loadData();
+    }, `Asset ${String(form.get('assetNumber'))} registered.`, 'Unable to register the asset');
   }
 
-  async function submitProject(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage('');
+  function submitProject(event: FormEvent<HTMLFormElement>) {
     const form = new FormData(event.currentTarget);
-    const response = await fetch(`/api/v1/entities/${entityId}/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({
-        code: form.get('code'),
-        name: form.get('name'),
-        startDate: form.get('startDate') || undefined,
-        endDate: form.get('endDate') || undefined,
-        budgetAmount: Number(form.get('budgetAmount') || 0),
-      }),
-    });
-    if (!response.ok) {
-      setMessage((await response.json()).error || 'Unable to create project');
-      return;
-    }
-    event.currentTarget.reset();
-    setMessage('Project created successfully.');
-    await loadData();
+    return send(event, 'projects', {
+      code: form.get('code'),
+      name: form.get('name'),
+      startDate: form.get('startDate') || undefined,
+      endDate: form.get('endDate') || undefined,
+      budgetAmount: Number(form.get('budgetAmount') || 0),
+    }, `Project ${String(form.get('code'))} created.`, 'Unable to create the project');
   }
 
-  async function submitProjectCost(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage('');
+  function submitProjectCost(event: FormEvent<HTMLFormElement>) {
     const form = new FormData(event.currentTarget);
-    const response = await fetch(`/api/v1/entities/${entityId}/project-costs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({
-        projectId: form.get('projectId'),
-        costDate: form.get('costDate'),
-        costType: form.get('costType'),
-        amount: Number(form.get('amount') || 0),
-        documentReference: form.get('documentReference') || undefined,
-      }),
-    });
-    if (!response.ok) {
-      setMessage((await response.json()).error || 'Unable to record project cost');
-      return;
-    }
-    event.currentTarget.reset();
-    setMessage('Project cost recorded successfully.');
-    await loadData();
+    return send(event, 'project-costs', {
+      projectId: form.get('projectId'),
+      costDate: form.get('costDate'),
+      costType: form.get('costType'),
+      amount: Number(form.get('amount') || 0),
+      documentReference: form.get('documentReference') || undefined,
+    }, 'Project cost recorded.', 'Unable to record the project cost');
   }
+
+  const bookValue = assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0);
+  const cost = assets.reduce((sum, asset) => sum + Number(asset['acquisition_cost'] || 0), 0);
+  const mayAddAsset = can(access, 'createAsset');
+  const mayManageProjects = can(access, 'manageProjects');
+  const addButton = (label: string) => !adding && (
+    <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
+  );
 
   return (
     <div className="shell">
       <Sidebar active="phase4" />
       <main className="main">
-        <div className="topbar"><h1>Assets, Tax, Payroll, and Projects</h1><span className="status">Phase 4</span></div>
+        <PageHeader screen="phase4" title="Assets, tax, payroll and projects"
+          subtitle="Fixed assets and their book value, tax collected and paid, and what projects cost against their budget."
+          actions={(section === 'assets' && mayAddAsset && addButton('Register asset')) || (section === 'projects' && mayManageProjects && addButton('New project')) || undefined} />
         <SessionNotice />
-        {message && <p className={message.includes('successfully') ? 'success' : 'error'}>{message}</p>}
+        {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
 
-        <div className="nav" style={{ gridTemplateColumns: 'repeat(5, max-content)', marginBottom: 16 }}>
-          {['assets', 'tax', 'payroll', 'projects', 'budgets'].map((name) => (
-            <button key={name} className={`button ${section === name ? '' : 'secondary'}`} type="button" onClick={() => setSection(name)}>
-              {name[0]?.toUpperCase()}{name.slice(1)}
-            </button>
+        <div className="tabs section-tabs" role="tablist" aria-label="Area">
+          {SECTIONS.map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
+              onClick={() => { setSection(key); setAdding(false); }}>{label}</button>
           ))}
         </div>
 
         {section === 'assets' && (
           <>
-            <section className="cards">
-              <div className="card"><h2>Fixed assets</h2><strong>{assets.length}</strong></div>
-              <div className="card"><h2>Active assets</h2><strong>{assets.filter((asset) => asset.status === 'ACTIVE').length}</strong></div>
-              <div className="card"><h2>Book value</h2><strong>{assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0).toFixed(4)}</strong></div>
+            <section className="kpi-row kpi-3" aria-label="Fixed asset figures">
+              <StatTile label="Fixed assets" icon={<Building size={16} />} value={String(assets.length)}
+                foot={<span className="muted">{assets.filter((a) => a.status === 'ACTIVE').length} in service</span>} />
+              <StatTile label="Cost" icon={<CircleDollarSign size={16} />} value={formatAmount(cost)} foot={<span className="muted">Acquisition cost of all assets</span>} />
+              <StatTile label="Book value" icon={<Package size={16} />} value={formatAmount(bookValue)} foot={<span className="muted">Cost less depreciation to date</span>} />
             </section>
-            {can(access, 'createAsset') && (<section className="panel">
-              <h2>Register asset</h2>
-              <form className="form" onSubmit={submitAsset}>
-                <div className="field"><label htmlFor="categoryId">Category ID</label><input id="categoryId" name="categoryId" required /></div>
-                <div className="field"><label htmlFor="assetNumber">Asset number</label><input id="assetNumber" name="assetNumber" required /></div>
-                <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
-                <div className="field"><label htmlFor="acquisitionCost">Acquisition cost</label><input id="acquisitionCost" name="acquisitionCost" type="number" min="0" step="0.0001" required /></div>
-                <div className="field"><label htmlFor="acquisitionDate">Acquisition date</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
-                <div className="field"><label htmlFor="inServiceDate">In-service date</label><input id="inServiceDate" name="inServiceDate" type="date" required /></div>
-                <div className="field"><label htmlFor="residualValue">Residual value</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
-                <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create asset</button></div>
-              </form>
-            </section>)}
+            {mayAddAsset && adding && (
+              <section className="panel">
+                <h2>Register an asset</h2>
+                <form className="form" onSubmit={(e) => void submitAsset(e)}>
+                  <div className="field"><label htmlFor="categoryId">Category ID</label><input id="categoryId" name="categoryId" required /></div>
+                  <div className="field"><label htmlFor="assetNumber">Asset number</label><input id="assetNumber" name="assetNumber" required /></div>
+                  <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
+                  <div className="field"><label htmlFor="acquisitionCost">Acquisition cost</label><input id="acquisitionCost" name="acquisitionCost" type="number" min="0" step="0.0001" required /></div>
+                  <div className="field"><label htmlFor="acquisitionDate">Acquisition date</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
+                  <div className="field"><label htmlFor="inServiceDate">In-service date</label><input id="inServiceDate" name="inServiceDate" type="date" required /></div>
+                  <div className="field"><label htmlFor="residualValue">Residual value</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+                  <div className="actions">
+                    <button className="button" type="submit" disabled={!entityId}>Register asset</button>
+                    <button className="button secondary" type="button" onClick={() => setAdding(false)}>Cancel</button>
+                  </div>
+                </form>
+              </section>
+            )}
+            <section className="panel">
+              <h2>Asset register</h2>
+              {assets.length === 0 ? (
+                <EmptyState icon={Building} title="No fixed assets yet" action={mayAddAsset ? addButton('Register asset') || undefined : undefined}>
+                  Register equipment, vehicles and property to depreciate them each period.
+                </EmptyState>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Number</th><th>Name</th><th>Acquired</th><th className="number">Cost</th><th className="number">Depreciation</th><th className="number">Book value</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {assets.map((a) => {
+                        const [label, tone] = ASSET_STATUS[text(a.status)] ?? [words(a.status), 'tone-neutral'];
+                        return (
+                          <tr key={a.id}>
+                            <td><span className="account-code">{text(a['asset_number'])}</span></td>
+                            <td><strong className="cell-title">{text(a.name)}</strong></td>
+                            <td>{text(a['acquisition_date']).slice(0, 10)}</td>
+                            <td className="number">{amount(a['acquisition_cost'])}</td>
+                            <td className="number">{amount(a['accumulated_depreciation'])}</td>
+                            <td className="number">{amount(a['current_book_value'])}</td>
+                            <td><span className={`state ${tone}`}>{label}</span></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </>
         )}
 
         {section === 'tax' && (
           <section className="panel">
             <h2>Tax summary</h2>
-            <div className="table-wrap"><table><thead><tr><th>Direction</th><th>Taxable amount</th><th>Tax amount</th></tr></thead><tbody>{tax.map((row) => <tr key={String(row['direction'])}><td>{String(row['direction'])}</td><td>{String(row['taxable_amount'])}</td><td>{String(row['tax_amount'])}</td></tr>)}</tbody></table></div>
+            {tax.length === 0 ? (
+              <EmptyState icon={Receipt} title="No tax recorded yet">Tax on posted customer and supplier invoices is summarised here.</EmptyState>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Direction</th><th className="number">Taxable amount</th><th className="number">Tax amount</th></tr></thead>
+                  <tbody>{tax.map((row) => (
+                    <tr key={text(row['direction'])}><td>{words(row['direction'])}</td><td className="number">{amount(row['taxable_amount'])}</td><td className="number">{amount(row['tax_amount'])}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
           </section>
         )}
 
         {section === 'payroll' && (
           <section className="panel">
-            <h2>Payroll</h2>
-            <p>Employee, payroll run, NSSF, withholding tax, and payroll journal endpoints are available through the API.</p>
+            <EmptyState icon={Users} title="Payroll has no screen yet">
+              Employees, payroll runs, NSSF, withholding tax and payroll journals are available through the API.
+            </EmptyState>
           </section>
         )}
 
         {section === 'projects' && (
           <>
-            {can(access, 'manageProjects') && (<section className="panel">
-              <h2>New project</h2>
-              <form className="form" onSubmit={submitProject}>
-                <div className="field"><label htmlFor="code">Project code</label><input id="code" name="code" required /></div>
-                <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
-                <div className="field"><label htmlFor="startDate">Start date</label><input id="startDate" name="startDate" type="date" /></div>
-                <div className="field"><label htmlFor="endDate">End date</label><input id="endDate" name="endDate" type="date" /></div>
-                <div className="field"><label htmlFor="budgetAmount">Budget</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
-                <div className="actions"><button className="button" type="submit" disabled={!entityId}>Create project</button></div>
-              </form>
-            </section>)}
-            {can(access, 'manageProjects') && (<section className="panel">
-              <h2>Record project cost</h2>
-              <form className="form" onSubmit={submitProjectCost}>
-                <div className="field"><label htmlFor="projectId">Project ID</label><input id="projectId" name="projectId" required /></div>
-                <div className="field"><label htmlFor="costDate">Cost date</label><input id="costDate" name="costDate" type="date" required /></div>
-                <div className="field"><label htmlFor="costType">Cost type</label><select id="costType" name="costType"><option value="LABOR">Labor</option><option value="MATERIAL">Material</option><option value="EXPENSE">Expense</option><option value="OTHER">Other</option></select></div>
-                <div className="field"><label htmlFor="amount">Amount</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>
-                <div className="field full"><label htmlFor="documentReference">Document reference</label><input id="documentReference" name="documentReference" /></div>
-                <div className="actions"><button className="button" type="submit" disabled={!entityId}>Record cost</button></div>
-              </form>
-            </section>)}
-            <section className="panel"><h2>Project profitability</h2><div className="table-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Budget</th><th>Actual cost</th></tr></thead><tbody>{projects.map((project) => <tr key={String(project.id)}><td>{String(project['code'])}</td><td>{String(project['name'])}</td><td>{String(project['budget_amount'])}</td><td>{String(project['actual_cost'])}</td></tr>)}</tbody></table></div></section>
+            {mayManageProjects && adding && (
+              <section className="panel">
+                <h2>New project</h2>
+                <form className="form" onSubmit={(e) => void submitProject(e)}>
+                  <div className="field"><label htmlFor="code">Project code</label><input id="code" name="code" required /></div>
+                  <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
+                  <div className="field"><label htmlFor="startDate">Start date</label><input id="startDate" name="startDate" type="date" /></div>
+                  <div className="field"><label htmlFor="endDate">End date</label><input id="endDate" name="endDate" type="date" /></div>
+                  <div className="field"><label htmlFor="budgetAmount">Budget</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+                  <div className="actions">
+                    <button className="button" type="submit" disabled={!entityId}>Create project</button>
+                    <button className="button secondary" type="button" onClick={() => setAdding(false)}>Cancel</button>
+                  </div>
+                </form>
+              </section>
+            )}
+            <section className="panel">
+              <h2>Project profitability</h2>
+              {projects.length === 0 ? (
+                <EmptyState icon={FolderKanban} title="No projects yet" action={mayManageProjects ? addButton('New project') || undefined : undefined}>
+                  Create a project to track its costs against its budget.
+                </EmptyState>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Code</th><th>Name</th><th className="number">Budget</th><th className="number">Actual cost</th><th className="number">Remaining</th></tr></thead>
+                    <tbody>{projects.map((project) => {
+                      const remaining = Number(project['budget_amount'] || 0) - Number(project['actual_cost'] || 0);
+                      return (
+                        <tr key={String(project.id)}>
+                          <td><span className="account-code">{text(project['code'])}</span></td>
+                          <td><strong className="cell-title">{text(project['name'])}</strong></td>
+                          <td className="number">{amount(project['budget_amount'])}</td>
+                          <td className="number">{amount(project['actual_cost'])}</td>
+                          <td className={remaining < 0 ? 'number variance bad' : 'number'}>{formatAmount(remaining)}</td>
+                        </tr>
+                      );
+                    })}</tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+            {mayManageProjects && projects.length > 0 && (
+              <section className="panel">
+                <h2>Record a project cost</h2>
+                <form className="form" onSubmit={(e) => void submitProjectCost(e)}>
+                  <div className="field">
+                    <label htmlFor="projectId">Project</label>
+                    <select id="projectId" name="projectId" required>
+                      <option value="">Choose the project</option>
+                      {projects.map((p) => <option key={String(p.id)} value={String(p.id)}>{text(p['code'])} {text(p['name'])}</option>)}
+                    </select>
+                  </div>
+                  <div className="field"><label htmlFor="costDate">Cost date</label><input id="costDate" name="costDate" type="date" required /></div>
+                  <div className="field"><label htmlFor="costType">Cost type</label><select id="costType" name="costType"><option value="LABOR">Labour</option><option value="MATERIAL">Material</option><option value="EXPENSE">Expense</option><option value="OTHER">Other</option></select></div>
+                  <div className="field"><label htmlFor="amount">Amount</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>
+                  <div className="field full"><label htmlFor="documentReference">Document reference</label><input id="documentReference" name="documentReference" /></div>
+                  <div className="actions"><button className="button" type="submit" disabled={!entityId}>Record cost</button></div>
+                </form>
+              </section>
+            )}
           </>
         )}
 
         {section === 'budgets' && (
           <section className="panel">
-            <h2>Budgets</h2>
-            <p>Annual and periodic budget versions and lines are managed through the API.</p>
+            <EmptyState icon={CircleDollarSign} title="Budgets have no screen yet">
+              Annual and periodic budget versions and their lines are managed through the API.
+            </EmptyState>
           </section>
         )}
       </main>

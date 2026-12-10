@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -94,7 +95,7 @@ export default function PlatformCurrenciesPage() {
     <div className="shell">
       <Sidebar active="platform-currencies" />
       <main className="main">
-        <div className="topbar"><h1>Currency catalogue (platform)</h1></div>
+        <PageHeader screen="platform-currencies" title="Currency catalogue" subtitle="Platform: the currencies every company can choose from." />
 
         <SessionNotice needsEntity={false} />
         {access && !allowed && <p className="error">This screen is for platform operators.</p>}

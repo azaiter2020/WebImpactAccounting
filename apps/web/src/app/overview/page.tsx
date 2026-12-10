@@ -5,10 +5,11 @@ import {
   TrendingUp, TriangleAlert, Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
+import { StatTile } from '../../components/StatTile';
 import { canOpen } from '../../lib/access';
 import { describeStatus, listJournals, type JournalSummary } from '../../lib/journals';
 import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, greeting, profitMargin } from '../../lib/overview';
@@ -39,22 +40,6 @@ function useLoad<T>(run: (() => Promise<T>) | null, deps: readonly unknown[]): L
 const options = (periodId: string, extra: Partial<ReportOptions> = {}): ReportOptions => ({
   periodId, mode: 'PERIOD', date: '', fromDate: '', toDate: '', compareTo: '', includeZero: false, ...extra,
 });
-
-/** A KPI: label, the figure (exact amount on hover), and a line under it. */
-function StatTile({ label, icon, value, exact, foot, loading, error }: {
-  label: string; icon: ReactNode; value: string; exact?: string | undefined; foot?: ReactNode;
-  loading?: boolean; error?: string;
-}) {
-  return (
-    <div className="stat-tile">
-      <div className="stat-label"><span className="stat-icon" aria-hidden="true">{icon}</span>{label}</div>
-      {loading ? <div className="stat-value skeleton" aria-label="Loading">&nbsp;</div>
-        : error ? <div className="stat-error"><TriangleAlert size={14} aria-hidden="true" /> {error}</div>
-          : <div className="stat-value" title={exact}>{value}</div>}
-      {!loading && !error && foot && <div className="stat-foot">{foot}</div>}
-    </div>
-  );
-}
 
 /** "+12.5% vs previous period", coloured by whether up is good. */
 function Delta({ now, before, upIsGood = true }: { now: number; before: number | undefined; upIsGood?: boolean }) {

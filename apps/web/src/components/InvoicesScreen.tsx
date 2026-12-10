@@ -1,7 +1,10 @@
 'use client';
 
+import { FileInput, FileOutput, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { EmptyState } from './EmptyState';
+import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
@@ -23,6 +26,7 @@ const message = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const LINE_TYPES: Record<Kind, string[]> = { ar: ['REVENUE'], ap: ['EXPENSE', 'ASSET'] };
 const TAX_TYPES = ['LIABILITY', 'ASSET'];
+const INVOICE_TONE: Record<string, string> = { DRAFT: 'tone-neutral', POSTED: 'tone-info', PAID: 'tone-success' };
 
 /** Customer invoices (kind 'ar') or supplier invoices ('ap'): enter drafts, post them, see what settled them. */
 export function InvoicesScreen({ kind }: { kind: Kind }) {
@@ -201,31 +205,29 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     return a ? `${a.code} ${a.nameEn}` : (id ?? '');
   };
   const functional = form && totals ? functionalTotal(totals.total, form, baseCurrency) : null;
+  const startNew = () => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); };
 
   return (
     <div className="shell">
       <Sidebar active={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} />
       <main className="main">
-        <div className="topbar">
-          <h1>{t.invoices}</h1>
-          <span className="row-actions">
+        <PageHeader screen={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} title={t.invoices}
+          subtitle={kind === 'ar'
+            ? 'Draft, post and follow the invoices you send, down to what is still owed.'
+            : 'Enter the invoices you receive, post them, and see what is still to pay.'}
+          actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{t.Party}s</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{t.settlements}</Link>
-          </span>
-        </div>
+            {allowed.create && !form && (
+              <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
+                <Plus size={16} aria-hidden="true" /> New invoice
+              </button>
+            )}
+          </>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
-
-        {allowed.create && !form && (
-          <div className="actions">
-            <button className="button" type="button" disabled={!entityId || !baseCurrency}
-              onClick={() => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); }}>
-              New invoice
-            </button>
-          </div>
-        )}
 
         {form && totals && (
           <section className="panel">
@@ -418,21 +420,30 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         )}
 
         <section className="panel">
-          <h2>Invoices</h2>
-          <div className="inline-form">
-            <label htmlFor="inv-status">Status</label>
-            <select id="inv-status" value={filter.status ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, status: e.target.value || undefined }); }}>
-              <option value="">Any</option>
-              {Object.entries(STATUS_TEXT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <label htmlFor="inv-filter-party">{t.Party}</label>
-            <select id="inv-filter-party" value={filter.partyId ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, partyId: e.target.value || undefined }); }}>
-              <option value="">Any</option>
-              {parties.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
-            </select>
+          <div className="toolbar">
+            <h2>Invoices</h2>
+            <div className="toolbar-end inline-form">
+              <label htmlFor="inv-status">Status</label>
+              <select id="inv-status" value={filter.status ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, status: e.target.value || undefined }); }}>
+                <option value="">Any</option>
+                {Object.entries(STATUS_TEXT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <label htmlFor="inv-filter-party">{t.Party}</label>
+              <select id="inv-filter-party" value={filter.partyId ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, partyId: e.target.value || undefined }); }}>
+                <option value="">Any</option>
+                {parties.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
+              </select>
+            </div>
           </div>
           {entityId && !invoices && !error && <p className="empty">Loading the invoices…</p>}
-          {invoices && invoices.length === 0 && <p className="empty">No invoice matches.</p>}
+          {invoices && invoices.length === 0 && (filter.status || filter.partyId
+            ? <p className="empty">No invoice matches these filters.</p>
+            : (
+              <EmptyState icon={kind === 'ar' ? FileOutput : FileInput} title="No invoices yet"
+                action={allowed.create && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> New invoice</button> : undefined}>
+                {kind === 'ar' ? 'Invoices you send to customers appear here once drafted.' : 'Invoices from suppliers appear here once entered.'}
+              </EmptyState>
+            ))}
           {invoices && invoices.length > 0 && (
             <div className="table-wrap">
               <table>
@@ -443,12 +454,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   {invoices.map((i) => (
                     <tr key={i.id}>
                       <td>{i.invoiceDate}</td>
-                      <td>{i.invoiceNumber}</td>
+                      <td><strong className="cell-title">{i.invoiceNumber}</strong></td>
                       <td>{i.partyName}</td>
                       <td className="number">{formatAmount(i.total)} {i.currency}</td>
                       <td className="number">{formatAmount(i.open)}</td>
                       <td>{i.currency === baseCurrency ? '' : i.exchangeRate ?? 'Not given'}</td>
-                      <td><span className="status">{STATUS_TEXT[i.status] ?? i.status}</span></td>
+                      <td><span className={`state ${INVOICE_TONE[i.status] ?? 'tone-neutral'}`}>{STATUS_TEXT[i.status] ?? i.status}</span></td>
                       <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(i.id)}>Open</button></td>
                     </tr>
                   ))}

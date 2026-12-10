@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -118,7 +119,8 @@ export default function FxRevaluationPage() {
     <div className="shell">
       <Sidebar active="fx-revaluation" />
       <main className="main">
-        <div className="topbar"><h1>FX revaluation</h1><a className="button secondary" href="/periods">Periods</a></div>
+        <PageHeader screen="fx-revaluation" title="FX revaluation" subtitle="Revalue foreign-currency balances at period end, and set the accounts for realized and unrealized differences."
+          actions={<a className="button secondary" href="/periods">Periods</a>} />
 
         <SessionNotice />
         {error && (

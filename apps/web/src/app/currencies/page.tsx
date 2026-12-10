@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -53,7 +54,7 @@ export default function CurrenciesPage() {
     <div className="shell">
       <Sidebar active="currencies" />
       <main className="main">
-        <div className="topbar"><h1>Currencies</h1></div>
+        <PageHeader screen="currencies" title="Currencies" subtitle="The currencies this company trades in, chosen from the platform's catalogue." />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}

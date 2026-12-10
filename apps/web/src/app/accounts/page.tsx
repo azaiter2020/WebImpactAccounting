@@ -2,6 +2,7 @@
 
 import { ChevronRight, ListTree, Pencil, Plus, Search, X } from 'lucide-react';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
@@ -149,17 +150,13 @@ export default function AccountsPage() {
     <div className="shell">
       <Sidebar active="accounts" />
       <main className="main">
-        <div className="topbar">
-          <div>
-            <h1>Chart of accounts</h1>
-            {accounts && <p className="subtitle">{counts.ALL} {showInactive ? '' : 'active '}account{counts.ALL === 1 ? '' : 's'}{inactive > 0 && !showInactive ? ` · ${inactive} inactive hidden` : ''}</p>}
-          </div>
-          {manage && accounts && !creating && (
-            <div className="topbar-actions">
-              <button type="button" className="button" onClick={() => startCreate()}><Plus size={17} aria-hidden="true" /> New account</button>
-            </div>
-          )}
-        </div>
+        <PageHeader screen="accounts" title="Chart of accounts"
+          subtitle={accounts
+            ? `${counts.ALL} ${showInactive ? '' : 'active '}account${counts.ALL === 1 ? '' : 's'}${inactive > 0 && !showInactive ? ` · ${inactive} inactive hidden` : ''}`
+            : 'The ledger accounts, their hierarchy and how each is reported.'}
+          actions={manage && accounts && !creating
+            ? <button type="button" className="button" onClick={() => startCreate()}><Plus size={16} aria-hidden="true" /> New account</button>
+            : undefined} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}

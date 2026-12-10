@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -198,7 +199,8 @@ export default function FiscalYearsPage() {
     <div className="shell">
       <Sidebar active="fiscal-years" />
       <main className="main">
-        <div className="topbar"><h1>Fiscal years</h1><a className="button secondary" href="/periods">Periods</a></div>
+        <PageHeader screen="fiscal-years" title="Fiscal years" subtitle="The entity's financial years and their periods: create, close at year end, and lock."
+          actions={<a className="button secondary" href="/periods">Periods</a>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}

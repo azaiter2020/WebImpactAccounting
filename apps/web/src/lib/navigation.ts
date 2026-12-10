@@ -4,8 +4,8 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, BookOpen, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
-  FileInput, FileOutput, Globe, HandCoins, Landmark, Layers, LayoutDashboard, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
+  ArrowLeftRight, Bell, BookOpen, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
+  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
   Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
@@ -111,6 +111,13 @@ export function visibleSections(active: string, access: Access | null): NavSecti
   return SECTIONS
     .map((section) => ({ ...section, links: section.links.filter(visible) }))
     .filter((section) => section.links.length > 0);
+}
+
+/** The screen's menu icon (screens outside the menu have their own). */
+export function screenIcon(key: SidebarKey): LucideIcon {
+  if (key === 'notifications') return Bell;
+  if (key === 'account') return KeyRound;
+  return SECTIONS.flatMap((s) => s.links).find((l) => l.key === key)?.icon ?? LayoutDashboard;
 }
 
 /** Where the current screen sits, for the header's breadcrumb. */

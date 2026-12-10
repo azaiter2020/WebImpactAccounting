@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breadcrumb, searchScreens, SECTIONS, visibleSections } from './navigation';
+import { breadcrumb, screenIcon, searchScreens, SECTIONS, visibleSections } from './navigation';
 
 const labels = (matches: { link: { label: string } }[]) => matches.map((m) => m.link.label);
 
@@ -47,5 +47,13 @@ describe('searchScreens', () => {
     expect(labels(searchScreens(SECTIONS, 'supplier inv'))).toEqual(['Supplier invoices']);
     expect(labels(searchScreens(SECTIONS, 'reports tb'))).toEqual(['Trial balance']);
     expect(searchScreens(SECTIONS, 'zzz')).toEqual([]);
+  });
+});
+
+describe('screenIcon', () => {
+  it('gives the menu icon of a screen, and icons for screens outside the menu', () => {
+    const journals = SECTIONS.flatMap((s) => s.links).find((l) => l.key === 'journals')!;
+    expect(screenIcon('journals')).toBe(journals.icon);
+    expect(screenIcon('notifications')).not.toBe(screenIcon('account'));
   });
 });

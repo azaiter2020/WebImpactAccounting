@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
@@ -97,7 +98,8 @@ export default function ExternalAuditorsPage() {
     <div className="shell">
       <Sidebar active="external-auditors" />
       <main className="main">
-        <div className="topbar"><h1>External auditors</h1><a className="button secondary" href="/periods">Periods</a></div>
+        <PageHeader screen="external-auditors" title="External auditors" subtitle="Time-limited, read-only access for the company's auditors, who also approve unlocking periods."
+          actions={<a className="button secondary" href="/periods">Periods</a>} />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}

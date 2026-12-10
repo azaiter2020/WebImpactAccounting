@@ -1,7 +1,10 @@
 'use client';
 
+import { CalendarCheck, CalendarClock, CalendarRange, FileClock } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
+import { PageHeader } from '../../components/PageHeader';
+import { StatTile } from '../../components/StatTile';
 import { ReopenRequestPanel } from '../../components/ReopenRequestPanel';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
@@ -170,17 +173,16 @@ export default function PeriodsPage() {
     <div className="shell">
       <Sidebar active="periods" />
       <main className="main">
-        <div className="topbar">
-          <h1>Accounting periods</h1>
-          <div className="topbar-actions">
-            {overdue.length > 0 && <span className="status warning">{overdue.length} to close</span>}
-            <a className="button secondary" href="/fiscal-years">Fiscal years</a>
-          </div>
-        </div>
-        <section className="cards">
-          <div className="card"><h2>Open for posting</h2><strong>{open.length}</strong></div>
-          <div className="card"><h2>Ended, still open</h2><strong>{overdue.length}</strong></div>
-          <div className="card"><h2>Unposted journals in open periods</h2><strong>{openUnposted}</strong></div>
+        <PageHeader screen="periods" title="Accounting periods"
+          subtitle="Open, close and lock the entity's periods, with the close checklist and reopening approvals."
+          actions={<a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> Fiscal years</a>} />
+        <section className="kpi-row kpi-3" aria-label="Period figures">
+          <StatTile label="Open for posting" icon={<CalendarCheck size={16} />} value={String(open.length)}
+            foot={<span className="muted">Open or soft-closed</span>} />
+          <StatTile label="Ended, still open" icon={<CalendarClock size={16} />} value={String(overdue.length)}
+            foot={overdue.length > 0 ? <span className="delta bad">Due to be closed</span> : <span className="muted">Nothing overdue</span>} />
+          <StatTile label="Unposted journals" icon={<FileClock size={16} />} value={String(openUnposted)}
+            foot={<span className="muted">In open periods</span>} />
         </section>
 
         <SessionNotice />

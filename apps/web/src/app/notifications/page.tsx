@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -62,10 +63,7 @@ export default function NotificationsPage() {
     <div className="shell">
       <Sidebar active="notifications" unread={unreadCount} />
       <main className="main">
-        <div className="topbar">
-          <h1>Notifications</h1>
-          <span className="status">{unreadCount} unread</span>
-        </div>
+        <PageHeader screen="notifications" title="Notifications" subtitle={unreadCount > 0 ? `${unreadCount} unread: approvals and requests that need you.` : 'Approvals and requests that need you.'} />
         <section className="panel">
           <div className="toolbar">
             <div className="tabs" role="tablist" aria-label="Show">

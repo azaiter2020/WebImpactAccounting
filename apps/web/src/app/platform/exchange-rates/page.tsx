@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { RateFeedPanel } from '../../../components/RateFeedPanel';
+import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -115,7 +116,8 @@ export default function SharedRatesPage() {
     <div className="shell">
       <Sidebar active="platform-rates" />
       <main className="main">
-        <div className="topbar"><h1>Shared exchange rates</h1><a className="button secondary" href="/exchange-rates">Company rates</a></div>
+        <PageHeader screen="platform-rates" title="Shared exchange rates" subtitle="Platform: central-bank rates loaded by the feed, shared with every company."
+          actions={<a className="button secondary" href="/exchange-rates">Company rates</a>} />
 
         <SessionNotice needsEntity={false} />
         {access && !allowed && <p className="error">This screen is for platform operators.</p>}

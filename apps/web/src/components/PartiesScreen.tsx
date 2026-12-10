@@ -1,7 +1,10 @@
 'use client';
 
+import { Contact, Pencil, Plus, Search, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { EmptyState } from './EmptyState';
+import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
@@ -27,6 +30,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [showInactive, setShowInactive] = useState(false);
+  const [query, setQuery] = useState('');
   /** The party being edited (null: a new one), or no form open. */
   const [editing, setEditing] = useState<{ record: PartyRecord | null; form: PartyForm } | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -121,7 +125,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   }
 
   const missing = partiesWithoutAccount(records);
-  const shown = records.filter((r) => showInactive || r.is_active);
+  const needle = query.trim().toLowerCase();
+  const shown = records.filter((r) => (showInactive || r.is_active)
+    && (!needle || [r.code, r.name, r.email ?? ''].some((v) => v.toLowerCase().includes(needle))));
   const accountName = (id: string | null) => {
     const account = accounts.find((a) => a.id === id);
     return account ? `${account.code} ${account.nameEn}` : id ? 'Not an active account' : '-';
@@ -140,19 +146,17 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
     <div className="shell">
       <Sidebar active={kind} />
       <main className="main">
-        <div className="topbar">
-          <h1>{kind === 'ar' ? 'Accounts Receivable' : 'Accounts Payable'}</h1>
-          <span className="status">{kind.toUpperCase()}</span>
-        </div>
-        <SessionNotice />
-        <section className="panel">
-          <div className="actions">
+        <PageHeader screen={kind} title={`${t.Party}s`}
+          subtitle={kind === 'ar'
+            ? 'The people and companies you invoice, with their receivable account, terms and credit limit.'
+            : 'The people and companies you buy from, with their payable account, terms and withholding tax.'}
+          actions={<>
             <Link className="button secondary" href={`/${kind}/invoices`}>{t.invoices}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{t.settlements}</Link>
-            {canCreate && <button className="button" type="button" onClick={() => open(null)} disabled={!entityId}>New {t.party}</button>}
-          </div>
-          {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
-        </section>
+            {canCreate && <button className="button" type="button" onClick={() => open(null)} disabled={!entityId}><Plus size={16} aria-hidden="true" /> New {t.party}</button>}
+          </>} />
+        <SessionNotice />
+        {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
 
         {canEdit && missing.length > 0 && !editing && (
           <section className="panel">
@@ -226,33 +230,50 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         )}
 
         <section className="panel">
-          <h2>{t.Party}s</h2>
-          <label className="inline-form">
-            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
-          </label>
+          <div className="toolbar">
+            <h2>{t.Party}s <span className="tab-count">{shown.length}</span></h2>
+            <div className="toolbar-end">
+              <label className="check-label">
+                <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
+              </label>
+              <div className="search-input">
+                <Search size={16} aria-hidden="true" />
+                <input type="search" placeholder="Search code, name or email" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={`Search ${t.parties}`} />
+              </div>
+            </div>
+          </div>
           {loadError && <p className="error">{loadError}</p>}
+          {records.length === 0 && !loadError ? (
+            <EmptyState icon={kind === 'ar' ? Contact : Truck} title={`No ${t.parties} yet`}
+              action={canCreate ? <button className="button" type="button" onClick={() => open(null)} disabled={!entityId}><Plus size={16} aria-hidden="true" /> New {t.party}</button> : undefined}>
+              {kind === 'ar' ? 'Add a customer to start invoicing and recording receipts.' : 'Add a supplier to record their invoices and pay them.'}
+            </EmptyState>
+          ) : (
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Code</th><th>Name</th><th>Currency</th><th>{t.account === 'receivable' ? 'Receivable' : 'Payable'} account</th><th>Terms</th><th>{p.extraLabel}</th><th>Status</th><th /></tr>
+                <tr><th>Code</th><th>Name</th><th>Currency</th><th>{t.account === 'receivable' ? 'Receivable' : 'Payable'} account</th><th>Terms</th><th className="number">{p.extraLabel}</th><th>Status</th><th /></tr>
               </thead>
               <tbody>
-                {shown.length === 0 && <tr><td colSpan={8} className="empty">No {t.parties} yet.</td></tr>}
+                {shown.length === 0 && <tr><td colSpan={8} className="empty">No {t.party} matches.</td></tr>}
                 {shown.map((r) => (
                   <tr key={r.id}>
-                    <td>{r.code}</td>
-                    <td>{r.name}{r.email && <div className="muted">{r.email}</div>}</td>
-                    <td>{r.currency || '-'}</td>
-                    <td>{r.account_id ? accountName(r.account_id) : <span className="warning-text">None: needed for documents</span>}</td>
+                    <td><span className="account-code">{r.code}</span></td>
+                    <td><strong className="cell-title">{r.name}</strong>{r.email && <div className="muted">{r.email}</div>}</td>
+                    <td>{r.currency || '—'}</td>
+                    <td>{r.account_id ? accountName(r.account_id) : <span className="tag warn">None: needed for documents</span>}</td>
                     <td>{r.payment_term_days} days</td>
-                    <td>{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
-                    <td><span className="status">{r.is_active ? 'Active' : 'Inactive'}</span></td>
-                    <td className="row-actions">{canEdit && <button className="link-button" type="button" onClick={() => open(r)}>Edit</button>}</td>
+                    <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
+                    <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? 'Active' : 'Inactive'}</span></td>
+                    <td className="row-actions">{canEdit && (
+                      <button className="icon-button" type="button" onClick={() => open(r)} title={`Edit ${r.code}`} aria-label={`Edit ${r.code}`}><Pencil size={16} aria-hidden="true" /></button>
+                    )}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          )}
         </section>
       </main>
     </div>

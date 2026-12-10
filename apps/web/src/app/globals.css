@@ -257,14 +257,21 @@ kbd {
 /* ── Page header ───────────────────────────────────────────── */
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
 .topbar h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
+.page-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.page-title .subtitle { margin-top: 2px; }
+.page-icon {
+  flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px;
+  background: linear-gradient(135deg, var(--brand-50), var(--brand-100)); color: var(--brand-600);
+  box-shadow: inset 0 0 0 1px var(--brand-100);
+}
 .topbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 
 /* ── Cards and panels ──────────────────────────────────────── */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; box-shadow: var(--shadow-xs); }
-.card h2 { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
-.card strong { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 4px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; box-shadow: var(--shadow-xs); display: grid; gap: 6px; align-content: start; }
+.card h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+.card strong { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px 22px; margin-top: 16px; box-shadow: var(--shadow-xs); }
 .panel:first-child { margin-top: 0; }
 .panel h2 { margin: 0 0 14px; }
@@ -316,6 +323,11 @@ a.button { text-decoration: none; }
 .link-button:hover { text-decoration: underline; }
 button.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; text-align: start; }
 .row-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+/* As a table cell it stays a cell (a flex td loses its row border); its buttons sit in a line at the end. */
+td.row-actions { display: table-cell; text-align: end; white-space: nowrap; }
+td.row-actions > * { vertical-align: middle; }
+td.row-actions > * + * { margin-inline-start: 6px; }
+.accounts-table td.row-actions > * + * { margin-inline-start: 2px; }
 .row-actions .button, .step-actions .button { padding: 5px 10px; min-height: 32px; font-size: 13px; }
 
 /* ── Tabs ──────────────────────────────────────────────────── */
@@ -348,6 +360,17 @@ tr.muted td { color: var(--gray-400); }
 }
 .status::before, .state::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; opacity: 0.8; }
 .status.warning { background: var(--warning-50); color: var(--warning-700); margin-inline-start: 6px; }
+/* Status pills by tone, for any record's status (the dot and label carry it, not colour alone). */
+.state.tone-neutral { background: var(--gray-100); color: var(--gray-600); }
+.state.tone-info { background: var(--info-50); color: var(--info-700); }
+.state.tone-success { background: var(--success-50); color: var(--success-700); }
+.state.tone-warning { background: var(--warning-50); color: var(--warning-700); }
+.state.tone-danger { background: var(--danger-50); color: var(--danger-700); }
+.toolbar > h2 { margin: 0; }
+.section-tabs { margin-bottom: 16px; }
+.toolbar-end select { width: auto; min-width: 140px; max-width: 260px; }
+.cell-title { font-weight: 600; }
+.button svg { flex: 0 0 auto; }
 .state-future { background: var(--gray-100); color: var(--gray-600); }
 .state-open { background: var(--success-50); color: var(--success-700); }
 .state-soft_close { background: var(--info-50); color: var(--info-700); }
@@ -647,7 +670,9 @@ td.variance.bad { color: var(--danger-700); }
 
 /* ── Overview ──────────────────────────────────────────────── */
 .kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
-@media (max-width: 1280px) { .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi-row.kpi-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1280px) { .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi-row.kpi-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .kpi-row.kpi-3 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .kpi-row { grid-template-columns: minmax(0, 1fr); } }
 .stat-tile {
   display: grid; gap: 6px; align-content: start; padding: 18px 20px; min-height: 124px;

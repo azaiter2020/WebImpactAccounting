@@ -1,6 +1,8 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
@@ -168,16 +170,14 @@ export default function UsersPage() {
     <div className="shell">
       <Sidebar active="users" />
       <main className="main">
-        <div className="topbar">
-          <h1>Users</h1>
-          <div className="topbar-actions">
+        <PageHeader screen="users" title="Users" subtitle="The people who can sign in to this company, and the roles that decide what they can do."
+          actions={<>
             <a className="button secondary" href="/external-auditors">External auditors</a>
             {allowed.create && (
               <button className="button" type="button" disabled={!token} onClick={() => { setAdding((a) => !a); setError(''); setNotice(''); }}
-                aria-expanded={adding}>New user</button>
+                aria-expanded={adding}><Plus size={16} aria-hidden="true" /> New user</button>
             )}
-          </div>
-        </div>
+          </>} />
 
         <SessionNotice needsEntity={false} />
         {error && (

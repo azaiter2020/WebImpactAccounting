@@ -1,6 +1,8 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -215,12 +217,11 @@ export default function JournalsPage() {
     <div className="shell">
       <Sidebar active="journals" />
       <main className="main">
-        <div className="topbar">
-          <h1>Journals</h1>
-          {can(access, 'createJournal') && !editor && (
-            <button className="button" type="button" disabled={!token || !entityId || busy} onClick={() => void startNew()}>New journal</button>
-          )}
-        </div>
+        <PageHeader screen="journals" title="Journals"
+          subtitle="Manual journals and those posted from the subledgers: prepare, submit, approve, post and reverse."
+          actions={can(access, 'createJournal') && !editor
+            ? <button className="button" type="button" disabled={!token || !entityId || busy} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> New journal</button>
+            : undefined} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
