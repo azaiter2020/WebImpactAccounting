@@ -19,6 +19,7 @@ import { resolveReportWindow } from './report-windows.js';
 import { statementLayoutRoutes } from './statement-layout-routes.js';
 import { statementRunRoutes } from './statement-run-routes.js';
 import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
+import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 
@@ -2265,4 +2266,5 @@ export async function accountingRoutes(fastify: any) {
   await statementRunRoutes(fastify);
   await fxRevaluationRoutes(fastify);
   await accountRoutes(fastify);
+  await coaTransferRoutes(fastify);
 }

@@ -1,8 +1,10 @@
 'use client';
 
-import { ChevronRight, ListTree, Pencil, Plus, Search, X } from 'lucide-react';
+import { ChevronRight, Download, ListTree, Pencil, Plus, Search, Upload, X } from 'lucide-react';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChartImportPanel } from '../../components/ChartImportPanel';
 import { PageHeader } from '../../components/PageHeader';
+import { chartFileName, exportChart } from '../../lib/coa-transfer';
 import { Sidebar } from '../../components/Sidebar';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
@@ -57,7 +59,7 @@ function ParentSelect({ id, accounts, type, accountId, value, onChange }: {
 }
 
 export default function AccountsPage() {
-  const { token, entityId, access } = useSession();
+  const { token, entityId, access, session } = useSession();
   const manage = can(access, 'manageAccounts');
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
@@ -69,6 +71,26 @@ export default function AccountsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [importing, setImporting] = useState(false);
+
+  async function downloadChart() {
+    setBusy(true);
+    setError('');
+    try {
+      const { csv } = await exportChart(token, entityId);
+      const blob = new globalThis.Blob([String.fromCharCode(0xfeff), csv], { type: 'text/csv;charset=utf-8' });
+      const url = globalThis.URL.createObjectURL(blob);
+      const link = globalThis.document.createElement('a');
+      link.href = url;
+      link.download = chartFileName(session?.entityName, localToday(new Date()));
+      link.click();
+      globalThis.URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(message(e, 'Unable to export the chart of accounts'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     if (!token || !entityId) return;
@@ -154,13 +176,21 @@ export default function AccountsPage() {
           subtitle={accounts
             ? `${counts.ALL} ${showInactive ? '' : 'active '}account${counts.ALL === 1 ? '' : 's'}${inactive > 0 && !showInactive ? ` · ${inactive} inactive hidden` : ''}`
             : 'The ledger accounts, their hierarchy and how each is reported.'}
-          actions={manage && accounts && !creating
-            ? <button type="button" className="button" onClick={() => startCreate()}><Plus size={16} aria-hidden="true" /> New account</button>
-            : undefined} />
+          actions={accounts && accounts.length > 0 ? <>
+            <button type="button" className="button secondary" disabled={busy} onClick={() => void downloadChart()}><Download size={16} aria-hidden="true" /> Export CSV</button>
+            {manage && !importing && <button type="button" className="button secondary" onClick={() => { setImporting(true); setCreating(null); setNotice(''); }}><Upload size={16} aria-hidden="true" /> Import</button>}
+            {manage && !creating && <button type="button" className="button" onClick={() => startCreate()}><Plus size={16} aria-hidden="true" /> New account</button>}
+          </> : undefined} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
+
+        {manage && accounts && (importing || accounts.length === 0) && !creating && (
+          <ChartImportPanel token={token} entityId={entityId} chartIsEmpty={accounts.length === 0}
+            onCancel={accounts.length > 0 ? () => setImporting(false) : undefined}
+            onDone={(created) => { setImporting(false); setNotice(`${created} account${created === 1 ? ' was' : 's were'} added.`); void load(); }} />
+        )}
 
         {creating && accounts && (
           <section className="panel">
@@ -251,8 +281,10 @@ export default function AccountsPage() {
             <div className="empty-state">
               <span className="empty-icon"><ListTree size={26} aria-hidden="true" /></span>
               <h3>No accounts yet</h3>
-              <p>Every journal, invoice and report posts to the chart of accounts. Start with the main headings (assets, liabilities, equity, revenue, expenses) and add accounts under them.</p>
-              {manage && !creating && <button type="button" className="button" onClick={() => startCreate()}><Plus size={17} aria-hidden="true" /> Create the first account</button>}
+              <p>Every journal, invoice and report posts to the chart of accounts. {manage
+                ? 'Start from a template above, or build it yourself from the main headings (assets, liabilities, equity, revenue, expenses) down.'
+                : 'Someone who manages the chart sets it up.'}</p>
+              {manage && !creating && <button type="button" className="button secondary" onClick={() => startCreate()}><Plus size={17} aria-hidden="true" /> Create the first account by hand</button>}
             </div>
           )}
           {accounts && accounts.length > 0 && rows.length === 0 && <p className="empty">No account matches.</p>}
