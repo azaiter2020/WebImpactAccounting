@@ -180,3 +180,18 @@ describe('editing draft invoices', () => {
     await expect(deleteInvoice('tok', 'e1', 'ar', 'd1', fetcher)).rejects.toThrow('only a draft can be changed or deleted');
   });
 });
+
+describe('in Arabic', () => {
+  it('explains invoice and settlement problems and names statuses and methods in Arabic; English unchanged', async () => {
+    const lib = await import('./ar-ap');
+    const form = { ...lib.newInvoiceForm('2026-12-10', 'LBP'), partyId: '' };
+    expect(lib.invoiceFormProblem(form, 'ar', [], 'LBP', 'ar')).toBe('اختر العميل.');
+    expect(lib.invoiceFormProblem(form, 'ap', [], 'LBP', 'ar')).toBe('اختر المورد.');
+    expect(lib.invoiceFormProblem(form, 'ar', [], 'LBP')).toBe('Choose the customer.');
+    expect(lib.rateProblem({ rate: '', rateId: null, recordedRate: null }, 'USD', 'LBP', true, 'ar')).toBe('أدخل سعر الصرف: كم تساوي وحدة USD بـLBP.');
+    expect(lib.settlementFormProblem('ap', lib.newSettlementForm('2026-12-10'), [], undefined, 'LBP', 'ar')).toBe('اختر المورد.');
+    expect(lib.invoiceStatusLabel('PAID', 'ar')).toBe('مدفوعة');
+    expect(lib.paymentMethodLabel('CHEQUE', 'ar')).toBe('شيك');
+    expect(lib.paymentMethodLabel('BARTER', 'ar')).toBe('BARTER');
+  });
+});

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { RateField as Rate } from '../lib/ar-ap';
 import { suggestRate, type SuggestedRate } from '../lib/journals';
+import { useLocale } from './LocaleProvider';
 
 /**
  * The exchange rate a document states (1 `currency` in `baseCurrency`). The
@@ -21,6 +22,7 @@ export function RateField({ id, token, currency, baseCurrency, date, value, onCh
   required?: boolean;
 }) {
   const [offer, setOffer] = useState<SuggestedRate | null>(null);
+  const { t } = useLocale();
 
   useEffect(() => {
     setOffer(null);
@@ -34,28 +36,28 @@ export function RateField({ id, token, currency, baseCurrency, date, value, onCh
   const offered = offer ? String(offer.rate) : null;
   return (
     <div className="field">
-      <label htmlFor={id}>Exchange rate: 1 {currency} in {baseCurrency}</label>
+      <label htmlFor={id}>{t('rf.label', { currency, base: baseCurrency })}</label>
       <input
         id={id}
         inputMode="decimal"
         required={required}
-        placeholder={required ? '' : 'Or let the approver give it'}
+        placeholder={required ? '' : t('rf.approver')}
         value={value.rate}
         onChange={(e) => onChange({ ...value, rate: e.target.value })}
       />
       {offer && offered !== value.rate && (
         <span className="muted">
-          Recorded: {offered} ({offer.rateType.toLowerCase()}, {offer.effectiveAt.slice(0, 10)}).{' '}
+          {t('rf.recorded', { rate: offered ?? '', type: offer.rateType.toLowerCase(), date: offer.effectiveAt.slice(0, 10) })}{' '}
           <button
             className="link-button"
             type="button"
             onClick={() => onChange({ rate: offered!, rateId: offer.id ?? null, recordedRate: offered })}
           >
-            Use it
+            {t('rf.useIt')}
           </button>
         </span>
       )}
-      {value.rateId && offered === value.rate && <span className="muted">The recorded {offer?.rateType.toLowerCase()} rate of {offer?.effectiveAt.slice(0, 10)}.</span>}
+      {value.rateId && offered === value.rate && <span className="muted">{t('rf.recordedNote', { type: offer?.rateType.toLowerCase() ?? '', date: offer?.effectiveAt.slice(0, 10) ?? '' })}</span>}
     </div>
   );
 }

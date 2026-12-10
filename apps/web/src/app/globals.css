@@ -640,7 +640,7 @@ tr.context-row .type-pill, tr.context-row .tag { opacity: 0.6; }
 .accounts-table td:last-child { width: 1%; }
 .accounts-table .row-actions { flex-wrap: nowrap; gap: 2px; }
 .accounts-table tbody td { padding-top: 9px; padding-bottom: 9px; }
-.form > .full, .form > fieldset.full { grid-column: 1 / -1; }
+.form > .full, .form > fieldset.full, .form > .full-line { grid-column: 1 / -1; }
 .edit-form > p.note { margin: 0; }
 @media (max-width: 900px) { .search-input input[type="search"] { width: 100%; } }
 

@@ -4,11 +4,12 @@ import { FileInput, FileOutput, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, newInvoiceForm, noRate,
   postInvoice, rateProblem, statedRate, updateInvoice,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate,
@@ -32,6 +33,7 @@ const INVOICE_TONE: Record<string, string> = { DRAFT: 'tone-neutral', POSTED: 't
 export function InvoicesScreen({ kind }: { kind: Kind }) {
   const t = KIND_TEXT[kind];
   const { token, entityId, access, session } = useSession();
+  const { locale, t: tr } = useLocale();
   const userId = session?.user?.id ?? null;
   const allowed = {
     create: can(access, kind === 'ar' ? 'createArInvoice' : 'createApInvoice'),
@@ -108,7 +110,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency) : null;
+  const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency, locale) : null;
   const totals = form ? invoiceTotals(form) : null;
   const edit = (change: Partial<InvoiceForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   const editLine = (index: number, change: Partial<InvoiceLineForm>) =>
@@ -133,8 +135,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         ? await updateInvoice(token, entityId, kind, editingId, invoiceRequest(form, kind, parties, baseCurrency, null))
         : await createInvoice(token, entityId, kind, invoiceRequest(form, kind, parties, baseCurrency, formKey));
       setNotice(editingId
-        ? `Saved your changes to draft invoice ${saved.invoice_number}. Another user posts it: whoever last edited an invoice cannot post it.`
-        : `Saved draft invoice ${saved.invoice_number}. ${allowed.post ? 'Another user posts it' : 'An approver posts it'}: the person who entered an invoice cannot post it.`);
+        ? tr('inv.savedEdit', { number: saved.invoice_number })
+        : tr('inv.savedNew', { number: saved.invoice_number, who: tr(allowed.post ? 'inv.anotherUser' : 'inv.anApprover') }));
       setForm(null);
       setEditingId(null);
       setSubmitted(false);
@@ -168,7 +170,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     setNotice('');
     try {
       await deleteInvoice(token, entityId, kind, invoice.id);
-      setNotice(`Deleted draft invoice ${invoice.invoiceNumber}.`);
+      setNotice(tr('inv.deleted', { number: invoice.invoiceNumber }));
       setSelected(null);
       setConfirmDelete(false);
       await reload();
@@ -181,14 +183,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
   async function post(invoice: InvoiceDetail) {
     const needsRate = invoice.currency !== baseCurrency && invoice.exchangeRate === null;
-    const rateIssue = needsRate ? rateProblem(postRate, invoice.currency, baseCurrency, true) : null;
+    const rateIssue = needsRate ? rateProblem(postRate, invoice.currency, baseCurrency, true, locale) : null;
     if (rateIssue) { setError(rateIssue); return; }
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const posted = await postInvoice(token, entityId, kind, invoice.id, needsRate ? statedRate(postRate, invoice.currency, baseCurrency) : {});
-      setNotice(`Posted invoice ${invoice.invoiceNumber}${invoice.currency !== baseCurrency ? ` at ${posted.exchangeRate}` : ''}.`);
+      setNotice(invoice.currency !== baseCurrency ? tr('inv.postedAt', { number: invoice.invoiceNumber, rate: posted.exchangeRate ?? '' }) : tr('inv.posted', { number: invoice.invoiceNumber }));
       await reload();
       await open(invoice.id);
     } catch (e) {
@@ -202,9 +204,10 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const taxAccounts = accounts.filter((a) => TAX_TYPES.includes(a.accountType));
   const accountName = (id: string | null) => {
     const a = accounts.find((x) => x.id === id);
-    return a ? `${a.code} ${a.nameEn}` : (id ?? '');
+    return a ? `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}` : (id ?? '');
   };
   const functional = form && totals ? functionalTotal(totals.total, form, baseCurrency) : null;
+  const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const startNew = () => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); };
 
   return (
@@ -213,11 +216,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       <main className="main">
         <PageHeader screen={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} title={t.invoices}
           actions={<>
-            <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{t.Party}s</Link>
-            <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{t.settlements}</Link>
+            <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
+            <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{tr(`inv.${kind}.settlements`)}</Link>
             {allowed.create && !form && (
               <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
-                <Plus size={16} aria-hidden="true" /> New invoice
+                <Plus size={16} aria-hidden="true" /> {tr('inv.new')}
               </button>
             )}
           </>} />
@@ -228,36 +231,36 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
         {form && totals && (
           <section className="panel">
-            <h2>{editingId ? `Edit draft invoice ${form.invoiceNumber}` : `New ${t.party} invoice`}</h2>
+            <h2>{editingId ? tr('inv.editTitle', { number: form.invoiceNumber }) : tr(`inv.${kind}.newTitle`)}</h2>
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
-                <label htmlFor="inv-party">{t.Party}</label>
+                <label htmlFor="inv-party">{tr(`inv.${kind}.party`)}</label>
                 <select id="inv-party" required value={form.partyId} onChange={(e) => chooseParty(e.target.value)}>
-                  <option value="">Choose a {t.party}</option>
+                  <option value="">{tr(`inv.${kind}.chooseParty`)}</option>
                   {parties.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
                 </select>
-                {parties.length === 0 && <span className="muted">No {t.parties} yet: <Link href={kind === 'ar' ? '/ar' : '/ap'}>add one</Link>.</span>}
+                {parties.length === 0 && <span className="muted">{tr(`inv.${kind}.noParties`)} <Link href={kind === 'ar' ? '/ar' : '/ap'}>{tr('inv.addOne')}</Link>.</span>}
               </div>
               <div className="field">
-                <label htmlFor="inv-number">Invoice number</label>
+                <label htmlFor="inv-number">{tr('inv.number')}</label>
                 <input id="inv-number" required maxLength={100} value={form.invoiceNumber} onChange={(e) => edit({ invoiceNumber: e.target.value })} />
               </div>
               {kind === 'ap' && (
                 <div className="field">
-                  <label htmlFor="inv-ref">Supplier&apos;s reference</label>
+                  <label htmlFor="inv-ref">{tr('inv.supplierRef')}</label>
                   <input id="inv-ref" maxLength={255} value={form.supplierReference} onChange={(e) => edit({ supplierReference: e.target.value })} />
                 </div>
               )}
               <div className="field">
-                <label htmlFor="inv-date">Invoice date</label>
+                <label htmlFor="inv-date">{tr('inv.date')}</label>
                 <input id="inv-date" type="date" required value={form.invoiceDate} onChange={(e) => edit({ invoiceDate: e.target.value })} />
               </div>
               <div className="field">
-                <label htmlFor="inv-due">Due date</label>
+                <label htmlFor="inv-due">{tr('inv.due')}</label>
                 <input id="inv-due" type="date" required value={form.dueDate} onChange={(e) => edit({ dueDate: e.target.value })} />
               </div>
               <div className="field">
-                <label htmlFor="inv-currency">Currency</label>
+                <label htmlFor="inv-currency">{tr('inv.currency')}</label>
                 <select id="inv-currency" value={form.currency} onChange={(e) => edit({ currency: e.target.value, rate: noRate() })}>
                   {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>)}
                 </select>
@@ -269,8 +272,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>Description</th><th className="number">Quantity</th><th className="number">Price</th><th className="number">Tax</th>
-                      <th>{kind === 'ar' ? 'Revenue' : 'Expense'} account</th><th className="number">Line total</th><th aria-label="Actions" />
+                      <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th>
+                      <th>{tr(`inv.${kind}.lineAccount`)}</th><th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
                     </tr>
                   </thead>
                   <tbody>
@@ -278,20 +281,20 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                       const amounts = totals.lines[index];
                       return (
                         <tr key={index}>
-                          <td><input aria-label={`Line ${index + 1} description`} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
-                          <td><input aria-label={`Line ${index + 1} quantity`} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
-                          <td><input aria-label={`Line ${index + 1} price`} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
-                          <td><input aria-label={`Line ${index + 1} tax`} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
+                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.description') })} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
+                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
+                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.price') })} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
+                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                           <td>
-                            <select aria-label={`Line ${index + 1} account`} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
-                              <option value="">Choose</option>
-                              {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+                            <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
+                              <option value="">{tr('inv.choose')}</option>
+                              {lineAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                             </select>
                           </td>
                           <td className="number">{amounts ? formatAmount(amountString(amounts.net + amounts.tax)) : '-'}</td>
                           <td className="row-actions">
                             {form.lines.length > 1 && (
-                              <button className="button secondary" type="button" onClick={() => edit({ lines: form.lines.filter((_, i) => i !== index) })}>Remove</button>
+                              <button className="button secondary" type="button" onClick={() => edit({ lines: form.lines.filter((_, i) => i !== index) })}>{tr('inv.remove')}</button>
                             )}
                           </td>
                         </tr>
@@ -301,32 +304,32 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 </table>
               </div>
               <div className="actions full-line">
-                <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>Add a line</button>
+                <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>{tr('inv.addLine')}</button>
               </div>
               {totals.tax > BigInt(0) && (
                 <div className="field">
-                  <label htmlFor="inv-tax">Tax account</label>
+                  <label htmlFor="inv-tax">{tr('inv.taxAccount')}</label>
                   <select id="inv-tax" required value={form.taxAccountId} onChange={(e) => edit({ taxAccountId: e.target.value })}>
-                    <option value="">Choose the tax account</option>
-                    {taxAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+                    <option value="">{tr('inv.chooseTax')}</option>
+                    {taxAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                   </select>
                 </div>
               )}
               <dl className="facts full-line">
-                <dt>Subtotal</dt><dd>{formatAmount(amountString(totals.subtotal))} {form.currency}</dd>
-                <dt>Tax</dt><dd>{formatAmount(amountString(totals.tax))} {form.currency}</dd>
-                <dt>Total</dt><dd><strong>{formatAmount(amountString(totals.total))} {form.currency}</strong></dd>
+                <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(amountString(totals.subtotal))} {form.currency}</dd>
+                <dt>{tr('inv.tax')}</dt><dd>{formatAmount(amountString(totals.tax))} {form.currency}</dd>
+                <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(amountString(totals.total))} {form.currency}</strong></dd>
                 {form.currency !== baseCurrency && (
                   <>
-                    <dt>In {baseCurrency}</dt>
-                    <dd>{functional !== null ? `${formatAmount(amountString(functional))} ${baseCurrency}` : 'At the rate the approver gives'}</dd>
+                    <dt>{tr('inv.inBase', { currency: baseCurrency })}</dt>
+                    <dd>{functional !== null ? `${formatAmount(amountString(functional))} ${baseCurrency}` : tr('inv.approverRate')}</dd>
                   </>
                 )}
               </dl>
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
-                <button className="button" type="submit" disabled={busy}>{editingId ? 'Save changes' : 'Save draft'}</button>
-                <button className="button secondary" type="button" onClick={closeForm}>Cancel</button>
+                <button className="button" type="submit" disabled={busy}>{editingId ? tr('inv.saveChanges') : tr('inv.saveDraft')}</button>
+                <button className="button secondary" type="button" onClick={closeForm}>{tr('inv.cancel')}</button>
               </div>
             </form>
           </section>
@@ -335,31 +338,31 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         {selected && (
           <section className="panel">
             <div className="topbar">
-              <h2>Invoice {selected.invoiceNumber}</h2>
-              <button className="button secondary" type="button" onClick={() => setSelected(null)}>Close</button>
+              <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
+              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
             </div>
             <dl className="facts">
-              <dt>{t.Party}</dt><dd>{selected.partyName}</dd>
-              {selected.supplierReference && (<><dt>Supplier&apos;s reference</dt><dd>{selected.supplierReference}</dd></>)}
-              <dt>Dates</dt><dd>{selected.invoiceDate}, due {selected.dueDate}</dd>
-              <dt>Total</dt><dd>{formatAmount(selected.total)} {selected.currency} (tax {formatAmount(selected.taxAmount)})</dd>
-              <dt>Still owed</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
+              <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
+              {selected.supplierReference && (<><dt>{tr('inv.supplierRef')}</dt><dd>{selected.supplierReference}</dd></>)}
+              <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.invoiceDate, due: selected.dueDate })}</dd>
+              <dt>{tr('inv.total')}</dt><dd>{tr('inv.totalValue', { amount: formatAmount(selected.total), currency: selected.currency, tax: formatAmount(selected.taxAmount) })}</dd>
+              <dt>{tr('inv.stillOwed')}</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
               {selected.currency !== baseCurrency && (
                 <>
-                  <dt>Exchange rate</dt>
-                  <dd>{selected.exchangeRate ?? 'Not given yet: the approver gives it when posting'}{selected.exchangeRateId ? ' (a recorded rate)' : ''}</dd>
+                  <dt>{tr('inv.rate')}</dt>
+                  <dd>{selected.exchangeRate ?? tr('inv.rateNotGiven')}{selected.exchangeRateId ? tr('inv.recordedRate') : ''}</dd>
                 </>
               )}
-              {selected.totalFunc && (<><dt>In {baseCurrency}</dt><dd>{formatAmount(selected.totalFunc)} {baseCurrency}</dd></>)}
-              <dt>Status</dt>
+              {selected.totalFunc && (<><dt>{tr('inv.inBase', { currency: baseCurrency })}</dt><dd>{formatAmount(selected.totalFunc)} {baseCurrency}</dd></>)}
+              <dt>{tr('inv.status')}</dt>
               <dd>
-                {STATUS_TEXT[selected.status]}
-                {selected.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>journal</Link></>}
+                {invoiceStatusLabel(selected.status, locale)}
+                {selected.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('inv.journal')}</Link></>}
               </dd>
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>Description</th><th className="number">Quantity</th><th className="number">Price</th><th className="number">Tax</th><th>Account</th><th className="number">Total</th></tr></thead>
+                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th><th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
@@ -373,12 +376,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </div>
             {selected.settlements.length > 0 && (
               <>
-                <h3>{t.settlements}</h3>
+                <h3>{tr(`inv.${kind}.settlements`)}</h3>
                 <ul>
                   {selected.settlements.map((s) => (
                     <li key={s.id}>
-                      {s.date} {t.settlement} {s.number}: {formatAmount(s.amount)} {selected.currency}
-                      {Number(s.realizedFx) !== 0 && <> (realized {Number(s.realizedFx) > 0 ? 'gain' : 'loss'} {formatAmount(s.realizedFx.replace('-', ''))} {baseCurrency})</>}
+                      {tr(`inv.${kind}.settlementLine`, { date: s.date, number: s.number, amount: formatAmount(s.amount), currency: selected.currency })}
+                      {Number(s.realizedFx) !== 0 && tr(Number(s.realizedFx) > 0 ? 'inv.realizedGain' : 'inv.realizedLoss', { amount: formatAmount(s.realizedFx.replace('-', '')), currency: baseCurrency })}
                     </li>
                   ))}
                 </ul>
@@ -392,24 +395,24 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                       value={postRate} onChange={setPostRate} required />
                   )}
                   <div className="actions">
-                    <button className="button" type="button" disabled={busy} onClick={() => void post(selected)}>Post the invoice</button>
+                    <button className="button" type="button" disabled={busy} onClick={() => void post(selected)}>{tr('inv.post')}</button>
                   </div>
                 </div>
               ) : (
-                <p className="muted">You entered or last edited this invoice: another user posts it.</p>
+                <p className="muted">{tr('inv.ownWork')}</p>
               )
             )}
             {allowed.create && isEditableInvoice(selected) && !form && (
               <div className="actions">
-                <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>Edit</button>
+                <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('inv.edit')}</button>
                 {confirmDelete ? (
                   <>
-                    <span className="warning-text">Delete draft invoice {selected.invoiceNumber}?</span>
-                    <button className="button danger" type="button" disabled={busy} onClick={() => void remove(selected)}>Delete it</button>
-                    <button className="button secondary" type="button" onClick={() => setConfirmDelete(false)}>Keep it</button>
+                    <span className="warning-text">{tr('inv.confirmDelete', { number: selected.invoiceNumber })}</span>
+                    <button className="button danger" type="button" disabled={busy} onClick={() => void remove(selected)}>{tr('inv.deleteIt')}</button>
+                    <button className="button secondary" type="button" onClick={() => setConfirmDelete(false)}>{tr('inv.keepIt')}</button>
                   </>
                 ) : (
-                  <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete</button>
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{tr('inv.delete')}</button>
                 )}
               </div>
             )}
@@ -418,34 +421,34 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
         <section className="panel">
           <div className="toolbar">
-            <h2>Invoices</h2>
+            <h2>{tr('inv.list')}</h2>
             <div className="toolbar-end inline-form">
-              <label htmlFor="inv-status">Status</label>
+              <label htmlFor="inv-status">{tr('inv.status')}</label>
               <select id="inv-status" value={filter.status ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, status: e.target.value || undefined }); }}>
-                <option value="">Any</option>
-                {Object.entries(STATUS_TEXT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                <option value="">{tr('inv.any')}</option>
+                {Object.keys(STATUS_TEXT).map((value) => <option key={value} value={value}>{invoiceStatusLabel(value, locale)}</option>)}
               </select>
-              <label htmlFor="inv-filter-party">{t.Party}</label>
+              <label htmlFor="inv-filter-party">{tr(`inv.${kind}.party`)}</label>
               <select id="inv-filter-party" value={filter.partyId ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, partyId: e.target.value || undefined }); }}>
-                <option value="">Any</option>
+                <option value="">{tr('inv.any')}</option>
                 {parties.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
               </select>
             </div>
           </div>
-          {entityId && !invoices && !error && <p className="empty">Loading the invoices…</p>}
+          {entityId && !invoices && !error && <p className="empty">{tr('inv.loading')}</p>}
           {invoices && invoices.length === 0 && (filter.status || filter.partyId
-            ? <p className="empty">No invoice matches these filters.</p>
+            ? <p className="empty">{tr('inv.noMatch')}</p>
             : (
-              <EmptyState icon={kind === 'ar' ? FileOutput : FileInput} title="No invoices yet"
-                action={allowed.create && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> New invoice</button> : undefined}>
-                {kind === 'ar' ? 'Invoices you send to customers appear here once drafted.' : 'Invoices from suppliers appear here once entered.'}
+              <EmptyState icon={kind === 'ar' ? FileOutput : FileInput} title={tr('inv.none')}
+                action={allowed.create && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> {tr('inv.new')}</button> : undefined}>
+                {tr(`inv.${kind}.emptyText`)}
               </EmptyState>
             ))}
           {invoices && invoices.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Date</th><th>Number</th><th>{t.Party}</th><th className="number">Total</th><th className="number">Still owed</th><th>Rate</th><th>Status</th><th aria-label="Actions" /></tr>
+                  <tr><th>{tr('inv.colDate')}</th><th>{tr('inv.colNumber')}</th><th>{tr(`inv.${kind}.party`)}</th><th className="number">{tr('inv.total')}</th><th className="number">{tr('inv.stillOwed')}</th><th>{tr('inv.colRate')}</th><th>{tr('inv.status')}</th><th aria-label={tr('inv.actions')} /></tr>
                 </thead>
                 <tbody>
                   {invoices.map((i) => (
@@ -455,9 +458,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                       <td>{i.partyName}</td>
                       <td className="number">{formatAmount(i.total)} {i.currency}</td>
                       <td className="number">{formatAmount(i.open)}</td>
-                      <td>{i.currency === baseCurrency ? '' : i.exchangeRate ?? 'Not given'}</td>
-                      <td><span className={`state ${INVOICE_TONE[i.status] ?? 'tone-neutral'}`}>{STATUS_TEXT[i.status] ?? i.status}</span></td>
-                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(i.id)}>Open</button></td>
+                      <td>{i.currency === baseCurrency ? '' : i.exchangeRate ?? tr('inv.notGiven')}</td>
+                      <td><span className={`state ${INVOICE_TONE[i.status] ?? 'tone-neutral'}`}>{invoiceStatusLabel(i.status, locale)}</span></td>
+                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(i.id)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -465,7 +468,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </div>
           )}
           {nextCursor && (
-            <div className="actions"><button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>Show more</button></div>
+            <div className="actions"><button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>{tr('inv.showMore')}</button></div>
           )}
         </section>
       </main>
