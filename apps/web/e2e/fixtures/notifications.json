@@ -1,0 +1,28 @@
+{
+ "notifications": [
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "kind": "period_close_reminder",
+   "title": "Close April 2026 for Cedar Trading",
+   "body": "April 2026 ended on 2026-04-30 (225 days ago) and is still SOFT_CLOSE. All of its journals are posted. Close checklist: 8 steps remaining.",
+   "data": {
+    "state": "SOFT_CLOSE",
+    "endDate": "2026-04-30",
+    "periodId": "00000000-0000-4000-8000-000000000004",
+    "periodName": "April 2026",
+    "daysOverdue": 225,
+    "pendingJournals": {
+     "draft": 0,
+     "approved": 0,
+     "submitted": 0
+    },
+    "checklistRemaining": 8
+   },
+   "legalEntityId": "00000000-0000-4000-8000-000000000005",
+   "readAt": null,
+   "createdAt": "2026-12-11T09:00:18.508Z",
+   "updatedAt": "2026-12-11T09:00:18.508Z"
+  }
+ ],
+ "unreadCount": 4
+}

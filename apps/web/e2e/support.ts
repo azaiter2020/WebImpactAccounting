@@ -1,0 +1,80 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Buffer } from 'node:buffer';
+import { expect, type Page } from '@playwright/test';
+
+/**
+ * A signed-in browser with a fixed clock and an API answered from e2e/fixtures
+ * (anonymised answers of the dev API: the draft Lebanese chart, a fiscal year,
+ * thirteen journals). Calls without a fixture get a 404 and are listed in
+ * `unanswered`, so a screen that starts calling something new fails the test
+ * instead of drawing an error that would end up in the baseline.
+ */
+const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, 'fixtures', `${name}.json`), 'utf8'));
+
+const BASE_URL = process.env['E2E_BASE_URL'] ?? 'http://localhost:3000';
+const ENTITY_ID = '00000000-0000-4000-8000-0000000000e1';
+const NOW = new Date('2026-12-11T09:00:00+02:00');
+
+const me = fixture('me');
+const journals = fixture('journals');
+
+/** An unsigned token: the screens only read roles and permissions from it, and every call is answered here. */
+const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const token = [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.roles, permissions: me.permissions, exp: 4102444800 }), 'e2e'].join('.');
+
+const session = {
+  accessToken: token,
+  refreshToken: null,
+  user: { id: me.id, email: me.email, firstName: me.firstName, lastName: me.lastName, tenantId: me.tenantId, roles: me.roles },
+  entityId: ENTITY_ID,
+  entityName: 'Cedar Trading',
+};
+
+type Answer = { status?: number; body: unknown };
+
+function answer(method: string, path: string, query: { get(name: string): string | null }): Answer | null {
+  if (method !== 'GET') return null;
+  if (path === '/api/v1/me') return { body: me };
+  if (path === '/api/v1/notifications') return { body: fixture('notifications') };
+  if (path === '/api/v1/currencies') return { body: fixture('currencies') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/periods`) return { body: fixture('periods') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/accounts`) return { body: fixture('accounts') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/reports/balance-sheet`) return { body: fixture('report-bs') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/reports/cash-flow`) return { body: fixture('report-cf') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/reports/profit-and-loss`) {
+    return { body: fixture(query.get('compareTo') ? 'report-pl-compare' : 'report-pl') };
+  }
+  if (path === `/api/v1/entities/${ENTITY_ID}/journals`) {
+    const status = query.get('status');
+    const list = journals.journals.filter((j: { status: string }) => !status || j.status === status);
+    return { body: { journals: list, nextCursor: null } };
+  }
+  return null;
+}
+
+export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean } = {}) {
+  const unanswered: string[] = [];
+  await page.clock.setFixedTime(NOW);
+  await page.context().addCookies([{ name: 'impact.locale', value: options.locale ?? 'en', url: BASE_URL }]);
+  await page.addInitScript(({ session, collapsed }) => {
+    globalThis.sessionStorage.setItem('impact-erp.session', session);
+    globalThis.localStorage.setItem('impact.sidebarCollapsed', collapsed ? '1' : '0');
+  }, { session: JSON.stringify(session), collapsed: options.collapsed ?? false });
+  await page.route('**/api/v1/**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const found = answer(request.method(), url.pathname, url.searchParams);
+    if (!found) {
+      unanswered.push(`${request.method()} ${url.pathname}${url.search}`);
+      return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'No e2e fixture' }) });
+    }
+    return route.fulfill({ status: found.status ?? 200, contentType: 'application/json', body: JSON.stringify(found.body) });
+  });
+  await page.goto(path);
+  await expect(page.locator('html')).toHaveAttribute('dir', options.locale === 'ar' ? 'rtl' : 'ltr');
+  return {
+    /** Fails if a screen called the API for something the fixtures do not hold. */
+    expectAllAnswered: () => expect(unanswered, 'API calls without a fixture').toEqual([]),
+  };
+}

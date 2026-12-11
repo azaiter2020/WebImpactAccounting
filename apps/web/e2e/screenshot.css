@@ -1,0 +1,2 @@
+/* Applied while a screenshot is taken: hide what is not the app (the Next.js dev badge). */
+nextjs-portal { display: none !important; }
