@@ -9,6 +9,7 @@ import { arApReadRoutes } from './read-routes.js';
 import { partyRoutes } from './parties.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
+import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
@@ -148,6 +149,8 @@ export async function arApCashRoutes(fastify: any) {
     async (request, reply) => {
       const body = parseRequest(CashAccountSchema, request.body);
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
+      const foreign = await foreignRecordProblem(fastify.pg, request.params.entityId, [['account', body.glAccountId]]);
+      if (foreign) return reply.code(400).send({ error: foreign });
       const result = await fastify.pg.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
@@ -186,6 +189,25 @@ export async function arApCashRoutes(fastify: any) {
   // rate; the receivable/payable line takes their sum.
 
   const PostInvoiceSchema = z.object(RateFields).default({});
+
+  /**
+   * Replies 400 and returns true when the invoice names an account or tax code
+   * that is not this company's, or a tax code not in effect on the invoice date.
+   */
+  async function refuseInvoiceRecords(
+    kind: 'ar' | 'ap', request: { params: { entityId: string } }, reply: { code: (status: number) => { send: (body: unknown) => unknown } },
+    body: { invoiceDate: string; lines: Array<{ accountId: string; taxCodeId?: string | undefined }>; taxAccountId?: string | undefined; arAccountId?: string; apAccountId?: string },
+  ): Promise<boolean> {
+    const entityId = request.params.entityId;
+    const problem = await foreignRecordProblem(fastify.pg, entityId, [
+      ['account', kind === 'ar' ? body.arAccountId : body.apAccountId],
+      ['account', body.taxAccountId],
+      ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId]]),
+    ]) ?? await taxCodeDateProblem(fastify.pg, entityId, body.lines.map((line) => line.taxCodeId), body.invoiceDate);
+    if (!problem) return false;
+    reply.code(400).send({ error: problem });
+    return true;
+  }
 
   /** Replies and returns true when the invoice's customer/supplier is missing or inactive. */
   async function refuseInvoiceParty(kind: 'ar' | 'ap', request: any, reply: any, partyId: string): Promise<boolean> {
@@ -243,6 +265,7 @@ export async function arApCashRoutes(fastify: any) {
     const body = parseRequest(kind === 'ar' ? ArInvoiceSchema : ApInvoiceSchema, request.body) as z.infer<typeof ArInvoiceSchema> & z.infer<typeof ApInvoiceSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
+    if (await refuseInvoiceRecords(kind, request, reply, body)) return;
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
@@ -299,6 +322,7 @@ export async function arApCashRoutes(fastify: any) {
       z.infer<typeof EditArInvoiceSchema> & z.infer<typeof EditApInvoiceSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
+    if (await refuseInvoiceRecords(kind, request, reply, body)) return;
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);

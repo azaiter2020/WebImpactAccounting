@@ -22,6 +22,7 @@ import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
 import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
+import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 /**
  * After reversal `reversalId` of journal `originalId` posts: if posted
@@ -639,6 +640,17 @@ export async function accountingRoutes(fastify: any) {
         return { error: `Account ${account.code} takes only ${account.currency_restriction}, not ${line.currency}` };
       }
     }
+
+    // Everything else a line names must be this company's too, and a tax code in effect on the date.
+    const foreign = await foreignRecordProblem(fastify.pg, entityId, lines.flatMap((line): CompanyReference[] => [
+      ['customer', line.customerId], ['supplier', line.supplierId], ['employee', line.employeeId],
+      ['asset', line.assetId], ['project', line.projectId], ['costCenter', line.costCenterId],
+      ['department', line.departmentId], ['profitCenter', line.profitCenterId], ['branch', line.branchId],
+      ['taxCode', line.taxCodeId],
+    ]));
+    if (foreign) return { error: foreign };
+    const taxDate = await taxCodeDateProblem(fastify.pg, entityId, lines.map((line) => line.taxCodeId), accountingDate);
+    if (taxDate) return { error: taxDate };
 
     const periodResult = await fastify.pg.query(
       `SELECT p.id, p.state FROM period p
