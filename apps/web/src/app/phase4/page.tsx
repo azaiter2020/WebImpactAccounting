@@ -3,6 +3,7 @@
 import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
+import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
@@ -13,11 +14,10 @@ import { formatAmount } from '../../lib/amounts';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
-const SECTIONS: [Section, string][] = [['assets', 'Fixed assets'], ['tax', 'Tax'], ['payroll', 'Payroll'], ['projects', 'Projects'], ['budgets', 'Budgets']];
-const ASSET_STATUS: Record<string, [string, string]> = {
-  ACTIVE: ['Active', 'tone-success'], DRAFT: ['Draft', 'tone-neutral'], FULLY_DEPRECIATED: ['Fully depreciated', 'tone-info'],
-  DISPOSED: ['Disposed', 'tone-neutral'], IMPAIRED: ['Impaired', 'tone-warning'],
-};
+const SECTIONS: Section[] = ['assets', 'tax', 'payroll', 'projects', 'budgets'];
+const ASSET_TONE = { ACTIVE: 'tone-success', DRAFT: 'tone-neutral', FULLY_DEPRECIATED: 'tone-info', DISPOSED: 'tone-neutral', IMPAIRED: 'tone-warning' } as const;
+const TAX_DIRECTIONS = ['OUTPUT', 'INPUT', 'WHT'] as const;
+const COST_TYPES = ['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER'] as const;
 const amount = (value: unknown) => formatAmount(String(value ?? 0));
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
 const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).toLowerCase().replace(/_/g, ' ');
@@ -31,6 +31,7 @@ export default function PhaseFourPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const { token, entityId, access } = useSession();
+  const { t } = useLocale();
 
   const loadData = useCallback(async () => {
     if (!entityId) return;
@@ -78,7 +79,7 @@ export default function PhaseFourPage() {
       acquisitionCost: Number(form.get('acquisitionCost') || 0),
       residualValue: Number(form.get('residualValue') || 0),
       idempotencyKey: `ui-${Date.now()}`,
-    }, `Asset ${String(form.get('assetNumber'))} registered.`, 'Unable to register the asset');
+    }, t('p4.assetRegistered', { number: String(form.get('assetNumber')) }), t('p4.assetFailed'));
   }
 
   function submitProject(event: FormEvent<HTMLFormElement>) {
@@ -89,7 +90,7 @@ export default function PhaseFourPage() {
       startDate: form.get('startDate') || undefined,
       endDate: form.get('endDate') || undefined,
       budgetAmount: Number(form.get('budgetAmount') || 0),
-    }, `Project ${String(form.get('code'))} created.`, 'Unable to create the project');
+    }, t('p4.projectCreated', { code: String(form.get('code')) }), t('p4.projectFailed'));
   }
 
   function submitProjectCost(event: FormEvent<HTMLFormElement>) {
@@ -100,7 +101,7 @@ export default function PhaseFourPage() {
       costType: form.get('costType'),
       amount: Number(form.get('amount') || 0),
       documentReference: form.get('documentReference') || undefined,
-    }, 'Project cost recorded.', 'Unable to record the project cost');
+    }, t('p4.costRecorded'), t('p4.costFailed'));
   }
 
   const bookValue = assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0);
@@ -116,61 +117,64 @@ export default function PhaseFourPage() {
       <Sidebar active="phase4" />
       <main className="main">
         <PageHeader screen="phase4" title="Assets, tax, payroll and projects"
-          actions={(section === 'assets' && mayAddAsset && addButton('Register asset')) || (section === 'projects' && mayManageProjects && addButton('New project')) || undefined} />
+          actions={(section === 'assets' && mayAddAsset && addButton(t('p4.registerAsset'))) || (section === 'projects' && mayManageProjects && addButton(t('p4.newProject'))) || undefined} />
         <SessionNotice />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
 
-        <div className="tabs section-tabs" role="tablist" aria-label="Area">
-          {SECTIONS.map(([key, label]) => (
+        <div className="tabs section-tabs" role="tablist" aria-label={t('p4.area')}>
+          {SECTIONS.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
-              onClick={() => { setSection(key); setAdding(false); }}>{label}</button>
+              onClick={() => { setSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
           ))}
         </div>
 
         {section === 'assets' && (
           <>
-            <section className="kpi-row kpi-3" aria-label="Fixed asset figures">
-              <StatTile label="Fixed assets" icon={<Building size={16} />} value={String(assets.length)}
-                foot={<span className="muted">{assets.filter((a) => a.status === 'ACTIVE').length} in service</span>} />
-              <StatTile label="Cost" icon={<CircleDollarSign size={16} />} value={formatAmount(cost)} foot={<span className="muted">Acquisition cost of all assets</span>} />
-              <StatTile label="Book value" icon={<Package size={16} />} value={formatAmount(bookValue)} foot={<span className="muted">Cost less depreciation to date</span>} />
+            <section className="kpi-row kpi-3" aria-label={t('p4.assetFigures')}>
+              <StatTile label={t('p4.fixedAssets')} icon={<Building size={16} />} value={String(assets.length)}
+                foot={<span className="muted">{t('p4.inService', { n: assets.filter((a) => a.status === 'ACTIVE').length })}</span>} />
+              <StatTile label={t('p4.cost')} icon={<CircleDollarSign size={16} />} value={formatAmount(cost)} foot={<span className="muted">{t('p4.costFoot')}</span>} />
+              <StatTile label={t('p4.bookValue')} icon={<Package size={16} />} value={formatAmount(bookValue)} foot={<span className="muted">{t('p4.bookFoot')}</span>} />
             </section>
             {mayAddAsset && adding && (
               <section className="panel">
-                <h2>Register an asset</h2>
+                <h2>{t('p4.registerTitle')}</h2>
                 <form className="form" onSubmit={(e) => void submitAsset(e)}>
-                  <div className="field"><label htmlFor="categoryId">Category ID</label><input id="categoryId" name="categoryId" required /></div>
-                  <div className="field"><label htmlFor="assetNumber">Asset number</label><input id="assetNumber" name="assetNumber" required /></div>
-                  <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
-                  <div className="field"><label htmlFor="acquisitionCost">Acquisition cost</label><input id="acquisitionCost" name="acquisitionCost" type="number" min="0" step="0.0001" required /></div>
-                  <div className="field"><label htmlFor="acquisitionDate">Acquisition date</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
-                  <div className="field"><label htmlFor="inServiceDate">In-service date</label><input id="inServiceDate" name="inServiceDate" type="date" required /></div>
-                  <div className="field"><label htmlFor="residualValue">Residual value</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+                  <div className="field"><label htmlFor="categoryId">{t('p4.categoryId')}</label><input id="categoryId" name="categoryId" required /></div>
+                  <div className="field"><label htmlFor="assetNumber">{t('p4.assetNumber')}</label><input id="assetNumber" name="assetNumber" required /></div>
+                  <div className="field"><label htmlFor="name">{t('p4.name')}</label><input id="name" name="name" required /></div>
+                  <div className="field"><label htmlFor="acquisitionCost">{t('p4.acquisitionCost')}</label><input id="acquisitionCost" name="acquisitionCost" type="number" min="0" step="0.0001" required /></div>
+                  <div className="field"><label htmlFor="acquisitionDate">{t('p4.acquisitionDate')}</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
+                  <div className="field"><label htmlFor="inServiceDate">{t('p4.inServiceDate')}</label><input id="inServiceDate" name="inServiceDate" type="date" required /></div>
+                  <div className="field"><label htmlFor="residualValue">{t('p4.residualValue')}</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
                   <div className="actions">
-                    <button className="button" type="submit" disabled={!entityId}>Register asset</button>
-                    <button className="button secondary" type="button" onClick={() => setAdding(false)}>Cancel</button>
+                    <button className="button" type="submit" disabled={!entityId}>{t('p4.registerAsset')}</button>
+                    <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
                   </div>
                 </form>
               </section>
             )}
             <section className="panel">
-              <h2>Asset register</h2>
+              <h2>{t('p4.register')}</h2>
               {assets.length === 0 ? (
-                <EmptyState icon={Building} title="No fixed assets yet" action={mayAddAsset ? addButton('Register asset') || undefined : undefined}>
-                  Register equipment, vehicles and property to depreciate them each period.
+                <EmptyState icon={Building} title={t('p4.noAssets')} action={mayAddAsset ? addButton(t('p4.registerAsset')) || undefined : undefined}>
+                  {t('p4.noAssetsBody')}
                 </EmptyState>
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Number</th><th>Name</th><th>Acquired</th><th className="number">Cost</th><th className="number">Depreciation</th><th className="number">Book value</th><th>Status</th></tr></thead>
+                    <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('p4.col.acquired')}</th><th className="number">{t('p4.cost')}</th><th className="number">{t('p4.col.depreciation')}</th><th className="number">{t('p4.bookValue')}</th><th>{t('p4.col.status')}</th></tr></thead>
                     <tbody>
                       {assets.map((a) => {
-                        const [label, tone] = ASSET_STATUS[text(a.status)] ?? [words(a.status), 'tone-neutral'];
+                        const status = text(a.status);
+                        const known = Object.hasOwn(ASSET_TONE, status) ? (status as keyof typeof ASSET_TONE) : null;
+                        const label = known ? t(`p4.status.${known}`) : words(status);
+                        const tone = known ? ASSET_TONE[known] : 'tone-neutral';
                         return (
                           <tr key={a.id}>
                             <td><span className="account-code">{text(a['asset_number'])}</span></td>
                             <td><strong className="cell-title">{text(a.name)}</strong></td>
-                            <td>{text(a['acquisition_date']).slice(0, 10)}</td>
+                            <td className="date-range">{text(a['acquisition_date']).slice(0, 10)}</td>
                             <td className="number">{amount(a['acquisition_cost'])}</td>
                             <td className="number">{amount(a['accumulated_depreciation'])}</td>
                             <td className="number">{amount(a['current_book_value'])}</td>
@@ -188,15 +192,15 @@ export default function PhaseFourPage() {
 
         {section === 'tax' && (
           <section className="panel">
-            <h2>Tax summary</h2>
+            <h2>{t('p4.taxSummary')}</h2>
             {tax.length === 0 ? (
-              <EmptyState icon={Receipt} title="No tax recorded yet">Tax on posted customer and supplier invoices is summarised here.</EmptyState>
+              <EmptyState icon={Receipt} title={t('p4.noTax')}>{t('p4.noTaxBody')}</EmptyState>
             ) : (
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Direction</th><th className="number">Taxable amount</th><th className="number">Tax amount</th></tr></thead>
+                  <thead><tr><th>{t('p4.col.direction')}</th><th className="number">{t('p4.col.taxable')}</th><th className="number">{t('p4.col.tax')}</th></tr></thead>
                   <tbody>{tax.map((row) => (
-                    <tr key={text(row['direction'])}><td>{words(row['direction'])}</td><td className="number">{amount(row['taxable_amount'])}</td><td className="number">{amount(row['tax_amount'])}</td></tr>
+                    <tr key={text(row['direction'])}><td>{(TAX_DIRECTIONS as readonly string[]).includes(text(row['direction'])) ? t(`p4.dir.${text(row['direction']) as (typeof TAX_DIRECTIONS)[number]}`) : words(row['direction'])}</td><td className="number">{amount(row['taxable_amount'])}</td><td className="number">{amount(row['tax_amount'])}</td></tr>
                   ))}</tbody>
                 </table>
               </div>
@@ -206,9 +210,7 @@ export default function PhaseFourPage() {
 
         {section === 'payroll' && (
           <section className="panel">
-            <EmptyState icon={Users} title="Payroll has no screen yet">
-              Employees, payroll runs, NSSF, withholding tax and payroll journals are available through the API.
-            </EmptyState>
+            <EmptyState icon={Users} title={t('p4.payrollTitle')}>{t('p4.payrollBody')}</EmptyState>
           </section>
         )}
 
@@ -216,30 +218,30 @@ export default function PhaseFourPage() {
           <>
             {mayManageProjects && adding && (
               <section className="panel">
-                <h2>New project</h2>
+                <h2>{t('p4.newProject')}</h2>
                 <form className="form" onSubmit={(e) => void submitProject(e)}>
-                  <div className="field"><label htmlFor="code">Project code</label><input id="code" name="code" required /></div>
-                  <div className="field"><label htmlFor="name">Name</label><input id="name" name="name" required /></div>
-                  <div className="field"><label htmlFor="startDate">Start date</label><input id="startDate" name="startDate" type="date" /></div>
-                  <div className="field"><label htmlFor="endDate">End date</label><input id="endDate" name="endDate" type="date" /></div>
-                  <div className="field"><label htmlFor="budgetAmount">Budget</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+                  <div className="field"><label htmlFor="code">{t('p4.projectCode')}</label><input id="code" name="code" required /></div>
+                  <div className="field"><label htmlFor="name">{t('p4.name')}</label><input id="name" name="name" required /></div>
+                  <div className="field"><label htmlFor="startDate">{t('p4.startDate')}</label><input id="startDate" name="startDate" type="date" /></div>
+                  <div className="field"><label htmlFor="endDate">{t('p4.endDate')}</label><input id="endDate" name="endDate" type="date" /></div>
+                  <div className="field"><label htmlFor="budgetAmount">{t('p4.budget')}</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
                   <div className="actions">
-                    <button className="button" type="submit" disabled={!entityId}>Create project</button>
-                    <button className="button secondary" type="button" onClick={() => setAdding(false)}>Cancel</button>
+                    <button className="button" type="submit" disabled={!entityId}>{t('p4.createProject')}</button>
+                    <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
                   </div>
                 </form>
               </section>
             )}
             <section className="panel">
-              <h2>Project profitability</h2>
+              <h2>{t('p4.profitability')}</h2>
               {projects.length === 0 ? (
-                <EmptyState icon={FolderKanban} title="No projects yet" action={mayManageProjects ? addButton('New project') || undefined : undefined}>
-                  Create a project to track its costs against its budget.
+                <EmptyState icon={FolderKanban} title={t('p4.noProjects')} action={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}>
+                  {t('p4.noProjectsBody')}
                 </EmptyState>
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Code</th><th>Name</th><th className="number">Budget</th><th className="number">Actual cost</th><th className="number">Remaining</th></tr></thead>
+                    <thead><tr><th>{t('p4.col.code')}</th><th>{t('p4.name')}</th><th className="number">{t('p4.budget')}</th><th className="number">{t('p4.col.actual')}</th><th className="number">{t('p4.col.remaining')}</th></tr></thead>
                     <tbody>{projects.map((project) => {
                       const remaining = Number(project['budget_amount'] || 0) - Number(project['actual_cost'] || 0);
                       return (
@@ -258,20 +260,20 @@ export default function PhaseFourPage() {
             </section>
             {mayManageProjects && projects.length > 0 && (
               <section className="panel">
-                <h2>Record a project cost</h2>
+                <h2>{t('p4.recordCost')}</h2>
                 <form className="form" onSubmit={(e) => void submitProjectCost(e)}>
                   <div className="field">
-                    <label htmlFor="projectId">Project</label>
+                    <label htmlFor="projectId">{t('p4.project')}</label>
                     <select id="projectId" name="projectId" required>
-                      <option value="">Choose the project</option>
+                      <option value="">{t('p4.chooseProject')}</option>
                       {projects.map((p) => <option key={String(p.id)} value={String(p.id)}>{text(p['code'])} {text(p['name'])}</option>)}
                     </select>
                   </div>
-                  <div className="field"><label htmlFor="costDate">Cost date</label><input id="costDate" name="costDate" type="date" required /></div>
-                  <div className="field"><label htmlFor="costType">Cost type</label><select id="costType" name="costType"><option value="LABOR">Labour</option><option value="MATERIAL">Material</option><option value="EXPENSE">Expense</option><option value="OTHER">Other</option></select></div>
-                  <div className="field"><label htmlFor="amount">Amount</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>
-                  <div className="field full"><label htmlFor="documentReference">Document reference</label><input id="documentReference" name="documentReference" /></div>
-                  <div className="actions"><button className="button" type="submit" disabled={!entityId}>Record cost</button></div>
+                  <div className="field"><label htmlFor="costDate">{t('p4.costDate')}</label><input id="costDate" name="costDate" type="date" required /></div>
+                  <div className="field"><label htmlFor="costType">{t('p4.costType')}</label><select id="costType" name="costType">{COST_TYPES.map((c) => <option key={c} value={c}>{t(`p4.ct.${c}`)}</option>)}</select></div>
+                  <div className="field"><label htmlFor="amount">{t('p4.amount')}</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>
+                  <div className="field full"><label htmlFor="documentReference">{t('p4.docRef')}</label><input id="documentReference" name="documentReference" /></div>
+                  <div className="actions"><button className="button" type="submit" disabled={!entityId}>{t('p4.recordCostButton')}</button></div>
                 </form>
               </section>
             )}
@@ -280,9 +282,7 @@ export default function PhaseFourPage() {
 
         {section === 'budgets' && (
           <section className="panel">
-            <EmptyState icon={CircleDollarSign} title="Budgets have no screen yet">
-              Annual and periodic budget versions and their lines are managed through the API.
-            </EmptyState>
+            <EmptyState icon={CircleDollarSign} title={t('p4.budgetsTitle')}>{t('p4.budgetsBody')}</EmptyState>
           </section>
         )}
       </main>
