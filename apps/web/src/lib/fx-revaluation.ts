@@ -3,7 +3,8 @@
  * Nothing is revalued until an approved policy is recorded: there is no default.
  */
 
-import type { Period } from './periods';
+import { translate, type Locale } from './i18n';
+import { periodLabel as periodName, type Period } from './periods';
 
 export { formatAmount } from './amounts';
 
@@ -165,17 +166,22 @@ export function policyForm(policy: Policy | null): PolicyForm {
 }
 
 /** What stops the form from being saved, or null. */
-export function policyProblem(form: PolicyForm): string | null {
-  if (!form.unrealizedGainAccountId) return 'Choose the unrealized gain account.';
-  if (!form.unrealizedLossAccountId) return 'Choose the unrealized loss account.';
+export function policyProblem(form: PolicyForm, locale: Locale = 'en'): string | null {
+  if (!form.unrealizedGainAccountId) return translate(locale, 'fx.pv.gain');
+  if (!form.unrealizedLossAccountId) return translate(locale, 'fx.pv.loss');
   if (form.accountIds.includes(form.unrealizedGainAccountId) || form.accountIds.includes(form.unrealizedLossAccountId)) {
-    return 'The gain and loss accounts cannot also be revalued.';
+    return translate(locale, 'fx.pv.overlap');
   }
-  if (form.rateSource.trim().length > 50) return 'The rate source is at most 50 characters.';
+  if (form.rateSource.trim().length > 50) return translate(locale, 'fx.pv.source');
   const reference = form.approvalReference.trim();
-  if (reference.length < 3) return 'Give the approval reference: the memo, minutes or ticket where the policy was signed off.';
-  if (reference.length > 500) return 'The approval reference is at most 500 characters.';
+  if (reference.length < 3) return translate(locale, 'fx.pv.refShort');
+  if (reference.length > 500) return translate(locale, 'fx.pv.refLong');
   return null;
+}
+
+/** A rate type's name, such as "Closing rate". */
+export function rateTypeLabel(type: string, locale: Locale = 'en'): string {
+  return (RATE_TYPES as readonly string[]).includes(type) ? translate(locale, `fx.rate.${type as RateType}`) : type;
 }
 
 export function policyInput(form: PolicyForm): PolicyInput {
@@ -194,28 +200,27 @@ export function suggestPeriod(periods: Period[], today: string): string {
   return (ended.at(-1) ?? open[0])?.id ?? '';
 }
 
-export function periodLabel(period: Period): string {
-  return `${period.name ?? `Period ${period.periodNumber}`} (FY${period.fiscalYear}, ends ${period.endDate})`;
+export function periodLabel(period: Period, locale: Locale = 'en'): string {
+  return translate(locale, 'fx.periodOf', { name: periodName(period, locale), year: period.fiscalYear, date: period.endDate });
 }
 
-const JOURNAL_STATUS: Record<string, string> = {
-  DRAFT: 'Draft: submit it for approval',
-  SUBMITTED: 'Submitted: waiting for approval',
-  APPROVED: 'Approved: waiting to be posted',
-  POSTED: 'Posted',
-  REJECTED: 'Rejected',
-  CANCELLED: 'Cancelled',
-  REVERSED: 'Reversed',
-};
+const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 
-export function describeJournalStatus(status: string | null): string {
-  if (!status) return 'No journal';
-  return Object.hasOwn(JOURNAL_STATUS, status) ? JOURNAL_STATUS[status]! : status;
+export function describeJournalStatus(status: string | null, locale: Locale = 'en'): string {
+  if (!status) return translate(locale, 'fx.js.none');
+  return (JOURNAL_STATUSES as readonly string[]).includes(status)
+    ? translate(locale, `fx.js.${status as (typeof JOURNAL_STATUSES)[number]}`)
+    : status;
 }
 
-export function accountLabel(accounts: Account[], id: string): string {
+/** An account's code and name, the name in Arabic when the chart has one. */
+export function accountName(account: Account, locale: Locale = 'en'): string {
+  return `${account.code} ${locale === 'ar' && account.nameAr ? account.nameAr : account.nameEn}`;
+}
+
+export function accountLabel(accounts: Account[], id: string, locale: Locale = 'en'): string {
   const account = accounts.find((a) => a.id === id);
-  return account ? `${account.code} ${account.nameEn}` : id;
+  return account ? accountName(account, locale) : id;
 }
 
 // ---------- Realized FX ----------
@@ -250,8 +255,8 @@ export function profitAndLossAccounts(accounts: Account[]): Account[] {
   return accounts.filter((a) => a.isActive && (PROFIT_AND_LOSS_TYPES as readonly string[]).includes(a.accountType));
 }
 
-export function realizedProblem(form: RealizedAccountsInput): string | null {
-  if (!form.gainAccountId) return 'Choose the realized gain account.';
-  if (!form.lossAccountId) return 'Choose the realized loss account.';
+export function realizedProblem(form: RealizedAccountsInput, locale: Locale = 'en'): string | null {
+  if (!form.gainAccountId) return translate(locale, 'fx.rv.gain');
+  if (!form.lossAccountId) return translate(locale, 'fx.rv.loss');
   return null;
 }
