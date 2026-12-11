@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
@@ -13,6 +14,7 @@ const message = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
 
 export default function CurrenciesPage() {
   const { token, access } = useSession();
+  const { locale, t } = useLocale();
   const manage = can(access, 'manageCurrencies');
   const [catalogue, setCatalogue] = useState<Currency[] | null>(null);
   const [search, setSearch] = useState('');
@@ -25,10 +27,10 @@ export default function CurrenciesPage() {
     let current = true;
     listCatalogue(token).then(
       (loaded) => { if (current) setCatalogue(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the currencies')); },
+      (e: unknown) => { if (current) setError(message(e, t('cur.err.load'))); },
     );
     return () => { current = false; };
-  }, [token]);
+  }, [token, t]);
 
   async function choose(currency: Currency, enabled: boolean) {
     setBusy(currency.code);
@@ -38,10 +40,10 @@ export default function CurrenciesPage() {
       const saved = await setCurrencyUse(token, currency.code, enabled);
       setCatalogue((list) => (list ?? []).map((c) => (c.code === saved.code ? saved : c)));
       setNotice(enabled
-        ? `${saved.code} is now one of this company's currencies: journals and rates can use it.`
-        : `${saved.code} is no longer offered for new journals and rates. What was recorded in it stays.`);
+        ? t('cur.enabled', { code: saved.code })
+        : t('cur.disabled', { code: saved.code }));
     } catch (e) {
-      setError(message(e, `Unable to change ${currency.code}`));
+      setError(message(e, t('cur.err.change', { code: currency.code })));
     } finally {
       setBusy(null);
     }
@@ -61,32 +63,30 @@ export default function CurrenciesPage() {
         {notice && <p className="success" role="status">{notice}</p>}
 
         <section className="panel">
-          <h2>This company&apos;s currencies</h2>
+          <h2>{t('cur.title')}</h2>
           <p className="muted">
-            Journals and <Link href="/exchange-rates">exchange rates</Link> take only the currencies this company uses.
-            {' '}The base currency of each legal entity is always in use, and so is a currency an active account takes only or a cash account is in. Stopping a currency hides it from new entries;
-            {' '}what was recorded in it stays. The list of currencies itself is kept by the platform for every company.
+            {t('cur.explainBefore')}{locale === 'en' ? ' ' : ''}<Link href="/exchange-rates">{t('cur.explainLink')}</Link> {t('cur.explainAfter')}
           </p>
           <div className="inline-form">
-            <label htmlFor="cur-search">Find</label>
-            <input id="cur-search" type="search" placeholder="Code or name" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {catalogue && <span className="muted">{inUse} in use of {catalogue.length}</span>}
+            <label htmlFor="cur-search">{t('cur.find')}</label>
+            <input id="cur-search" type="search" placeholder={t('cur.findHint')} value={search} onChange={(e) => setSearch(e.target.value)} />
+            {catalogue && <span className="muted">{t('cur.inUseOf', { n: inUse, total: catalogue.length })}</span>}
           </div>
-          {token && !catalogue && !error && <p className="empty">Loading the currencies…</p>}
-          {shown && shown.length === 0 && <p className="empty">No currency matches.</p>}
+          {token && !catalogue && !error && <p className="empty">{t('cur.loading')}</p>}
+          {shown && shown.length === 0 && <p className="empty">{t('cur.noMatch')}</p>}
           {shown && shown.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Code</th><th>Name</th><th>Symbol</th><th className="number">Decimals</th><th>In use</th></tr>
+                  <tr><th>{t('cur.col.code')}</th><th>{t('cur.col.name')}</th><th>{t('cur.col.symbol')}</th><th className="number">{t('cur.col.decimals')}</th><th>{t('cur.col.inUse')}</th></tr>
                 </thead>
                 <tbody>
                   {shown.map((c) => {
-                    const locked = lockedReason(c);
+                    const locked = lockedReason(c, locale);
                     return (
                       <tr key={c.code}>
                         <td><strong>{c.code}</strong></td>
-                        <td>{c.nameEn}{c.nameAr && <span className="muted" lang="ar" dir="rtl"> {c.nameAr}</span>}</td>
+                        <td>{locale === 'ar' && c.nameAr ? <>{c.nameAr} <span className="muted" lang="en" dir="ltr">{c.nameEn}</span></> : <>{c.nameEn}{c.nameAr && <span className="muted" lang="ar" dir="rtl"> {c.nameAr}</span>}</>}</td>
                         <td>{c.symbol ?? ''}</td>
                         <td className="number">{c.minorUnits}</td>
                         <td>
@@ -96,15 +96,15 @@ export default function CurrenciesPage() {
                                 type="checkbox"
                                 checked={c.enabled}
                                 disabled={busy !== null}
-                                aria-label={`${c.code} in use`}
+                                aria-label={t('cur.inUseLabel', { code: c.code })}
                                 onChange={(e) => void choose(c, e.target.checked)}
                               />
-                              {' '}{busy === c.code ? 'Saving…' : c.enabled ? 'In use' : 'Not used'}
+                              {' '}{busy === c.code ? t('cur.saving') : c.enabled ? t('cur.inUse') : t('cur.notUsed')}
                             </label>
                           ) : (
                             <span>
-                              {c.enabled ? 'In use' : 'Not used'}
-                              {locked && <span className="status" title={locked}>{c.entityCurrency ? 'Entity currency' : c.restrictedAccounts > 0 ? 'Used by accounts' : 'Used by cash accounts'}</span>}
+                              {c.enabled ? t('cur.inUse') : t('cur.notUsed')}
+                              {locked && <span className="status" title={locked}>{c.entityCurrency ? t('cur.tag.entity') : c.restrictedAccounts > 0 ? t('cur.tag.accounts') : t('cur.tag.cash')}</span>}
                             </span>
                           )}
                         </td>

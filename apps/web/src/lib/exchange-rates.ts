@@ -5,6 +5,8 @@
  * by mistake is deleted (unless a revaluation used it) and entered again.
  */
 
+import { translate, type Locale } from './i18n';
+
 import { RATE_SCALE, parseRate, rateString } from './amounts';
 
 export const RATE_TYPES = ['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL'] as const;
@@ -113,13 +115,13 @@ export function newRateForm(today: string, toCurrency: string): RateForm {
 }
 
 /** What stops the form being saved, or null. */
-export function rateFormProblem(form: RateForm): string | null {
-  if (!form.fromCurrency) return 'Choose the currency the rate is for.';
-  if (!form.toCurrency) return 'Choose the currency it is quoted in.';
-  if (form.fromCurrency === form.toCurrency) return 'Choose two different currencies.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return 'Give the date the rate applies from.';
-  if (parseRate(form.rate) === null) return 'Give the rate: a positive number with at most eight decimals.';
-  if (form.sourceReference.trim().length > 500) return 'The reference is at most 500 characters.';
+export function rateFormProblem(form: RateForm, locale: Locale = 'en'): string | null {
+  if (!form.fromCurrency) return translate(locale, 'xr.pv.from');
+  if (!form.toCurrency) return translate(locale, 'xr.pv.to');
+  if (form.fromCurrency === form.toCurrency) return translate(locale, 'xr.pv.same');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return translate(locale, 'xr.pv.date');
+  if (parseRate(form.rate) === null) return translate(locale, 'xr.pv.rate');
+  if (form.sourceReference.trim().length > 500) return translate(locale, 'xr.pv.reference');
   return null;
 }
 
@@ -154,10 +156,12 @@ export function bigMove(rate: string, previous: number | null, limit = 0.1): num
   return Math.abs(change) > limit ? change : null;
 }
 
-export function describeRateType(type: string): string {
-  return Object.hasOwn(RATE_TYPE_TEXT, type) ? RATE_TYPE_TEXT[type as RateType] : type;
+export function describeRateType(type: string, locale: Locale = 'en'): string {
+  if (!Object.hasOwn(RATE_TYPE_TEXT, type)) return type;
+  return locale === 'en' ? RATE_TYPE_TEXT[type as RateType] : translate(locale, `xr.type.${type as RateType}`);
 }
 
-export function describeSource(source: string): string {
-  return Object.hasOwn(SOURCE_TEXT, source) ? SOURCE_TEXT[source as RateSource] : source;
+export function describeSource(source: string, locale: Locale = 'en'): string {
+  if (!Object.hasOwn(SOURCE_TEXT, source)) return source;
+  return locale === 'en' ? SOURCE_TEXT[source as RateSource] : translate(locale, `xr.source.${source as RateSource}`);
 }

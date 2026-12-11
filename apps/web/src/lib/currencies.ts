@@ -5,6 +5,8 @@
  * Journals and rates take only the currencies in use, so pickers list those.
  */
 
+import { translate, type Locale } from './i18n';
+
 export type Currency = {
   code: string;
   nameEn: string;
@@ -80,19 +82,20 @@ export async function setCurrencyUse(token: string, code: string, enabled: boole
 }
 
 /** Why the company can't stop using the currency, or null when it can. */
-export function lockedReason(currency: Currency): string | null {
-  if (currency.entityCurrency) return 'Base currency of a legal entity: always in use';
+export function lockedReason(currency: Currency, locale: Locale = 'en'): string | null {
+  const code = currency.code;
+  if (currency.entityCurrency) return translate(locale, 'cur.lock.entity');
   if (currency.restrictedAccounts > 0) {
     const n = currency.restrictedAccounts;
-    return `${n} active ${n === 1 ? 'account takes' : 'accounts take'} only ${currency.code}: deactivate ${n === 1 ? 'it' : 'them'} first`;
+    return translate(locale, n === 1 ? 'cur.lock.accountOne' : 'cur.lock.accountMany', { n, code });
   }
   if (currency.cashAccounts > 0) {
     const n = currency.cashAccounts;
-    return `${n} active cash ${n === 1 ? 'account is' : 'accounts are'} in ${currency.code}: deactivate ${n === 1 ? 'it' : 'them'} first`;
+    return translate(locale, n === 1 ? 'cur.lock.cashOne' : 'cur.lock.cashMany', { n, code });
   }
   if ((currency.consolidationGroups ?? 0) > 0) {
     const n = currency.consolidationGroups!;
-    return `${n} active consolidation ${n === 1 ? 'group reports' : 'groups report'} in ${currency.code}`;
+    return translate(locale, n === 1 ? 'cur.lock.groupOne' : 'cur.lock.groupMany', { n, code });
   }
   return null;
 }

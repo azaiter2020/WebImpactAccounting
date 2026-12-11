@@ -326,7 +326,7 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 /* As a table cell it stays a cell (a flex td loses its row border); its buttons sit in a line at the end. */
 td.row-actions { display: table-cell; text-align: end; white-space: nowrap; }
 td.row-actions > * { vertical-align: middle; }
-/* A date range ("2026-01-01 – 2026-01-31") never breaks inside a date. */
+/* A date, date range or currency pair cell never breaks inside a date or code. */
 td.date-range { white-space: nowrap; }
 td.row-actions > * + * { margin-inline-start: 6px; }
 .accounts-table td.row-actions > * + * { margin-inline-start: 2px; }

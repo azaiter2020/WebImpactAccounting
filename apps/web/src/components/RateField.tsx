@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { RateField as Rate } from '../lib/ar-ap';
+import { describeRateType } from '../lib/exchange-rates';
 import { suggestRate, type SuggestedRate } from '../lib/journals';
 import { useLocale } from './LocaleProvider';
 
@@ -22,7 +23,7 @@ export function RateField({ id, token, currency, baseCurrency, date, value, onCh
   required?: boolean;
 }) {
   const [offer, setOffer] = useState<SuggestedRate | null>(null);
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
 
   useEffect(() => {
     setOffer(null);
@@ -47,7 +48,7 @@ export function RateField({ id, token, currency, baseCurrency, date, value, onCh
       />
       {offer && offered !== value.rate && (
         <span className="muted">
-          {t('rf.recorded', { rate: offered ?? '', type: offer.rateType.toLowerCase(), date: offer.effectiveAt.slice(0, 10) })}{' '}
+          {t('rf.recorded', { rate: offered ?? '', type: describeRateType(offer.rateType, locale).toLowerCase(), date: offer.effectiveAt.slice(0, 10) })}{' '}
           <button
             className="link-button"
             type="button"
@@ -57,7 +58,7 @@ export function RateField({ id, token, currency, baseCurrency, date, value, onCh
           </button>
         </span>
       )}
-      {value.rateId && offered === value.rate && <span className="muted">{t('rf.recordedNote', { type: offer?.rateType.toLowerCase() ?? '', date: offer?.effectiveAt.slice(0, 10) ?? '' })}</span>}
+      {value.rateId && offered === value.rate && <span className="muted">{t('rf.recordedNote', { type: offer ? describeRateType(offer.rateType, locale).toLowerCase() : '', date: offer?.effectiveAt.slice(0, 10) ?? '' })}</span>}
     </div>
   );
 }
