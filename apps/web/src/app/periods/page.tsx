@@ -211,7 +211,7 @@ export default function PeriodsPage() {
                       <Fragment key={period.id}>
                         <tr id={rowId} className={highlight === rowId ? 'highlight' : undefined}>
                           <td><strong>{periodLabel(period, locale)}</strong></td>
-                          <td>{t('per.range', { start: period.startDate, end: period.endDate })}</td>
+                          <td className="date-range">{t('per.range', { start: period.startDate, end: period.endDate })}</td>
                           <td>
                             <span className={`state state-${period.state.toLowerCase()}`}>{stateLabel(period.state, locale)}</span>
                             {late && <span className="status warning">{t('per.ended')}</span>}

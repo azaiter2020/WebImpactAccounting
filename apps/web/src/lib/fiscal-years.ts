@@ -1,7 +1,8 @@
 /** Fiscal years of a legal entity (API: /api/v1/entities/:entityId/fiscal-years). */
 
 import { addDays, addMonths, defaultFiscalYearEnd, fiscalYearDatesProblem, isIsoDate, monthlyPeriods, type PlannedPeriod } from '@impact-erp/domain/fiscal-calendar';
-import type { Period } from './periods';
+import { translate, type Locale } from './i18n';
+import { periodLabel, stateLabel, type Period } from './periods';
 
 export type FiscalYear = {
   id: string;
@@ -80,7 +81,7 @@ export async function lockFiscalYear(token: string, entityId: string, id: string
   return response.json();
 }
 
-export type EquityAccount = { id: string; code: string; nameEn: string; isActive: boolean };
+export type EquityAccount = { id: string; code: string; nameEn: string; nameAr?: string | null; isActive: boolean };
 
 export type YearEndCloseResult = {
   journalId: string;
@@ -128,25 +129,26 @@ export function suggestRetainedEarnings(accounts: EquityAccount[]): string {
  * a period must cover the year's last day and still take postings (the closing journal
  * is dated that day), and no journal of the year may be left unposted.
  */
-export function yearEndCloseBlocker(year: Pick<FiscalYearDetail, 'name' | 'endDate' | 'periods'>): string | null {
+export function yearEndCloseBlocker(year: Pick<FiscalYearDetail, 'name' | 'endDate' | 'periods'>, locale: Locale = 'en'): string | null {
   const last = year.periods.find((p) => p.startDate <= year.endDate && year.endDate <= p.endDate);
-  if (!last) return `No period of ${year.name} covers its last day (${year.endDate}): add it first.`;
+  if (!last) return translate(locale, 'fy.block.noLastPeriod', { name: year.name, date: year.endDate });
   if (last.state !== 'OPEN' && last.state !== 'SOFT_CLOSE') {
-    const label = last.name || `Period ${last.periodNumber}`;
-    return `The closing journal is dated ${year.endDate}, but ${label} is ${last.state === 'FUTURE' ? 'not open yet' : last.state.toLowerCase().replace('_', ' ')}: ` +
-      `${last.state === 'FUTURE' ? 'open' : 'reopen'} it first.`;
+    const period = periodLabel(last, locale);
+    return last.state === 'FUTURE'
+      ? translate(locale, 'fy.block.notOpen', { date: year.endDate, period })
+      : translate(locale, 'fy.block.closed', { date: year.endDate, period, state: stateLabel(last.state, locale).toLowerCase() });
   }
   const unposted = year.periods.reduce((n, p) => n + p.pendingJournals.draft + p.pendingJournals.submitted + p.pendingJournals.approved, 0);
-  if (unposted > 0) return `${unposted} journal(s) of ${year.name} are not posted: post or cancel them first, or they would be left out of the close.`;
+  if (unposted > 0) return translate(locale, 'fy.block.unposted', { n: unposted, name: year.name });
   return null;
 }
 
 /** "a profit of 420.00", "a loss of 30.00", "a result of zero". */
-export function describeResult(netProfit: number): string {
+export function describeResult(netProfit: number, locale: Locale = 'en'): string {
   const amount = Math.abs(netProfit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (netProfit > 0) return `a profit of ${amount}`;
-  if (netProfit < 0) return `a loss of ${amount}`;
-  return 'a result of zero';
+  if (netProfit > 0) return translate(locale, 'fy.result.profit', { amount });
+  if (netProfit < 0) return translate(locale, 'fy.result.loss', { amount });
+  return translate(locale, 'fy.result.zero');
 }
 
 /** Every period of the year is locked (a year without periods is not). */
@@ -159,17 +161,18 @@ export function isLocked(year: Pick<FiscalYear, 'periodCount' | 'periodStates'>)
  * it needs periods, all of them closed (or locked), and every earlier year locked.
  * The server also checks reopen requests and the year-end close.
  */
-export function lockYearBlocker(year: FiscalYear, years: FiscalYear[]): string | null {
-  if (year.periodCount === 0) return `${year.name} has no periods to lock.`;
-  if (isLocked(year)) return `${year.name} is already locked.`;
+export function lockYearBlocker(year: FiscalYear, years: FiscalYear[], locale: Locale = 'en'): string | null {
+  if (year.periodCount === 0) return translate(locale, 'fy.lock.noPeriods', { name: year.name });
+  if (isLocked(year)) return translate(locale, 'fy.lock.already', { name: year.name });
   const notClosed = Object.fromEntries(Object.entries(year.periodStates).filter(([state]) => state !== 'CLOSED' && state !== 'LOCKED'));
-  if (Object.keys(notClosed).length > 0) return `Close every period of ${year.name} first: ${describeStates(notClosed)}.`;
+  if (Object.keys(notClosed).length > 0) return translate(locale, 'fy.lock.closeFirst', { name: year.name, states: describeStates(notClosed, locale) });
   const earlier = years
     .filter((y) => y.startDate < year.startDate && y.periodCount > 0 && !isLocked(y))
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
   if (earlier.length > 0) {
     const others = earlier.length - 1;
-    return `Years lock in order: lock ${earlier[0]!.name}${others > 0 ? ` and ${others} other earlier year${others === 1 ? '' : 's'}` : ''} first.`;
+    const more = others === 0 ? '' : others === 1 ? translate(locale, 'fy.lock.other', { n: 1 }) : translate(locale, 'fy.lock.others', { n: others });
+    return translate(locale, 'fy.lock.order', { name: earlier[0]!.name, others: more });
   }
   return null;
 }
@@ -183,13 +186,15 @@ const STATE_ORDER = ['OPEN', 'SOFT_CLOSE', 'CLOSED', 'LOCKED', 'FUTURE'];
 const STATE_WORDS: Record<string, string> = { OPEN: 'open', SOFT_CLOSE: 'soft closed', CLOSED: 'closed', LOCKED: 'locked', FUTURE: 'future' };
 
 /** "3 open, 1 closed, 8 future", or "No periods". */
-export function describeStates(states: Record<string, number>): string {
+export function describeStates(states: Record<string, number>, locale: Locale = 'en'): string {
   const rank = (state: string) => (STATE_ORDER.includes(state) ? STATE_ORDER.indexOf(state) : STATE_ORDER.length);
   const parts = Object.entries(states)
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => rank(a) - rank(b))
-    .map(([state, n]) => `${n} ${STATE_WORDS[state] ?? state.toLowerCase()}`);
-  return parts.length ? parts.join(', ') : 'No periods';
+    .map(([state, n]) => translate(locale, 'fy.stateCount', {
+      n, state: locale === 'en' ? (STATE_WORDS[state] ?? state.toLowerCase()) : stateLabel(state, locale),
+    }));
+  return parts.length ? parts.join(translate(locale, 'per.sep')) : translate(locale, 'fy.noPeriods');
 }
 
 /** Suggested values for the next fiscal year: right after the latest one, or the calendar year of `today`. */
@@ -212,34 +217,43 @@ export type FiscalYearPreview =
  */
 export function previewFiscalYear(
   form: { year: string; startDate: string; endDate: string; plan: PeriodPlan },
-  existing: Pick<FiscalYear, 'name' | 'year' | 'startDate' | 'endDate'>[]
+  existing: Pick<FiscalYear, 'name' | 'year' | 'startDate' | 'endDate'>[],
+  locale: Locale = 'en'
 ): FiscalYearPreview {
   const year = Number(form.year);
-  if (!Number.isInteger(year) || year < 1900 || year > 2999) return { ok: false, problem: 'Enter a year between 1900 and 2999.' };
+  if (!Number.isInteger(year) || year < 1900 || year > 2999) return { ok: false, problem: translate(locale, 'fy.pv.year') };
   const startDate = form.startDate || `${year}-01-01`;
-  if (!isIsoDate(startDate)) return { ok: false, problem: 'Enter a valid start date.' };
+  if (!isIsoDate(startDate)) return { ok: false, problem: translate(locale, 'fy.pv.start') };
   const endDate = form.endDate || defaultFiscalYearEnd(startDate);
-  if (!isIsoDate(endDate)) return { ok: false, problem: 'Enter a valid end date.' };
+  if (!isIsoDate(endDate)) return { ok: false, problem: translate(locale, 'fy.pv.end') };
   const problem = fiscalYearDatesProblem(startDate, endDate);
-  if (problem) return { ok: false, problem: `${problem}.` };
+  if (problem) return { ok: false, problem: datesProblem(problem, locale) };
 
   const sameYear = existing.find((y) => y.year === year);
-  if (sameYear) return { ok: false, problem: `${sameYear.name} already uses the year ${year}.` };
+  if (sameYear) return { ok: false, problem: translate(locale, 'fy.pv.sameYear', { name: sameYear.name, year }) };
   const overlap = existing.find((y) => y.startDate <= endDate && startDate <= y.endDate);
-  if (overlap) return { ok: false, problem: `These dates overlap ${overlap.name} (${overlap.startDate} to ${overlap.endDate}).` };
+  if (overlap) return { ok: false, problem: translate(locale, 'fy.pv.overlap', { name: overlap.name, start: overlap.startDate, end: overlap.endDate }) };
 
   const warnings: string[] = [];
   const before = existing.filter((y) => y.endDate < startDate).sort((a, b) => b.endDate.localeCompare(a.endDate))[0];
   if (before && addDays(before.endDate, 1) !== startDate) {
-    warnings.push(`No fiscal year covers ${addDays(before.endDate, 1)} to ${addDays(startDate, -1)}, between ${before.name} and this one.`);
+    warnings.push(translate(locale, 'fy.pv.gapBefore', { start: addDays(before.endDate, 1), end: addDays(startDate, -1), name: before.name }));
   }
   const after = existing.filter((y) => y.startDate > endDate).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   if (after && addDays(endDate, 1) !== after.startDate) {
-    warnings.push(`No fiscal year covers ${addDays(endDate, 1)} to ${addDays(after.startDate, -1)}, between this one and ${after.name}.`);
+    warnings.push(translate(locale, 'fy.pv.gapAfter', { start: addDays(endDate, 1), end: addDays(after.startDate, -1), name: after.name }));
   }
-  if (form.plan === 'NONE') warnings.push('The year will have no periods: add them before anything can be posted in it.');
+  if (form.plan === 'NONE') warnings.push(translate(locale, 'fy.pv.noPeriods'));
 
   return { ok: true, startDate, endDate, periods: form.plan === 'MONTHLY' ? monthlyPeriods(startDate, endDate) : [], warnings };
+}
+
+/** The shared calendar rules' date problem as a sentence in the locale (they speak English). */
+function datesProblem(problem: string, locale: Locale): string {
+  if (locale === 'en') return `${problem}.`;
+  if (problem.startsWith('endDate must not be before')) return translate(locale, 'fy.pv.endBeforeStart');
+  const months = /at most (\d+) months/.exec(problem)?.[1];
+  return months ? translate(locale, 'fy.pv.tooLong', { months }) : `${problem}.`;
 }
 
 /** Defaults for the next period of a year: the next number, starting after the last period, one month long at most. */

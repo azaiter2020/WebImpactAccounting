@@ -199,3 +199,16 @@ describe('year-end close', () => {
     expect(describeResult(0)).toBe('a result of zero');
   });
 });
+
+describe('fiscal years in Arabic', () => {
+  it('describes states, results, blockers and the preview in Arabic', () => {
+    expect(describeStates({ FUTURE: 8, OPEN: 3 }, 'ar')).toBe('مفتوحة: 3، مستقبلية: 8');
+    expect(describeStates({}, 'ar')).toBe('لا فترات');
+    expect(describeResult(-30, 'ar')).toBe('خسارة قدرها 30.00');
+    expect(lockYearBlocker(fy({ periodCount: 0, periodStates: {} }), [], 'ar')).toContain('لا توجد في');
+    const preview = previewFiscalYear({ year: '2027', startDate: '2027-01-01', endDate: '2026-12-01', plan: 'MONTHLY' }, [], 'ar');
+    expect(preview).toEqual({ ok: false, problem: 'يجب ألا يسبق تاريخ النهاية تاريخ البداية.' });
+    const tooLong = previewFiscalYear({ year: '2027', startDate: '2027-01-01', endDate: '2029-12-31', plan: 'MONTHLY' }, [], 'ar');
+    expect(tooLong.ok ? '' : tooLong.problem).toMatch(/^لا تتجاوز السنة المالية \d+ شهراً\.$/);
+  });
+});
