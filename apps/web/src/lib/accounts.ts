@@ -107,6 +107,13 @@ export function classificationLabel(value: string | null, locale: Locale = 'en')
   return all.find((o) => o.value === value)?.label ?? value;
 }
 
+/**
+ * Account codes in chart order: digit by digit, as the reports sort them, so a
+ * prefix comes first and its sub-codes follow (1, 10, 101, 2; 40, 409, 41).
+ * Same-length codes, as in the IFRS template, order as numbers anyway.
+ */
+export const compareCodes = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 export type TreeRow = { account: Account; depth: number; hasChildren: boolean; matches: boolean };
 
 /**
@@ -121,7 +128,7 @@ export function accountTree(accounts: Account[], search = ''): TreeRow[] {
     const parent = account.parentId && byId.has(account.parentId) ? account.parentId : null;
     children.set(parent, [...(children.get(parent) ?? []), account]);
   }
-  for (const list of children.values()) list.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  for (const list of children.values()) list.sort((a, b) => compareCodes(a.code, b.code));
 
   const term = search.trim().toLowerCase();
   const matches = (a: Account) => !term || [a.code, a.nameEn, a.nameAr].some((text) => text.toLowerCase().includes(term));
@@ -160,7 +167,7 @@ export function parentChoices(accounts: Account[], type: AccountType, accountId?
   }
   return accounts
     .filter((a) => a.accountType === type && !below.has(a.id))
-    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    .sort((a, b) => compareCodes(a.code, b.code));
 }
 
 export type NewAccountForm = {
@@ -307,7 +314,7 @@ export async function listAccounts(token: string, entityId: string, fetcher: Fet
     for (const account of page.accounts) accounts.set(account.id, account);
     cursor = page.nextCursor;
   } while (cursor);
-  return [...accounts.values()].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return [...accounts.values()].sort((a, b) => compareCodes(a.code, b.code));
 }
 
 export async function createAccount(token: string, entityId: string, input: Record<string, unknown>, fetcher: Fetch = fetch): Promise<{ id: string }> {

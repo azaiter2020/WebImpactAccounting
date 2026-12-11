@@ -30,9 +30,9 @@ describe('chart of accounts', () => {
     ]);
   });
 
-  it('orders codes as numbers, not text', () => {
-    const rows = accountTree([account('x', '10'), account('y', '9'), account('z', '100')]);
-    expect(rows.map((r) => r.account.code)).toEqual(['9', '10', '100']);
+  it('orders codes digit by digit, as a chart of accounts does', () => {
+    const rows = accountTree([account('a', '2'), account('b', '41'), account('c', '409'), account('d', '10'), account('e', '40'), account('f', '101')]);
+    expect(rows.map((r) => r.account.code)).toEqual(['10', '101', '2', '40', '409', '41']);
   });
 
   it('searches code and both names, keeping the parents of a match for context', () => {
@@ -100,7 +100,7 @@ describe('chart of accounts', () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(reply(200, { accounts: [account('b', '1100'), account('a', '1000')], nextCursor: 'b' }))
       .mockResolvedValueOnce(reply(200, { accounts: [account('c', '900', { isActive: false })], nextCursor: null }));
-    expect((await listAccounts('tok', 'ent', fetcher)).map((a) => a.code)).toEqual(['900', '1000', '1100']);
+    expect((await listAccounts('tok', 'ent', fetcher)).map((a) => a.code)).toEqual(['1000', '1100', '900']);
     expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
       '/api/v1/entities/ent/accounts?limit=100',
       '/api/v1/entities/ent/accounts?limit=100&cursor=b',
