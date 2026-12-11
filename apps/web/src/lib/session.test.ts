@@ -183,3 +183,10 @@ describe('choosing the company', () => {
     expect(withCompanyName(named, companies)).toBe(named);
   });
 });
+
+describe('password checks in Arabic', () => {
+  it('explains a weak or mismatched new password in Arabic', () => {
+    expect(newPasswordProblem(null, 'short', 'short', 'ar')).toBe('يجب ألا تقل كلمة مرورك الجديدة عن 12 حرفاً.');
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43', 'ar')).toBe('كلمتا المرور الجديدتان غير متطابقتين.');
+  });
+});

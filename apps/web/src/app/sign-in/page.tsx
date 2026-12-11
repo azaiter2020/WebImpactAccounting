@@ -218,8 +218,8 @@ export default function SignInPage() {
           {notice && <p className="success" role="status">{notice}</p>}
 
           {ready && mustChange && session?.user && (
-            <ChangePasswordForm email={session.user.email} knownCurrent={typedPassword} busy={busy} title="Choose a new password"
-              intro={<>An administrator reset the password of <strong>{session.user.email}</strong>. Choose your own to continue; nobody else will know it.</>}
+            <ChangePasswordForm email={session.user.email} knownCurrent={typedPassword} busy={busy} title={t('pw.chooseTitle')}
+              intro={<><strong>{t('pw.resetBy', { email: session.user.email })}</strong> {t('pw.chooseOwn')}</>}
               onSubmit={(current, next) => void changeAndSignIn(current, next)}
               onCancel={() => { setTypedPassword(null); void signOut(); }} />
           )}

@@ -6,6 +6,8 @@
  * NEXT_PUBLIC_ENTITY_ID.
  */
 
+import { translate, type Locale } from './i18n';
+
 export type SessionUser = {
   id: string;
   email: string;
@@ -87,11 +89,11 @@ export async function signOutOnServer(session: Session, fetcher: Fetch = fetch):
 export const MIN_PASSWORD_LENGTH = 12;
 
 /** Why the new password cannot be used, or null. `current` is null when the form does not ask for it. */
-export function newPasswordProblem(current: string | null, next: string, confirm: string): string | null {
-  if (current !== null && !current) return 'Enter your current password.';
-  if (next.length < MIN_PASSWORD_LENGTH) return `Your new password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-  if (next !== confirm) return 'The two new passwords do not match.';
-  if (current !== null && next === current) return 'Choose a password different from the current one.';
+export function newPasswordProblem(current: string | null, next: string, confirm: string, locale: Locale = 'en'): string | null {
+  if (current !== null && !current) return translate(locale, 'pw.pv.current');
+  if (next.length < MIN_PASSWORD_LENGTH) return translate(locale, 'pw.pv.short', { n: MIN_PASSWORD_LENGTH });
+  if (next !== confirm) return translate(locale, 'pw.pv.mismatch');
+  if (current !== null && next === current) return translate(locale, 'pw.pv.same');
   return null;
 }
 
