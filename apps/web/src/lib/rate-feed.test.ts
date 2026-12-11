@@ -27,3 +27,11 @@ describe('exchange-rate feed', () => {
     expect(fetcher).toHaveBeenLastCalledWith('/api/v1/platform/exchange-rate-feed/runs', expect.objectContaining({ body: '{"rateDate":"2026-12-08"}' }));
   });
 });
+
+describe('the feed in Arabic', () => {
+  it('describes the schedule and runs', () => {
+    expect(describeSchedule('0 18 * * 1-5', 'ar')).toBe('أيام العمل الساعة 18:00 بالتوقيت العالمي');
+    expect(describeRun(run({ rates_created: 2, rates_unchanged: 1, skipped_currencies: ['LBP'] }), 'ar')).toBe('أسعار جديدة: 2، موجودة مسبقاً: 1. المستبعدة: LBP.');
+    expect(describeRun(run({ status: 'FAILED', error: null }), 'ar')).toBe('فشل: دون ذكر السبب.');
+  });
+});

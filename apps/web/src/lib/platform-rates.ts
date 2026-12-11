@@ -6,6 +6,7 @@
 
 import { parseRate, rateString } from './amounts';
 import { RATE_TYPES, type RateSource, type RateType } from './exchange-rates';
+import { translate, type Locale } from './i18n';
 
 /** The most rows the API takes in one load. */
 export const MAX_ROWS = 1000;
@@ -35,7 +36,7 @@ export type ParsedFile = { rows: RateRow[]; problems: LineProblem[] };
  * YYYY-MM-DD (the rate applies from its start, UTC) or a full ISO time.
  * Rates are plain decimals with a point and no thousands separators.
  */
-export function parseRatesFile(text: string): ParsedFile {
+export function parseRatesFile(text: string, locale: Locale = 'en'): ParsedFile {
   const rows: RateRow[] = [];
   const problems: LineProblem[] = [];
   text.split(/\r?\n/).forEach((raw, index) => {
@@ -45,7 +46,7 @@ export function parseRatesFile(text: string): ParsedFile {
     const cells = trimmed.split(/[,;\t]/).map((c) => c.trim().replace(/^"(.*)"$/, '$1').trim());
     if (rows.length === 0 && problems.length === 0 && /^from/i.test(cells[0] ?? '')) return; // header
     if (cells.length !== 5) {
-      problems.push({ line, error: `Expected 5 values (from, to, type, rate, date), found ${cells.length}` });
+      problems.push({ line, error: translate(locale, 'prl.count', { n: cells.length }) });
       return;
     }
     const [from, to, type, rateText, date] = cells as [string, string, string, string, string];
@@ -53,25 +54,25 @@ export function parseRatesFile(text: string): ParsedFile {
     const toCurrency = to.toUpperCase();
     const rateType = type.toUpperCase();
     if (!/^[A-Z]{3}$/.test(fromCurrency) || !/^[A-Z]{3}$/.test(toCurrency)) {
-      problems.push({ line, error: 'Currencies are three-letter codes, such as EUR' });
+      problems.push({ line, error: translate(locale, 'prl.codes') });
       return;
     }
     if (fromCurrency === toCurrency) {
-      problems.push({ line, error: 'A rate is between two different currencies' });
+      problems.push({ line, error: translate(locale, 'prl.same') });
       return;
     }
     if (!(RATE_TYPES as readonly string[]).includes(rateType)) {
-      problems.push({ line, error: `Unknown rate type "${type}": use ${RATE_TYPES.join(', ')}` });
+      problems.push({ line, error: translate(locale, 'prl.type', { type, types: RATE_TYPES.join(', ') }) });
       return;
     }
     const rate = parseRate(rateText);
     if (rate === null) {
-      problems.push({ line, error: `"${rateText}" is not a positive rate with at most eight decimals` });
+      problems.push({ line, error: translate(locale, 'prl.rate', { rate: rateText }) });
       return;
     }
     const effectiveAt = effectiveTime(date);
     if (!effectiveAt) {
-      problems.push({ line, error: `"${date}" is not a date (YYYY-MM-DD) or an ISO time` });
+      problems.push({ line, error: translate(locale, 'prl.date', { date }) });
       return;
     }
     rows.push({ line, fromCurrency, toCurrency, rateType: rateType as RateType, rate: Number(rateString(rate)), effectiveAt });
@@ -79,10 +80,10 @@ export function parseRatesFile(text: string): ParsedFile {
   const seen = new Map<string, number>();
   for (const row of rows) {
     const key = `${row.fromCurrency}/${row.toCurrency}/${row.rateType}/${row.effectiveAt}`;
-    if (seen.has(key)) problems.push({ line: row.line, error: `The same rate as line ${seen.get(key)}` });
+    if (seen.has(key)) problems.push({ line: row.line, error: translate(locale, 'prl.dup', { line: seen.get(key)! }) });
     else seen.set(key, row.line);
   }
-  if (rows.length > MAX_ROWS) problems.push({ line: rows[MAX_ROWS]!.line, error: `At most ${MAX_ROWS} rates in one load: split the file` });
+  if (rows.length > MAX_ROWS) problems.push({ line: rows[MAX_ROWS]!.line, error: translate(locale, 'prl.max', { n: MAX_ROWS }) });
   return { rows, problems: problems.sort((a, b) => a.line - b.line) };
 }
 

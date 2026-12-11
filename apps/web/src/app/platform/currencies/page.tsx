@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -16,6 +17,7 @@ const message = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
 
 export default function PlatformCurrenciesPage() {
   const { token, access } = useSession();
+  const { locale, t } = useLocale();
   // Only once the user's access is known: the screen is for platform operators.
   const allowed = access !== null && canOpen('/platform/currencies', access);
   const [catalogue, setCatalogue] = useState<CatalogueCurrency[] | null>(null);
@@ -33,15 +35,15 @@ export default function PlatformCurrenciesPage() {
     let current = true;
     listCatalogue(token).then(
       (loaded) => { if (current) setCatalogue(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the currency catalogue')); },
+      (e: unknown) => { if (current) setError(message(e, t('pcur.loadFailed'))); },
     );
     return () => { current = false; };
-  }, [token, allowed]);
+  }, [token, allowed, t]);
 
   const list = catalogue ?? [];
-  const addProblem = currencyFormProblem(adding, list);
+  const addProblem = currencyFormProblem(adding, list, null, locale);
   const editingCurrency = editing ? list.find((c) => c.code === editing.code) ?? null : null;
-  const editProblem = editing && editingCurrency ? currencyFormProblem(editing.form, list, editingCurrency) : null;
+  const editProblem = editing && editingCurrency ? currencyFormProblem(editing.form, list, editingCurrency, locale) : null;
   const shown = filterCatalogue(list, search, show);
 
   const replace = (saved: CatalogueCurrency) =>
@@ -59,9 +61,9 @@ export default function PlatformCurrenciesPage() {
       replace(saved);
       setAdding(newCurrencyForm());
       setAddSubmitted(false);
-      setNotice(`Added ${saved.code} ${saved.nameEn}.${saved.isActive ? ' Every company can now choose it.' : ' It is inactive: no company can choose it yet.'}`);
+      setNotice(t(saved.isActive ? 'pcur.addedActive' : 'pcur.addedInactive', { code: saved.code, name: locale === 'ar' && saved.nameAr ? saved.nameAr : saved.nameEn }));
     } catch (e) {
-      setError(message(e, 'Unable to add the currency'));
+      setError(message(e, t('pcur.addFailed')));
     } finally {
       setBusy(false);
     }
@@ -82,10 +84,10 @@ export default function PlatformCurrenciesPage() {
       replace(saved);
       setEditing(null);
       setNotice(changes.isActive === false
-        ? `Deactivated ${saved.code}: companies can no longer use it for new entries. What was recorded in it stays.`
-        : `Saved ${saved.code}.`);
+        ? t('pcur.deactivated', { code: saved.code })
+        : t('pcur.saved', { code: saved.code }));
     } catch (e) {
-      setError(message(e, `Unable to change ${editing.code}`));
+      setError(message(e, t('pcur.changeFailed', { code: editing.code })));
     } finally {
       setBusy(false);
     }
@@ -98,22 +100,19 @@ export default function PlatformCurrenciesPage() {
         <PageHeader screen="platform-currencies" title="Currency catalogue" />
 
         <SessionNotice needsEntity={false} />
-        {access && !allowed && <p className="error">This screen is for platform operators.</p>}
+        {access && !allowed && <p className="error">{t('plat.operatorsOnly')}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {allowed && (
           <section className="panel">
-            <h2>Add a currency</h2>
-            <p className="muted">
-              The catalogue is the same for every company; each company chooses from it the currencies it uses.
-              {' '}A currency is never deleted. Deactivate it instead, and companies can no longer choose it.
-            </p>
+            <h2>{t('pcur.addTitle')}</h2>
+            <p className="muted">{t('pcur.intro')}</p>
             <form className="form" onSubmit={(e) => void add(e)}>
               <CurrencyFields id="add" form={adding} onChange={setAdding} codeEditable />
               {addSubmitted && addProblem && <p className="error full-line">{addProblem}</p>}
               <div className="actions">
-                <button className="button" type="submit" disabled={!token || busy}>Add the currency</button>
+                <button className="button" type="submit" disabled={!token || busy}>{t('pcur.addButton')}</button>
               </div>
             </form>
           </section>
@@ -121,27 +120,27 @@ export default function PlatformCurrenciesPage() {
 
         {allowed && (
           <section className="panel">
-            <h2>Catalogue</h2>
+            <h2>{t('pcur.catalogue')}</h2>
             <div className="inline-form">
-              <label htmlFor="pc-search">Find</label>
-              <input id="pc-search" type="search" placeholder="Code or name" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <label htmlFor="pc-show">Show</label>
+              <label htmlFor="pc-search">{t('pcur.find')}</label>
+              <input id="pc-search" type="search" placeholder={t('pcur.findHint')} value={search} onChange={(e) => setSearch(e.target.value)} />
+              <label htmlFor="pc-show">{t('pcur.show')}</label>
               <select id="pc-show" value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-                <option value="all">All</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
+                <option value="all">{t('pcur.all')}</option>
+                <option value="active">{t('pcur.active')}</option>
+                <option value="inactive">{t('pcur.inactive')}</option>
               </select>
-              {catalogue && <span className="muted">{list.filter((c) => c.isActive).length} active of {list.length}</span>}
+              {catalogue && <span className="muted">{t('pcur.activeOf', { active: list.filter((c) => c.isActive).length, total: list.length })}</span>}
             </div>
-            {token && !catalogue && !error && <p className="empty">Loading the catalogue…</p>}
-            {catalogue && shown.length === 0 && <p className="empty">No currency matches.</p>}
+            {token && !catalogue && !error && <p className="empty">{t('pcur.loading')}</p>}
+            {catalogue && shown.length === 0 && <p className="empty">{t('pcur.noMatch')}</p>}
             {shown.length > 0 && (
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
-                      <th>Code</th><th>Name</th><th>Symbol</th><th className="number">Decimals</th><th className="number">Rate precision</th>
-                      <th className="number">Companies</th><th className="number">Entities based in it</th><th>Status</th><th aria-label="Actions" />
+                      <th>{t('pcur.col.code')}</th><th>{t('pcur.col.name')}</th><th>{t('pcur.col.symbol')}</th><th className="number">{t('pcur.col.decimals')}</th><th className="number">{t('pcur.col.precision')}</th>
+                      <th className="number">{t('pcur.col.companies')}</th><th className="number">{t('pcur.col.entities')}</th><th>{t('pcur.col.status')}</th><th aria-label={t('pcur.col.actions')} />
                     </tr>
                   </thead>
                   <tbody>
@@ -153,18 +152,18 @@ export default function PlatformCurrenciesPage() {
                               id={`edit-${c.code}`}
                               form={editing.form}
                               onChange={(form) => setEditing({ ...editing, form })}
-                              decimalsNote={decimalsLocked(c)}
-                              activeNote={c.isActive ? activeLocked(c) : null}
+                              decimalsNote={decimalsLocked(c, locale)}
+                              activeNote={c.isActive ? activeLocked(c, locale) : null}
                             />
                             {editing.submitted && editProblem && <p className="error full-line">{editProblem}</p>}
                             {!editing.form.isActive && c.isActive && !activeLocked(c) && c.companies > 0 && (
                               <p className="warning-text full-line">
-                                {c.companies} {c.companies === 1 ? 'company uses' : 'companies use'} {c.code}: they will no longer be able to choose it for new entries.
+                                {t(c.companies === 1 ? 'pcur.usersOne' : 'pcur.usersMany', { n: c.companies, code: c.code })}
                               </p>
                             )}
                             <div className="actions">
-                              <button className="button" type="submit" disabled={busy}>Save</button>
-                              <button className="button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button>
+                              <button className="button" type="submit" disabled={busy}>{t('pcur.save')}</button>
+                              <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('pcur.cancel')}</button>
                             </div>
                           </form>
                         </td>
@@ -178,10 +177,10 @@ export default function PlatformCurrenciesPage() {
                         <td className="number">{c.precision}</td>
                         <td className="number">{c.companies}</td>
                         <td className="number">{c.entities}</td>
-                        <td>{c.isActive ? 'Active' : <span className="status">Inactive</span>}</td>
+                        <td>{c.isActive ? t('pcur.active') : <span className="status">{t('pcur.inactive')}</span>}</td>
                         <td className="row-actions">
                           <button className="button secondary" type="button" disabled={busy || editing !== null}
-                            onClick={() => setEditing({ code: c.code, form: editForm(c), submitted: false })}>Edit</button>
+                            onClick={() => setEditing({ code: c.code, form: editForm(c), submitted: false })}>{t('pcur.edit')}</button>
                         </td>
                       </tr>
                     )))}
@@ -204,44 +203,45 @@ function CurrencyFields({ id, form, onChange, codeEditable = false, decimalsNote
   decimalsNote?: string | null;
   activeNote?: string | null;
 }) {
+  const { t } = useLocale();
   const edit = <K extends keyof CurrencyForm>(field: K, value: CurrencyForm[K]) => onChange({ ...form, [field]: value });
   return (
     <>
       {codeEditable && (
         <div className="field">
-          <label htmlFor={`${id}-code`}>Code</label>
-          <input id={`${id}-code`} required maxLength={3} placeholder="e.g. KES" value={form.code}
+          <label htmlFor={`${id}-code`}>{t('pcur.col.code')}</label>
+          <input id={`${id}-code`} required maxLength={3} placeholder={t('pcur.codeHint')} value={form.code}
             onChange={(e) => edit('code', e.target.value.toUpperCase())} />
         </div>
       )}
       <div className="field">
-        <label htmlFor={`${id}-name`}>Name</label>
+        <label htmlFor={`${id}-name`}>{t('pcur.col.name')}</label>
         <input id={`${id}-name`} required maxLength={100} value={form.nameEn} onChange={(e) => edit('nameEn', e.target.value)} />
       </div>
       <div className="field">
-        <label htmlFor={`${id}-name-ar`}>Arabic name</label>
+        <label htmlFor={`${id}-name-ar`}>{t('pcur.nameAr')}</label>
         <input id={`${id}-name-ar`} lang="ar" dir="rtl" maxLength={100} value={form.nameAr} onChange={(e) => edit('nameAr', e.target.value)} />
       </div>
       <div className="field">
-        <label htmlFor={`${id}-symbol`}>Symbol</label>
+        <label htmlFor={`${id}-symbol`}>{t('pcur.col.symbol')}</label>
         <input id={`${id}-symbol`} maxLength={10} value={form.symbol} onChange={(e) => edit('symbol', e.target.value)} />
       </div>
       <div className="field">
-        <label htmlFor={`${id}-minor`}>Decimals</label>
+        <label htmlFor={`${id}-minor`}>{t('pcur.col.decimals')}</label>
         <input id={`${id}-minor`} inputMode="numeric" disabled={decimalsNote !== null} value={form.minorUnits}
           onChange={(e) => edit('minorUnits', e.target.value)} />
         {decimalsNote && <span className="muted">{decimalsNote}</span>}
       </div>
       <div className="field">
-        <label htmlFor={`${id}-precision`}>Rate precision</label>
+        <label htmlFor={`${id}-precision`}>{t('pcur.col.precision')}</label>
         <input id={`${id}-precision`} inputMode="numeric" disabled={decimalsNote !== null} value={form.precision}
           onChange={(e) => edit('precision', e.target.value)} />
       </div>
       <fieldset className="field choice">
-        <legend>Status</legend>
+        <legend>{t('pcur.col.status')}</legend>
         <label>
           <input type="checkbox" checked={form.isActive} disabled={activeNote !== null} onChange={(e) => edit('isActive', e.target.checked)} />
-          {' '}Active: companies can choose it
+          {' '}{t('pcur.activeLabel')}
         </label>
         {activeNote && <span className="muted">{activeNote}</span>}
       </fieldset>
