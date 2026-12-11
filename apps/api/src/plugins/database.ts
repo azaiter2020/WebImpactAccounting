@@ -58,8 +58,16 @@ declare module 'fastify' {
        * they would see no tenant rows. The connection is released after.
        */
       asTenant: <T>(context: TenantWork, work: () => Promise<T>) => Promise<T>;
+      /** Connection counts of both pools: `total - idle` connections are checked out. */
+      poolStats: () => Record<'app' | 'system', PoolStats>;
     };
   }
+}
+
+export interface PoolStats {
+  total: number;
+  idle: number;
+  waiting: number;
 }
 
 interface RequestDbState {
@@ -73,6 +81,16 @@ interface RequestDbState {
   acquiring?: Promise<PoolClient> | undefined;
   applied?: string | undefined;
   txDepth: number;
+  /** Set once the request has ended (answered or cancelled): it may not take a connection any more. */
+  finished?: boolean;
+}
+
+/** A query made after its request ended: it would take a connection nothing gives back. */
+export class RequestFinishedError extends Error {
+  constructor() {
+    super('This request has already ended, so it can no longer use the database');
+    this.name = 'RequestFinishedError';
+  }
 }
 
 const requestState = new AsyncLocalStorage<RequestDbState>();
@@ -162,9 +180,13 @@ async function databasePlugin(fastify: FastifyInstance) {
   }
 
   async function scopedClient(state: RequestDbState): Promise<PoolClient> {
+    if (state.finished) throw new RequestFinishedError();
     if (!state.client) {
       state.acquiring ??= appPool.connect();
-      state.client = await state.acquiring;
+      const client = await state.acquiring;
+      // The request ended while the connection was on its way: releaseRequestClient gives it back.
+      if (state.finished) throw new RequestFinishedError();
+      state.client = client;
     }
     const wanted = `${state.tenantId}|${state.entityId ?? ''}|${state.userId ?? ''}`;
     if (state.applied !== wanted) {
@@ -174,9 +196,21 @@ async function databasePlugin(fastify: FastifyInstance) {
     return state.client;
   }
 
+  // Runs once per request, when it is answered or cancelled. A cancelled request's
+  // handler may still be running: marking it finished stops it from taking another
+  // connection, and a connection still being acquired is waited for and given back.
   async function releaseRequestClient(state: RequestDbState | undefined) {
-    const client = state?.client;
-    if (!state || !client) return;
+    if (!state || state.finished) return;
+    state.finished = true;
+    let client = state.client;
+    if (!client && state.acquiring) {
+      try {
+        client = await state.acquiring;
+      } catch {
+        client = undefined; // the pool could not connect: nothing to give back
+      }
+    }
+    if (!client) return;
     state.client = undefined;
     state.acquiring = undefined;
     state.applied = undefined;
@@ -236,6 +270,10 @@ async function databasePlugin(fastify: FastifyInstance) {
       }
     },
     system: auditedSystem,
+    poolStats: () => ({
+      app: { total: appPool.totalCount, idle: appPool.idleCount, waiting: appPool.waitingCount },
+      system: { total: systemPool.totalCount, idle: systemPool.idleCount, waiting: systemPool.waitingCount },
+    }),
     asTenant: async <T>(context: TenantWork, work: () => Promise<T>): Promise<T> => {
       const state: RequestDbState = {
         txDepth: 0,
