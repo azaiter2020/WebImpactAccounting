@@ -107,8 +107,11 @@ describe.skipIf(!integrationEnabled)('fiscal year lock', () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ unclosedAccounts: 1 });
     expect(res.body.error).toMatch(/^FY2026 has not been closed to retained earnings: 1 revenue or expense account/);
-    // The closing journal takes sales to retained earnings.
+    // The closing journal takes sales to retained earnings. It is posted while
+    // December is open (nothing posts to a closed period), which then closes again.
+    await data.owner.query(`UPDATE period SET state = 'OPEN' WHERE id = $1`, [periods['Dec26']]);
     await journal('2026-12-31', periods['Dec26']!, '4000', '3200', 100);
+    await data.owner.query(`UPDATE period SET state = 'CLOSED' WHERE id = $1`, [periods['Dec26']]);
   });
 
   it('waits for pending reopen requests', async () => {

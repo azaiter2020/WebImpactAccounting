@@ -141,6 +141,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.code(409).send({ error: String((error as { message?: unknown }).message) });
       return;
     }
+    // Posting to a period that is not open (migration 20261212090000) raises JPC01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JPC01') {
+      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
     // A journal line naming another company's account or record (migration 20261211120000) raises JLC01.
     if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JLC01') {
       reply.code(400).send({ error: String((error as { message?: unknown }).message) });
