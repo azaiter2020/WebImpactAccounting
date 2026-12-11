@@ -1,6 +1,7 @@
 /** External auditor engagements (API: /api/v1/external-auditors) and the tenant's members (/api/v1/users). */
 
 import { addDays } from '@impact-erp/domain/fiscal-calendar';
+import { translate, type Locale } from './i18n';
 import { engagementEndProblem, latestEngagementEnd } from '@impact-erp/domain/engagement';
 
 export { engagementEndProblem, latestEngagementEnd };
@@ -97,12 +98,22 @@ export function defaultEndDate(today: string): string {
 }
 
 /** "Ends today", "Ends tomorrow", "Ends in 12 days", or "Ended 2027-01-31". */
-export function describeEngagement(engagement: Pick<Engagement, 'endDate' | 'active'>, today: string): string {
-  if (!engagement.active || engagement.endDate < today) return `Ended ${engagement.endDate}`;
+export function describeEngagement(engagement: Pick<Engagement, 'endDate' | 'active'>, today: string, locale: Locale = 'en'): string {
+  if (!engagement.active || engagement.endDate < today) return translate(locale, 'ea.ended', { date: engagement.endDate });
   const days = Math.round((Date.parse(`${engagement.endDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
-  if (days === 0) return 'Ends today';
-  if (days === 1) return 'Ends tomorrow';
-  return `Ends in ${days} days`;
+  if (days === 0) return translate(locale, 'ea.endsToday');
+  if (days === 1) return translate(locale, 'ea.endsTomorrow');
+  return translate(locale, 'ea.endsIn', { n: days });
+}
+
+/** The shared engagement rules' end-date problem (in English) as a sentence in the locale, or null. */
+export function endDateProblem(endDate: string, today: string, locale: Locale = 'en'): string | null {
+  const problem = engagementEndProblem(endDate, today);
+  if (!problem || locale === 'en') return problem;
+  if (problem.startsWith('The end date must be a date')) return translate(locale, 'ea.pv.notDate');
+  if (problem.startsWith('The end date is in the past')) return translate(locale, 'ea.pv.past');
+  const days = /at most (\d+) days/.exec(problem)?.[1];
+  return days ? translate(locale, 'ea.pv.tooFar', { n: days }) : problem;
 }
 
 /** Active engagements ending within this many days are flagged for renewal. */

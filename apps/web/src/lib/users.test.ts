@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CreateUserError, assignableRoles, createUser, listRemovedUsers, restoreUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
-  selfLockoutWarning,
+  selfLockoutWarning, statusLabel,
   updateUser, type Role, type User,
 } from './users';
 
@@ -166,5 +166,17 @@ describe('re-adding a removed user', () => {
     const other = await createUser('tok', { email: 'a@x.test', firstName: 'A', lastName: 'B', roles: [] }, taken).catch((e: unknown) => e);
     expect((other as CreateUserError).message).toBe('Email already registered');
     expect((other as CreateUserError).removedUserId).toBeNull();
+  });
+});
+
+describe('users in Arabic', () => {
+  it('names statuses, roles, blockers and form problems in Arabic', () => {
+    expect(statusLabel('SUSPENDED', 'ar')).toBe('موقوف');
+    expect(statusLabel('ODD', 'ar')).toBe('ODD');
+    expect(roleLabel({ name: 'tenant_admin', description: 'Tenant administration: everything' }, 'ar')).toBe('مدير النظام');
+    expect(roleLabel({ name: 'my_custom', description: 'My role: things' }, 'ar')).toBe('My role');
+    expect(resetBlocker({ id: 'u', roles: [] }, 'u', 'ar')).toBe('هذا حسابك: غيّر كلمة مرورك بنفسك بدلاً من ذلك.');
+    expect(newUserProblem({ email: 'a@b.co', firstName: 'A', lastName: 'B', password: 'short' }, 'ar')).toBe('يجب ألا تقل كلمة المرور عن 12 حرفاً.');
+    expect(selfLockoutWarning({ id: 'u' }, 'u', { status: 'LOCKED' }, 'ar')).toContain('هذا حسابك');
   });
 });

@@ -1,5 +1,7 @@
 /** The tenant's users and their roles (API: /api/v1/users, /api/v1/roles). */
 
+import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
+
 export type UserStatus = 'ACTIVE' | 'LOCKED' | 'SUSPENDED' | 'PENDING_VERIFICATION';
 
 export type User = {
@@ -46,6 +48,16 @@ export const STATUS_LABELS: Record<UserStatus, string> = {
 };
 
 export const MIN_PASSWORD_LENGTH = 12;
+
+/** A user status's name in the locale; an unknown status as it is. */
+export function statusLabel(status: string, locale: Locale = 'en'): string {
+  if (!Object.hasOwn(STATUS_LABELS, status)) return status;
+  return locale === 'en' ? STATUS_LABELS[status as UserStatus] : translate(locale, `usr.status.${status as UserStatus}`);
+}
+
+/** Where a role managed elsewhere is handed out, in the locale. */
+export const managedElsewhere = (name: string, locale: Locale = 'en') =>
+  (locale === 'en' || !Object.hasOwn(MESSAGES.en, `usr.managed.${name}`) ? MANAGED_ELSEWHERE[name] ?? '' : translate(locale, `usr.managed.${name}` as MessageKey));
 
 function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
@@ -139,9 +151,9 @@ export async function resetPassword(
 }
 
 /** Why this screen will not reset this user's password, or null (the server also refuses users of other companies). */
-export function resetBlocker(user: Pick<User, 'id' | 'roles'>, currentUserId: string | null): string | null {
-  if (currentUserId && user.id === currentUserId) return 'This is your own account: change your own password instead.';
-  if (user.roles.includes('platform_operator')) return 'Passwords of platform operators are not reset by a company administrator.';
+export function resetBlocker(user: Pick<User, 'id' | 'roles'>, currentUserId: string | null, locale: Locale = 'en'): string | null {
+  if (currentUserId && user.id === currentUserId) return translate(locale, 'usr.reset.self');
+  if (user.roles.includes('platform_operator')) return translate(locale, 'usr.reset.operator');
   return null;
 }
 
@@ -156,11 +168,13 @@ export async function removeUser(token: string, id: string, fetcher: Fetch = fet
 }
 
 /** Why this screen will not remove this user, or null. Mirrors the server's refusals. */
-export function removeBlocker(user: Pick<User, 'id' | 'roles'>, currentUserId: string | null, users: Pick<User, 'id' | 'roles'>[]): string | null {
-  if (currentUserId && user.id === currentUserId) return 'This is your own account: another administrator must remove you.';
-  if (user.roles.includes('platform_operator')) return 'Platform operators are not removed by a company administrator.';
+export function removeBlocker(
+  user: Pick<User, 'id' | 'roles'>, currentUserId: string | null, users: Pick<User, 'id' | 'roles'>[], locale: Locale = 'en'
+): string | null {
+  if (currentUserId && user.id === currentUserId) return translate(locale, 'usr.remove.self');
+  if (user.roles.includes('platform_operator')) return translate(locale, 'usr.remove.operator');
   if (user.roles.includes('tenant_admin') && !users.some((u) => u.id !== user.id && u.roles.includes('tenant_admin'))) {
-    return "This is the company's only administrator: give someone else Tenant administration first.";
+    return translate(locale, 'usr.remove.onlyAdmin');
   }
   return null;
 }
@@ -169,8 +183,12 @@ export function displayName(user: Pick<User, 'firstName' | 'lastName' | 'email'>
   return `${user.firstName} ${user.lastName}`.trim() || user.email;
 }
 
-/** "Tenant administration" for tenant_admin; the name itself when a role has no description. */
-export function roleLabel(role: Pick<Role, 'name' | 'description'>): string {
+/**
+ * "Tenant administration" for tenant_admin; the name itself when a role has no description.
+ * In Arabic a known role's Arabic name.
+ */
+export function roleLabel(role: Pick<Role, 'name' | 'description'>, locale: Locale = 'en'): string {
+  if (locale !== 'en' && Object.hasOwn(MESSAGES.en, `role.${role.name}`)) return translate(locale, `role.${role.name}` as MessageKey);
   return role.description?.split(':')[0]?.trim() || role.name.replace(/_/g, ' ');
 }
 
@@ -198,10 +216,10 @@ export function filterUsers(users: User[], text: string): User[] {
 }
 
 /** Why the new-user form cannot be sent, or null. */
-export function newUserProblem(input: { email: string; firstName: string; lastName: string; password: string }): string | null {
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) return 'Enter the user\'s email address.';
-  if (!input.firstName.trim() || !input.lastName.trim()) return 'Enter the user\'s first and last name.';
-  if (input.password && input.password.length < MIN_PASSWORD_LENGTH) return `The password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+export function newUserProblem(input: { email: string; firstName: string; lastName: string; password: string }, locale: Locale = 'en'): string | null {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) return translate(locale, 'usr.pv.email');
+  if (!input.firstName.trim() || !input.lastName.trim()) return translate(locale, 'usr.pv.name');
+  if (input.password && input.password.length < MIN_PASSWORD_LENGTH) return translate(locale, 'usr.pv.password', { n: MIN_PASSWORD_LENGTH });
   return null;
 }
 
@@ -210,12 +228,12 @@ export function newUserProblem(input: { email: string; firstName: string; lastNa
  * managing users: dropping tenant_admin, or suspending or locking yourself.
  */
 export function selfLockoutWarning(
-  user: Pick<User, 'id'>, currentUserId: string | null, change: { status?: string; roleNames?: string[] }
+  user: Pick<User, 'id'>, currentUserId: string | null, change: { status?: string; roleNames?: string[] }, locale: Locale = 'en'
 ): string | null {
   if (!currentUserId || user.id !== currentUserId) return null;
-  if (change.status && change.status !== 'ACTIVE') return 'This is your own account: you will be signed out and unable to sign in.';
+  if (change.status && change.status !== 'ACTIVE') return translate(locale, 'usr.lock.status');
   if (change.roleNames && !change.roleNames.includes('tenant_admin')) {
-    return 'This is your own account: without Tenant administration you can no longer manage users.';
+    return translate(locale, 'usr.lock.admin');
   }
   return null;
 }

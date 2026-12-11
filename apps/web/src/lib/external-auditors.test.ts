@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  defaultEndDate, describeEngagement, eligibleMembers, endEngagement, endingSoon, engage, engagementEndProblem, listEngagements,
+  defaultEndDate, describeEngagement, eligibleMembers, endDateProblem, endEngagement, endingSoon, engage, engagementEndProblem, listEngagements,
   listMembers, sortEngagements, type Engagement, type Member,
 } from './external-auditors';
 
@@ -81,5 +81,15 @@ describe('helpers', () => {
       engagement({ userId: 'recent', active: false, endDate: '2026-11-30' }), engagement({ userId: 'soon', endDate: '2027-01-31' }),
     ]);
     expect(sorted.map((e) => e.user.id)).toEqual(['soon', 'late', 'recent', 'old']);
+  });
+});
+
+describe('external auditors in Arabic', () => {
+  it('describes engagements and end-date problems in Arabic', () => {
+    expect(describeEngagement({ endDate: '2026-12-12', active: true }, '2026-12-11', 'ar')).toBe('ينتهي غداً');
+    expect(describeEngagement({ endDate: '2026-12-21', active: true }, '2026-12-11', 'ar')).toBe('الأيام المتبقية: 10');
+    expect(endDateProblem('2026-12-01', '2026-12-11', 'ar')).toBe('تاريخ الانتهاء في الماضي');
+    expect(endDateProblem('2029-12-01', '2026-12-11', 'ar')).toMatch(/^لا يتجاوز تاريخ الانتهاء \d+ يوماً/);
+    expect(endDateProblem('2026-12-01', '2026-12-11')).toBe(engagementEndProblem('2026-12-01', '2026-12-11'));
   });
 });
