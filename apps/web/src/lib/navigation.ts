@@ -4,25 +4,35 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, Bell, BookOpen, ClipboardCheck, Boxes, Briefcase, CalendarDays, CalendarRange, ChartColumn, ChartLine, Coins, Contact,
-  FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network, Scale, ShieldCheck, TrendingUp, Truck,
-  Users, Wallet, Waves, type LucideIcon,
+  ArrowLeftRight, BadgeDollarSign, Bell, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartColumn,
+  ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
+  Package, Scale, Settings, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
 import type { Locale } from './i18n';
 
 export interface NavLink { key: string; href: string; label: string; icon: LucideIcon; platform?: true; keywords?: string }
-export interface NavSection { title: string; links: readonly NavLink[] }
+/**
+ * A group of the menu. Its English title is its stable name (kept in the
+ * browser to remember which groups are closed); `icon` stands for the group
+ * when the menu is narrowed to icons. A pinned section has no header and
+ * never folds.
+ */
+export interface NavSection { title: string; icon: LucideIcon; pinned?: true; links: readonly NavLink[] }
 
 export const SECTIONS: readonly NavSection[] = [
   {
     title: 'Workspace',
+    icon: LayoutDashboard,
+    pinned: true,
     links: [
       { key: 'overview', href: '/overview', label: 'Overview', icon: LayoutDashboard, keywords: 'dashboard home kpi summary' },
+      { key: 'approvals', href: '/approvals', label: 'Approvals', icon: ClipboardCheck, keywords: 'inbox approve post review queue waiting' },
     ],
   },
   {
     title: 'Sales',
+    icon: BadgeDollarSign,
     links: [
       { key: 'ar', href: '/ar', label: 'Customers', icon: Contact, keywords: 'receivables ar clients' },
       { key: 'ar-invoices', href: '/ar/invoices', label: 'Customer invoices', icon: FileOutput, keywords: 'sales invoices billing ar' },
@@ -31,6 +41,7 @@ export const SECTIONS: readonly NavSection[] = [
   },
   {
     title: 'Purchases',
+    icon: ShoppingCart,
     links: [
       { key: 'ap', href: '/ap', label: 'Suppliers', icon: Truck, keywords: 'payables ap vendors' },
       { key: 'ap-invoices', href: '/ap/invoices', label: 'Supplier invoices', icon: FileInput, keywords: 'bills purchase invoices ap' },
@@ -39,16 +50,17 @@ export const SECTIONS: readonly NavSection[] = [
   },
   {
     title: 'Accounting',
+    icon: Calculator,
     links: [
       { key: 'accounts', href: '/accounts', label: 'Chart of accounts', icon: ListTree, keywords: 'coa ledger accounts gl' },
       { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen, keywords: 'journal entries je gl' },
-      { key: 'approvals', href: '/approvals', label: 'Approvals', icon: ClipboardCheck, keywords: 'inbox approve post review queue waiting' },
       { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation', icon: TrendingUp, keywords: 'foreign exchange unrealized' },
       { key: 'phase5', href: '/phase5', label: 'Consolidation', icon: Network, keywords: 'group eliminations integrations' },
     ],
   },
   {
     title: 'Reports',
+    icon: ChartPie,
     links: [
       { key: 'trial-balance', href: '/reports/trial-balance', label: 'Trial balance', icon: Scale, keywords: 'tb' },
       { key: 'balance-sheet', href: '/reports/balance-sheet', label: 'Balance sheet', icon: Layers, keywords: 'financial position' },
@@ -60,14 +72,16 @@ export const SECTIONS: readonly NavSection[] = [
   },
   {
     title: 'Operations',
+    icon: Package,
     links: [
       { key: 'cash', href: '/cash', label: 'Cash', icon: Landmark, keywords: 'bank cash accounts reconciliation' },
       { key: 'inventory', href: '/inventory', label: 'Inventory', icon: Boxes, keywords: 'stock items warehouse' },
-      { key: 'phase4', href: '/phase4', label: 'Operations', icon: Briefcase, keywords: 'payroll assets projects' },
+      { key: 'phase4', href: '/phase4', label: 'Assets, payroll & projects', icon: Briefcase, keywords: 'operations payroll assets projects fixed' },
     ],
   },
   {
     title: 'Period close',
+    icon: CalendarCheck,
     links: [
       { key: 'periods', href: '/periods', label: 'Periods', icon: CalendarDays, keywords: 'close open lock checklist' },
       { key: 'fiscal-years', href: '/fiscal-years', label: 'Fiscal years', icon: CalendarRange, keywords: 'financial year calendar' },
@@ -75,6 +89,7 @@ export const SECTIONS: readonly NavSection[] = [
   },
   {
     title: 'Settings',
+    icon: Settings,
     links: [
       { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
       { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
@@ -85,6 +100,7 @@ export const SECTIONS: readonly NavSection[] = [
   {
     // Platform screens: shown only once the user's access is known to open them.
     title: 'Platform',
+    icon: Globe,
     links: [
       { key: 'platform-rates', href: '/platform/exchange-rates', label: 'Shared rates', icon: Globe, platform: true, keywords: 'ecb feed exchange rates' },
       { key: 'platform-currencies', href: '/platform/currencies', label: 'Currency catalogue', icon: Coins, platform: true, keywords: 'currencies iso' },
@@ -182,3 +198,35 @@ export function searchScreens(sections: readonly NavSection[], query: string, lo
 
 /** Where the browser keeps whether the menu is collapsed to icons. */
 export const SIDEBAR_COLLAPSED_KEY = 'impact.sidebarCollapsed';
+
+/** Where the browser keeps which menu groups are closed (their English titles, as JSON). */
+export const SIDEBAR_GROUPS_KEY = 'impact.sidebarGroups';
+
+/** The closed groups kept in the browser: anything unreadable means none. */
+export function parseClosedGroups(raw: string | null | undefined): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const value: unknown = JSON.parse(raw);
+    return new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** The closed groups as kept in the browser, in menu order. */
+export function serializeClosedGroups(closed: ReadonlySet<string>): string {
+  return JSON.stringify(SECTIONS.map((s) => s.title).filter((title) => closed.has(title)));
+}
+
+/** The title of the menu group that holds a screen, or null for a screen outside the menu. */
+export function sectionOf(key: string): string | null {
+  return SECTIONS.find((s) => s.links.some((l) => l.key === key))?.title ?? null;
+}
+
+/** The closed groups with the current screen's group opened: the screen being shown is always in view. */
+export function withActiveOpen(closed: ReadonlySet<string>, active: string): Set<string> {
+  const next = new Set(closed);
+  const title = sectionOf(active);
+  if (title) next.delete(title);
+  return next;
+}

@@ -1,8 +1,11 @@
 'use client';
 
-import { Building2, ChevronRight, ChevronsUpDown, LogIn, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
-import { breadcrumb, screenLabel, sectionTitle, SIDEBAR_COLLAPSED_KEY, visibleSections, type SidebarKey } from '../lib/navigation';
+import { Building2, ChevronDown, ChevronRight, ChevronsUpDown, LogIn, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
+import {
+  breadcrumb, parseClosedGroups, screenLabel, sectionTitle, serializeClosedGroups, SIDEBAR_COLLAPSED_KEY, SIDEBAR_GROUPS_KEY, visibleSections,
+  withActiveOpen, type NavLink, type NavSection, type SidebarKey,
+} from '../lib/navigation';
 import { CommandMenu } from './CommandMenu';
 import { useLocale } from './LocaleProvider';
 import { NotificationsLink } from './NotificationsLink';
@@ -24,6 +27,30 @@ function setCollapsed(collapsed: boolean) {
   globalThis.dispatchEvent(new globalThis.Event(COLLAPSE_EVENT));
 }
 
+// Which menu groups are closed: kept in localStorage too, as the groups' English titles.
+const GROUPS_EVENT = 'impact:sidebar-groups';
+function subscribeGroups(onChange: () => void) {
+  globalThis.addEventListener(GROUPS_EVENT, onChange);
+  globalThis.addEventListener('storage', onChange);
+  return () => { globalThis.removeEventListener(GROUPS_EVENT, onChange); globalThis.removeEventListener('storage', onChange); };
+}
+const readGroups = () => globalThis.localStorage?.getItem(SIDEBAR_GROUPS_KEY) ?? '';
+function writeClosedGroups(closed: ReadonlySet<string>) {
+  globalThis.localStorage?.setItem(SIDEBAR_GROUPS_KEY, serializeClosedGroups(closed));
+  globalThis.dispatchEvent(new globalThis.Event(GROUPS_EVENT));
+}
+
+// Whether the window is wide enough for the side menu (narrower, it is a drawer that never shrinks to icons).
+const WIDE = '(min-width: 901px)';
+function subscribeWide(onChange: () => void) {
+  const query = globalThis.matchMedia?.(WIDE);
+  query?.addEventListener('change', onChange);
+  return () => query?.removeEventListener('change', onChange);
+}
+const readWide = () => globalThis.matchMedia?.(WIDE).matches ?? true;
+
+const groupId = (title: string) => `nav-group-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+
 /**
  * The app's frame: the side menu (grouped by area, collapsible to icons, a
  * drawer on small screens) and the header above the screen (breadcrumb,
@@ -39,12 +66,113 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const crumb = breadcrumb(active, locale);
+  const wide = useSyncExternalStore(subscribeWide, readWide, () => true);
+  const iconMode = collapsed && wide;
+
+  // Folded groups. The current screen's group opens whenever the screen changes.
+  const groupsRaw = useSyncExternalStore(subscribeGroups, readGroups, () => '');
+  const closed = useMemo(() => parseClosedGroups(groupsRaw), [groupsRaw]);
+  useEffect(() => {
+    const now = parseClosedGroups(readGroups());
+    const next = withActiveOpen(now, active);
+    if (next.size !== now.size) writeClosedGroups(next);
+  }, [active]);
+  const toggleGroup = (title: string) => {
+    const next = new Set(closed);
+    if (next.has(title)) next.delete(title); else next.add(title);
+    writeClosedGroups(next);
+  };
 
   // Keep the current screen's link in view when the menu is taller than the window.
   const navRef = useRef<ComponentRef<'nav'>>(null);
   useEffect(() => {
     navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
   }, [active, sections.length]);
+
+  // Narrowed to icons, a group's screens show in a panel beside its icon.
+  const [flyout, setFlyout] = useState<{ title: string; top: number; focus: boolean } | null>(null);
+  const flyoutRef = useRef<ComponentRef<'div'>>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelClose = () => clearTimeout(closeTimer.current);
+  const closeSoon = () => { cancelClose(); closeTimer.current = setTimeout(() => setFlyout(null), 160); };
+  const openFlyout = (title: string, button: ComponentRef<'button'>, focus = false) => {
+    cancelClose();
+    setFlyout({ title, top: button.getBoundingClientRect().top, focus });
+  };
+  const toggleOf = (title: string) => navRef.current?.querySelector<ComponentRef<'button'>>(`[data-group="${title}"]`);
+  const closeFlyout = (refocus: boolean) => {
+    const title = flyout?.title;
+    setFlyout(null);
+    if (refocus && title) toggleOf(title)?.focus();
+  };
+  useEffect(() => { if (!iconMode) setFlyout(null); }, [iconMode]);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  useLayoutEffect(() => {
+    const panel = flyoutRef.current;
+    if (!panel || !flyout) return;
+    // Keep the panel inside the window, and move into it when opened from the keyboard.
+    const overflow = panel.getBoundingClientRect().bottom - (globalThis.innerHeight - 8);
+    if (overflow > 0) panel.style.top = `${Math.max(8, flyout.top - overflow)}px`;
+    if (flyout.focus) panel.querySelector<ComponentRef<'a'>>('a')?.focus();
+  }, [flyout]);
+  useEffect(() => {
+    if (!flyout) return;
+    const onPointer = (event: { target: unknown }) => {
+      const target = event.target as ComponentRef<'div'>;
+      if (!flyoutRef.current?.contains(target) && !toggleOf(flyout.title)?.contains(target)) setFlyout(null);
+    };
+    globalThis.document.addEventListener('pointerdown', onPointer);
+    return () => globalThis.document.removeEventListener('pointerdown', onPointer);
+  }, [flyout]);
+
+  const renderLink = (link: NavLink, tip: boolean) => {
+    const Icon = link.icon;
+    const current = active === link.key;
+    const label = screenLabel(link.key, link.label, locale);
+    return (
+      <a key={link.key} href={link.href} className={current ? 'active' : undefined} aria-current={current ? 'page' : undefined}
+        title={tip ? label : undefined}>
+        <Icon size={18} aria-hidden="true" />
+        <span className="nav-label">{label}</span>
+      </a>
+    );
+  };
+
+  const renderGroup = (section: NavSection): ReactNode => {
+    const title = sectionTitle(section.title, locale);
+    if (section.pinned) {
+      return <div key={section.title} role="group" aria-label={title} className="nav-group pinned">{section.links.map((l) => renderLink(l, collapsed))}</div>;
+    }
+    const GroupIcon = section.icon;
+    const open = !closed.has(section.title);
+    const holdsActive = section.links.some((l) => l.key === active);
+    const id = groupId(section.title);
+    const flyoutOpen = flyout?.title === section.title;
+    return (
+      <div key={section.title} role="group" aria-label={title}
+        className={['nav-group', open ? 'open' : 'closed', holdsActive && 'has-active'].filter(Boolean).join(' ')}>
+        <button type="button" className="nav-group-toggle" data-group={section.title}
+          aria-expanded={iconMode ? flyoutOpen : open} aria-controls={iconMode ? (flyoutOpen ? 'nav-flyout' : undefined) : id}
+          title={iconMode && !flyoutOpen ? title : undefined}
+          onClick={(event) => {
+            if (!iconMode) { toggleGroup(section.title); return; }
+            if (flyoutOpen && event.detail > 0) { setFlyout(null); return; }
+            openFlyout(section.title, event.currentTarget, event.detail === 0);
+          }}
+          onMouseEnter={iconMode ? (event) => openFlyout(section.title, event.currentTarget) : undefined}
+          onMouseLeave={iconMode ? closeSoon : undefined}
+          onKeyDown={flyoutOpen ? (event) => { if (event.key === 'Escape') setFlyout(null); } : undefined}>
+          <GroupIcon size={18} aria-hidden="true" className="nav-group-icon" />
+          <span className="nav-label">{title}</span>
+          <ChevronDown size={15} aria-hidden="true" className="nav-chevron" />
+        </button>
+        <div className="nav-group-links" id={id} inert={!open || iconMode}>
+          <div className="nav-group-inner">{section.links.map((l) => renderLink(l, false))}</div>
+        </div>
+      </div>
+    );
+  };
+  const flyoutSection = iconMode && flyout ? sections.find((s) => s.title === flyout.title) : undefined;
 
   const signOutAndLeave = () => void signOut().then(() => globalThis.location.assign('/sign-in'));
   const sidebarClass = ['sidebar', collapsed && 'collapsed', drawerOpen && 'open'].filter(Boolean).join(' ');
@@ -74,24 +202,21 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
         )}
 
         <nav className="nav" aria-label="Main" ref={navRef}>
-          {sections.map((section) => (
-            <div key={section.title} role="group" aria-label={sectionTitle(section.title, locale)} className="nav-group">
-              <div className="nav-section" aria-hidden="true">{sectionTitle(section.title, locale)}</div>
-              {section.links.map((link) => {
-                const Icon = link.icon;
-                const current = active === link.key;
-                const label = screenLabel(link.key, link.label, locale);
-                return (
-                  <a key={link.key} href={link.href} className={current ? 'active' : undefined} aria-current={current ? 'page' : undefined}
-                    title={collapsed ? label : undefined}>
-                    <Icon size={18} aria-hidden="true" />
-                    <span className="nav-label">{label}</span>
-                  </a>
-                );
-              })}
-            </div>
-          ))}
+          {sections.map(renderGroup)}
         </nav>
+
+        {flyoutSection && flyout && (
+          <div className="nav-flyout" id="nav-flyout" role="group" aria-label={sectionTitle(flyoutSection.title, locale)} ref={flyoutRef}
+            style={{ top: flyout.top }} onMouseEnter={cancelClose} onMouseLeave={closeSoon}
+            onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); closeFlyout(true); } }}
+            onBlur={(event) => {
+              const next = event.relatedTarget;
+              if (next && !event.currentTarget.contains(next) && !toggleOf(flyoutSection.title)?.contains(next)) setFlyout(null);
+            }}>
+            <div className="nav-flyout-title">{sectionTitle(flyoutSection.title, locale)}</div>
+            {flyoutSection.links.map((l) => renderLink(l, false))}
+          </div>
+        )}
 
         <div className="sidebar-foot">
           <button type="button" className="collapse-toggle" onClick={() => setCollapsed(!collapsed)}
