@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LAYOUT_STATEMENTS, exampleLayout, formatFormula, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters,
+  LAYOUT_STATEMENTS, exampleLayout, formatFormula, kindLabel, localized, statementLabel, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters,
   type Layout,
 } from './statement-layouts';
 
@@ -72,5 +72,23 @@ describe('runParameters', () => {
     expect(runParameters('BALANCE_SHEET', { ...o, date: '2026-12-10' })).toEqual({ accountingDate: '2026-12-10', compareTo: 'PREVIOUS_PERIOD' });
     expect(runParameters('BALANCE_SHEET', o)).toEqual({ periodId: 'p12', compareTo: 'PREVIOUS_PERIOD' });
     expect(runParameters('PROFIT_AND_LOSS', o)).toEqual({ periodId: 'p12', yearToDate: true, compareTo: 'PREVIOUS_PERIOD' });
+  });
+});
+
+describe('custom statements in Arabic', () => {
+  it('names statements and line kinds, and explains form problems, in Arabic', () => {
+    expect(statementLabel('CASH_FLOW', 'ar')).toBe('التدفقات النقدية');
+    expect(kindLabel('TOTAL', 'ar')).toBe('مجموع');
+    const form = exampleLayout('PROFIT_AND_LOSS');
+    expect(layoutFormProblem({ ...form, lines: [form.lines[0]!, { ...form.lines[1]!, code: 'REV' }] }, 'ar')).toBe('السطر 2 (REV): الرمز REV مستخدم مرتين.');
+  });
+
+  it('starts layouts bilingual and shows the Arabic text when there is one', () => {
+    const form = exampleLayout('BALANCE_SHEET');
+    expect(form.nameAr).toBe('الميزانية العمومية');
+    expect(form.lines.find((l) => l.code === 'TA')?.labelAr).toBe('مجموع الأصول');
+    expect(localized('Total assets', 'مجموع الأصول', 'ar')).toBe('مجموع الأصول');
+    expect(localized('Total assets', ' ', 'ar')).toBe('Total assets');
+    expect(localized('Total assets', 'مجموع الأصول')).toBe('Total assets');
   });
 });

@@ -321,7 +321,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
                 <label htmlFor="rp-period">{isFlow(kind) && options.mode === 'YEAR_TO_DATE' ? t('rep.upToEndOf') : t('rep.fiscalPeriod')}</label>
                 <select id="rp-period" value={options.periodId} onChange={(e) => set('periodId', e.target.value)} disabled={!periods?.length}>
                   {!periods?.length && <option value="">{t('rep.noPeriods')}</option>}
-                  {periods?.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
+                  {periods?.map((p) => <option key={p.id} value={p.id}>{periodLabel(p, locale)}</option>)}
                 </select>
               </div>
             )}

@@ -376,6 +376,8 @@ tr.muted td { color: var(--gray-400); }
 .layout-lines input, .layout-lines select { min-width: 0; width: 100%; }
 .layout-lines input[type="checkbox"] { width: 16px; }
 .layout-lines .code-input { width: 110px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+.layout-lines .label-ar { margin-top: 4px; }
+.layout-lines .word-select { min-width: 7.5rem; }
 .line-detail { display: grid; gap: 6px; }
 .editor-help { margin: 10px 0 0; font-size: 12.5px; }
 .layout-editor .actions { align-items: center; margin-top: 14px; }

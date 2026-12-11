@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   balanceSheetRows, cashFlowRows, compareChoices, csvFileName, defaultOptions, defaultPeriodId, fetchAccountLines, fetchReport, money,
-  optionsProblem, percent, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError,
+  optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError,
   type BalanceSheet, type CashFlow, type ChangesInEquity, type PeriodChoice, type ProfitAndLoss, type ReportOptions, type TrialBalance,
 } from './reports';
 
@@ -211,5 +211,14 @@ describe('report requests', () => {
     const fetcher = vi.fn().mockResolvedValue(reply(200, { lines: [] }));
     await fetchAccountLines('tok', 'ent', 'acc', { periodId: 'p', date: '2026-12-09' }, 100, fetcher);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/ent/reports/trial-balance/accounts/acc/lines?periodId=p&accountingDate=2026-12-09&limit=100&offset=100');
+  });
+});
+
+describe('period picker text', () => {
+  const p: PeriodChoice = { id: 'p', name: 'January 2026', periodNumber: 1, fiscalYear: 2026, startDate: '2026-01-01', endDate: '2026-01-31' };
+  it('keeps the English text and gives Arabic month names in Arabic', () => {
+    expect(periodLabel(p)).toBe('January 2026 · FY2026 (2026-01-01 – 2026-01-31)');
+    expect(periodLabel(p, 'ar').startsWith('كانون الثاني 2026 · FY2026')).toBe(true);
+    expect(periodLabel({ ...p, name: null }, 'ar').startsWith('الفترة 1 ·')).toBe(true);
   });
 });

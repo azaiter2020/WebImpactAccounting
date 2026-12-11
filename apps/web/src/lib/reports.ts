@@ -6,6 +6,7 @@
  */
 import { formatAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
+import { periodLabel as periodName } from './periods';
 
 export const REPORTS = {
   'trial-balance': { title: 'Trial balance', blurb: 'Opening balances, movements and closing balances of every account.' },
@@ -61,8 +62,9 @@ export function defaultPeriodId(periods: PeriodChoice[], today: string): string 
   return (started[0] ?? [...periods].sort((a, b) => a.startDate.localeCompare(b.startDate))[0])?.id ?? '';
 }
 
-export function periodLabel(p: PeriodChoice): string {
-  return `${p.name ?? `Period ${p.periodNumber}`} · FY${p.fiscalYear} (${p.startDate} – ${p.endDate})`;
+export function periodLabel(p: PeriodChoice, locale: Locale = 'en'): string {
+  const name = periodName({ name: p.name, periodNumber: p.periodNumber, startDate: p.startDate }, locale);
+  return `${name} · FY${p.fiscalYear} (${translate(locale, 'per.range', { start: p.startDate, end: p.endDate })})`;
 }
 
 export function defaultOptions(kind: ReportKind, periods: PeriodChoice[], today: string): ReportOptions {

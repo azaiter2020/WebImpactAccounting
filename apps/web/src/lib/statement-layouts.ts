@@ -4,6 +4,7 @@
  * presentation of a statement, edited as lines, run for a period, and saved
  * runs that can be reproduced.
  */
+import { translate, type Locale } from './i18n';
 import type { CompareTo } from './reports';
 
 type Fetch = typeof fetch;
@@ -17,6 +18,18 @@ export type LineKind = 'HEADING' | 'ACCOUNTS' | 'TOTAL' | 'CASH_BALANCE';
 export const KIND_LABELS: Record<LineKind, string> = { HEADING: 'Heading', ACCOUNTS: 'Accounts', TOTAL: 'Total', CASH_BALANCE: 'Cash balance' };
 
 /** The line kinds a statement takes (changes in equity: columns of accounts and totals). */
+/** A statement's name in the locale. */
+export const statementLabel = (statement: LayoutStatement, locale: Locale = 'en') =>
+  (locale === 'en' ? STATEMENT_LABELS[statement] : translate(locale, `sl.statement.${statement}`));
+
+/** A line kind's name in the locale. */
+export const kindLabel = (kind: LineKind, locale: Locale = 'en') =>
+  (locale === 'en' ? KIND_LABELS[kind] : translate(locale, `sl.kind.${kind}`));
+
+/** A layout's or line's text in the locale: the Arabic one when there is one. */
+export const localized = (english: string, arabic: string | null | undefined, locale: Locale = 'en') =>
+  (locale === 'ar' && arabic?.trim() ? arabic : english);
+
 export function kindsFor(statement: LayoutStatement): LineKind[] {
   if (statement === 'CHANGES_IN_EQUITY') return ['ACCOUNTS', 'TOTAL'];
   if (statement === 'CASH_FLOW') return ['HEADING', 'ACCOUNTS', 'TOTAL', 'CASH_BALANCE'];
@@ -205,19 +218,19 @@ export function layoutForm(layout: Layout): LayoutForm {
 }
 
 /** What stops the form from being saved, as the editor can tell; the API checks the rest. */
-export function layoutFormProblem(form: LayoutForm): string | null {
-  if (!/^[A-Za-z0-9_.-]+$/.test(form.code.trim())) return 'The layout code takes letters, digits, ".", "_" and "-".';
-  if (!form.name.trim()) return 'Name the layout.';
-  if (form.lines.length === 0) return 'Add at least one line.';
+export function layoutFormProblem(form: LayoutForm, locale: Locale = 'en'): string | null {
+  if (!/^[A-Za-z0-9_.-]+$/.test(form.code.trim())) return translate(locale, 'sl.pv.code');
+  if (!form.name.trim()) return translate(locale, 'sl.pv.name');
+  if (form.lines.length === 0) return translate(locale, 'sl.pv.noLines');
   const codes = new Set<string>();
   for (const [i, l] of form.lines.entries()) {
-    const at = `Line ${i + 1}${l.code ? ` (${l.code})` : ''}`;
-    if (!/^[A-Za-z0-9_.-]+$/.test(l.code.trim())) return `${at}: give it a code of letters, digits, ".", "_" or "-".`;
-    if (codes.has(l.code.trim())) return `${at}: code ${l.code.trim()} is used twice.`;
+    const at = l.code ? translate(locale, 'sl.pv.atCode', { n: i + 1, code: l.code }) : translate(locale, 'sl.pv.at', { n: i + 1 });
+    if (!/^[A-Za-z0-9_.-]+$/.test(l.code.trim())) return translate(locale, 'sl.pv.lineCode', { at });
+    if (codes.has(l.code.trim())) return translate(locale, 'sl.pv.twice', { at, code: l.code.trim() });
     codes.add(l.code.trim());
-    if (!l.label.trim()) return `${at}: give it a label.`;
-    if (l.kind === 'ACCOUNTS' && parseRanges(l.ranges) === null) return `${at}: write account ranges like "1100-1199, 1500".`;
-    if (l.kind === 'TOTAL' && (parseFormula(l.formula) === null || parseFormula(l.formula)!.length === 0)) return `${at}: write the formula like "GP - OPEX".`;
+    if (!l.label.trim()) return translate(locale, 'sl.pv.label', { at });
+    if (l.kind === 'ACCOUNTS' && parseRanges(l.ranges) === null) return translate(locale, 'sl.pv.ranges', { at });
+    if (l.kind === 'TOTAL' && (parseFormula(l.formula) === null || parseFormula(l.formula)!.length === 0)) return translate(locale, 'sl.pv.formula', { at });
   }
   return null;
 }
@@ -246,7 +259,19 @@ export function layoutRequest(form: LayoutForm): Record<string, unknown> {
   };
 }
 
-const L = (code: string, label: string, kind: LineKind, o: Partial<LayoutLine> = {}): LayoutLine => ({ code, label, kind, ...o });
+const L = (code: string, label: string, kind: LineKind, o: Partial<LayoutLine> = {}): LayoutLine => ({ code, label, labelAr: EXAMPLE_AR[code] ?? null, kind, ...o });
+
+/** Arabic labels of the starter layouts' lines, by line code. */
+const EXAMPLE_AR: Record<string, string> = {
+  ASSETS: 'الأصول', CA: 'الأصول المتداولة', NCA: 'الأصول غير المتداولة', TA: 'مجموع الأصول',
+  LE: 'المطلوبات وحقوق الملكية', CL: 'المطلوبات المتداولة', NCL: 'المطلوبات غير المتداولة', EQ: 'حقوق الملكية',
+  PY: 'ربح السنة غير المقفل بعد', TLE: 'مجموع المطلوبات وحقوق الملكية',
+  REV: 'الإيرادات', COS: 'تكلفة المبيعات', GP: 'مجمل الربح', OI: 'إيرادات أخرى', OPEX: 'المصروفات التشغيلية',
+  OP: 'الربح التشغيلي', FI: 'إيرادات التمويل', FC: 'تكاليف التمويل', PBT: 'الربح قبل الضريبة', TAX: 'ضريبة الدخل', NP: 'ربح الفترة',
+  OPEN: 'النقد في بداية الفترة', OPS: 'النقد من الأنشطة التشغيلية', INV: 'النقد من الأنشطة الاستثمارية',
+  FIN: 'النقد من الأنشطة التمويلية', NET: 'صافي التغير في النقد', CLOSE: 'النقد في نهاية الفترة',
+  CAP: 'رأس المال', RE: 'الأرباح المحتجزة', TOTAL: 'مجموع حقوق الملكية',
+};
 const R = (...pairs: string[]) => pairs.map((p) => { const [from, to] = p.split('-'); return { from: from!, to: to ?? from! }; });
 const F = (text: string) => parseFormula(text)!;
 
@@ -294,7 +319,7 @@ export function exampleLayout(statement: LayoutStatement): LayoutForm {
   };
   const codes: Record<LayoutStatement, string> = { BALANCE_SHEET: 'BS', PROFIT_AND_LOSS: 'PL', CASH_FLOW: 'CF', CHANGES_IN_EQUITY: 'SOCE' };
   return {
-    code: codes[statement], name: STATEMENT_LABELS[statement], nameAr: '', statement, framework: 'IFRS', effectiveFrom: '',
+    code: codes[statement], name: STATEMENT_LABELS[statement], nameAr: translate('ar', `sl.statement.${statement}`), statement, framework: 'IFRS', effectiveFrom: '',
     lines: lines[statement].map(lineForm), keptIds: {},
   };
 }
