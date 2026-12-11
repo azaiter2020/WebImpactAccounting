@@ -8,7 +8,8 @@ import { defineConfig } from '@playwright/test';
  * each platform keeps its own baselines; make them with
  * `npm run test:e2e -- --update-snapshots` and look at them before committing.
  *
- * E2E_BASE_URL: a web app already running elsewhere (default: start or reuse `next dev` on :3000).
+ * E2E_BASE_URL: a web app already running elsewhere (default: start or reuse `next dev` on :3000;
+ * with CI set, `next start` on a build made beforehand).
  * PW_CHANNEL: an installed browser (default: Edge on Windows, Playwright's Chromium elsewhere).
  */
 const baseURL = process.env['E2E_BASE_URL'] ?? 'http://localhost:3000';
@@ -20,7 +21,8 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFileName}/{arg}-{platform}{ext}',
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
-  retries: 0,
+  // One retry in CI: a test that only passes on the retry is reported as flaky, not hidden.
+  retries: process.env['CI'] ? 1 : 0,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   timeout: 60_000,
   expect: {
@@ -40,6 +42,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   ...(process.env['E2E_BASE_URL'] ? {} : {
-    webServer: { command: 'npm run dev', url: baseURL, reuseExistingServer: true, timeout: 120_000 },
+    // CI tests the production build (`npm run build` first); locally the dev server is reused or started.
+    webServer: { command: process.env['CI'] ? 'npm run start' : 'npm run dev', url: baseURL, reuseExistingServer: !process.env['CI'], timeout: 120_000 },
   }),
 });

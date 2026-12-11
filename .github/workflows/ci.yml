@@ -150,10 +150,69 @@ jobs:
           docker run --rm --network host -v "$PWD:/work" -w /work -e DATABASE_URL
           postgres:16 bash scripts/backup-restore-rehearsal.sh
 
+  # Arabic (right to left) and English screens compared with the saved
+  # screenshots in apps/web/e2e/__screenshots__ (T-042). The API is answered
+  # from fixtures, so no database is needed. Linux baselines are made here, in
+  # this image (keep its version in step with @playwright/test): a screen
+  # without one gets it written and uploaded as the `new-linux-baselines`
+  # artifact, with a warning; look at the pictures, then commit them next to
+  # the -win32 ones. A screen that has one must match it.
+  visual-tests:
+    name: Visual (RTL) Tests
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --ipc=host
+    env:
+      HOME: /root
+      CI: 'true'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build the web app
+        run: npm run build:packages && npm run build -w @impact-erp/web
+      - name: Run the visual tests against next start
+        working-directory: apps/web
+        run: |
+          touch /tmp/before-tests
+          npx playwright test --update-snapshots=missing
+      - name: List Linux baselines this run had to make
+        id: new-baselines
+        working-directory: apps/web
+        run: |
+          made=$(find e2e/__screenshots__ -name '*-linux.png' -newer /tmp/before-tests | sort)
+          if [ -n "$made" ]; then
+            echo "::warning title=New Linux screenshots::$(echo "$made" | wc -l) baseline(s) were made in this run, not compared. Download the new-linux-baselines artifact, look at them and commit them under apps/web/e2e/__screenshots__."
+            echo "$made"
+            echo "made=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the new Linux baselines
+        if: steps.new-baselines.outputs.made == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: new-linux-baselines
+          path: apps/web/e2e/__screenshots__/**/*-linux.png
+          retention-days: 30
+      - name: Keep the report and the differing screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-test-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 7
+
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [lint-and-typecheck, unit-tests, boundary-tests, integration-tests, backup-restore-rehearsal]
+    needs: [lint-and-typecheck, unit-tests, boundary-tests, integration-tests, backup-restore-rehearsal, visual-tests]
     env:
       # Publishing to Docker Hub is optional: without these secrets the images
       # are still built (and so checked) but not pushed. Steps can't read the
