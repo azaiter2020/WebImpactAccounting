@@ -3,6 +3,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
 import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
+import { TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
@@ -47,6 +48,37 @@ const CreateTaxCodeSchema = z.object({
   effectiveTo: dateSchema.optional().nullable(),
   reportingBox: z.string().max(50).optional(),
   isActive: z.boolean().default(true),
+});
+
+/** A change to a tax code: only the fields given change (no defaults, unlike create). */
+const UpdateTaxCodeSchema = z.object({
+  code: z.string().min(1).max(50).optional(),
+  nameEn: z.string().min(1).max(255).optional(),
+  nameAr: z.string().max(255).nullable().optional(),
+  rate: z.number().min(0).max(100).optional(),
+  type: z.enum(['VAT', 'WHT', 'INCOME', 'CUSTOM']).optional(),
+  recoverability: z.enum(['FULL', 'PARTIAL', 'NONE']).nullable().optional(),
+  calculationBasis: z.string().max(50).nullable().optional(),
+  effectiveFrom: dateSchema.optional(),
+  effectiveTo: dateSchema.nullable().optional(),
+  reportingBox: z.string().max(50).nullable().optional(),
+  isActive: z.boolean().optional(),
+}).refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Nothing to change' });
+
+const TaxCodeSchema = z.object({
+  id: z.string().uuid(), code: z.string(), nameEn: z.string(), nameAr: z.string().nullable(), rate: z.number(), type: z.string(),
+  recoverability: z.string().nullable(), calculationBasis: z.string().nullable(), effectiveFrom: z.string(), effectiveTo: z.string().nullable(),
+  reportingBox: z.string().nullable(), isActive: z.boolean(),
+});
+
+const TAX_CODE_COLUMNS = 'id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, '
+  + 'effective_from::text AS effective_from, effective_to::text AS effective_to, reporting_box, is_active';
+
+const taxCodeFromRow = (t: Record<string, unknown>) => ({
+  id: t['id'] as string, code: t['code'] as string, nameEn: t['name_en'] as string, nameAr: (t['name_ar'] ?? null) as string | null,
+  rate: Number(t['rate']), type: t['type'] as string, recoverability: (t['recoverability'] ?? null) as string | null,
+  calculationBasis: (t['calculation_basis'] ?? null) as string | null, effectiveFrom: t['effective_from'] as string,
+  effectiveTo: (t['effective_to'] ?? null) as string | null, reportingBox: (t['reporting_box'] ?? null) as string | null, isActive: t['is_active'] as boolean,
 });
 
 const TaxCodeParamsSchema = z.object({
@@ -435,6 +467,15 @@ export async function masterdataRoutes(fastify: any) {
       reply.code(404).send({ error: 'Legal entity not found' });
       return;
     }
+    if (!datesInOrder(effectiveFrom, effectiveTo)) {
+      reply.code(400).send({ error: 'The end date (effective to) is before the start date' });
+      return;
+    }
+    const overlap = await fastify.pg.query(TAX_CODE_OVERLAP_SQL, [entityId, code, effectiveFrom, effectiveTo || null, null]);
+    if (overlap.rows.length > 0) {
+      reply.code(409).send({ error: overlapRefusal(code, overlap.rows[0]) });
+      return;
+    }
 
     const result = await fastify.pg.query(
       `INSERT INTO tax_code (legal_entity_id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, effective_from, effective_to, reporting_box, is_active, created_at, updated_at)
@@ -551,6 +592,8 @@ export async function masterdataRoutes(fastify: any) {
       tags: ['Tax Codes'],
       security: [{ bearerAuth: [] }],
     },
+    // Row-level security keeps it to the tenant; the permission keeps it to those who read tax codes.
+    preHandler: [requirePermission('masterdata.taxcode.read')],
   }, async (request, reply) => {
     const { id } = request.params;
 
@@ -579,5 +622,49 @@ export async function masterdataRoutes(fastify: any) {
       reportingBox: t.reporting_box,
       isActive: t.is_active,
     });
+  });
+  // Changes a tax code. A used one keeps what it charged (lockedChanges): end it and add a new version instead.
+  fastify.patch('/entities/:entityId/tax-codes/:id', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), id: z.string().uuid() }),
+      body: UpdateTaxCodeSchema,
+      response: {
+        200: TaxCodeSchema,
+        400: z.object({ error: z.string() }),
+        404: z.object({ error: z.string() }),
+        409: z.object({ error: z.string() }),
+      },
+      tags: ['Tax Codes'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('masterdata.taxcode.update')],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const change = request.body;
+    const outcome = await fastify.pg.transaction(async (client) => {
+      const found = await client.query(
+        `SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [id, entityId]
+      );
+      if (found.rows.length === 0) return { status: 404 as const, error: 'Tax code not found' };
+      const current = taxCodeFromRow(found.rows[0]);
+      const next = { ...current, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) } as typeof current;
+      if (!datesInOrder(next.effectiveFrom, next.effectiveTo)) return { status: 400 as const, error: 'The end date (effective to) is before the start date' };
+      const locked = lockedChanges(current, change);
+      if (locked.length > 0 && (await client.query(TAX_CODE_USED_SQL, [id])).rows.length > 0) {
+        return { status: 409 as const, error: usedRefusal(locked) };
+      }
+      const overlap = await client.query(TAX_CODE_OVERLAP_SQL, [entityId, next.code, next.effectiveFrom, next.effectiveTo, id]);
+      if (overlap.rows.length > 0) return { status: 409 as const, error: overlapRefusal(next.code, overlap.rows[0]) };
+      const saved = await client.query(
+        `UPDATE tax_code SET code = $2, name_en = $3, name_ar = $4, rate = $5, type = $6, recoverability = $7, calculation_basis = $8,
+           effective_from = $9, effective_to = $10, reporting_box = $11, is_active = $12, updated_at = NOW()
+         WHERE id = $1 RETURNING ${TAX_CODE_COLUMNS}`,
+        [id, next.code, next.nameEn, next.nameAr || null, next.rate, next.type, next.recoverability || null, next.calculationBasis || null,
+          next.effectiveFrom, next.effectiveTo || null, next.reportingBox || null, next.isActive]
+      );
+      return { status: 200 as const, taxCode: taxCodeFromRow(saved.rows[0]) };
+    });
+    if (outcome.status !== 200) return reply.code(outcome.status).send({ error: outcome.error });
+    return outcome.taxCode;
   });
 }
