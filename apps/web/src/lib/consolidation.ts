@@ -5,6 +5,7 @@
  * An inactive group keeps its history but takes no new members, runs or
  * intercompany entries.
  */
+import { translate, type Locale } from './i18n';
 
 export type ConsolidationMethod = 'FULL' | 'PROPORTIONATE' | 'EQUITY';
 
@@ -22,6 +23,12 @@ export type Group = {
 export type GroupForm = { name: string; parentEntityId: string; functionalCurrency: string; consolidationMethod: ConsolidationMethod };
 
 export const METHOD_TEXT: Record<ConsolidationMethod, string> = { FULL: 'Full', PROPORTIONATE: 'Proportionate', EQUITY: 'Equity' };
+export const METHODS = Object.keys(METHOD_TEXT) as ConsolidationMethod[];
+
+/** A consolidation method's name; an unknown one as given. */
+export function methodLabel(method: string, locale: Locale = 'en'): string {
+  return Object.hasOwn(METHOD_TEXT, method) ? translate(locale, `grp.method.${method as ConsolidationMethod}`) : method;
+}
 
 type Fetch = typeof fetch;
 
@@ -65,15 +72,15 @@ export function groupForm(group: Group): GroupForm {
 }
 
 /** Why the parent, currency and method can't change, or null. */
-export function groupLockReason(group: Group): string | null {
+export function groupLockReason(group: Group, locale: Locale = 'en'): string | null {
   if (group.runs === 0) return null;
-  return `${group.runs === 1 ? 'A consolidation run uses' : `${group.runs} consolidation runs use`} this group: its parent entity, currency and method stay.`;
+  return group.runs === 1 ? translate(locale, 'grp.lockOne') : translate(locale, 'grp.lockMany', { n: group.runs });
 }
 
-export function groupFormProblem(form: GroupForm): string | null {
-  if (!form.name.trim()) return 'Give the group a name.';
-  if (!form.parentEntityId) return 'Choose the parent entity.';
-  if (!form.functionalCurrency) return 'Choose the currency.';
+export function groupFormProblem(form: GroupForm, locale: Locale = 'en'): string | null {
+  if (!form.name.trim()) return translate(locale, 'grp.pv.name');
+  if (!form.parentEntityId) return translate(locale, 'grp.pv.parent');
+  if (!form.functionalCurrency) return translate(locale, 'grp.pv.currency');
   return null;
 }
 
@@ -150,10 +157,10 @@ const percent = (text: string) => {
   return value <= 100 ? value : null;
 };
 
-export function memberFormProblem(form: MemberForm, adding: boolean): string | null {
-  if (adding && !form.legalEntityId) return 'Choose the entity.';
-  if (percent(form.ownershipPercentage) === null) return 'Ownership is a percentage from 0 to 100, with at most 6 decimals.';
-  if (percent(form.controlPercentage) === null) return 'Control is a percentage from 0 to 100, with at most 6 decimals.';
+export function memberFormProblem(form: MemberForm, adding: boolean, locale: Locale = 'en'): string | null {
+  if (adding && !form.legalEntityId) return translate(locale, 'grp.pv.entity');
+  if (percent(form.ownershipPercentage) === null) return translate(locale, 'grp.pv.ownership');
+  if (percent(form.controlPercentage) === null) return translate(locale, 'grp.pv.control');
   return null;
 }
 
