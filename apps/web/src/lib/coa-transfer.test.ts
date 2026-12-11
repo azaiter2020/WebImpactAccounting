@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ImportError, chartFileName, exportChart, importChart, importSummary, listTemplates, type ImportResult } from './coa-transfer';
+import { ImportError, chartFileName, exportChart, importChart, importSummary, listTemplates, templateText, type ChartTemplate, type ImportResult } from './coa-transfer';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const result = (over: Partial<ImportResult> = {}): ImportResult => ({ dryRun: true, created: 0, activeFrom: '2026-01-01', accounts: [], problems: [], ...over });
@@ -45,5 +45,18 @@ describe('importSummary', () => {
       .toBe('3 accounts to add (1 heading that takes no postings), taking postings from 2026-01-01.');
     expect(importSummary(result({ problems: [{ line: 2, code: '1', message: 'x' }, { line: 3, code: '2', message: 'y' }] })))
       .toBe('2 problems to fix first: nothing will be added until the file is clean.');
+  });
+
+  it('speaks Arabic', () => {
+    expect(importSummary(result({ accounts: [account('1', true), account('2')] }), 'ar')).toBe('2 حسابات للإضافة (عنوان واحد لا يقبل القيود)، وتقبل القيود ابتداءً من \u20662026-01-01\u2069.');
+  });
+});
+
+describe('templateText', () => {
+  const tpl: ChartTemplate = { code: 'LEBANON', name: 'Lebanese', nameAr: 'لبناني', description: 'Draft', descriptionAr: 'مسودة', framework: 'LOCAL_GAAP', draft: true, accountCount: 3 };
+  it('gives the name and description in the reader\'s language', () => {
+    expect(templateText(tpl)).toEqual({ name: 'Lebanese', description: 'Draft' });
+    expect(templateText(tpl, 'ar')).toEqual({ name: 'لبناني', description: 'مسودة' });
+    expect(templateText({ ...tpl, nameAr: '', descriptionAr: '' }, 'ar')).toEqual({ name: 'Lebanese', description: 'Draft' });
   });
 });

@@ -98,7 +98,7 @@
 | **Acceptance Criteria** | COA template validated by Order of CPAs rep; import/export tested; bilingual names complete |
 | **Owner** | Product Owner + Accounting Lead |
 | **Required By** | Sprint 2 |
-| **Status** | 🔴 PENDING |
+| **Status** | 🔴 PENDING. A draft to review exists: template `LEBANON` in `apps/api/src/modules/accounting/coa-templates.ts` (2026-12-11), offered with a Draft badge; it is not the decision |
 
 ### PD-007: Tax & Payroll Rule Owners/Reviewers
 | Field | Value |

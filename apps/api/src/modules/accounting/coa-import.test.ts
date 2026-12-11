@@ -39,11 +39,11 @@ describe.skipIf(!integrationEnabled)('chart of accounts: templates, import and e
   it('lists the templates to anyone who reads the chart, and shows one', async () => {
     const list = await call(app, 'GET', '/coa-templates', { token: accountantToken });
     expect(list.status).toBe(200);
-    expect(list.body.templates.map((t: { code: string }) => t.code)).toEqual(['IFRS', 'GENERIC']);
+    expect(list.body.templates.map((t: { code: string; draft: boolean }) => [t.code, t.draft])).toEqual([['IFRS', false], ['GENERIC', false], ['LEBANON', true]]);
     const ifrs = await call(app, 'GET', '/coa-templates/ifrs', { token: accountantToken });
-    expect(ifrs.body).toMatchObject({ code: 'IFRS', accountCount: 42 });
+    expect(ifrs.body).toMatchObject({ code: 'IFRS', nameAr: 'المعايير الدولية – حسب الوظيفة', draft: false, accountCount: 42 });
     expect(ifrs.body.accounts[0]).toEqual({ code: '1000', parentCode: null, accountType: 'ASSET', nameEn: 'Assets', nameAr: 'الأصول', heading: true });
-    expect((await call(app, 'GET', '/coa-templates/LEBANESE', { token })).status).toBe(404);
+    expect((await call(app, 'GET', '/coa-templates/NOPE', { token })).status).toBe(404);
   });
 
   it('checks a template without adding anything on a dry run', async () => {
@@ -51,6 +51,10 @@ describe.skipIf(!integrationEnabled)('chart of accounts: templates, import and e
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ dryRun: true, created: 0, problems: [], activeFrom: '2026-01-01' });
     expect(res.body.accounts).toHaveLength(42);
+    expect(await accounts()).toEqual([]);
+    const lebanese = await importChart({ template: 'lebanon', dryRun: true });
+    expect(lebanese.status).toBe(200);
+    expect(lebanese.body).toMatchObject({ dryRun: true, created: 0, problems: [] });
     expect(await accounts()).toEqual([]);
   });
 

@@ -10,14 +10,21 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
-import { CHART_TEMPLATES, findTemplate } from './coa-templates.js';
+import { CHART_TEMPLATES, findTemplate, type ChartTemplate } from './coa-templates.js';
 import { chartFromCsv, chartProblems, chartToCsv, parentsFirst, type ChartRow, type RowProblem } from './coa-transfer.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const EntityParams = z.object({ entityId: z.guid() });
 const ProblemSchema = z.object({ line: z.number().int(), code: z.string(), message: z.string() });
 const RowSummarySchema = z.object({ code: z.string(), parentCode: z.string().nullable(), accountType: z.string(), nameEn: z.string(), nameAr: z.string(), heading: z.boolean() });
-const TemplateSummarySchema = z.object({ code: z.string(), name: z.string(), description: z.string(), framework: z.string(), accountCount: z.number().int() });
+const TemplateSummarySchema = z.object({
+  code: z.string(), name: z.string(), nameAr: z.string(), description: z.string(), descriptionAr: z.string(), framework: z.string(),
+  draft: z.boolean(), accountCount: z.number().int(),
+});
+const templateSummary = (t: ChartTemplate) => ({
+  code: t.code, name: t.name, nameAr: t.nameAr, description: t.description, descriptionAr: t.descriptionAr, framework: t.framework,
+  draft: t.draft, accountCount: t.rows.length,
+});
 
 const ImportBodySchema = z.object({
   /** A template's code (GET /coa-templates), or */
@@ -65,7 +72,7 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
     },
     preHandler: [requirePermission('accounting.coa.read')],
   }, async () => ({
-    templates: CHART_TEMPLATES.map((t) => ({ code: t.code, name: t.name, description: t.description, framework: t.framework, accountCount: t.rows.length })),
+    templates: CHART_TEMPLATES.map(templateSummary),
   }));
 
   fastify.get('/coa-templates/:code', {
@@ -83,10 +90,7 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
     const { code } = request.params as { code: string };
     const template = findTemplate(code);
     if (!template) return reply.code(404).send({ error: `No template ${code}` });
-    return {
-      code: template.code, name: template.name, description: template.description, framework: template.framework,
-      accountCount: template.rows.length, accounts: template.rows.map(summary),
-    };
+    return { ...templateSummary(template), accounts: template.rows.map(summary) };
   });
 
   fastify.get('/entities/:entityId/accounts/export', {

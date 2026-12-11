@@ -17,6 +17,40 @@ describe('templates', () => {
     expect(back.problems).toEqual([]);
     expect(back.rows).toEqual(template.rows);
   });
+
+  it.each(CHART_TEMPLATES.map((t) => [t.code, t] as const))('%s names every account in English and Arabic', (_code, template) => {
+    expect(template.rows.filter((r) => !r.nameEn || !r.nameAr)).toEqual([]);
+    expect(template.nameAr && template.descriptionAr).toBeTruthy();
+  });
+
+  it('offers the Lebanese chart as a draft laid out on the seven classes, with the Lebanese accounts', () => {
+    const lb = CHART_TEMPLATES.find((t) => t.code === 'LEBANON')!;
+    expect(lb.draft).toBe(true);
+    expect(CHART_TEMPLATES.filter((t) => t.draft).map((t) => t.code)).toEqual(['LEBANON']);
+    expect(new Set(lb.rows.map((r) => r.code[0]))).toEqual(new Set(['1', '2', '3', '4', '5', '6', '7']));
+    const byCode = new Map(lb.rows.map((r) => [r.code, r]));
+    const kind = (code: string) => { const r = byCode.get(code)!; return [r.accountType, r.normalBalance]; };
+    expect(kind('101')).toEqual(['EQUITY', 'CREDIT']);
+    expect(kind('164')).toEqual(['LIABILITY', 'CREDIT']);
+    expect(kind('282')).toEqual(['ASSET', 'CREDIT']);
+    expect(kind('401')).toEqual(['LIABILITY', 'CREDIT']);
+    expect(kind('411')).toEqual(['ASSET', 'DEBIT']);
+    expect(kind('431')).toEqual(['LIABILITY', 'CREDIT']);
+    expect(kind('4426')).toEqual(['ASSET', 'DEBIT']);
+    expect(kind('4427')).toEqual(['LIABILITY', 'CREDIT']);
+    expect(kind('512')).toEqual(['ASSET', 'DEBIT']);
+    expect(kind('641')).toEqual(['EXPENSE', 'DEBIT']);
+    expect(kind('701')).toEqual(['REVENUE', 'CREDIT']);
+    expect(byCode.get('401')!.isControlAccount && byCode.get('411')!.isControlAccount).toBe(true);
+    expect(byCode.get('512')!.cashFlowClassification).toBe('CASH');
+    // Each class's accounts are of the types that class holds.
+    const types = (cls: string) => [...new Set(lb.rows.filter((r) => r.code[0] === cls).map((r) => r.accountType))].sort();
+    expect(types('2')).toEqual(['ASSET']);
+    expect(types('3')).toEqual(['ASSET']);
+    expect(types('5')).toEqual(['ASSET']);
+    expect(types('6')).toEqual(['EXPENSE']);
+    expect(types('7')).toEqual(['REVENUE']);
+  });
 });
 
 describe('parseCsvRecords', () => {

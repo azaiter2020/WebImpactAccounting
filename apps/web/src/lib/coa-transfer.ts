@@ -3,9 +3,18 @@
  * /api/v1/entities/:entityId/accounts/import and /export).
  */
 
+import { translate, type Locale } from './i18n';
+
 type Fetch = typeof fetch;
 
-export type ChartTemplate = { code: string; name: string; description: string; framework: string; accountCount: number };
+/** draft: not yet reviewed by a qualified professional (the Lebanese chart, PD-006). */
+export type ChartTemplate = {
+  code: string; name: string; nameAr: string; description: string; descriptionAr: string; framework: string; draft: boolean; accountCount: number;
+};
+
+/** The template's name and description in the reader's language. */
+export const templateText = (t: ChartTemplate, locale: Locale = 'en') =>
+  locale === 'ar' ? { name: t.nameAr || t.name, description: t.descriptionAr || t.description } : { name: t.name, description: t.description };
 export type ImportedAccount = { code: string; parentCode: string | null; accountType: string; nameEn: string; nameAr: string; heading: boolean };
 export type ImportProblem = { line: number; code: string; message: string };
 export type ImportResult = { dryRun: boolean; created: number; activeFrom: string; accounts: ImportedAccount[]; problems: ImportProblem[] };
@@ -68,13 +77,15 @@ export function chartFileName(entityName: string | null | undefined, today: stri
 }
 
 /** The import's outcome in a sentence. */
-export function importSummary(result: ImportResult): string {
-  if (result.problems.length > 0) {
-    return `${result.problems.length} problem${result.problems.length === 1 ? '' : 's'} to fix first: nothing will be added until the file is clean.`;
-  }
+export function importSummary(result: ImportResult, locale: Locale = 'en'): string {
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
+  const p = result.problems.length;
+  if (p > 0) return t(p === 1 ? 'cimp.problemsOne' : 'cimp.problemsMany', { n: p });
   const n = result.accounts.length;
   const headings = result.accounts.filter((a) => a.heading).length;
-  return `${n} account${n === 1 ? '' : 's'} to add${headings > 0 ? ` (${headings === 1 ? '1 heading that takes' : `${headings} headings that take`} no postings)` : ''}, taking postings from ${result.activeFrom}.`;
+  const summary = t(n === 1 ? 'cimp.addOne' : 'cimp.addMany', { n })
+    + (headings === 0 ? '' : headings === 1 ? t('cimp.headingOne') : t('cimp.headingMany', { n: headings }));
+  return t('cimp.from', { summary, date: result.activeFrom });
 }
 
 /** The longest CSV file the screen reads (the API takes at most 2,000 accounts). */
