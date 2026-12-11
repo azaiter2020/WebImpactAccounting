@@ -79,7 +79,7 @@ describe.skipIf(!integrationEnabled)('tax codes', () => {
   it('shows a tax code to those who read them, in its own company only', async () => {
     const got = await call(app, 'GET', `/tax-codes/${vat}`, { token: clerkA });
     expect(got.status).toBe(200);
-    expect(got.body).toMatchObject({ code: 'VAT11', rate: 11, type: 'VAT', recoverability: 'FULL', effectiveFrom: '2026-01-01', effectiveTo: null, isActive: true });
+    expect(got.body).toMatchObject({ code: 'VAT11', rate: 11, type: 'VAT', recoverability: 'FULL', effectiveFrom: '2026-01-01', effectiveTo: null, isActive: true, inUse: false });
     expect((await call(app, 'GET', `/tax-codes/${vat}`, { token: chiefB })).status).toBe(404);
     expect((await change(vat, { nameEn: 'Taken' }, chiefB, B.entityId)).status).toBe(404);
     expect((await change(vat, { nameEn: 'Taken' }, chiefB)).status).toBe(404);
@@ -100,6 +100,7 @@ describe.skipIf(!integrationEnabled)('tax codes', () => {
 
   it('keeps what a used tax code charged, and takes a new rate as a new version', async () => {
     await use(vat);
+    expect((await call(app, 'GET', `/tax-codes/${vat}`, { token: clerkA })).body.inUse).toBe(true);
     const refused = await change(vat, { rate: 12, effectiveFrom: '2026-07-01' });
     expect(refused.status).toBe(409);
     expect(refused.body.error).toMatch(/^This tax code is already used, so its rate, start date stay as they are/);
@@ -108,7 +109,7 @@ describe.skipIf(!integrationEnabled)('tax codes', () => {
     // Names, the reporting box, the end date and the active flag may still change.
     const ended = await change(vat, { nameEn: 'VAT 11% (until June)', reportingBox: '5', effectiveTo: '2026-06-30', rate: 11 });
     expect(ended.status).toBe(200);
-    expect(ended.body).toMatchObject({ nameEn: 'VAT 11% (until June)', reportingBox: '5', effectiveTo: '2026-06-30', rate: 11 });
+    expect(ended.body).toMatchObject({ nameEn: 'VAT 11% (until June)', reportingBox: '5', effectiveTo: '2026-06-30', rate: 11, inUse: true });
 
     const overlapping = await create({ rate: 12, effectiveFrom: '2026-06-30' });
     expect(overlapping.status).toBe(409);
@@ -122,6 +123,19 @@ describe.skipIf(!integrationEnabled)('tax codes', () => {
 
     const list = await call(app, 'GET', `/entities/${A.entityId}/tax-codes?effectiveAt=2026-08-15&type=VAT`, { token: clerkA });
     expect(list.body.taxCodes.map((t: { rate: number }) => t.rate)).toEqual([12]);
+  });
+
+  it('pages through the list in code order, each version once', async () => {
+    for (const code of ['A1', 'B1', 'C1']) expect((await create({ code, rate: 1 })).status).toBe(201);
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await call(app, 'GET', `/entities/${A.entityId}/tax-codes?limit=2${cursor ? `&cursor=${cursor}` : ''}`, { token: clerkA });
+      expect(page.status).toBe(200);
+      seen.push(...page.body.taxCodes.map((t: { code: string; effectiveFrom: string }) => `${t.code}@${t.effectiveFrom}`));
+      cursor = page.body.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(['A1@2026-01-01', 'B1@2026-01-01', 'C1@2026-01-01', 'VAT11@2026-01-01', 'VAT11@2026-07-01', 'WHT7@2026-02-01']);
   });
 
   it('records each change in the audit trail', async () => {

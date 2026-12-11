@@ -54,3 +54,9 @@ export const datesInOrder = (from: string, to: string | null | undefined) => !to
 
 export const overlapRefusal = (code: string, other: { effective_from: string; effective_to: string | null }) =>
   `Tax code ${code} already has a version from ${other.effective_from}${other.effective_to ? ` to ${other.effective_to}` : ' with no end date'}: versions of a code must not overlap`;
+
+/** SQL for "something names this tax code", on a row of tax_code (for listing). */
+export const TAX_CODE_IN_USE_SQL = `(EXISTS (SELECT 1 FROM journal_line l WHERE l.tax_code_id = tax_code.id)
+  OR EXISTS (SELECT 1 FROM ar_invoice_line l WHERE l.tax_code_id = tax_code.id)
+  OR EXISTS (SELECT 1 FROM ap_invoice_line l WHERE l.tax_code_id = tax_code.id)
+  OR EXISTS (SELECT 1 FROM tax_transaction l WHERE l.tax_code_id = tax_code.id))`;

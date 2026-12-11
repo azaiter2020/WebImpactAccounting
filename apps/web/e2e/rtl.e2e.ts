@@ -60,6 +60,8 @@ test.describe('Arabic, right to left', () => {
   test('narrow window: the menu is a drawer from the right', async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 1000 });
     const app = await openApp(page, '/accounts', { locale: 'ar' });
+    // Let the page finish loading first: opening the menu any earlier, a late update could close it again.
+    await expect(page.locator('table tbody tr .account-code').first()).toHaveText('10');
     await page.locator('button.menu-button').click();
     await expect(page.locator('.drawer-close')).toBeVisible();
     const menu = await box(page, 'aside.sidebar');

@@ -331,7 +331,8 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea {
 }
 input::placeholder, textarea::placeholder { color: var(--gray-400); }
 input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus { outline: none; border-color: var(--brand-500); box-shadow: var(--ring); }
-input:disabled, select:disabled { background: var(--gray-50); color: var(--text-muted); }
+/* As specific as the field rule above, so disabled text fields look disabled too (not only selects). */
+input:not([type="checkbox"]):not([type="radio"]):disabled, select:disabled, textarea:disabled { background: var(--gray-50); color: var(--text-muted); cursor: not-allowed; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--brand-600); width: 16px; height: 16px; }
 .actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; grid-column: 1 / -1; }
 fieldset.choice { border: 0; padding: 0; margin: 0; display: flex; gap: 18px; flex-wrap: wrap; }
@@ -669,7 +670,7 @@ svg.spin, .muted > svg { vertical-align: -3px; }
 .empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--brand-50); color: var(--brand-600); }
 
 /* ── Chart of accounts ─────────────────────────────────────── */
-.account-code { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 13px; font-weight: 500; color: var(--gray-700); }
+.account-code { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 13px; font-weight: 500; color: var(--gray-700); white-space: nowrap; }
 .tree-name { display: flex; align-items: flex-start; gap: 6px; }
 .tree-branch { flex: 0 0 auto; margin-top: 3px; color: var(--gray-300); }
 .heading-name { font-weight: 600; }

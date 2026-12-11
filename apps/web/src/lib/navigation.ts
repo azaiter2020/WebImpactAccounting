@@ -6,7 +6,7 @@
 import {
   ArrowLeftRight, BadgeDollarSign, Bell, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartColumn,
   ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
-  Package, Scale, Settings, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, type LucideIcon,
+  Package, Percent, Scale, Settings, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
 import type { Locale } from './i18n';
@@ -93,6 +93,7 @@ export const SECTIONS: readonly NavSection[] = [
     links: [
       { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
       { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
+      { key: 'tax-codes', href: '/tax-codes', label: 'Tax codes', icon: Percent, keywords: 'vat wht withholding income tax rates' },
       { key: 'users', href: '/users', label: 'Users', icon: Users, keywords: 'people roles permissions team' },
       { key: 'external-auditors', href: '/external-auditors', label: 'External auditors', icon: ShieldCheck, keywords: 'audit engagement' },
     ],
@@ -112,7 +113,7 @@ export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
   | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements'
-  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'users' | 'external-auditors'
+  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'users' | 'external-auditors'
   | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';
 
 /** Screens outside the menu: reached from the header instead. */
@@ -132,7 +133,7 @@ const LABEL_AR: Record<string, string> = {
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
   'custom-statements': 'القوائم المخصصة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
-  'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون',
+  'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون',
   'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور',
 };
 

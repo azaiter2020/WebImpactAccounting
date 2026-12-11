@@ -3,7 +3,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
 import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
-import { TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
+import { TAX_CODE_IN_USE_SQL, TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
@@ -69,16 +69,19 @@ const TaxCodeSchema = z.object({
   id: z.string().uuid(), code: z.string(), nameEn: z.string(), nameAr: z.string().nullable(), rate: z.number(), type: z.string(),
   recoverability: z.string().nullable(), calculationBasis: z.string().nullable(), effectiveFrom: z.string(), effectiveTo: z.string().nullable(),
   reportingBox: z.string().nullable(), isActive: z.boolean(),
+  /** Something names it: what it charged can no longer change. */
+  inUse: z.boolean(),
 });
 
 const TAX_CODE_COLUMNS = 'id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, '
-  + 'effective_from::text AS effective_from, effective_to::text AS effective_to, reporting_box, is_active';
+  + 'effective_from::text AS effective_from, effective_to::text AS effective_to, reporting_box, is_active, ' + TAX_CODE_IN_USE_SQL + ' AS in_use';
 
 const taxCodeFromRow = (t: Record<string, unknown>) => ({
   id: t['id'] as string, code: t['code'] as string, nameEn: t['name_en'] as string, nameAr: (t['name_ar'] ?? null) as string | null,
   rate: Number(t['rate']), type: t['type'] as string, recoverability: (t['recoverability'] ?? null) as string | null,
   calculationBasis: (t['calculation_basis'] ?? null) as string | null, effectiveFrom: t['effective_from'] as string,
   effectiveTo: (t['effective_to'] ?? null) as string | null, reportingBox: (t['reporting_box'] ?? null) as string | null, isActive: t['is_active'] as boolean,
+  inUse: t['in_use'] === true,
 });
 
 const TaxCodeParamsSchema = z.object({
@@ -501,18 +504,7 @@ export async function masterdataRoutes(fastify: any) {
       querystring: TaxCodeQuerySchema,
       response: {
         200: z.object({
-          taxCodes: z.array(z.object({
-            id: z.string().uuid(),
-            code: z.string(),
-            nameEn: z.string(),
-            nameAr: z.string().nullable(),
-            rate: z.number(),
-            type: z.string(),
-            recoverability: z.string().nullable(),
-            effectiveFrom: z.string(),
-            effectiveTo: z.string().nullable(),
-            isActive: z.boolean(),
-          })),
+          taxCodes: z.array(TaxCodeSchema),
           nextCursor: z.string().uuid().nullable(),
         }),
       },
@@ -524,7 +516,7 @@ export async function masterdataRoutes(fastify: any) {
     const { entityId } = request.params;
     const { type, isActive, effectiveAt, limit, cursor } = request.query;
 
-    let query = 'SELECT id, code, name_en, name_ar, rate, type, recoverability, effective_from, effective_to, is_active FROM tax_code WHERE legal_entity_id = $1';
+    let query = `SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE legal_entity_id = $1`;
     const params: unknown[] = [entityId];
 
     if (type) {
@@ -540,12 +532,13 @@ export async function masterdataRoutes(fastify: any) {
       query += ` AND effective_from <= $${params.length} AND (effective_to IS NULL OR effective_to >= $${params.length})`;
     }
 
+    // Pages follow the order (code, start date, id): the cursor is the last row's id.
     if (cursor) {
       params.push(cursor);
-      query += ` AND id > $${params.length}`;
+      query += ` AND (code, effective_from, id) > (SELECT code, effective_from, id FROM tax_code WHERE id = $${params.length})`;
     }
 
-    query += ` ORDER BY code LIMIT $${params.length + 1}`;
+    query += ` ORDER BY code, effective_from, id LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -553,18 +546,7 @@ export async function masterdataRoutes(fastify: any) {
     const nextCursor = result.rows.length > limit ? taxCodes[taxCodes.length - 1].id : null;
 
     reply.send({
-      taxCodes: taxCodes.map(t => ({
-        id: t.id,
-        code: t.code,
-        nameEn: t.name_en,
-        nameAr: t.name_ar,
-        rate: Number(t.rate),
-        type: t.type,
-        recoverability: t.recoverability,
-        effectiveFrom: t.effective_from,
-        effectiveTo: t.effective_to,
-        isActive: t.is_active,
-      })),
+      taxCodes: taxCodes.map(taxCodeFromRow),
       nextCursor,
     });
   });
@@ -573,20 +555,7 @@ export async function masterdataRoutes(fastify: any) {
     schema: {
       params: TaxCodeParamsSchema,
       response: {
-        200: z.object({
-          id: z.string().uuid(),
-          code: z.string(),
-          nameEn: z.string(),
-          nameAr: z.string().nullable(),
-          rate: z.number(),
-          type: z.string(),
-          recoverability: z.string().nullable(),
-          calculationBasis: z.string().nullable(),
-          effectiveFrom: z.string(),
-          effectiveTo: z.string().nullable(),
-          reportingBox: z.string().nullable(),
-          isActive: z.boolean(),
-        }),
+        200: TaxCodeSchema,
         404: z.object({ error: z.string() }),
       },
       tags: ['Tax Codes'],
@@ -597,31 +566,14 @@ export async function masterdataRoutes(fastify: any) {
   }, async (request, reply) => {
     const { id } = request.params;
 
-    const result = await fastify.pg.query(
-      'SELECT id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, effective_from, effective_to, reporting_box, is_active FROM tax_code WHERE id = $1',
-      [id]
-    );
+    const result = await fastify.pg.query(`SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE id = $1`, [id]);
 
     if (result.rows.length === 0) {
       reply.code(404).send({ error: 'Tax code not found' });
       return;
     }
 
-    const t = result.rows[0];
-    reply.send({
-      id: t.id,
-      code: t.code,
-      nameEn: t.name_en,
-      nameAr: t.name_ar,
-      rate: Number(t.rate),
-      type: t.type,
-      recoverability: t.recoverability,
-      calculationBasis: t.calculation_basis,
-      effectiveFrom: t.effective_from,
-      effectiveTo: t.effective_to,
-      reportingBox: t.reporting_box,
-      isActive: t.is_active,
-    });
+    reply.send(taxCodeFromRow(result.rows[0]));
   });
   // Changes a tax code. A used one keeps what it charged (lockedChanges): end it and add a new version instead.
   fastify.patch('/entities/:entityId/tax-codes/:id', {
