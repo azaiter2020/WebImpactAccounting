@@ -22,6 +22,7 @@ import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
 import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 /**
@@ -763,6 +764,15 @@ export async function accountingRoutes(fastify: any) {
 
     // Create journal
     const journal = await fastify.pg.transaction(async (client) => {
+      // The same request again, arriving with this one: whichever comes second
+      // waits here for the first to commit, then finds its journal.
+      await lockIdempotencyKey(client, 'journal', entityId, idempotencyKey);
+      const again = await client.query(
+        'SELECT id, journal_number, status, accounting_date, version FROM journal_header WHERE idempotency_key = $1 AND legal_entity_id = $2',
+        [idempotencyKey, entityId]
+      );
+      if (again.rows.length > 0) return { ...again.rows[0], existed: true };
+
       // Next JE number for the entity. The lock (held until commit) stops two
       // concurrent creates taking the same number; only JE-<digits> numbers
       // count, so REV-, AR_INVOICE- etc. journals don't break the sequence.
@@ -805,7 +815,7 @@ export async function accountingRoutes(fastify: any) {
       return headerResult.rows[0];
     });
 
-    reply.code(201).send({
+    reply.code(journal.existed ? 200 : 201).send({
       id: journal.id,
       journalNumber: journal.journal_number,
       status: journal.status,

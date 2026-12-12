@@ -9,6 +9,7 @@ import { arApReadRoutes } from './read-routes.js';
 import { partyRoutes } from './parties.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -271,6 +272,7 @@ export async function arApCashRoutes(fastify: any) {
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
       const invoice = await fastify.pg.transaction(async (client: any) => {
+        await lockIdempotencyKey(client, table, request.params.entityId, body.idempotencyKey);
         const existing = await client.query(
           `SELECT id, invoice_number, status, exchange_rate::text AS exchange_rate FROM ${table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
           [request.params.entityId, body.idempotencyKey]
@@ -548,6 +550,7 @@ export async function arApCashRoutes(fastify: any) {
 
     return refusing(reply, async () => {
       const result = await fastify.pg.transaction(async (client: any) => {
+        await lockIdempotencyKey(client, table, request.params.entityId, body.idempotencyKey);
         const existing = await client.query(
           `SELECT id, status, journal_id, exchange_rate::text AS exchange_rate,
                   (SELECT COALESCE(SUM(realized_fx), 0)::text FROM ${allocationTable} WHERE ${documentColumn} = d.id) AS realized_fx
@@ -563,6 +566,12 @@ export async function arApCashRoutes(fastify: any) {
         const docRate = rate.rate!;
 
         // The invoices, locked: their open amounts and rates decide the settlement.
+        // Locked in one order (by id) first, whatever order the allocations come in,
+        // so two settlements of the same invoices wait for each other, not deadlock.
+        await client.query(
+          `SELECT id FROM ${invoiceTable} WHERE id = ANY($1::uuid[]) AND legal_entity_id = $2 ORDER BY id FOR UPDATE`,
+          [allocations.map((a) => a.invoiceId), request.params.entityId]
+        );
         const open: OpenInvoice[] = [];
         for (const allocation of allocations) {
           const found = await client.query(

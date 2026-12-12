@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { storedRate } from './document-fx.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
 
 /**
  * Posting AR/AP documents (migration 20261208230000): the document's exchange
@@ -119,6 +120,9 @@ export async function createPostedJournal(
     lines: PostingLine[];
   }
 ) {
+  // Run inside the caller's transaction, this lock (held to its end) makes the
+  // same posting arriving twice wait, then find the first one's journal.
+  await lockIdempotencyKey(fastify.pg, 'posted-journal', params.entityId, params.idempotencyKey);
   const existing = await fastify.pg.query(
     'SELECT id, journal_number, status FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2',
     [params.entityId, params.idempotencyKey]
