@@ -10,6 +10,7 @@ import { partyRoutes } from './parties.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -676,28 +677,8 @@ export async function arApCashRoutes(fastify: any) {
     '/entities/:entityId/ar-ap-reconciliation',
     { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
     async (request) => {
-      const asOfDate = request.query.asOfDate || new Date().toISOString().slice(0, 10);
-      const [ar, ap] = await Promise.all([
-        fastify.pg.query(
-          `SELECT COUNT(*) AS invoice_count,
-                  COALESCE(SUM(total_amount - paid_amount),0) AS open_balance
-           FROM ar_invoice
-           WHERE legal_entity_id = $1 AND status = 'POSTED' AND invoice_date <= $2::date`,
-          [request.params.entityId, asOfDate]
-        ),
-        fastify.pg.query(
-          `SELECT COUNT(*) AS invoice_count,
-                  COALESCE(SUM(total_amount - paid_amount),0) AS open_balance
-           FROM ap_invoice
-           WHERE legal_entity_id = $1 AND status = 'POSTED' AND invoice_date <= $2::date`,
-          [request.params.entityId, asOfDate]
-        ),
-      ]);
-      return {
-        asOfDate,
-        ar: { invoiceCount: Number(ar.rows[0].invoice_count), openBalance: ar.rows[0].open_balance },
-        ap: { invoiceCount: Number(ap.rows[0].invoice_count), openBalance: ap.rows[0].open_balance },
-      };
+      const { asOfDate } = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {});
+      return reconcileReceivablesAndPayables(fastify.pg, request.params.entityId, asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );
 }
