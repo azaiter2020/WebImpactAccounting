@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
+import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 
 /** Order totals in exact decimals; each line is rounded to storage precision first. */
 function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
@@ -259,101 +260,104 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     { preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(MovementSchema, request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id, movement_number, status, journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) {
-        return reply.code(200).send(existing.rows[0]);
-      }
-
-      const item = await fastify.pg.query(
-        `SELECT id, inventory_account_id, cogs_account_id
-         FROM item WHERE id = $1 AND legal_entity_id = $2`,
-        [body.itemId, request.params.entityId]
-      );
-      if (item.rows.length === 0) return reply.code(404).send({ error: 'Item not found' });
-
-      const movement = await fastify.pg.transaction(async (client: any) => {
-        const result = await client.query(
-          `INSERT INTO inventory_movement (
-            tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
-            from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost,
-            reference_type, reference_id, status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'POSTED',$13,$14)
-          RETURNING id, movement_number, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.movementNumber,
-            body.movementDate, body.movementType,
-            body.movementType === 'ISSUE' ? body.warehouseId : null,
-            body.movementType === 'RECEIPT' ? body.warehouseId : body.toWarehouseId || null,
-            body.itemId, body.quantity, body.unitCost,
-            body.referenceType || null, body.referenceId || null,
-            body.idempotencyKey, request.tenantContext.userId,
-          ]
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'inventory_movement', request.params.entityId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          'SELECT id, movement_number, status, journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key = $2',
+          [request.params.entityId, body.idempotencyKey]
         );
-        if (body.movementType === 'RECEIPT' || body.movementType === 'ADJUSTMENT') {
-          const stock = await client.query(
-            `SELECT id FROM inventory_stock
-             WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL`,
-            [body.warehouseId, body.itemId]
+        if (existing.rows.length > 0) {
+          return reply.code(200).send(existing.rows[0]);
+        }
+
+        const item = await fastify.pg.query(
+          `SELECT id, inventory_account_id, cogs_account_id
+           FROM item WHERE id = $1 AND legal_entity_id = $2`,
+          [body.itemId, request.params.entityId]
+        );
+        if (item.rows.length === 0) return reply.code(404).send({ error: 'Item not found' });
+
+        const movement = await fastify.pg.transaction(async (client: any) => {
+          const result = await client.query(
+            `INSERT INTO inventory_movement (
+              tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
+              from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost,
+              reference_type, reference_id, status, idempotency_key, created_by
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'POSTED',$13,$14)
+            RETURNING id, movement_number, status`,
+            [
+              request.tenantContext.tenantId, request.params.entityId, body.movementNumber,
+              body.movementDate, body.movementType,
+              body.movementType === 'ISSUE' ? body.warehouseId : null,
+              body.movementType === 'RECEIPT' ? body.warehouseId : body.toWarehouseId || null,
+              body.itemId, body.quantity, body.unitCost,
+              body.referenceType || null, body.referenceId || null,
+              body.idempotencyKey, request.tenantContext.userId,
+            ]
           );
-          if (stock.rows.length > 0) {
-            await client.query(
-              `UPDATE inventory_stock
-               SET on_hand_quantity = on_hand_quantity + $1,
-                   weighted_average_cost = CASE WHEN on_hand_quantity + $1 = 0 THEN 0 ELSE weighted_average_cost END,
-                   updated_at = NOW()
-               WHERE id = $2`,
-              [body.quantity, stock.rows[0].id]
+          if (body.movementType === 'RECEIPT' || body.movementType === 'ADJUSTMENT') {
+            const stock = await client.query(
+              `SELECT id FROM inventory_stock
+               WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL`,
+              [body.warehouseId, body.itemId]
             );
-          } else {
+            if (stock.rows.length > 0) {
+              await client.query(
+                `UPDATE inventory_stock
+                 SET on_hand_quantity = on_hand_quantity + $1,
+                     weighted_average_cost = CASE WHEN on_hand_quantity + $1 = 0 THEN 0 ELSE weighted_average_cost END,
+                     updated_at = NOW()
+                 WHERE id = $2`,
+                [body.quantity, stock.rows[0].id]
+              );
+            } else {
+              await client.query(
+                `INSERT INTO inventory_stock (
+                  tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity,
+                  weighted_average_cost
+                ) VALUES ($1,$2,$3,$4,$5,$6)`,
+                [
+                  request.tenantContext.tenantId, request.params.entityId, body.warehouseId,
+                  body.itemId, body.quantity, body.unitCost,
+                ]
+              );
+            }
+          } else if (body.movementType === 'ISSUE') {
             await client.query(
-              `INSERT INTO inventory_stock (
-                tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity,
-                weighted_average_cost
-              ) VALUES ($1,$2,$3,$4,$5,$6)`,
-              [
-                request.tenantContext.tenantId, request.params.entityId, body.warehouseId,
-                body.itemId, body.quantity, body.unitCost,
-              ]
+              `UPDATE inventory_stock SET on_hand_quantity = on_hand_quantity - $1, updated_at = NOW()
+               WHERE warehouse_id = $2 AND item_id = $3`,
+              [body.quantity, body.warehouseId, body.itemId]
             );
           }
-        } else if (body.movementType === 'ISSUE') {
-          await client.query(
-            `UPDATE inventory_stock SET on_hand_quantity = on_hand_quantity - $1, updated_at = NOW()
-             WHERE warehouse_id = $2 AND item_id = $3`,
-            [body.quantity, body.warehouseId, body.itemId]
-          );
-        }
-        return result.rows[0];
-      });
-
-      const inventoryAccountId = item.rows[0].inventory_account_id;
-      const offsetAccountId = body.movementType === 'ISSUE'
-        ? item.rows[0].cogs_account_id
-        : item.rows[0].inventory_account_id;
-      if (inventoryAccountId && offsetAccountId) {
-        const amount = body.quantity * body.unitCost;
-        const journal = await createPostedJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: body.movementDate,
-          transactionCurrency: 'LBP',
-          description: `Inventory ${body.movementType.toLowerCase()} ${body.movementNumber}`,
-          idempotencyKey: `inventory-movement-post:${movement.id}`,
-          source: 'INVENTORY',
-          documentReference: { movementId: movement.id, movementNumber: body.movementNumber },
-          debitAccountId: body.movementType === 'ISSUE' ? offsetAccountId : inventoryAccountId,
-          creditAccountId: body.movementType === 'ISSUE' ? inventoryAccountId : offsetAccountId,
-          amount,
+          return result.rows[0];
         });
-        await fastify.pg.query(
-          'UPDATE inventory_movement SET journal_id = $1 WHERE id = $2',
-          [journal.id, movement.id]
-        );
-        movement.journal_id = journal.id;
-      }
-      reply.code(201).send(movement);
+
+        const inventoryAccountId = item.rows[0].inventory_account_id;
+        const offsetAccountId = body.movementType === 'ISSUE'
+          ? item.rows[0].cogs_account_id
+          : item.rows[0].inventory_account_id;
+        if (inventoryAccountId && offsetAccountId) {
+          const amount = body.quantity * body.unitCost;
+          const journal = await createPostedJournal(fastify, request, {
+            entityId: request.params.entityId,
+            accountingDate: body.movementDate,
+            transactionCurrency: 'LBP',
+            description: `Inventory ${body.movementType.toLowerCase()} ${body.movementNumber}`,
+            idempotencyKey: `inventory-movement-post:${movement.id}`,
+            source: 'INVENTORY',
+            documentReference: { movementId: movement.id, movementNumber: body.movementNumber },
+            debitAccountId: body.movementType === 'ISSUE' ? offsetAccountId : inventoryAccountId,
+            creditAccountId: body.movementType === 'ISSUE' ? inventoryAccountId : offsetAccountId,
+            amount,
+          });
+          await fastify.pg.query(
+            'UPDATE inventory_movement SET journal_id = $1 WHERE id = $2',
+            [journal.id, movement.id]
+          );
+          movement.journal_id = journal.id;
+        }
+        reply.code(201).send(movement);
+      });
     }
   );
 
@@ -364,6 +368,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
       const body = parseRequest(SalesOrderSchema, request.body);
       const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       const order = await fastify.pg.transaction(async (client: any) => {
+        await lockIdempotencyKey(client, 'sales_order', request.params.entityId, body.idempotencyKey);
         const existing = await client.query(
           'SELECT id, order_number, status FROM sales_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [request.params.entityId, body.idempotencyKey]
@@ -408,6 +413,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
       const body = parseRequest(PurchaseOrderSchema, request.body);
       const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       const order = await fastify.pg.transaction(async (client: any) => {
+        await lockIdempotencyKey(client, 'purchase_order', request.params.entityId, body.idempotencyKey);
         const existing = await client.query(
           'SELECT id, order_number, status FROM purchase_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [request.params.entityId, body.idempotencyKey]

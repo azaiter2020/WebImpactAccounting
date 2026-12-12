@@ -12,6 +12,7 @@ import { integrationEnabled } from '../test/fixtures.js';
 describe.skipIf(!integrationEnabled)('request database connections', () => {
   let app: FastifyInstance;
   let base: string;
+  const LOCK_TENANT = randomUUID();
   /** How each handler ended: 'ok' or the error's name. */
   const outcomes: string[] = [];
 
@@ -31,6 +32,15 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
         outcomes.push((error as Error).name);
         throw error;
       }
+    });
+    // Holds a key's session lock while it works (services/idempotency.ts).
+    const { withIdempotencyLock } = await import('../services/idempotency.js');
+    app.get('/locked', async () => {
+      setDbTenantContext(LOCK_TENANT, null);
+      return withIdempotencyLock(app.pg, 'test', LOCK_TENANT, 'key', async () => {
+        await app.pg.query('SELECT pg_sleep(0.3)');
+        return { ok: true };
+      });
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const address = app.server.address();
@@ -92,5 +102,21 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
     expect(results.every((r) => r === 'cancelled')).toBe(true);
     expect(checkedOut()).toBe(0);
     expect(app.pg.poolStats().app.waiting).toBe(0);
+  });
+
+  it("releases a cancelled request's key lock before its connection goes back to the pool", async () => {
+    const controller = new globalThis.AbortController();
+    const cancelledRequest = fetch(`${base}/locked`, { signal: controller.signal }).catch(() => 'cancelled');
+    setTimeout(() => controller.abort(), 100);
+    expect(await cancelledRequest).toBe('cancelled');
+    await until(() => checkedOut() === 0, 'the connection to be returned');
+    // No connection still holds the key's lock. (Asking for it again would not show a leak:
+    // the pool hands back the same connection, and advisory locks are re-entrant per session.)
+    const held = await app.pg.system.query(
+      `SELECT count(*)::int AS n FROM pg_locks
+       WHERE locktype = 'advisory' AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`,
+      [`idempotency:test:${LOCK_TENANT}:key`]
+    );
+    expect(held.rows[0].n).toBe(0);
   });
 });

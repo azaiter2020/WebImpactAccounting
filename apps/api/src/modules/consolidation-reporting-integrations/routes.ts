@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
+import { withIdempotencyLock } from '../../services/idempotency.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -367,33 +368,36 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     async (request: any, reply: any) => {
       const body = parseRequest(ConsolidationRunSchema, request.body);
       if (!(await tenantGroup(request, reply, { active: true }))) return reply;
-      const existing = await fastify.pg.query(
-        'SELECT id, run_number, status FROM consolidation_run WHERE tenant_id = $1 AND idempotency_key = $2',
-        [request.tenantContext.tenantId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) {
-        return reply.code(200).send(existing.rows[0]);
-      }
-      const members = await fastify.pg.query(
-        'SELECT COUNT(*) AS count FROM consolidation_member WHERE group_id = $1 AND tenant_id = $2 AND is_active',
-        [request.params.groupId, request.tenantContext.tenantId]
-      );
-      if (Number(members.rows[0].count) === 0) {
-        return reply.code(400).send({ error: 'Consolidation group has no active members' });
-      }
-      const result = await fastify.pg.query(
-        `INSERT INTO consolidation_run (
-          tenant_id, group_id, run_number, consolidation_date, status,
-          idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,'COMPLETED',$5,$6)
-        RETURNING id, run_number, consolidation_date, status,
-                  source_journal_count, elimination_journal_count`,
-        [
-          request.tenantContext.tenantId, request.params.groupId, body.runNumber,
-          body.consolidationDate, body.idempotencyKey, request.tenantContext.userId,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'consolidation_run', request.tenantContext.tenantId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          'SELECT id, run_number, status FROM consolidation_run WHERE tenant_id = $1 AND idempotency_key = $2',
+          [request.tenantContext.tenantId, body.idempotencyKey]
+        );
+        if (existing.rows.length > 0) {
+          return reply.code(200).send(existing.rows[0]);
+        }
+        const members = await fastify.pg.query(
+          'SELECT COUNT(*) AS count FROM consolidation_member WHERE group_id = $1 AND tenant_id = $2 AND is_active',
+          [request.params.groupId, request.tenantContext.tenantId]
+        );
+        if (Number(members.rows[0].count) === 0) {
+          return reply.code(400).send({ error: 'Consolidation group has no active members' });
+        }
+        const result = await fastify.pg.query(
+          `INSERT INTO consolidation_run (
+            tenant_id, group_id, run_number, consolidation_date, status,
+            idempotency_key, created_by
+          ) VALUES ($1,$2,$3,$4,'COMPLETED',$5,$6)
+          RETURNING id, run_number, consolidation_date, status,
+                    source_journal_count, elimination_journal_count`,
+          [
+            request.tenantContext.tenantId, request.params.groupId, body.runNumber,
+            body.consolidationDate, body.idempotencyKey, request.tenantContext.userId,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      });
     }
   );
 
@@ -404,41 +408,44 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const body = parseRequest(IntercompanySchema, request.body);
       const groupId = await tenantGroup(request, reply, { active: true });
       if (!groupId) return reply;
-      const existing = await fastify.pg.query(
-        'SELECT id, status FROM intercompany_transaction WHERE tenant_id = $1 AND idempotency_key = $2',
-        [request.tenantContext.tenantId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) {
-        return reply.code(200).send(existing.rows[0]);
-      }
-      if (body.sourceEntityId === body.counterpartyEntityId) {
-        return reply.code(400).send({ error: 'The source and counterparty entities must differ' });
-      }
-      const members = await fastify.pg.query(
-        `SELECT legal_entity_id FROM consolidation_member
-         WHERE group_id = $1 AND tenant_id = $2 AND is_active AND legal_entity_id = ANY($3::uuid[])`,
-        [groupId, request.tenantContext.tenantId, [body.sourceEntityId, body.counterpartyEntityId]]
-      );
-      const found = new Set(members.rows.map((row: any) => row.legal_entity_id));
-      const missing = [body.sourceEntityId, body.counterpartyEntityId].filter((id) => !found.has(id));
-      if (missing.length > 0) {
-        return reply.code(400).send({ error: `Not an active member of this consolidation group: ${missing.join(', ')}` });
-      }
-      const result = await fastify.pg.query(
-        `INSERT INTO intercompany_transaction (
-          tenant_id, group_id, source_entity_id, counterparty_entity_id,
-          transaction_date, transaction_type, amount, currency,
-          source_document_reference, status, idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'UNMATCHED',$10,$11)
-        RETURNING id, transaction_type, amount, currency, status`,
-        [
-          request.tenantContext.tenantId, request.params.groupId, body.sourceEntityId,
-          body.counterpartyEntityId, body.transactionDate, body.transactionType,
-          body.amount, body.currency, body.sourceDocumentReference || null,
-          body.idempotencyKey, request.tenantContext.userId,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'intercompany_transaction', request.tenantContext.tenantId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          'SELECT id, status FROM intercompany_transaction WHERE tenant_id = $1 AND idempotency_key = $2',
+          [request.tenantContext.tenantId, body.idempotencyKey]
+        );
+        if (existing.rows.length > 0) {
+          return reply.code(200).send(existing.rows[0]);
+        }
+        if (body.sourceEntityId === body.counterpartyEntityId) {
+          return reply.code(400).send({ error: 'The source and counterparty entities must differ' });
+        }
+        const members = await fastify.pg.query(
+          `SELECT legal_entity_id FROM consolidation_member
+           WHERE group_id = $1 AND tenant_id = $2 AND is_active AND legal_entity_id = ANY($3::uuid[])`,
+          [groupId, request.tenantContext.tenantId, [body.sourceEntityId, body.counterpartyEntityId]]
+        );
+        const found = new Set(members.rows.map((row: any) => row.legal_entity_id));
+        const missing = [body.sourceEntityId, body.counterpartyEntityId].filter((id) => !found.has(id));
+        if (missing.length > 0) {
+          return reply.code(400).send({ error: `Not an active member of this consolidation group: ${missing.join(', ')}` });
+        }
+        const result = await fastify.pg.query(
+          `INSERT INTO intercompany_transaction (
+            tenant_id, group_id, source_entity_id, counterparty_entity_id,
+            transaction_date, transaction_type, amount, currency,
+            source_document_reference, status, idempotency_key, created_by
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'UNMATCHED',$10,$11)
+          RETURNING id, transaction_type, amount, currency, status`,
+          [
+            request.tenantContext.tenantId, request.params.groupId, body.sourceEntityId,
+            body.counterpartyEntityId, body.transactionDate, body.transactionType,
+            body.amount, body.currency, body.sourceDocumentReference || null,
+            body.idempotencyKey, request.tenantContext.userId,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      });
     }
   );
 

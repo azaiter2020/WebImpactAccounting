@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { runDepreciation } from './depreciation.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { withIdempotencyLock } from '../../services/idempotency.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -233,60 +234,63 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(AssetSchema, request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id, asset_number, status FROM fixed_asset WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'fixed_asset', request.params.entityId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          'SELECT id, asset_number, status FROM fixed_asset WHERE legal_entity_id = $1 AND idempotency_key = $2',
+          [request.params.entityId, body.idempotencyKey]
+        );
+        if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
-      const category = await fastify.pg.query(
-        'SELECT id, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
-        [body.categoryId, request.params.entityId]
-      );
-      if (category.rows.length === 0) return reply.code(404).send({ error: 'Asset category not found' });
-      const byUnits = category.rows[0].depreciation_method === 'UNITS_OF_PRODUCTION';
-      if (byUnits && body.totalUnits === undefined) {
-        return reply.code(400).send({ error: 'A units-of-production asset needs totalUnits' });
-      }
-      if (!byUnits && body.totalUnits !== undefined) {
-        return reply.code(400).send({ error: 'totalUnits applies only to units-of-production assets' });
-      }
+        const category = await fastify.pg.query(
+          'SELECT id, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
+          [body.categoryId, request.params.entityId]
+        );
+        if (category.rows.length === 0) return reply.code(404).send({ error: 'Asset category not found' });
+        const byUnits = category.rows[0].depreciation_method === 'UNITS_OF_PRODUCTION';
+        if (byUnits && body.totalUnits === undefined) {
+          return reply.code(400).send({ error: 'A units-of-production asset needs totalUnits' });
+        }
+        if (!byUnits && body.totalUnits !== undefined) {
+          return reply.code(400).send({ error: 'totalUnits applies only to units-of-production assets' });
+        }
 
-      const result = await fastify.pg.query(
-        `INSERT INTO fixed_asset (
-          tenant_id, legal_entity_id, category_id, asset_number, name, description,
-          acquisition_date, in_service_date, acquisition_cost, accumulated_depreciation,
-          residual_value, current_book_value, status, idempotency_key, created_by, total_units
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13,$14)
-        RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status`,
-        [
-          request.tenantContext.tenantId, request.params.entityId, body.categoryId,
-          body.assetNumber, body.name, body.description || null, body.acquisitionDate,
-          body.inServiceDate, body.acquisitionCost, body.residualValue,
-          body.acquisitionCost, body.idempotencyKey,
-          request.tenantContext.userId, body.totalUnits ?? null,
-        ]
-      );
-      if (body.acquisitionAccountId && body.cashAccountId) {
-        await createSimpleJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: body.acquisitionDate,
-          description: `Asset acquisition ${body.assetNumber}`,
-          idempotencyKey: `asset-acquisition-post:${body.idempotencyKey}`,
-          source: 'ASSET_ACQUISITION',
-          debitAccountId: body.acquisitionAccountId,
-          creditAccountId: body.cashAccountId,
-          amount: body.acquisitionCost,
-        }).then(async (journal: any) => {
-          if (journal) {
-            await fastify.pg.query(
-              'UPDATE fixed_asset SET journal_id = $1 WHERE id = $2',
-              [journal.id, result.rows[0].id]
-            );
-          }
-        });
-      }
-      reply.code(201).send(result.rows[0]);
+        const result = await fastify.pg.query(
+          `INSERT INTO fixed_asset (
+            tenant_id, legal_entity_id, category_id, asset_number, name, description,
+            acquisition_date, in_service_date, acquisition_cost, accumulated_depreciation,
+            residual_value, current_book_value, status, idempotency_key, created_by, total_units
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13,$14)
+          RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status`,
+          [
+            request.tenantContext.tenantId, request.params.entityId, body.categoryId,
+            body.assetNumber, body.name, body.description || null, body.acquisitionDate,
+            body.inServiceDate, body.acquisitionCost, body.residualValue,
+            body.acquisitionCost, body.idempotencyKey,
+            request.tenantContext.userId, body.totalUnits ?? null,
+          ]
+        );
+        if (body.acquisitionAccountId && body.cashAccountId) {
+          await createSimpleJournal(fastify, request, {
+            entityId: request.params.entityId,
+            accountingDate: body.acquisitionDate,
+            description: `Asset acquisition ${body.assetNumber}`,
+            idempotencyKey: `asset-acquisition-post:${body.idempotencyKey}`,
+            source: 'ASSET_ACQUISITION',
+            debitAccountId: body.acquisitionAccountId,
+            creditAccountId: body.cashAccountId,
+            amount: body.acquisitionCost,
+          }).then(async (journal: any) => {
+            if (journal) {
+              await fastify.pg.query(
+                'UPDATE fixed_asset SET journal_id = $1 WHERE id = $2',
+                [journal.id, result.rows[0].id]
+              );
+            }
+          });
+        }
+        reply.code(201).send(result.rows[0]);
+      });
     }
   );
 
@@ -405,26 +409,29 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('tax.transaction.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(TaxTransactionSchema, request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id FROM tax_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
-      const result = await fastify.pg.query(
-        `INSERT INTO tax_transaction (
-          tenant_id, legal_entity_id, tax_code_id, transaction_date, document_type,
-          document_id, document_number, taxable_amount, tax_amount, direction,
-          status, idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'RECORDED',$11,$12)
-        RETURNING id, document_type, taxable_amount, tax_amount, direction, status`,
-        [
-          request.tenantContext.tenantId, request.params.entityId, body.taxCodeId,
-          body.transactionDate, body.documentType, body.documentId || null,
-          body.documentNumber || null, body.taxableAmount, body.taxAmount,
-          body.direction, body.idempotencyKey, request.tenantContext.userId,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'tax_transaction', request.params.entityId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          'SELECT id FROM tax_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2',
+          [request.params.entityId, body.idempotencyKey]
+        );
+        if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
+        const result = await fastify.pg.query(
+          `INSERT INTO tax_transaction (
+            tenant_id, legal_entity_id, tax_code_id, transaction_date, document_type,
+            document_id, document_number, taxable_amount, tax_amount, direction,
+            status, idempotency_key, created_by
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'RECORDED',$11,$12)
+          RETURNING id, document_type, taxable_amount, tax_amount, direction, status`,
+          [
+            request.tenantContext.tenantId, request.params.entityId, body.taxCodeId,
+            body.transactionDate, body.documentType, body.documentId || null,
+            body.documentNumber || null, body.taxableAmount, body.taxAmount,
+            body.direction, body.idempotencyKey, request.tenantContext.userId,
+          ]
+        );
+        reply.code(201).send(result.rows[0]);
+      });
     }
   );
 
@@ -476,81 +483,84 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(PayrollRunSchema, request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id, status, gross_total, net_total, journal_id FROM payroll_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'payroll_run', request.params.entityId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          'SELECT id, status, gross_total, net_total, journal_id FROM payroll_run WHERE legal_entity_id = $1 AND idempotency_key = $2',
+          [request.params.entityId, body.idempotencyKey]
+        );
+        if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
-      let grossTotal = Money.ZERO;
-      let deductionTotal = Money.ZERO;
-      let employerCostTotal = Money.ZERO;
-      const run = await fastify.pg.transaction(async (client: any) => {
-        const header = await client.query(
-          `INSERT INTO payroll_run (
-            tenant_id, legal_entity_id, period_id, run_number, payroll_date, status,
-            payroll_expense_account_id, payroll_liability_account_id,
-            payroll_cash_account_id, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7,$8,$9,$10)
-          RETURNING id`,
-          [
-            request.tenantContext.tenantId, request.params.entityId,
-            body.periodId || null, body.runNumber, body.payrollDate,
-            body.payrollExpenseAccountId || null,
-            body.payrollLiabilityAccountId || null,
-            body.payrollCashAccountId || null,
-            body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        for (const line of body.lines) {
-          const grossPay = Money.round(line.grossPay);
-          const deductions = Money.round(line.employeeDeductions);
-          const contributions = Money.round(line.employerContributions);
-          const netPay = Money.sub(grossPay, deductions);
-          if (Money.isNegative(netPay)) throw new Error('Employee net pay cannot be negative');
-          await client.query(
-            `INSERT INTO payroll_line (
-              run_id, employee_id, gross_pay, employee_deductions,
-              employer_contributions, net_pay
-            ) VALUES ($1,$2,$3,$4,$5,$6)`,
-            [header.rows[0].id, line.employeeId, Money.toString(grossPay), Money.toString(deductions),
-              Money.toString(contributions), Money.toString(netPay)]
+        let grossTotal = Money.ZERO;
+        let deductionTotal = Money.ZERO;
+        let employerCostTotal = Money.ZERO;
+        const run = await fastify.pg.transaction(async (client: any) => {
+          const header = await client.query(
+            `INSERT INTO payroll_run (
+              tenant_id, legal_entity_id, period_id, run_number, payroll_date, status,
+              payroll_expense_account_id, payroll_liability_account_id,
+              payroll_cash_account_id, idempotency_key, created_by
+            ) VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7,$8,$9,$10)
+            RETURNING id`,
+            [
+              request.tenantContext.tenantId, request.params.entityId,
+              body.periodId || null, body.runNumber, body.payrollDate,
+              body.payrollExpenseAccountId || null,
+              body.payrollLiabilityAccountId || null,
+              body.payrollCashAccountId || null,
+              body.idempotencyKey, request.tenantContext.userId,
+            ]
           );
-          grossTotal = Money.add(grossTotal, grossPay);
-          deductionTotal = Money.add(deductionTotal, deductions);
-          employerCostTotal = Money.add(employerCostTotal, contributions);
-        }
-        const result = await client.query(
-          `UPDATE payroll_run
-           SET gross_total=$1, deduction_total=$2,
-               net_total=$1-$2, employer_cost_total=$3, status='POSTED', updated_at=NOW()
-           WHERE id=$4
-           RETURNING id, status, gross_total, deduction_total, net_total, employer_cost_total`,
-          [Money.toString(grossTotal), Money.toString(deductionTotal), Money.toString(employerCostTotal), header.rows[0].id]
-        );
-        return result.rows[0];
-      });
-      if (body.payrollExpenseAccountId && body.payrollLiabilityAccountId) {
-        const payrollAmount = Money.add(run.gross_total, run.employer_cost_total);
-        const journal = await createSimpleJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: body.payrollDate,
-          description: `Payroll run ${body.runNumber}`,
-          idempotencyKey: `payroll-run-post:${run.id}`,
-          source: 'PAYROLL',
-          debitAccountId: body.payrollExpenseAccountId,
-          creditAccountId: body.payrollLiabilityAccountId,
-          amount: payrollAmount,
+          for (const line of body.lines) {
+            const grossPay = Money.round(line.grossPay);
+            const deductions = Money.round(line.employeeDeductions);
+            const contributions = Money.round(line.employerContributions);
+            const netPay = Money.sub(grossPay, deductions);
+            if (Money.isNegative(netPay)) throw new Error('Employee net pay cannot be negative');
+            await client.query(
+              `INSERT INTO payroll_line (
+                run_id, employee_id, gross_pay, employee_deductions,
+                employer_contributions, net_pay
+              ) VALUES ($1,$2,$3,$4,$5,$6)`,
+              [header.rows[0].id, line.employeeId, Money.toString(grossPay), Money.toString(deductions),
+                Money.toString(contributions), Money.toString(netPay)]
+            );
+            grossTotal = Money.add(grossTotal, grossPay);
+            deductionTotal = Money.add(deductionTotal, deductions);
+            employerCostTotal = Money.add(employerCostTotal, contributions);
+          }
+          const result = await client.query(
+            `UPDATE payroll_run
+             SET gross_total=$1, deduction_total=$2,
+                 net_total=$1-$2, employer_cost_total=$3, status='POSTED', updated_at=NOW()
+             WHERE id=$4
+             RETURNING id, status, gross_total, deduction_total, net_total, employer_cost_total`,
+            [Money.toString(grossTotal), Money.toString(deductionTotal), Money.toString(employerCostTotal), header.rows[0].id]
+          );
+          return result.rows[0];
         });
-        if (journal) {
-          await fastify.pg.query(
-            'UPDATE payroll_run SET journal_id = $1 WHERE id = $2',
-            [journal.id, run.id]
-          );
-          run.journal_id = journal.id;
+        if (body.payrollExpenseAccountId && body.payrollLiabilityAccountId) {
+          const payrollAmount = Money.add(run.gross_total, run.employer_cost_total);
+          const journal = await createSimpleJournal(fastify, request, {
+            entityId: request.params.entityId,
+            accountingDate: body.payrollDate,
+            description: `Payroll run ${body.runNumber}`,
+            idempotencyKey: `payroll-run-post:${run.id}`,
+            source: 'PAYROLL',
+            debitAccountId: body.payrollExpenseAccountId,
+            creditAccountId: body.payrollLiabilityAccountId,
+            amount: payrollAmount,
+          });
+          if (journal) {
+            await fastify.pg.query(
+              'UPDATE payroll_run SET journal_id = $1 WHERE id = $2',
+              [journal.id, run.id]
+            );
+            run.journal_id = journal.id;
+          }
         }
-      }
-      reply.code(201).send(run);
+        reply.code(201).send(run);
+      });
     }
   );
 

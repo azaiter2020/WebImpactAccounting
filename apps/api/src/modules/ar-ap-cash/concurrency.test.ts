@@ -174,4 +174,39 @@ describe.skipIf(!integrationEnabled)('concurrent requests', () => {
     expect(events.rows[0].posted).toBe(1);
     expect(await data.journalStatus(id)).toBe('POSTED');
   });
+
+  describe('other records made once per request', () => {
+    const together = (count: number, send: () => Promise<{ status: number; body: { id?: string } }>) => Promise.all(Array.from({ length: count }, send));
+    const once = (answers: Array<{ status: number; body: { id?: string } }>) => {
+      expect(answers.map((a) => a.status).every((s) => s === 200 || s === 201)).toBe(true);
+      expect(new Set(answers.map((a) => a.body.id)).size).toBe(1);
+    };
+
+    it('a tax transaction', async () => {
+      const taxCodeId = (await data.owner.query(
+        `INSERT INTO tax_code (legal_entity_id, code, name_en, rate, type, effective_from) VALUES ($1, 'VAT', 'VAT', 11, 'VAT', '2026-01-01') RETURNING id`,
+        [T.entityId]
+      )).rows[0].id;
+      const key = randomUUID();
+      const body = { taxCodeId, transactionDate: '2026-12-07', documentType: 'SALE', taxableAmount: 100, taxAmount: 11, direction: 'OUTPUT', idempotencyKey: key };
+      once(await together(4, () => call(app, 'POST', `/entities/${T.entityId}/tax-transactions`, { token: preparer, body })));
+      const n = await data.owner.query('SELECT count(*)::int AS n FROM tax_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2', [T.entityId, key]);
+      expect(n.rows[0].n).toBe(1);
+    });
+
+    it('a fixed asset', async () => {
+      const categoryId = (await data.owner.query(
+        `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'EQ', 'Equipment', 60) RETURNING id`,
+        [T.tenantId, T.entityId]
+      )).rows[0].id;
+      const key = randomUUID();
+      const body = {
+        categoryId, assetNumber: `FA-${randomUUID().slice(0, 8)}`, name: 'Laptop', acquisitionDate: '2026-12-01', inServiceDate: '2026-12-01',
+        acquisitionCost: 1200, idempotencyKey: key,
+      };
+      once(await together(4, () => call(app, 'POST', `/entities/${T.entityId}/assets`, { token: preparer, body })));
+      const n = await data.owner.query('SELECT count(*)::int AS n FROM fixed_asset WHERE legal_entity_id = $1 AND idempotency_key = $2', [T.entityId, key]);
+      expect(n.rows[0].n).toBe(1);
+    });
+  });
 });

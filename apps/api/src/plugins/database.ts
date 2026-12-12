@@ -118,6 +118,10 @@ const SESSION_SETTINGS_SQL =
   " set_config('app.current_user_id', $3, $7), set_config('app.correlation_id', $4, $7)," +
   " set_config('app.client_ip', $5, $7), set_config('app.user_agent', $6, $7)";
 
+// The end-of-request reset: clears the tenant and actor, and releases any session
+// advisory lock the request still holds (services/idempotency.ts), in one round trip.
+const RESET_SQL = SESSION_SETTINGS_SQL.replace(/^SELECT /, 'SELECT pg_advisory_unlock_all(), ');
+
 function sessionSettings(state: RequestDbState | undefined, local: boolean): unknown[] {
   return [
     state?.tenantId ?? '',
@@ -219,7 +223,7 @@ async function databasePlugin(fastify: FastifyInstance) {
       return;
     }
     try {
-      await client.query(SESSION_SETTINGS_SQL, sessionSettings(undefined, false));
+      await client.query(RESET_SQL, sessionSettings(undefined, false));
       client.release();
     } catch {
       client.release(true); // couldn't clear the tenant: never reuse this connection
