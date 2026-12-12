@@ -413,7 +413,7 @@ ConsolidationGroup 1──* ConsolidationEntity *──1 LegalEntity
 | 4 | Multi-currency: functional currency per legal entity or per tenant? | FX, consolidation | ❓ Pending |
 | 5 | Consolidation: separate consolidation database or same schema? | Architecture, performance | ❓ Pending |
 | 6 | Document numbering: global, per legal entity, per branch? | Statutory compliance | ❓ Pending |
-| 7 | Negative inventory: allowed by default or explicit opt-in? | Inventory valuation, COGS | ❓ Pending |
+| 7 | Negative inventory: allowed by default or explicit opt-in? | Inventory valuation, COGS | ✅ Decided 2026-12-12: refused; an issue beyond what is on hand is rejected (T-040) |
 | 8 | Payroll: integrated in core or separate bounded context? | Data isolation, localization | ❓ Pending |
 
 ---

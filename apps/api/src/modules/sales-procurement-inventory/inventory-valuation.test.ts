@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { movementUnitCost, valueMovement, type StockPosition } from './inventory-valuation.js';
+
+const empty: StockPosition = { quantity: '0', value: '0' };
+const ok = (v: ReturnType<typeof valueMovement>) => {
+  if ('refusal' in v) throw new Error(v.refusal);
+  return v;
+};
+
+describe('moving weighted average', () => {
+  it('adds a receipt at its own cost, rounded to 4 places', () => {
+    expect(valueMovement(empty, { kind: 'RECEIPT', quantity: 3, unitCost: '3.33335' }))
+      .toEqual({ quantityChange: '3.000000', valueChange: '10.0001' });
+  });
+
+  it('issues at the average of what is on hand', () => {
+    // 10 at 10 and 20 at 13: 30 worth 360, an average of 12.
+    expect(valueMovement({ quantity: '30', value: '360' }, { kind: 'ISSUE', quantity: 7 }))
+      .toEqual({ quantityChange: '-7.000000', valueChange: '-84.0000' });
+  });
+
+  it('lets the last unit out take whatever value is left, so nothing is stranded', () => {
+    let stock = { quantity: '3', value: '10' };
+    const taken: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const v = ok(valueMovement(stock, { kind: 'ISSUE', quantity: 1 }));
+      taken.push(v.valueChange);
+      stock = { quantity: String(Number(stock.quantity) - 1), value: (Number(stock.value) + Number(v.valueChange)).toFixed(4) };
+    }
+    expect(taken).toEqual(['-3.3333', '-3.3334', '-3.3333']);
+    expect(stock).toEqual({ quantity: '0', value: '0.0000' });
+  });
+
+  it('refuses to take out more than is on hand', () => {
+    expect(valueMovement({ quantity: '5', value: '50' }, { kind: 'ISSUE', quantity: 6 }))
+      .toEqual({ refusal: 'Only 5.000000 on hand: 6.000000 cannot be taken out', status: 409 });
+    expect(valueMovement(empty, { kind: 'TRANSFER', quantity: 1 })).toMatchObject({ status: 409 });
+    expect(valueMovement(empty, { kind: 'ADJUSTMENT', direction: 'DECREASE', quantity: 1 })).toMatchObject({ status: 409 });
+  });
+
+  it('adjusts up at the cost given, or at the average', () => {
+    const stock = { quantity: '4', value: '50' };
+    expect(valueMovement(stock, { kind: 'ADJUSTMENT', direction: 'INCREASE', quantity: 2, unitCost: 1 }))
+      .toEqual({ quantityChange: '2.000000', valueChange: '2.0000' });
+    expect(valueMovement(stock, { kind: 'ADJUSTMENT', direction: 'INCREASE', quantity: 2 }))
+      .toEqual({ quantityChange: '2.000000', valueChange: '25.0000' });
+    expect(valueMovement(empty, { kind: 'ADJUSTMENT', direction: 'INCREASE', quantity: 2 })).toMatchObject({ status: 400 });
+  });
+
+  it('counts: the difference goes in or out, a count of zero empties the value too', () => {
+    const stock = { quantity: '20', value: '240' };
+    expect(valueMovement(stock, { kind: 'COUNT', counted: 18 })).toEqual({ quantityChange: '-2.000000', valueChange: '-24.0000' });
+    expect(valueMovement(stock, { kind: 'COUNT', counted: 21 })).toEqual({ quantityChange: '1.000000', valueChange: '12.0000' });
+    expect(valueMovement(stock, { kind: 'COUNT', counted: 20 })).toEqual({ quantityChange: '0.000000', valueChange: '0.0000' });
+    expect(valueMovement({ quantity: '3', value: '10' }, { kind: 'COUNT', counted: 0 }))
+      .toEqual({ quantityChange: '-3.000000', valueChange: '-10.0000' });
+  });
+
+  it('shows the unit cost a movement went at', () => {
+    expect(movementUnitCost({ quantityChange: '-7.000000', valueChange: '-84.0000' })).toBe('12.0000');
+    expect(movementUnitCost({ quantityChange: '0.000000', valueChange: '0.0000' })).toBe('0.0000');
+  });
+});

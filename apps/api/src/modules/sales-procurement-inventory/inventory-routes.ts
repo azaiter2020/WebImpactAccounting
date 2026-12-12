@@ -1,0 +1,332 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { Money } from '@impact-erp/domain';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
+import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
+
+/**
+ * Stock movements at moving weighted average cost, the accounts they post to,
+ * and the inventory reconciliation to the ledger (migration 20261212120000).
+ *
+ *   receipt          Dr inventory    Cr goods received not invoiced (GRNI)
+ *   issue            Dr cost of sales Cr inventory
+ *   adjustment/count Dr inventory    Cr stock adjustment (or the reverse)
+ *   transfer         no journal: the value moves between warehouses at the average
+ */
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const MovementSchema = z.object({
+  movementNumber: z.string().min(1).max(100),
+  movementDate: dateSchema,
+  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT']),
+  warehouseId: z.string().uuid(),
+  toWarehouseId: z.string().uuid().optional(),
+  itemId: z.string().uuid(),
+  /** A count: the quantity counted (zero allowed). Otherwise the quantity moved. */
+  quantity: z.number().min(0),
+  /** A receipt's cost; for an increase (adjustment or count), optional: the average otherwise. */
+  unitCost: z.number().min(0).optional(),
+  direction: z.enum(['INCREASE', 'DECREASE']).optional(),
+  referenceType: z.string().max(50).optional(),
+  referenceId: z.string().uuid().optional(),
+  idempotencyKey: z.string().min(1).max(255),
+}).superRefine((m, ctx) => {
+  if (m.movementType !== 'COUNT' && m.quantity <= 0) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
+  if (m.movementType === 'RECEIPT' && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A receipt needs its unit cost' });
+  if (m.movementType === 'ADJUSTMENT' && !m.direction) ctx.addIssue({ code: 'custom', path: ['direction'], message: 'Say whether the adjustment is an INCREASE or a DECREASE' });
+  if (m.movementType === 'TRANSFER' && (!m.toWarehouseId || m.toWarehouseId === m.warehouseId)) {
+    ctx.addIssue({ code: 'custom', path: ['toWarehouseId'], message: 'A transfer needs another warehouse to go to' });
+  }
+});
+
+const AccountsSchema = z.object({
+  grniAccountId: z.string().uuid(),
+  adjustmentAccountId: z.string().uuid(),
+});
+
+type Movement = z.infer<typeof MovementSchema>;
+type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+
+async function readInventoryAccounts(pg: Queryable, entityId: string) {
+  const row = (await pg.query('SELECT * FROM inventory_accounts WHERE legal_entity_id = $1', [entityId])).rows[0] as
+    { grni_account_id: string; adjustment_account_id: string; updated_by: string; updated_at: string } | undefined;
+  if (!row) return null;
+  return {
+    grniAccountId: row.grni_account_id,
+    adjustmentAccountId: row.adjustment_account_id,
+    updatedBy: row.updated_by,
+    updatedAt: new Date(row.updated_at).toISOString(),
+  };
+}
+
+function valuationInput(body: Movement): MovementInput {
+  switch (body.movementType) {
+    case 'RECEIPT': return { kind: 'RECEIPT', quantity: body.quantity, unitCost: body.unitCost! };
+    case 'ISSUE': return { kind: 'ISSUE', quantity: body.quantity };
+    case 'TRANSFER': return { kind: 'TRANSFER', quantity: body.quantity };
+    case 'ADJUSTMENT': return { kind: 'ADJUSTMENT', direction: body.direction!, quantity: body.quantity, unitCost: body.unitCost };
+    case 'COUNT': return { kind: 'COUNT', counted: body.quantity, unitCost: body.unitCost };
+  }
+}
+
+export async function inventoryRoutes(fastify: FastifyInstance) {
+  /** The warehouse's stock of the item, locked to the end of the transaction (none yet: zero). */
+  async function lockStock(warehouseId: string, itemId: string) {
+    const row = (await fastify.pg.query(
+      `SELECT id, on_hand_quantity::text AS quantity, stock_value::text AS value FROM inventory_stock
+       WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL FOR UPDATE`,
+      [warehouseId, itemId]
+    )).rows[0];
+    return row ? { id: row.id as string, quantity: row.quantity as string, value: row.value as string } : { id: null, quantity: '0', value: '0' };
+  }
+
+  async function changeStock(
+    request: EntityRequest, stock: { id: string | null; quantity: string; value: string }, warehouseId: string, itemId: string,
+    quantityChange: string, valueChange: string
+  ) {
+    const quantity = Money.toString(Money.add(stock.quantity, quantityChange), QUANTITY_SCALE);
+    const value = Money.toString(Money.add(stock.value, valueChange));
+    const average = Money.isPositive(quantity) ? Money.toString(Money.div(value, quantity)) : '0';
+    if (stock.id) {
+      await fastify.pg.query(
+        `UPDATE inventory_stock SET on_hand_quantity = $1, stock_value = $2, weighted_average_cost = $3, updated_at = NOW() WHERE id = $4`,
+        [quantity, value, average, stock.id]
+      );
+    } else {
+      await fastify.pg.query(
+        `INSERT INTO inventory_stock (tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity, stock_value, weighted_average_cost)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [request.tenantContext!.tenantId, request.params.entityId, warehouseId, itemId, quantity, value, average]
+      );
+    }
+  }
+
+  async function recordMovement(request: EntityRequest, body: Movement) {
+    const entityId = request.params.entityId;
+    const { tenantId, userId } = request.tenantContext!;
+    // One movement of an item at a time: the average depends on the order.
+    await lockIdempotencyKey(fastify.pg, 'inventory-item', entityId, body.itemId);
+
+    const item = (await fastify.pg.query(
+      `SELECT id, code, item_type, valuation_method, is_active, inventory_account_id, cogs_account_id
+       FROM item WHERE id = $1 AND legal_entity_id = $2`,
+      [body.itemId, entityId]
+    )).rows[0];
+    if (!item) throw new Refusal(404, { error: 'Item not found' });
+    if (!item.is_active) throw new Refusal(400, { error: `Item ${item.code} is not active` });
+    if (item.item_type !== 'STOCK') throw new Refusal(400, { error: `Item ${item.code} is not a stock item: it has no stock to move` });
+    if (item.valuation_method !== 'WEIGHTED_AVERAGE') {
+      throw new Refusal(422, {
+        error: `Item ${item.code} is costed by ${item.valuation_method}: only weighted average costing is available so far`,
+        unsupportedValuationMethod: item.valuation_method,
+      });
+    }
+
+    const warehouseIds = [body.warehouseId, ...(body.movementType === 'TRANSFER' ? [body.toWarehouseId!] : [])];
+    const warehouses = (await fastify.pg.query(
+      'SELECT id, code, is_active FROM warehouse WHERE legal_entity_id = $1 AND id = ANY($2::uuid[])',
+      [entityId, warehouseIds]
+    )).rows as Array<{ id: string; code: string; is_active: boolean }>;
+    for (const id of warehouseIds) {
+      const warehouse = warehouses.find((w) => w.id === id);
+      if (!warehouse) throw new Refusal(404, { error: 'Warehouse not found' });
+      if (!warehouse.is_active) throw new Refusal(400, { error: `Warehouse ${warehouse.code} is not active` });
+    }
+
+    // A transfer posts no journal, so the period is checked here for every movement alike.
+    const period = (await fastify.pg.query(
+      `SELECT p.state FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
+       WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
+       ORDER BY p.start_date DESC LIMIT 1`,
+      [entityId, body.movementDate]
+    )).rows[0];
+    if (!period) throw new Refusal(422, { error: `No fiscal period covers ${body.movementDate}` });
+    if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) {
+      throw new Refusal(409, { error: `The period covering ${body.movementDate} is ${period.state}: nothing can be posted to it` });
+    }
+
+    // The average is a running one: a movement dated before a later one would change what that one cost.
+    const latest = (await fastify.pg.query(
+      `SELECT MAX(movement_date)::text AS day FROM inventory_movement
+       WHERE item_id = $1 AND status = 'POSTED' AND (from_warehouse_id = ANY($2::uuid[]) OR to_warehouse_id = ANY($2::uuid[]))`,
+      [body.itemId, warehouseIds]
+    )).rows[0]?.day as string | null;
+    if (latest && latest > body.movementDate) {
+      throw new Refusal(409, { error: `This item already has a movement dated ${latest} here: record movements in date order` });
+    }
+
+    const source = await lockStock(body.warehouseId, body.itemId);
+    const valuation = valueMovement(source, valuationInput(body));
+    if ('refusal' in valuation) throw new Refusal(valuation.status, { error: valuation.refusal });
+
+    // The accounts the journal needs, all checked before anything is written.
+    const value = Money.fromString(valuation.valueChange);
+    const lines: PostingLine[] = [];
+    if (body.movementType !== 'TRANSFER' && !Money.isZero(value)) {
+      const setup = await readInventoryAccounts(fastify.pg, entityId);
+      if (!item.inventory_account_id) {
+        throw new Refusal(422, { error: `Item ${item.code} has no inventory account`, missingItemAccount: 'inventory' });
+      }
+      let offset: string | null;
+      if (body.movementType === 'ISSUE') {
+        offset = item.cogs_account_id;
+        if (!offset) throw new Refusal(422, { error: `Item ${item.code} has no cost of sales account`, missingItemAccount: 'cogs' });
+      } else {
+        offset = body.movementType === 'RECEIPT' ? setup?.grniAccountId ?? null : setup?.adjustmentAccountId ?? null;
+        if (!offset) {
+          throw new Refusal(422, {
+            error: 'Set the company\'s goods received not invoiced and stock adjustment accounts first',
+            missingInventoryAccounts: true,
+          });
+        }
+      }
+      const amount = Money.toString(Money.abs(value));
+      const increase = Money.isPositive(value);
+      lines.push(
+        { accountId: increase ? item.inventory_account_id : offset, side: 'debit', txn: amount, func: amount },
+        { accountId: increase ? offset : item.inventory_account_id, side: 'credit', txn: amount, func: amount },
+      );
+    }
+
+    await changeStock(request, source, body.warehouseId, body.itemId, valuation.quantityChange, valuation.valueChange);
+    if (body.movementType === 'TRANSFER') {
+      const target = await lockStock(body.toWarehouseId!, body.itemId);
+      await changeStock(request, target, body.toWarehouseId!, body.itemId,
+        Money.toString(Money.neg(valuation.quantityChange), QUANTITY_SCALE), Money.toString(Money.neg(valuation.valueChange)));
+    }
+
+    // Stock leaving a warehouse is recorded from it; stock arriving (or a count that found it right), to it.
+    const leaving = body.movementType === 'TRANSFER' || Money.isNegative(valuation.quantityChange);
+    const fromWarehouse = leaving ? body.warehouseId : null;
+    const toWarehouse = body.movementType === 'TRANSFER' ? body.toWarehouseId! : leaving ? null : body.warehouseId;
+    // The company's stock: a transfer changes neither its quantity nor its value.
+    const companyChange = body.movementType === 'TRANSFER' ? { q: '0', v: '0' } : { q: valuation.quantityChange, v: valuation.valueChange };
+    const movement = (await fastify.pg.query(
+      `INSERT INTO inventory_movement (
+        tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
+        from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost, quantity_change, value_change,
+        reference_type, reference_id, status, idempotency_key, created_by
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'POSTED',$15,$16)
+      RETURNING id, movement_number, status, journal_id, quantity::text AS quantity, unit_cost::text AS unit_cost,
+                quantity_change::text AS quantity_change, value_change::text AS value_change`,
+      [
+        tenantId, entityId, body.movementNumber, body.movementDate, body.movementType,
+        fromWarehouse, toWarehouse, body.itemId, Money.toString(body.quantity, QUANTITY_SCALE), movementUnitCost(valuation),
+        companyChange.q, companyChange.v, body.referenceType || null, body.referenceId || null,
+        body.idempotencyKey, userId,
+      ]
+    )).rows[0];
+
+    if (lines.length > 0) {
+      const currency = String((await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0].base_currency).trim();
+      const journal = await createPostedJournal(fastify, request, {
+        entityId,
+        accountingDate: body.movementDate,
+        transactionCurrency: currency,
+        exchangeRate: '1',
+        description: `Inventory ${body.movementType.toLowerCase()} ${body.movementNumber}`,
+        idempotencyKey: `inventory-movement-post:${movement.id}`,
+        source: 'INVENTORY',
+        documentReference: { movementId: movement.id, movementNumber: body.movementNumber },
+        lines,
+      });
+      await fastify.pg.query('UPDATE inventory_movement SET journal_id = $1 WHERE id = $2', [journal.id, movement.id]);
+      movement.journal_id = journal.id;
+    }
+    return movement;
+  }
+
+  fastify.post<{ Params: { entityId: string } }>(
+    '/entities/:entityId/inventory-movements',
+    { preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
+    async (request: EntityRequest, reply: FastifyReply) => {
+      const body = parseRequest(MovementSchema, request.body);
+      // The same request arriving twice at once: the second waits, then finds the first's record.
+      return withIdempotencyLock(fastify.pg, 'inventory_movement', request.params.entityId, body.idempotencyKey, async () => {
+        const existing = await fastify.pg.query(
+          `SELECT id, movement_number, status, journal_id, quantity::text AS quantity, unit_cost::text AS unit_cost,
+                  quantity_change::text AS quantity_change, value_change::text AS value_change
+           FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key = $2`,
+          [request.params.entityId, body.idempotencyKey]
+        );
+        if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
+        try {
+          // Stock, movement and journal together, or none of them.
+          const movement = await fastify.pg.transaction(() => recordMovement(request, body));
+          return reply.code(201).send(movement);
+        } catch (error) {
+          if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+          const failed = error as { code?: string; constraint?: string };
+          if (failed.code === '23505' && String(failed.constraint ?? '').includes('movement_number')) {
+            return reply.code(409).send({ error: 'That movement number is already used' });
+          }
+          throw error;
+        }
+      });
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/inventory-reconciliation',
+    { preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
+    async (request: EntityRequest) => {
+      const query = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+      const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);
+      return reconcileInventory(fastify.pg, request.params.entityId, asOf);
+    }
+  );
+
+  // The accounts a receipt and an adjustment post against. Arithmetic, not a policy choice.
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/inventory-accounts',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    async (request: EntityRequest, reply: FastifyReply) => {
+      const accounts = await readInventoryAccounts(fastify.pg, request.params.entityId);
+      if (!accounts) return reply.code(404).send({ error: 'This entity has no inventory accounts yet' });
+      return accounts;
+    }
+  );
+
+  fastify.put<{ Params: { entityId: string } }>(
+    '/entities/:entityId/inventory-accounts',
+    { preHandler: [requireEntityContext, requirePermission('inventory.accounts.manage')] },
+    async (request: EntityRequest, reply: FastifyReply) => {
+      const { entityId } = request.params;
+      const body = parseRequest(AccountsSchema, request.body);
+      const { tenantId, userId } = request.tenantContext!;
+      const found = await fastify.pg.query(
+        `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+         WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
+        [entityId, [body.grniAccountId, body.adjustmentAccountId]]
+      );
+      const rows = found.rows as Array<{ id: string; code: string; account_type: string; is_active: boolean }>;
+      const accounts = new Map(rows.map((a) => [a.id, a]));
+      const checks = [
+        { field: 'goods received not invoiced', id: body.grniAccountId, types: ['LIABILITY'], kind: 'a liability account' },
+        { field: 'stock adjustment', id: body.adjustmentAccountId, types: ['EXPENSE', 'REVENUE'], kind: 'an expense or revenue account' },
+      ];
+      for (const check of checks) {
+        const account = accounts.get(check.id);
+        if (!account) return reply.code(400).send({ error: `The ${check.field} account is not an account of this entity` });
+        if (!account.is_active) return reply.code(400).send({ error: `The ${check.field} account ${account.code} is not active` });
+        if (!check.types.includes(account.account_type)) {
+          return reply.code(400).send({ error: `The ${check.field} account ${account.code} must be ${check.kind}` });
+        }
+      }
+      await fastify.pg.query(
+        `INSERT INTO inventory_accounts (legal_entity_id, tenant_id, grni_account_id, adjustment_account_id, updated_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (legal_entity_id) DO UPDATE SET grni_account_id = EXCLUDED.grni_account_id,
+           adjustment_account_id = EXCLUDED.adjustment_account_id, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [entityId, tenantId, body.grniAccountId, body.adjustmentAccountId, userId]
+      );
+      return readInventoryAccounts(fastify.pg, entityId);
+    }
+  );
+}

@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+
+/**
+ * Stock movements at moving weighted average, posted to the ledger, and the
+ * inventory reconciliation. Before this, a receipt debited and credited the
+ * same account, an issue went at whatever cost the caller sent, stock could go
+ * negative, every journal was in LBP and posted outside the movement's
+ * transaction, and the reconciliation never looked at the ledger.
+ */
+describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let token: string;
+  let userId: string;
+  const acc: Record<string, string> = {};
+  let main: string;
+  let branch: string;
+  let itemId: string;
+
+  const move = (body: Record<string, unknown>) => call(app, 'POST', `/entities/${T.entityId}/inventory-movements`, {
+    token,
+    body: { movementNumber: `M-${randomUUID().slice(0, 8)}`, idempotencyKey: randomUUID(), warehouseId: main, itemId, ...body },
+  });
+  const journalLines = async (journalId: string) => (await data.owner.query(
+    `SELECT a.code, l.debit_func::text AS debit, l.credit_func::text AS credit, l.currency
+     FROM journal_line l JOIN account a ON a.id = l.account_id WHERE l.journal_id = $1 ORDER BY l.line_number`,
+    [journalId]
+  )).rows.map((r) => ({ ...r, currency: String(r.currency).trim() }));
+  const stock = async (warehouseId: string) => (await data.owner.query(
+    `SELECT on_hand_quantity::text AS quantity, stock_value::text AS value, weighted_average_cost::text AS average
+     FROM inventory_stock WHERE warehouse_id = $1 AND item_id = $2`,
+    [warehouseId, itemId]
+  )).rows[0];
+  const reconcile = async (asOfDate: string) => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/inventory-reconciliation?asOfDate=${asOfDate}`, { token });
+    expect(res.status).toBe(200);
+    return res.body;
+  };
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('inventory');
+    const user = await data.user('stock-keeper', { tenant: T, role: 'tenant_admin' });
+    userId = user.id;
+    token = (await login(app, user.email)).accessToken;
+
+    const coa = (await data.owner.query(
+      `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Inventory test') RETURNING id`, [T.entityId]
+    )).rows[0].id;
+    for (const [key, code, type, normal] of [
+      ['inventory', '1300', 'ASSET', 'DEBIT'], ['grni', '2150', 'LIABILITY', 'CREDIT'],
+      ['cogs', '5000', 'EXPENSE', 'DEBIT'], ['adjustment', '5900', 'EXPENSE', 'DEBIT'], ['equity', '3000', 'EQUITY', 'CREDIT'],
+    ] as const) {
+      acc[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
+      )).rows[0].id;
+    }
+    const warehouse = async (code: string) => {
+      const res = await call(app, 'POST', `/entities/${T.entityId}/warehouses`, { token, body: { code, name: code } });
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    };
+    main = await warehouse('MAIN');
+    branch = await warehouse('BRANCH');
+    const item = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'BOLT', name: 'Bolt', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
+    });
+    expect(item.status).toBe(201);
+    itemId = item.body.id;
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('refuses a receipt until the company has its GRNI and adjustment accounts', async () => {
+    const res = await move({ movementType: 'RECEIPT', movementDate: '2026-12-01', quantity: 10, unitCost: 10 });
+    expect(res.status).toBe(422);
+    expect(res.body.missingInventoryAccounts).toBe(true);
+    expect(await stock(main)).toBeUndefined();
+  });
+
+  it('takes a liability as the GRNI account and a profit or loss account for adjustments', async () => {
+    const put = (body: Record<string, unknown>) => call(app, 'PUT', `/entities/${T.entityId}/inventory-accounts`, { token, body });
+    expect((await put({ grniAccountId: acc.cogs, adjustmentAccountId: acc.adjustment })).status).toBe(400);
+    expect((await put({ grniAccountId: acc.grni, adjustmentAccountId: acc.equity })).status).toBe(400);
+    const set = await put({ grniAccountId: acc.grni, adjustmentAccountId: acc.adjustment });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({ grniAccountId: acc.grni, adjustmentAccountId: acc.adjustment, updatedBy: userId });
+    const read = await call(app, 'GET', `/entities/${T.entityId}/inventory-accounts`, { token });
+    expect(read.body.grniAccountId).toBe(acc.grni);
+  });
+
+  it('receives at cost against GRNI, in the company currency, and keeps the running average', async () => {
+    const first = await move({ movementType: 'RECEIPT', movementDate: '2026-12-01', quantity: 10, unitCost: 10 });
+    expect(first.status).toBe(201);
+    expect(await journalLines(first.body.journal_id)).toEqual([
+      { code: '1300', debit: '100.0000', credit: '0.0000', currency: 'USD' },
+      { code: '2150', debit: '0.0000', credit: '100.0000', currency: 'USD' },
+    ]);
+    const second = await move({ movementType: 'RECEIPT', movementDate: '2026-12-02', quantity: 20, unitCost: 13 });
+    expect(second.status).toBe(201);
+    expect(await stock(main)).toEqual({ quantity: '30.000000', value: '360.0000', average: '12.0000' });
+  });
+
+  it('issues at the average, whatever cost is sent, to cost of sales', async () => {
+    const res = await move({ movementType: 'ISSUE', movementDate: '2026-12-03', quantity: 7, unitCost: 999 });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ unit_cost: '12.0000', quantity_change: '-7.000000', value_change: '-84.0000' });
+    expect(await journalLines(res.body.journal_id)).toEqual([
+      { code: '5000', debit: '84.0000', credit: '0.0000', currency: 'USD' },
+      { code: '1300', debit: '0.0000', credit: '84.0000', currency: 'USD' },
+    ]);
+  });
+
+  it('refuses to issue more than is on hand, and writes nothing', async () => {
+    const before = (await data.owner.query('SELECT count(*)::int AS n FROM inventory_movement WHERE legal_entity_id = $1', [T.entityId])).rows[0].n;
+    const res = await move({ movementType: 'ISSUE', movementDate: '2026-12-03', quantity: 24 });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('Only 23.000000 on hand');
+    expect(await stock(main)).toEqual({ quantity: '23.000000', value: '276.0000', average: '12.0000' });
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM inventory_movement WHERE legal_entity_id = $1', [T.entityId])).rows[0].n).toBe(before);
+  });
+
+  it('transfers at the average without a journal', async () => {
+    const res = await move({ movementType: 'TRANSFER', movementDate: '2026-12-04', quantity: 3, toWarehouseId: branch });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ journal_id: null, quantity_change: '0.000000', value_change: '0.0000' });
+    expect(await stock(main)).toEqual({ quantity: '20.000000', value: '240.0000', average: '12.0000' });
+    expect(await stock(branch)).toEqual({ quantity: '3.000000', value: '36.0000', average: '12.0000' });
+  });
+
+  it('books a count shortfall to the adjustment account', async () => {
+    const res = await move({ movementType: 'COUNT', movementDate: '2026-12-05', quantity: 18 });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ quantity: '18.000000', quantity_change: '-2.000000', value_change: '-24.0000' });
+    expect(await journalLines(res.body.journal_id)).toEqual([
+      { code: '5900', debit: '24.0000', credit: '0.0000', currency: 'USD' },
+      { code: '1300', debit: '0.0000', credit: '24.0000', currency: 'USD' },
+    ]);
+  });
+
+  it('refuses a movement dated before the item\'s latest one there', async () => {
+    const res = await move({ movementType: 'RECEIPT', movementDate: '2026-12-02', quantity: 1, unitCost: 1 });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('2026-12-05');
+  });
+
+  it('answers a repeated request with the movement it already made', async () => {
+    const body = { movementType: 'ADJUSTMENT', direction: 'INCREASE', movementDate: '2026-12-06', quantity: 1, idempotencyKey: randomUUID() };
+    const first = await move(body);
+    const again = await move(body);
+    expect(first.status).toBe(201);
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+    expect(await stock(main)).toEqual({ quantity: '19.000000', value: '228.0000', average: '12.0000' });
+  });
+
+  it('refuses items costed by another method than weighted average', async () => {
+    const fifo = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'NUT', name: 'Nut', baseUomCode: 'EA', valuationMethod: 'FIFO', inventoryAccountId: acc.inventory },
+    });
+    const res = await move({ itemId: fifo.body.id, movementType: 'RECEIPT', movementDate: '2026-12-06', quantity: 1, unitCost: 1 });
+    expect(res.status).toBe(422);
+    expect(res.body.unsupportedValuationMethod).toBe('FIFO');
+  });
+
+  it('reconciles the stock value to the ledger, as of a date, and lists entries no movement made', async () => {
+    const early = await reconcile('2026-12-02');
+    expect(early).toMatchObject({ currency: 'USD', onHandQuantity: '30.000000', stockValue: '360.0000', ledgerBalance: '360.0000', unexplained: '0.0000' });
+
+    // 100 + 260 - 84 - 24 + 12 = 264 across both warehouses (main 228, branch 36).
+    const now = await reconcile('2026-12-31');
+    expect(now).toMatchObject({ onHandQuantity: '22.000000', stockValue: '264.0000', ledgerBalance: '264.0000', difference: '0.0000', unexplained: '0.0000' });
+    expect(now.accounts).toEqual([expect.objectContaining({ code: '1300', stockValue: '264.0000', ledger: '264.0000', difference: '0.0000' })]);
+
+    const journalId = (await data.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+         transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, description, posted_at, posted_by)
+       VALUES ($1, $2, 'JE-INV-1', 'MANUAL', '2026-12-07', '2026-12-07', $3, 'USD', 1, 'USD', $4, $5, 'POSTED', 'Write-up', NOW(), $5)
+       RETURNING id`,
+      [T.tenantId, T.entityId, T.periodId, randomUUID(), userId]
+    )).rows[0].id;
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate, description)
+       VALUES ($1, 1, $2, 5, 0, 'USD', 1, 'up'), ($1, 2, $3, 0, 5, 'USD', 1, 'up')`,
+      [journalId, acc.inventory, acc.equity]
+    );
+    const after = await reconcile('2026-12-31');
+    expect(after).toMatchObject({ difference: '5.0000', otherEntriesTotal: '5.0000', unexplained: '0.0000' });
+    expect(after.otherEntries).toEqual([expect.objectContaining({ journalNumber: 'JE-INV-1', source: 'MANUAL', accountCode: '1300', amount: '5.0000' })]);
+  });
+});
