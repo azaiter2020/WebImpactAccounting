@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { payrollJournalLines, payrollLineAmounts, payrollTotals } from './payroll.js';
+
+describe('payroll journal lines', () => {
+  const accounts = {
+    wagesExpenseAccountId: 'wages', employerCostExpenseAccountId: 'employer', netPayAccountId: 'net',
+    deductionsAccountId: 'deductions', contributionsAccountId: 'contributions',
+  };
+
+  it('splits a run into wages, employer cost, net pay, deductions and contributions', () => {
+    const lines = [
+      payrollLineAmounts({ employeeId: 'a', grossPay: 1000, employeeDeductions: 150.005, employerContributions: 215 }),
+      payrollLineAmounts({ employeeId: 'b', grossPay: 500, employeeDeductions: 0, employerContributions: 0 }),
+    ] as Array<{ gross: string; deductions: string; contributions: string; net: string }>;
+    const totals = payrollTotals(lines);
+    expect(totals).toEqual({ gross: '1500.0000', deductions: '150.0050', net: '1349.9950', contributions: '215.0000' });
+    expect(payrollJournalLines(totals, accounts)).toEqual([
+      { accountId: 'wages', side: 'debit', txn: '1500.0000', func: '1500.0000' },
+      { accountId: 'employer', side: 'debit', txn: '215.0000', func: '215.0000' },
+      { accountId: 'net', side: 'credit', txn: '1349.9950', func: '1349.9950' },
+      { accountId: 'deductions', side: 'credit', txn: '150.0050', func: '150.0050' },
+      { accountId: 'contributions', side: 'credit', txn: '215.0000', func: '215.0000' },
+    ]);
+  });
+
+  it('leaves out zero amounts and refuses deductions above gross pay', () => {
+    const totals = payrollTotals([{ gross: '100.0000', deductions: '0.0000', contributions: '0.0000', net: '100.0000' }]);
+    expect(payrollJournalLines(totals, accounts).map((l) => l.accountId)).toEqual(['wages', 'net']);
+    expect(payrollLineAmounts({ employeeId: 'a', grossPay: 100, employeeDeductions: 100.01, employerContributions: 0 }))
+      .toEqual({ problem: expect.stringContaining('more than their gross pay') });
+  });
+});
+
+/**
+ * Payroll runs, their journals, paying the net pay and the reconciliation.
+ * Before this, a run posted only when the request named two accounts, as one
+ * expense-against-liability pair (deductions and employer contributions were
+ * not owed to anyone), outside the run's transaction; any account and any
+ * company's employee were taken; deductions above gross pay failed with a 500;
+ * there was no way to list runs, pay them or compare them with the ledger.
+ */
+describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let token: string;
+  let officerToken: string;
+  let auditorToken: string;
+  let userId: string;
+  let otherEmployee: string;
+  const acc: Record<string, string> = {};
+  const employees: string[] = [];
+  let runId: string;
+
+  const path = (rest: string) => `/entities/${T.entityId}/${rest}`;
+  const setAccounts = (body: Record<string, unknown> = {}, as = token) => call(app, 'PUT', path('payroll-accounts'), {
+    token: as,
+    body: {
+      wagesExpenseAccountId: acc.wages, employerCostExpenseAccountId: acc.employerCost, netPayAccountId: acc.netPay,
+      deductionsAccountId: acc.deductions, contributionsAccountId: acc.contributions, ...body,
+    },
+  });
+  const run = (body: Record<string, unknown>, as = token) => call(app, 'POST', path('payroll-runs'), {
+    token: as,
+    body: {
+      runNumber: `PR-${randomUUID().slice(0, 6)}`, payrollDate: '2026-12-25', idempotencyKey: randomUUID(),
+      lines: [{ employeeId: employees[0], grossPay: 1000, employeeDeductions: 150, employerContributions: 215 }],
+      ...body,
+    },
+  });
+  const journalLines = async (journalId: string) => (await data.owner.query(
+    `SELECT a.code, l.debit_func::text AS debit, l.credit_func::text AS credit, h.source
+     FROM journal_line l JOIN account a ON a.id = l.account_id JOIN journal_header h ON h.id = l.journal_id
+     WHERE l.journal_id = $1 ORDER BY l.line_number`,
+    [journalId]
+  )).rows;
+  const reconcile = async (asOfDate: string, as = token) => {
+    const res = await call(app, 'GET', path(`payroll-reconciliation?asOfDate=${asOfDate}`), { token: as });
+    expect(res.status).toBe(200);
+    return res.body;
+  };
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('payroll');
+    const user = await data.user('payroll-admin', { tenant: T, role: 'tenant_admin' });
+    userId = user.id;
+    token = (await login(app, user.email)).accessToken;
+    officerToken = (await login(app, (await data.user('payroll-officer', { tenant: T, role: 'payroll_officer' })).email)).accessToken;
+    auditorToken = (await login(app, (await data.user('payroll-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
+    const calendar = (await data.owner.query('SELECT fiscal_calendar_id FROM period WHERE id = $1', [T.periodId])).rows[0].fiscal_calendar_id;
+    await data.owner.query(
+      `INSERT INTO period (fiscal_calendar_id, period_number, name, start_date, end_date, state)
+       VALUES ($1, 11, 'nov', '2026-11-01', '2026-11-30', 'CLOSED')`, [calendar]
+    );
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Payroll') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [key, code, type, normal] of [
+      ['bank', '1000', 'ASSET', 'DEBIT'], ['netPay', '2200', 'LIABILITY', 'CREDIT'], ['deductions', '2210', 'LIABILITY', 'CREDIT'],
+      ['contributions', '2220', 'LIABILITY', 'CREDIT'], ['wages', '6200', 'EXPENSE', 'DEBIT'], ['employerCost', '6210', 'EXPENSE', 'DEBIT'],
+    ] as const) {
+      acc[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
+      )).rows[0].id;
+    }
+    const other = await data.tenant('payroll-other');
+    otherEmployee = (await data.owner.query(
+      `INSERT INTO payroll_employee (tenant_id, legal_entity_id, employee_number, first_name, last_name, contract_start_date)
+       VALUES ($1, $2, 'X-1', 'Other', 'Company', '2026-01-01') RETURNING id`, [other.tenantId, other.entityId]
+    )).rows[0].id;
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('adds employees once each, and lets the auditor list them but not add them', async () => {
+    for (const n of ['E-1', 'E-2']) {
+      const res = await call(app, 'POST', path('payroll-employees'), {
+        token: officerToken, body: { employeeNumber: n, firstName: 'Rana', lastName: n, contractStartDate: '2026-01-01', grossSalary: 1000 },
+      });
+      expect(res.status).toBe(201);
+      employees.push(res.body.id);
+    }
+    const again = await call(app, 'POST', path('payroll-employees'), {
+      token, body: { employeeNumber: 'E-1', firstName: 'A', lastName: 'B', contractStartDate: '2026-01-01' },
+    });
+    expect(again.status).toBe(409);
+    const ended = await call(app, 'POST', path('payroll-employees'), {
+      token, body: { employeeNumber: 'E-9', firstName: 'A', lastName: 'B', contractStartDate: '2026-06-01', contractEndDate: '2026-05-01' },
+    });
+    expect(ended.status).toBe(400);
+    const list = await call(app, 'GET', path('payroll-employees'), { token: auditorToken });
+    expect(list.status).toBe(200);
+    expect(list.body.employees.map((e: { employee_number: string }) => e.employee_number)).toEqual(['E-1', 'E-2']);
+    expect((await call(app, 'POST', path('payroll-employees'), {
+      token: auditorToken, body: { employeeNumber: 'E-3', firstName: 'A', lastName: 'B', contractStartDate: '2026-01-01' },
+    })).status).toBe(403);
+  });
+
+  it('runs no payroll until the company has its payroll accounts, of the right types', async () => {
+    const none = await run({});
+    expect(none.status).toBe(422);
+    expect(none.body.missingPayrollAccounts).toBe(true);
+    expect((await setAccounts({ wagesExpenseAccountId: acc.netPay })).body.error).toBe('The wages expense account 2200 must be an expense account');
+    expect((await setAccounts({ deductionsAccountId: acc.wages })).status).toBe(400);
+    expect((await setAccounts({ deductionsAccountId: acc.netPay })).status).toBe(400);
+    expect((await setAccounts({ netPayAccountId: randomUUID() })).body.error).toBe('The net pay payable account is not an account of this company');
+    expect((await setAccounts({}, officerToken)).status).toBe(403);
+    const ok = await setAccounts();
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ wagesExpenseAccountId: acc.wages, netPayAccountId: acc.netPay });
+  });
+
+  it('refuses another company\'s employee, an employee twice, deductions above gross, and other accounts', async () => {
+    const foreign = await run({ lines: [{ employeeId: otherEmployee, grossPay: 100 }] });
+    expect(foreign.status).toBe(400);
+    expect(foreign.body.error).toBe('An employee on the run is not an employee of this company');
+    expect((await run({ lines: [{ employeeId: employees[0], grossPay: 100 }, { employeeId: employees[0], grossPay: 100 }] })).status).toBe(400);
+    const over = await run({ lines: [{ employeeId: employees[0], grossPay: 100, employeeDeductions: 101 }] });
+    expect(over.status).toBe(400);
+    expect(over.body.error).toContain('more than their gross pay');
+    expect((await run({ payrollExpenseAccountId: acc.employerCost })).status).toBe(400);
+    expect((await run({ payrollCashAccountId: acc.bank })).status).toBe(400);
+    expect((await run({ lines: [{ employeeId: employees[0], grossPay: 0 }] })).status).toBe(400);
+    const runs = await data.owner.query('SELECT 1 FROM payroll_run WHERE legal_entity_id = $1', [T.entityId]);
+    expect(runs.rows).toHaveLength(0);
+  });
+
+  it('records nothing when the run cannot post', async () => {
+    const res = await run({ runNumber: 'PR-NOV', payrollDate: '2026-11-25' });
+    expect(res.status).toBe(409);
+    const left = await data.owner.query('SELECT 1 FROM payroll_run WHERE legal_entity_id = $1 AND run_number = $2', [T.entityId, 'PR-NOV']);
+    expect(left.rows).toHaveLength(0);
+  });
+
+  it('posts a run in full with the run, once', async () => {
+    const key = randomUUID();
+    const body = {
+      runNumber: 'PR-DEC', idempotencyKey: key, payrollExpenseAccountId: acc.wages,
+      lines: [
+        { employeeId: employees[0], grossPay: 1000, employeeDeductions: 150, employerContributions: 215 },
+        { employeeId: employees[1], grossPay: 800, employeeDeductions: 80, employerContributions: 172 },
+      ],
+    };
+    const res = await run(body, officerToken);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      run_number: 'PR-DEC', status: 'POSTED', gross_total: '1800.0000', deduction_total: '230.0000', net_total: '1570.0000',
+      employer_cost_total: '387.0000', employee_count: 2, paid_date: null,
+    });
+    runId = res.body.id;
+    expect(await journalLines(res.body.journal_id)).toEqual([
+      { code: '6200', debit: '1800.0000', credit: '0.0000', source: 'PAYROLL' },
+      { code: '6210', debit: '387.0000', credit: '0.0000', source: 'PAYROLL' },
+      { code: '2200', debit: '0.0000', credit: '1570.0000', source: 'PAYROLL' },
+      { code: '2210', debit: '0.0000', credit: '230.0000', source: 'PAYROLL' },
+      { code: '2220', debit: '0.0000', credit: '387.0000', source: 'PAYROLL' },
+    ]);
+    const repeat = await run(body, officerToken);
+    expect(repeat.status).toBe(200);
+    expect(repeat.body.id).toBe(runId);
+    expect((await run({ runNumber: 'PR-DEC' })).status).toBe(409);
+    const list = await call(app, 'GET', path('payroll-runs'), { token: auditorToken });
+    expect(list.body.runs).toEqual([expect.objectContaining({ id: runId, journal_number: expect.stringMatching(/^PAYROLL-/) })]);
+  });
+
+  it('pays the net pay once, from an asset account, not before the run, and only for those allowed', async () => {
+    const pay = (body: Record<string, unknown>, as = token) => call(app, 'POST', path(`payroll-runs/${runId}/payment`), {
+      token: as, body: { paymentDate: '2026-12-28', paidFromAccountId: acc.bank, ...body },
+    });
+    expect((await pay({}, officerToken)).status).toBe(403);
+    expect((await pay({ paymentDate: '2026-12-24' })).status).toBe(400);
+    expect((await pay({ paidFromAccountId: acc.wages })).status).toBe(400);
+    expect((await call(app, 'POST', path(`payroll-runs/${randomUUID()}/payment`), { token, body: { paymentDate: '2026-12-28', paidFromAccountId: acc.bank } })).status).toBe(404);
+    const paid = await pay({});
+    expect(paid.status).toBe(201);
+    expect(paid.body).toMatchObject({ paid_date: '2026-12-28', payment_journal_number: expect.stringMatching(/^PAYROLL_PAYMENT-/) });
+    expect(await journalLines(paid.body.payment_journal_id)).toEqual([
+      { code: '2200', debit: '1570.0000', credit: '0.0000', source: 'PAYROLL_PAYMENT' },
+      { code: '1000', debit: '0.0000', credit: '1570.0000', source: 'PAYROLL_PAYMENT' },
+    ]);
+    expect((await pay({})).status).toBe(200);
+    expect((await pay({ paymentDate: '2026-12-29' })).status).toBe(409);
+  });
+
+  it('reconciles the payroll liabilities to the ledger, as of a date', async () => {
+    const before = await reconcile('2026-12-24');
+    expect(before).toMatchObject({ runCount: 0, register: '0.0000', ledgerBalance: '0.0000', unexplained: '0.0000' });
+
+    const unpaid = await reconcile('2026-12-26', auditorToken);
+    expect(unpaid).toMatchObject({ runCount: 1, unpaidNetPay: '1570.0000', register: '2187.0000', ledgerBalance: '2187.0000', difference: '0.0000', unexplained: '0.0000' });
+    expect(unpaid.accounts).toEqual([
+      expect.objectContaining({ code: '2200', netPay: '1570.0000', register: '1570.0000', ledger: '1570.0000' }),
+      expect.objectContaining({ code: '2210', deductions: '230.0000', register: '230.0000', ledger: '230.0000' }),
+      expect.objectContaining({ code: '2220', contributions: '387.0000', register: '387.0000', ledger: '387.0000' }),
+    ]);
+
+    const paid = await reconcile('2026-12-31');
+    expect(paid).toMatchObject({ unpaidNetPay: '0.0000', register: '617.0000', ledgerBalance: '617.0000', unexplained: '0.0000' });
+
+    // Paying the deductions over to the authorities, by hand: listed, so explained.
+    const journalId = (await data.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+         transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, description, posted_at, posted_by)
+       VALUES ($1, $2, 'JE-NSSF-1', 'MANUAL', '2026-12-30', '2026-12-30', $3, 'USD', 1, 'USD', $4, $5, 'POSTED', 'NSSF and tax paid over', NOW(), $5)
+       RETURNING id`,
+      [T.tenantId, T.entityId, T.periodId, randomUUID(), userId]
+    )).rows[0].id;
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate, description)
+       VALUES ($1, 1, $2, 230, 0, 'USD', 1, 'paid over'), ($1, 2, $3, 0, 230, 'USD', 1, 'paid over')`,
+      [journalId, acc.deductions, acc.bank]
+    );
+    const remitted = await reconcile('2026-12-31');
+    expect(remitted).toMatchObject({ register: '617.0000', ledgerBalance: '387.0000', difference: '-230.0000', otherEntriesTotal: '-230.0000', unexplained: '0.0000' });
+    expect(remitted.otherEntries).toEqual([expect.objectContaining({ journalNumber: 'JE-NSSF-1', accountCode: '2210', amount: '-230.0000' })]);
+  });
+
+  it('lists a run recorded without a journal', async () => {
+    await data.owner.query(
+      `INSERT INTO payroll_run (tenant_id, legal_entity_id, run_number, payroll_date, status, gross_total, net_total, idempotency_key, created_by)
+       VALUES ($1, $2, 'PR-OLD', '2026-12-01', 'POSTED', 500, 500, $3, $4)`,
+      [T.tenantId, T.entityId, randomUUID(), userId]
+    );
+    const rec = await reconcile('2026-12-31');
+    expect(rec.unpostedRuns).toEqual([expect.objectContaining({ runNumber: 'PR-OLD', gross: '500.0000' })]);
+    expect(rec.unexplained).toBe('0.0000');
+  });
+});

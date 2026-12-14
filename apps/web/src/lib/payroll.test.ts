@@ -1,0 +1,93 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  blankEmployee, blankPayrollAccounts, blankRun, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
+  runFormTotals, runRequest, type Employee, type PayrollReconciliation, type RunForm,
+} from './payroll';
+
+const employee = (over: Partial<Employee>): Employee => ({
+  id: 'e1', employee_number: 'E-1', first_name: 'Rana', last_name: 'Haddad', employment_status: 'ACTIVE',
+  contract_start_date: '2026-01-01', contract_end_date: null, gross_salary: '1000.0000', ...over,
+});
+
+describe('payroll runs', () => {
+  const form = (over: Partial<RunForm> = {}): RunForm => ({
+    runNumber: ' PR-12 ', payrollDate: '2026-12-25',
+    lines: [
+      { employeeId: 'e1', include: true, grossPay: '1000', deductions: '150', contributions: '215' },
+      { employeeId: 'e2', include: false, grossPay: '800', deductions: '', contributions: '' },
+    ],
+    ...over,
+  });
+
+  it('starts a run with every active employee at their salary', () => {
+    const run = blankRun([employee({}), employee({ id: 'e2', employment_status: 'TERMINATED' }), employee({ id: 'e3', gross_salary: '0.0000' })], '2026-12-25');
+    expect(run.lines).toEqual([
+      { employeeId: 'e1', include: true, grossPay: '1000', deductions: '', contributions: '' },
+      { employeeId: 'e3', include: true, grossPay: '', deductions: '', contributions: '' },
+    ]);
+  });
+
+  it('sends the included employees only, blanks as zero', () => {
+    expect(runRequest(form(), 'k')).toEqual({
+      body: {
+        runNumber: 'PR-12', payrollDate: '2026-12-25', idempotencyKey: 'k',
+        lines: [{ employeeId: 'e1', grossPay: 1000, employeeDeductions: 150, employerContributions: 215 }],
+      },
+    });
+  });
+
+  it('refuses deductions above gross pay, bad amounts, and a run that pays nothing', () => {
+    const line = (over: object) => form({ lines: [{ employeeId: 'e1', include: true, grossPay: '100', deductions: '', contributions: '', ...over }] });
+    expect(runRequest(line({ deductions: '100.01' }), 'k')).toEqual({ problem: 'deductions' });
+    expect(runRequest(line({ grossPay: '-1' }), 'k')).toEqual({ problem: 'amount' });
+    expect(runRequest(line({ grossPay: 'abc' }), 'k')).toEqual({ problem: 'amount' });
+    expect(runRequest(line({ grossPay: '0' }), 'k')).toEqual({ problem: 'nothing' });
+    expect(runRequest(form({ runNumber: ' ' }), 'k')).toEqual({ problem: 'number' });
+    expect(runRequest(form({ lines: [] }), 'k')).toEqual({ problem: 'noLines' });
+  });
+
+  it('totals what is included, without float drift', () => {
+    const totals = runFormTotals(form({
+      lines: [
+        { employeeId: 'a', include: true, grossPay: '0.1', deductions: '0.05', contributions: '0.2' },
+        { employeeId: 'b', include: true, grossPay: '0.2', deductions: '', contributions: '0.1' },
+        { employeeId: 'c', include: false, grossPay: '99', deductions: '', contributions: '' },
+      ],
+    }));
+    expect(totals).toEqual({ gross: 0.3, deductions: 0.05, net: 0.25, contributions: 0.3 });
+  });
+});
+
+describe('employees and payroll accounts', () => {
+  it('asks for a number, a name and a start date', () => {
+    const ok = { ...blankEmployee(), employeeNumber: ' E-7 ', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01' };
+    expect(employeeRequest(ok)).toEqual({ body: { employeeNumber: 'E-7', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01', grossSalary: 0 } });
+    expect(employeeRequest({ ...ok, lastName: '' })).toEqual({ problem: 'name' });
+    expect(employeeRequest({ ...ok, contractStartDate: '' })).toEqual({ problem: 'start' });
+    expect(employeeRequest({ ...ok, grossSalary: '-5' })).toEqual({ problem: 'salary' });
+  });
+
+  it('needs all five accounts, net pay on its own', () => {
+    const all = { wagesExpenseAccountId: 'w', employerCostExpenseAccountId: 'e', netPayAccountId: 'n', deductionsAccountId: 'd', contributionsAccountId: 'd' };
+    expect(payrollAccountsProblem(all)).toBeNull();
+    expect(payrollAccountsProblem(blankPayrollAccounts())).toBe('missing');
+    expect(payrollAccountsProblem({ ...all, deductionsAccountId: 'n' })).toBe('netPayShared');
+  });
+
+  it('reads no accounts yet as null, and sends a payment to the run', async () => {
+    const missing = vi.fn(async () => new Response('{}', { status: 404 }));
+    expect(await loadPayrollAccounts('t', 'ent', missing)).toBeNull();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'r1', paid_date: '2026-12-28' }), { status: 201 }));
+    await payRun('t', 'ent', 'r1', { paymentDate: '2026-12-28', paidFromAccountId: 'bank' }, fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/ent/payroll-runs/r1/payment', expect.objectContaining({ method: 'POST' }));
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'Payroll run PR-1 was paid on 2026-12-28' }), { status: 409 }));
+    await expect(payRun('t', 'ent', 'r1', { paymentDate: '2026-12-29', paidFromAccountId: 'bank' }, refused)).rejects.toThrow('was paid on');
+  });
+
+  it('says whether payroll agrees with the ledger', () => {
+    const r = (over: Partial<PayrollReconciliation>) => ({ difference: '0.0000', unexplained: '0.0000', ...over }) as PayrollReconciliation;
+    expect(payrollState(r({}))).toBe('agrees');
+    expect(payrollState(r({ difference: '-230.0000' }))).toBe('explained');
+    expect(payrollState(r({ difference: '5.0000', unexplained: '5.0000' }))).toBe('unexplained');
+  });
+});

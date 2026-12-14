@@ -414,6 +414,8 @@ tr.muted td { color: var(--gray-400); }
 .editor-subhead { display: flex; align-items: center; gap: 6px; margin: 22px 0 10px; font-size: 14px; }
 .layout-lines td { vertical-align: top; padding: 8px 10px; }
 .layout-lines input, .layout-lines select { min-width: 0; width: 100%; }
+/* An amount typed in a table cell (a payroll run's lines). */
+input.amount-input { width: 8.5rem; text-align: end; }
 .layout-lines input[type="checkbox"] { width: 16px; }
 .layout-lines .code-input { width: 110px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 .layout-lines .label-ar { margin-top: 4px; }

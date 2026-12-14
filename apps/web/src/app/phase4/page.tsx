@@ -3,6 +3,7 @@
 import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, CategoriesPanel } from '../../components/AssetWork';
+import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { EmptyState } from '../../components/EmptyState';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -14,6 +15,10 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { listCategories, loadAssetReconciliation, type AssetCategory, type AssetReconciliation } from '../../lib/assets';
 import { accountName, listAccounts, type Account } from '../../lib/fx-revaluation';
+import {
+  listEmployees, listRuns, loadPayrollAccounts, loadPayrollReconciliation,
+  type Employee, type PayrollAccounts, type PayrollReconciliation, type PayrollRun,
+} from '../../lib/payroll';
 import { today } from '../../lib/reconciliation';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
@@ -38,6 +43,11 @@ export default function PhaseFourPage() {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [asOf, setAsOf] = useState(today);
   const [assetRec, setAssetRec] = useState<AssetReconciliation | null | undefined>(undefined);
+  const [employees, setEmployees] = useState<Employee[] | null>(null);
+  const [runs, setRuns] = useState<PayrollRun[] | null>(null);
+  const [payrollAccounts, setPayrollAccounts] = useState<PayrollAccounts | null | undefined>(undefined);
+  const [payrollAsOf, setPayrollAsOf] = useState(today);
+  const [payrollRec, setPayrollRec] = useState<PayrollReconciliation | null | undefined>(undefined);
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
   const notify = (text: string, ok: boolean) => setMessage({ text, ok });
@@ -68,6 +78,27 @@ export default function PhaseFourPage() {
     setAssetRec(await loadAssetReconciliation(token, entityId, asOf).catch(() => null));
   }, [entityId, token, asOf]);
   useEffect(() => { void loadAssetRec(); }, [loadAssetRec]);
+
+  const mayReadPayroll = can(access, 'readPayroll');
+  const loadPayroll = useCallback(async () => {
+    if (!entityId || !mayReadPayroll) return;
+    const [loadedEmployees, loadedRuns, loadedAccounts] = await Promise.all([
+      listEmployees(token, entityId).catch(() => []),
+      listRuns(token, entityId).catch(() => []),
+      loadPayrollAccounts(token, entityId).catch(() => null),
+    ]);
+    setEmployees(loadedEmployees);
+    setRuns(loadedRuns);
+    setPayrollAccounts(loadedAccounts);
+  }, [entityId, token, mayReadPayroll]);
+  useEffect(() => { void loadPayroll(); }, [loadPayroll]);
+
+  const loadPayrollRec = useCallback(async () => {
+    if (!entityId || !payrollAsOf || !mayReadPayroll) return;
+    setPayrollRec(await loadPayrollReconciliation(token, entityId, payrollAsOf).catch(() => null));
+  }, [entityId, token, payrollAsOf, mayReadPayroll]);
+  useEffect(() => { void loadPayrollRec(); }, [loadPayrollRec]);
+  const payrollChanged = useCallback(async () => { await Promise.all([loadPayroll(), loadPayrollRec()]); }, [loadPayroll, loadPayrollRec]);
 
   useEffect(() => {
     if (!entityId || !token) return;
@@ -264,10 +295,36 @@ export default function PhaseFourPage() {
           </section>
         )}
 
-        {section === 'payroll' && (
+        {section === 'payroll' && !mayReadPayroll && (
           <section className="panel">
-            <EmptyState icon={Users} title={t('p4.payrollTitle')}>{t('p4.payrollBody')}</EmptyState>
+            <EmptyState icon={Users} title={t('pay.noAccess')}>{t('pay.noAccessBody')}</EmptyState>
           </section>
+        )}
+        {section === 'payroll' && mayReadPayroll && entityId && (
+          <>
+            <section className="kpi-row kpi-3" aria-label={t('pay.figures')}>
+              <StatTile label={t('pay.emp.title')} icon={<Users size={16} />} value={String((employees ?? []).filter((e) => e.employment_status === 'ACTIVE').length)}
+                foot={<span className="muted">{t('pay.kpi.employeesFoot')}</span>} />
+              <StatTile label={t('pay.kpi.lastRun')} icon={<CircleDollarSign size={16} />} value={runs && runs[0] ? formatAmount(runs[0].gross_total) : '—'}
+                foot={<span className="muted">{runs && runs[0] ? t('pay.kpi.lastRunFoot', { number: runs[0].run_number, date: runs[0].payroll_date }) : t('pay.run.none')}</span>} />
+              <StatTile label={t('pay.rec.unpaid')} icon={<Receipt size={16} />} value={payrollRec ? formatAmount(payrollRec.unpaidNetPay) : '—'}
+                foot={<span className="muted">{t('pay.kpi.unpaidFoot', { date: payrollAsOf })}</span>} />
+            </section>
+            <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
+              canRun={can(access, 'runPayroll')} canPay={can(access, 'payPayroll')} accountsSet={Boolean(payrollAccounts)} />
+            <EmployeesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} employees={employees}
+              canManage={can(access, 'manageEmployees')} />
+            <PayrollAccountsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
+              current={payrollAccounts} canManage={can(access, 'managePayrollAccounts')} />
+            {payrollRec !== undefined && (
+              <PayrollLedgerPanel r={payrollRec} controls={
+                <div className="inline-form">
+                  <label htmlFor="payroll-as-of">{t('cash.asOf')}</label>
+                  <input id="payroll-as-of" type="date" required value={payrollAsOf} onChange={(e) => setPayrollAsOf(e.target.value)} />
+                </div>
+              } />
+            )}
+          </>
         )}
 
         {section === 'projects' && (
