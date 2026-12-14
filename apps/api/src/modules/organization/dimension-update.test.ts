@@ -67,6 +67,8 @@ describe.skipIf(!integrationEnabled)('updating and retiring dimensions', () => {
     const moved = await patch('cost_centers', cc, { name: 'Front desk', nameAr: 'المكتب الأمامي', code: 'CC-10', departmentId: ops });
     expect(moved).toMatchObject({ status: 200, body: { name: 'Front desk', nameAr: 'المكتب الأمامي', code: 'CC-10', departmentId: ops, isActive: true } });
     expect((await call(app, 'GET', path(`cost_centers/${cc}`), { token: admin })).body).toMatchObject({ code: 'CC-10', departmentId: ops });
+    const listed = (await call(app, 'GET', path('cost_centers'), { token: admin })).body.items;
+    expect(listed.find((i: { id: string }) => i.id === cc)).toMatchObject({ departmentId: ops });
 
     await create('cost_centers', { name: 'Other', code: 'CC-2' });
     expect(await patch('cost_centers', cc, { code: 'CC-2' })).toMatchObject({ status: 409, body: { error: 'Cost centre code CC-2 is already used' } });

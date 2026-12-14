@@ -692,6 +692,7 @@ svg.spin, .muted > svg { vertical-align: -3px; }
 .tree-name { display: flex; align-items: flex-start; gap: 6px; }
 .tree-branch { flex: 0 0 auto; margin-top: 3px; color: var(--gray-300); }
 .heading-name { font-weight: 600; }
+tr.muted-row td { color: var(--text-muted); }
 .secondary-name { display: block; font-size: 12px; color: var(--text-muted); text-align: start; }
 .type-pill { display: inline-block; padding: 1px 8px; margin-inline-end: 4px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 20px; }
 .type-asset { background: var(--info-50); color: var(--info-700); }

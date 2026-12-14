@@ -663,6 +663,7 @@ export async function organizationRoutes(fastify: any) {
               name: z.string(),
               nameAr: z.string().nullable(),
               code: z.string().nullable(),
+              departmentId: z.string().uuid().nullable(),
               isActive: z.boolean(),
               createdAt: z.string(),
             })),
@@ -676,7 +677,7 @@ export async function organizationRoutes(fastify: any) {
       const { entityId } = request.params;
 
       const result = await fastify.pg.query(
-        `SELECT id, name, name_ar, code, is_active, created_at FROM ${dim.table} WHERE legal_entity_id = $1 ORDER BY created_at`,
+        `SELECT id, name, name_ar, code, ${dim.departmentColumn ?? 'NULL::uuid'} AS department_id, is_active, created_at FROM ${dim.table} WHERE legal_entity_id = $1 ORDER BY created_at`,
         [entityId]
       );
 
@@ -686,6 +687,7 @@ export async function organizationRoutes(fastify: any) {
           name: r.name,
           nameAr: r.name_ar,
           code: r.code,
+          departmentId: r.department_id,
           isActive: r.is_active,
           createdAt: r.created_at,
         })),
