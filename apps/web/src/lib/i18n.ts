@@ -2385,6 +2385,11 @@ const en = {
   'set.openJournal': 'Open its journal',
   'set.noAllocations': 'None: the whole amount is on account.',
   'set.journal': 'Journal',
+  'p4.view.open': 'Open',
+  'p4.view.close': 'Close',
+  'p4.view.residual': 'Residual value',
+  'p4.view.disposed': 'Disposal date',
+  'p4.view.gainLoss': 'Result',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -4727,6 +4732,11 @@ const ar: Record<MessageKey, string> = {
   'set.openJournal': 'فتح القيد',
   'set.noAllocations': 'لا شيء: المبلغ كله في الحساب.',
   'set.journal': 'القيد',
+  'p4.view.open': 'فتح',
+  'p4.view.close': 'إغلاق',
+  'p4.view.residual': 'القيمة المتبقية',
+  'p4.view.disposed': 'تاريخ الاستبعاد',
+  'p4.view.gainLoss': 'النتيجة',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

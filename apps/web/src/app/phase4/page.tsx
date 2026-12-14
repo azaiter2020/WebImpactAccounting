@@ -3,6 +3,7 @@
 import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
+import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { EmptyState } from '../../components/EmptyState';
@@ -41,6 +42,7 @@ export default function PhaseFourPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [disposing, setDisposing] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [categories, setCategories] = useState<AssetCategory[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [asOf, setAsOf] = useState(today);
@@ -171,6 +173,7 @@ export default function PhaseFourPage() {
   const mayAddAsset = can(access, 'createAsset');
   const mayDispose = can(access, 'disposeAsset');
   const disposingAsset = assets.find((a) => a.id === disposing);
+  const viewedAsset = assets.find((a) => a.id === viewing);
   const mayManageProjects = can(access, 'manageProjects');
   const addButton = (label: string) => !adding && (
     <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
@@ -238,6 +241,40 @@ export default function PhaseFourPage() {
                 asset={{ id: disposingAsset.id, assetNumber: text(disposingAsset['asset_number']), name: text(disposingAsset.name), bookValue: text(disposingAsset['current_book_value']) }}
                 onClose={() => setDisposing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
             )}
+            {viewedAsset && entityId && (() => {
+              const status = text(viewedAsset.status);
+              const known = Object.hasOwn(ASSET_TONE, status) ? (status as keyof typeof ASSET_TONE) : null;
+              return (
+                <section className="panel">
+                  <div className="topbar">
+                    <h2>
+                      <span className="account-code">{text(viewedAsset['asset_number'])}</span> {text(viewedAsset.name)}{' '}
+                      <span className={`state ${known ? ASSET_TONE[known] : 'tone-neutral'}`}>{known ? t(`p4.status.${known}`) : words(status)}</span>
+                    </h2>
+                    <button className="button secondary" type="button" onClick={() => setViewing(null)}>{t('p4.view.close')}</button>
+                  </div>
+                  <dl className="facts">
+                    <dt>{t('p4.acquisitionDate')}</dt><dd>{text(viewedAsset['acquisition_date']).slice(0, 10)}</dd>
+                    <dt>{t('p4.cost')}</dt><dd>{amount(viewedAsset['acquisition_cost'])}</dd>
+                    <dt>{t('p4.col.depreciation')}</dt><dd>{amount(viewedAsset['accumulated_depreciation'])}</dd>
+                    <dt>{t('p4.view.residual')}</dt><dd>{amount(viewedAsset['residual_value'])}</dd>
+                    <dt>{t('p4.bookValue')}</dt><dd>{amount(viewedAsset['current_book_value'])}</dd>
+                    {status === 'DISPOSED' && viewedAsset['disposal_date'] ? (
+                      <>
+                        <dt>{t('p4.view.disposed')}</dt><dd>{text(viewedAsset['disposal_date'])}</dd>
+                        <dt>{t('p4.disp.proceeds')}</dt><dd>{amount(viewedAsset['disposal_proceeds'])}</dd>
+                        <dt>{t('p4.view.gainLoss')}</dt>
+                        <dd>{Number(viewedAsset['disposal_gain_loss']) < 0
+                          ? t('p4.disp.loss', { amount: amount(text(viewedAsset['disposal_gain_loss']).replace('-', '')) })
+                          : t('p4.disp.gain', { amount: amount(viewedAsset['disposal_gain_loss']) })}</dd>
+                      </>
+                    ) : null}
+                  </dl>
+                  <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
+                    canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                </section>
+              );
+            })()}
             <section className="panel">
               <h2>{t('p4.register')}</h2>
               {assets.length === 0 ? (
@@ -247,7 +284,7 @@ export default function PhaseFourPage() {
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('p4.col.acquired')}</th><th className="number">{t('p4.cost')}</th><th className="number">{t('p4.col.depreciation')}</th><th className="number">{t('p4.bookValue')}</th><th>{t('p4.col.status')}</th>{mayDispose && <th><span className="visually-hidden">{t('p4.disp.actions')}</span></th>}</tr></thead>
+                    <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('p4.col.acquired')}</th><th className="number">{t('p4.cost')}</th><th className="number">{t('p4.col.depreciation')}</th><th className="number">{t('p4.bookValue')}</th><th>{t('p4.col.status')}</th><th><span className="visually-hidden">{t('p4.disp.actions')}</span></th></tr></thead>
                     <tbody>
                       {assets.map((a) => {
                         const status = text(a.status);
@@ -255,7 +292,7 @@ export default function PhaseFourPage() {
                         const label = known ? t(`p4.status.${known}`) : words(status);
                         const tone = known ? ASSET_TONE[known] : 'tone-neutral';
                         return (
-                          <tr key={a.id}>
+                          <tr key={a.id} className={viewing === a.id ? 'selected' : undefined}>
                             <td><span className="account-code">{text(a['asset_number'])}</span></td>
                             <td><strong className="cell-title">{text(a.name)}</strong></td>
                             <td className="date-range">{text(a['acquisition_date']).slice(0, 10)}</td>
@@ -266,15 +303,16 @@ export default function PhaseFourPage() {
                               <span className={`state ${tone}`}>{label}</span>
                               {status === 'DISPOSED' && a['disposal_date'] ? <span className="muted"> {t('p4.disp.on', { date: text(a['disposal_date']) })}</span> : null}
                             </td>
-                            {mayDispose && (
-                              <td className="nowrap">
-                                {(status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && (
+                            <td className="nowrap row-actions">
+                              <button className="button secondary" type="button" onClick={() => { setViewing(a.id); setDisposing(null); setAdding(false); }}>
+                                {t('p4.view.open')}
+                              </button>{' '}
+                              {mayDispose && (status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && (
                                   <button className="button secondary" type="button" onClick={() => { setDisposing(a.id); setAdding(false); setMessage(null); }}>
                                     {t('p4.disp.button')}
                                   </button>
-                                )}
-                              </td>
-                            )}
+                              )}
+                            </td>
                           </tr>
                         );
                       })}
