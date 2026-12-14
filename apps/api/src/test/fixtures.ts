@@ -170,6 +170,11 @@ export class TestData {
   }
 
   /** audit_event is append-only; only the owner with app.audit_purge = 'on' may delete. */
+  /** A tenant made through the API: cleaned up with the others. */
+  adoptTenant(tenantId: string): void {
+    this.tenants.push(tenantId);
+  }
+
   private async purgeAudit(): Promise<void> {
     const client = await this.owner.connect();
     try {

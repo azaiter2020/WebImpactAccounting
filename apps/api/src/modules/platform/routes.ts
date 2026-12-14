@@ -182,7 +182,7 @@ export async function platformRoutes(app: FastifyInstance) {
       legalName: tenant.legal_name,
       plan: tenant.plan,
       status: tenant.status,
-      settings: tenant.settings,
+      settings: tenant.settings ?? {},
       createdAt: tenant.created_at,
       updatedAt: tenant.updated_at,
     });
@@ -206,7 +206,10 @@ export async function platformRoutes(app: FastifyInstance) {
           settings: z.record(z.string(), z.unknown()),
           updatedAt: z.string(),
         }),
+        400: z.object({ error: z.string() }),
+        403: z.object({ error: z.string() }),
         404: z.object({ error: z.string() }),
+        409: z.object({ error: z.string() }),
       },
       tags: ['Tenants'],
       security: [{ bearerAuth: [] }],
@@ -215,6 +218,30 @@ export async function platformRoutes(app: FastifyInstance) {
   }, async (request, reply) => {
     const { id } = request.params;
     const updates = request.body;
+    const operator = (request as unknown as { user: { tenantId: string; permissions: string[] } }).user;
+
+    const current = await fastify.pg.system.query('SELECT status FROM tenant WHERE id = $1', [id]);
+    if (current.rows.length === 0) {
+      reply.code(404).send({ error: 'Tenant not found' });
+      return;
+    }
+    const before: string = current.rows[0].status;
+    if (before === 'CANCELLED') {
+      reply.code(409).send({ error: 'The tenant is cancelled; a cancelled tenant does not change' });
+      return;
+    }
+    if (updates.status !== undefined && updates.status !== before) {
+      // Suspending, cancelling and reactivating are lifecycle changes, not configuration.
+      if (!operator.permissions.includes('platform.tenant.lifecycle')) {
+        reply.code(403).send({ error: 'Insufficient permissions' });
+        return;
+      }
+      // Every request checks that the tenant is ACTIVE: the operator would lock themselves out.
+      if (id === operator.tenantId && updates.status !== 'ACTIVE') {
+        reply.code(409).send({ error: 'You cannot suspend or cancel the tenant you are signed in to' });
+        return;
+      }
+    }
 
     const setParts: string[] = [];
     const params: unknown[] = [];
@@ -264,7 +291,7 @@ export async function platformRoutes(app: FastifyInstance) {
       legalName: tenant.legal_name,
       plan: tenant.plan,
       status: tenant.status,
-      settings: tenant.settings,
+      settings: tenant.settings ?? {},
       updatedAt: tenant.updated_at,
     });
   });
