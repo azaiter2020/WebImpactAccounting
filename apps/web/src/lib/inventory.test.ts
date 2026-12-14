@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  getInventoryAccounts, inventoryState, loadInventoryReconciliation, saveInventoryAccounts, type InventoryReconciliation,
+  getInventoryAccounts, inventoryState, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
+  type InventoryReconciliation, type Item, type MovementForm,
 } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
@@ -29,5 +30,43 @@ describe('inventory reconciliation', () => {
     await expect(saveInventoryAccounts('tok', 'e', { grniAccountId: 'a', adjustmentAccountId: 'b' },
       (async () => json(400, { error: 'The goods received not invoiced account 5000 must be a liability account' })) as unknown as typeof fetch))
       .rejects.toThrow('must be a liability account');
+  });
+});
+
+describe('recording a movement', () => {
+  const form = (over: Partial<MovementForm> = {}): MovementForm => ({
+    movementType: 'RECEIPT', movementNumber: ' GRN-1 ', movementDate: '2026-12-14', itemId: 'i', warehouseId: 'w',
+    toWarehouseId: '', direction: 'INCREASE', quantity: '10', unitCost: '2.5', ...over,
+  });
+
+  it('sends a receipt with its cost and a key that makes a retry safe', () => {
+    expect(movementRequest(form(), 'key-1')).toEqual({
+      body: { movementType: 'RECEIPT', movementNumber: 'GRN-1', movementDate: '2026-12-14', itemId: 'i', warehouseId: 'w', quantity: 10, unitCost: 2.5, idempotencyKey: 'key-1' },
+    });
+  });
+
+  it('asks for what each kind of movement needs', () => {
+    expect(movementRequest(form({ unitCost: '' }), 'k')).toEqual({ problem: 'unitCost' });
+    expect(movementRequest(form({ movementType: 'TRANSFER', toWarehouseId: 'w' }), 'k')).toEqual({ problem: 'toWarehouse' });
+    expect(movementRequest(form({ movementType: 'ISSUE', quantity: '0' }), 'k')).toEqual({ problem: 'quantity' });
+    expect(movementRequest(form({ quantity: '-1' }), 'k')).toEqual({ problem: 'quantity' });
+    expect(movementRequest(form({ movementNumber: ' ' }), 'k')).toEqual({ problem: 'number' });
+    expect(movementRequest(form({ itemId: '' }), 'k')).toEqual({ problem: 'item' });
+  });
+
+  it('leaves out the cost where the average applies, and takes a count of zero', () => {
+    expect(movementRequest(form({ movementType: 'ISSUE', unitCost: '9' }), 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: 10 } });
+    expect('unitCost' in (movementRequest(form({ movementType: 'ISSUE', unitCost: '9' }), 'k') as { body: object }).body).toBe(false);
+    expect(movementRequest(form({ movementType: 'COUNT', quantity: '0', unitCost: '' }), 'k'))
+      .toEqual({ body: expect.objectContaining({ movementType: 'COUNT', quantity: 0 }) });
+    expect(movementRequest(form({ movementType: 'ADJUSTMENT', direction: 'DECREASE', unitCost: '' }), 'k'))
+      .toEqual({ body: expect.objectContaining({ direction: 'DECREASE' }) });
+    expect(movementRequest(form({ movementType: 'TRANSFER', toWarehouseId: 'w2', unitCost: '' }), 'k'))
+      .toEqual({ body: expect.objectContaining({ toWarehouseId: 'w2' }) });
+  });
+
+  it('offers only active stock items costed by weighted average', () => {
+    const item = (over: Partial<Item>): Item => ({ id: 'x', code: 'X', name: 'X', item_type: 'STOCK', valuation_method: 'WEIGHTED_AVERAGE', standard_cost: 0, is_active: true, base_uom: 'EA', ...over });
+    expect(movableItems([item({ id: 'a' }), item({ id: 'b', valuation_method: 'FIFO' }), item({ id: 'c', item_type: 'SERVICE' }), item({ id: 'd', is_active: false })]).map((i) => i.id)).toEqual(['a']);
   });
 });

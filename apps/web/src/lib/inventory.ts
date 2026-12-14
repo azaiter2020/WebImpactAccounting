@@ -77,3 +77,151 @@ export function inventoryState(r: InventoryReconciliation): 'agrees' | 'explaine
   if (!isZero(r.unexplained)) return 'unexplained';
   return isZero(r.difference) ? 'agrees' : 'explained';
 }
+
+// ---------- Items, warehouses, movements and stock ----------
+
+export type Item = {
+  id: string;
+  code: string;
+  name: string;
+  item_type: string;
+  valuation_method: string;
+  standard_cost: string | number;
+  is_active: boolean;
+  base_uom: string;
+  inventory_account_id?: string | null;
+  cogs_account_id?: string | null;
+  sales_account_id?: string | null;
+  has_movements?: boolean;
+};
+
+export type ItemAccountsInput = { inventoryAccountId: string | null; cogsAccountId: string | null; salesAccountId: string | null };
+
+export type Warehouse = { id: string; code: string; name: string; is_active: boolean };
+
+export type Movement = {
+  id: string;
+  movement_number: string;
+  movement_date: string;
+  movement_type: MovementType;
+  item_code: string;
+  item_name: string;
+  from_warehouse: string | null;
+  to_warehouse: string | null;
+  quantity: string;
+  unit_cost: string;
+  quantity_change: string;
+  value_change: string;
+  journal_id: string | null;
+  journal_number: string | null;
+};
+
+export type StockRow = {
+  warehouse_id: string; warehouse_code: string; warehouse_name: string;
+  item_id: string; item_code: string; item_name: string;
+  quantity: string; value: string; average_cost: string;
+};
+
+export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT'] as const;
+export type MovementType = (typeof MOVEMENT_TYPES)[number];
+
+/** The account types each item account takes (the API checks the same). */
+export const ITEM_ACCOUNT_TYPES = { inventoryAccountId: ['ASSET'], cogsAccountId: ['EXPENSE'], salesAccountId: ['REVENUE'] } as const;
+
+async function send<T>(fetcher: Fetch, url: string, method: string, token: string | null, body: unknown, fallback: string): Promise<T> {
+  const response = await fetcher(url, { method, headers: headers(token, true), body: JSON.stringify(body) });
+  if (!response.ok) throw await failure(response, fallback);
+  return response.json();
+}
+
+async function read<T>(fetcher: Fetch, url: string, token: string | null, fallback: string): Promise<T> {
+  const response = await fetcher(url, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, fallback);
+  return response.json();
+}
+
+export async function listWarehouses(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<Warehouse[]> {
+  return (await read<{ warehouses: Warehouse[] }>(fetcher, `${base(entityId)}/warehouses`, token, 'Unable to load the warehouses')).warehouses;
+}
+
+export async function createWarehouse(token: string | null, entityId: string, input: { code: string; name: string }, fetcher: Fetch = fetch): Promise<Warehouse> {
+  return send(fetcher, `${base(entityId)}/warehouses`, 'POST', token, input, 'Unable to add the warehouse');
+}
+
+export async function listMovements(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<Movement[]> {
+  return (await read<{ movements: Movement[] }>(fetcher, `${base(entityId)}/inventory-movements?limit=50`, token, 'Unable to load the movements')).movements;
+}
+
+export async function listStock(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<StockRow[]> {
+  return (await read<{ stock: StockRow[] }>(fetcher, `${base(entityId)}/inventory-stock`, token, 'Unable to load the stock')).stock;
+}
+
+export async function updateItemAccounts(
+  token: string | null, entityId: string, itemId: string, input: Partial<ItemAccountsInput>, fetcher: Fetch = fetch
+): Promise<unknown> {
+  return send(fetcher, `${base(entityId)}/items/${encodeURIComponent(itemId)}/accounts`, 'PATCH', token, input, 'Unable to save the item accounts');
+}
+
+export type MovementForm = {
+  movementType: MovementType;
+  movementNumber: string;
+  movementDate: string;
+  itemId: string;
+  warehouseId: string;
+  toWarehouseId: string;
+  direction: 'INCREASE' | 'DECREASE';
+  quantity: string;
+  unitCost: string;
+};
+
+/** Whether the form asks for a unit cost, and whether it must be given. */
+export function unitCostField(form: Pick<MovementForm, 'movementType' | 'direction'>): 'required' | 'optional' | 'none' {
+  if (form.movementType === 'RECEIPT') return 'required';
+  if (form.movementType === 'COUNT' || (form.movementType === 'ADJUSTMENT' && form.direction === 'INCREASE')) return 'optional';
+  return 'none';
+}
+
+export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost';
+
+const decimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
+
+/**
+ * The movement to send, or the first field that is missing or wrong. A count
+ * takes the quantity counted (zero allowed); anything else a quantity above zero.
+ */
+export function movementRequest(form: MovementForm, idempotencyKey: string):
+  { body: Record<string, unknown> } | { problem: MovementProblem } {
+  if (!form.movementNumber.trim()) return { problem: 'number' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.movementDate)) return { problem: 'date' };
+  if (!form.itemId) return { problem: 'item' };
+  if (!form.warehouseId) return { problem: 'warehouse' };
+  const transfer = form.movementType === 'TRANSFER';
+  if (transfer && (!form.toWarehouseId || form.toWarehouseId === form.warehouseId)) return { problem: 'toWarehouse' };
+  if (!decimal(form.quantity) || (form.movementType !== 'COUNT' && Number(form.quantity) <= 0)) return { problem: 'quantity' };
+  const cost = unitCostField(form);
+  const costGiven = form.unitCost.trim() !== '';
+  if ((cost === 'required' && !costGiven) || (costGiven && cost !== 'none' && !decimal(form.unitCost))) return { problem: 'unitCost' };
+  return {
+    body: {
+      movementType: form.movementType,
+      movementNumber: form.movementNumber.trim(),
+      movementDate: form.movementDate,
+      itemId: form.itemId,
+      warehouseId: form.warehouseId,
+      ...(transfer ? { toWarehouseId: form.toWarehouseId } : {}),
+      ...(form.movementType === 'ADJUSTMENT' ? { direction: form.direction } : {}),
+      quantity: Number(form.quantity),
+      ...(cost !== 'none' && costGiven ? { unitCost: Number(form.unitCost) } : {}),
+      idempotencyKey,
+    },
+  };
+}
+
+export async function recordMovement(token: string | null, entityId: string, body: Record<string, unknown>, fetcher: Fetch = fetch): Promise<Movement> {
+  return send(fetcher, `${base(entityId)}/inventory-movements`, 'POST', token, body, 'Unable to record the movement');
+}
+
+/** Items stock can move for: active stock items costed by weighted average. */
+export function movableItems(items: Item[]): Item[] {
+  return items.filter((i) => i.is_active && i.item_type === 'STOCK' && i.valuation_method === 'WEIGHTED_AVERAGE');
+}

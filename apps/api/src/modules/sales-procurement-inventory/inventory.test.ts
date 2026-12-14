@@ -197,4 +197,56 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(after).toMatchObject({ difference: '5.0000', otherEntriesTotal: '5.0000', unexplained: '0.0000' });
     expect(after.otherEntries).toEqual([expect.objectContaining({ journalNumber: 'JE-INV-1', source: 'MANUAL', accountCode: '1300', amount: '5.0000' })]);
   });
+
+  it('refuses an item whose accounts are not the right type', async () => {
+    const res = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'BAD', name: 'Bad', baseUomCode: 'EA', inventoryAccountId: acc.cogs },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('The inventory account 5000 must be an asset account');
+  });
+
+  it('changes an item\'s accounts, but not the inventory account once it has moved', async () => {
+    const patch = (id: string, body: Record<string, unknown>) =>
+      call(app, 'PATCH', `/entities/${T.entityId}/items/${id}/accounts`, { token, body });
+    const moved = await patch(itemId, { inventoryAccountId: acc.grni });
+    expect(moved.status).toBe(409);
+    const cogs = await patch(itemId, { cogsAccountId: acc.adjustment });
+    expect(cogs.status).toBe(200);
+    expect(cogs.body).toMatchObject({ inventory_account_id: acc.inventory, cogs_account_id: acc.adjustment });
+    await patch(itemId, { cogsAccountId: acc.cogs });
+
+    const fresh = await call(app, 'POST', `/entities/${T.entityId}/items`, { token, body: { code: 'WASHER', name: 'Washer', baseUomCode: 'EA' } });
+    expect((await patch(fresh.body.id, { inventoryAccountId: acc.equity })).status).toBe(400);
+    const set = await patch(fresh.body.id, { inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({ inventory_account_id: acc.inventory, cogs_account_id: acc.cogs, sales_account_id: null });
+
+    const items = (await call(app, 'GET', `/entities/${T.entityId}/items`, { token })).body.items as Array<Record<string, unknown>>;
+    expect(items.find((i) => i['code'] === 'BOLT')).toMatchObject({ has_movements: true, inventory_account_id: acc.inventory });
+    expect(items.find((i) => i['code'] === 'WASHER')).toMatchObject({ has_movements: false });
+  });
+
+  it('lists the movements, newest first, with their journals', async () => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${itemId}`, { token });
+    expect(res.status).toBe(200);
+    const list = res.body.movements as Array<Record<string, unknown>>;
+    expect(list.map((m) => [m['movement_date'], m['movement_type']])).toEqual([
+      ['2026-12-06', 'ADJUSTMENT'], ['2026-12-05', 'COUNT'], ['2026-12-04', 'TRANSFER'],
+      ['2026-12-03', 'ISSUE'], ['2026-12-02', 'RECEIPT'], ['2026-12-01', 'RECEIPT'],
+    ]);
+    expect(list[3]).toMatchObject({ item_code: 'BOLT', from_warehouse: 'MAIN', to_warehouse: null, value_change: '-84.0000' });
+    expect(list[3]!['journal_number']).toMatch(/^INVENTORY-/);
+    expect(list[2]).toMatchObject({ from_warehouse: 'MAIN', to_warehouse: 'BRANCH', journal_number: null });
+  });
+
+  it('shows the stock in each warehouse', async () => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/inventory-stock`, { token });
+    expect(res.status).toBe(200);
+    expect(res.body.stock).toEqual([
+      expect.objectContaining({ item_code: 'BOLT', warehouse_code: 'BRANCH', quantity: '3.000000', value: '36.0000', average_cost: '12.0000' }),
+      expect.objectContaining({ item_code: 'BOLT', warehouse_code: 'MAIN', quantity: '19.000000', value: '228.0000', average_cost: '12.0000' }),
+    ]);
+  });
 });
+

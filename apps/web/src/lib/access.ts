@@ -102,6 +102,8 @@ export const ACTION_PERMISSIONS = {
   createPayment: 'ap.payment.create',
   createItem: 'inventory.item.create',
   manageInventoryAccounts: 'inventory.accounts.manage',
+  recordMovement: 'inventory.movement.create',
+  manageWarehouses: 'inventory.warehouse.manage',
   createAsset: 'assets.asset.create',
   manageProjects: 'projects.project.manage',
   manageGroups: 'consolidation.group.manage',

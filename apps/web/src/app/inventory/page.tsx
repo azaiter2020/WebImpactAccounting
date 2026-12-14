@@ -3,6 +3,7 @@
 import { Boxes, Hash, Package, Plus, RefreshCw, Search, Warehouse } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
+import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, StockPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useLocale } from '../../components/LocaleProvider';
@@ -13,24 +14,17 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, loadInventoryReconciliation, saveInventoryAccounts,
-  type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listMovements, listStock, listWarehouses,
+  loadInventoryReconciliation, saveInventoryAccounts,
+  type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
+  type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
-type Item = {
-  id: string;
-  code: string;
-  name: string;
-  item_type: string;
-  valuation_method: string;
-  standard_cost: string | number;
-  is_active: boolean;
-  base_uom: string;
-};
+const NO_ITEM_ACCOUNTS: ItemAccountsInput = { inventoryAccountId: null, cogsAccountId: null, salesAccountId: null };
 
 const ITEM_TYPES = ['STOCK', 'NON_STOCK', 'SERVICE'] as const;
 const VALUATIONS = ['WEIGHTED_AVERAGE', 'FIFO', 'STANDARD', 'LOT'] as const;
@@ -45,10 +39,18 @@ export default function InventoryPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
+  const [warehouses, setWarehouses] = useState<WarehouseRecord[] | null>(null);
+  const [movements, setMovements] = useState<Movement[] | null>(null);
+  const [stock, setStock] = useState<StockRow[] | null>(null);
+  const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
+  const [editingItem, setEditingItem] = useState<Item | null>(null);
   const { token, entityId, access } = useSession();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const mayCreate = can(access, 'createItem');
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
+  const mayRecord = can(access, 'recordMovement');
+  const mayManageWarehouses = can(access, 'manageWarehouses');
+  const notify = (text: string, ok: boolean) => setMessage(text ? { text, ok } : null);
   const typeLabel = (type: string) => (ITEM_TYPES as readonly string[]).includes(type) ? t(`stk.type.${type as (typeof ITEM_TYPES)[number]}`) : type;
   const valuationLabel = (method: string) => (VALUATIONS as readonly string[]).includes(method) ? t(`stk.val.${method as (typeof VALUATIONS)[number]}`) : method;
 
@@ -57,6 +59,18 @@ export default function InventoryPage() {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const itemsResponse = await fetch(`/api/v1/entities/${entityId}/items`, { headers, cache: 'no-store' });
     setItems(itemsResponse.ok ? (await itemsResponse.json()).items || [] : []);
+  }, [entityId, token]);
+
+  const loadStock = useCallback(async () => {
+    if (!entityId) return;
+    const [w, m, st] = await Promise.all([
+      listWarehouses(token, entityId).catch(() => []),
+      listMovements(token, entityId).catch(() => []),
+      listStock(token, entityId).catch(() => []),
+    ]);
+    setWarehouses(w);
+    setMovements(m);
+    setStock(st);
   }, [entityId, token]);
 
   const loadReconciliation = useCallback(async (): Promise<InventoryReconciliation | null> => {
@@ -68,6 +82,11 @@ export default function InventoryPage() {
 
   useEffect(() => { void loadInventory(); }, [loadInventory]);
   useEffect(() => { void loadReconciliation(); }, [loadReconciliation]);
+  useEffect(() => { void loadStock(); }, [loadStock]);
+
+  async function afterMovement() {
+    await Promise.all([loadStock(), loadReconciliation(), loadInventory()]);
+  }
   useEffect(() => {
     if (!entityId || !token) return;
     let current = true;
@@ -99,6 +118,9 @@ export default function InventoryPage() {
         valuationMethod: form.get('valuationMethod'),
         baseUomCode: form.get('baseUomCode'),
         standardCost: Number(form.get('standardCost') || 0),
+        ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
+        ...(newItemAccounts.cogsAccountId ? { cogsAccountId: newItemAccounts.cogsAccountId } : {}),
+        ...(newItemAccounts.salesAccountId ? { salesAccountId: newItemAccounts.salesAccountId } : {}),
       }),
     });
     if (!response.ok) {
@@ -106,6 +128,7 @@ export default function InventoryPage() {
       return;
     }
     formElement.reset();
+    setNewItemAccounts(NO_ITEM_ACCOUNTS);
     setAdding(false);
     setMessage({ text: t('stk.created', { code: String(form.get('code')) }), ok: true });
     await loadInventory();
@@ -151,12 +174,18 @@ export default function InventoryPage() {
               <div className="field"><label htmlFor="itemType">{t('stk.itemType')}</label><select id="itemType" name="itemType">{ITEM_TYPES.map((v) => <option key={v} value={v}>{typeLabel(v)}</option>)}</select></div>
               <div className="field"><label htmlFor="valuationMethod">{t('stk.valuation')}</label><select id="valuationMethod" name="valuationMethod">{VALUATIONS.map((v) => <option key={v} value={v}>{valuationLabel(v)}</option>)}</select></div>
               <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+              <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" />
               <div className="actions">
                 <button className="button" type="submit" disabled={!entityId}>{t('stk.create')}</button>
                 <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
               </div>
             </form>
           </section>
+        )}
+
+        {editingItem && entityId && (
+          <ItemAccountsEditor key={editingItem.id} token={token} entityId={entityId} item={editingItem} accounts={accounts} notify={notify}
+            onDone={async (saved) => { setEditingItem(null); if (saved) await loadInventory(); }} />
         )}
 
         <section className="panel">
@@ -176,9 +205,9 @@ export default function InventoryPage() {
           {items && items.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('stk.colStatus')}</th></tr></thead>
+                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('stk.ia.inventory')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
                 <tbody>
-                  {shown.length === 0 && <tr><td colSpan={7} className="empty">{t('stk.noMatch')}</td></tr>}
+                  {shown.length === 0 && <tr><td colSpan={mayCreate ? 9 : 8} className="empty">{t('stk.noMatch')}</td></tr>}
                   {shown.map((item) => (
                     <tr key={item.id}>
                       <td><span className="account-code">{item.code}</span></td>
@@ -187,7 +216,15 @@ export default function InventoryPage() {
                       <td>{item.base_uom}</td>
                       <td>{valuationLabel(item.valuation_method)}</td>
                       <td className="number">{formatAmount(item.standard_cost)}</td>
+                      <td>{item.inventory_account_id
+                        ? accountLabel(accounts ?? [], item.inventory_account_id, locale)
+                        : <span className="state tone-warning">{t('stk.ia.notSet')}</span>}</td>
                       <td><span className={`state ${item.is_active ? 'tone-success' : 'tone-neutral'}`}>{item.is_active ? t('stk.active') : t('stk.inactive')}</span></td>
+                      {mayCreate && (
+                        <td className="row-actions">
+                          <button className="button secondary" type="button" onClick={() => { setEditingItem(item); setMessage(null); }}>{t('stk.ia.edit')}</button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -195,6 +232,13 @@ export default function InventoryPage() {
             </div>
           )}
         </section>
+
+        {entityId && (
+          <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
+            canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
+        )}
+        <StockPanel stock={stock} />
+        {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}
         {entityId && <InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} />}

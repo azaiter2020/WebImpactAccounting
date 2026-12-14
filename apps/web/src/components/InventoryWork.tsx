@@ -1,0 +1,328 @@
+'use client';
+
+import { ArrowRightLeft, Plus } from 'lucide-react';
+import { FormEvent, useState } from 'react';
+import { formatAmount } from '../lib/amounts';
+import { accountName, type Account } from '../lib/fx-revaluation';
+import {
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, movableItems, movementRequest, recordMovement, unitCostField, updateItemAccounts,
+  type Item, type ItemAccountsInput, type Movement, type MovementForm, type StockRow, type Warehouse,
+} from '../lib/inventory';
+import { today } from '../lib/reconciliation';
+import { useLocale } from './LocaleProvider';
+
+/**
+ * The working parts of the inventory screen: warehouses, recording a stock
+ * movement, the stock in each warehouse, the movements, and an item's accounts.
+ */
+
+type Notify = (text: string, ok: boolean) => void;
+
+const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+export function WarehousesPanel({ token, entityId, warehouses, canManage, onChanged, notify }: {
+  token: string | null; entityId: string; warehouses: Warehouse[] | null; canManage: boolean; onChanged: () => Promise<void>; notify: Notify;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { t } = useLocale();
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const code = String(form.get('code') ?? '').trim();
+    setBusy(true);
+    try {
+      await createWarehouse(token, entityId, { code, name: String(form.get('name') ?? '').trim() });
+      setAdding(false);
+      notify(t('stk.wh.added', { code }), true);
+      await onChanged();
+    } catch (e) {
+      notify(errorText(e, t('stk.wh.failed')), false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>{t('stk.wh.title')} {warehouses && <span className="tab-count">{warehouses.length}</span>}</h2>
+        {canManage && !adding && (
+          <button className="button secondary" type="button" onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" /> {t('stk.wh.add')}</button>
+        )}
+      </div>
+      {warehouses && warehouses.length === 0 && !adding && <p className="empty">{t('stk.wh.none')}</p>}
+      {warehouses && warehouses.length > 0 && (
+        <p>{warehouses.map((w) => <span key={w.id} className="state tone-neutral" style={{ marginInlineEnd: 8 }}>{w.code} · {w.name}</span>)}</p>
+      )}
+      {adding && (
+        <form className="form" onSubmit={(e) => void add(e)}>
+          <div className="field"><label htmlFor="wh-code">{t('stk.wh.code')}</label><input id="wh-code" name="code" required maxLength={50} autoFocus /></div>
+          <div className="field"><label htmlFor="wh-name">{t('stk.wh.name')}</label><input id="wh-name" name="name" required maxLength={255} /></div>
+          <div className="actions">
+            <button className="button" type="submit" disabled={busy}>{t('stk.wh.save')}</button>
+            <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+const blankMovement = (): MovementForm => ({
+  movementType: 'RECEIPT', movementNumber: '', movementDate: today(), itemId: '', warehouseId: '', toWarehouseId: '',
+  direction: 'INCREASE', quantity: '', unitCost: '',
+});
+
+export function MovementsPanel({ token, entityId, items, warehouses, movements, canRecord, onRecorded, notify }: {
+  token: string | null; entityId: string; items: Item[] | null; warehouses: Warehouse[] | null; movements: Movement[] | null;
+  canRecord: boolean; onRecorded: () => Promise<void>; notify: Notify;
+}) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<MovementForm>(blankMovement);
+  // One key per movement being entered: a retry after a lost answer finds the first one.
+  const [key, setKey] = useState(newKey);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { t } = useLocale();
+  const movable = movableItems(items ?? []);
+  const activeWarehouses = (warehouses ?? []).filter((w) => w.is_active);
+  const cost = unitCostField(form);
+  const set = (change: Partial<MovementForm>) => setForm((f) => ({ ...f, ...change }));
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const request = movementRequest(form, key);
+    notify('', true);
+    if ('problem' in request) { setProblem(t(`stk.mv.problem.${request.problem}`)); return; }
+    setProblem('');
+    setBusy(true);
+    try {
+      await recordMovement(token, entityId, request.body);
+      notify(t('stk.mv.recorded', { number: form.movementNumber.trim() }), true);
+      setForm({ ...blankMovement(), movementType: form.movementType, movementDate: form.movementDate, warehouseId: form.warehouseId });
+      setKey(newKey());
+      setOpen(false);
+      await onRecorded();
+    } catch (e) {
+      setProblem(errorText(e, t('stk.mv.failed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const where = (m: Movement) => m.from_warehouse && m.to_warehouse ? `${m.from_warehouse} → ${m.to_warehouse}` : (m.from_warehouse ?? m.to_warehouse ?? '');
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>{t('stk.mv.title')}</h2>
+        {canRecord && !open && (
+          <button className="button" type="button" disabled={activeWarehouses.length === 0} onClick={() => { setOpen(true); setProblem(''); }}>
+            <ArrowRightLeft size={16} aria-hidden="true" /> {t('stk.mv.record')}
+          </button>
+        )}
+      </div>
+      {open && (
+        <form className="form" onSubmit={(e) => void save(e)} noValidate>
+          <div className="field">
+            <label htmlFor="mv-type">{t('stk.mv.type')}</label>
+            <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'] })}>
+              {MOVEMENT_TYPES.map((type) => <option key={type} value={type}>{t(`stk.mv.type.${type}`)}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="mv-item">{t('stk.mv.item')}</label>
+            <select id="mv-item" value={form.itemId} onChange={(e) => set({ itemId: e.target.value })}>
+              <option value="">{t('stk.mv.chooseItem')}</option>
+              {movable.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
+            </select>
+            {items && movable.length === 0 && <p className="error">{t('stk.mv.noItems')}</p>}
+          </div>
+          <p className="muted full-line">{t(`stk.mv.help.${form.movementType}`)}</p>
+          <div className="field"><label htmlFor="mv-number">{t('stk.mv.number')}</label><input id="mv-number" value={form.movementNumber} maxLength={100} onChange={(e) => set({ movementNumber: e.target.value })} /></div>
+          <div className="field"><label htmlFor="mv-date">{t('stk.mv.date')}</label><input id="mv-date" type="date" value={form.movementDate} onChange={(e) => set({ movementDate: e.target.value })} /></div>
+          <div className="field">
+            <label htmlFor="mv-warehouse">{form.movementType === 'TRANSFER' ? t('stk.mv.from') : t('stk.mv.warehouse')}</label>
+            <select id="mv-warehouse" value={form.warehouseId} onChange={(e) => set({ warehouseId: e.target.value })}>
+              <option value="">{t('stk.mv.chooseWarehouse')}</option>
+              {activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
+            </select>
+          </div>
+          {form.movementType === 'TRANSFER' && (
+            <div className="field">
+              <label htmlFor="mv-to">{t('stk.mv.to')}</label>
+              <select id="mv-to" value={form.toWarehouseId} onChange={(e) => set({ toWarehouseId: e.target.value })}>
+                <option value="">{t('stk.mv.chooseWarehouse')}</option>
+                {activeWarehouses.filter((w) => w.id !== form.warehouseId).map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
+              </select>
+            </div>
+          )}
+          {form.movementType === 'ADJUSTMENT' && (
+            <div className="field">
+              <label htmlFor="mv-direction">{t('stk.mv.direction')}</label>
+              <select id="mv-direction" value={form.direction} onChange={(e) => set({ direction: e.target.value as MovementForm['direction'] })}>
+                <option value="INCREASE">{t('stk.mv.increase')}</option>
+                <option value="DECREASE">{t('stk.mv.decrease')}</option>
+              </select>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : t('stk.mv.quantity')}</label>
+            <input id="mv-quantity" type="number" min="0" step="any" inputMode="decimal" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} />
+          </div>
+          {cost !== 'none' && (
+            <div className="field">
+              <label htmlFor="mv-cost">{cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
+              <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
+            </div>
+          )}
+          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <div className="actions">
+            <button className="button" type="submit" disabled={busy}>{t('stk.mv.save')}</button>
+            <button className="button secondary" type="button" onClick={() => setOpen(false)}>{t('stk.cancel')}</button>
+          </div>
+        </form>
+      )}
+      {movements && movements.length === 0 && !open && <p className="empty">{t('stk.mv.none')}</p>}
+      {movements && movements.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('stk.mv.date')}</th><th>{t('stk.mv.number')}</th><th>{t('stk.mv.type')}</th><th>{t('stk.mv.item')}</th>
+                <th>{t('stk.mv.colWhere')}</th><th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.unitCost')}</th>
+                <th className="number">{t('stk.mv.colValue')}</th><th>{t('stk.mv.colJournal')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {movements.map((m) => (
+                <tr key={m.id}>
+                  <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}</td>
+                  <td>{(MOVEMENT_TYPES as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type}`) : m.movement_type}</td>
+                  <td><span className="account-code">{m.item_code}</span> {m.item_name}</td>
+                  <td>{where(m)}</td>
+                  <td className="number">{formatAmount(m.movement_type === 'COUNT' ? m.quantity_change : m.quantity, 0)}</td>
+                  <td className="number">{formatAmount(m.unit_cost)}</td>
+                  <td className="number">{formatAmount(m.value_change)}</td>
+                  <td className="nowrap">{m.journal_number ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function StockPanel({ stock }: { stock: StockRow[] | null }) {
+  const { t } = useLocale();
+  return (
+    <section className="panel">
+      <h2>{t('stk.st.title')}</h2>
+      {stock && stock.length === 0 && <p className="empty">{t('stk.st.none')}</p>}
+      {stock && stock.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th><th className="number">{t('stk.mv.quantity')}</th>
+                <th className="number">{t('stk.st.average')}</th><th className="number">{t('stk.mv.colValue')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stock.map((s) => (
+                <tr key={`${s.item_id}-${s.warehouse_id}`}>
+                  <td><span className="account-code">{s.item_code}</span> {s.item_name}</td><td>{s.warehouse_code} · {s.warehouse_name}</td>
+                  <td className="number">{formatAmount(s.quantity, 0)}</td><td className="number">{formatAmount(s.average_cost)}</td>
+                  <td className="number">{formatAmount(s.value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const ACCOUNT_FIELDS = [
+  { field: 'inventoryAccountId', column: 'inventory_account_id', label: 'stk.ia.inventory' },
+  { field: 'cogsAccountId', column: 'cogs_account_id', label: 'stk.ia.cogs' },
+  { field: 'salesAccountId', column: 'sales_account_id', label: 'stk.ia.sales' },
+] as const;
+
+/** Account selects for an item: the create form's, or an item's being edited. */
+export function ItemAccountFields({ accounts, value, onChange, lockInventory, idPrefix }: {
+  accounts: Account[] | null; value: ItemAccountsInput; onChange: (value: ItemAccountsInput) => void; lockInventory?: boolean; idPrefix: string;
+}) {
+  const { t, locale } = useLocale();
+  return (
+    <>
+      {ACCOUNT_FIELDS.map(({ field, label }) => {
+        const types: readonly string[] = ITEM_ACCOUNT_TYPES[field];
+        const locked = field === 'inventoryAccountId' && lockInventory;
+        return (
+          <div className="field" key={field}>
+            <label htmlFor={`${idPrefix}-${field}`}>{t(label)}</label>
+            <select id={`${idPrefix}-${field}`} value={value[field] ?? ''} disabled={locked}
+              onChange={(e) => onChange({ ...value, [field]: e.target.value || null })}>
+              <option value="">{t('stk.ia.none')}</option>
+              {(accounts ?? []).filter((a) => types.includes(a.accountType) || a.id === value[field])
+                .map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+            </select>
+            {locked && <p className="muted">{t('stk.ia.locked')}</p>}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+export const itemAccountsOf = (item: Item): ItemAccountsInput => ({
+  inventoryAccountId: item.inventory_account_id ?? null, cogsAccountId: item.cogs_account_id ?? null, salesAccountId: item.sales_account_id ?? null,
+});
+
+export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, notify }: {
+  token: string | null; entityId: string; item: Item; accounts: Account[] | null; onDone: (saved: boolean) => Promise<void> | void; notify: Notify;
+}) {
+  const [value, setValue] = useState<ItemAccountsInput>(() => itemAccountsOf(item));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { t } = useLocale();
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      // An item that has moved keeps its inventory account: send only what may change.
+      const { inventoryAccountId, ...rest } = value;
+      await updateItemAccounts(token, entityId, item.id, item.has_movements ? rest : { inventoryAccountId, ...rest });
+      notify(t('stk.ia.saved', { code: item.code }), true);
+      await onDone(true);
+    } catch (e) {
+      setError(errorText(e, t('stk.ia.failed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>{t('stk.ia.title', { code: item.code })}</h2>
+      <p className="muted">{t('stk.ia.intro')}</p>
+      <form className="form" onSubmit={(e) => void save(e)}>
+        <ItemAccountFields accounts={accounts} value={value} onChange={setValue} lockInventory={Boolean(item.has_movements)} idPrefix="ia" />
+        {error && <p className="error full-line" role="alert">{error}</p>}
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('stk.ia.save')}</button>
+          <button className="button secondary" type="button" onClick={() => void onDone(false)}>{t('stk.cancel')}</button>
+        </div>
+      </form>
+    </section>
+  );
+}

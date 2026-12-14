@@ -5,7 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { inventoryRoutes } from './inventory-routes.js';
+import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
 
 /** Order totals in exact decimals; each line is rounded to storage precision first. */
 function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
@@ -81,6 +81,8 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request: any, reply: any) => {
       const body = parseRequest(ItemSchema, request.body);
+      const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
+      if (accountProblem) return reply.code(400).send({ error: accountProblem });
       const uom = await fastify.pg.query(
         `SELECT id FROM uom
          WHERE code = $1 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)
@@ -122,7 +124,9 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     async (request: any) => {
       const result = await fastify.pg.query(
         `SELECT i.id, i.code, i.name, i.name_ar, i.item_type, i.valuation_method,
-                i.standard_cost, i.is_active, u.code AS base_uom
+                i.standard_cost, i.is_active, u.code AS base_uom,
+                i.inventory_account_id, i.cogs_account_id, i.sales_account_id,
+                EXISTS (SELECT 1 FROM inventory_movement m WHERE m.item_id = i.id) AS has_movements
          FROM item i JOIN uom u ON u.id = i.base_uom_id
          WHERE i.legal_entity_id = $1 ORDER BY i.name`,
         [request.params.entityId]

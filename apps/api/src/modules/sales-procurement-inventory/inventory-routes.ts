@@ -75,6 +75,49 @@ function valuationInput(body: Movement): MovementInput {
   }
 }
 
+/** Each account an item names, the account type it must be. */
+const ITEM_ACCOUNTS = [
+  { field: 'inventoryAccountId', label: 'inventory', types: ['ASSET'], kind: 'an asset account' },
+  { field: 'cogsAccountId', label: 'cost of sales', types: ['EXPENSE'], kind: 'an expense account' },
+  { field: 'salesAccountId', label: 'sales', types: ['REVENUE'], kind: 'a revenue account' },
+] as const;
+
+export type ItemAccounts = { inventoryAccountId?: string | null | undefined; cogsAccountId?: string | null | undefined; salesAccountId?: string | null | undefined };
+
+/**
+ * The problem with the first account an item names that is not an active
+ * account of the company, of the right type; null when there is none.
+ */
+export async function itemAccountsProblem(pg: Queryable, entityId: string, accounts: ItemAccounts): Promise<string | null> {
+  const ids = ITEM_ACCOUNTS.map((a) => accounts[a.field]).filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return null;
+  const rows = (await pg.query(
+    `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+     WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
+    [entityId, ids]
+  )).rows as Array<{ id: string; code: string; account_type: string; is_active: boolean }>;
+  for (const check of ITEM_ACCOUNTS) {
+    const id = accounts[check.field];
+    if (!id) continue;
+    const account = rows.find((r) => r.id === id);
+    if (!account) return `The ${check.label} account is not an account of this company`;
+    if (!account.is_active) return `The ${check.label} account ${account.code} is not active`;
+    if (!(check.types as readonly string[]).includes(account.account_type)) return `The ${check.label} account ${account.code} must be ${check.kind}`;
+  }
+  return null;
+}
+
+const ItemAccountsSchema = z.object({
+  inventoryAccountId: z.string().uuid().nullable().optional(),
+  cogsAccountId: z.string().uuid().nullable().optional(),
+  salesAccountId: z.string().uuid().nullable().optional(),
+});
+
+const MovementListQuery = z.object({
+  itemId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 export async function inventoryRoutes(fastify: FastifyInstance) {
   /** The warehouse's stock of the item, locked to the end of the transaction (none yet: zero). */
   async function lockStock(warehouseId: string, itemId: string) {
@@ -327,6 +370,89 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         [entityId, tenantId, body.grniAccountId, body.adjustmentAccountId, userId]
       );
       return readInventoryAccounts(fastify.pg, entityId);
+    }
+  );
+
+  // An item's accounts. Its inventory account is fixed once it has moved: the
+  // value already posted sits on that account, and the reconciliation reads the
+  // item's stock against the account it names now.
+  fastify.patch<{ Params: { entityId: string; itemId: string } }>(
+    '/entities/:entityId/items/:itemId/accounts',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    async (request, reply) => {
+      const { entityId, itemId } = request.params;
+      const body = parseRequest(ItemAccountsSchema, request.body);
+      return fastify.pg.transaction(async () => {
+        await lockIdempotencyKey(fastify.pg, 'inventory-item', entityId, itemId);
+        const item = (await fastify.pg.query(
+          `SELECT id, code, inventory_account_id,
+                  EXISTS (SELECT 1 FROM inventory_movement m WHERE m.item_id = item.id) AS has_movements
+           FROM item WHERE id = $1 AND legal_entity_id = $2`,
+          [itemId, entityId]
+        )).rows[0] as { id: string; code: string; inventory_account_id: string | null; has_movements: boolean } | undefined;
+        if (!item) return reply.code(404).send({ error: 'Item not found' });
+        if (body.inventoryAccountId !== undefined && body.inventoryAccountId !== item.inventory_account_id && item.has_movements) {
+          return reply.code(409).send({ error: `Item ${item.code} has stock movements: its inventory account can no longer change` });
+        }
+        const problem = await itemAccountsProblem(fastify.pg, entityId, body);
+        if (problem) return reply.code(400).send({ error: problem });
+        const columns = { inventoryAccountId: 'inventory_account_id', cogsAccountId: 'cogs_account_id', salesAccountId: 'sales_account_id' } as const;
+        const sets: string[] = [];
+        const values: unknown[] = [];
+        for (const [field, column] of Object.entries(columns) as Array<[keyof typeof columns, string]>) {
+          if (body[field] === undefined) continue;
+          values.push(body[field]);
+          sets.push(`${column} = $${values.length}`);
+        }
+        if (sets.length > 0) {
+          values.push(itemId);
+          await fastify.pg.query(`UPDATE item SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`, values);
+        }
+        return (await fastify.pg.query(
+          `SELECT id, code, inventory_account_id, cogs_account_id, sales_account_id FROM item WHERE id = $1`, [itemId]
+        )).rows[0];
+      });
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/inventory-movements',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    async (request) => {
+      const query = parseRequest(MovementListQuery, request.query ?? {}, 'query');
+      const rows = (await fastify.pg.query(
+        `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, m.movement_type,
+                i.code AS item_code, i.name AS item_name, fw.code AS from_warehouse, tw.code AS to_warehouse,
+                m.quantity::text AS quantity, m.unit_cost::text AS unit_cost,
+                m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
+                m.journal_id, j.journal_number, m.created_at
+         FROM inventory_movement m
+         JOIN item i ON i.id = m.item_id
+         LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
+         LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
+         LEFT JOIN journal_header j ON j.id = m.journal_id
+         WHERE m.legal_entity_id = $1 AND ($2::uuid IS NULL OR m.item_id = $2)
+         ORDER BY m.movement_date DESC, m.created_at DESC
+         LIMIT $3`,
+        [request.params.entityId, query.itemId ?? null, query.limit]
+      )).rows;
+      return { movements: rows };
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/inventory-stock',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    async (request) => {
+      const rows = (await fastify.pg.query(
+        `SELECT s.warehouse_id, w.code AS warehouse_code, w.name AS warehouse_name, s.item_id, i.code AS item_code, i.name AS item_name,
+                s.on_hand_quantity::text AS quantity, s.stock_value::text AS value, s.weighted_average_cost::text AS average_cost
+         FROM inventory_stock s JOIN warehouse w ON w.id = s.warehouse_id JOIN item i ON i.id = s.item_id
+         WHERE s.legal_entity_id = $1 AND (s.on_hand_quantity <> 0 OR s.stock_value <> 0)
+         ORDER BY i.code, w.code`,
+        [request.params.entityId]
+      )).rows;
+      return { stock: rows };
     }
   );
 }
