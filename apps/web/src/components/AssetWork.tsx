@@ -9,7 +9,7 @@ import {
   type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm, type DisposalForm,
 } from '../lib/assets';
 import { today } from '../lib/reconciliation';
-import { accountName, type Account } from '../lib/fx-revaluation';
+import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
 import { useLocale } from './LocaleProvider';
 
@@ -32,7 +32,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const set = (change: Partial<CategoryForm>) => setForm((f) => (f ? { ...f, ...change } : f));
-  const disposalAccounts = (accounts ?? []).filter((a) => a.isActive && (DISPOSAL_ACCOUNT_TYPES as readonly string[]).includes(a.accountType));
+  const disposalAccounts = (accounts ?? []).filter((a) => (DISPOSAL_ACCOUNT_TYPES as readonly string[]).includes(a.accountType));
   const [editingDisposal, setEditingDisposal] = useState<{ categoryId: string; accountId: string } | null>(null);
 
   async function saveDisposal() {
@@ -98,7 +98,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
               <label htmlFor={`cat-${field}`}>{t(label)}</label>
               <select id={`cat-${field}`} value={form[field]} onChange={(e) => set({ [field]: e.target.value })}>
                 <option value="">{t('fx.chooseAccount')}</option>
-                {(accounts ?? []).filter((a) => a.accountType === CATEGORY_ACCOUNT_TYPES[field])
+                {postableAccounts((accounts ?? []).filter((a) => a.accountType === CATEGORY_ACCOUNT_TYPES[field]), undefined, form[field])
                   .map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
               </select>
             </div>
@@ -107,7 +107,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
             <label htmlFor="cat-disposalAccountId">{t('p4.cat.disposal')}</label>
             <select id="cat-disposalAccountId" value={form.disposalAccountId} onChange={(e) => set({ disposalAccountId: e.target.value })}>
               <option value="">{t('p4.cat.disposalLater')}</option>
-              {disposalAccounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              {postableAccounts(disposalAccounts, undefined, form.disposalAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
           </div>
           {problem && <p className="error full-line" role="alert">{problem}</p>}
@@ -143,7 +143,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                           <select aria-label={t('p4.cat.disposalFor', { code: c.code })} value={editing.accountId} autoFocus
                             onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value })}>
                             <option value="">{t('p4.cat.disposalNone')}</option>
-                            {disposalAccounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                            {postableAccounts(disposalAccounts, undefined, editing.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
                           </select>
                           <button className="button" type="button" disabled={busy} onClick={() => void saveDisposal()}>{t('p4.cat.disposalSave')}</button>
                           <button className="button secondary" type="button" onClick={() => setEditingDisposal(null)}>{t('p4.cancel')}</button>
@@ -281,7 +281,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
           <label htmlFor="disp-account">{t('p4.disp.account')}</label>
           <select id="disp-account" value={form.proceedsAccountId} disabled={!selling} onChange={(e) => set({ proceedsAccountId: e.target.value })}>
             <option value="">{selling ? t('fx.chooseAccount') : t('p4.disp.writeOff')}</option>
-            {(accounts ?? []).filter((a) => a.isActive && a.accountType === 'ASSET').map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+            {postableAccounts((accounts ?? []).filter((a) => a.accountType === 'ASSET'), form.disposalDate, form.proceedsAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
           </select>
         </div>
         {result !== null && (

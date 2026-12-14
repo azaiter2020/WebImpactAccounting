@@ -15,7 +15,7 @@ import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { listCategories, loadAssetReconciliation, type AssetCategory, type AssetReconciliation } from '../../lib/assets';
-import { accountName, listAccounts, type Account } from '../../lib/fx-revaluation';
+import { accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   listEmployees, listRuns, loadPayrollAccounts, loadPayrollReconciliation,
   type Employee, type PayrollAccounts, type PayrollReconciliation, type PayrollRun,
@@ -222,7 +222,7 @@ export default function PhaseFourPage() {
                     <label htmlFor="creditAccountId">{t('p4.creditAccount')}</label>
                     <select id="creditAccountId" name="creditAccountId" defaultValue="">
                       <option value="">{t('p4.creditNone')}</option>
-                      {(accounts ?? []).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                      {postableAccounts(accounts ?? []).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
                     </select>
                   </div>
                   <p className="muted full-line">{t('p4.creditHelp')}</p>

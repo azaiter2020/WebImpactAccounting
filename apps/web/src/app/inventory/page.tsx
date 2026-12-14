@@ -12,7 +12,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
-import { accountLabel, accountName, listAccounts, type Account } from '../../lib/fx-revaluation';
+import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
@@ -472,7 +472,7 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
             <label htmlFor="stock-grni">{t('stk.acc.grni')}</label>
             <select id="stock-grni" required value={form.grniAccountId} onChange={(e) => setForm({ ...form, grniAccountId: e.target.value })}>
               <option value="">{t('fx.chooseAccount')}</option>
-              {grniCandidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              {postableAccounts(grniCandidates, undefined, form.grniAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
             {accounts !== null && grniCandidates.length === 0 && <p className="error">{t('stk.acc.noGrni')}</p>}
           </div>
@@ -480,7 +480,7 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
             <label htmlFor="stock-adjustment">{t('stk.acc.adjustment')}</label>
             <select id="stock-adjustment" required value={form.adjustmentAccountId} onChange={(e) => setForm({ ...form, adjustmentAccountId: e.target.value })}>
               <option value="">{t('fx.chooseAccount')}</option>
-              {adjustmentCandidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              {postableAccounts(adjustmentCandidates, undefined, form.adjustmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
             {accounts !== null && adjustmentCandidates.length === 0 && <p className="error">{t('stk.acc.noAdjustment')}</p>}
           </div>
@@ -488,7 +488,7 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
             <label htmlFor="stock-variance">{t('stk.acc.variance')}</label>
             <select id="stock-variance" value={form.priceVarianceAccountId ?? ''} onChange={(e) => setForm({ ...form, priceVarianceAccountId: e.target.value || null })}>
               <option value="">{t('stk.acc.noVarianceOption')}</option>
-              {varianceCandidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              {postableAccounts(varianceCandidates, undefined, form.priceVarianceAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
             {accounts !== null && varianceCandidates.length === 0 && <p className="error">{t('stk.acc.noVariance')}</p>}
           </div>

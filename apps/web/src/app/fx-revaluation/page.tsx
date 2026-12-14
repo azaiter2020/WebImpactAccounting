@@ -8,7 +8,7 @@ import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { can } from '../../lib/access';
 import {
-  MissingRatesError, RATE_TYPES, accountLabel, accountName, describeJournalStatus, rateTypeLabel, formatAmount, getPolicy, listAccounts, listRuns, periodLabel,
+  MissingRatesError, RATE_TYPES, accountLabel, postableAccounts, accountName, describeJournalStatus, rateTypeLabel, formatAmount, getPolicy, listAccounts, listRuns, periodLabel,
   policyForm, policyInput, policyProblem, revaluableAccounts, revaluablePeriods, runRevaluation, savePolicy, suggestPeriod,
   getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts,
   type Account, type Policy, type PolicyForm, type RateType, type RealizedAccounts, type RealizedAccountsInput, type Run,
@@ -287,14 +287,14 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
         <label htmlFor="fx-gain">{t('fx.gainAccount')}</label>
         <select id="fx-gain" required value={form.unrealizedGainAccountId} onChange={(e) => set('unrealizedGainAccountId', e.target.value)}>
           <option value="">{t('fx.chooseAccount')}</option>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          {postableAccounts(accounts, undefined, form.unrealizedGainAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
         </select>
       </div>
       <div className="field">
         <label htmlFor="fx-loss">{t('fx.lossAccount')}</label>
         <select id="fx-loss" required value={form.unrealizedLossAccountId} onChange={(e) => set('unrealizedLossAccountId', e.target.value)}>
           <option value="">{t('fx.chooseAccount')}</option>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          {postableAccounts(accounts, undefined, form.unrealizedLossAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
         </select>
       </div>
       <fieldset className="field full">

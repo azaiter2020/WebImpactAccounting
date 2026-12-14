@@ -57,7 +57,33 @@ export type Run = {
   lines: RunLine[];
 };
 
-export type Account = { id: string; code: string; nameEn: string; nameAr?: string; accountType: string; isActive: boolean };
+export type Account = {
+  id: string; code: string; nameEn: string; nameAr?: string; accountType: string; isActive: boolean;
+  /** What decides whether a journal may post to it; absent from older test fixtures. */
+  blockedForPosting?: boolean; activeFrom?: string; activeTo?: string | null;
+};
+
+/**
+ * Whether journals may post to the account on the date (YYYY-MM-DD): active, not blocked, and
+ * the date within its active dates. Without a date, only the date checks are skipped.
+ */
+export function canTakePostings(account: Account, onDate?: string): boolean {
+  if (!account.isActive || account.blockedForPosting) return false;
+  if (!onDate) return true;
+  const day = onDate.slice(0, 10);
+  if (account.activeFrom && day < account.activeFrom.slice(0, 10)) return false;
+  if (account.activeTo && day > account.activeTo.slice(0, 10)) return false;
+  return true;
+}
+
+/**
+ * The accounts a posting form may offer on the date. The account already chosen stays in the
+ * list even if it can no longer take postings, so a saved form never quietly shows another
+ * account; saving then says why it is refused.
+ */
+export function postableAccounts<A extends Account>(accounts: A[], onDate?: string, keepId?: string | null): A[] {
+  return accounts.filter((a) => canTakePostings(a, onDate) || (Boolean(keepId) && a.id === keepId));
+}
 
 /** What a run request did: drafted a journal (or returned the one already drafted for the key), or found nothing to do. */
 export type RunOutcome = { kind: 'run'; run: Run; created: boolean } | { kind: 'nothing'; message: string };

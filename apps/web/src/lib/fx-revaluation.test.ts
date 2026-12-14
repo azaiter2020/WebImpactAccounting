@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  canTakePostings, postableAccounts,
   MissingRatesError, describeJournalStatus, formatAmount, getPolicy, listAccounts, listRuns, policyForm, policyInput, policyProblem,
   revaluableAccounts, revaluablePeriods, runRevaluation, savePolicy, suggestPeriod,
   getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts, accountLabel, periodLabel, rateTypeLabel,
@@ -188,5 +189,38 @@ describe('in Arabic', () => {
   it('explains form problems', () => {
     expect(policyProblem({ ...policyForm(null), unrealizedGainAccountId: '' }, 'ar')).toBe('اختر حساب الأرباح غير المحققة.');
     expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' }, 'ar')).toBe('اختر حساب الخسائر المحققة.');
+  });
+});
+
+describe('accounts a posting form offers', () => {
+  const base = { code: '6000', nameEn: 'Rent', accountType: 'EXPENSE', isActive: true, blockedForPosting: false, activeFrom: '2026-01-01', activeTo: null };
+  const open = { ...base, id: 'open' };
+  const blocked = { ...base, id: 'blocked', blockedForPosting: true };
+  const inactive = { ...base, id: 'inactive', isActive: false };
+  const ended = { ...base, id: 'ended', activeTo: '2026-06-30' };
+  const later = { ...base, id: 'later', activeFrom: '2027-01-01' };
+  const chart = [open, blocked, inactive, ended, later];
+
+  it('leaves out blocked and inactive accounts', () => {
+    expect(canTakePostings(blocked)).toBe(false);
+    expect(canTakePostings(inactive)).toBe(false);
+    expect(postableAccounts(chart).map((a) => a.id)).toEqual(['open', 'ended', 'later']);
+  });
+
+  it('on a date, leaves out accounts not open for posting then; both ends count', () => {
+    expect(postableAccounts(chart, '2026-12-14').map((a) => a.id)).toEqual(['open']);
+    expect(postableAccounts(chart, '2026-06-30').map((a) => a.id)).toEqual(['open', 'ended']);
+    expect(postableAccounts(chart, '2027-01-01').map((a) => a.id)).toEqual(['open', 'later']);
+    expect(canTakePostings(open, '2025-12-31')).toBe(false);
+  });
+
+  it('keeps the account already chosen, so the form never shows another', () => {
+    expect(postableAccounts(chart, '2026-12-14', 'blocked').map((a) => a.id)).toEqual(['open', 'blocked']);
+    expect(postableAccounts(chart, '2026-12-14', '').map((a) => a.id)).toEqual(['open']);
+  });
+
+  it('reads timestamps as their day, and accounts without dates as always open', () => {
+    expect(canTakePostings({ ...base, id: 'x', activeTo: '2026-06-30T00:00:00.000Z' }, '2026-06-30')).toBe(true);
+    expect(canTakePostings({ id: 'y', code: '1', nameEn: 'Old fixture', accountType: 'ASSET', isActive: true }, '2026-06-30')).toBe(true);
   });
 });

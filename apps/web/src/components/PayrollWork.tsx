@@ -3,7 +3,7 @@
 import { Banknote, Plus, Users } from 'lucide-react';
 import { FormEvent, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
-import { accountName, type Account } from '../lib/fx-revaluation';
+import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
 import {
   PAYROLL_ACCOUNT_FIELDS, blankEmployee, blankPayrollAccounts, blankRun, createEmployee, createRun, employeeRequest, payRun,
@@ -18,7 +18,9 @@ const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained
 type Notify = (text: string, ok: boolean) => void;
 type Common = { token: string | null; entityId: string; notify: Notify; onChanged: () => Promise<void> };
 const fullName = (e: Employee) => `${e.first_name} ${e.last_name}`;
-const usable = (chart: Account[] | null, type: string) => (chart ?? []).filter((a) => a.isActive && a.accountType === type);
+/** The accounts of the type that can take postings (on the date, if given); the chosen one stays. */
+const usable = (chart: Account[] | null, type: string, keepId?: string, onDate?: string) =>
+  postableAccounts((chart ?? []).filter((a) => a.accountType === type), onDate, keepId);
 
 /** The five accounts a run posts to, and changing them. */
 export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart, current, canManage }: Common & {
@@ -70,7 +72,7 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
               <label htmlFor={`pay-${field}`}>{t(`pay.acc.${field}`)}</label>
               <select id={`pay-${field}`} value={form[field]} onChange={(e) => setForm((f) => (f ? { ...f, [field]: e.target.value } : f))}>
                 <option value="">{t('fx.chooseAccount')}</option>
-                {usable(chart, type).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                {usable(chart, type, form[field]).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
               </select>
             </div>
           ))}
@@ -209,7 +211,7 @@ function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Co
         <label htmlFor="pay-from">{t('pay.pay.from')}</label>
         <select id="pay-from" value={from} onChange={(e) => setFrom(e.target.value)} autoFocus>
           <option value="">{t('fx.chooseAccount')}</option>
-          {usable(chart, 'ASSET').map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          {usable(chart, 'ASSET', from, date).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
         </select>
       </div>
       {problem && <p className="error full-line" role="alert">{problem}</p>}

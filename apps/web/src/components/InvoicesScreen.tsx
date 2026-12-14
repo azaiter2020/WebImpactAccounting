@@ -15,7 +15,7 @@ import {
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
-import { listAccounts, type Account } from '../lib/fx-revaluation';
+import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
 import { RateField } from './RateField';
@@ -323,7 +323,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                             <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
                               <option value="">{tr('inv.choose')}</option>
                               {line.goodsReceiptId && grniAccount && <option value={grniAccount.id}>{accountLabel(grniAccount)}</option>}
-                              {lineAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+                              {postableAccounts(lineAccounts, form.invoiceDate, line.accountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                             </select>
                           </td>
                           <td className="number">{amounts ? formatAmount(amountString(amounts.net + amounts.tax)) : '-'}</td>
@@ -347,7 +347,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   <label htmlFor="inv-tax">{tr('inv.taxAccount')}</label>
                   <select id="inv-tax" required value={form.taxAccountId} onChange={(e) => edit({ taxAccountId: e.target.value })}>
                     <option value="">{tr('inv.chooseTax')}</option>
-                    {taxAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+                    {postableAccounts(taxAccounts, form.invoiceDate, form.taxAccountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                   </select>
                 </div>
               )}

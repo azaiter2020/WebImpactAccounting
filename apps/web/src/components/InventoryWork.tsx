@@ -3,7 +3,7 @@
 import { ArrowRightLeft, Plus } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
-import { accountName, type Account } from '../lib/fx-revaluation';
+import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
   ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, movableItems, movementRequest, recordMovement, unitCostField, updateItemAccounts,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type StockRow, type Warehouse,
@@ -271,7 +271,7 @@ export function ItemAccountFields({ accounts, value, onChange, lockInventory, id
             <select id={`${idPrefix}-${field}`} value={value[field] ?? ''} disabled={locked}
               onChange={(e) => onChange({ ...value, [field]: e.target.value || null })}>
               <option value="">{t('stk.ia.none')}</option>
-              {(accounts ?? []).filter((a) => types.includes(a.accountType) || a.id === value[field])
+              {postableAccounts((accounts ?? []).filter((a) => types.includes(a.accountType) || a.id === value[field]), undefined, value[field])
                 .map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
             {locked && <p className="muted">{t('stk.ia.locked')}</p>}

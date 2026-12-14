@@ -13,7 +13,7 @@ import { can } from '../lib/access';
 import { KIND_TEXT, type Kind } from '../lib/ar-ap';
 import { formatAmount } from '../lib/amounts';
 import { listCurrencies, type Currency } from '../lib/currencies';
-import { listAccounts, type Account } from '../lib/fx-revaluation';
+import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { screenLabel } from '../lib/navigation';
 import { listEntities } from '../lib/session';
 import {
@@ -138,10 +138,12 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const currencyOptions = form && form.currency && !currencies.some((c) => c.code === form.currency)
     ? [...currencies.map((c) => ({ code: c.code, label: `${c.code} ${c.nameEn}` })), { code: form.currency, label: t('party.noLongerUsed', { code: form.currency }) }]
     : currencies.map((c) => ({ code: c.code, label: `${c.code} ${c.nameEn}` }));
-  // The current account stays choosable even if it is no longer active or of the right type.
+  // Only accounts that can take postings are offered; the current account stays choosable even
+  // if it is no longer active, open for posting, or of the right type.
+  const postable = postableAccounts(accounts, undefined, form?.accountId);
   const accountOptions: Pick<Account, 'id' | 'code' | 'nameEn' | 'nameAr'>[] = form && form.accountId && !accounts.some((a) => a.id === form.accountId)
-    ? [...accounts, { id: form.accountId, code: '', nameEn: t('party.currentNotActive') }]
-    : accounts;
+    ? [...postable, { id: form.accountId, code: '', nameEn: t('party.currentNotActive') }]
+    : postable;
   const newButton = canCreate
     ? <button className="button" type="button" onClick={() => open(null)} disabled={!entityId}><Plus size={16} aria-hidden="true" /> {t(`party.${kind}.new`)}</button>
     : undefined;
@@ -167,7 +169,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               <label htmlFor="backfill-account">{t(`party.${kind}.account`)}</label>
               <select id="backfill-account" value={backfillAccount} onChange={(e) => setBackfillAccount(e.target.value)}>
                 <option value="">{t('party.chooseAccount')}</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{label(a)}</option>)}
+                {postableAccounts(accounts).map((a) => <option key={a.id} value={a.id}>{label(a)}</option>)}
               </select>
               <button className="button" type="button" disabled={saving || !backfillAccount} onClick={() => void backfill()}>
                 {t('party.setAll', { count: missing.length })}

@@ -9,7 +9,7 @@ import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { can } from '../../lib/access';
 import { amountString, formatAmount } from '../../lib/amounts';
-import { listAccounts, type Account } from '../../lib/fx-revaluation';
+import { listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
   JOURNAL_STATUSES, VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
@@ -567,7 +567,7 @@ function JournalEditor({ form, accounts, currency, currencies, token, busy, loca
                     <td>
                       <select aria-label={`${t('jr.account')} ${index + 1}`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value })}>
                         <option value="">{t('jr.chooseAccount')}</option>
-                        {accounts.map((acc) => <option key={acc.id} value={acc.id}>{acc.code} {accountName(acc, locale)}</option>)}
+                        {postableAccounts(accounts, form.accountingDate, line.accountId).map((acc) => <option key={acc.id} value={acc.id}>{acc.code} {accountName(acc, locale)}</option>)}
                       </select>
                     </td>
                     <td>
