@@ -1,3 +1,4 @@
+import { RequestAnswered } from '../../middleware/answered.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
@@ -22,7 +23,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
     await requireCurrentAccess(request, reply);
     if (!request.user.roles.includes('platform_operator')) {
       reply.code(403).send({ error: 'Platform operator access required' });
-      throw new Error('Forbidden');
+      throw new RequestAnswered('Forbidden');
     }
   });
 

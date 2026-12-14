@@ -1,3 +1,4 @@
+import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -76,7 +77,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
     await requireCurrentAccess(request, reply);
     if (!(request as any).user.roles.includes('platform_operator')) {
       reply.code(403).send({ error: 'Platform operator access required' });
-      throw new Error('Forbidden');
+      throw new RequestAnswered('Forbidden');
     }
   });
 

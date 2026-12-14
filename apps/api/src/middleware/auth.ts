@@ -1,3 +1,4 @@
+import { RequestAnswered } from './answered.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
@@ -73,7 +74,7 @@ export async function authenticateToken(
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     reply.code(401).send({ error: 'Missing or invalid Authorization header' });
-    throw new Error('Unauthorized');
+    throw new RequestAnswered('Unauthorized');
   }
 
   const token = authHeader.slice(7);
@@ -117,7 +118,7 @@ export async function authenticateToken(
 
     if (userContext.passwordChangeRequired && !allowedWhilePasswordChangeRequired(request.method, request.routeOptions?.url)) {
       reply.code(403).send({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
-      throw new Error('Password change required');
+      throw new RequestAnswered('Password change required');
     }
 
     // Attach to request for downstream use
@@ -127,10 +128,12 @@ export async function authenticateToken(
 
     return userContext;
   } catch (error) {
-    if (reply.sent) throw error; // already answered (password change required)
+    // Already answered (password change required). Not reply.sent: an async onSend hook keeps it
+    // false until the answer is written, and answering again would replace the 403 with a 401.
+    if (error instanceof RequestAnswered || reply.sent) throw error;
     request.log.warn({ error }, 'Token verification failed');
     reply.code(401).send({ error: 'Invalid or expired token' });
-    throw new Error('Unauthorized');
+    throw new RequestAnswered('Unauthorized');
   }
 }
 
@@ -161,7 +164,7 @@ export function requirePermission(permission: string) {
     const user = await authenticateToken(request, reply);
     if (!user.permissions.includes(permission)) {
       reply.code(403).send({ error: 'Insufficient permissions' });
-      throw new Error('Forbidden');
+      throw new RequestAnswered('Forbidden');
     }
   };
 }
@@ -173,7 +176,7 @@ export function requireAnyPermission(...permissions: string[]) {
     const user = await authenticateToken(request, reply);
     if (!permissions.some((p) => user.permissions.includes(p))) {
       reply.code(403).send({ error: 'Insufficient permissions' });
-      throw new Error('Forbidden');
+      throw new RequestAnswered('Forbidden');
     }
   };
 }
@@ -183,7 +186,7 @@ export function requireRole(role: string) {
     const user = await authenticateToken(request, reply);
     if (!user.roles.includes(role)) {
       reply.code(403).send({ error: 'Insufficient role' });
-      throw new Error('Forbidden');
+      throw new RequestAnswered('Forbidden');
     }
   };
 }

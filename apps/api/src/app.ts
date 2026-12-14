@@ -25,6 +25,7 @@ import { consolidationReportingIntegrationsRoutes } from './modules/consolidatio
 import { notificationRoutes } from './modules/notifications/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
+import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError } from './utils/request-validation.js';
 import { RequestMetrics, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed, type Family } from './services/metrics.js';
 
@@ -105,8 +106,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const requestMetrics = new RequestMetrics();
   // Recorded as the response is sent (onSend), not after it (onResponse): the database plugin's
   // onResponse hook hands the connection back first, and a request must count even if that fails.
-  // Synchronous on purpose: an async hook defers the write by a tick, and code that sends a reply
-  // and then throws (the access checks) would see the status rewritten in that gap.
+  // Synchronous: recording is instant, so there is no reason to hold the write back. (An async hook
+  // once let a second answer replace the access checks' 403; see middleware/answered.ts.)
   fastify.addHook('onSend', (request, reply, payload, done) => {
     const route = routeLabel(request.routeOptions?.url);
     if (route !== '/metrics') requestMetrics.record(request.method, route, reply.statusCode, reply.elapsedTime / 1000);
@@ -152,6 +153,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // Error handler. Set before the routes are registered: a plugin keeps the
   // handler in force when it is registered, so one set afterwards never runs.
   fastify.setErrorHandler((error: unknown, request, reply) => {
+    // A check already answered the request (middleware/answered.ts): nothing more to send.
+    if (error instanceof RequestAnswered) return;
     // A route's zod schema (validatorCompiler) refused the request: answer as parseRequest does.
     if (hasZodFastifySchemaValidationErrors(error)) {
       const part = (error as { validationContext?: string }).validationContext ?? 'body';

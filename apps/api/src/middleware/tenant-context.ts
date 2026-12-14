@@ -1,3 +1,4 @@
+import { RequestAnswered } from './answered.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { UUID } from '@impact-erp/domain';
 import { setDbTenantContext } from '../plugins/database.js';
@@ -33,12 +34,12 @@ export async function requireTenantContext(
 
   if (!user) {
     reply.code(401).send({ error: 'Authentication required' });
-    throw new Error('Unauthorized');
+    throw new RequestAnswered('Unauthorized');
   }
 
   if (!user.tenantId) {
     reply.code(403).send({ error: 'Tenant context required' });
-    throw new Error('Tenant context required');
+    throw new RequestAnswered('Tenant context required');
   }
 
   request.tenantContext = { tenantId: user.tenantId, entityId: user.entityId ?? null, userId: user.userId };
@@ -64,7 +65,7 @@ export async function requireCurrentAccess(request: FastifyRequest, reply: Fasti
   const user = (request as any).user;
   if (!user?.tenantId) {
     reply.code(401).send({ error: 'Authentication required' });
-    throw new Error('Unauthorized');
+    throw new RequestAnswered('Unauthorized');
   }
   if (!accessChecked.has(request)) await checkAccess(request, reply, request.server.pg.system, user);
 }
@@ -76,7 +77,7 @@ async function checkAccess(
   const access = await currentAccess(db, user.userId, user.tenantId, user.passwordChangeRequired === true);
   if ('problem' in access) {
     reply.code(401).send({ error: access.problem, sessionEnded: true });
-    throw new Error('Session ended');
+    throw new RequestAnswered('Session ended');
   }
   setCurrentGrants(request, access);
   accessChecked.add(request);
@@ -139,7 +140,7 @@ export async function requireEntityContext(
 
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entityId)) {
     reply.code(404).send({ error: 'Legal entity not found' });
-    throw new Error('Entity not found');
+    throw new RequestAnswered('Entity not found');
   }
 
   const result = await request.server.pg.query(
@@ -148,7 +149,7 @@ export async function requireEntityContext(
   );
   if (result.rows.length === 0) {
     reply.code(404).send({ error: 'Legal entity not found' });
-    throw new Error('Entity not found');
+    throw new RequestAnswered('Entity not found');
   }
   ctx.entityId = entityId as UUID;
   setDbTenantContext(ctx.tenantId, entityId);
