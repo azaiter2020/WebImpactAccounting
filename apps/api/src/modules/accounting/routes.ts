@@ -106,7 +106,8 @@ type JournalDraft = z.infer<typeof JournalDraftSchema>;
 /** The journal version the client loaded. A change since then means 409, not a silent overwrite. */
 const expectedVersion = z.number().int().positive();
 const UpdateJournalSchema = JournalDraftSchema.extend({ expectedVersion });
-const VersionConflictSchema = z.object({ error: z.string(), currentVersion: z.number().int() });
+// currentVersion only on a version conflict; a 409 the database raises (closed period, account refused) has just the error.
+const VersionConflictSchema = z.object({ error: z.string(), currentVersion: z.number().int().optional() });
 
 function versionConflict(expected: number, current: number) {
   return {
@@ -624,7 +625,8 @@ export async function accountingRoutes(fastify: any) {
 
     for (const line of lines) {
       const accountCheck = await fastify.pg.query(
-        `SELECT a.id, a.code, a.is_active, a.blocked_for_posting, a.active_from, a.active_to, a.currency_restriction
+        `SELECT a.id, a.code, a.is_active, a.blocked_for_posting, a.active_from::text AS active_from, a.active_to::text AS active_to,
+                a.currency_restriction
          FROM account a
          JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
          WHERE a.id = $1 AND coa.legal_entity_id = $2`,
@@ -632,10 +634,12 @@ export async function accountingRoutes(fastify: any) {
       );
       if (accountCheck.rows.length === 0) return { error: `Account ${line.accountId} not found` };
       const account = accountCheck.rows[0];
-      if (!account.is_active || account.blocked_for_posting) return { error: `Account ${line.accountId} is not postable` };
-      const accountingDateObj = new Date(accountingDate);
-      if (accountingDateObj < new Date(account.active_from) || (account.active_to && accountingDateObj > new Date(account.active_to))) {
-        return { error: `Account ${line.accountId} not active on accounting date` };
+      if (!account.is_active) return { error: `Account ${account.code} is inactive` };
+      if (account.blocked_for_posting) return { error: `Account ${account.code} is blocked for posting` };
+      // Compared as YYYY-MM-DD text, as the database trigger compares them (migration 20261214210000).
+      const day = String(accountingDate).slice(0, 10);
+      if (day < account.active_from || (account.active_to && day > account.active_to)) {
+        return { error: `Account ${account.code} is open for posting from ${account.active_from}${account.active_to ? ` to ${account.active_to}` : ''}, not on ${day}` };
       }
       if (account.currency_restriction && account.currency_restriction !== line.currency) {
         return { error: `Account ${account.code} takes only ${account.currency_restriction}, not ${line.currency}` };

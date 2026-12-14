@@ -146,6 +146,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.code(409).send({ error: String((error as { message?: unknown }).message) });
       return;
     }
+    // Posting to an inactive, blocked, out-of-dates or wrong-currency account (migration 20261214210000) raises JAP01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JAP01') {
+      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
     // A journal line naming another company's account or record (migration 20261211120000) raises JLC01.
     if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JLC01') {
       reply.code(400).send({ error: String((error as { message?: unknown }).message) });
