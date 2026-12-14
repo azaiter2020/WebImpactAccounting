@@ -106,6 +106,7 @@ export const ACTION_PERMISSIONS = {
   manageWarehouses: 'inventory.warehouse.manage',
   createAsset: 'assets.asset.create',
   manageAssetCategories: 'assets.category.manage',
+  disposeAsset: 'assets.asset.dispose',
   manageProjects: 'projects.project.manage',
   readPayroll: 'payroll.run.read',
   managePayrollAccounts: 'payroll.accounts.manage',

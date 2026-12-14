@@ -9,6 +9,7 @@ import { withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
 import { reconcileAssets } from './asset-reconciliation.js';
 import { payrollRoutes } from './payroll-routes.js';
+import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -23,6 +24,8 @@ const AssetCategorySchema = z.object({
   assetAccountId: z.string().uuid().optional(),
   accumulatedDepreciationAccountId: z.string().uuid().optional(),
   depreciationExpenseAccountId: z.string().uuid().optional(),
+  /** Gain or loss on disposal: a revenue or expense account. */
+  disposalAccountId: z.string().uuid().optional(),
 });
 
 const AssetSchema = z.object({
@@ -232,6 +235,8 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       const body = parseRequest(AssetCategorySchema, request.body);
       const accountProblem = await categoryAccountsProblem(fastify.pg, request.params.entityId, body);
       if (accountProblem) return reply.code(400).send({ error: accountProblem });
+      const disposalProblem = body.disposalAccountId ? await disposalAccountProblem(fastify.pg, request.params.entityId, body.disposalAccountId) : null;
+      if (disposalProblem) return reply.code(400).send({ error: disposalProblem });
       const declining = body.depreciationMethod === 'DECLINING_BALANCE';
       if (!declining && body.decliningBalanceFactor !== undefined) {
         return reply.code(400).send({ error: 'decliningBalanceFactor applies only to DECLINING_BALANCE' });
@@ -240,14 +245,14 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         `INSERT INTO asset_category (
           tenant_id, legal_entity_id, code, name, depreciation_method,
           useful_life_months, residual_value_method, asset_account_id,
-          accumulated_depreciation_account_id, depreciation_expense_account_id, declining_balance_factor
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-        RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, is_active`,
+          accumulated_depreciation_account_id, depreciation_expense_account_id, declining_balance_factor, disposal_account_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, disposal_account_id, is_active`,
         [
           request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
           body.depreciationMethod, body.usefulLifeMonths, body.residualValueMethod,
           body.assetAccountId || null, body.accumulatedDepreciationAccountId || null,
-          body.depreciationExpenseAccountId || null, declining ? body.decliningBalanceFactor ?? 2 : null,
+          body.depreciationExpenseAccountId || null, declining ? body.decliningBalanceFactor ?? 2 : null, body.disposalAccountId ?? null,
         ]
       );
       reply.code(201).send(result.rows[0]);
@@ -285,7 +290,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, depreciation_method, useful_life_months, declining_balance_factor,
-                asset_account_id, accumulated_depreciation_account_id, depreciation_expense_account_id, is_active
+                asset_account_id, accumulated_depreciation_account_id, depreciation_expense_account_id, disposal_account_id, is_active
          FROM asset_category WHERE legal_entity_id = $1 ORDER BY code`,
         [request.params.entityId]
       );
@@ -308,7 +313,8 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     async (request: any) => {
       const result = await fastify.pg.query(
         `SELECT id, asset_number, name, acquisition_date, acquisition_cost,
-                accumulated_depreciation, residual_value, current_book_value, status
+                accumulated_depreciation, residual_value, current_book_value, status,
+                disposal_date::text AS disposal_date, disposal_proceeds, disposal_gain_loss
          FROM fixed_asset WHERE legal_entity_id = $1 ORDER BY asset_number`,
         [request.params.entityId]
       );
@@ -465,6 +471,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   );
 
   await payrollRoutes(fastify);
+  await assetDisposalRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/projects',

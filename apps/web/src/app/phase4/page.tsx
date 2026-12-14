@@ -2,7 +2,7 @@
 
 import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { AssetLedgerPanel, CategoriesPanel } from '../../components/AssetWork';
+import { AssetLedgerPanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { EmptyState } from '../../components/EmptyState';
 import { useLocale } from '../../components/LocaleProvider';
@@ -39,6 +39,7 @@ export default function PhaseFourPage() {
   const [projects, setProjects] = useState<SummaryItem[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [disposing, setDisposing] = useState<string | null>(null);
   const [categories, setCategories] = useState<AssetCategory[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [asOf, setAsOf] = useState(today);
@@ -165,8 +166,10 @@ export default function PhaseFourPage() {
   }
 
   const bookValue = assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0);
-  const cost = assets.reduce((sum, asset) => sum + Number(asset['acquisition_cost'] || 0), 0);
+  const cost = assets.filter((asset) => asset.status !== 'DISPOSED').reduce((sum, asset) => sum + Number(asset['acquisition_cost'] || 0), 0);
   const mayAddAsset = can(access, 'createAsset');
+  const mayDispose = can(access, 'disposeAsset');
+  const disposingAsset = assets.find((a) => a.id === disposing);
   const mayManageProjects = can(access, 'manageProjects');
   const addButton = (label: string) => !adding && (
     <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
@@ -229,6 +232,11 @@ export default function PhaseFourPage() {
                 </form>
               </section>
             )}
+            {disposingAsset && entityId && (
+              <DisposeForm token={token} entityId={entityId} accounts={accounts} notify={notify}
+                asset={{ id: disposingAsset.id, assetNumber: text(disposingAsset['asset_number']), name: text(disposingAsset.name), bookValue: text(disposingAsset['current_book_value']) }}
+                onClose={() => setDisposing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
+            )}
             <section className="panel">
               <h2>{t('p4.register')}</h2>
               {assets.length === 0 ? (
@@ -238,7 +246,7 @@ export default function PhaseFourPage() {
               ) : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('p4.col.acquired')}</th><th className="number">{t('p4.cost')}</th><th className="number">{t('p4.col.depreciation')}</th><th className="number">{t('p4.bookValue')}</th><th>{t('p4.col.status')}</th></tr></thead>
+                    <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('p4.col.acquired')}</th><th className="number">{t('p4.cost')}</th><th className="number">{t('p4.col.depreciation')}</th><th className="number">{t('p4.bookValue')}</th><th>{t('p4.col.status')}</th>{mayDispose && <th><span className="visually-hidden">{t('p4.disp.actions')}</span></th>}</tr></thead>
                     <tbody>
                       {assets.map((a) => {
                         const status = text(a.status);
@@ -253,7 +261,19 @@ export default function PhaseFourPage() {
                             <td className="number">{amount(a['acquisition_cost'])}</td>
                             <td className="number">{amount(a['accumulated_depreciation'])}</td>
                             <td className="number">{amount(a['current_book_value'])}</td>
-                            <td><span className={`state ${tone}`}>{label}</span></td>
+                            <td>
+                              <span className={`state ${tone}`}>{label}</span>
+                              {status === 'DISPOSED' && a['disposal_date'] ? <span className="muted"> {t('p4.disp.on', { date: text(a['disposal_date']) })}</span> : null}
+                            </td>
+                            {mayDispose && (
+                              <td className="nowrap">
+                                {(status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && (
+                                  <button className="button secondary" type="button" onClick={() => { setDisposing(a.id); setAdding(false); setMessage(null); }}>
+                                    {t('p4.disp.button')}
+                                  </button>
+                                )}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}

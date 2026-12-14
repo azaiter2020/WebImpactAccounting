@@ -4,9 +4,11 @@ import { Plus } from 'lucide-react';
 import { FormEvent, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import {
-  CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, assetSideState, blankCategory, categoryRequest, createCategory,
-  type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm,
+  CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, DISPOSAL_ACCOUNT_TYPES, assetSideState, blankCategory, categoryRequest, createCategory,
+  disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount,
+  type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm, type DisposalForm,
 } from '../lib/assets';
+import { today } from '../lib/reconciliation';
 import { accountName, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
 import { useLocale } from './LocaleProvider';
@@ -30,6 +32,23 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const set = (change: Partial<CategoryForm>) => setForm((f) => (f ? { ...f, ...change } : f));
+  const disposalAccounts = (accounts ?? []).filter((a) => a.isActive && (DISPOSAL_ACCOUNT_TYPES as readonly string[]).includes(a.accountType));
+  const [editingDisposal, setEditingDisposal] = useState<{ categoryId: string; accountId: string } | null>(null);
+
+  async function saveDisposal() {
+    if (!editingDisposal) return;
+    setBusy(true);
+    try {
+      const saved = await setCategoryDisposalAccount(token, entityId, editingDisposal.categoryId, editingDisposal.accountId || null);
+      notify(t('p4.cat.disposalSaved', { code: saved.code }), true);
+      setEditingDisposal(null);
+      await onChanged();
+    } catch (e) {
+      notify(e instanceof Error && e.message ? e.message : t('p4.cat.failed'), false);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,6 +103,13 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
               </select>
             </div>
           ))}
+          <div className="field">
+            <label htmlFor="cat-disposalAccountId">{t('p4.cat.disposal')}</label>
+            <select id="cat-disposalAccountId" value={form.disposalAccountId} onChange={(e) => set({ disposalAccountId: e.target.value })}>
+              <option value="">{t('p4.cat.disposalLater')}</option>
+              {disposalAccounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+            </select>
+          </div>
           {problem && <p className="error full-line" role="alert">{problem}</p>}
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('p4.cat.save')}</button>
@@ -96,12 +122,14 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>{t('p4.cat.code')}</th><th>{t('p4.cat.name')}</th><th>{t('p4.cat.colMethod')}</th><th>{t('p4.cat.colLife')}</th><th>{t('p4.cat.asset')}</th></tr>
+              <tr><th>{t('p4.cat.code')}</th><th>{t('p4.cat.name')}</th><th>{t('p4.cat.colMethod')}</th><th>{t('p4.cat.colLife')}</th><th>{t('p4.cat.asset')}</th><th>{t('p4.cat.disposal')}</th></tr>
             </thead>
             <tbody>
               {categories.map((c) => {
                 const complete = c.asset_account_id && c.accumulated_depreciation_account_id && c.depreciation_expense_account_id;
                 const asset = (accounts ?? []).find((a) => a.id === c.asset_account_id);
+                const disposal = (accounts ?? []).find((a) => a.id === c.disposal_account_id);
+                const editing = editingDisposal?.categoryId === c.id ? editingDisposal : null;
                 return (
                   <tr key={c.id}>
                     <td><span className="account-code">{c.code}</span></td>
@@ -109,6 +137,28 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                     <td>{(DEPRECIATION_METHODS as readonly string[]).includes(c.depreciation_method) ? t(`p4.cat.method.${c.depreciation_method}`) : c.depreciation_method}</td>
                     <td>{t('p4.cat.months', { n: c.useful_life_months })}</td>
                     <td>{complete ? (asset ? accountName(asset, locale) : '') : <span className="state tone-warning">{t('p4.cat.noAccounts')}</span>}</td>
+                    <td>
+                      {editing ? (
+                        <span className="row-actions">
+                          <select aria-label={t('p4.cat.disposalFor', { code: c.code })} value={editing.accountId} autoFocus
+                            onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value })}>
+                            <option value="">{t('p4.cat.disposalNone')}</option>
+                            {disposalAccounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                          </select>
+                          <button className="button" type="button" disabled={busy} onClick={() => void saveDisposal()}>{t('p4.cat.disposalSave')}</button>
+                          <button className="button secondary" type="button" onClick={() => setEditingDisposal(null)}>{t('p4.cancel')}</button>
+                        </span>
+                      ) : (
+                        <span className="row-actions">
+                          {disposal ? accountName(disposal, locale) : <span className="muted">{t('p4.cat.disposalNone')}</span>}
+                          {canManage && (
+                            <button className="button secondary" type="button" onClick={() => setEditingDisposal({ categoryId: c.id, accountId: c.disposal_account_id ?? '' })}>
+                              {disposal ? t('p4.cat.disposalChange') : t('p4.cat.disposalSet')}
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -183,6 +233,71 @@ function SideTable({ title, side }: { title: string; side: AssetReconciliationSi
         </>
       )}
     </>
+  );
+}
+
+export type DisposableAsset = { id: string; assetNumber: string; name: string; bookValue: string };
+
+/** Selling or writing off one asset: the date, what it fetched and where that went; shows the gain or loss. */
+export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, onClose }: {
+  token: string | null; entityId: string; asset: DisposableAsset; accounts: Account[] | null;
+  notify: Notify; onDone: () => Promise<void>; onClose: () => void;
+}) {
+  const [form, setForm] = useState<DisposalForm>({ disposalDate: today(), proceeds: '', proceedsAccountId: '' });
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { t, locale } = useLocale();
+  const set = (change: Partial<DisposalForm>) => setForm((f) => ({ ...f, ...change }));
+  const result = disposalGainLoss(asset.bookValue, form.proceeds);
+  const selling = Number(form.proceeds) > 0;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const request = disposalRequest(form);
+    if ('problem' in request) { setProblem(t(`p4.disp.problem.${request.problem}`)); return; }
+    setProblem('');
+    setBusy(true);
+    try {
+      const done = await disposeAsset(token, entityId, asset.id, request.body);
+      const gain = Number(done.disposal_gain_loss);
+      notify(t(gain < 0 ? 'p4.disp.doneLoss' : 'p4.disp.doneGain', { number: asset.assetNumber, amount: formatAmount(Math.abs(gain)) }), true);
+      onClose();
+      await onDone();
+    } catch (e) {
+      setProblem(e instanceof Error && e.message ? e.message : t('p4.disp.failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>{t('p4.disp.title', { number: asset.assetNumber, name: asset.name })}</h2>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate>
+        <p className="muted full-line">{t('p4.disp.intro', { amount: formatAmount(asset.bookValue) })}</p>
+        <div className="field"><label htmlFor="disp-date">{t('p4.disp.date')}</label><input id="disp-date" type="date" value={form.disposalDate} onChange={(e) => set({ disposalDate: e.target.value })} autoFocus /></div>
+        <div className="field"><label htmlFor="disp-proceeds">{t('p4.disp.proceeds')}</label><input id="disp-proceeds" type="number" min="0" step="0.01" placeholder="0" value={form.proceeds} onChange={(e) => set({ proceeds: e.target.value })} /></div>
+        <div className="field">
+          <label htmlFor="disp-account">{t('p4.disp.account')}</label>
+          <select id="disp-account" value={form.proceedsAccountId} disabled={!selling} onChange={(e) => set({ proceedsAccountId: e.target.value })}>
+            <option value="">{selling ? t('fx.chooseAccount') : t('p4.disp.writeOff')}</option>
+            {(accounts ?? []).filter((a) => a.isActive && a.accountType === 'ASSET').map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          </select>
+        </div>
+        {result !== null && (
+          <p className="full-line">
+            <span className={`state ${result < 0 ? 'tone-warning' : 'tone-success'}`}>
+              {t(result < 0 ? 'p4.disp.loss' : 'p4.disp.gain', { amount: formatAmount(Math.abs(result)) })}
+            </span>
+          </p>
+        )}
+        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{selling ? t('p4.disp.sell') : t('p4.disp.writeOffButton')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+        </div>
+      </form>
+    </section>
   );
 }
 

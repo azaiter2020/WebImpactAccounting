@@ -30,6 +30,8 @@ export type AssetCategory = {
   asset_account_id: string | null;
   accumulated_depreciation_account_id: string | null;
   depreciation_expense_account_id: string | null;
+  /** Gain or loss on disposal; needed before an asset of the category is disposed of. */
+  disposal_account_id: string | null;
   is_active: boolean;
 };
 
@@ -47,11 +49,13 @@ export type CategoryForm = {
   assetAccountId: string;
   accumulatedDepreciationAccountId: string;
   depreciationExpenseAccountId: string;
+  /** Optional: gain or loss on disposal (revenue or expense). */
+  disposalAccountId: string;
 };
 
 export const blankCategory = (): CategoryForm => ({
   code: '', name: '', depreciationMethod: 'STRAIGHT_LINE', usefulLifeMonths: '', decliningBalanceFactor: '2',
-  assetAccountId: '', accumulatedDepreciationAccountId: '', depreciationExpenseAccountId: '',
+  assetAccountId: '', accumulatedDepreciationAccountId: '', depreciationExpenseAccountId: '', disposalAccountId: '',
 });
 
 export type CategoryProblem = 'code' | 'name' | 'life' | 'factor' | 'accounts' | 'sameAccount';
@@ -77,6 +81,7 @@ export function categoryRequest(form: CategoryForm): { body: Record<string, unkn
       assetAccountId: form.assetAccountId,
       accumulatedDepreciationAccountId: form.accumulatedDepreciationAccountId,
       depreciationExpenseAccountId: form.depreciationExpenseAccountId,
+      ...(form.disposalAccountId ? { disposalAccountId: form.disposalAccountId } : {}),
     },
   };
 }
@@ -131,4 +136,45 @@ const isZero = (amount: string) => Number(amount) === 0;
 export function assetSideState(side: AssetReconciliationSide): 'agrees' | 'explained' | 'unexplained' {
   if (!isZero(side.unexplained)) return 'unexplained';
   return isZero(side.difference) ? 'agrees' : 'explained';
+}
+
+/** The account types that take a gain or loss on disposal. */
+export const DISPOSAL_ACCOUNT_TYPES = ['REVENUE', 'EXPENSE'] as const;
+
+export async function setCategoryDisposalAccount(
+  token: string | null, entityId: string, categoryId: string, disposalAccountId: string | null, fetcher: Fetch = fetch
+): Promise<AssetCategory> {
+  const response = await fetcher(`${base(entityId)}/asset-categories/${encodeURIComponent(categoryId)}`, {
+    method: 'PATCH', headers: headers(token, true), body: JSON.stringify({ disposalAccountId }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to change the category');
+  return response.json();
+}
+
+/** Selling (proceeds into an account) or writing off (no proceeds) an asset, as typed. */
+export type DisposalForm = { disposalDate: string; proceeds: string; proceedsAccountId: string };
+
+export function disposalRequest(form: DisposalForm): { body: Record<string, unknown> } | { problem: 'date' | 'proceeds' | 'account' } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.disposalDate)) return { problem: 'date' };
+  const proceeds = form.proceeds.trim() === '' ? 0 : Number(form.proceeds);
+  if (!Number.isFinite(proceeds) || proceeds < 0) return { problem: 'proceeds' };
+  if (proceeds > 0 && !form.proceedsAccountId) return { problem: 'account' };
+  return { body: { disposalDate: form.disposalDate, proceeds, ...(proceeds > 0 ? { proceedsAccountId: form.proceedsAccountId } : {}) } };
+}
+
+/** The gain (positive) or loss (negative) the disposal would show, from the book value now. */
+export function disposalGainLoss(bookValue: string | number, proceeds: string): number | null {
+  const p = proceeds.trim() === '' ? 0 : Number(proceeds);
+  if (!Number.isFinite(p) || p < 0) return null;
+  return (Math.round(p * 10000) - Math.round(Number(bookValue) * 10000)) / 10000;
+}
+
+export async function disposeAsset(
+  token: string | null, entityId: string, assetId: string, body: Record<string, unknown>, fetcher: Fetch = fetch
+): Promise<{ status: string; disposal_gain_loss: string; disposal_journal_number: string | null }> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/disposal`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to dispose of the asset');
+  return response.json();
 }

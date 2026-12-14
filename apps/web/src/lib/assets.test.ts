@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assetSideState, blankCategory, categoryRequest, loadAssetReconciliation, type AssetReconciliationSide, type CategoryForm } from './assets';
+import {
+  assetSideState, blankCategory, categoryRequest, disposalGainLoss, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
+  type AssetReconciliationSide, type CategoryForm,
+} from './assets';
 
 const side = (over: Partial<AssetReconciliationSide>): AssetReconciliationSide => ({
   register: '0', ledgerBalance: '0', difference: '0.0000', accounts: [], unassigned: '0', otherEntries: [], otherEntriesTotal: '0',
@@ -43,5 +46,29 @@ describe('asset reconciliation', () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ asOfDate: '2026-12-31' }), { status: 200 }));
     await loadAssetReconciliation('t', 'e', '2026-12-31', fetcher as unknown as typeof fetch);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e/asset-reconciliation?asOfDate=2026-12-31', expect.anything());
+  });
+});
+
+describe('asset disposals', () => {
+  it('sends a sale with its account, a write-off without one', () => {
+    expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '3500', proceedsAccountId: 'bank' }))
+      .toEqual({ body: { disposalDate: '2026-12-31', proceeds: 3500, proceedsAccountId: 'bank' } });
+    expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '', proceedsAccountId: 'bank' }))
+      .toEqual({ body: { disposalDate: '2026-12-31', proceeds: 0 } });
+    expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '10', proceedsAccountId: '' })).toEqual({ problem: 'account' });
+    expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '-1', proceedsAccountId: 'b' })).toEqual({ problem: 'proceeds' });
+    expect(disposalRequest({ disposalDate: '', proceeds: '', proceedsAccountId: '' })).toEqual({ problem: 'date' });
+  });
+
+  it('shows the gain or loss against book value', () => {
+    expect(disposalGainLoss('3400.0000', '3500')).toBe(100);
+    expect(disposalGainLoss('1133.3300', '')).toBe(-1133.33);
+    expect(disposalGainLoss('10', 'x')).toBeNull();
+  });
+
+  it('sends the category disposal account as a PATCH', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'c1', disposal_account_id: 'gl' }), { status: 200 }));
+    await setCategoryDisposalAccount('t', 'ent', 'c1', 'gl', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/ent/asset-categories/c1', expect.objectContaining({ method: 'PATCH', body: '{"disposalAccountId":"gl"}' }));
   });
 });
