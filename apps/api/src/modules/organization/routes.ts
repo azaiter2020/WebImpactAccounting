@@ -58,6 +58,22 @@ const CreateDimensionSchema = z.object({
   departmentId: z.guid().optional().nullable(),
 });
 
+const UpdateBranchSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().max(255).nullable().optional(),
+  address: z.record(z.string(), z.unknown()).optional(),
+  /** false retires the branch: no new postings name it (journal lines keep it). */
+  isActive: z.boolean().optional(),
+}).refine((b) => Object.keys(b).length > 0, { message: 'Nothing to change' });
+
+const UpdateDimensionSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().max(255).nullable().optional(),
+  code: z.string().trim().max(50).nullable().optional(),
+  departmentId: z.guid().nullable().optional(),
+  isActive: z.boolean().optional(),
+}).refine((b) => Object.keys(b).length > 0, { message: 'Nothing to change' });
+
 const DimensionParamsSchema = z.object({
   entityId: z.guid(),
   id: z.guid(),
@@ -509,6 +525,41 @@ export async function organizationRoutes(fastify: any) {
     });
   });
 
+  // Rename, re-address, retire (isActive false) or bring back a branch.
+  fastify.patch('/entities/:entityId/branches/:id', {
+    schema: {
+      params: BranchParamsSchema,
+      body: UpdateBranchSchema,
+      response: {
+        200: z.object({ id: z.string().uuid(), name: z.string(), nameAr: z.string().nullable(), isActive: z.boolean() }),
+        404: z.object({ error: z.string() }),
+      },
+      tags: ['Branches'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('organization.branch.update')],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const body = request.body;
+    const sets: string[] = [];
+    const params: unknown[] = [id, entityId];
+    const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
+    if (body.name !== undefined) set('name', body.name);
+    if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+    if (body.address !== undefined) set('address', JSON.stringify(body.address));
+    if (body.isActive !== undefined) set('is_active', body.isActive);
+    const result = await fastify.pg.query(
+      `UPDATE branch SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 AND legal_entity_id = $2 RETURNING id, name, name_ar, is_active`,
+      params
+    );
+    if (result.rows.length === 0) {
+      reply.code(404).send({ error: 'Branch not found' });
+      return;
+    }
+    const row = result.rows[0];
+    reply.send({ id: row.id, name: row.name, nameAr: row.name_ar, isActive: row.is_active });
+  });
+
   // ==================== DEPARTMENTS / COST CENTERS / PROFIT CENTERS ====================
 
   // Generic dimension CRUD - using a factory function
@@ -686,6 +737,83 @@ export async function organizationRoutes(fastify: any) {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       });
+    });
+
+    // Update: rename, recode, move to another department, retire (isActive false) or bring back.
+    fastify.patch(`/entities/:entityId/${dim.table}s/:id`, {
+      schema: {
+        params: DimensionParamsSchema,
+        body: UpdateDimensionSchema,
+        response: {
+          200: z.object({
+            id: z.string().uuid(), name: z.string(), nameAr: z.string().nullable(), code: z.string().nullable(),
+            departmentId: z.string().uuid().nullable(), isActive: z.boolean(),
+          }),
+          400: z.object({ error: z.string() }),
+          404: z.object({ error: z.string() }),
+          409: z.object({ error: z.string() }),
+        },
+        tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.update')],
+    }, async (request, reply) => {
+      const { entityId, id } = request.params;
+      const body = request.body;
+      if (body.code !== undefined && dim.codeRequired && !body.code) {
+        reply.code(400).send({ error: `A ${dim.label.toLowerCase()} needs a code` });
+        return;
+      }
+      if (body.departmentId !== undefined && body.departmentId !== null && !dim.departmentColumn) {
+        reply.code(400).send({ error: `${dim.label}s have no department` });
+        return;
+      }
+      type Outcome = { status: number; body: Record<string, unknown> };
+      const outcome: Outcome = await fastify.pg.transaction(async (client: Queryable) => {
+        const found = await client.query(`SELECT id FROM ${dim.table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [id, entityId]);
+        if (found.rows.length === 0) return { status: 404, body: { error: `${dim.label} not found` } };
+        if (body.departmentId && dim.departmentColumn) {
+          const department = await client.query('SELECT 1 FROM department WHERE id = $1 AND legal_entity_id = $2', [body.departmentId, entityId]);
+          if (department.rows.length === 0) return { status: 400, body: { error: "The department is not one of this company's departments" } };
+          if (dim.table === 'department') {
+            // Not under itself or one of its own sub-departments.
+            const below = await client.query(
+              `WITH RECURSIVE tree AS (SELECT id FROM department WHERE id = $1
+                 UNION SELECT d.id FROM department d JOIN tree t ON d.parent_id = t.id)
+               SELECT 1 FROM tree WHERE id = $2`,
+              [id, body.departmentId]
+            );
+            if (below.rows.length > 0) return { status: 400, body: { error: 'A department cannot sit under itself or one of its own sub-departments' } };
+          }
+        }
+        if (body.code) {
+          const taken = await client.query(`SELECT 1 FROM ${dim.table} WHERE legal_entity_id = $1 AND code = $2 AND id <> $3`, [entityId, body.code, id]);
+          if (taken.rows.length > 0) return { status: 409, body: { error: `${dim.label} code ${body.code} is already used` } };
+        }
+        const sets: string[] = [];
+        const params: unknown[] = [id];
+        const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
+        if (body.name !== undefined) set('name', body.name);
+        if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+        if (body.code !== undefined) set('code', body.code || null);
+        if (body.departmentId !== undefined && dim.departmentColumn) set(dim.departmentColumn, body.departmentId);
+        if (body.isActive !== undefined) set('is_active', body.isActive);
+        if (sets.length === 0) return { status: 400, body: { error: 'Nothing to change' } };
+        const row = (await client.query(
+          `UPDATE ${dim.table} SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1
+           RETURNING id, name, name_ar, code, ${dim.departmentColumn ?? 'NULL::uuid'} AS department_id, is_active`,
+          params
+        )).rows[0]!;
+        return {
+          status: 200,
+          body: { id: row['id'], name: row['name'], nameAr: row['name_ar'], code: row['code'], departmentId: row['department_id'], isActive: row['is_active'] },
+        };
+      }).catch((error: unknown) => {
+        // Two changes to the same code at once: the unique index refuses the second.
+        if ((error as { code?: string } | null)?.code === '23505') return { status: 409, body: { error: `${dim.label} code ${body.code} is already used` } };
+        throw error;
+      });
+      reply.code(outcome.status).send(outcome.body);
     });
   }
 

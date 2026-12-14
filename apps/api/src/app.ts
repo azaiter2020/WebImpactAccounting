@@ -203,6 +203,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.code(409).send({ error: String((error as { message?: unknown }).message) });
       return;
     }
+    // Posting to an inactive branch, department, cost or profit centre (migration 20261215160000) raises JDI01.
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JDI01') {
+      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
+      return;
+    }
     // Posting in an inactive company (migration 20261215140000) raises JEI01.
     if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JEI01') {
       reply.code(409).send({ error: String((error as { message?: unknown }).message) });
