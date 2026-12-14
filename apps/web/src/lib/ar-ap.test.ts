@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   MissingRateError, MissingRealizedAccountsError, autoAllocate, canPostInvoice, createSettlement, deleteInvoice, functionalTotal,
-  invoiceEditForm, invoiceFormProblem, isEditableInvoice, updateInvoice,
+  invoiceEditForm, invoiceFormProblem, isEditableInvoice, listUnmatchedReceipts, matchLineToReceipt, updateInvoice,
   invoiceRequest, invoiceTotals, listInvoices, listOpenInvoices, listSettlements, newInvoiceForm, newSettlementForm, noRate, postInvoice,
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
-  type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party,
+  type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -26,8 +26,8 @@ const filled = (over: Partial<InvoiceForm> = {}): InvoiceForm => ({
   ...newInvoiceForm('2026-12-08', 'EUR'),
   partyId: 'c1', invoiceNumber: ' INV-1 ',
   lines: [
-    { description: 'Consulting', quantity: '3', unitPrice: '0.3333', taxAmount: '', accountId: 'rev' },
-    { description: '', quantity: '1.5', unitPrice: '200', taxAmount: '33', accountId: 'rev' },
+    { description: 'Consulting', quantity: '3', unitPrice: '0.3333', taxAmount: '', accountId: 'rev', goodsReceiptId: '' },
+    { description: '', quantity: '1.5', unitPrice: '200', taxAmount: '33', accountId: 'rev', goodsReceiptId: '' },
   ],
   taxAccountId: 'vat',
   ...over,
@@ -50,7 +50,7 @@ describe('invoices', () => {
     expect(invoiceFormProblem(filled({ dueDate: '2026-12-01' }), 'ar', parties, 'USD')).toMatch(/due date/);
     expect(invoiceFormProblem(filled({ taxAccountId: '' }), 'ar', parties, 'USD')).toMatch(/tax account/);
     expect(invoiceFormProblem(filled({ rate: { ...noRate(), rate: '-1' } }), 'ar', parties, 'USD')).toMatch(/positive number/);
-    expect(invoiceFormProblem(filled({ lines: [{ description: '', quantity: '1', unitPrice: '10', taxAmount: '', accountId: '' }] }), 'ap', parties, 'USD'))
+    expect(invoiceFormProblem(filled({ lines: [{ description: '', quantity: '1', unitPrice: '10', taxAmount: '', accountId: '', goodsReceiptId: '' }] }), 'ap', parties, 'USD'))
       .toBe('Line 1: choose the expense account.');
   });
 
@@ -133,6 +133,43 @@ describe('receipts and payments', () => {
   });
 });
 
+describe('matching supplier invoice lines to goods receipts', () => {
+  const receipt: UnmatchedReceipt = {
+    id: 'grn-1', movement_number: 'GRN-1', movement_date: '2026-12-01', item_code: 'W', item_name: 'Widget',
+    quantity: '10.000000', unit_cost: '5.000000', value: '50.0000',
+  };
+  const blank = { description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: 'exp', goodsReceiptId: '' };
+
+  it('codes the line to GRNI for the whole quantity, keeping a typed price', () => {
+    expect(matchLineToReceipt(blank, receipt, 'grni')).toEqual({
+      description: 'GRN-1 Widget', quantity: '10', unitPrice: '5', taxAmount: '', accountId: 'grni', goodsReceiptId: 'grn-1',
+    });
+    expect(matchLineToReceipt({ ...blank, unitPrice: '5.2', description: 'Widgets' }, receipt, 'grni'))
+      .toMatchObject({ unitPrice: '5.2', description: 'Widgets', quantity: '10' });
+    // Unmatching clears the GRNI account so another is chosen; an unmatched line keeps its own.
+    expect(matchLineToReceipt(matchLineToReceipt(blank, receipt, 'grni'), null, 'grni')).toMatchObject({ goodsReceiptId: '', accountId: '' });
+    expect(matchLineToReceipt(blank, null, 'grni')).toEqual(blank);
+  });
+
+  it('sends the receipt on supplier lines only, and refuses one receipt twice', () => {
+    const line = matchLineToReceipt(blank, receipt, 'grni');
+    const form = filled({ lines: [line], taxAccountId: '' });
+    expect(invoiceRequest(form, 'ap', parties, 'USD', null).lines[0]).toMatchObject({ goodsReceiptId: 'grn-1', quantity: 10, accountId: 'grni' });
+    expect(invoiceRequest(form, 'ar', parties, 'USD', null).lines[0]).not.toHaveProperty('goodsReceiptId');
+    expect(invoiceFormProblem(filled({ lines: [line, line], taxAccountId: '' }), 'ap', parties, 'USD')).toBe('Line 2: that goods receipt is already on line 1 or above; a receipt is invoiced once.');
+  });
+
+  it('reads receipts and edits from the draft being edited', async () => {
+    const fetcher = vi.fn(async () => reply(200, { receipts: [receipt], grniAccountId: 'grni' }));
+    expect(await listUnmatchedReceipts('tok', 'e1', 'inv 1', fetcher)).toEqual({ receipts: [receipt], grniAccountId: 'grni' });
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/goods-receipts/unmatched?invoiceId=inv%201', expect.anything());
+    const matched = invoiceEditForm({ ...invoice('d2', { status: 'DRAFT' }), settlements: [], lines: [
+      { lineNumber: 1, description: null, quantity: '10.000000', unitPrice: '5.0000', taxAmount: '0.0000', lineTotal: '50.0000', accountId: 'grni', goodsReceiptId: 'grn-1', goodsReceiptNumber: 'GRN-1' },
+    ] });
+    expect(matched.lines[0]?.goodsReceiptId).toBe('grn-1');
+  });
+});
+
 describe('editing draft invoices', () => {
   const draft: InvoiceDetail = {
     ...invoice('d1', { status: 'DRAFT', journalId: null, totalFunc: null, exchangeRate: '1.08500000', exchangeRateId: 'rate-7', taxAccountId: 'vat' }),
@@ -150,8 +187,8 @@ describe('editing draft invoices', () => {
       rate: { rate: '1.085', rateId: 'rate-7', recordedRate: '1.085' },
     });
     expect(form.lines).toEqual([
-      { description: 'Consulting', quantity: '2.5', unitPrice: '400', taxAmount: '', accountId: 'rev' },
-      { description: '', quantity: '1', unitPrice: '0', taxAmount: '11', accountId: 'rev' },
+      { description: 'Consulting', quantity: '2.5', unitPrice: '400', taxAmount: '', accountId: 'rev', goodsReceiptId: '' },
+      { description: '', quantity: '1', unitPrice: '0', taxAmount: '11', accountId: 'rev', goodsReceiptId: '' },
     ]);
     const body = invoiceRequest(form, 'ar', parties, 'USD', null);
     expect(body).not.toHaveProperty('idempotencyKey');

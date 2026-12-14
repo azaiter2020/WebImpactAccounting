@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  getInventoryAccounts, inventoryState, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
+  getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
   type InventoryReconciliation, type Item, type MovementForm,
 } from './inventory';
 
@@ -30,6 +30,16 @@ describe('inventory reconciliation', () => {
     await expect(saveInventoryAccounts('tok', 'e', { grniAccountId: 'a', adjustmentAccountId: 'b' },
       (async () => json(400, { error: 'The goods received not invoiced account 5000 must be a liability account' })) as unknown as typeof fetch))
       .rejects.toThrow('must be a liability account');
+  });
+
+  it('asks for the goods received not yet invoiced as of the date', async () => {
+    const grni = { ...report({}), register: '20.0000', ledgerBalance: '25.0000', difference: '5.0000', otherEntriesTotal: '5.0000', unexplained: '0.0000' };
+    const fetcher = vi.fn(async () => json(200, grni));
+    const loaded = await loadGrniReconciliation('tok', 'e1', '2026-12-31', fetcher as unknown as typeof fetch);
+    expect(loaded?.register).toBe('20.0000');
+    expect(inventoryState(loaded!)).toBe('explained');
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/grni-reconciliation?asOfDate=2026-12-31', expect.anything());
+    expect(await loadGrniReconciliation('tok', 'e1', '2026-12-31', (async () => json(403, {})) as unknown as typeof fetch)).toBeNull();
   });
 });
 

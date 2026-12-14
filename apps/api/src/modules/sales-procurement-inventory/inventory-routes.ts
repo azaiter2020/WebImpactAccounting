@@ -47,6 +47,8 @@ const MovementSchema = z.object({
 const AccountsSchema = z.object({
   grniAccountId: z.string().uuid(),
   adjustmentAccountId: z.string().uuid(),
+  /** Purchase price variance: where a matched supplier invoice's price difference goes (an expense account). */
+  priceVarianceAccountId: z.string().uuid().nullable().optional(),
 });
 
 type Movement = z.infer<typeof MovementSchema>;
@@ -55,11 +57,12 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 
 async function readInventoryAccounts(pg: Queryable, entityId: string) {
   const row = (await pg.query('SELECT * FROM inventory_accounts WHERE legal_entity_id = $1', [entityId])).rows[0] as
-    { grni_account_id: string; adjustment_account_id: string; updated_by: string; updated_at: string } | undefined;
+    { grni_account_id: string; adjustment_account_id: string; price_variance_account_id: string | null; updated_by: string; updated_at: string } | undefined;
   if (!row) return null;
   return {
     grniAccountId: row.grni_account_id,
     adjustmentAccountId: row.adjustment_account_id,
+    priceVarianceAccountId: row.price_variance_account_id,
     updatedBy: row.updated_by,
     updatedAt: new Date(row.updated_at).toISOString(),
   };
@@ -346,13 +349,14 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       const found = await fastify.pg.query(
         `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
          WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
-        [entityId, [body.grniAccountId, body.adjustmentAccountId]]
+        [entityId, [body.grniAccountId, body.adjustmentAccountId, ...(body.priceVarianceAccountId ? [body.priceVarianceAccountId] : [])]]
       );
       const rows = found.rows as Array<{ id: string; code: string; account_type: string; is_active: boolean }>;
       const accounts = new Map(rows.map((a) => [a.id, a]));
       const checks = [
         { field: 'goods received not invoiced', id: body.grniAccountId, types: ['LIABILITY'], kind: 'a liability account' },
         { field: 'stock adjustment', id: body.adjustmentAccountId, types: ['EXPENSE', 'REVENUE'], kind: 'an expense or revenue account' },
+        ...(body.priceVarianceAccountId ? [{ field: 'purchase price variance', id: body.priceVarianceAccountId, types: ['EXPENSE'], kind: 'an expense account' }] : []),
       ];
       for (const check of checks) {
         const account = accounts.get(check.id);
@@ -363,11 +367,13 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         }
       }
       await fastify.pg.query(
-        `INSERT INTO inventory_accounts (legal_entity_id, tenant_id, grni_account_id, adjustment_account_id, updated_by)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO inventory_accounts (legal_entity_id, tenant_id, grni_account_id, adjustment_account_id, price_variance_account_id, updated_by)
+         VALUES ($1, $2, $3, $4, $6, $5)
          ON CONFLICT (legal_entity_id) DO UPDATE SET grni_account_id = EXCLUDED.grni_account_id,
-           adjustment_account_id = EXCLUDED.adjustment_account_id, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [entityId, tenantId, body.grniAccountId, body.adjustmentAccountId, userId]
+           adjustment_account_id = EXCLUDED.adjustment_account_id,
+           price_variance_account_id = CASE WHEN $7::boolean THEN EXCLUDED.price_variance_account_id ELSE inventory_accounts.price_variance_account_id END,
+           updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [entityId, tenantId, body.grniAccountId, body.adjustmentAccountId, userId, body.priceVarianceAccountId ?? null, body.priceVarianceAccountId !== undefined]
       );
       return readInventoryAccounts(fastify.pg, entityId);
     }

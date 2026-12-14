@@ -1,4 +1,4 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -11,6 +11,7 @@ import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
+import { goodsReceiptProblem, goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -39,6 +40,8 @@ const InvoiceLineSchema = z.object({
   taxCodeId: z.string().uuid().optional(),
   taxAmount: z.number().min(0).default(0),
   accountId: z.string().uuid(),
+  /** A supplier invoice line: the goods receipt it invoices, in full (its account is then goods received not invoiced). */
+  goodsReceiptId: z.string().uuid().optional(),
 });
 
 const ArInvoiceSchema = z.object({
@@ -144,6 +147,7 @@ export async function arApCashRoutes(fastify: any) {
   await arApReadRoutes(fastify);
 
   await partyRoutes(fastify);
+  await goodsReceiptRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
@@ -228,6 +232,17 @@ export async function arApCashRoutes(fastify: any) {
     return false;
   }
 
+  /** Replies 400 and returns true when a line names a goods receipt it cannot invoice (see goods-receipt-matching.ts). */
+  async function refuseGoodsReceipts(kind: 'ar' | 'ap', entityId: string, reply: FastifyReply, lines: Array<z.infer<typeof InvoiceLineSchema>>): Promise<boolean> {
+    const problem = kind === 'ar'
+      ? (lines.some((l) => l.goodsReceiptId) ? 'Only a supplier invoice line can name a goods receipt' : null)
+      : await goodsReceiptProblem(fastify.pg, entityId, lines);
+    if (!problem) return false;
+    reply.code(400).send({ error: problem });
+    return true;
+  }
+  const receiptIds = (lines: Array<{ goodsReceiptId?: string | undefined }>) => lines.flatMap((l) => (l.goodsReceiptId ? [l.goodsReceiptId] : []));
+
   async function insertInvoiceLines(
     client: any, kind: 'ar' | 'ap', invoiceId: string,
     lines: Array<z.infer<typeof InvoiceLineSchema>>, lineAmounts: ReturnType<typeof invoiceTotals>['lineAmounts'],
@@ -238,12 +253,13 @@ export async function arApCashRoutes(fastify: any) {
       await client.query(
         `INSERT INTO ${table}_line (
           invoice_id, line_number, description, quantity, unit_price,
-          tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id' : 'expense_account_id'}
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id' : 'expense_account_id, goods_receipt_id'}
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${kind === 'ar' ? '' : ',$10'})`,
         [
           invoiceId, index + 1, line.description || null, line.quantity,
           line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
           Money.toString(lineAmounts[index]!.total), line.accountId,
+          ...(kind === 'ar' ? [] : [line.goodsReceiptId ?? null]),
         ]
       );
     }
@@ -268,6 +284,7 @@ export async function arApCashRoutes(fastify: any) {
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
     if (await refuseInvoiceRecords(kind, request, reply, body)) return;
+    if (await refuseGoodsReceipts(kind, request.params.entityId, reply, body.lines)) return;
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
@@ -279,6 +296,7 @@ export async function arApCashRoutes(fastify: any) {
           [request.params.entityId, body.idempotencyKey]
         );
         if (existing.rows.length > 0) return existing.rows[0];
+        await lockReceipts(client, request.params.entityId, null, receiptIds(body.lines));
         const header = kind === 'ar'
           ? await client.query(
             `INSERT INTO ar_invoice (
@@ -326,12 +344,14 @@ export async function arApCashRoutes(fastify: any) {
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
     if (await refuseInvoiceRecords(kind, request, reply, body)) return;
+    if (await refuseGoodsReceipts(kind, request.params.entityId, reply, body.lines)) return;
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
       await fastify.pg.transaction(async (client: any) => {
         await lockDraftInvoice(client, kind, request);
+        await lockReceipts(client, request.params.entityId, request.params.id, receiptIds(body.lines));
         await client.query(
           `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = $3, invoice_date = $4, due_date = $5,
              currency = $6, subtotal = $7, tax_amount = $8, total_amount = $9, tax_account_id = $10,
@@ -404,7 +424,7 @@ export async function arApCashRoutes(fastify: any) {
 
       const accountColumn = kind === 'ar' ? 'revenue_account_id' : 'expense_account_id';
       const lines = (await fastify.pg.query(
-        `SELECT ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
+        `SELECT line_number, ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
         [invoice.id]
       )).rows;
       // The income/expense side: each line's net amount, then the tax.
@@ -420,9 +440,23 @@ export async function arApCashRoutes(fastify: any) {
         accountId: invoice.party_account_id, side: kind === 'ar' ? 'debit' : 'credit',
         txn: invoice.total_amount, func: valued.total, ...party,
       };
-      const others: PostingLine[] = amounts.map((a, index) => ({
+      let others: PostingLine[] = amounts.map((a, index) => ({
         accountId: a.accountId, side: kind === 'ar' ? 'credit' : 'debit', txn: a.txn, func: valued.lines[index]!, ...party,
       }));
+      if (kind === 'ap') {
+        // A line matched to a goods receipt clears GRNI at the value received; the rest is price variance.
+        const matched = await matchedReceipts(fastify.pg, request.params.entityId, invoice.id);
+        if (matched.byLine.size > 0) {
+          others = others.flatMap((line, index) => {
+            const received = index < lines.length ? matched.byLine.get(lines[index].line_number) : undefined;
+            if (received === undefined) return [line];
+            return matchedLinePosting({
+              txn: String(line.txn), func: line.func, receiptValue: received, grniAccountId: line.accountId,
+              varianceAccountId: matched.varianceAccountId, supplierId: invoice.supplier_id,
+            });
+          });
+        }
+      }
 
       // One transaction (the request's queries share a connection), so a
       // rejected status change can't leave a posted journal behind.

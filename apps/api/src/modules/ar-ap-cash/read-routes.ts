@@ -150,7 +150,10 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
         const found = await fastify.pg.query(`${invoiceSelect} WHERE i.id = $1 AND i.legal_entity_id = $2`, [id, entityId]);
         if (found.rows.length === 0) return reply.code(404).send({ error: 'Invoice not found' });
         const lines = (await fastify.pg.query(
-          `SELECT line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount} AS account_id
+          `SELECT line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount} AS account_id,
+                  ${kind === 'ap'
+                    ? 'goods_receipt_id, (SELECT movement_number FROM inventory_movement m WHERE m.id = goods_receipt_id) AS goods_receipt_number'
+                    : 'NULL::uuid AS goods_receipt_id, NULL::text AS goods_receipt_number'}
            FROM ${s.invoice}_line WHERE invoice_id = $1 ORDER BY line_number`,
           [id]
         )).rows;
@@ -165,6 +168,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
           lines: lines.map((l: any) => ({
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),
             taxAmount: text(l.tax_amount), lineTotal: text(l.line_total), accountId: l.account_id,
+            ...(l.goods_receipt_id ? { goodsReceiptId: l.goods_receipt_id, goodsReceiptNumber: l.goods_receipt_number } : {}),
           })),
           settlements: settlements.map((d: any) => ({
             id: d.id, number: d.number, date: day(d.date), amount: text(d.amount), settledFunc: text(d.settled_func), realizedFx: text(d.realized_fx),

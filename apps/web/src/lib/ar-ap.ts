@@ -56,7 +56,9 @@ export type Invoice = {
 };
 
 export type InvoiceDetail = Invoice & {
-  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string }>;
+  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string;
+    /** A supplier invoice line matched to a goods receipt. */
+    goodsReceiptId?: string; goodsReceiptNumber?: string | null }>;
   settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string }>;
 };
 
@@ -170,6 +172,23 @@ export async function listSettlements(
 
 export type StatedRate = { exchangeRate?: number; exchangeRateId?: string };
 
+/** A goods receipt a supplier invoice line can still be matched to. */
+export type UnmatchedReceipt = {
+  id: string; movement_number: string; movement_date: string; item_code: string; item_name: string;
+  quantity: string; unit_cost: string; value: string;
+};
+
+/**
+ * Receipts not yet on any invoice line (plus those on the draft being edited), and the
+ * goods-received-not-invoiced account a matched line is coded to (null: none set).
+ */
+export async function listUnmatchedReceipts(
+  token: string, entityId: string, invoiceId: string | null = null, fetcher: Fetch = fetch,
+): Promise<{ receipts: UnmatchedReceipt[]; grniAccountId: string | null }> {
+  const query = invoiceId ? `?invoiceId=${encodeURIComponent(invoiceId)}` : '';
+  return getJson(`${base(entityId)}/goods-receipts/unmatched${query}`, token, 'Unable to load the goods receipts', fetcher);
+}
+
 export async function createInvoice(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {
   return postJson<{ id: string; invoice_number: string; status: string; exchangeRate: string | null }>(
     `${base(entityId)}/${kind}-invoices`, token, body, 'Unable to save the invoice', fetcher,
@@ -228,7 +247,8 @@ export function rateProblem(field: RateField, currency: string, baseCurrency: st
 
 // ---------- Invoice form ----------
 
-export type InvoiceLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string };
+/** goodsReceiptId: '' for a line not matched to a goods receipt (supplier invoices only). */
+export type InvoiceLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string };
 export type InvoiceForm = {
   partyId: string;
   invoiceNumber: string;
@@ -241,7 +261,24 @@ export type InvoiceForm = {
   lines: InvoiceLineForm[];
 };
 
-export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: '' });
+export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: '', goodsReceiptId: '' });
+
+/**
+ * The line matched to a receipt: coded to GRNI and invoicing the whole quantity received.
+ * The price stays as typed (the supplier's), or starts at the receipt's unit cost; any
+ * difference posts to the price variance account. No receipt ('') unmatches the line.
+ */
+export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedReceipt | null, grniAccountId: string): InvoiceLineForm {
+  if (!receipt) return { ...line, goodsReceiptId: '', accountId: line.goodsReceiptId ? '' : line.accountId };
+  return {
+    ...line,
+    goodsReceiptId: receipt.id,
+    accountId: grniAccountId,
+    quantity: plainDecimal(receipt.quantity),
+    unitPrice: line.unitPrice.trim() ? line.unitPrice : plainDecimal(receipt.unit_cost),
+    description: line.description.trim() ? line.description : `${receipt.movement_number} ${receipt.item_name}`,
+  };
+}
 
 export function newInvoiceForm(today: string, currency: string): InvoiceForm {
   return {
@@ -303,6 +340,7 @@ export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party
     if (quantity === null || quantity <= BigInt(0)) return T('arap.lineQuantity', { n });
     if (parseAmount(line.unitPrice) === null) return T('arap.linePrice', { n });
     if (parseAmount(line.taxAmount) === null) return T('arap.lineTax', { n });
+    if (line.goodsReceiptId && form.lines.findIndex((l) => l.goodsReceiptId === line.goodsReceiptId) !== index) return T('arap.receiptTwice', { n });
   }
   const totals = invoiceTotals(form);
   if (totals.total <= BigInt(0)) return T('arap.totalPositive');
@@ -334,6 +372,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       unitPrice: plainDecimal(l.unitPrice),
       taxAmount: Number(l.taxAmount) === 0 ? '' : plainDecimal(l.taxAmount),
       accountId: l.accountId,
+      goodsReceiptId: l.goodsReceiptId ?? '',
     })),
   };
 }
@@ -362,6 +401,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       unitPrice: Number(amountString(parseAmount(l.unitPrice)!)),
       taxAmount: Number(amountString(parseAmount(l.taxAmount)!)),
       accountId: l.accountId,
+      ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
     })),
     ...statedRate(form.rate, form.currency, baseCurrency),
   };

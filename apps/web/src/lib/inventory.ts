@@ -3,7 +3,8 @@
  * and the accounts stock movements post to (GET/PUT /entities/:entityId/inventory-accounts).
  * Stock is valued at moving weighted average; a receipt credits the company's
  * goods-received-not-invoiced account, adjustments and counts its stock
- * adjustment account.
+ * adjustment account. A supplier invoice line matched to a receipt clears GRNI at
+ * the value received; a price difference goes to the purchase price variance account.
  */
 import type { ReconciliationEntry } from './reconciliation';
 
@@ -21,12 +22,29 @@ export type InventoryReconciliation = {
   unexplained: string;
 };
 
-export type InventoryAccountsInput = { grniAccountId: string; adjustmentAccountId: string };
+/** priceVarianceAccountId: null clears it; left out, the saved one stays. */
+export type InventoryAccountsInput = { grniAccountId: string; adjustmentAccountId: string; priceVarianceAccountId?: string | null };
 export type InventoryAccounts = InventoryAccountsInput & { updatedBy: string; updatedAt: string };
 
 /** The account types each setting takes (the API checks the same). */
 export const GRNI_ACCOUNT_TYPES: readonly string[] = ['LIABILITY'];
 export const ADJUSTMENT_ACCOUNT_TYPES: readonly string[] = ['EXPENSE', 'REVENUE'];
+export const PRICE_VARIANCE_ACCOUNT_TYPES: readonly string[] = ['EXPENSE'];
+
+/** Receipts not yet invoiced against the GRNI account's balance (GET /entities/:entityId/grni-reconciliation). */
+export type GrniReconciliation = {
+  asOfDate: string;
+  currency: string;
+  /** null: no inventory accounts set yet. */
+  grniAccount: { id: string; code: string; name: string; nameAr?: string | null } | null;
+  openReceipts: Array<{ receiptId: string; movementNumber: string; movementDate: string; itemCode: string; quantity: string; value: string; matchedBy: string | null }>;
+  register: string;
+  ledgerBalance: string;
+  difference: string;
+  otherEntries: ReconciliationEntry[];
+  otherEntriesTotal: string;
+  unexplained: string;
+};
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -52,6 +70,17 @@ export async function loadInventoryReconciliation(
   return (await response.json()) as InventoryReconciliation;
 }
 
+export async function loadGrniReconciliation(
+  token: string | null, entityId: string, asOfDate: string, fetcher: Fetch = fetch
+): Promise<GrniReconciliation | null> {
+  const response = await fetcher(
+    `${base(entityId)}/grni-reconciliation?asOfDate=${encodeURIComponent(asOfDate)}`,
+    { headers: headers(token), cache: 'no-store' }
+  );
+  if (!response.ok) return null;
+  return (await response.json()) as GrniReconciliation;
+}
+
 /** The company's inventory accounts, or null when none are set yet. */
 export async function getInventoryAccounts(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<InventoryAccounts | null> {
   const response = await fetcher(`${base(entityId)}/inventory-accounts`, { headers: headers(token), cache: 'no-store' });
@@ -72,8 +101,8 @@ export async function saveInventoryAccounts(
 
 const isZero = (amount: string) => Number(amount) === 0;
 
-/** Agrees with the ledger; differs only by entries no movement made (listed); or differs by more. */
-export function inventoryState(r: InventoryReconciliation): 'agrees' | 'explained' | 'unexplained' {
+/** Agrees with the ledger; differs only by entries no movement made (listed); or differs by more. Also for GRNI. */
+export function inventoryState(r: Pick<InventoryReconciliation, 'difference' | 'unexplained'>): 'agrees' | 'explained' | 'unexplained' {
   if (!isZero(r.unexplained)) return 'unexplained';
   return isZero(r.difference) ? 'agrees' : 'explained';
 }

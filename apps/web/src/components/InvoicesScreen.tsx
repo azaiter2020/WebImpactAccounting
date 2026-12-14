@@ -10,9 +10,9 @@ import { can } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
-  invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, newInvoiceForm, noRate,
+  invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
   postInvoice, rateProblem, statedRate, updateInvoice,
-  type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate,
+  type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listAccounts, type Account } from '../lib/fx-revaluation';
@@ -57,6 +57,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  /** Supplier invoices: goods receipts a line can be matched to, and the GRNI account it is then coded to. */
+  const [receipts, setReceipts] = useState<UnmatchedReceipt[]>([]);
+  const [grniAccountId, setGrniAccountId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -110,6 +113,21 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     }
   }
 
+  /** The receipts a line of this form can name: those on no invoice, plus the ones on the draft being edited. */
+  function loadReceipts(invoiceId: string | null) {
+    if (kind !== 'ap') return;
+    setReceipts([]);
+    listUnmatchedReceipts(token, entityId, invoiceId).then(
+      (r) => { setReceipts(r.receipts); setGrniAccountId(r.grniAccountId); },
+      () => { setReceipts([]); setGrniAccountId(null); },
+    );
+  }
+
+  function chooseReceipt(index: number, receiptId: string) {
+    const receipt = receipts.find((r) => r.id === receiptId) ?? null;
+    setForm((f) => (f && grniAccountId ? { ...f, lines: f.lines.map((l, i) => (i === index ? matchLineToReceipt(l, receipt, grniAccountId) : l)) } : f));
+  }
+
   const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency, locale) : null;
   const totals = form ? invoiceTotals(form) : null;
   const edit = (change: Partial<InvoiceForm>) => setForm((f) => (f ? { ...f, ...change } : f));
@@ -153,6 +171,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   function startEdit(invoice: InvoiceDetail) {
     setForm(invoiceEditForm(invoice));
     setEditingId(invoice.id);
+    loadReceipts(invoice.id);
     setSubmitted(false);
     setSelected(null);
     setError('');
@@ -208,7 +227,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   };
   const functional = form && totals ? functionalTotal(totals.total, form, baseCurrency) : null;
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
-  const startNew = () => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); };
+  const startNew = () => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); loadReceipts(null); };
+  const matching = kind === 'ap' && grniAccountId !== null && (receipts.length > 0 || !!form?.lines.some((l) => l.goodsReceiptId));
+  const grniAccount = accounts.find((a) => a.id === grniAccountId);
+  const receiptLabel = (r: UnmatchedReceipt) => tr('inv.receiptOption', {
+    number: r.movement_number, date: r.movement_date, item: r.item_name, quantity: formatAmount(r.quantity, 4), cost: formatAmount(r.unit_cost),
+  });
+  const detailReceipts = !!selected?.lines.some((l) => l.goodsReceiptNumber);
 
   return (
     <div className="shell">
@@ -272,6 +297,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 <table>
                   <thead>
                     <tr>
+                      {matching && <th>{tr('inv.receipt')}</th>}
                       <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th>
                       <th>{tr(`inv.${kind}.lineAccount`)}</th><th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
                     </tr>
@@ -281,13 +307,22 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                       const amounts = totals.lines[index];
                       return (
                         <tr key={index}>
+                          {matching && (
+                            <td>
+                              <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.receipt') })} value={line.goodsReceiptId} onChange={(e) => chooseReceipt(index, e.target.value)}>
+                                <option value="">{tr('inv.noReceipt')}</option>
+                                {receipts.map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
+                              </select>
+                            </td>
+                          )}
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.description') })} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
-                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
+                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} readOnly={!!line.goodsReceiptId} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.price') })} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                           <td>
-                            <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
+                            <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
                               <option value="">{tr('inv.choose')}</option>
+                              {line.goodsReceiptId && grniAccount && <option value={grniAccount.id}>{accountLabel(grniAccount)}</option>}
                               {lineAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                             </select>
                           </td>
@@ -303,6 +338,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   </tbody>
                 </table>
               </div>
+              {matching && <p className="muted full-line">{tr('inv.receiptHint')}</p>}
               <div className="actions full-line">
                 <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>{tr('inv.addLine')}</button>
               </div>
@@ -362,13 +398,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th><th className="number">{tr('inv.total')}</th></tr></thead>
+                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailReceipts && <th>{tr('inv.receipt')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
                       <td>{l.lineNumber}</td><td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
                       <td className="number">{formatAmount(l.unitPrice)}</td><td className="number">{formatAmount(l.taxAmount)}</td>
-                      <td>{accountName(l.accountId)}</td><td className="number">{formatAmount(l.lineTotal)}</td>
+                      <td>{accountName(l.accountId)}</td>{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                     </tr>
                   ))}
                 </tbody>

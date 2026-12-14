@@ -14,9 +14,9 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listMovements, listStock, listWarehouses,
-  loadInventoryReconciliation, saveInventoryAccounts,
-  type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listMovements, listStock, listWarehouses,
+  loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
+  type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
   type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { describeSource } from '../../lib/journals';
@@ -34,6 +34,7 @@ export default function InventoryPage() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [asOf, setAsOf] = useState(today);
   const [reconciliation, setReconciliation] = useState<InventoryReconciliation | null>(null);
+  const [grni, setGrni] = useState<GrniReconciliation | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -75,8 +76,12 @@ export default function InventoryPage() {
 
   const loadReconciliation = useCallback(async (): Promise<InventoryReconciliation | null> => {
     if (!entityId || !asOf) return null;
-    const data = await loadInventoryReconciliation(token, entityId, asOf).catch(() => null);
+    const [data, goods] = await Promise.all([
+      loadInventoryReconciliation(token, entityId, asOf).catch(() => null),
+      loadGrniReconciliation(token, entityId, asOf).catch(() => null),
+    ]);
     setReconciliation(data);
+    setGrni(goods);
     return data;
   }, [entityId, token, asOf]);
 
@@ -241,7 +246,8 @@ export default function InventoryPage() {
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}
-        {entityId && <InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} />}
+        {grni && <GrniPanel g={grni} />}
+        {entityId && <InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} onSaved={() => void loadReconciliation()} />}
       </main>
     </div>
   );
@@ -321,10 +327,86 @@ function StockLedgerPanel({ r }: { r: InventoryReconciliation }) {
   );
 }
 
-const EMPTY_ACCOUNTS: InventoryAccountsInput = { grniAccountId: '', adjustmentAccountId: '' };
+/** Goods receipts not yet invoiced against the GRNI account, and the entries no receipt or matched invoice made. */
+function GrniPanel({ g }: { g: GrniReconciliation }) {
+  const { t, locale } = useLocale();
+  const state = inventoryState(g);
+  const account = g.grniAccount ? `${g.grniAccount.code} ${locale === 'ar' && g.grniAccount.nameAr ? g.grniAccount.nameAr : g.grniAccount.name}` : '';
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>{t('stk.grni.title')}</h2>
+        {g.grniAccount && <span className={`state ${STATE_TONE[state]}`}>{t(`cash.state.${state}`)}</span>}
+      </div>
+      <p className="muted">{t('stk.grni.intro')} {t('cash.currency', { currency: g.currency })}</p>
+      {!g.grniAccount ? <p className="empty">{t('stk.grni.notSet')}</p> : (
+        <>
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                <tr><th scope="row">{t('stk.grni.registerRow')}</th><td className="number">{formatAmount(g.register)}</td></tr>
+                <tr><th scope="row">{t('stk.grni.ledgerRow', { account })}</th><td className="number">{formatAmount(g.ledgerBalance)}</td></tr>
+                <tr><th scope="row">{t('cash.difference')}</th><td className="number">{formatAmount(g.difference)}</td></tr>
+                <tr><th scope="row">{t('stk.grni.otherTotal')}</th><td className="number">{formatAmount(g.otherEntriesTotal)}</td></tr>
+                <tr><th scope="row">{t('cash.unexplained')}</th><td className="number"><strong>{formatAmount(g.unexplained)}</strong></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>{t('stk.grni.open')}</h3>
+          {g.openReceipts.length === 0 ? <p className="muted">{t('stk.grni.noOpen')}</p> : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('cash.col.date')}</th><th>{t('stk.grni.colReceipt')}</th><th>{t('stk.grni.colItem')}</th>
+                    <th className="number">{t('stk.grni.colQuantity')}</th><th className="number">{t('stk.grni.colValue')}</th><th>{t('stk.grni.colInvoice')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.openReceipts.map((r) => (
+                    <tr key={r.receiptId}>
+                      <td>{r.movementDate}</td><td>{r.movementNumber}</td><td><span className="account-code">{r.itemCode}</span></td>
+                      <td className="number">{formatAmount(r.quantity, 4)}</td><td className="number">{formatAmount(r.value)}</td>
+                      <td>{r.matchedBy ? t('stk.grni.notPosted', { number: `\u2068${r.matchedBy}\u2069` }) : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <h3>{t('stk.grni.otherEntries')}</h3>
+          {g.otherEntries.length === 0 ? <p className="muted">{t('stk.grni.noOther')}</p> : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('cash.col.date')}</th><th>{t('cash.col.journal')}</th><th>{t('cash.col.source')}</th>
+                    <th>{t('cash.col.description')}</th><th className="number">{t('cash.col.amount')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.otherEntries.map((e) => (
+                    <tr key={e.journalId}>
+                      <td>{e.accountingDate}</td><td>{e.journalNumber}</td><td>{describeSource(e.source, locale)}</td><td>{e.description ?? ''}</td>
+                      <td className="number">{formatAmount(e.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+const EMPTY_ACCOUNTS: InventoryAccountsInput = { grniAccountId: '', adjustmentAccountId: '', priceVarianceAccountId: null };
 
 /** The goods received not invoiced and stock adjustment accounts. */
-function InventoryAccountsPanel({ token, entityId, accounts, canEdit }: { token: string | null; entityId: string; accounts: Account[] | null; canEdit: boolean }) {
+function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }: {
+  token: string | null; entityId: string; accounts: Account[] | null; canEdit: boolean; onSaved: () => void;
+}) {
   // undefined: loading; null: none set.
   const [saved, setSaved] = useState<InventoryAccounts | null | undefined>(undefined);
   const [form, setForm] = useState<InventoryAccountsInput>(EMPTY_ACCOUNTS);
@@ -344,6 +426,7 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit }: { token:
 
   const grniCandidates = (accounts ?? []).filter((a) => GRNI_ACCOUNT_TYPES.includes(a.accountType));
   const adjustmentCandidates = (accounts ?? []).filter((a) => ADJUSTMENT_ACCOUNT_TYPES.includes(a.accountType));
+  const varianceCandidates = (accounts ?? []).filter((a) => PRICE_VARIANCE_ACCOUNT_TYPES.includes(a.accountType));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -351,8 +434,9 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit }: { token:
     setBusy(true);
     setError('');
     try {
-      setSaved(await saveInventoryAccounts(token, entityId, form));
+      setSaved(await saveInventoryAccounts(token, entityId, { ...form, priceVarianceAccountId: form.priceVarianceAccountId || null }));
       setEditing(false);
+      onSaved();
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : t('stk.acc.saveFailed'));
     } finally {
@@ -371,6 +455,8 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit }: { token:
         <dl className="facts">
           <dt>{t('stk.acc.grni')}</dt><dd>{accountLabel(accounts ?? [], saved.grniAccountId, locale)}</dd>
           <dt>{t('stk.acc.adjustment')}</dt><dd>{accountLabel(accounts ?? [], saved.adjustmentAccountId, locale)}</dd>
+          <dt>{t('stk.acc.variance')}</dt>
+          <dd>{saved.priceVarianceAccountId ? accountLabel(accounts ?? [], saved.priceVarianceAccountId, locale) : <span className="muted">{t('stk.acc.varianceNone')}</span>}</dd>
         </dl>
       )}
       {canEdit && saved !== undefined && !editing && (
@@ -397,6 +483,14 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit }: { token:
               {adjustmentCandidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
             {accounts !== null && adjustmentCandidates.length === 0 && <p className="error">{t('stk.acc.noAdjustment')}</p>}
+          </div>
+          <div className="field">
+            <label htmlFor="stock-variance">{t('stk.acc.variance')}</label>
+            <select id="stock-variance" value={form.priceVarianceAccountId ?? ''} onChange={(e) => setForm({ ...form, priceVarianceAccountId: e.target.value || null })}>
+              <option value="">{t('stk.acc.noVarianceOption')}</option>
+              {varianceCandidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+            </select>
+            {accounts !== null && varianceCandidates.length === 0 && <p className="error">{t('stk.acc.noVariance')}</p>}
           </div>
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('stk.acc.save')}</button>
