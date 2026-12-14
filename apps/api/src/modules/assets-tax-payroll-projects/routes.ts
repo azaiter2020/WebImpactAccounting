@@ -10,6 +10,7 @@ import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js'
 import { reconcileAssets } from './asset-reconciliation.js';
 import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
+import { budgetRoutes } from './budgets.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -124,19 +125,6 @@ const ProjectSchema = z.object({
   startDate: dateSchema.optional(),
   endDate: dateSchema.optional(),
   budgetAmount: z.number().min(0).default(0),
-});
-
-const BudgetSchema = z.object({
-  name: z.string().min(1).max(255),
-  fiscalYear: z.number().int().min(2000).max(2200),
-  version: z.string().min(1).max(50).default('1'),
-  lines: z.array(z.object({
-    accountId: z.string().uuid(),
-    costCenterId: z.string().uuid().optional(),
-    departmentId: z.string().uuid().optional(),
-    periodId: z.string().uuid().optional(),
-    amount: z.number().min(0),
-  })).default([]),
 });
 
 const ProjectCostSchema = z.object({
@@ -472,6 +460,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   await payrollRoutes(fastify);
   await assetDisposalRoutes(fastify);
+  await budgetRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/projects',
@@ -544,70 +533,6 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         ]
       );
       reply.code(201).send(result.rows[0]);
-    }
-  );
-
-  fastify.post(
-    '/entities/:entityId/budgets',
-    { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(BudgetSchema, request.body);
-      const budget = await fastify.pg.transaction(async (client: any) => {
-        const header = await client.query(
-          `INSERT INTO budget (
-            tenant_id, legal_entity_id, name, fiscal_year, version,
-            status, is_active, created_by
-          ) VALUES ($1,$2,$3,$4,$5,'DRAFT',true,$6)
-          RETURNING id, name, fiscal_year, version, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.name,
-            body.fiscalYear, body.version, request.tenantContext.userId,
-          ]
-        );
-        for (const line of body.lines) {
-          await client.query(
-            `INSERT INTO budget_line (
-              budget_id, account_id, cost_center_id, department_id, period_id, amount
-            ) VALUES ($1,$2,$3,$4,$5,$6)`,
-            [
-              header.rows[0].id, line.accountId, line.costCenterId || null,
-              line.departmentId || null, line.periodId || null, line.amount,
-            ]
-          );
-        }
-        return header.rows[0];
-      });
-      reply.code(201).send(budget);
-    }
-  );
-
-  fastify.get(
-    '/entities/:entityId/budget-vs-actual',
-    { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
-    async (request: any) => {
-      const budgetId = typeof request.query?.budgetId === 'string'
-        ? request.query.budgetId
-        : null;
-      if (!budgetId) {
-        return { budgetId: null, lines: [] };
-      }
-      const result = await fastify.pg.query(
-        `SELECT bl.id, bl.account_id, a.code AS account_code,
-                COALESCE(bl.amount,0) AS budget_amount,
-                COALESCE(SUM(jl.debit_func - jl.credit_func),0) AS actual_amount
-         FROM budget_line bl
-         JOIN budget b ON b.id = bl.budget_id
-         JOIN account a ON a.id = bl.account_id
-         LEFT JOIN journal_line jl ON jl.account_id = bl.account_id
-         LEFT JOIN journal_header jh ON jh.id = jl.journal_id
-           AND jh.legal_entity_id = b.legal_entity_id
-           AND jh.status = 'POSTED'
-         WHERE b.id = $1 AND b.legal_entity_id = $2
-         GROUP BY bl.id, bl.account_id, a.code, bl.amount
-         ORDER BY a.code`,
-        [budgetId, request.params.entityId]
-      );
-      return { budgetId, lines: result.rows };
     }
   );
 }

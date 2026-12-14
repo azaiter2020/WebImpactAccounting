@@ -1,0 +1,208 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { Money } from '@impact-erp/domain';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { budgetLinesProblem, budgetToDate, favourable } from './budgets.js';
+
+describe('budget arithmetic', () => {
+  const periods = Array.from({ length: 12 }, (_, i) => ({ id: `p${i + 1}`, startDate: `2026-${String(i + 1).padStart(2, '0')}-01` }));
+
+  it('spreads a year line over the periods started, and counts period lines once started', () => {
+    const lines = [{ accountId: 'a', periodId: null, amount: '1200' }];
+    expect(Money.toString(budgetToDate(lines, periods, '2025-12-31'))).toBe('0.0000');
+    expect(Money.toString(budgetToDate(lines, periods, '2026-01-01'))).toBe('100.0000');
+    expect(Money.toString(budgetToDate(lines, periods, '2026-11-30'))).toBe('1100.0000');
+    expect(Money.toString(budgetToDate(lines, periods, '2026-12-31'))).toBe('1200.0000');
+    expect(Money.toString(budgetToDate([{ accountId: 'a', periodId: null, amount: '100' }], periods, '2026-01-15'))).toBe('8.3333');
+    const byPeriod = [{ accountId: 'b', periodId: 'p11', amount: '50' }, { accountId: 'b', periodId: 'p12', amount: '70' }];
+    expect(Money.toString(budgetToDate(byPeriod, periods, '2026-11-30'))).toBe('50.0000');
+    expect(Money.toString(budgetToDate(byPeriod, periods, '2026-12-01'))).toBe('120.0000');
+  });
+
+  it('calls revenue above budget and expenses below it favourable', () => {
+    expect(favourable('REVENUE', '10')).toBe(true);
+    expect(favourable('REVENUE', '-10')).toBe(false);
+    expect(favourable('EXPENSE', '-10')).toBe(true);
+    expect(favourable('EXPENSE', '0')).toBe(true);
+    expect(favourable('EXPENSE', '10')).toBe(false);
+  });
+
+  it('refuses an account twice for a period, or for the year and by period', () => {
+    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'b', periodId: 'p1', amount: 1 }, { accountId: 'b', periodId: 'p2', amount: 1 }])).toBeNull();
+    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', amount: 2 }])).toBe('Line 2: the account is already budgeted for the year');
+    expect(budgetLinesProblem([{ accountId: 'b', periodId: 'p1', amount: 1 }, { accountId: 'b', periodId: 'p1', amount: 1 }])).toBe('Line 2: the account is already budgeted for that period');
+    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', periodId: 'p1', amount: 1 }])).toBe('An account is budgeted either for the whole year or by period, not both');
+  });
+});
+
+describe.skipIf(!integrationEnabled)('budgets', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let preparer: string;
+  let approver: string;
+  let auditor: string;
+  let clerk: string;
+  let preparerId: string;
+  let fiscalYearId: string;
+  let otherYearPeriod: string;
+  const acc: Record<string, string> = {};
+  const period: Record<number, string> = {};
+  const path = (p: string) => `/entities/${T.entityId}/${p}`;
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('budgets');
+    const user = async (label: string, role: string) => {
+      const u = await data.user(label, { tenant: T, role });
+      return { id: u.id, token: (await login(app, u.email)).accessToken as string };
+    };
+    const p = await user('bud-preparer', 'chief_accountant');
+    preparer = p.token;
+    preparerId = p.id;
+    approver = (await user('bud-approver', 'finance_director')).token;
+    auditor = (await user('bud-auditor', 'auditor')).token;
+    clerk = (await user('bud-clerk', 'ap_clerk')).token;
+
+    fiscalYearId = (await data.owner.query('SELECT fiscal_calendar_id FROM period WHERE id = $1', [T.periodId])).rows[0].fiscal_calendar_id;
+    period[12] = T.periodId;
+    for (let n = 1; n <= 11; n++) {
+      const start = `2026-${String(n).padStart(2, '0')}-01`;
+      period[n] = (await data.owner.query(
+        `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state)
+         VALUES ($1, $2, $3::date, ($3::date + interval '1 month' - interval '1 day')::date, 'OPEN') RETURNING id`,
+        [fiscalYearId, n, start]
+      )).rows[0].id;
+    }
+    const otherYear = (await data.owner.query(
+      `INSERT INTO fiscal_calendar (legal_entity_id, name, year, start_date, end_date) VALUES ($1, 'FY2025', 2025, '2025-01-01', '2025-12-31') RETURNING id`,
+      [T.entityId]
+    )).rows[0].id;
+    otherYearPeriod = (await data.owner.query(
+      `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state) VALUES ($1, 12, '2025-12-01', '2025-12-31', 'OPEN') RETURNING id`,
+      [otherYear]
+    )).rows[0].id;
+
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Budget test') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [code, type, normal] of [['1000', 'ASSET', 'DEBIT'], ['3100', 'EQUITY', 'CREDIT'], ['4000', 'REVENUE', 'CREDIT'], ['6000', 'EXPENSE', 'DEBIT'], ['6100', 'EXPENSE', 'DEBIT']]) {
+      acc[code!] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`,
+        [coa, code, type, normal]
+      )).rows[0].id;
+    }
+
+    // Actuals: posted journals in November and December, a draft, and the year-end close.
+    const journal = async (date: string, periodNumber: number, lines: Array<[string, number, number]>, status = 'POSTED', source = 'MANUAL') => {
+      const client = await data.owner.connect();
+      try {
+        await client.query('BEGIN');
+        const id = (await client.query(
+          `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+             transaction_currency, exchange_rate, functional_currency, description, status, created_by, posted_by, posted_at, idempotency_key)
+           VALUES ($1, $2, $3, $4, $5, $5, $6, 'USD', 1, 'USD', 'budget test', $7::text, $8, $9, CASE WHEN $7::text = 'POSTED' THEN NOW() END, $3) RETURNING id`,
+          [T.tenantId, T.entityId, `BJ-${randomUUID()}`, source, date, period[periodNumber], status, preparerId, status === 'POSTED' ? preparerId : null]
+        )).rows[0].id;
+        for (const [n, [code, debit, credit]] of lines.entries()) {
+          await client.query(
+            `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate) VALUES ($1, $2, $3, $4, $5, 'USD', 1)`,
+            [id, n + 1, acc[code], debit, credit]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    };
+    await journal('2026-11-15', 11, [['1000', 300, 0], ['4000', 0, 300]]);
+    await journal('2026-11-15', 11, [['6000', 40, 0], ['6100', 55, 0], ['1000', 0, 95]]);
+    await journal('2026-12-05', 12, [['1000', 200, 0], ['4000', 0, 200]]);
+    await journal('2026-12-06', 12, [['6000', 999, 0], ['1000', 0, 999]], 'DRAFT');
+    await journal('2026-12-31', 12, [['4000', 500, 0], ['6000', 0, 40], ['3100', 0, 460]], 'POSTED', 'YEAR_END_CLOSE');
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  const create = (lines: unknown[], over: Record<string, unknown> = {}, token = preparer) =>
+    call(app, 'POST', path('budgets'), { token, body: { name: `Plan ${randomUUID().slice(0, 8)}`, fiscalYearId, lines, ...over } });
+
+  it('checks the year, accounts and periods of a budget', async () => {
+    expect((await create([{ accountId: acc['1000'], amount: 10 }])).body.error).toBe('Line 1: account 1000 is not a revenue or expense account');
+    expect((await create([{ accountId: randomUUID(), amount: 10 }])).body.error).toBe("Line 1: the account is not one of this company's");
+    expect((await create([{ accountId: acc['6000'], periodId: otherYearPeriod, amount: 10 }])).body.error).toBe("Line 1: the period is not one of the budget's fiscal year");
+    expect((await create([{ accountId: acc['6000'], amount: 10 }, { accountId: acc['6000'], periodId: period[1], amount: 10 }])).status).toBe(400);
+    expect((await create([], { fiscalYearId: randomUUID() })).body.error).toBe("The fiscal year is not one of this company's");
+    const twice = { name: 'Same', version: '1' };
+    expect((await create([], twice)).status).toBe(201);
+    expect((await create([], twice)).status).toBe(409);
+  });
+
+  it('compares the budget with posted actuals as of a date', async () => {
+    const created = await create([
+      { accountId: acc['4000'], amount: 1200 },
+      { accountId: acc['6000'], amount: 600 },
+      { accountId: acc['6100'], periodId: period[11], amount: 50 },
+      { accountId: acc['6100'], periodId: period[12], amount: 70 },
+    ], { name: 'Operating plan' });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ status: 'DRAFT', fiscalYear: 2026, lineCount: 4, revenue: '1200.0000', expenses: '720.0000' });
+
+    const november = await call(app, 'GET', path(`budget-vs-actual?budgetId=${created.body.id}&asOfDate=2026-11-30`), { token: auditor });
+    expect(november.status).toBe(200);
+    expect(november.body).toMatchObject({ asOfDate: '2026-11-30', periodsStarted: 11, periods: 12 });
+    expect(november.body.lines.map((l: Record<string, unknown>) => [l.accountCode, l.budget, l.budgetToDate, l.actual, l.variance, l.favourable])).toEqual([
+      ['4000', '1200.0000', '1100.0000', '300.0000', '-800.0000', false],
+      ['6000', '600.0000', '550.0000', '40.0000', '-510.0000', true],
+      ['6100', '120.0000', '50.0000', '55.0000', '5.0000', false],
+    ]);
+    expect(november.body.result).toEqual({ budget: '480.0000', budgetToDate: '500.0000', actual: '205.0000', variance: '-295.0000' });
+    expect(november.body.expenses).toMatchObject({ budgetToDate: '600.0000', actual: '95.0000', variance: '-505.0000' });
+
+    // After the year end: clamped to it; the draft and the closing journal are not actuals.
+    const year = await call(app, 'GET', path(`budget-vs-actual?budgetId=${created.body.id}&asOfDate=2027-03-31`), { token: auditor });
+    expect(year.body.asOfDate).toBe('2026-12-31');
+    expect(year.body.lines.map((l: Record<string, unknown>) => [l.accountCode, l.budgetToDate, l.actual])).toEqual([
+      ['4000', '1200.0000', '500.0000'], ['6000', '600.0000', '40.0000'], ['6100', '120.0000', '55.0000'],
+    ]);
+  });
+
+  it('is approved by someone who neither prepared nor edited it, then fixed', async () => {
+    const created = await create([{ accountId: acc['6000'], amount: 100 }]);
+    const id = created.body.id;
+    const own = await call(app, 'POST', path(`budgets/${id}/approve`), { token: preparer });
+    expect(own.status).toBe(403);
+
+    // The preparer edits the draft; the approver, who did neither, approves it.
+    const edited = await call(app, 'PUT', path(`budgets/${id}/lines`), { token: preparer, body: { lines: [{ accountId: acc['6000'], amount: 120 }] } });
+    expect(edited.status).toBe(200);
+    expect(edited.body.lines).toEqual([expect.objectContaining({ accountCode: '6000', amount: '120.0000', periodId: null })]);
+
+    const approved = await call(app, 'POST', path(`budgets/${id}/approve`), { token: approver });
+    expect(approved.status).toBe(200);
+    expect(approved.body).toMatchObject({ status: 'APPROVED' });
+    expect((await call(app, 'POST', path(`budgets/${id}/approve`), { token: approver })).status).toBe(409);
+    const change = await call(app, 'PUT', path(`budgets/${id}/lines`), { token: preparer, body: { lines: [] } });
+    expect(change.status).toBe(409);
+    expect(change.body.error).toBe('An approved budget is not changed; prepare a new version');
+
+    const empty = await create([]);
+    expect((await call(app, 'POST', path(`budgets/${empty.body.id}/approve`), { token: approver })).body.error).toBe('A budget with no lines is not approved');
+  });
+
+  it('lets readers list and open budgets, and only managers change them', async () => {
+    const list = await call(app, 'GET', path('budgets'), { token: auditor });
+    expect(list.status).toBe(200);
+    expect(list.body.budgets.some((b: { name: string }) => b.name === 'Operating plan')).toBe(true);
+    expect((await call(app, 'GET', path('budgets'), { token: clerk })).status).toBe(403);
+    expect((await create([], {}, auditor)).status).toBe(403);
+    expect((await call(app, 'GET', path(`budgets/${randomUUID()}`), { token: auditor })).status).toBe(404);
+  });
+});

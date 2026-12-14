@@ -1,0 +1,306 @@
+'use client';
+
+import { CircleDollarSign, Plus } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { amountString, formatAmount } from '../lib/amounts';
+import {
+  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, createBudget,
+  getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
+  type Budget, type BudgetDetail, type BudgetForm, type BudgetVsActual,
+} from '../lib/budgets';
+import { listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
+import { accountName, type Account } from '../lib/fx-revaluation';
+import { today } from '../lib/reconciliation';
+import { EmptyState } from './EmptyState';
+import { useLocale } from './LocaleProvider';
+
+type Notify = (text: string, ok: boolean) => void;
+const STATUS_TONE = { DRAFT: 'tone-neutral', APPROVED: 'tone-success' } as const;
+/** A failure with no message of its own, shown as bud.loadFailed. */
+const FAILED = '-';
+const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+
+/** The company's budgets: prepare one for a fiscal year, approve it, and compare it with actuals as of a date. */
+export function BudgetsSection({ token, entityId, chart, userId, canManage, canApprove, notify }: {
+  token: string | null; entityId: string; chart: Account[] | null; userId: string | null;
+  canManage: boolean; canApprove: boolean; notify: Notify;
+}) {
+  const [budgets, setBudgets] = useState<Budget[] | null>(null);
+  const [years, setYears] = useState<FiscalYear[]>([]);
+  const [selected, setSelected] = useState<BudgetDetail | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; form: BudgetForm } | null>(null);
+  const [asOf, setAsOf] = useState(today);
+  const [comparison, setComparison] = useState<BudgetVsActual | null>(null);
+  const [comparisonError, setComparisonError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { t, locale } = useLocale();
+
+  const reload = useCallback(async () => {
+    setBudgets(await listBudgets(token, entityId).catch(() => []));
+  }, [token, entityId]);
+
+  useEffect(() => {
+    void reload();
+    if (token) listFiscalYears(token, entityId).then(setYears, () => setYears([]));
+  }, [reload, token, entityId]);
+
+  useEffect(() => {
+    if (!selected || !asOf) { setComparison(null); return; }
+    let current = true;
+    loadBudgetVsActual(token, entityId, selected.id, asOf).then(
+      (c) => { if (current) { setComparison(c); setComparisonError(''); } },
+      (e: unknown) => { if (current) { setComparison(null); setComparisonError(message(e, FAILED)); } },
+    );
+    return () => { current = false; };
+  }, [token, entityId, selected, asOf]);
+
+  async function open(id: string) {
+    try {
+      setSelected(await getBudget(token, entityId, id));
+      setEditing(null);
+    } catch (e) {
+      notify(message(e, t('bud.loadFailed')), false);
+    }
+  }
+
+  async function approve(budget: BudgetDetail) {
+    setBusy(true);
+    try {
+      setSelected(await approveBudget(token, entityId, budget.id));
+      notify(t('bud.approved', { name: budget.name }), true);
+      await reload();
+    } catch (e) {
+      notify(message(e, t('bud.approveFailed')), false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const startNew = () => {
+    const open = years.find((y) => y.isActive) ?? years[0];
+    setEditing({ id: null, form: blankBudget(open?.id ?? '') });
+    setSelected(null);
+  };
+  const editForm = selected && selected.status === 'DRAFT' ? budgetEditForm(selected) : null;
+
+  return (
+    <>
+      {editing && (
+        <BudgetEditor token={token} entityId={entityId} chart={chart} years={years} editing={editing} notify={notify}
+          onClose={() => setEditing(null)}
+          onSaved={async (saved) => { setEditing(null); await reload(); setSelected(saved); }} />
+      )}
+
+      {selected && (
+        <section className="panel">
+          <div className="topbar">
+            <h2>{selected.name} <span className={`state ${STATUS_TONE[selected.status]}`}>{t(`bud.status.${selected.status}`)}</span></h2>
+            <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('bud.close')}</button>
+          </div>
+          <dl className="facts">
+            <dt>{t('bud.year')}</dt><dd>{selected.fiscalYearName ?? selected.fiscalYear}</dd>
+            <dt>{t('bud.version')}</dt><dd>{selected.version}</dd>
+            {selected.approvedAt && (<><dt>{t('bud.approvedOn')}</dt><dd>{selected.approvedAt.slice(0, 10)}</dd></>)}
+          </dl>
+          <div className="actions">
+            {canManage && editForm && !editing && (
+              <button className="button secondary" type="button" onClick={() => setEditing({ id: selected.id, form: editForm })}>{t('bud.edit')}</button>
+            )}
+            {canApprove && mayApproveBudget(selected, userId) && (
+              <button className="button" type="button" disabled={busy} onClick={() => void approve(selected)}>{t('bud.approve')}</button>
+            )}
+          </div>
+          {canApprove && selected.status === 'DRAFT' && userId !== null && (selected.createdBy === userId || selected.lastEditedBy === userId) && (
+            <p className="muted">{t('bud.ownWork')}</p>
+          )}
+          {selected.status === 'DRAFT' && canManage && !editForm && <p className="muted">{t('bud.byPeriod')}</p>}
+
+          <div className="toolbar">
+            <h3>{t('bud.vsActual')}</h3>
+            <div className="toolbar-end inline-form">
+              <label htmlFor="budget-as-of">{t('cash.asOf')}</label>
+              <input id="budget-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+            </div>
+          </div>
+          {comparisonError && <p className="error" role="alert">{comparisonError === FAILED ? t('bud.loadFailed') : comparisonError}</p>}
+          {comparison && <ComparisonTable c={comparison} locale={locale} />}
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="toolbar">
+          <h2>{t('bud.title')}</h2>
+          {canManage && !editing && (
+            <div className="toolbar-end">
+              <button className="button" type="button" onClick={startNew}><Plus size={16} aria-hidden="true" /> {t('bud.new')}</button>
+            </div>
+          )}
+        </div>
+        {!budgets && <p className="empty">{t('bud.loading')}</p>}
+        {budgets && budgets.length === 0 && (
+          <EmptyState icon={CircleDollarSign} title={t('bud.none')}>{t('bud.noneBody')}</EmptyState>
+        )}
+        {budgets && budgets.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('bud.name')}</th><th>{t('bud.year')}</th><th>{t('bud.version')}</th><th>{t('bud.statusCol')}</th>
+                  <th className="number">{t('bud.revenue')}</th><th className="number">{t('bud.expenses')}</th><th aria-label={t('bud.open')} />
+                </tr>
+              </thead>
+              <tbody>
+                {budgets.map((b) => (
+                  <tr key={b.id}>
+                    <td><strong className="cell-title">{b.name}</strong></td>
+                    <td>{b.fiscalYearName ?? b.fiscalYear}</td>
+                    <td>{b.version}</td>
+                    <td><span className={`state ${STATUS_TONE[b.status]}`}>{t(`bud.status.${b.status}`)}</span></td>
+                    <td className="number">{formatAmount(b.revenue)}</td>
+                    <td className="number">{formatAmount(b.expenses)}</td>
+                    <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(b.id)}>{t('bud.open')}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function ComparisonTable({ c, locale }: { c: BudgetVsActual; locale: string }) {
+  const { t } = useLocale();
+  const name = (l: BudgetVsActual['lines'][number]) => (locale === 'ar' && l.accountNameAr ? l.accountNameAr : l.accountName);
+  const section = (type: 'REVENUE' | 'EXPENSE') => c.lines.filter((l) => l.accountType === type);
+  const totals = (label: string, x: BudgetVsActual['result']) => (
+    <tr>
+      <th scope="row">{label}</th>
+      <td className="number">{formatAmount(x.budget)}</td><td className="number">{formatAmount(x.budgetToDate)}</td>
+      <td className="number">{formatAmount(x.actual)}</td><td className="number">{formatAmount(x.variance)}</td><td />
+    </tr>
+  );
+  return (
+    <>
+      <p className="muted">{t('bud.intro', { date: c.asOfDate, started: c.periodsStarted, periods: c.periods })}</p>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{t('bud.account')}</th><th className="number">{t('bud.colBudget')}</th><th className="number">{t('bud.colToDate')}</th>
+              <th className="number">{t('bud.colActual')}</th><th className="number">{t('bud.colVariance')}</th><th>{t('bud.colAssessment')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(['REVENUE', 'EXPENSE'] as const).map((type) => section(type).map((l) => (
+              <tr key={l.accountId}>
+                <td><span className="account-code">{l.accountCode}</span> {name(l)}</td>
+                <td className="number">{formatAmount(l.budget)}</td><td className="number">{formatAmount(l.budgetToDate)}</td>
+                <td className="number">{formatAmount(l.actual)}</td><td className="number">{formatAmount(l.variance)}</td>
+                <td><span className={`state ${l.favourable ? 'tone-success' : 'tone-warning'}`}>{t(l.favourable ? 'bud.favourable' : 'bud.unfavourable')}</span></td>
+              </tr>
+            )))}
+          </tbody>
+          <tfoot>
+            {totals(t('bud.totalRevenue'), c.revenue)}
+            {totals(t('bud.totalExpenses'), c.expenses)}
+            {totals(t('bud.result'), c.result)}
+          </tfoot>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose, onSaved }: {
+  token: string | null; entityId: string; chart: Account[] | null; years: FiscalYear[];
+  editing: { id: string | null; form: BudgetForm }; notify: Notify; onClose: () => void; onSaved: (saved: BudgetDetail) => Promise<void>;
+}) {
+  const [form, setForm] = useState<BudgetForm>(editing.form);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { t, locale } = useLocale();
+  const accounts = (chart ?? []).filter((a) => a.isActive && BUDGET_ACCOUNT_TYPES.includes(a.accountType));
+  const typeOf = (id: string) => accounts.find((a) => a.id === id)?.accountType;
+  const totals = budgetFormTotals(form, typeOf);
+  const setLine = (index: number, change: Partial<BudgetForm['lines'][number]>) =>
+    setForm({ ...form, lines: form.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const found = budgetFormProblem(form);
+    if (found) { setProblem(t(`bud.problem.${found.problem}`, { n: found.line ?? 0 })); return; }
+    setProblem('');
+    setBusy(true);
+    try {
+      const saved = editing.id ? await replaceBudgetLines(token, entityId, editing.id, form) : await createBudget(token, entityId, form);
+      notify(t('bud.saved', { name: saved.name }), true);
+      await onSaved(saved);
+    } catch (e) {
+      setProblem(message(e, t('bud.saveFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>{editing.id ? t('bud.editTitle', { name: form.name }) : t('bud.newTitle')}</h2>
+      <p className="muted">{t('bud.formIntro')}</p>
+      <form className="form" onSubmit={(e) => void save(e)}>
+        <div className="field">
+          <label htmlFor="budget-name">{t('bud.name')}</label>
+          <input id="budget-name" maxLength={255} value={form.name} disabled={editing.id !== null} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="budget-year">{t('bud.year')}</label>
+          <select id="budget-year" value={form.fiscalYearId} disabled={editing.id !== null} onChange={(e) => setForm({ ...form, fiscalYearId: e.target.value })}>
+            <option value="">{t('bud.chooseYear')}</option>
+            {years.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="budget-version">{t('bud.version')}</label>
+          <input id="budget-version" maxLength={50} value={form.version} disabled={editing.id !== null} onChange={(e) => setForm({ ...form, version: e.target.value })} />
+        </div>
+        <div className="table-wrap full-line">
+          <table>
+            <thead><tr><th>{t('bud.account')}</th><th className="number">{t('bud.colAnnual')}</th><th aria-label={t('bud.remove')} /></tr></thead>
+            <tbody>
+              {form.lines.map((line, index) => (
+                <tr key={index}>
+                  <td>
+                    <select aria-label={t('bud.lineAccount', { n: index + 1 })} value={line.accountId} onChange={(e) => setLine(index, { accountId: e.target.value })}>
+                      <option value="">{t('bud.chooseAccount')}</option>
+                      {accounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                    </select>
+                  </td>
+                  <td><input aria-label={t('bud.lineAmount', { n: index + 1 })} className="number" inputMode="decimal" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} /></td>
+                  <td className="row-actions">
+                    {form.lines.length > 1 && (
+                      <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}>{t('bud.remove')}</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="actions full-line">
+          <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, blankBudgetLine()] })}>{t('bud.addLine')}</button>
+        </div>
+        <dl className="facts full-line">
+          <dt>{t('bud.revenue')}</dt><dd>{formatAmount(amountString(totals.revenue))}</dd>
+          <dt>{t('bud.expenses')}</dt><dd>{formatAmount(amountString(totals.expenses))}</dd>
+          <dt>{t('bud.result')}</dt><dd><strong>{formatAmount(amountString(totals.revenue - totals.expenses))}</strong></dd>
+        </dl>
+        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('bud.save')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('bud.cancel')}</button>
+        </div>
+      </form>
+    </section>
+  );
+}

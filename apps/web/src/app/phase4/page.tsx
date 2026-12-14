@@ -3,6 +3,7 @@
 import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
+import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { EmptyState } from '../../components/EmptyState';
 import { useLocale } from '../../components/LocaleProvider';
@@ -49,7 +50,7 @@ export default function PhaseFourPage() {
   const [payrollAccounts, setPayrollAccounts] = useState<PayrollAccounts | null | undefined>(undefined);
   const [payrollAsOf, setPayrollAsOf] = useState(today);
   const [payrollRec, setPayrollRec] = useState<PayrollReconciliation | null | undefined>(undefined);
-  const { token, entityId, access } = useSession();
+  const { token, entityId, access, session } = useSession();
   const { t, locale } = useLocale();
   const notify = (text: string, ok: boolean) => setMessage({ text, ok });
 
@@ -413,10 +414,14 @@ export default function PhaseFourPage() {
           </>
         )}
 
-        {section === 'budgets' && (
+        {section === 'budgets' && !can(access, 'readBudgets') && (
           <section className="panel">
-            <EmptyState icon={CircleDollarSign} title={t('p4.budgetsTitle')}>{t('p4.budgetsBody')}</EmptyState>
+            <EmptyState icon={CircleDollarSign} title={t('bud.noAccess')}>{t('bud.noAccessBody')}</EmptyState>
           </section>
+        )}
+        {section === 'budgets' && can(access, 'readBudgets') && entityId && (
+          <BudgetsSection token={token} entityId={entityId} chart={accounts} userId={session?.user?.id ?? null}
+            canManage={can(access, 'manageBudgets')} canApprove={can(access, 'approveBudgets')} notify={notify} />
         )}
       </main>
     </div>
