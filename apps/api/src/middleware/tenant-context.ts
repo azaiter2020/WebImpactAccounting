@@ -123,8 +123,24 @@ async function currentAccess(
 export const setTenantContext = requireTenantContext;
 
 /**
+ * Changes an INACTIVE company still takes: saving a report run (a frozen copy of a
+ * statement) changes nothing in its books, and a company being wound down needs them.
+ */
+const ALLOWED_WHEN_INACTIVE = new Set([
+  '/api/v1/entities/:entityId/reports/:statement/runs',
+  '/api/v1/entities/:entityId/reports/statement-layouts/:code/runs',
+  '/api/v1/entities/:entityId/statement-runs/:runId/reproduce',
+]);
+
+/** Whether the request changes something (anything but GET, HEAD and OPTIONS). */
+const changes = (method: string) => !['GET', 'HEAD', 'OPTIONS'].includes(method);
+
+/**
  * Tenant context plus, when the route has an :entityId param, a check that the
  * legal entity belongs to the caller's tenant. Sets tenantContext.entityId to it.
+ * An INACTIVE company is read-only: changes are refused with 409 (reactivate it with
+ * PATCH /entities/:id, which is not under this check). The database also refuses
+ * postings in it (trigger check_journal_entity_active, SQLSTATE JEI01).
  */
 export async function requireEntityContext(
   request: FastifyRequest,
@@ -144,12 +160,17 @@ export async function requireEntityContext(
   }
 
   const result = await request.server.pg.query(
-    'SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2',
+    'SELECT name, status FROM legal_entity WHERE id = $1 AND tenant_id = $2',
     [entityId, ctx.tenantId]
   );
   if (result.rows.length === 0) {
     reply.code(404).send({ error: 'Legal entity not found' });
     throw new RequestAnswered('Entity not found');
+  }
+  const entity = result.rows[0] as { name: string; status: string };
+  if (entity.status !== 'ACTIVE' && changes(request.method) && !ALLOWED_WHEN_INACTIVE.has(request.routeOptions.url ?? '')) {
+    reply.code(409).send({ error: `The company ${entity.name} is inactive: reactivate it to make changes` });
+    throw new RequestAnswered('Entity inactive');
   }
   ctx.entityId = entityId as UUID;
   setDbTenantContext(ctx.tenantId, entityId);
