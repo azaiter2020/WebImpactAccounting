@@ -2379,6 +2379,12 @@ const en = {
   'att.problem.empty': '{name} is empty.',
   'att.problem.tooLarge': '{name} is larger than 10 MB.',
   'att.problem.kind': '{name} cannot be attached: only PDF, PNG, JPEG, CSV, XLSX and DOCX files.',
+  'set.ar.title': 'Receipt {number}',
+  'set.ap.title': 'Payment {number}',
+  'set.posted': 'Posted',
+  'set.openJournal': 'Open its journal',
+  'set.noAllocations': 'None: the whole amount is on account.',
+  'set.journal': 'Journal',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -4715,6 +4721,12 @@ const ar: Record<MessageKey, string> = {
   'att.problem.empty': 'الملف {name} فارغ.',
   'att.problem.tooLarge': 'الملف {name} أكبر من 10 م.ب.',
   'att.problem.kind': 'لا يمكن إرفاق {name}: يُقبل فقط PDF وPNG وJPEG وCSV وXLSX وDOCX.',
+  'set.ar.title': 'سند القبض {number}',
+  'set.ap.title': 'سند الدفع {number}',
+  'set.posted': 'مُرحَّل',
+  'set.openJournal': 'فتح القيد',
+  'set.noAllocations': 'لا شيء: المبلغ كله في الحساب.',
+  'set.journal': 'القيد',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

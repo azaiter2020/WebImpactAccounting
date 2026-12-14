@@ -3,6 +3,7 @@
 import { HandCoins, Plus, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -51,6 +52,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   const [error, setError] = useState('');
   const [missingAccounts, setMissingAccounts] = useState(false);
   const [notice, setNotice] = useState('');
+  const [selected, setSelected] = useState<Settlement | null>(null);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -261,6 +263,43 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           </section>
         )}
 
+        {selected && (
+          <section className="panel">
+            <div className="topbar">
+              <h2>{tr(`set.${kind}.title`, { number: selected.number })} <span className="state tone-success">{tr('set.posted')}</span></h2>
+              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+            </div>
+            <dl className="facts">
+              <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
+              <dt>{tr('set.date')}</dt><dd>{selected.date}</dd>
+              <dt>{tr('set.amount')}</dt><dd>{formatAmount(selected.amount)} {selected.currency}</dd>
+              {selected.currency !== baseCurrency && selected.exchangeRate && (<><dt>{tr('set.rate')}</dt><dd>{selected.exchangeRate}</dd></>)}
+              <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
+              {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
+              <dt>{tr('set.onAccount')}</dt><dd>{formatAmount(selected.unapplied)} {selected.currency}</dd>
+              {Number(selected.realizedFx) !== 0 && (<><dt>{tr('set.realized')}</dt><dd>{gainOrLoss(selected.realizedFx, baseCurrency, tr)}</dd></>)}
+              <dt>{tr('set.settles')}</dt>
+              <dd>
+                {selected.allocations.length === 0 ? tr('set.noAllocations') : (
+                  <ul className="history">
+                    {selected.allocations.map((a) => (
+                      <li key={a.invoiceId}>
+                        {a.invoiceNumber}: {formatAmount(a.amount)} {selected.currency}
+                        {Number(a.realizedFx) !== 0 && ` · ${gainOrLoss(a.realizedFx, baseCurrency, tr)}`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </dd>
+              {selected.journalId && (<><dt>{tr('set.journal')}</dt><dd><Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('set.openJournal')}</Link></dd></>)}
+            </dl>
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} status="POSTED"
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+            )}
+          </section>
+        )}
+
         <section className="panel">
           <h2>{tr(`set.${kind}.list`)}</h2>
           {entityId && !settlements && !error && <p className="empty">{tr('set.loading')}</p>}
@@ -274,11 +313,11 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>{tr('set.date')}</th><th>{tr('set.colNumber')}</th><th>{tr(`inv.${kind}.party`)}</th><th className="number">{tr('set.amount')}</th><th className="number">{tr('set.onAccount')}</th><th>{tr('set.rate')}</th><th>{tr('set.settlesCol')}</th><th>{tr('set.realized')}</th></tr>
+                  <tr><th>{tr('set.date')}</th><th>{tr('set.colNumber')}</th><th>{tr(`inv.${kind}.party`)}</th><th className="number">{tr('set.amount')}</th><th className="number">{tr('set.onAccount')}</th><th>{tr('set.rate')}</th><th>{tr('set.settlesCol')}</th><th>{tr('set.realized')}</th><th><span className="visually-hidden">{tr('inv.open')}</span></th></tr>
                 </thead>
                 <tbody>
                   {settlements.map((s) => (
-                    <tr key={s.id}>
+                    <tr key={s.id} className={selected?.id === s.id ? 'selected' : undefined}>
                       <td>{s.date}</td>
                       <td>{s.journalId ? <Link href={`/journals?id=${encodeURIComponent(s.journalId)}`}>{s.number}</Link> : s.number}</td>
                       <td>{s.partyName}</td>
@@ -287,6 +326,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                       <td>{s.currency === baseCurrency ? '' : s.exchangeRate}</td>
                       <td>{s.allocations.map((a) => `${a.invoiceNumber} (${formatAmount(a.amount)})`).join(', ')}</td>
                       <td>{Number(s.realizedFx) !== 0 ? gainOrLoss(s.realizedFx, baseCurrency, tr) : ''}</td>
+                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => setSelected(s)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>
