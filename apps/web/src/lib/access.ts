@@ -105,6 +105,7 @@ export const ACTION_PERMISSIONS = {
   recordMovement: 'inventory.movement.create',
   manageWarehouses: 'inventory.warehouse.manage',
   createAsset: 'assets.asset.create',
+  manageAssetCategories: 'assets.category.manage',
   manageProjects: 'projects.project.manage',
   manageGroups: 'consolidation.group.manage',
   queueImport: 'integration.import.create',

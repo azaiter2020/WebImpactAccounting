@@ -2,6 +2,7 @@
 
 import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { AssetLedgerPanel, CategoriesPanel } from '../../components/AssetWork';
 import { EmptyState } from '../../components/EmptyState';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -11,6 +12,9 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
+import { listCategories, loadAssetReconciliation, type AssetCategory, type AssetReconciliation } from '../../lib/assets';
+import { accountName, listAccounts, type Account } from '../../lib/fx-revaluation';
+import { today } from '../../lib/reconciliation';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
@@ -30,8 +34,13 @@ export default function PhaseFourPage() {
   const [projects, setProjects] = useState<SummaryItem[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [categories, setCategories] = useState<AssetCategory[] | null>(null);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [asOf, setAsOf] = useState(today);
+  const [assetRec, setAssetRec] = useState<AssetReconciliation | null | undefined>(undefined);
   const { token, entityId, access } = useSession();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const notify = (text: string, ok: boolean) => setMessage({ text, ok });
 
   const loadData = useCallback(async () => {
     if (!entityId) return;
@@ -47,6 +56,25 @@ export default function PhaseFourPage() {
   }, [entityId, token]);
 
   useEffect(() => { void loadData(); }, [loadData]);
+
+  const loadCategories = useCallback(async () => {
+    if (!entityId) return;
+    setCategories(await listCategories(token, entityId).catch(() => []));
+  }, [entityId, token]);
+  useEffect(() => { void loadCategories(); }, [loadCategories]);
+
+  const loadAssetRec = useCallback(async () => {
+    if (!entityId || !asOf) return;
+    setAssetRec(await loadAssetReconciliation(token, entityId, asOf).catch(() => null));
+  }, [entityId, token, asOf]);
+  useEffect(() => { void loadAssetRec(); }, [loadAssetRec]);
+
+  useEffect(() => {
+    if (!entityId || !token) return;
+    let current = true;
+    listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, () => { if (current) setAccounts([]); });
+    return () => { current = false; };
+  }, [entityId, token]);
 
   /** Posts a form to the API; on success clears it (the element is kept: React clears the event after an await). */
   async function send(event: FormEvent<HTMLFormElement>, path: string, body: Record<string, unknown>, done: string, failed: string) {
@@ -65,7 +93,7 @@ export default function PhaseFourPage() {
     formElement.reset();
     setAdding(false);
     setMessage({ text: done, ok: true });
-    await loadData();
+    await Promise.all([loadData(), loadAssetRec()]);
   }
 
   function submitAsset(event: FormEvent<HTMLFormElement>) {
@@ -78,6 +106,7 @@ export default function PhaseFourPage() {
       inServiceDate: form.get('inServiceDate'),
       acquisitionCost: Number(form.get('acquisitionCost') || 0),
       residualValue: Number(form.get('residualValue') || 0),
+      ...(form.get('creditAccountId') ? { creditAccountId: String(form.get('creditAccountId')) } : {}),
       idempotencyKey: `ui-${Date.now()}`,
     }, t('p4.assetRegistered', { number: String(form.get('assetNumber')) }), t('p4.assetFailed'));
   }
@@ -140,13 +169,28 @@ export default function PhaseFourPage() {
               <section className="panel">
                 <h2>{t('p4.registerTitle')}</h2>
                 <form className="form" onSubmit={(e) => void submitAsset(e)}>
-                  <div className="field"><label htmlFor="categoryId">{t('p4.categoryId')}</label><input id="categoryId" name="categoryId" required /></div>
+                  <div className="field">
+                    <label htmlFor="categoryId">{t('p4.category')}</label>
+                    <select id="categoryId" name="categoryId" required defaultValue="">
+                      <option value="" disabled>{t('p4.chooseCategory')}</option>
+                      {(categories ?? []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+                    </select>
+                    {categories && categories.length === 0 && <p className="error">{t('p4.cat.none')}</p>}
+                  </div>
                   <div className="field"><label htmlFor="assetNumber">{t('p4.assetNumber')}</label><input id="assetNumber" name="assetNumber" required /></div>
                   <div className="field"><label htmlFor="name">{t('p4.name')}</label><input id="name" name="name" required /></div>
                   <div className="field"><label htmlFor="acquisitionCost">{t('p4.acquisitionCost')}</label><input id="acquisitionCost" name="acquisitionCost" type="number" min="0" step="0.0001" required /></div>
                   <div className="field"><label htmlFor="acquisitionDate">{t('p4.acquisitionDate')}</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
                   <div className="field"><label htmlFor="inServiceDate">{t('p4.inServiceDate')}</label><input id="inServiceDate" name="inServiceDate" type="date" required /></div>
                   <div className="field"><label htmlFor="residualValue">{t('p4.residualValue')}</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+                  <div className="field">
+                    <label htmlFor="creditAccountId">{t('p4.creditAccount')}</label>
+                    <select id="creditAccountId" name="creditAccountId" defaultValue="">
+                      <option value="">{t('p4.creditNone')}</option>
+                      {(accounts ?? []).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                    </select>
+                  </div>
+                  <p className="muted full-line">{t('p4.creditHelp')}</p>
                   <div className="actions">
                     <button className="button" type="submit" disabled={!entityId}>{t('p4.registerAsset')}</button>
                     <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
@@ -187,6 +231,18 @@ export default function PhaseFourPage() {
                 </div>
               )}
             </section>
+            {entityId && (
+              <CategoriesPanel token={token} entityId={entityId} categories={categories} accounts={accounts}
+                canManage={can(access, 'manageAssetCategories')} onChanged={loadCategories} notify={notify} />
+            )}
+            {assetRec !== undefined && (
+              <AssetLedgerPanel r={assetRec} controls={
+                <div className="inline-form">
+                  <label htmlFor="asset-as-of">{t('cash.asOf')}</label>
+                  <input id="asset-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+                </div>
+              } />
+            )}
           </>
         )}
 

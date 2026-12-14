@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -6,6 +6,8 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { runDepreciation } from './depreciation.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
+import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
+import { reconcileAssets } from './asset-reconciliation.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -33,10 +35,60 @@ const AssetSchema = z.object({
   residualValue: z.number().min(0).default(0),
   // Units of production: the units the asset is expected to produce over its life.
   totalUnits: z.number().positive().optional(),
-  acquisitionAccountId: z.string().uuid().optional(),
+  // The acquisition journal debits the category's asset account and credits
+  // this one (the bank, a payable, a clearing account). Left out, nothing is
+  // posted: the asset's cost reached the ledger another way, such as a supplier
+  // invoice coded to the asset account (the asset reconciliation lists it).
+  creditAccountId: z.string().uuid().optional(),
+  /** Older name of creditAccountId. */
   cashAccountId: z.string().uuid().optional(),
+  /** Older field: accepted only as the category's asset account, which is always the one debited. */
+  acquisitionAccountId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
+}).superRefine((a, ctx) => {
+  if (a.residualValue > a.acquisitionCost) ctx.addIssue({ code: 'custom', path: ['residualValue'], message: 'The residual value cannot be more than the cost' });
+  if (a.inServiceDate < a.acquisitionDate) ctx.addIssue({ code: 'custom', path: ['inServiceDate'], message: 'An asset cannot be in service before it is acquired' });
+  if (a.creditAccountId && a.cashAccountId && a.creditAccountId !== a.cashAccountId) {
+    ctx.addIssue({ code: 'custom', path: ['cashAccountId'], message: 'Give creditAccountId only' });
+  }
 });
+
+/** Each account a category names, the account type it must be: accumulated depreciation is a contra-asset. */
+const CATEGORY_ACCOUNTS = [
+  { field: 'assetAccountId', label: 'asset', type: 'ASSET' },
+  { field: 'accumulatedDepreciationAccountId', label: 'accumulated depreciation', type: 'ASSET' },
+  { field: 'depreciationExpenseAccountId', label: 'depreciation expense', type: 'EXPENSE' },
+] as const;
+
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+
+/** The active accounts of the company among the ids, by id. */
+async function companyAccounts(pg: Queryable, entityId: string, ids: string[]) {
+  const rows = (await pg.query(
+    `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+     WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
+    [entityId, ids]
+  )).rows as Array<{ id: string; code: string; account_type: string; is_active: boolean }>;
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+async function categoryAccountsProblem(pg: Queryable, entityId: string, body: Partial<Record<(typeof CATEGORY_ACCOUNTS)[number]['field'], string | undefined>>) {
+  const ids = CATEGORY_ACCOUNTS.map((c) => body[c.field]).filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return null;
+  const found = await companyAccounts(pg, entityId, ids);
+  for (const check of CATEGORY_ACCOUNTS) {
+    const id = body[check.field];
+    if (!id) continue;
+    const account = found.get(id);
+    if (!account) return `The ${check.label} account is not an account of this company`;
+    if (!account.is_active) return `The ${check.label} account ${account.code} is not active`;
+    if (account.account_type !== check.type) return `The ${check.label} account ${account.code} must be ${check.type === 'ASSET' ? 'an asset' : 'an expense'} account`;
+  }
+  if (body.assetAccountId && body.assetAccountId === body.accumulatedDepreciationAccountId) {
+    return 'The asset and accumulated depreciation accounts must differ';
+  }
+  return null;
+}
 
 const AssetUsageSchema = z.object({
   units: z.number().min(0),
@@ -197,6 +249,80 @@ async function createSimpleJournal(
 }
 
 export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
+  async function registerAsset(request: FastifyRequest<{ Params: { entityId: string } }>, body: z.infer<typeof AssetSchema>) {
+    const entityId = request.params.entityId;
+    const { tenantId, userId } = request.tenantContext!;
+    const category = (await fastify.pg.query(
+      'SELECT id, code, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
+      [body.categoryId, entityId]
+    )).rows[0] as { id: string; code: string; asset_account_id: string | null; depreciation_method: string } | undefined;
+    if (!category) throw new Refusal(404, { error: 'Asset category not found' });
+    const byUnits = category.depreciation_method === 'UNITS_OF_PRODUCTION';
+    if (byUnits && body.totalUnits === undefined) throw new Refusal(400, { error: 'A units-of-production asset needs totalUnits' });
+    if (!byUnits && body.totalUnits !== undefined) throw new Refusal(400, { error: 'totalUnits applies only to units-of-production assets' });
+    if (body.acquisitionAccountId && body.acquisitionAccountId !== category.asset_account_id) {
+      throw new Refusal(400, { error: `An acquisition is debited to the category's asset account; acquisitionAccountId is not category ${category.code}'s` });
+    }
+
+    const creditAccountId = body.creditAccountId ?? body.cashAccountId;
+    const cost = Money.round(body.acquisitionCost);
+    const posting = Boolean(creditAccountId) && Money.isPositive(cost);
+    if (creditAccountId) {
+      if (!category.asset_account_id) {
+        throw new Refusal(422, { error: `Category ${category.code} has no asset account to debit`, missingCategoryAccount: 'asset' });
+      }
+      const account = (await companyAccounts(fastify.pg, entityId, [creditAccountId])).get(creditAccountId);
+      if (!account) throw new Refusal(400, { error: 'The account to credit is not an account of this company' });
+      if (!account.is_active) throw new Refusal(400, { error: `The account to credit, ${account.code}, is not active` });
+      if (creditAccountId === category.asset_account_id) throw new Refusal(400, { error: 'The account to credit is the asset account itself' });
+    }
+    if (posting) {
+      const period = (await fastify.pg.query(
+        `SELECT p.state FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
+         WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
+         ORDER BY p.start_date DESC LIMIT 1`,
+        [entityId, body.acquisitionDate]
+      )).rows[0] as { state: string } | undefined;
+      if (!period) throw new Refusal(422, { error: `No fiscal period covers ${body.acquisitionDate}` });
+    }
+
+    const asset = (await fastify.pg.query(
+      `INSERT INTO fixed_asset (
+        tenant_id, legal_entity_id, category_id, asset_number, name, description,
+        acquisition_date, in_service_date, acquisition_cost, accumulated_depreciation,
+        residual_value, current_book_value, status, idempotency_key, created_by, total_units
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$9,'ACTIVE',$11,$12,$13)
+      RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status, journal_id`,
+      [
+        tenantId, entityId, body.categoryId, body.assetNumber, body.name, body.description || null,
+        body.acquisitionDate, body.inServiceDate, Money.toString(cost), body.residualValue,
+        body.idempotencyKey, userId, body.totalUnits ?? null,
+      ]
+    )).rows[0];
+
+    if (posting) {
+      const currency = String((await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0].base_currency).trim();
+      const amount = Money.toString(cost);
+      const journal = await createPostedJournal(fastify, request, {
+        entityId,
+        accountingDate: body.acquisitionDate,
+        transactionCurrency: currency,
+        exchangeRate: '1',
+        description: `Asset acquisition ${body.assetNumber}`,
+        idempotencyKey: `asset-acquisition-post:${asset.id}`,
+        source: 'ASSET_ACQUISITION',
+        documentReference: { assetId: asset.id, assetNumber: body.assetNumber },
+        lines: [
+          { accountId: category.asset_account_id!, side: 'debit', txn: amount, func: amount },
+          { accountId: creditAccountId!, side: 'credit', txn: amount, func: amount },
+        ],
+      });
+      await fastify.pg.query('UPDATE fixed_asset SET journal_id = $1 WHERE id = $2', [journal.id, asset.id]);
+      asset.journal_id = journal.id;
+    }
+    return asset;
+  }
+
   fastify.addHook('preHandler', async (request: any, reply: any) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -207,6 +333,8 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(AssetCategorySchema, request.body);
+      const accountProblem = await categoryAccountsProblem(fastify.pg, request.params.entityId, body);
+      if (accountProblem) return reply.code(400).send({ error: accountProblem });
       const declining = body.depreciationMethod === 'DECLINING_BALANCE';
       if (!declining && body.decliningBalanceFactor !== undefined) {
         return reply.code(400).send({ error: 'decliningBalanceFactor applies only to DECLINING_BALANCE' });
@@ -242,55 +370,38 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         );
         if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
 
-        const category = await fastify.pg.query(
-          'SELECT id, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
-          [body.categoryId, request.params.entityId]
-        );
-        if (category.rows.length === 0) return reply.code(404).send({ error: 'Asset category not found' });
-        const byUnits = category.rows[0].depreciation_method === 'UNITS_OF_PRODUCTION';
-        if (byUnits && body.totalUnits === undefined) {
-          return reply.code(400).send({ error: 'A units-of-production asset needs totalUnits' });
+        try {
+          // The asset and its acquisition journal together, or neither.
+          const created = await fastify.pg.transaction(() => registerAsset(request, body));
+          return reply.code(201).send(created);
+        } catch (error) {
+          if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+          throw error;
         }
-        if (!byUnits && body.totalUnits !== undefined) {
-          return reply.code(400).send({ error: 'totalUnits applies only to units-of-production assets' });
-        }
-
-        const result = await fastify.pg.query(
-          `INSERT INTO fixed_asset (
-            tenant_id, legal_entity_id, category_id, asset_number, name, description,
-            acquisition_date, in_service_date, acquisition_cost, accumulated_depreciation,
-            residual_value, current_book_value, status, idempotency_key, created_by, total_units
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,'ACTIVE',$12,$13,$14)
-          RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.categoryId,
-            body.assetNumber, body.name, body.description || null, body.acquisitionDate,
-            body.inServiceDate, body.acquisitionCost, body.residualValue,
-            body.acquisitionCost, body.idempotencyKey,
-            request.tenantContext.userId, body.totalUnits ?? null,
-          ]
-        );
-        if (body.acquisitionAccountId && body.cashAccountId) {
-          await createSimpleJournal(fastify, request, {
-            entityId: request.params.entityId,
-            accountingDate: body.acquisitionDate,
-            description: `Asset acquisition ${body.assetNumber}`,
-            idempotencyKey: `asset-acquisition-post:${body.idempotencyKey}`,
-            source: 'ASSET_ACQUISITION',
-            debitAccountId: body.acquisitionAccountId,
-            creditAccountId: body.cashAccountId,
-            amount: body.acquisitionCost,
-          }).then(async (journal: any) => {
-            if (journal) {
-              await fastify.pg.query(
-                'UPDATE fixed_asset SET journal_id = $1 WHERE id = $2',
-                [journal.id, result.rows[0].id]
-              );
-            }
-          });
-        }
-        reply.code(201).send(result.rows[0]);
       });
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/asset-categories',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request) => {
+      const result = await fastify.pg.query(
+        `SELECT id, code, name, depreciation_method, useful_life_months, declining_balance_factor,
+                asset_account_id, accumulated_depreciation_account_id, depreciation_expense_account_id, is_active
+         FROM asset_category WHERE legal_entity_id = $1 ORDER BY code`,
+        [request.params.entityId]
+      );
+      return { categories: result.rows };
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/asset-reconciliation',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request) => {
+      const query = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+      return reconcileAssets(fastify.pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );
 
