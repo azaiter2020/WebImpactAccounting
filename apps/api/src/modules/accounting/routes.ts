@@ -6,7 +6,7 @@ import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
 import { lineCurrencyProblem } from './journal-currency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
-import { buildReversalLines, isFullyReversed } from './reversal.js';
+import { buildReversalLines, isFullyReversed, reversalSourceProblem } from './reversal.js';
 import {
   plClassificationFits, ociClassificationFits, EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS,
   OCI_CLASSIFICATIONS, type OciClassification, type PlClassification,
@@ -1101,7 +1101,8 @@ export async function accountingRoutes(fastify: any) {
             taxCodeId: z.string().uuid().nullable(),
             taxAmountFunc: z.number().nullable(),
             taxClassification: z.string().nullable(),
-            description: z.string(),
+            // Lines posted from a document (invoice, stock movement, payroll…) may have none.
+            description: z.string().nullable(),
             descriptionAr: z.string().nullable(),
           })),
         }),
@@ -1555,10 +1556,9 @@ export async function accountingRoutes(fastify: any) {
       return;
     }
 
-    if (original.source === YEAR_END_CLOSE_SOURCE) {
-      // The statements treat closing journals specially; a reversal of one
-      // would read as income and expenses. Close again after adjusting instead.
-      reply.code(400).send({ error: "A year-end closing journal can't be reversed; post the adjustment and close the year again" });
+    const sourceProblem = reversalSourceProblem(original.source);
+    if (sourceProblem) {
+      reply.code(400).send({ error: sourceProblem });
       return;
     }
 

@@ -2300,6 +2300,11 @@ const en = {
   'stk.grni.otherTotal': 'Entries without a receipt or matched invoice',
   'stk.grni.otherEntries': 'Entries on the account without a receipt or matched invoice',
   'stk.grni.noOther': 'None: every entry on this account comes from a receipt or a matched invoice.',
+  'jr.reverseBlocked.document': 'Posted by its document, so it is not reversed here: the document would still stand. Correct the document, or post an adjusting journal.',
+  'jr.reverseBlocked.reversal': 'This is a reversal; it is not reversed again. Post the entry again as a new journal.',
+  'jr.reverseBlocked.yearEnd': 'A year-end closing journal is not reversed: post the adjustment and close the year again.',
+  'jsource.INVENTORY': 'Inventory',
+  'jsource.ASSET_ACQUISITION': 'Asset acquisition',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -4557,6 +4562,11 @@ const ar: Record<MessageKey, string> = {
   'stk.grni.otherTotal': 'قيود بلا استلام أو فاتورة مطابَقة',
   'stk.grni.otherEntries': 'قيود على الحساب بلا استلام أو فاتورة مطابَقة',
   'stk.grni.noOther': 'لا شيء: كل قيد على هذا الحساب مصدره استلام أو فاتورة مطابَقة.',
+  'jr.reverseBlocked.document': 'رُحِّل من مستنده، فلا يُعكس هنا: سيبقى المستند قائمًا. صحّح المستند، أو رحّل قيد تسوية.',
+  'jr.reverseBlocked.reversal': 'هذا قيد عكسي ولا يُعكس مرة أخرى. رحّل القيد من جديد كقيد جديد.',
+  'jr.reverseBlocked.yearEnd': 'لا يُعكس قيد إقفال نهاية السنة: رحّل التسوية وأقفل السنة من جديد.',
+  'jsource.INVENTORY': 'مخزون',
+  'jsource.ASSET_ACQUISITION': 'اقتناء أصل',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

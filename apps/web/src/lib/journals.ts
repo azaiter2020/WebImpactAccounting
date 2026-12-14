@@ -16,6 +16,19 @@ export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
 export const MANUAL_SOURCE = 'MANUAL';
 /** Year-end closing journals cannot be reversed: the year is closed again instead. */
 export const YEAR_END_CLOSE_SOURCE = 'YEAR_END_CLOSE';
+/**
+ * The journals the API reverses: entered by hand, or FX revaluations. One an invoice,
+ * receipt, payment, stock movement, asset, depreciation or payroll run posted is
+ * corrected through its document; a reversal is not reversed again.
+ */
+export const REVERSIBLE_SOURCES: readonly string[] = [MANUAL_SOURCE, 'FX_REVALUATION'];
+
+/** Why a posted journal from this source can't be reversed, or null when it can. */
+export function reverseBlockedBy(source: string): 'reversal' | 'yearEnd' | 'document' | null {
+  if (REVERSIBLE_SOURCES.includes(source)) return null;
+  if (source === 'REVERSAL') return 'reversal';
+  return source === YEAR_END_CLOSE_SOURCE ? 'yearEnd' : 'document';
+}
 
 export type JournalSummary = {
   id: string;
@@ -51,7 +64,8 @@ export type JournalLine = {
   creditFunc: number;
   currency: string;
   exchangeRate: number;
-  description: string;
+  /** Null on lines a document posted without one. */
+  description: string | null;
 };
 
 export type Journal = {
@@ -218,6 +232,8 @@ export type JournalActions = {
   reverse: boolean;
   /** Why approve is hidden although the user may approve journals, if that is the reason. */
   approveBlocked: string | null;
+  /** Why reverse is hidden from someone who may reverse this posted journal: what posted it. */
+  reverseBlocked: 'reversal' | 'yearEnd' | 'document' | null;
 };
 
 /**
@@ -230,6 +246,8 @@ export function journalActions(journal: Journal, access: Access | null, userId: 
   const manual = journal.source === MANUAL_SOURCE;
   const ownWork = userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy].includes(userId);
   const mayApprove = status === 'SUBMITTED' && can(access, 'approveJournal');
+  const mayReverse = status === 'POSTED' && !journal.reversedAt && !journal.reversalJournalId && can(access, 'reverseJournal');
+  const blockedBy = reverseBlockedBy(journal.source);
   return {
     edit: manual && (status === 'DRAFT' || status === 'REJECTED') && can(access, 'editJournal'),
     submit: (status === 'DRAFT' || status === 'REJECTED') && can(access, 'submitJournal'),
@@ -237,11 +255,11 @@ export function journalActions(journal: Journal, access: Access | null, userId: 
     reject: (status === 'SUBMITTED' || status === 'APPROVED') && can(access, 'approveJournal'),
     cancel: ['DRAFT', 'SUBMITTED', 'REJECTED'].includes(status) && can(access, 'cancelJournal'),
     post: status === 'APPROVED' && can(access, 'postJournal'),
-    reverse: status === 'POSTED' && !journal.reversedAt && !journal.reversalJournalId
-      && journal.source !== YEAR_END_CLOSE_SOURCE && can(access, 'reverseJournal'),
+    reverse: mayReverse && blockedBy === null,
     approveBlocked: mayApprove && ownWork
       ? 'You prepared, submitted or edited this journal, so someone else must approve it.'
       : null,
+    reverseBlocked: mayReverse ? blockedBy : null,
   };
 }
 
@@ -334,7 +352,7 @@ export function journalForm(journal: Journal): JournalForm {
         accountId: l.accountId,
         debit: debit ? numberText(debit, SCALE) : '',
         credit: credit ? numberText(credit, SCALE) : '',
-        description: l.description,
+        description: l.description ?? '',
       };
     }),
   };

@@ -83,10 +83,22 @@ describe('API calls', () => {
 });
 
 describe('journalActions', () => {
+  it('says why a posted journal is not reversible here, to those who may reverse', () => {
+    const blocked = (source: string, over: Partial<Journal> = {}, access = everything) =>
+      journalActions(journal({ status: 'POSTED', source, ...over }), access, 'checker').reverseBlocked;
+    expect(blocked('MANUAL')).toBeNull();
+    expect(blocked('PAYROLL')).toBe('document');
+    expect(blocked('INVENTORY')).toBe('document');
+    expect(blocked('REVERSAL')).toBe('reversal');
+    expect(blocked('YEAR_END_CLOSE')).toBe('yearEnd');
+    expect(blocked('PAYROLL', { reversalJournalId: 'r1' })).toBeNull();
+    expect(blocked('PAYROLL', {}, only('read'))).toBeNull();
+  });
+
   it('follows the status', () => {
     const on = (status: string, over: Partial<Journal> = {}) => {
       const a = journalActions(journal({ status, ...over }), everything, 'checker');
-      return Object.entries(a).filter(([k, v]) => k !== 'approveBlocked' && v).map(([k]) => k);
+      return Object.entries(a).filter(([k, v]) => k !== 'approveBlocked' && k !== 'reverseBlocked' && v).map(([k]) => k);
     };
     expect(on('DRAFT')).toEqual(['edit', 'submit', 'cancel']);
     expect(on('REJECTED')).toEqual(['edit', 'submit', 'cancel']);
@@ -95,6 +107,9 @@ describe('journalActions', () => {
     expect(on('POSTED')).toEqual(['reverse']);
     expect(on('POSTED', { reversalJournalId: 'r1' })).toEqual([]);
     expect(on('POSTED', { source: 'YEAR_END_CLOSE' })).toEqual([]);
+    expect(on('POSTED', { source: 'FX_REVALUATION' })).toEqual(['reverse']);
+    expect(on('POSTED', { source: 'AP_INVOICE' })).toEqual([]);
+    expect(on('POSTED', { source: 'REVERSAL' })).toEqual([]);
     expect(on('CANCELLED')).toEqual([]);
     expect(on('DRAFT', { source: 'FX_REVALUATION' })).toEqual(['submit', 'cancel']);
   });

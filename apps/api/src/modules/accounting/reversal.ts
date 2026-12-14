@@ -54,6 +54,23 @@ export interface ReversalLine extends LineDimensions {
 
 const TXN_SCALE = 6;
 
+/**
+ * Sources of journals the reverse route takes: entered by hand, or FX revaluations
+ * (no record keeps a balance behind either). A journal an invoice, receipt, payment,
+ * stock movement, asset, depreciation run or payroll run posted is refused: reversing
+ * it would leave that record standing with its ledger entry undone.
+ */
+export const REVERSIBLE_SOURCES: readonly string[] = ['MANUAL', 'FX_REVALUATION'];
+
+/** Why a posted journal from `source` can't be reversed here, or null when it can. */
+export function reversalSourceProblem(source: string): string | null {
+  if (REVERSIBLE_SOURCES.includes(source)) return null;
+  if (source === 'REVERSAL') return "A reversal can't itself be reversed; post the entry again as a new journal";
+  // The statements treat closing journals specially; a reversal of one would read as income and expenses.
+  if (source === 'YEAR_END_CLOSE') return "A year-end closing journal can't be reversed; post the adjustment and close the year again";
+  return `A ${source} journal was posted by its document and can't be reversed here: the document would still stand. Correct the document, or post an adjusting manual journal`;
+}
+
 export const NOTHING_LEFT = 'Nothing left to reverse: the journal is fully reversed, or reversals of the rest are in progress';
 
 /**

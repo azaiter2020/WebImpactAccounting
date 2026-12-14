@@ -411,6 +411,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onS
       </div>
 
       {actions.approveBlocked && <p className="muted">{t('jr.approveBlocked')}</p>}
+      {actions.reverseBlocked && <p className="muted">{t(`jr.reverseBlocked.${actions.reverseBlocked}`)}</p>}
       {actions.edit && !editableHere(journal) && <p className="muted">{t('jr.notEditableHere')}</p>}
 
       {!prompt && (

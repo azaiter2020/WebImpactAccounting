@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { NOTHING_LEFT, buildReversalLines, isFullyReversed, type OriginalLine } from './reversal.js';
+import { NOTHING_LEFT, buildReversalLines, isFullyReversed, reversalSourceProblem, type OriginalLine } from './reversal.js';
 
 const line = (id: string, debit: string, credit: string, extra: Partial<OriginalLine> = {}): OriginalLine => ({
   id,
@@ -144,6 +144,18 @@ describe('buildReversalLines', () => {
   });
 });
 
+describe('which journals can be reversed', () => {
+  it('takes manual journals and FX revaluations only', () => {
+    expect(reversalSourceProblem('MANUAL')).toBeNull();
+    expect(reversalSourceProblem('FX_REVALUATION')).toBeNull();
+    for (const source of ['AR_INVOICE', 'AP_INVOICE', 'AR_RECEIPT', 'AP_PAYMENT', 'INVENTORY', 'ASSET_ACQUISITION', 'ASSET_DISPOSAL', 'DEPRECIATION', 'PAYROLL', 'PAYROLL_PAYMENT']) {
+      expect(reversalSourceProblem(source)).toBe(`A ${source} journal was posted by its document and can't be reversed here: the document would still stand. Correct the document, or post an adjusting manual journal`);
+    }
+    expect(reversalSourceProblem('REVERSAL')).toMatch(/A reversal can't itself be reversed/);
+    expect(reversalSourceProblem('YEAR_END_CLOSE')).toMatch(/close the year again/);
+  });
+});
+
 describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
   let app: FastifyInstance;
   let data: TestData;
@@ -233,6 +245,32 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     [id]
   )).rows[0];
   const untouched = { status: 'POSTED', reversed: false, reversal_journal_id: null, reversal_reason: null, reversals: 0 };
+
+  it('refuses a journal a document posted, and a reversal; takes an FX revaluation', async () => {
+    const document = await postedJournal();
+    await data.owner.query(`UPDATE journal_header SET source = 'AP_INVOICE' WHERE id = $1`, [document.id]);
+    const refused = await reverse(document.id, { reversalType: 'FULL' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/^A AP_INVOICE journal was posted by its document/);
+    expect(await state(document.id)).toEqual(untouched);
+    // Documents post lines without a description; the journal still opens.
+    await data.owner.query('UPDATE journal_line SET description = NULL WHERE journal_id = $1', [document.id]);
+    const opened = await call(app, 'GET', `/journals/${document.id}`, { token: alice });
+    expect(opened.status).toBe(200);
+    expect(opened.body.lines[0].description).toBeNull();
+
+    const partly = await postedJournal();
+    const reversal = await reverse(partly.id, { reversalType: 'PARTIAL', lines: [{ lineId: partly.lineIds[0], debitFunc: 100 }, { lineId: partly.lineIds[2], creditFunc: 100 }] });
+    expect(reversal.status).toBe(201);
+    await postJournal(reversal.body.id);
+    const twice = await reverse(reversal.body.id, { reversalType: 'FULL' });
+    expect(twice.status).toBe(400);
+    expect(twice.body.error).toBe("A reversal can't itself be reversed; post the entry again as a new journal");
+
+    const fx = await postedJournal();
+    await data.owner.query(`UPDATE journal_header SET source = 'FX_REVALUATION' WHERE id = $1`, [fx.id]);
+    expect((await reverse(fx.id, { reversalType: 'FULL' })).status).toBe(201);
+  });
 
   it('creates a DRAFT reversal and marks the original REVERSED only when it posts', async () => {
     const { id, lineIds } = await postedJournal();
