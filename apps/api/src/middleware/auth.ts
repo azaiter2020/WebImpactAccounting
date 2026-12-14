@@ -140,12 +140,23 @@ export function requireAuth() {
   };
 }
 
+const requiredPermissions = new Set<string>();
+
+/**
+ * Every permission a route has asked for so far: routes ask when they are registered, so once the
+ * app has started this is every permission the API can require, however the name was built.
+ */
+export function requiredPermissionNames(): string[] {
+  return [...requiredPermissions].sort();
+}
+
 /**
  * Requires a permission from the user's roles. There is no role bypass:
  * platform operators hold only platform.* permissions and so have no access to
  * tenant or financial data (docs/phase-0/05_TENANCY_AND_SECURITY.md §4.4).
  */
 export function requirePermission(permission: string) {
+  requiredPermissions.add(permission);
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!user.permissions.includes(permission)) {
@@ -157,6 +168,7 @@ export function requirePermission(permission: string) {
 
 /** Passes when the user holds at least one of the permissions. */
 export function requireAnyPermission(...permissions: string[]) {
+  for (const p of permissions) requiredPermissions.add(p);
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!permissions.some((p) => user.permissions.includes(p))) {

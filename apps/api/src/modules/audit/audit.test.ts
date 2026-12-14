@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
+import { requiredPermissionNames } from '../../middleware/auth.js';
 import { PASSWORD, TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('audit trail', () => {
@@ -246,6 +247,19 @@ describe.skipIf(!integrationEnabled)('audit trail', () => {
         `SELECT p FROM unnest($1::text[]) AS p
          WHERE NOT EXISTS (SELECT 1 FROM permission WHERE module || '.' || action = p)`,
         [await routePermissions()]
+      );
+      expect(rows.map((r) => r.p)).toEqual([]);
+    });
+
+    it('defines every permission a route asks for, however its name is built', async () => {
+      // The source search above sees only literal names; this list is what the routes asked
+      // for when the app registered them, names built from templates or tables included.
+      const asked = requiredPermissionNames();
+      expect(asked.length).toBeGreaterThan(100);
+      const { rows } = await data.owner.query(
+        `SELECT p FROM unnest($1::text[]) AS p
+         WHERE NOT EXISTS (SELECT 1 FROM permission WHERE module || '.' || action = p)`,
+        [asked]
       );
       expect(rows.map((r) => r.p)).toEqual([]);
     });

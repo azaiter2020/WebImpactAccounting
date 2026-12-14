@@ -29,8 +29,9 @@ const UpdateEntitySchema = z.object({
   settings: z.record(z.string(), z.unknown()).optional(),
 });
 
+// guid, not uuid: seeded ids aren't RFC 4122 UUIDs.
 const EntityParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 // For /entities/:entityId/... routes (guid: seeded ids aren't RFC 4122 UUIDs).
@@ -45,21 +46,35 @@ const CreateBranchSchema = z.object({
 });
 
 const BranchParamsSchema = z.object({
-  entityId: z.string().uuid(),
-  id: z.string().uuid(),
+  entityId: z.guid(),
+  id: z.guid(),
 });
 
 const CreateDimensionSchema = z.object({
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
   code: z.string().max(50).optional(),
-  departmentId: z.string().uuid().optional().nullable(),
+  /** A cost centre's department, or a department's parent department; profit centres take none. */
+  departmentId: z.guid().optional().nullable(),
 });
 
 const DimensionParamsSchema = z.object({
-  entityId: z.string().uuid(),
-  id: z.string().uuid(),
+  entityId: z.guid(),
+  id: z.guid(),
 });
+
+/** Why the currency can't be a company's base currency, or null: it must be in the catalogue and active. */
+type Queryable = { query: (sql: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
+
+async function baseCurrencyProblem(db: Queryable, code: string): Promise<string | null> {
+  const { rows } = await db.query('SELECT is_active FROM currency WHERE code = $1', [code]);
+  if (rows.length === 0) return `Currency ${code} is not in the currency catalogue`;
+  if (!rows[0]!['is_active']) return `Currency ${code} is not active`;
+  return null;
+}
+
+/** What the company has recorded in its base currency; once any exists the base currency is fixed. */
+const RECORDS_IN_BASE_CURRENCY = ['journal_header', 'ar_invoice', 'ap_invoice', 'ar_receipt', 'ap_payment', 'cash_transaction'] as const;
 
 export async function organizationRoutes(fastify: any) {
   fastify.addHook('preHandler', async (request, reply) => {
@@ -82,14 +97,22 @@ export async function organizationRoutes(fastify: any) {
           status: z.string(),
           createdAt: z.string(),
         }),
+        400: z.object({ error: z.string() }),
       },
       tags: ['Legal Entities'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('organization.entity.create')],
   }, async (request, reply) => {
-    const { name, legalName, registrationNumber, taxId, baseCurrency, fiscalYearStart, coaTemplate, settings } = request.body;
+    const { name, legalName, registrationNumber, taxId, fiscalYearStart, coaTemplate, settings } = request.body;
+    const baseCurrency = request.body.baseCurrency.toUpperCase();
     const tenantId = request.tenantContext!.tenantId;
+
+    const currencyProblem = await baseCurrencyProblem(fastify.pg, baseCurrency);
+    if (currencyProblem) {
+      reply.code(400).send({ error: currencyProblem });
+      return;
+    }
 
     const entity = await fastify.pg.transaction(async (client) => {
       const result = await client.query(
@@ -243,7 +266,9 @@ export async function organizationRoutes(fastify: any) {
           settings: z.record(z.string(), z.unknown()),
           updatedAt: z.string(),
         }),
+        400: z.object({ error: z.string() }),
         404: z.object({ error: z.string() }),
+        409: z.object({ error: z.string() }),
       },
       tags: ['Legal Entities'],
       security: [{ bearerAuth: [] }],
@@ -275,6 +300,7 @@ export async function organizationRoutes(fastify: any) {
       params.push(updates.taxId);
     }
     if (updates.baseCurrency !== undefined) {
+      updates.baseCurrency = updates.baseCurrency.toUpperCase();
       setParts.push(`base_currency = $${paramIndex++}`);
       params.push(updates.baseCurrency);
     }
@@ -305,14 +331,42 @@ export async function organizationRoutes(fastify: any) {
     params.push(tenantId);
 
     const query = `UPDATE legal_entity SET ${setParts.join(', ')} WHERE id = $${paramIndex} AND tenant_id = $${paramIndex + 1} RETURNING id, name, legal_name, base_currency, status, settings, updated_at`;
-    const result = await fastify.pg.query(query, params);
+    // One transaction with the company row locked, so a journal can't arrive between the checks
+    // and the change.
+    const outcome = await fastify.pg.transaction(async (client: Queryable) => {
+      const current = await client.query(
+        'SELECT base_currency, fiscal_year_start FROM legal_entity WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+        [id, tenantId]
+      );
+      if (current.rows.length === 0) return { status: 404, error: 'Legal entity not found' };
+      const before = current.rows[0] as { base_currency: string; fiscal_year_start: number };
 
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      if (updates.baseCurrency !== undefined && updates.baseCurrency !== before.base_currency) {
+        const problem = await baseCurrencyProblem(client, updates.baseCurrency);
+        if (problem) return { status: 400, error: problem };
+        const recorded = await client.query(
+          `SELECT ${RECORDS_IN_BASE_CURRENCY.map((t) => `EXISTS (SELECT 1 FROM ${t} WHERE legal_entity_id = $1)`).join(' OR ')} AS used`,
+          [id]
+        );
+        if (recorded.rows[0]!['used']) {
+          return { status: 409, error: `The base currency stays ${before.base_currency}: the company already has journals or documents in it` };
+        }
+      }
+      if (updates.fiscalYearStart !== undefined && updates.fiscalYearStart !== before.fiscal_year_start) {
+        const years = await client.query('SELECT 1 FROM fiscal_calendar WHERE legal_entity_id = $1 LIMIT 1', [id]);
+        if (years.rows.length > 0) {
+          return { status: 409, error: 'The fiscal year start month stays as it is: the company already has fiscal years' };
+        }
+      }
+      return { status: 200, row: (await client.query(query, params)).rows[0] };
+    });
+
+    if (outcome.status !== 200) {
+      reply.code(outcome.status).send({ error: outcome.error });
       return;
     }
 
-    const entity = result.rows[0];
+    const entity = outcome.row;
     reply.send({
       id: entity.id,
       name: entity.name,
@@ -458,11 +512,13 @@ export async function organizationRoutes(fastify: any) {
   // ==================== DEPARTMENTS / COST CENTERS / PROFIT CENTERS ====================
 
   // Generic dimension CRUD - using a factory function
+  // All three share the organization.dimension permissions. departmentColumn: where a dimension
+  // records its department (a department's parent; a profit centre has none).
   const dimensionTypes = [
-    { table: 'department', permPrefix: 'organization.department' },
-    { table: 'cost_center', permPrefix: 'organization.cost_center' },
-    { table: 'profit_center', permPrefix: 'organization.profit_center' },
-  ];
+    { table: 'department', label: 'Department', departmentColumn: 'parent_id', codeRequired: false },
+    { table: 'cost_center', label: 'Cost centre', departmentColumn: 'department_id', codeRequired: true },
+    { table: 'profit_center', label: 'Profit centre', departmentColumn: null, codeRequired: true },
+  ] as const;
 
   for (const dim of dimensionTypes) {
     // Create
@@ -478,11 +534,13 @@ export async function organizationRoutes(fastify: any) {
             code: z.string().nullable(),
             createdAt: z.string(),
           }),
+          400: z.object({ error: z.string() }),
+          409: z.object({ error: z.string() }),
         },
         tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.create`)],
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.create')],
     }, async (request, reply) => {
       const { entityId } = request.params;
       const { name, nameAr, code, departmentId } = request.body;
@@ -495,18 +553,43 @@ export async function organizationRoutes(fastify: any) {
         columns.push('code');
         params.push(code);
       }
-      if (departmentId !== undefined && dim.table === 'department') {
-        // For sub-departments
-        columns.push('parent_id');
+      if (dim.codeRequired && !code?.trim()) {
+        reply.code(400).send({ error: `A ${dim.label.toLowerCase()} needs a code` });
+        return;
+      }
+      if (departmentId) {
+        if (!dim.departmentColumn) {
+          reply.code(400).send({ error: `${dim.label}s have no department` });
+          return;
+        }
+        // Only a department of the same company (RLS does not keep a tenant's companies apart).
+        const department = await fastify.pg.query('SELECT 1 FROM department WHERE id = $1 AND legal_entity_id = $2', [departmentId, entityId]);
+        if (department.rows.length === 0) {
+          reply.code(400).send({ error: "The department is not one of this company's departments" });
+          return;
+        }
+        columns.push(dim.departmentColumn);
         params.push(departmentId);
-      } else if (departmentId !== undefined && dim.table === 'cost_center') {
-        columns.push('department_id');
-        params.push(departmentId);
+      }
+      if (code) {
+        const taken = await fastify.pg.query(`SELECT 1 FROM ${dim.table} WHERE legal_entity_id = $1 AND code = $2`, [entityId, code]);
+        if (taken.rows.length > 0) {
+          reply.code(409).send({ error: `${dim.label} code ${code} is already used` });
+          return;
+        }
       }
 
       const placeholders = params.map((_, i) => `$${i + 1}`);
       const query = `INSERT INTO ${dim.table} (${columns.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING id, name, name_ar, code, created_at`;
-      const result = await fastify.pg.query(query, params);
+      let result;
+      try {
+        result = await fastify.pg.query(query, params);
+      } catch (error) {
+        // Two requests with the same code at once: the unique index refuses the second.
+        if ((error as { code?: string } | null)?.code !== '23505') throw error;
+        reply.code(409).send({ error: `${dim.label} code ${code} is already used` });
+        return;
+      }
 
       const row = result.rows[0];
       reply.code(201).send({
@@ -537,7 +620,7 @@ export async function organizationRoutes(fastify: any) {
         tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.read`)],
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.read')],
     }, async (request, reply) => {
       const { entityId } = request.params;
 
@@ -578,17 +661,17 @@ export async function organizationRoutes(fastify: any) {
         tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.read`)],
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.read')],
     }, async (request, reply) => {
       const { entityId, id } = request.params;
 
       const result = await fastify.pg.query(
-        `SELECT id, name, name_ar, code, department_id, is_active, created_at, updated_at FROM ${dim.table} WHERE id = $1 AND legal_entity_id = $2`,
+        `SELECT id, name, name_ar, code, ${dim.departmentColumn ?? 'NULL::uuid'} AS department_id, is_active, created_at, updated_at FROM ${dim.table} WHERE id = $1 AND legal_entity_id = $2`,
         [id, entityId]
       );
 
       if (result.rows.length === 0) {
-        reply.code(404).send({ error: `${dim.table} not found` });
+        reply.code(404).send({ error: `${dim.label} not found` });
         return;
       }
 
