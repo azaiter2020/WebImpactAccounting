@@ -42,6 +42,18 @@ const EnvSchema = z.object({
   // Where attached files are kept (services/file-storage.ts). Default: storage/attachments
   // at the repo root (ignored by git). Back it up with the database.
   ATTACHMENT_DIR: z.string().min(1).optional(),
+  // directory (the default): files in ATTACHMENT_DIR. s3: an S3-compatible bucket (AWS S3,
+  // MinIO); S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are then required.
+  ATTACHMENT_STORAGE: z.enum(['directory', 's3']).default('directory'),
+  // Default https://s3.<S3_REGION>.amazonaws.com; for MinIO e.g. http://localhost:9000.
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_BUCKET: z.string().min(3).max(63).optional(),
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  // true: bucket in the path (MinIO and most on-prem stores); false: in the host name (AWS).
+  S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).optional(),
+  S3_PREFIX: z.string().default('attachments/'),
 
   SWAGGER_ENABLED: z.coerce.boolean().default(true),
 
@@ -68,7 +80,12 @@ let cachedEnv: Env | null = null;
 export function getEnv(): Env {
   if (cachedEnv) return cachedEnv;
 
-  const result = EnvSchema.safeParse(process.env);
+  const result = EnvSchema.superRefine((env, ctx) => {
+    if (env.ATTACHMENT_STORAGE !== 's3') return;
+    for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
+      if (!env[name]) ctx.addIssue({ code: 'custom', path: [name], message: 'Required when ATTACHMENT_STORAGE is s3' });
+    }
+  }).safeParse(process.env);
   if (!result.success) {
     console.error('❌ Invalid environment variables:', result.error.flatten().fieldErrors);
     process.exit(1);

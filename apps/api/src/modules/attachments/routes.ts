@@ -10,6 +10,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import {
   MAX_ATTACHMENT_BYTES, attachmentType, cleanFileName, contentDisposition, directoryStorage, sha256, type FileStorage,
 } from '../../services/file-storage.js';
+import { s3Storage } from '../../services/s3-storage.js';
 
 /**
  * Files attached to a journal or document as its evidence: the supplier's invoice, a
@@ -78,7 +79,18 @@ export function attachmentDirectory() {
 let shared: FileStorage | null = null;
 /** The store the API keeps attached files in. */
 export function attachmentStorage(): FileStorage {
-  shared ??= directoryStorage(attachmentDirectory());
+  shared ??= env.ATTACHMENT_STORAGE === 's3'
+    ? s3Storage({
+      endpoint: env.S3_ENDPOINT ?? `https://s3.${env.S3_REGION}.amazonaws.com`,
+      region: env.S3_REGION,
+      bucket: env.S3_BUCKET!,
+      accessKeyId: env.S3_ACCESS_KEY_ID!,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
+      // A custom endpoint is usually MinIO or similar: path style unless told otherwise.
+      pathStyle: env.S3_FORCE_PATH_STYLE ? env.S3_FORCE_PATH_STYLE === 'true' : !!env.S3_ENDPOINT,
+      prefix: env.S3_PREFIX,
+    })
+    : directoryStorage(attachmentDirectory());
   return shared;
 }
 
