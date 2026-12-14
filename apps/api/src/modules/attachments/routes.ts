@@ -1,0 +1,195 @@
+import { Buffer } from 'node:buffer';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { env } from '../../config/index.js';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import {
+  MAX_ATTACHMENT_BYTES, attachmentType, cleanFileName, contentDisposition, directoryStorage, sha256, type FileStorage,
+} from '../../services/file-storage.js';
+
+/**
+ * Files attached to a journal or document as its evidence: the supplier's invoice, a
+ * bank advice, a contract. Any record of the company can take files; a file is removed
+ * only while its record is still a draft (a journal also when rejected). Once the record
+ * is posted or issued, its files stay with it. Uploads are the raw file (not a form),
+ * at most 10 MB, PDF, PNG, JPEG, CSV, XLSX or DOCX, checked by content as well as name.
+ */
+
+type Owner = { table: string; removableWhile: readonly string[] };
+
+export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
+  journal: { table: 'journal_header', removableWhile: ['DRAFT', 'REJECTED'] },
+  ar_invoice: { table: 'ar_invoice', removableWhile: ['DRAFT'] },
+  ap_invoice: { table: 'ap_invoice', removableWhile: ['DRAFT'] },
+  ar_receipt: { table: 'ar_receipt', removableWhile: [] },
+  ap_payment: { table: 'ap_payment', removableWhile: [] },
+  fixed_asset: { table: 'fixed_asset', removableWhile: [] },
+};
+
+/** Files one record can hold. */
+export const MAX_FILES_PER_RECORD = 50;
+
+const OwnerType = z.enum(Object.keys(ATTACHMENT_OWNERS) as [string, ...string[]]);
+const OwnerQuery = z.object({ ownerType: OwnerType, ownerId: z.string().uuid() });
+const UploadQuery = OwnerQuery.extend({ fileName: z.string().min(1).max(1000) });
+const AttachmentParams = z.object({ entityId: z.string().uuid(), attachmentId: z.string().uuid() });
+
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> };
+type Row = {
+  id: string; owner_type: string; owner_id: string; file_name: string; file_size: string | number; mime_type: string;
+  checksum: string; uploaded_by: string; uploaded_by_email: string | null; uploaded_at: Date; storage_key?: string;
+};
+
+const userOf = (request: FastifyRequest) => (request as unknown as { tenantContext: { tenantId: string; userId: string } }).tenantContext;
+
+const SELECT = `SELECT a.id, a.owner_type, a.owner_id, a.file_name, a.file_size, a.mime_type, a.checksum, a.storage_key,
+                       a.uploaded_by, a.uploaded_at, u.email AS uploaded_by_email
+                FROM attachment a LEFT JOIN "user" u ON u.id = a.uploaded_by`;
+
+function view(row: Row) {
+  return {
+    id: row.id, ownerType: row.owner_type, ownerId: row.owner_id, fileName: row.file_name,
+    fileSize: Number(row.file_size), mimeType: row.mime_type, checksum: row.checksum,
+    uploadedBy: row.uploaded_by, uploadedByEmail: row.uploaded_by_email, uploadedAt: row.uploaded_at,
+  };
+}
+
+async function ownerStatus(db: Queryable, entityId: string, ownerType: string, ownerId: string, lock = false) {
+  const owner = ATTACHMENT_OWNERS[ownerType]!;
+  const row = (await db.query(
+    `SELECT status FROM ${owner.table} WHERE id = $1 AND legal_entity_id = $2${lock ? ' FOR UPDATE' : ''}`, [ownerId, entityId]
+  )).rows[0] as { status: string } | undefined;
+  return row?.status ?? null;
+}
+
+/** The folder attached files are kept in: ATTACHMENT_DIR, or storage/attachments at the repo root. */
+export function attachmentDirectory() {
+  if (env.ATTACHMENT_DIR) return env.ATTACHMENT_DIR;
+  // src/modules/attachments or dist/modules/attachments → the repo root.
+  return import.meta.url
+    ? fileURLToPath(new URL('../../../../../storage/attachments', import.meta.url))
+    : path.resolve('storage', 'attachments');
+}
+
+export async function attachmentRoutes(fastify: FastifyInstance, options: { storage?: FileStorage } = {}) {
+  const storage = options.storage ?? directoryStorage(attachmentDirectory());
+  const pg = fastify.pg as unknown as Queryable;
+
+  fastify.addHook('preHandler', async (request, reply) => {
+    await fastify.authenticateToken(request, reply);
+    await fastify.requireTenantContext(request, reply);
+  });
+
+  // Uploads are the file itself, whatever its declared type; only these routes see this parser.
+  fastify.removeAllContentTypeParsers();
+  fastify.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: MAX_ATTACHMENT_BYTES }, (_request, body, done) => done(null, body));
+
+  fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
+    '/entities/:entityId/attachments',
+    { preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    async (request) => {
+      const { ownerType, ownerId } = parseRequest(OwnerQuery, request.query);
+      const rows = (await pg.query(
+        `${SELECT} WHERE a.legal_entity_id = $1 AND a.owner_type = $2 AND a.owner_id = $3 ORDER BY a.uploaded_at, a.file_name`,
+        [request.params.entityId, ownerType, ownerId]
+      )).rows as Row[];
+      return { attachments: rows.map(view) };
+    }
+  );
+
+  fastify.post<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
+    '/entities/:entityId/attachments',
+    { preHandler: [requireEntityContext, requirePermission('document.attachment.create')] },
+    async (request, reply) => {
+      const query = parseRequest(UploadQuery, request.query);
+      const { entityId } = request.params;
+      const { tenantId, userId } = userOf(request);
+      const content = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const fileName = cleanFileName(query.fileName);
+      if (!fileName) return reply.code(400).send({ error: 'The file needs a name' });
+      const type = attachmentType(fileName, content);
+      if ('problem' in type) return reply.code(content.length > MAX_ATTACHMENT_BYTES ? 413 : 400).send({ error: type.problem });
+
+      const status = await ownerStatus(pg, entityId, query.ownerType, query.ownerId);
+      if (status === null) return reply.code(404).send({ error: "The record is not one of this company's" });
+      const held = ((await pg.query(
+        'SELECT count(*)::int AS n FROM attachment WHERE owner_type = $1 AND owner_id = $2', [query.ownerType, query.ownerId]
+      )).rows[0] as { n: number }).n;
+      if (held >= MAX_FILES_PER_RECORD) return reply.code(409).send({ error: `A record holds at most ${MAX_FILES_PER_RECORD} files` });
+
+      const key = await storage.put(tenantId, content);
+      try {
+        const id = ((await pg.query(
+          `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+          [tenantId, entityId, query.ownerType, query.ownerId, fileName, content.length, type.mime, key, sha256(content), userId]
+        )).rows[0] as { id: string }).id;
+        const row = (await pg.query(`${SELECT} WHERE a.id = $1`, [id])).rows[0] as Row;
+        return reply.code(201).send(view(row));
+      } catch (error) {
+        await storage.delete(key).catch(() => undefined);
+        throw error;
+      }
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string; attachmentId: string } }>(
+    '/entities/:entityId/attachments/:attachmentId',
+    { preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    async (request, reply) => {
+      const { entityId, attachmentId } = parseRequest(AttachmentParams, request.params);
+      const row = (await pg.query(`${SELECT} WHERE a.id = $1 AND a.legal_entity_id = $2`, [attachmentId, entityId])).rows[0] as Row | undefined;
+      if (!row) return reply.code(404).send({ error: 'Attachment not found' });
+      const content = await storage.get(row.storage_key!);
+      if (!content) {
+        request.log.error({ attachmentId }, 'Attached file missing from storage');
+        return reply.code(500).send({ error: 'The file is missing from storage' });
+      }
+      if (sha256(content) !== row.checksum) {
+        request.log.error({ attachmentId }, 'Attached file does not match its checksum');
+        return reply.code(500).send({ error: 'The stored file does not match what was uploaded' });
+      }
+      return reply
+        .header('Content-Type', row.mime_type)
+        .header('Content-Length', content.length)
+        .header('Content-Disposition', contentDisposition(row.file_name))
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Cache-Control', 'private, no-store')
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        .send(content);
+    }
+  );
+
+  fastify.delete<{ Params: { entityId: string; attachmentId: string } }>(
+    '/entities/:entityId/attachments/:attachmentId',
+    { preHandler: [requireEntityContext, requirePermission('document.attachment.delete')] },
+    async (request, reply) => {
+      const { entityId, attachmentId } = parseRequest(AttachmentParams, request.params);
+      const outcome: { code: number; error: string } | { key: string } = await fastify.pg.transaction(async (client: Queryable) => {
+        const row = (await client.query(
+          'SELECT owner_type, owner_id, storage_key FROM attachment WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [attachmentId, entityId]
+        )).rows[0] as { owner_type: string; owner_id: string; storage_key: string } | undefined;
+        if (!row) return { code: 404, error: 'Attachment not found' };
+        const status = await ownerStatus(client, entityId, row.owner_type, row.owner_id, true);
+        const removable = ATTACHMENT_OWNERS[row.owner_type]!.removableWhile;
+        if (status !== null && !removable.includes(status)) {
+          return {
+            code: 409,
+            error: removable.length === 0
+              ? 'Files on this kind of record stay with it'
+              : `The record is ${status}; its files stay with it`,
+          };
+        }
+        await client.query('DELETE FROM attachment WHERE id = $1', [attachmentId]);
+        return { key: row.storage_key };
+      });
+      if ('error' in outcome) return reply.code(outcome.code).send({ error: outcome.error });
+      await storage.delete(outcome.key).catch((error: unknown) => request.log.warn({ error, attachmentId }, 'Attached file not removed from storage'));
+      return reply.code(204).send();
+    }
+  );
+}

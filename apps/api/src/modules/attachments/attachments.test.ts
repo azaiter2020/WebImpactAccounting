@@ -1,0 +1,173 @@
+import { URLSearchParams } from 'node:url';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { attachmentDirectory } from './routes.js';
+
+/**
+ * Files attached to journals and documents (T-033): checked by name and content, kept
+ * outside the database with their SHA-256, served only to the company that owns them,
+ * and removed only while their record is a draft.
+ */
+describe.skipIf(!integrationEnabled)('attachments', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let other: TestTenant;
+  let admin: string;
+  let adminId: string;
+  let auditor: string;
+  let outsider: string;
+  const keys: string[] = [];
+
+  const PDF = Buffer.from('%PDF-1.7\n% supplier invoice\n%%EOF\n');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('attach');
+    other = await data.tenant('attach-other');
+    const adminUser = await data.user('at-admin', { tenant: T, role: 'tenant_admin' });
+    adminId = adminUser.id;
+    admin = (await login(app, adminUser.email)).accessToken;
+    auditor = (await login(app, (await data.user('at-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
+    outsider = (await login(app, (await data.user('at-outsider', { tenant: other, role: 'tenant_admin' })).email)).accessToken;
+  });
+
+  afterAll(async () => {
+    const stored = (await data?.owner.query(
+      'SELECT storage_key FROM attachment WHERE tenant_id = ANY($1::uuid[])', [[T?.tenantId, other?.tenantId].filter(Boolean)]
+    ))?.rows ?? [];
+    for (const key of [...keys, ...stored.map((r) => r.storage_key as string)]) {
+      await rm(path.join(attachmentDirectory(), ...key.split('/')), { force: true });
+    }
+    for (const tenant of [T?.tenantId, other?.tenantId].filter(Boolean)) {
+      await rm(path.join(attachmentDirectory(), tenant!), { recursive: true, force: true });
+    }
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  const upload = async (token: string, entityId: string, ownerType: string, ownerId: string, fileName: string, content: Buffer, type = 'application/octet-stream') => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/v1/entities/${entityId}/attachments?${new URLSearchParams({ ownerType, ownerId, fileName })}`,
+      headers: { authorization: `Bearer ${token}`, 'content-type': type },
+      payload: content,
+    });
+    const body = res.headers['content-type']?.toString().includes('json') ? res.json() : res.body;
+    if (res.statusCode === 201) keys.push((await data.owner.query('SELECT storage_key FROM attachment WHERE id = $1', [body.id])).rows[0].storage_key);
+    return { status: res.statusCode, body };
+  };
+  const download = (token: string, entityId: string, id: string) => app.inject({
+    method: 'GET', url: `/api/v1/entities/${entityId}/attachments/${id}`, headers: { authorization: `Bearer ${token}` },
+  });
+  const list = (token: string, entityId: string, ownerType: string, ownerId: string) =>
+    call(app, 'GET', `/entities/${entityId}/attachments?ownerType=${ownerType}&ownerId=${ownerId}`, { token });
+
+  it('attaches a file to a journal, lists it and gives back the same bytes', async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const created = await upload(admin, T.entityId, 'journal', journal, 'فاتورة المورد.pdf', PDF, 'application/pdf');
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      ownerType: 'journal', ownerId: journal, fileName: 'فاتورة المورد.pdf', fileSize: PDF.length, mimeType: 'application/pdf', uploadedBy: adminId,
+    });
+    expect(created.body.checksum).toMatch(/^[0-9a-f]{64}$/);
+
+    const listed = await list(admin, T.entityId, 'journal', journal);
+    expect(listed.status).toBe(200);
+    expect(listed.body.attachments.map((a: { id: string }) => a.id)).toEqual([created.body.id]);
+
+    const res = await download(auditor, T.entityId, created.body.id);
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(PDF)).toBe(true);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['content-disposition']).toContain("filename*=UTF-8''%D9%81");
+    expect(res.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it('decides the type from the name and the content, not the declared type', async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const png = await upload(admin, T.entityId, 'journal', journal, 'scan.png', PNG, 'text/html');
+    expect(png.status).toBe(201);
+    expect(png.body.mimeType).toBe('image/png');
+    const json = await upload(admin, T.entityId, 'journal', journal, 'data.csv', Buffer.from('{"a":1}'), 'application/json');
+    expect(json.status).toBe(201);
+    expect(json.body.mimeType).toBe('text/csv');
+  });
+
+  it('refuses files of other kinds, disguised files, empty files and files over 10 MB', async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    expect(await upload(admin, T.entityId, 'journal', journal, 'invoice.pdf', PNG)).toMatchObject({
+      status: 400, body: { error: "The file's content is not a PDF file" },
+    });
+    expect((await upload(admin, T.entityId, 'journal', journal, 'run.exe', Buffer.from('MZ'))).status).toBe(400);
+    expect((await upload(admin, T.entityId, 'journal', journal, 'page.html', Buffer.from('<script>'), 'text/html')).status).toBe(400);
+    expect((await upload(admin, T.entityId, 'journal', journal, 'empty.pdf', Buffer.alloc(0))).status).toBe(400);
+    expect((await upload(admin, T.entityId, 'journal', journal, 'big.pdf', Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]))).status).toBe(413);
+    expect((await list(admin, T.entityId, 'journal', journal)).body.attachments).toEqual([]);
+  });
+
+  it("attaches only to the company's own records, of a known kind", async () => {
+    const theirs = await data.journal(other, adminId, 'DRAFT');
+    expect(await upload(admin, T.entityId, 'journal', theirs, 'x.pdf', PDF)).toMatchObject({
+      status: 404, body: { error: "The record is not one of this company's" },
+    });
+    expect((await upload(admin, T.entityId, 'ar_invoice', randomUUID(), 'x.pdf', PDF)).status).toBe(404);
+    expect((await upload(admin, T.entityId, 'payroll_run', randomUUID(), 'x.pdf', PDF)).status).toBe(400);
+  });
+
+  it("keeps a company's files from other tenants and from read-only users' changes", async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const created = await upload(admin, T.entityId, 'journal', journal, 'a.pdf', PDF);
+    expect(created.status).toBe(201);
+    expect((await download(outsider, T.entityId, created.body.id)).statusCode).toBe(404);
+    expect((await download(outsider, other.entityId, created.body.id)).statusCode).toBe(404);
+    expect((await list(outsider, other.entityId, 'journal', journal)).body.attachments).toEqual([]);
+    expect((await upload(auditor, T.entityId, 'journal', journal, 'b.pdf', PDF)).status).toBe(403);
+    expect((await call(app, 'DELETE', `/entities/${T.entityId}/attachments/${created.body.id}`, { token: auditor })).status).toBe(403);
+  });
+
+  it('removes a file only while its journal is a draft or rejected', async () => {
+    const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
+    for (const status of ['DRAFT', 'REJECTED']) {
+      const journal = await data.journal(T, adminId, status);
+      const created = await upload(admin, T.entityId, 'journal', journal, 'a.pdf', PDF);
+      const key = (await data.owner.query('SELECT storage_key FROM attachment WHERE id = $1', [created.body.id])).rows[0].storage_key;
+      expect((await remove(created.body.id)).status).toBe(204);
+      expect((await list(admin, T.entityId, 'journal', journal)).body.attachments).toEqual([]);
+      await expect(readFile(path.join(attachmentDirectory(), ...key.split('/')))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    const posted = await data.journal(T, adminId, 'POSTED');
+    const kept = await upload(admin, T.entityId, 'journal', posted, 'evidence.pdf', PDF);
+    expect(kept.status).toBe(201);
+    expect(await remove(kept.body.id)).toMatchObject({ status: 409, body: { error: 'The record is POSTED; its files stay with it' } });
+    expect((await download(admin, T.entityId, kept.body.id)).statusCode).toBe(200);
+    expect((await remove(randomUUID())).status).toBe(404);
+  });
+
+  it('refuses to serve a file that no longer matches what was uploaded', async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const created = await upload(admin, T.entityId, 'journal', journal, 'a.pdf', PDF);
+    const key = (await data.owner.query('SELECT storage_key FROM attachment WHERE id = $1', [created.body.id])).rows[0].storage_key as string;
+    await writeFile(path.join(attachmentDirectory(), ...key.split('/')), Buffer.from('%PDF-1.7 altered'));
+    const res = await download(admin, T.entityId, created.body.id);
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'The stored file does not match what was uploaded' });
+  });
+
+  it('records each attachment in the audit trail', async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const created = await upload(admin, T.entityId, 'journal', journal, 'a.pdf', PDF);
+    const audited = (await data.owner.query(
+      "SELECT count(*)::int AS n FROM audit_event WHERE subject_type = 'attachment' AND subject_id = $1", [created.body.id]
+    )).rows[0].n;
+    expect(audited).toBeGreaterThan(0);
+  });
+});

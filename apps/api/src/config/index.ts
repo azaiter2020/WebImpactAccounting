@@ -39,6 +39,10 @@ const EnvSchema = z.object({
   // Set in production: /metrics then answers only "Authorization: Bearer <token>".
   METRICS_TOKEN: z.string().min(16).optional(),
 
+  // Where attached files are kept (services/file-storage.ts). Default: storage/attachments
+  // at the repo root (ignored by git). Back it up with the database.
+  ATTACHMENT_DIR: z.string().min(1).optional(),
+
   SWAGGER_ENABLED: z.coerce.boolean().default(true),
 
   // Email (services/email.ts). MAIL_TRANSPORT: smtp sends through SMTP_URL; log writes

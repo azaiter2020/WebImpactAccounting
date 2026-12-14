@@ -43,6 +43,9 @@ coverage/
 playwright-report/
 test-results/
 
+# Attached files kept by the API in development (ATTACHMENT_DIR)
+/storage/
+
 # Docker
 docker-compose.override.yml
 
