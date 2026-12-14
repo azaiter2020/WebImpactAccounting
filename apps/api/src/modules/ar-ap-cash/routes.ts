@@ -13,6 +13,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
 import { goodsReceiptProblem, goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
+import { dropAttachments } from '../attachments/routes.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
@@ -376,10 +377,13 @@ export async function arApCashRoutes(fastify: any) {
   async function deleteInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
     parseRequest(InvoiceParams, request.params);
     return refusing(reply, async () => {
-      await fastify.pg.transaction(async (client: any) => {
+      const removeFiles = await fastify.pg.transaction(async (client: any) => {
         await lockDraftInvoice(client, kind, request);
         await client.query(`DELETE FROM ${kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} WHERE id = $1`, [request.params.id]);
+        // Its attached files go with it.
+        return dropAttachments(client, kind === 'ar' ? 'ar_invoice' : 'ap_invoice', request.params.id);
       });
+      await removeFiles();
       reply.code(204).send();
     });
   }

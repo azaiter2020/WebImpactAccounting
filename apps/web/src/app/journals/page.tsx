@@ -1,7 +1,8 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -243,7 +244,11 @@ export default function JournalsPage() {
             onReverse={(date, reason) => void reverse(selected, date, reason)}
             onEdit={() => void startEdit(selected)}
             onOpen={(id) => void open(id)}
-            onClose={close} />
+            onClose={close}
+            files={entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType="journal" ownerId={selected.id} status={selected.status}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+            )} />
         )}
 
         <section className="panel">
@@ -307,7 +312,7 @@ function FilterForm({ filter, locale, t, onChange }: { filter: JournalFilter; lo
 
 type Prompt = { kind: 'reject' | 'cancel' | 'reverse' | 'post'; reason: string; date: string };
 
-function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onStep, onReverse, onEdit, onOpen, onClose }: {
+function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onStep, onReverse, onEdit, onOpen, onClose, files }: {
   journal: Journal;
   access: Parameters<typeof journalActions>[1];
   userId: string | null;
@@ -321,6 +326,8 @@ function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onS
   onEdit: () => void;
   onOpen: (id: string) => void;
   onClose: () => void;
+  /** The journal's attached files. */
+  files?: ReactNode;
 }) {
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const actions = journalActions(journal, access, userId);
@@ -456,6 +463,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onS
           <button className="button secondary" type="button" onClick={() => setPrompt(null)}>{t('jr.back')}</button>
         </form>
       )}
+      {files}
     </section>
   );
 }

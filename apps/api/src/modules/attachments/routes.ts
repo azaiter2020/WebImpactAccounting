@@ -75,8 +75,27 @@ export function attachmentDirectory() {
     : path.resolve('storage', 'attachments');
 }
 
+let shared: FileStorage | null = null;
+/** The store the API keeps attached files in. */
+export function attachmentStorage(): FileStorage {
+  shared ??= directoryStorage(attachmentDirectory());
+  return shared;
+}
+
+/**
+ * Removes a record's files as the record itself is deleted (a draft invoice): their rows in
+ * the caller's transaction; returns a function that removes the bytes, to call after commit.
+ */
+export async function dropAttachments(db: Queryable, ownerType: string, ownerId: string): Promise<() => Promise<void>> {
+  const keys = (await db.query('DELETE FROM attachment WHERE owner_type = $1 AND owner_id = $2 RETURNING storage_key', [ownerType, ownerId]))
+    .rows.map((r) => r['storage_key'] as string);
+  return async () => {
+    for (const key of keys) await attachmentStorage().delete(key).catch(() => undefined);
+  };
+}
+
 export async function attachmentRoutes(fastify: FastifyInstance, options: { storage?: FileStorage } = {}) {
-  const storage = options.storage ?? directoryStorage(attachmentDirectory());
+  const storage = options.storage ?? attachmentStorage();
   const pg = fastify.pg as unknown as Queryable;
 
   fastify.addHook('preHandler', async (request, reply) => {

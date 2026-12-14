@@ -655,6 +655,21 @@ svg.spin, .muted > svg { vertical-align: -3px; }
 }
 .icon-button:hover { background: var(--gray-100); color: var(--gray-800); }
 .icon-button[aria-expanded="true"] { background: var(--brand-50); color: var(--brand-700); border-color: var(--brand-200); }
+/* ── Attached files (components/AttachmentsPanel.tsx) ── */
+.attachments { margin-top: 18px; padding: 14px 16px; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface); transition: background 0.12s ease, border-color 0.12s ease; }
+.attachments.dragging { border-color: var(--brand-600); background: var(--brand-50); }
+.attachments-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.attachments-head h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.attachments > .muted { margin: 4px 0 0; font-size: 13.5px; }
+.attachments .small { font-size: 12.5px; }
+.attachment-list { list-style: none; margin: 0; padding: 0; }
+.attachment-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.attachment-list li:first-child { border-top: 0; }
+.attachment-icon { flex: none; color: var(--gray-500); }
+.attachment-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.attachment-name button.link { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; font-weight: 500; color: var(--brand-600); }
+.attachment-name button.link:hover { text-decoration: underline; }
+.attachment-name .muted { font-size: 12.5px; }
 .toolbar-end { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .check-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-secondary); white-space: nowrap; }
 .search-input { position: relative; display: flex; align-items: center; }

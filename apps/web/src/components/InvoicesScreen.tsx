@@ -3,6 +3,7 @@
 import { FileInput, FileOutput, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -451,6 +452,10 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{tr('inv.delete')}</button>
                 )}
               </div>
+            )}
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} ownerId={selected.id} status={selected.status}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
           </section>
         )}

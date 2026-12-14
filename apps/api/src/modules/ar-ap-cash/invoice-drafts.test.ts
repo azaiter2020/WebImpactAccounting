@@ -1,7 +1,11 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
+import nodePath from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { attachmentDirectory } from '../attachments/routes.js';
 
 describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () => {
   let app: FastifyInstance;
@@ -166,5 +170,21 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     expect(edited.status).toBe(200);
     expect(await detail('ap', id)).toMatchObject({ supplierReference: null, invoiceDate: '2026-12-09', total: '240.0000' });
     expect((await call(app, 'DELETE', path(`ap-invoices/${id}`), { token: alice })).status).toBe(204);
+  });
+
+  it("takes a deleted draft's attached files with it", async () => {
+    const id = await createAr();
+    const uploaded = await app.inject({
+      method: 'POST',
+      url: `/api/v1${path('attachments')}?ownerType=ar_invoice&ownerId=${id}&fileName=order.pdf`,
+      headers: { authorization: `Bearer ${alice}`, 'content-type': 'application/pdf' },
+      payload: Buffer.from('%PDF-1.7\n%%EOF\n'),
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const key = (await data.owner.query('SELECT storage_key FROM attachment WHERE owner_id = $1', [id])).rows[0].storage_key as string;
+    expect((await call(app, 'DELETE', path(`ar-invoices/${id}`), { token: alice })).status).toBe(204);
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM attachment WHERE owner_id = $1', [id])).rows[0].n).toBe(0);
+    await expect(readFile(nodePath.join(attachmentDirectory(), ...key.split('/')))).rejects.toMatchObject({ code: 'ENOENT' });
+    await rm(nodePath.join(attachmentDirectory(), T.tenantId), { recursive: true, force: true });
   });
 });

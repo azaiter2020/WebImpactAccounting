@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, uploadAttachment,
+} from './attachments';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('attachments', () => {
+  it('removes files only while the record is a draft', () => {
+    expect(attachmentsRemovable('journal', 'DRAFT')).toBe(true);
+    expect(attachmentsRemovable('journal', 'REJECTED')).toBe(true);
+    expect(attachmentsRemovable('journal', 'POSTED')).toBe(false);
+    expect(attachmentsRemovable('ar_invoice', 'DRAFT')).toBe(true);
+    expect(attachmentsRemovable('ap_invoice', 'POSTED')).toBe(false);
+    expect(attachmentsRemovable('ar_receipt', 'POSTED')).toBe(false);
+  });
+
+  it('checks a file before sending it', () => {
+    expect(attachmentProblem({ name: 'invoice.PDF', size: 10 })).toBeNull();
+    expect(attachmentProblem({ name: 'scan.jpeg', size: 10 * 1024 * 1024 })).toBeNull();
+    expect(attachmentProblem({ name: 'big.pdf', size: 10 * 1024 * 1024 + 1 })).toBe('tooLarge');
+    expect(attachmentProblem({ name: 'empty.csv', size: 0 })).toBe('empty');
+    expect(attachmentProblem({ name: 'run.exe', size: 10 })).toBe('kind');
+    expect(attachmentProblem({ name: 'pdf', size: 10 })).toBe('kind');
+    expect(ATTACHMENT_ACCEPT).toBe('.pdf,.png,.jpg,.jpeg,.csv,.xlsx,.docx');
+  });
+
+  it('shows sizes in bytes, KB and MB', () => {
+    expect(fileSize(812)).toBe('812 B');
+    expect(fileSize(14_540)).toBe('14.2 KB');
+    expect(fileSize(3.4 * 1024 * 1024)).toBe('3.4 MB');
+    expect(fileSize(2048, 'ar')).toBe('2.0 ك.ب');
+  });
+
+  it('lists, uploads, downloads and removes through the API', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ attachments: [{ id: 'a1', fileName: 'x.pdf' }] }))
+      .mockResolvedValueOnce(json({ id: 'a2', fileName: 'عقد.pdf' }, 201))
+      .mockResolvedValueOnce(new Response('%PDF', { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await listAttachments('tok', 'e 1', 'journal', 'j1', fetcher)).toEqual([{ id: 'a1', fileName: 'x.pdf' }]);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e%201/attachments?ownerType=journal&ownerId=j1');
+
+    const file = new globalThis.File(['%PDF'], 'عقد.pdf', { type: 'application/pdf' });
+    expect((await uploadAttachment('tok', 'e1', 'ar_invoice', 'i1', file, fetcher)).id).toBe('a2');
+    const [url, init] = fetcher.mock.calls[1]!;
+    expect(url).toBe(`/api/v1/entities/e1/attachments?ownerType=ar_invoice&ownerId=i1&fileName=${encodeURIComponent('عقد.pdf')}`);
+    expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/pdf' }, body: file });
+
+    expect(await (await downloadAttachment('tok', 'e1', 'a2', fetcher)).text()).toBe('%PDF');
+    await deleteAttachment('tok', 'e1', 'a2', fetcher);
+    expect(fetcher.mock.calls[3]).toEqual(['/api/v1/entities/e1/attachments/a2', { method: 'DELETE', headers: { Authorization: 'Bearer tok' } }]);
+  });
+
+  it("passes on the API's reason for a refusal", async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ error: 'The record is POSTED; its files stay with it' }, 409));
+    await expect(deleteAttachment('tok', 'e1', 'a1', fetcher)).rejects.toThrow('The record is POSTED; its files stay with it');
+    const silent = vi.fn().mockResolvedValue(new Response('', { status: 500 }));
+    await expect(downloadAttachment('tok', 'e1', 'a1', silent)).rejects.toThrow('The file could not be downloaded');
+  });
+});

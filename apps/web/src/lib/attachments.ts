@@ -1,0 +1,100 @@
+/**
+ * Files attached to a journal or document (GET/POST /entities/:entityId/attachments,
+ * GET/DELETE …/attachments/:id). Uploads are the raw file with its name in the query;
+ * the API checks the kind by content too, keeps at most 50 files a record, and lets a
+ * file be removed only while its record is a draft (a journal also when rejected).
+ */
+import type { Locale } from './i18n';
+
+type Fetch = typeof fetch;
+
+export type OwnerType = 'journal' | 'ar_invoice' | 'ap_invoice' | 'ar_receipt' | 'ap_payment' | 'fixed_asset';
+
+export type Attachment = {
+  id: string;
+  ownerType: OwnerType;
+  ownerId: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  checksum: string;
+  uploadedBy: string;
+  uploadedByEmail: string | null;
+  uploadedAt: string;
+};
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENT_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'csv', 'xlsx', 'docx'] as const;
+/** For the file picker. */
+export const ATTACHMENT_ACCEPT = ATTACHMENT_EXTENSIONS.map((e) => `.${e}`).join(',');
+
+const REMOVABLE_WHILE: Record<OwnerType, readonly string[]> = {
+  journal: ['DRAFT', 'REJECTED'],
+  ar_invoice: ['DRAFT'],
+  ap_invoice: ['DRAFT'],
+  ar_receipt: [],
+  ap_payment: [],
+  fixed_asset: [],
+};
+
+/** Whether the record's files can still be removed (the API decides too). */
+export function attachmentsRemovable(ownerType: OwnerType, status: string): boolean {
+  return REMOVABLE_WHILE[ownerType].includes(status);
+}
+
+/** Why the file can't be attached, before sending it: 'empty', 'tooLarge', 'kind', or null. */
+export function attachmentProblem(file: { name: string; size: number }): 'empty' | 'tooLarge' | 'kind' | null {
+  if (file.size === 0) return 'empty';
+  if (file.size > MAX_ATTACHMENT_BYTES) return 'tooLarge';
+  const dot = file.name.lastIndexOf('.');
+  const ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : '';
+  return (ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext) ? null : 'kind';
+}
+
+/** A size for people: 812 B, 14.2 KB, 3.4 MB (Latin digits in both languages, like the amounts). */
+export function fileSize(bytes: number, locale: Locale = 'en'): string {
+  const units = locale === 'ar' ? ['بايت', 'ك.ب', 'م.ب'] : ['B', 'KB', 'MB'];
+  if (bytes < 1024) return `${bytes} ${units[0]}`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} ${units[1]}`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} ${units[2]}`;
+}
+
+const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/attachments`;
+const auth = (token: string | null): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
+
+async function failure(response: Response, fallback: string): Promise<Error> {
+  const body = await response.json().catch(() => null);
+  const message = body?.issues?.[0]?.message ?? body?.error;
+  return new Error(typeof message === 'string' ? message : fallback);
+}
+
+export async function listAttachments(token: string | null, entityId: string, ownerType: OwnerType, ownerId: string, fetcher: Fetch = fetch): Promise<Attachment[]> {
+  const query = new globalThis.URLSearchParams({ ownerType, ownerId });
+  const response = await fetcher(`${base(entityId)}?${query}`, { headers: auth(token) });
+  if (!response.ok) throw await failure(response, 'The files could not be loaded');
+  return (await response.json()).attachments;
+}
+
+export async function uploadAttachment(
+  token: string | null, entityId: string, ownerType: OwnerType, ownerId: string, file: globalThis.Blob & { name: string }, fetcher: Fetch = fetch
+): Promise<Attachment> {
+  const query = new globalThis.URLSearchParams({ ownerType, ownerId, fileName: file.name });
+  const response = await fetcher(`${base(entityId)}?${query}`, {
+    method: 'POST',
+    headers: { ...auth(token), 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  if (!response.ok) throw await failure(response, 'The file could not be attached');
+  return response.json();
+}
+
+export async function downloadAttachment(token: string | null, entityId: string, id: string, fetcher: Fetch = fetch): Promise<globalThis.Blob> {
+  const response = await fetcher(`${base(entityId)}/${encodeURIComponent(id)}`, { headers: auth(token) });
+  if (!response.ok) throw await failure(response, 'The file could not be downloaded');
+  return response.blob();
+}
+
+export async function deleteAttachment(token: string | null, entityId: string, id: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher(`${base(entityId)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: auth(token) });
+  if (!response.ok) throw await failure(response, 'The file could not be removed');
+}
