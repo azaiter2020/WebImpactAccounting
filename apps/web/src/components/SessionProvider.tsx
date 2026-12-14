@@ -31,7 +31,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [access, setAccess] = useState<Access | null>(null);
 
   const setSession = useCallback((next: Session | null) => {
-    saveSession(store(), next && next.refreshToken ? next : null);
+    saveSession(store(), next && next.refreshable ? next : null);
     setSessionState(next);
   }, []);
 
@@ -51,7 +51,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Refresh the access token a minute before it expires; a failed refresh ends the session.
   useEffect(() => {
-    if (!session?.refreshToken) return;
+    if (!session?.refreshable) return;
     const expiresAt = tokenExpiry(session.accessToken);
     if (expiresAt === null) return;
     const timer = globalThis.setTimeout(() => {

@@ -25,7 +25,7 @@ const token = [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.rol
 
 const session = {
   accessToken: token,
-  refreshToken: null,
+  refreshable: false,
   user: { id: me.id, email: me.email, firstName: me.firstName, lastName: me.lastName, tenantId: me.tenantId, roles: me.roles },
   entityId: ENTITY_ID,
   entityName: 'Cedar Trading',

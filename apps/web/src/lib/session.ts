@@ -2,7 +2,8 @@
  * Signing in to the API (POST /api/v1/login) and keeping the session in this
  * browser tab: sessionStorage, so it ends when the tab closes. Access tokens
  * last minutes; the session refreshes them (POST /api/v1/refresh) before they
- * expire. Without a session, the screens fall back to NEXT_PUBLIC_API_TOKEN and
+ * expire. The refresh token never reaches this code: the API keeps it in an
+ * HttpOnly cookie (X-Token-Transport: cookie), out of reach of page scripts. Without a session, the screens fall back to NEXT_PUBLIC_API_TOKEN and
  * NEXT_PUBLIC_ENTITY_ID.
  */
 
@@ -21,8 +22,8 @@ export type SessionUser = {
 
 export type Session = {
   accessToken: string;
-  /** null for a token pasted into NEXT_PUBLIC_API_TOKEN: it cannot be refreshed. */
-  refreshToken: string | null;
+  /** Whether the browser holds a refresh cookie for it; false for a token pasted into NEXT_PUBLIC_API_TOKEN. */
+  refreshable: boolean;
   user: SessionUser | null;
   entityId: string | null;
   entityName: string | null;
@@ -48,6 +49,8 @@ type KeyValueStore = { getItem(key: string): string | null; setItem(key: string,
 
 const STORAGE_KEY = 'impact-erp.session';
 const json = { 'Content-Type': 'application/json' };
+/** Asks the API to keep the refresh token in its HttpOnly cookie rather than send it to this code. */
+const cookieTransport = { 'X-Token-Transport': 'cookie' };
 
 async function message(response: Response, fallback: string): Promise<{ text: string; body: any }> {
   try {
@@ -62,28 +65,28 @@ async function message(response: Response, fallback: string): Promise<{ text: st
 export async function signIn(
   input: { email: string; password: string; mfaCode?: string; tenantId?: string }, fetcher: Fetch = fetch
 ): Promise<Session> {
-  const response = await fetcher('/api/v1/login', { method: 'POST', headers: json, body: JSON.stringify(input) });
+  const response = await fetcher('/api/v1/login', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: JSON.stringify(input) });
   if (!response.ok) {
     const { text, body } = await message(response, 'Unable to sign in');
     throw new SignInError(text, body?.mfaRequired === true);
   }
   const body = await response.json();
-  return { accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user, entityId: null, entityName: null };
+  return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null };
 }
 
-/** New tokens for the session; the old refresh token stops working. */
+/** A new access token for the session, from the refresh cookie (which the API then replaces). */
 export async function refreshSession(session: Session, fetcher: Fetch = fetch): Promise<Session> {
-  if (!session.refreshToken) throw new Error('This session cannot be refreshed');
-  const response = await fetcher('/api/v1/refresh', { method: 'POST', headers: json, body: JSON.stringify({ refreshToken: session.refreshToken }) });
+  if (!session.refreshable) throw new Error('This session cannot be refreshed');
+  const response = await fetcher('/api/v1/refresh', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: '{}' });
   if (!response.ok) throw new Error((await message(response, 'Your session has ended')).text);
   const body = await response.json();
-  return { ...session, accessToken: body.accessToken, refreshToken: body.refreshToken };
+  return { ...session, accessToken: body.accessToken };
 }
 
-/** Ends the session on the server too (its refresh token is revoked). */
+/** Ends the session on the server too: the refresh token is revoked and its cookie removed. */
 export async function signOutOnServer(session: Session, fetcher: Fetch = fetch): Promise<void> {
-  if (!session.refreshToken) return;
-  await fetcher('/api/v1/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.accessToken}` } });
+  if (!session.refreshable) return;
+  await fetcher('/api/v1/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.accessToken}` }, credentials: 'same-origin' });
 }
 
 export const MIN_PASSWORD_LENGTH = 12;
@@ -138,11 +141,12 @@ export async function listCompanies(token: string, fetcher: Fetch = fetch): Prom
  */
 export async function switchCompany(session: Session, company: Pick<Company, 'id' | 'name'>, fetcher: Fetch = fetch): Promise<Session> {
   const response = await fetcher('/api/v1/me/tenant', {
-    method: 'POST', headers: { ...json, Authorization: `Bearer ${session.accessToken}` }, body: JSON.stringify({ tenantId: company.id }),
+    method: 'POST', headers: { ...json, ...cookieTransport, Authorization: `Bearer ${session.accessToken}` }, credentials: 'same-origin',
+    body: JSON.stringify({ tenantId: company.id }),
   });
   if (!response.ok) throw new Error((await message(response, 'Unable to switch company')).text);
   const body = await response.json();
-  return { accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user, entityId: null, entityName: null, companyName: company.name };
+  return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null, companyName: company.name };
 }
 
 /** The session with the company name to show: kept only when there is more than one company to tell apart. */
@@ -189,8 +193,17 @@ export function loadSession(store: KeyValueStore): Session | null {
   try {
     const raw = store.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const session = JSON.parse(raw);
-    return typeof session?.accessToken === 'string' ? session : null;
+    const stored = JSON.parse(raw);
+    if (typeof stored?.accessToken !== 'string') return null;
+    // A session saved before the refresh cookie kept its refresh token here: drop it. With no
+    // cookie behind it, it can't be refreshed and ends when its access token does.
+    if ('refreshToken' in stored) {
+      const { refreshToken: _dropped, ...rest } = stored;
+      const session = { ...rest, refreshable: false };
+      store.setItem(STORAGE_KEY, JSON.stringify(session));
+      return session;
+    }
+    return { ...stored, refreshable: stored.refreshable === true };
   } catch {
     return null;
   }
@@ -204,7 +217,7 @@ export function saveSession(store: KeyValueStore, session: Session | null): void
 /** The session from NEXT_PUBLIC_API_TOKEN / NEXT_PUBLIC_ENTITY_ID, if set (cannot be refreshed). */
 export function sessionFromEnv(token: string | undefined, entityId: string | undefined): Session | null {
   if (!token) return null;
-  return { accessToken: token, refreshToken: null, user: null, entityId: entityId || null, entityName: null };
+  return { accessToken: token, refreshable: false, user: null, entityId: entityId || null, entityName: null };
 }
 
 /** Where to go after signing in: the page that sent the user here, if it is one of ours. */

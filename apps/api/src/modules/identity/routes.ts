@@ -1,3 +1,4 @@
+import { clearRefreshCookie, durationSeconds, readRefreshCookie, refreshCookie, wantsCookieTransport } from './refresh-cookie.js';
 import { z } from 'zod';
 import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import argon2 from 'argon2';
@@ -69,8 +70,9 @@ const ChangePasswordSchema = z.object({
   newPassword: z.string().min(12),
 });
 
+// The token in the body, or (with X-Token-Transport: cookie) none: it comes from the cookie.
 const RefreshTokenSchema = z.object({
-  refreshToken: z.string(),
+  refreshToken: z.string().min(1).optional(),
 });
 
 const UserQuerySchema = z.object({
@@ -225,6 +227,21 @@ function canAssignRoles(user: any): boolean {
   return user.permissions.includes('identity.role.assign') || user.roles.includes(PLATFORM_OPERATOR);
 }
 
+/**
+ * The tokens to put in the body. With X-Token-Transport: cookie the refresh token goes in an
+ * HttpOnly cookie instead (refresh-cookie.ts) and the body carries only the access token.
+ */
+function deliverTokens(
+  request: { headers: Record<string, string | string[] | undefined> },
+  reply: { header: (name: string, value: string) => unknown },
+  tokens: { accessToken: string; refreshToken: string }
+): { accessToken: string; refreshToken?: string } {
+  if (!wantsCookieTransport(request.headers)) return tokens;
+  const env = getEnv();
+  reply.header('set-cookie', refreshCookie(tokens.refreshToken, durationSeconds(env.JWT_REFRESH_EXPIRY), env.NODE_ENV === 'production'));
+  return { accessToken: tokens.accessToken };
+}
+
 export async function identityRoutes(fastify: any) {
   // ==================== Public routes ====================
   // These run before a tenant is known, so they use the privileged connection
@@ -236,7 +253,7 @@ export async function identityRoutes(fastify: any) {
       response: {
         200: z.object({
           accessToken: z.string(),
-          refreshToken: z.string(),
+          refreshToken: z.string().optional(),
           // guid, not uuid: seeded and older user and tenant ids aren't RFC 9562-valid UUIDs.
           user: z.object({
             id: z.guid(),
@@ -342,7 +359,7 @@ export async function identityRoutes(fastify: any) {
       [user.id]
     );
 
-    const tokens = await issueTokens(fastify.pg.system, user, claims, mfaVerified);
+    const tokens = deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, mfaVerified));
     await recordAuthEvent(fastify, request, {
       action: 'auth.login',
       userId: user.id,
@@ -373,15 +390,25 @@ export async function identityRoutes(fastify: any) {
       response: {
         200: z.object({
           accessToken: z.string(),
-          refreshToken: z.string(),
+          refreshToken: z.string().optional(),
         }),
         401: ErrorSchema,
       },
       tags: ['Auth'],
     },
   }, async (request, reply) => {
-    const { refreshToken } = request.body;
     const env = getEnv();
+    const cookieTransport = wantsCookieTransport(request.headers);
+    const refreshToken = request.body?.refreshToken ?? (cookieTransport ? readRefreshCookie(request.headers.cookie) : null);
+    // A refused cookie is removed, so the browser stops sending it.
+    const refuse = (error: string) => {
+      if (cookieTransport) reply.header('set-cookie', clearRefreshCookie(env.NODE_ENV === 'production'));
+      reply.code(401).send({ error });
+    };
+    if (!refreshToken) {
+      refuse('Invalid refresh token');
+      return;
+    }
 
     let payload: { sub?: string; type?: string; tenant_id?: string; mfa_verified?: boolean };
     try {
@@ -390,11 +417,11 @@ export async function identityRoutes(fastify: any) {
         audience: env.JWT_AUDIENCE,
       }));
     } catch {
-      reply.code(401).send({ error: 'Invalid refresh token' });
+      refuse('Invalid refresh token');
       return;
     }
     if (payload.type !== 'refresh' || !payload.sub) {
-      reply.code(401).send({ error: 'Invalid refresh token' });
+      refuse('Invalid refresh token');
       return;
     }
 
@@ -416,17 +443,17 @@ export async function identityRoutes(fastify: any) {
           tenantId: payload.tenant_id ?? null,
         });
       }
-      reply.code(401).send({ error: 'Invalid refresh token' });
+      refuse('Invalid refresh token');
       return;
     }
 
     const claims = await resolveSessionClaims(fastify.pg.system, user.id, payload.tenant_id);
     if (!claims) {
-      reply.code(401).send({ error: 'No active tenant membership' });
+      refuse('No active tenant membership');
       return;
     }
 
-    reply.send(await issueTokens(fastify.pg.system, user, claims, payload.mfa_verified === true));
+    reply.send(deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, payload.mfa_verified === true)));
   });
 
   fastify.post('/logout', {
@@ -447,6 +474,7 @@ export async function identityRoutes(fastify: any) {
     await recordAuthEvent(fastify, request, {
       action: 'auth.logout', userId: user.userId, result: 'SUCCESS', tenantId: user.tenantId,
     });
+    reply.header('set-cookie', clearRefreshCookie(getEnv().NODE_ENV === 'production'));
     reply.send({ message: 'Logged out successfully' });
   });
 
@@ -633,7 +661,7 @@ export async function identityRoutes(fastify: any) {
         response: {
           200: z.object({
             accessToken: z.string(),
-            refreshToken: z.string(),
+            refreshToken: z.string().optional(),
             user: z.object({
               id: z.guid(),
               email: z.string(),
@@ -665,7 +693,7 @@ export async function identityRoutes(fastify: any) {
         'SELECT id, email, mfa_enabled, profile, password_change_required FROM "user" WHERE id = $1',
         [current.userId]
       )).rows[0];
-      const tokens = await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true);
+      const tokens = deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true));
       await recordAuthEvent(fastify, request, {
         action: 'auth.switch_tenant', userId: user.id, result: 'SUCCESS', tenantId: claims.tenantId,
         metadata: { fromTenantId: current.tenantId },
