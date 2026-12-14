@@ -26,6 +26,7 @@ import { notificationRoutes } from './modules/notifications/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 import { RequestValidationError } from './utils/request-validation.js';
+import { RequestMetrics, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed, type Family } from './services/metrics.js';
 
 export interface BuildAppOptions {
   /** Fastify logger option; defaults to the configured LOG_LEVEL. Tests pass false. */
@@ -100,17 +101,52 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   fastify.get('/health/startup', async () => ({ status: 'started', timestamp: new Date().toISOString() }));
 
-  // Metrics endpoint
-  fastify.get('/metrics', async () => {
-    return [
-      '# HELP impact_erp_up Whether the ERP API process is available.',
-      '# TYPE impact_erp_up gauge',
-      'impact_erp_up 1',
-      '# HELP impact_erp_process_timestamp_seconds Server process timestamp.',
-      '# TYPE impact_erp_process_timestamp_seconds gauge',
-      `impact_erp_process_timestamp_seconds ${Math.floor(Date.now() / 1000)}`,
-      '',
-    ].join('\n');
+  // Request rate, errors and duration per route template (services/metrics.ts).
+  const requestMetrics = new RequestMetrics();
+  // Recorded as the response is sent (onSend), not after it (onResponse): the database plugin's
+  // onResponse hook hands the connection back first, and a request must count even if that fails.
+  // Synchronous on purpose: an async hook defers the write by a tick, and code that sends a reply
+  // and then throws (the access checks) would see the status rewritten in that gap.
+  fastify.addHook('onSend', (request, reply, payload, done) => {
+    const route = routeLabel(request.routeOptions?.url);
+    if (route !== '/metrics') requestMetrics.record(request.method, route, reply.statusCode, reply.elapsedTime / 1000);
+    done(null, payload);
+  });
+
+  // Prometheus scrape. With METRICS_TOKEN set, only "Authorization: Bearer <token>" may read it.
+  fastify.get('/metrics', async (request, reply) => {
+    if (!scrapeAllowed(env.METRICS_TOKEN, request.headers.authorization)) {
+      reply.code(401).send({ error: 'A metrics token is required' });
+      return;
+    }
+    const memory = process.memoryUsage();
+    const families: Family[] = [
+      { name: 'impact_erp_up', help: 'Whether the ERP API process is available.', type: 'gauge', samples: [{ value: 1 }] },
+      { name: 'process_uptime_seconds', help: 'Seconds since the API process started.', type: 'gauge', samples: [{ value: Math.round(process.uptime()) }] },
+      { name: 'process_resident_memory_bytes', help: 'Resident memory of the API process.', type: 'gauge', samples: [{ value: memory.rss }] },
+      { name: 'nodejs_heap_used_bytes', help: 'V8 heap in use.', type: 'gauge', samples: [{ value: memory.heapUsed }] },
+      ...requestMetrics.families(),
+      ...poolFamilies(fastify.pg.poolStats()),
+    ];
+    // Queues come from the database: if it can't be read, say so rather than fail the scrape.
+    let queuesRead = 1;
+    try {
+      const { rows } = await fastify.pg.system.query(
+        `SELECT name, queued_count, active_count, deferred_count, failed_count, ready_oldest_seconds
+           FROM pgboss.queue WHERE name NOT LIKE '\\_\\_pgboss%'`,
+        []
+      );
+      families.push(...queueFamilies(rows.map((r: Record<string, unknown>) => ({
+        name: String(r['name']), queued: Number(r['queued_count'] ?? 0), active: Number(r['active_count'] ?? 0),
+        deferred: Number(r['deferred_count'] ?? 0), failed: Number(r['failed_count'] ?? 0),
+        oldestReadySeconds: r['ready_oldest_seconds'] === null ? null : Number(r['ready_oldest_seconds']),
+      }))));
+    } catch (error) {
+      queuesRead = 0;
+      request.log.warn({ err: error }, 'metrics: could not read the job queues');
+    }
+    families.push({ name: 'impact_erp_queue_metrics_up', help: 'Whether the job queues could be read for this scrape.', type: 'gauge', samples: [{ value: queuesRead }] });
+    reply.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8').send(renderFamilies(families));
   });
 
   // Error handler. Set before the routes are registered: a plugin keeps the

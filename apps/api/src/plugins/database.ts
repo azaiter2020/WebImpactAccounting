@@ -68,6 +68,8 @@ export interface PoolStats {
   total: number;
   idle: number;
   waiting: number;
+  /** The most connections the pool opens. */
+  max: number;
 }
 
 interface RequestDbState {
@@ -275,8 +277,8 @@ async function databasePlugin(fastify: FastifyInstance) {
     },
     system: auditedSystem,
     poolStats: () => ({
-      app: { total: appPool.totalCount, idle: appPool.idleCount, waiting: appPool.waitingCount },
-      system: { total: systemPool.totalCount, idle: systemPool.idleCount, waiting: systemPool.waitingCount },
+      app: { total: appPool.totalCount, idle: appPool.idleCount, waiting: appPool.waitingCount, max: appPool.options.max ?? 10 },
+      system: { total: systemPool.totalCount, idle: systemPool.idleCount, waiting: systemPool.waitingCount, max: systemPool.options.max ?? 10 },
     }),
     asTenant: async <T>(context: TenantWork, work: () => Promise<T>): Promise<T> => {
       const state: RequestDbState = {
