@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
-  DURATION_BUCKETS, RequestMetrics, escapeLabel, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed,
+  DURATION_BUCKETS, RequestMetrics, businessFamilies, cachedReader, escapeLabel, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed,
 } from './metrics.js';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../test/fixtures.js';
 
@@ -48,6 +48,43 @@ describe('Prometheus text', () => {
     expect(queues).toContain('queue_depth{queue_name="report_run",state="queued"} 3');
     expect(queues).toContain('queue_failed_jobs{queue_name="report_run"} 2');
     expect(queues).toContain('queue_oldest_ready_seconds{queue_name="report_run"} 0');
+  });
+
+  it('reports business records by status', () => {
+    const text = renderFamilies(businessFamilies([
+      { kind: 'journals', status: 'POSTED', count: 26 }, { kind: 'journals', status: 'SUBMITTED', count: 1 },
+      { kind: 'receivable', status: 'DRAFT', count: 2 }, { kind: 'payable', status: 'POSTED', count: 3 },
+      { kind: 'payroll_runs', status: 'POSTED', count: 1 }, { kind: 'users', status: 'ACTIVE', count: 15 }, { kind: 'tenants', status: 'ACTIVE', count: 9 },
+    ]));
+    expect(text).toContain('impact_erp_journals{status="POSTED"} 26');
+    expect(text).toContain('impact_erp_journals{status="SUBMITTED"} 1');
+    expect(text).toContain('impact_erp_invoices{ledger="receivable",status="DRAFT"} 2');
+    expect(text).toContain('impact_erp_invoices{ledger="payable",status="POSTED"} 3');
+    expect(text).toContain('impact_erp_payroll_runs{status="POSTED"} 1');
+    expect(text).toContain('impact_erp_users{status="ACTIVE"} 15');
+    expect(text).toContain('impact_erp_tenants{status="ACTIVE"} 9');
+  });
+
+  it('reads at most once per interval, and does not keep a failure', async () => {
+    let clock = 0;
+    let reads = 0;
+    let fail = false;
+    const read = cachedReader(async () => {
+      reads += 1;
+      if (fail) throw new Error('down');
+      return reads;
+    }, 60_000, () => clock);
+    expect(await read()).toBe(1);
+    clock = 59_999;
+    expect(await read()).toBe(1);
+    clock = 60_000;
+    expect(await read()).toBe(2);
+    clock = 200_000;
+    fail = true;
+    await expect(read()).rejects.toThrow('down');
+    fail = false;
+    expect(await read()).toBe(4);
+    expect(reads).toBe(4);
   });
 
   it('lets any scrape in without a token, and only the right bearer token with one', () => {
@@ -104,6 +141,9 @@ describe.skipIf(!integrationEnabled)('the /metrics endpoint', () => {
     expect(text).toMatch(/^queue_depth\{queue_name="report_run",state="queued"\} \d+$/m);
     expect(text).not.toContain('__pgboss');
     expect(text).toMatch(/^impact_erp_queue_metrics_up 1$/m);
+    expect(text).toMatch(/^impact_erp_business_metrics_up 1$/m);
+    expect(text).toMatch(/^impact_erp_tenants\{status="ACTIVE"\} [1-9]\d*$/m);
+    expect(text).toMatch(/^impact_erp_users\{status="ACTIVE"\} [1-9]\d*$/m);
     expect(text).toMatch(/^impact_erp_up 1$/m);
   });
 });

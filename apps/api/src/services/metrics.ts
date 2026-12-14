@@ -162,3 +162,59 @@ export function scrapeAllowed(configured: string | undefined, authorization: str
   const digest = (text: string) => createHash('sha256').update(text).digest();
   return timingSafeEqual(digest(given), digest(configured));
 }
+
+/** One row of the business counts: which records, their status, how many. */
+export interface BusinessCount { kind: string; status: string; count: number }
+
+/**
+ * Counts of business records by status, read from the database (so they cover the API and the
+ * worker, and survive restarts). Platform-wide: no tenant label, so no tenant ids in the metrics.
+ */
+export const BUSINESS_COUNTS_SQL = `
+  SELECT 'journals' AS kind, status, count(*)::int AS count FROM journal_header GROUP BY status
+  UNION ALL SELECT 'receivable', status, count(*)::int FROM ar_invoice GROUP BY status
+  UNION ALL SELECT 'payable', status, count(*)::int FROM ap_invoice GROUP BY status
+  UNION ALL SELECT 'payroll_runs', status, count(*)::int FROM payroll_run GROUP BY status
+  UNION ALL SELECT 'users', status, count(*)::int FROM "user" GROUP BY status
+  UNION ALL SELECT 'tenants', status, count(*)::int FROM tenant GROUP BY status`;
+
+export function businessFamilies(rows: BusinessCount[]): Family[] {
+  const of = (kind: string) => rows.filter((r) => r.kind === kind).sort((a, b) => a.status.localeCompare(b.status));
+  const invoices = [...of('receivable'), ...of('payable')];
+  return [
+    {
+      name: 'impact_erp_journals', help: 'Journals by status (POSTED counts every posted journal; SUBMITTED and APPROVED wait for someone).', type: 'gauge',
+      samples: of('journals').map((r) => ({ labels: { status: r.status }, value: r.count })),
+    },
+    {
+      name: 'impact_erp_invoices', help: 'Customer (receivable) and supplier (payable) invoices by status.', type: 'gauge',
+      samples: invoices.map((r) => ({ labels: { ledger: r.kind, status: r.status }, value: r.count })),
+    },
+    {
+      name: 'impact_erp_payroll_runs', help: 'Payroll runs by status.', type: 'gauge',
+      samples: of('payroll_runs').map((r) => ({ labels: { status: r.status }, value: r.count })),
+    },
+    {
+      name: 'impact_erp_users', help: 'User accounts by status.', type: 'gauge',
+      samples: of('users').map((r) => ({ labels: { status: r.status }, value: r.count })),
+    },
+    {
+      name: 'impact_erp_tenants', help: 'Tenants by status.', type: 'gauge',
+      samples: of('tenants').map((r) => ({ labels: { status: r.status }, value: r.count })),
+    },
+  ];
+}
+
+/**
+ * Reads at most once per `ttlMs`: a scrape every few seconds must not count the tables each
+ * time. A failed read is not cached, and the caller is told so.
+ */
+export function cachedReader<T>(read: () => Promise<T>, ttlMs: number, now: () => number = Date.now) {
+  let cached: { at: number; value: T } | null = null;
+  return async (): Promise<T> => {
+    if (cached && now() - cached.at < ttlMs) return cached.value;
+    const value = await read();
+    cached = { at: now(), value };
+    return value;
+  };
+}

@@ -27,7 +27,10 @@ import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError } from './utils/request-validation.js';
-import { RequestMetrics, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed, type Family } from './services/metrics.js';
+import {
+  BUSINESS_COUNTS_SQL, RequestMetrics, businessFamilies, cachedReader, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed,
+  type BusinessCount, type Family,
+} from './services/metrics.js';
 
 export interface BuildAppOptions {
   /** Fastify logger option; defaults to the configured LOG_LEVEL. Tests pass false. */
@@ -114,6 +117,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     done(null, payload);
   });
 
+  // Business records by status, counted at most once a minute.
+  const businessCounts = cachedReader(async (): Promise<BusinessCount[]> =>
+    (await fastify.pg.system.query(BUSINESS_COUNTS_SQL, [])).rows.map((r: Record<string, unknown>) => ({
+      kind: String(r['kind']), status: String(r['status']), count: Number(r['count']),
+    })), 60_000);
+
   // Prometheus scrape. With METRICS_TOKEN set, only "Authorization: Bearer <token>" may read it.
   fastify.get('/metrics', async (request, reply) => {
     if (!scrapeAllowed(env.METRICS_TOKEN, request.headers.authorization)) {
@@ -146,6 +155,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       queuesRead = 0;
       request.log.warn({ err: error }, 'metrics: could not read the job queues');
     }
+    let businessRead = 1;
+    try {
+      families.push(...businessFamilies(await businessCounts()));
+    } catch (error) {
+      businessRead = 0;
+      request.log.warn({ err: error }, 'metrics: could not count the business records');
+    }
+    families.push({ name: 'impact_erp_business_metrics_up', help: 'Whether the business records could be counted for this scrape.', type: 'gauge', samples: [{ value: businessRead }] });
     families.push({ name: 'impact_erp_queue_metrics_up', help: 'Whether the job queues could be read for this scrape.', type: 'gauge', samples: [{ value: queuesRead }] });
     reply.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8').send(renderFamilies(families));
   });
