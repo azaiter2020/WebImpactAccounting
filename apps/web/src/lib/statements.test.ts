@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defaultRange, getCustomerStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref } from './statements';
+import { defaultRange, getPartyStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref } from './statements';
 
 describe('statement range', () => {
   it('defaults to the month so far', () => {
@@ -14,13 +14,13 @@ describe('statement range', () => {
   });
 
   it('round-trips through the page address', () => {
-    const href = statementHref('c 1', { from: '2026-11-01', to: '2026-11-30', currency: 'USD' });
-    expect(href).toBe('/ar/statement?customer=c+1&from=2026-11-01&to=2026-11-30&currency=USD');
+    const href = statementHref('ar', 'c 1', { from: '2026-11-01', to: '2026-11-30', currency: 'USD' });
+    expect(href).toBe('/ar/statement?party=c+1&from=2026-11-01&to=2026-11-30&currency=USD');
     expect(readStatementQuery(href.slice(href.indexOf('?')), '2026-12-15'))
-      .toEqual({ customerId: 'c 1', range: { from: '2026-11-01', to: '2026-11-30', currency: 'USD' } });
-    expect(readStatementQuery(statementHref('c1').slice(13), '2026-12-15'))
-      .toEqual({ customerId: 'c1', range: { from: '2026-12-01', to: '2026-12-15', currency: undefined } });
-    expect(readStatementQuery('', '2026-12-15').customerId).toBeNull();
+      .toEqual({ partyId: 'c 1', range: { from: '2026-11-01', to: '2026-11-30', currency: 'USD' } });
+    expect(readStatementQuery(statementHref('ap', 'c1').slice(13), '2026-12-15'))
+      .toEqual({ partyId: 'c1', range: { from: '2026-12-01', to: '2026-12-15', currency: undefined } });
+    expect(readStatementQuery('', '2026-12-15').partyId).toBeNull();
   });
 
   it('knows a zero amount whatever its decimals', () => {
@@ -29,16 +29,17 @@ describe('statement range', () => {
   });
 });
 
-describe('getCustomerStatement', () => {
+describe('getPartyStatement', () => {
   it('asks for the range and currency, and passes on the refusal', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ closingBalance: '1.0000' }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'The statement must start on or before its last day' }), { status: 400 }));
-    const body = await getCustomerStatement('tok', 'e1', 'c1', { from: '2026-12-01', to: '2026-12-31', currency: 'EUR' }, fetcher);
+    const body = await getPartyStatement('tok', 'e1', 'ar', 'c1', { from: '2026-12-01', to: '2026-12-31', currency: 'EUR' }, fetcher);
     expect(body.closingBalance).toBe('1.0000');
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/customers/c1/statement?from=2026-12-01&to=2026-12-31&currency=EUR');
     expect(fetcher.mock.calls[0]![1].headers).toEqual({ Authorization: 'Bearer tok' });
-    await expect(getCustomerStatement('tok', 'e1', 'c1', { from: '2026-12-31', to: '2026-12-01' }, fetcher))
+    await expect(getPartyStatement('tok', 'e1', 'ap', 'c1', { from: '2026-12-31', to: '2026-12-01' }, fetcher))
       .rejects.toThrow('The statement must start on or before its last day');
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/suppliers/c1/statement?from=2026-12-31&to=2026-12-01');
   });
 });

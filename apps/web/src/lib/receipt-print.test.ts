@@ -13,27 +13,27 @@ const receipt = (over: Partial<Settlement> = {}): Settlement => ({
   ...over,
 });
 const seller = { name: 'Integration', legalName: 'Integration Entity SAL', taxId: '12345' };
-const payer = { id: 'c1', code: 'C1', name: 'Cedar Foods', name_ar: 'أغذية الأرز', tax_id: '998' };
+const party = { id: 'c1', code: 'C1', name: 'Cedar Foods', name_ar: 'أغذية الأرز', tax_id: '998' };
 
 describe('receiptDocument', () => {
   it('says how much, from whom, how, and which invoices it paid', () => {
-    expect(receiptDocument(receipt(), seller, payer)).toEqual({
+    expect(receiptDocument(receipt(), seller, party)).toEqual({
       number: 'RC-7', date: '2026-12-14', currency: 'USD', amount: '1,500.00', method: 'Cheque', reference: 'CHQ 0042',
       seller: { name: 'Integration Entity SAL', details: ['Tax number: 12345'] },
-      payer: { name: 'Cedar Foods', details: ['Tax number: 998'] },
+      party: { name: 'Cedar Foods', details: ['Tax number: 998'] },
       settles: [{ invoice: 'INV-1', amount: '1,000.00' }, { invoice: 'INV-2', amount: '500.00' }],
       onAccount: null,
     });
   });
 
   it('shows what was kept on account, in Arabic with the Arabic names', () => {
-    const doc = receiptDocument(receipt({ unapplied: '250.0000', allocations: [], reference: ' ', paymentMethod: 'CASH' }), seller, payer, 'ar');
+    const doc = receiptDocument(receipt({ unapplied: '250.0000', allocations: [], reference: ' ', paymentMethod: 'CASH' }), seller, party, 'ar');
     expect(doc).toMatchObject({ onAccount: '250.00', settles: [], reference: null, method: 'نقداً' });
-    expect(doc.payer.name).toBe('أغذية الأرز');
+    expect(doc.party.name).toBe('أغذية الأرز');
   });
 
   it('falls back to the name on the receipt when the customer is not listed', () => {
-    expect(receiptDocument(receipt(), { name: 'Shop', legalName: '' }, null).payer).toEqual({ name: 'Cedar Foods', details: [] });
+    expect(receiptDocument(receipt(), { name: 'Shop', legalName: '' }, null).party).toEqual({ name: 'Cedar Foods', details: [] });
     expect(receiptDocument(receipt(), { name: 'Shop', legalName: '' }, null).seller.name).toBe('Shop');
   });
 });
@@ -47,5 +47,12 @@ describe('getReceipt', () => {
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ar-receipts/r1');
     await expect(getReceipt('tok', 'e1', 'nope', fetcher)).rejects.toThrow('Receipt not found');
     expect(receiptPrintHref('a b')).toBe('/ar/receipts/print?id=a%20b');
+    expect(receiptPrintHref('p1', 'ap')).toBe('/ap/payments/print?id=p1');
+  });
+
+  it('reads a supplier payment from the payments', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => new Response(JSON.stringify(receipt({ number: 'PV-1' }))));
+    expect((await getReceipt('tok', 'e1', 'p1', fetcher, 'ap')).number).toBe('PV-1');
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ap-payments/p1');
   });
 });

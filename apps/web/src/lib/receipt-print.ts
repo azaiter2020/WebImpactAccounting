@@ -1,8 +1,8 @@
 /**
- * The printable receipt voucher: what goes on the page given to a customer for
- * money received, worked out from the receipt, the company and the customer.
- * The page (app/ar/receipts/print) lays it out; the browser prints it or saves
- * it as a PDF.
+ * The printable voucher for money received from a customer (receipt) or paid
+ * to a supplier (payment), worked out from the document, the company and the
+ * other party. VoucherScreen (app/ar/receipts/print, app/ap/payments/print)
+ * lays it out; the browser prints it or saves it as a PDF.
  */
 import { formatAmount, parseAmount } from './amounts';
 import { paymentMethodLabel, type Settlement } from './ar-ap';
@@ -19,16 +19,16 @@ export type ReceiptDocument = {
   method: string;
   reference: string | null;
   seller: { name: string; details: string[] };
-  payer: { name: string; details: string[] };
+  party: { name: string; details: string[] };
   /** The invoices it paid, and how much of each. */
   settles: Array<{ invoice: string; amount: string }>;
-  /** Kept on the customer's account, to pay later invoices; null when all of it was applied. */
+  /** Kept on the customer's or supplier's account, against later invoices; null when all of it was applied. */
   onAccount: string | null;
 };
 
 const present = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
 
-export function receiptDocument(receipt: Settlement, seller: PrintSeller, payer: PrintParty | null, locale: Locale = 'en'): ReceiptDocument {
+export function receiptDocument(receipt: Settlement, seller: PrintSeller, party: PrintParty | null, locale: Locale = 'en'): ReceiptDocument {
   const T = (key: 'print.taxId' | 'print.registration', value: string) => translate(locale, key, { value });
   const unapplied = parseAmount(receipt.unapplied);
   return {
@@ -45,25 +45,27 @@ export function receiptDocument(receipt: Settlement, seller: PrintSeller, payer:
         present(seller.registrationNumber) ? T('print.registration', seller.registrationNumber) : null,
       ].filter(present),
     },
-    payer: {
-      name: (locale === 'ar' && present(payer?.name_ar) ? payer.name_ar : payer?.name) ?? receipt.partyName,
-      details: payer ? [present(payer.tax_id) ? T('print.taxId', payer.tax_id) : null].filter(present) : [],
+    party: {
+      name: (locale === 'ar' && present(party?.name_ar) ? party.name_ar : party?.name) ?? receipt.partyName,
+      details: party ? [present(party.tax_id) ? T('print.taxId', party.tax_id) : null].filter(present) : [],
     },
     settles: receipt.allocations.map((a) => ({ invoice: a.invoiceNumber, amount: formatAmount(a.amount) })),
     onAccount: unapplied !== null && unapplied > BigInt(0) ? formatAmount(receipt.unapplied) : null,
   };
 }
 
-export async function getReceipt(token: string, entityId: string, id: string, fetcher: Fetch = fetch): Promise<Settlement> {
-  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-receipts/${encodeURIComponent(id)}`, {
+/** A customer receipt (ar) or a supplier payment (ap). */
+export async function getReceipt(token: string, entityId: string, id: string, fetcher: Fetch = fetch, kind: 'ar' | 'ap' = 'ar'): Promise<Settlement> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}/${encodeURIComponent(id)}`, {
     headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: string } | null;
-    throw new Error(body?.error ?? 'Unable to load the receipt');
+    throw new Error(body?.error ?? (kind === 'ar' ? 'Unable to load the receipt' : 'Unable to load the payment'));
   }
   return response.json();
 }
 
-/** The address of the printable voucher for one receipt. */
-export const receiptPrintHref = (receiptId: string) => `/ar/receipts/print?id=${encodeURIComponent(receiptId)}`;
+/** The address of the printable voucher for one customer receipt (ar) or supplier payment (ap). */
+export const receiptPrintHref = (receiptId: string, kind: 'ar' | 'ap' = 'ar') =>
+  `/${kind === 'ar' ? 'ar/receipts' : 'ap/payments'}/print?id=${encodeURIComponent(receiptId)}`;

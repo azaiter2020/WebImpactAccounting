@@ -44,7 +44,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
 
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
-  const canStatement = kind === 'ar' && canOpen('/ar/statement', access);
+  const canStatement = canOpen(`/${kind}/statement`, access);
   const label = (a: Pick<Account, 'code' | 'nameEn' | 'nameAr'>) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
 
   async function load() {
@@ -266,7 +266,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span></td>
                     <td className="row-actions">{canStatement && (
-                      <Link className="icon-button" href={statementHref(r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
+                      <Link className="icon-button" href={statementHref(kind, r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
                     )}{canEdit && (
                       <button className="icon-button" type="button" onClick={() => open(r)} title={t('party.edit', { code: r.code })} aria-label={t('party.edit', { code: r.code })}><Pencil size={16} aria-hidden="true" /></button>
                     )}</td>

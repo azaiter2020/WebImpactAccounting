@@ -269,9 +269,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
             <div className="topbar">
               <h2>{tr(`set.${kind}.title`, { number: selected.number })} <span className="state tone-success">{tr('set.posted')}</span></h2>
               <div className="actions">
-                {kind === 'ar' && (
-                  <Link className="button secondary" href={receiptPrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
-                )}
+                <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>

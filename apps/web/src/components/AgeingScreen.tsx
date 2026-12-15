@@ -26,7 +26,7 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
   const [report, setReport] = useState<AgeingReport | null>(null);
   const [error, setError] = useState('');
   const screen = side === 'ar' ? 'ar-ageing' : 'ap-ageing';
-  const canStatement = side === 'ar' && canOpen('/ar/statement', access);
+  const canStatement = canOpen(`/${side}/statement`, access);
 
   useEffect(() => {
     if (!token || !entityId || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return;
@@ -126,7 +126,7 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
                           <td className="number"><strong>{money(r.total)}</strong></td>
                           {canStatement && (
                             <td className="row-actions no-print">
-                              <Link className="icon-button" href={statementHref(r.partyId, { from: `${report.asOf.slice(0, 4)}-01-01`, to: report.asOf, currency: r.currency })}
+                              <Link className="icon-button" href={statementHref(side, r.partyId, { from: `${report.asOf.slice(0, 4)}-01-01`, to: report.asOf, currency: r.currency })}
                                 title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
                             </td>
                           )}

@@ -1,8 +1,8 @@
 /**
- * A customer's statement of account (API: GET /entities/:id/customers/:id/statement):
+ * A customer's or supplier's statement of account (API: GET /entities/:id/customers|suppliers/:id/statement):
  * the balance brought forward, invoices and receipts with the running balance,
- * the closing balance, and how old the open amounts are. The page at
- * app/ar/statement lays it out for printing or saving as a PDF.
+ * the closing balance, and how old the open amounts are. StatementScreen
+ * (app/ar/statement, app/ap/statement) lays it out for printing or saving as a PDF.
  */
 import type { MessageKey } from './i18n';
 
@@ -55,28 +55,31 @@ export function rangeProblem(range: StatementRange): MessageKey | null {
 /** Whether an amount string is zero, whatever its decimals. */
 export const isZeroAmount = (value: string) => /^-?0*(\.0*)?$/.test(value.trim());
 
-export function statementHref(customerId: string, range?: StatementRange): string {
-  const query = new globalThis.URLSearchParams({ customer: customerId });
+/** Customers (ar) or suppliers (ap). */
+export type StatementSide = 'ar' | 'ap';
+
+export function statementHref(side: StatementSide, partyId: string, range?: StatementRange): string {
+  const query = new globalThis.URLSearchParams({ party: partyId });
   if (range) { query.set('from', range.from); query.set('to', range.to); }
   if (range?.currency) query.set('currency', range.currency);
-  return `/ar/statement?${query.toString()}`;
+  return `/${side}/statement?${query.toString()}`;
 }
 
-/** Reads the page address back: the customer and, when given, the range. */
-export function readStatementQuery(search: string, today: string): { customerId: string | null; range: StatementRange } {
+/** Reads the page address back: the customer or supplier and, when given, the range. */
+export function readStatementQuery(search: string, today: string): { partyId: string | null; range: StatementRange } {
   const query = new globalThis.URLSearchParams(search);
   const fallback = defaultRange(today);
   return {
-    customerId: query.get('customer'),
+    partyId: query.get('party'),
     range: { from: query.get('from') ?? fallback.from, to: query.get('to') ?? fallback.to, currency: query.get('currency') ?? undefined },
   };
 }
 
-export async function getCustomerStatement(token: string, entityId: string, customerId: string, range: StatementRange, fetcher: Fetch = fetch): Promise<PartyStatement> {
+export async function getPartyStatement(token: string, entityId: string, side: StatementSide, partyId: string, range: StatementRange, fetcher: Fetch = fetch): Promise<PartyStatement> {
   const query = new globalThis.URLSearchParams({ from: range.from, to: range.to });
   if (range.currency) query.set('currency', range.currency);
   const response = await fetcher(
-    `/api/v1/entities/${encodeURIComponent(entityId)}/customers/${encodeURIComponent(customerId)}/statement?${query.toString()}`,
+    `/api/v1/entities/${encodeURIComponent(entityId)}/${side === 'ar' ? 'customers' : 'suppliers'}/${encodeURIComponent(partyId)}/statement?${query.toString()}`,
     { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' },
   );
   if (!response.ok) {
