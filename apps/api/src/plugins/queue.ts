@@ -5,7 +5,7 @@ import { getEnv } from '../config/index.js';
 import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
-import { runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
+import { emailScheduledRun, runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
@@ -117,6 +117,8 @@ async function queuePlugin(fastify: FastifyInstance) {
   // Runs each report and saves what it produced (or why it failed).
   boss.work('report_run', eachJob(async (data: { reportRunId: string; tenantId: string }) => {
     await processManagementReportRun(fastify, data.reportRunId, data.tenantId);
+    // A scheduled run: its recipients hear that it is ready (or why not).
+    await emailScheduledRun(fastify, data.reportRunId, data.tenantId);
   }));
 
   // Each minute: queues a run of every report schedule that is due.

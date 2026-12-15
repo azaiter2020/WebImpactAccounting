@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { deliverPendingEmails, type EmailTransport } from '../../services/email.js';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { nextRunAt, runDueSchedules, scheduleProblem } from './report-schedules.js';
+import { emailScheduledRun, nextRunAt, runDueSchedules, scheduleProblem } from './report-schedules.js';
 
 describe('schedule timing', () => {
   const now = new Date('2026-12-15T00:00:00Z');
@@ -31,6 +32,7 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
   let T: TestTenant;
   let other: TestTenant;
   let adminToken: string;
+  let admin: { id: string; email: string };
   let deputy: { id: string; token: string };
   let otherToken: string;
   let definitionId: string;
@@ -40,7 +42,8 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
     data = new TestData();
     T = await data.tenant('rsched');
     other = await data.tenant('rsched-other');
-    adminToken = (await login(app, (await data.user('rsched-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    admin = await data.user('rsched-admin', { tenant: T, role: 'tenant_admin' });
+    adminToken = (await login(app, admin.email)).accessToken;
     const deputyUser = await data.user('rsched-deputy', { tenant: T, role: 'tenant_admin' });
     deputy = { id: deputyUser.id, token: (await login(app, deputyUser.email)).accessToken };
     otherToken = (await login(app, (await data.user('rsched-other', { tenant: other, role: 'tenant_admin' })).email)).accessToken;
@@ -134,5 +137,78 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
     // Another tenant neither sees nor changes it.
     expect((await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: otherToken, body: { isActive: true } })).status).toBe(404);
     expect((await call(app, 'GET', '/reports/schedules', { token: otherToken })).body.schedules).toEqual([]);
+  });
+
+  describe('emailing the runs', () => {
+    const emails = async (userId: string) => (await data.owner.query(
+      `SELECT subject, body_text, to_address FROM email_message WHERE tenant_id = $1 AND user_id = $2 AND kind = 'report_schedule_run' ORDER BY created_at`,
+      [T.tenantId, userId]
+    )).rows as Array<{ subject: string; body_text: string; to_address: string }>;
+
+    it('takes as recipients only members of the company who may read reports', async () => {
+      const clerk = await data.user('rsched-clerk', { tenant: T, role: 'ar_clerk' });
+      const outsider = await data.user('rsched-outsider', { tenant: other, role: 'tenant_admin' });
+      const refused = await schedule({ cronExpression: '0 9 * * *', recipients: [admin.email, 'someone@example.com', clerk.email, outsider.email] });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toBe(
+        `Reports are emailed only to members of this company who may read reports: someone@example.com, ${clerk.email.toLowerCase()}, ${outsider.email.toLowerCase()} are not`);
+
+      const made = await schedule({ cronExpression: '0 9 * * *', recipients: [admin.email.toUpperCase(), ` ${admin.email} `] });
+      expect(made.status).toBe(201);
+      expect(made.body.recipients).toEqual([admin.email.toLowerCase()]);
+      const patched = await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { recipients: ['someone@example.com'] } });
+      expect(patched.status).toBe(400);
+      const cleared = await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { recipients: [] } });
+      expect(cleared.body.recipients).toEqual([]);
+      await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+    });
+
+    it('emails a finished run once to the recipients still allowed to read reports, with a link and no figures', async () => {
+      const reader = await data.user('rsched-reader', { tenant: T, role: 'tenant_admin' });
+      const made = await schedule({ cronExpression: '15 10 * * *', recipients: [admin.email, reader.email] });
+      expect(made.status).toBe(201);
+      // The reader loses the right to read reports before it runs.
+      await data.owner.query('DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2', [reader.id, T.tenantId]);
+      const before = (await emails(admin.id)).length;
+
+      const results = await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
+      const runId = results.find((r) => r.scheduleId === made.body.id)!.runId!;
+      expect((await finished(runId)).status).toBe('COMPLETED');
+      // The worker emailed it when the run finished; asking again sends nothing.
+      expect(await emailScheduledRun(app, runId, T.tenantId)).toBe(0);
+
+      const sent = (await emails(admin.id)).slice(before);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ subject: 'Report ready: Daily balance sheet', to_address: admin.email });
+      expect(sent[0]!.body_text).toContain('The scheduled report "Morning BS" (Daily balance sheet) ran at');
+      expect(sent[0]!.body_text).toContain('/reports/custom');
+      expect(sent[0]!.body_text).not.toMatch(/\d{1,3}(,\d{3})+|\d+\.\d{2}/);
+      expect(await emails(reader.id)).toEqual([]);
+
+      // It goes out: it is not about a notification, so having none does not cancel it.
+      // (A running dev server's worker may send it first; either way it ends SENT.)
+      const transport: EmailTransport = { name: 'test', send: async () => undefined };
+      await deliverPendingEmails(app, transport, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+      const status = await data.owner.query(
+        `SELECT status FROM email_message WHERE tenant_id = $1 AND user_id = $2 AND kind = 'report_schedule_run' ORDER BY created_at DESC LIMIT 1`, [T.tenantId, admin.id]);
+      expect(status.rows[0].status).toBe('SENT');
+      await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+    });
+
+    it('says why when the run could not start', async () => {
+      const made = await schedule({ cronExpression: '45 11 * * *', recipients: [admin.email] });
+      const before = (await emails(admin.id)).length;
+      await data.owner.query(`UPDATE legal_entity SET status = 'INACTIVE' WHERE id = $1`, [T.entityId]);
+      try {
+        const results = await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
+        expect(results.find((r) => r.scheduleId === made.body.id)).toMatchObject({ outcome: 'failed' });
+      } finally {
+        await data.owner.query(`UPDATE legal_entity SET status = 'ACTIVE' WHERE id = $1`, [T.entityId]);
+      }
+      const sent = (await emails(admin.id)).slice(before);
+      expect(sent.map((e) => e.subject)).toEqual(['Report failed: Daily balance sheet']);
+      expect(sent[0]!.body_text).toContain('could not run at');
+      await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { CronExpressionParser } from 'cron-parser';
 import type { FastifyInstance } from 'fastify';
 import { usersWithPermission } from '../notifications/notify.js';
+import { appUrl } from '../../services/email.js';
 import { statementRunProblem, type DefinitionSnapshot } from './management-report-run.js';
 
 /**
@@ -19,6 +20,80 @@ export const MIN_INTERVAL_MS = 60 * 60 * 1000;
 /** How many coming runs are checked against that. */
 const LOOK_AHEAD = 60;
 const RUN_PERMISSION = 'report.run.create';
+/** Recipients must be members who may read reports (the permission GET /reports/runs needs). */
+export const READ_PERMISSION = 'accounting.report.view';
+/** One of STANDALONE_EMAIL_KINDS (services/email.ts): it has no in-app notification. */
+export const SCHEDULED_RUN_EMAIL = 'report_schedule_run';
+
+/** Recipient addresses, trimmed, lower case, each once. */
+export const normalRecipients = (emails: string[]) => [...new Set(emails.map((e) => e.trim().toLowerCase()))];
+
+/**
+ * Of these addresses, the members of the company who may read reports now, by
+ * address. Reports go only to them: a schedule can't send the company's figures
+ * (or news of them) to anyone outside it.
+ */
+export async function reportReaders(fastify: FastifyInstance, tenantId: string, emails: string[]): Promise<Map<string, string>> {
+  const wanted = normalRecipients(emails);
+  if (wanted.length === 0) return new Map();
+  const readers = await usersWithPermission(fastify, tenantId, [READ_PERMISSION]);
+  const found = await fastify.pg.system.query(
+    'SELECT id, lower(email) AS email FROM "user" WHERE id = ANY($1::uuid[]) AND lower(email) = ANY($2::text[])',
+    [readers, wanted]
+  );
+  return new Map(found.rows.map((r: { id: string; email: string }) => [r.email, r.id]));
+}
+
+/** Why these recipients can't be on a schedule, or null. */
+export async function recipientProblem(fastify: FastifyInstance, tenantId: string, emails: string[]): Promise<string | null> {
+  const readers = await reportReaders(fastify, tenantId, emails);
+  const outside = normalRecipients(emails).filter((e) => !readers.has(e));
+  if (outside.length === 0) return null;
+  return `Reports are emailed only to members of this company who may read reports: ${outside.join(', ')} ${outside.length === 1 ? 'is' : 'are'} not`;
+}
+
+/**
+ * Emails a finished scheduled run to its schedule's recipients (those still
+ * allowed to read reports): that it is ready, with a link to the saved runs, or
+ * why it failed. The figures stay in the app. Once per run: returns how many
+ * emails were queued (0 for a run not from a schedule, or one already emailed).
+ */
+export async function emailScheduledRun(fastify: FastifyInstance, runId: string, tenantId: string, link = appUrl()): Promise<number> {
+  const claimed = await fastify.pg.system.query(
+    `UPDATE report_run r SET emailed_at = NOW()
+     FROM report_schedule s
+     WHERE r.id = $1 AND r.tenant_id = $2 AND s.id = r.schedule_id AND r.emailed_at IS NULL
+       AND r.status IN ('COMPLETED', 'FAILED') AND jsonb_array_length(s.recipients) > 0
+     RETURNING r.status, r.error_message, r.completed_at, r.definition_snapshot->>'name' AS report, s.name AS schedule, s.recipients`,
+    [runId, tenantId]
+  );
+  const run = claimed.rows[0] as {
+    status: string; error_message: string | null; completed_at: Date | null; report: string | null; schedule: string; recipients: string[];
+  } | undefined;
+  if (!run) return 0;
+  const readers = await reportReaders(fastify, tenantId, run.recipients);
+  if (readers.size === 0) return 0;
+  const report = run.report ?? run.schedule;
+  const at = (run.completed_at ? new Date(run.completed_at) : new Date()).toISOString().slice(0, 16).replace('T', ' ');
+  const ok = run.status === 'COMPLETED';
+  const subject = ok ? `Report ready: ${report}` : `Report failed: ${report}`;
+  const body = [
+    ok
+      ? `The scheduled report "${run.schedule}" (${report}) ran at ${at} UTC.`
+      : `The scheduled report "${run.schedule}" (${report}) could not run at ${at} UTC: ${run.error_message ?? 'no reason was recorded'}.`,
+    '',
+    ok ? `Open it in Impact ERP: ${link.replace(/\/+$/, '')}/reports/custom` : 'Check the schedule and its report in Impact ERP.',
+    '',
+    'You get this email because you are on the schedule\'s recipient list.',
+  ].join('\n');
+  const queued = await fastify.pg.system.query(
+    `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text)
+     SELECT $1, u.id, $2, u.email, $3, $4 FROM "user" u WHERE u.id = ANY($5::uuid[])
+     RETURNING id`,
+    [tenantId, SCHEDULED_RUN_EMAIL, subject, body, [...readers.values()]]
+  );
+  return queued.rows.length;
+}
 
 export function validTimeZone(tz: string): boolean {
   try {
@@ -143,7 +218,10 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
       [s.tenant_id, d.id, s.id, JSON.stringify(s.parameters), JSON.stringify(snapshot),
         problem ? 'FAILED' : 'QUEUED', problem, problem ? now : null, s.created_by]
     )).rows[0].id as string);
-  if (problem) return { ...base, outcome: 'failed', runId, reason: problem };
+  if (problem) {
+    await emailScheduledRun(fastify, runId, s.tenant_id);
+    return { ...base, outcome: 'failed', runId, reason: problem };
+  }
   if (fastify.queue) await fastify.queue.send('report_run', { reportRunId: runId, tenantId: s.tenant_id });
   return { ...base, outcome: 'queued', runId };
 }

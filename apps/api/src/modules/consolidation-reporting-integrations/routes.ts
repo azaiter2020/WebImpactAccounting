@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
-import { nextRunAt, scheduleProblem } from './report-schedules.js';
+import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
@@ -74,7 +74,7 @@ const ReportScheduleSchema = z.object({
   timezone: z.string().min(1).max(64).default('UTC'),
   parameters: z.record(z.string(), z.unknown()).default({}),
   deliveryFormat: z.enum(['PDF', 'CSV', 'XLSX', 'JSON']).default('PDF'),
-  recipients: z.array(z.string().email()).default([]),
+  recipients: z.array(z.string().trim().email()).max(50).default([]),
 });
 
 /** A field left out stays. */
@@ -83,6 +83,8 @@ const ReportScheduleUpdateSchema = z.object({
   cronExpression: z.string().trim().min(1).max(100).optional(),
   timezone: z.string().min(1).max(64).optional(),
   parameters: z.record(z.string(), z.unknown()).optional(),
+  /** Members of the company who may read reports; [] emails no one. */
+  recipients: z.array(z.string().trim().email()).max(50).optional(),
   isActive: z.boolean().optional(),
 }).strict();
 
@@ -589,7 +591,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         reply.code(404).send({ error: 'Report definition not found' });
         return;
       }
-      const problem = await scheduleSetupProblem(tenantId, snapshot, body.cronExpression, body.timezone, body.parameters);
+      const problem = await scheduleSetupProblem(tenantId, snapshot, body.cronExpression, body.timezone, body.parameters)
+        ?? await recipientProblem(fastify, tenantId, body.recipients);
       if (problem) {
         reply.code(400).send({ error: problem });
         return;
@@ -603,7 +606,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         [
           tenantId, body.reportDefinitionId,
           body.name, body.cronExpression, body.timezone, JSON.stringify(body.parameters),
-          body.deliveryFormat, JSON.stringify(body.recipients),
+          body.deliveryFormat, JSON.stringify(normalRecipients(body.recipients)),
           nextRunAt(body.cronExpression, body.timezone, new Date()),
           request.tenantContext.userId,
         ]
@@ -643,6 +646,14 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const timezone = change.timezone ?? current.timezone;
       const parameters = change.parameters ?? current.parameters;
       const active = change.isActive ?? current.is_active;
+      if (change.recipients) {
+        const problem = await recipientProblem(fastify, tenantId, change.recipients);
+        if (problem) {
+          reply.code(400).send({ error: problem });
+          return;
+        }
+      }
+      const recipients = change.recipients ? normalRecipients(change.recipients) : current.recipients;
       if (active) {
         const snapshot = await activeDefinition(current.report_definition_id, tenantId);
         if (!snapshot) {
@@ -658,7 +669,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const retimed = active && (!current.is_active || change.cronExpression !== undefined || change.timezone !== undefined);
       const reactivated = active && !current.is_active;
       const result = await fastify.pg.query(
-        `UPDATE report_schedule SET name = $3, cron_expression = $4, timezone = $5, parameters = $6, is_active = $7,
+        `UPDATE report_schedule SET name = $3, cron_expression = $4, timezone = $5, parameters = $6, is_active = $7, recipients = $12,
            next_run_at = CASE WHEN NOT $7 THEN next_run_at WHEN $8 THEN $9::timestamptz ELSE next_run_at END,
            last_error = CASE WHEN $10 THEN NULL ELSE last_error END,
            created_by = CASE WHEN $10 THEN $11::uuid ELSE created_by END,
@@ -666,7 +677,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
          WHERE id = $1 AND tenant_id = $2
          RETURNING ${SCHEDULE_COLUMNS}`,
         [scheduleId, tenantId, change.name ?? current.name, cron, timezone, JSON.stringify(parameters), active,
-          retimed, retimed ? nextRunAt(cron, timezone, new Date()) : null, reactivated, request.tenantContext.userId]
+          retimed, retimed ? nextRunAt(cron, timezone, new Date()) : null, reactivated, request.tenantContext.userId,
+          JSON.stringify(recipients)]
       );
       reply.send(scheduleBody(result.rows[0]));
     }

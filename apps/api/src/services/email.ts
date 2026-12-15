@@ -24,6 +24,12 @@ export interface EmailTransport {
 }
 
 export const MAX_ATTEMPTS = 5;
+
+/**
+ * Kinds of email that are not about an in-app notification (so having none is
+ * no reason to cancel them): a scheduled report run (report-schedules.ts).
+ */
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run'];
 /** Minutes to wait after the nth failed attempt. */
 const RETRY_MINUTES = [5, 15, 60, 240];
 /** A claimed email not finished by then (the worker stopped) is tried again. */
@@ -106,18 +112,24 @@ export async function deliverPendingEmails(
   const from = options.from ?? getEnv().MAIL_FROM;
   const db = fastify.pg.system;
 
-  // No longer worth sending: the notification is gone (period closed) or the person
-  // is no longer an active member.
+  // No longer worth sending: the person is no longer an active member, or the
+  // notification it was about is gone (period closed).
   const cancelled = await db.query(
-    `UPDATE email_message e SET status = 'CANCELLED', updated_at = now(),
-       last_error = CASE WHEN e.notification_id IS NULL THEN 'The notification no longer exists'
-                         ELSE 'The recipient is no longer an active member' END
-     WHERE e.status = 'PENDING' AND ($1::uuid IS NULL OR e.tenant_id = $1::uuid)
-       AND (e.notification_id IS NULL OR NOT EXISTS (
+    `WITH gone AS (
+       SELECT e.id, NOT EXISTS (
          SELECT 1 FROM membership m JOIN "user" u ON u.id = m.user_id
-         WHERE m.user_id = e.user_id AND m.tenant_id = e.tenant_id AND m.status = 'ACTIVE' AND u.status = 'ACTIVE'))
+         WHERE m.user_id = e.user_id AND m.tenant_id = e.tenant_id AND m.status = 'ACTIVE' AND u.status = 'ACTIVE') AS left_company
+       FROM email_message e
+       WHERE e.status = 'PENDING' AND ($1::uuid IS NULL OR e.tenant_id = $1::uuid)
+     )
+     UPDATE email_message e SET status = 'CANCELLED', updated_at = now(),
+       last_error = CASE WHEN gone.left_company THEN 'The recipient is no longer an active member'
+                         ELSE 'The notification no longer exists' END
+     FROM gone
+     WHERE e.id = gone.id
+       AND (gone.left_company OR (e.notification_id IS NULL AND e.kind <> ALL($2::text[])))
      RETURNING e.id`,
-    [options.tenantId ?? null]
+    [options.tenantId ?? null, STANDALONE_EMAIL_KINDS]
   );
   result.cancelled = cancelled.rows.length;
 
