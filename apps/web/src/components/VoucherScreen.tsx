@@ -82,6 +82,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
           <div className="receipt-amount">
             <div className="invoice-label">{t(words.amount)}</div>
             <div className="receipt-amount-value"><bdi dir="ltr">{doc.amount} {doc.currency}</bdi></div>
+            {doc.inWords && <div className="amount-words">{doc.inWords}</div>}
           </div>
 
           <dl className="receipt-facts">

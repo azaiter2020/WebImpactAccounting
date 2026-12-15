@@ -18,7 +18,7 @@ const party = { id: 'c1', code: 'C1', name: 'Cedar Foods', name_ar: 'أغذية 
 describe('receiptDocument', () => {
   it('says how much, from whom, how, and which invoices it paid', () => {
     expect(receiptDocument(receipt(), seller, party)).toEqual({
-      number: 'RC-7', date: '2026-12-14', currency: 'USD', amount: '1,500.00', method: 'Cheque', reference: 'CHQ 0042',
+      number: 'RC-7', date: '2026-12-14', currency: 'USD', amount: '1,500.00', inWords: 'One thousand five hundred US dollars only', method: 'Cheque', reference: 'CHQ 0042',
       seller: { name: 'Integration Entity SAL', details: ['Tax number: 12345'] },
       party: { name: 'Cedar Foods', details: ['Tax number: 998'] },
       settles: [{ invoice: 'INV-1', amount: '1,000.00' }, { invoice: 'INV-2', amount: '500.00' }],
@@ -30,6 +30,7 @@ describe('receiptDocument', () => {
     const doc = receiptDocument(receipt({ unapplied: '250.0000', allocations: [], reference: ' ', paymentMethod: 'CASH' }), seller, party, 'ar');
     expect(doc).toMatchObject({ onAccount: '250.00', settles: [], reference: null, method: 'نقداً' });
     expect(doc.party.name).toBe('أغذية الأرز');
+    expect(doc.inWords).toBe('فقط ألف وخمسمئة دولار أمريكي لا غير');
   });
 
   it('falls back to the name on the receipt when the customer is not listed', () => {

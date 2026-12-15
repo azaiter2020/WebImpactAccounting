@@ -2669,6 +2669,7 @@ const en = {
   'sec.appConfirm': 'Turn on',
   'sec.appAdded': 'The authenticator app is set up. Its code will be asked for after your password.',
   'sec.appErr': 'The authenticator app could not be set up',
+  'print.inWords': 'Amount in words:',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -5295,6 +5296,7 @@ const ar: Record<MessageKey, string> = {
   'sec.appConfirm': 'تفعيل',
   'sec.appAdded': 'تم إعداد تطبيق المصادقة. سيُطلب رمزه بعد كلمة المرور.',
   'sec.appErr': 'تعذّر إعداد تطبيق المصادقة',
+  'print.inWords': 'المبلغ كتابةً:',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

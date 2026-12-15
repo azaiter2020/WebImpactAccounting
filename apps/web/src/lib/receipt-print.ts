@@ -4,6 +4,7 @@
  * other party. VoucherScreen (app/ar/receipts/print, app/ap/payments/print)
  * lays it out; the browser prints it or saves it as a PDF.
  */
+import { amountInWords } from './amount-words';
 import { formatAmount, parseAmount } from './amounts';
 import { paymentMethodLabel, type Settlement } from './ar-ap';
 import { translate, type Locale } from './i18n';
@@ -16,6 +17,8 @@ export type ReceiptDocument = {
   date: string;
   currency: string;
   amount: string;
+  /** The amount spelled out, as vouchers carry it. */
+  inWords: string | null;
   method: string;
   reference: string | null;
   seller: { name: string; details: string[] };
@@ -36,6 +39,7 @@ export function receiptDocument(receipt: Settlement, seller: PrintSeller, party:
     date: receipt.date,
     currency: receipt.currency,
     amount: formatAmount(receipt.amount),
+    inWords: amountInWords(receipt.amount, receipt.currency, locale),
     method: paymentMethodLabel(receipt.paymentMethod, locale),
     reference: present(receipt.reference) ? receipt.reference : null,
     seller: {

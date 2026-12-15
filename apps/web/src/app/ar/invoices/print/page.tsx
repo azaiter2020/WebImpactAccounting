@@ -106,6 +106,7 @@ export default function PrintInvoicePage() {
             {doc.paid && (<><dt className="invoice-grand">{t('print.balance')}</dt><dd className="invoice-grand"><bdi>{doc.balance} {doc.currency}</bdi></dd></>)}
           </dl>
 
+          {doc.totalInWords && <p className="amount-words invoice-words"><span className="invoice-label">{t('print.inWords')}</span> {doc.totalInWords}</p>}
           {doc.inBase && <p className="invoice-muted invoice-base">{t('print.baseTotal', doc.inBase)}</p>}
         </article>
       )}

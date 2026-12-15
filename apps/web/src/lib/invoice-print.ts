@@ -4,6 +4,7 @@
  * (app/ar/invoices/print) only lays it out; the browser prints it or saves it
  * as a PDF, shaping Arabic text itself.
  */
+import { amountInWords } from './amount-words';
 import { amountString, formatAmount, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import type { InvoiceDetail, Party } from './ar-ap';
@@ -38,6 +39,8 @@ export type InvoiceDocument = {
   subtotal: string;
   tax: string;
   total: string;
+  /** The total spelled out. */
+  totalInWords: string | null;
   paid: string | null;
   balance: string;
   /** The total in the company's currency at the rate posted, for an invoice in another currency. */
@@ -90,6 +93,7 @@ export function invoiceDocument(invoice: InvoiceDetail, seller: PrintSeller, buy
     subtotal: formatAmount(invoice.subtotal),
     tax: formatAmount(invoice.taxAmount),
     total: formatAmount(invoice.total),
+    totalInWords: amountInWords(invoice.total, invoice.currency, locale),
     paid: isZero(invoice.paid) ? null : formatAmount(invoice.paid),
     balance: formatAmount(invoice.open),
     inBase: foreign && invoice.totalFunc && invoice.exchangeRate
