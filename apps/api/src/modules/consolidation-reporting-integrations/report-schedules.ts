@@ -1,0 +1,149 @@
+import { CronExpressionParser } from 'cron-parser';
+import type { FastifyInstance } from 'fastify';
+import { usersWithPermission } from '../notifications/notify.js';
+import { statementRunProblem, type DefinitionSnapshot } from './management-report-run.js';
+
+/**
+ * Report schedules (migration 20261215180000): each minute the worker queues a
+ * run of every schedule that is due, as the person who set it up, through the
+ * same path as a run asked for by hand (management-report-run.ts). A schedule
+ * runs at most once an hour. Missed times (the worker was down) are not made
+ * up: the schedule runs once and moves to its next time after now.
+ *
+ * A run with no dates in its parameters reports as of the day it runs, which
+ * is what a recurring report usually wants.
+ */
+
+/** The shortest time allowed between two runs of a schedule. */
+export const MIN_INTERVAL_MS = 60 * 60 * 1000;
+/** How many coming runs are checked against that. */
+const LOOK_AHEAD = 60;
+const RUN_PERMISSION = 'report.run.create';
+
+export function validTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The next time the schedule runs after `after`. Throws when the expression never runs. */
+export function nextRunAt(cron: string, timezone: string, after: Date): Date {
+  return CronExpressionParser.parse(cron, { currentDate: after, tz: timezone }).next().toDate();
+}
+
+/** Why the cron expression and time zone can't be a schedule, or null. */
+export function scheduleProblem(cron: string, timezone: string, now = new Date()): string | null {
+  if (!validTimeZone(timezone)) return `Unknown time zone ${timezone}: use an IANA name such as Asia/Beirut or UTC`;
+  let times: Date[];
+  try {
+    const expression = CronExpressionParser.parse(cron, { currentDate: now, tz: timezone });
+    times = expression.take(LOOK_AHEAD).map((d) => d.toDate());
+  } catch (err) {
+    return `Invalid cron expression "${cron}": ${err instanceof Error ? err.message : 'it cannot be read'}`;
+  }
+  if (times.length === 0) return `The cron expression "${cron}" never runs`;
+  for (let i = 1; i < times.length; i++) {
+    if (times[i]!.getTime() - times[i - 1]!.getTime() < MIN_INTERVAL_MS) {
+      return 'A report schedule runs at most once an hour';
+    }
+  }
+  return null;
+}
+
+export type ScheduleOutcome = {
+  scheduleId: string;
+  tenantId: string;
+  outcome: 'queued' | 'failed' | 'stopped' | 'skipped';
+  runId?: string;
+  reason?: string;
+};
+
+type DueSchedule = {
+  id: string; tenant_id: string; report_definition_id: string; cron_expression: string; timezone: string;
+  parameters: Record<string, unknown>; created_by: string; next_run_at: Date;
+};
+
+/** Queues a run of every schedule due at `now` (one tenant's only, when given). */
+export async function runDueSchedules(fastify: FastifyInstance, now = new Date(), tenantId?: string): Promise<ScheduleOutcome[]> {
+  const due = (await fastify.pg.system.query(
+    `SELECT s.id, s.tenant_id, s.report_definition_id, s.cron_expression, s.timezone, s.parameters, s.created_by, s.next_run_at
+     FROM report_schedule s JOIN tenant t ON t.id = s.tenant_id
+     WHERE s.is_active AND s.next_run_at <= $1 AND t.status = 'ACTIVE' AND ($2::uuid IS NULL OR s.tenant_id = $2::uuid)
+     ORDER BY s.next_run_at
+     LIMIT 200`,
+    [now, tenantId ?? null]
+  )).rows as DueSchedule[];
+
+  const results: ScheduleOutcome[] = [];
+  for (const schedule of due) {
+    try {
+      results.push(await runSchedule(fastify, schedule, now));
+    } catch (err) {
+      fastify.log.error({ err, scheduleId: schedule.id }, 'Report schedule failed');
+      results.push({ scheduleId: schedule.id, tenantId: schedule.tenant_id, outcome: 'failed', reason: 'unexpected error' });
+    }
+  }
+  return results;
+}
+
+async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date): Promise<ScheduleOutcome> {
+  const base = { scheduleId: s.id, tenantId: s.tenant_id };
+  const stop = async (reason: string): Promise<ScheduleOutcome> => {
+    await fastify.pg.system.query(
+      `UPDATE report_schedule SET is_active = false, last_error = $2, updated_at = NOW() WHERE id = $1`,
+      [s.id, reason]
+    );
+    fastify.log.warn({ scheduleId: s.id, tenantId: s.tenant_id, reason }, 'Report schedule stopped');
+    return { ...base, outcome: 'stopped', reason };
+  };
+
+  let next: Date;
+  try {
+    next = nextRunAt(s.cron_expression, s.timezone, now);
+  } catch {
+    return stop(`Its cron expression "${s.cron_expression}" no longer runs`);
+  }
+  // Claim this time: a second worker, or a job delivered twice, finds it moved on.
+  const claimed = await fastify.pg.system.query(
+    `UPDATE report_schedule SET last_run_at = $3, next_run_at = $4, last_error = NULL, updated_at = NOW()
+     WHERE id = $1 AND is_active AND next_run_at = $2 RETURNING id`,
+    [s.id, s.next_run_at, now, next]
+  );
+  if (claimed.rows.length === 0) return { ...base, outcome: 'skipped' };
+
+  // A schedule runs as the person who set it up, and only while they may run reports.
+  if (!(await usersWithPermission(fastify, s.tenant_id, [RUN_PERMISSION])).includes(s.created_by)) {
+    return stop('The person who set it up may no longer run reports');
+  }
+  const found = await fastify.pg.system.query(
+    `SELECT id, code, name, report_type, legal_entity_id, parameters_schema, layout, updated_at, is_active
+     FROM management_report_definition WHERE id = $1 AND tenant_id = $2`,
+    [s.report_definition_id, s.tenant_id]
+  );
+  const d = found.rows[0] as {
+    id: string; code: string; name: string; report_type: string; legal_entity_id: string | null;
+    parameters_schema: Record<string, unknown>; layout: Record<string, unknown>; updated_at: Date; is_active: boolean;
+  } | undefined;
+  if (!d || !d.is_active) return stop('Its report definition is no longer active');
+  const snapshot: DefinitionSnapshot = {
+    id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
+    parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
+  };
+  const problem = await statementRunProblem(snapshot, s.parameters, async (id) =>
+    (await fastify.pg.system.query(`SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2 AND status = 'ACTIVE'`, [id, s.tenant_id])).rows.length > 0);
+
+  // Written as that person, like a run they asked for (the audit trail names them).
+  const runId = await fastify.pg.asTenant({ tenantId: s.tenant_id, userId: s.created_by, correlationId: `report-schedule:${s.id}` }, async () =>
+    (await fastify.pg.query(
+      `INSERT INTO report_run (tenant_id, report_definition_id, schedule_id, parameters, definition_snapshot, status, error_message, completed_at, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [s.tenant_id, d.id, s.id, JSON.stringify(s.parameters), JSON.stringify(snapshot),
+        problem ? 'FAILED' : 'QUEUED', problem, problem ? now : null, s.created_by]
+    )).rows[0].id as string);
+  if (problem) return { ...base, outcome: 'failed', runId, reason: problem };
+  if (fastify.queue) await fastify.queue.send('report_run', { reportRunId: runId, tenantId: s.tenant_id });
+  return { ...base, outcome: 'queued', runId };
+}

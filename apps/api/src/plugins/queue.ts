@@ -5,6 +5,7 @@ import { getEnv } from '../config/index.js';
 import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
+import { runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
@@ -44,6 +45,7 @@ async function queuePlugin(fastify: FastifyInstance) {
     'period_close_reminder',
     'email_delivery',
     'report_run',
+    'report_schedule_tick',
     'webhook_delivery',
     'data_import',
     'data_export',
@@ -117,6 +119,12 @@ async function queuePlugin(fastify: FastifyInstance) {
     await processManagementReportRun(fastify, data.reportRunId, data.tenantId);
   }));
 
+  // Each minute: queues a run of every report schedule that is due.
+  boss.work('report_schedule_tick', eachJob(async () => {
+    const results = await runDueSchedules(fastify);
+    if (results.length > 0) fastify.log.info({ results }, 'Report schedules done');
+  }));
+
   boss.work('webhook_delivery', { localConcurrency: 4 }, eachJob(async (data: any) => {
     const { deliveryId, tenantId } = data;
     const delivery = await fastify.pg.system.query(
@@ -183,6 +191,7 @@ async function queuePlugin(fastify: FastifyInstance) {
   await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});
+  await boss.schedule('report_schedule_tick', '* * * * *', {});
 
   fastify.decorate('queue', boss);
 

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
+import { nextRunAt, scheduleProblem } from './report-schedules.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
@@ -68,11 +69,22 @@ const ReportDefinitionSchema = z.object({
 const ReportScheduleSchema = z.object({
   reportDefinitionId: z.string().uuid(),
   name: z.string().min(1).max(255),
-  cronExpression: z.string().min(1).max(100),
+  cronExpression: z.string().trim().min(1).max(100),
+  /** The IANA time zone the cron expression is read in. */
+  timezone: z.string().min(1).max(64).default('UTC'),
   parameters: z.record(z.string(), z.unknown()).default({}),
   deliveryFormat: z.enum(['PDF', 'CSV', 'XLSX', 'JSON']).default('PDF'),
   recipients: z.array(z.string().email()).default([]),
 });
+
+/** A field left out stays. */
+const ReportScheduleUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  cronExpression: z.string().trim().min(1).max(100).optional(),
+  timezone: z.string().min(1).max(64).optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  isActive: z.boolean().optional(),
+}).strict();
 
 const WebhookSchema = z.object({
   endpointUrl: z.string().url(),
@@ -527,25 +539,136 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     }
   );
 
+  // ==================== REPORT SCHEDULES ====================
+  // The worker runs them (report-schedules.ts), as the person who set them up.
+
+  /** The definition as a run would record it, or null when it is not this tenant's active definition. */
+  async function activeDefinition(id: string, tenantId: string): Promise<DefinitionSnapshot | null> {
+    const found = await fastify.pg.query(
+      `SELECT id, code, name, report_type, legal_entity_id, parameters_schema, layout, updated_at, is_active
+       FROM management_report_definition WHERE id = $1 AND tenant_id = $2`,
+      [id, tenantId]
+    );
+    const d = found.rows[0];
+    if (!d || !d.is_active) return null;
+    return {
+      id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
+      parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
+    };
+  }
+
+  /** Why the schedule can't run (its timing, or its parameters for the definition), or null. */
+  async function scheduleSetupProblem(tenantId: string, snapshot: DefinitionSnapshot, cron: string, timezone: string, parameters: Record<string, unknown>) {
+    return scheduleProblem(cron, timezone) ?? await statementRunProblem(snapshot, parameters, async (id) =>
+      (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
+  }
+
+  const SCHEDULE_COLUMNS = `id, report_definition_id, name, cron_expression, timezone, parameters, delivery_format, recipients,
+    is_active, last_run_at, next_run_at, last_error, created_by, created_at, updated_at`;
+  type ScheduleRow = {
+    id: string; report_definition_id: string; name: string; cron_expression: string; timezone: string;
+    parameters: Record<string, unknown>; delivery_format: string; recipients: string[]; is_active: boolean;
+    last_run_at: Date | null; next_run_at: Date | null; last_error: string | null; created_by: string; created_at: Date;
+  };
+  const scheduleBody = (s: ScheduleRow) => ({
+    id: s.id, reportDefinitionId: s.report_definition_id, name: s.name, cronExpression: s.cron_expression, timezone: s.timezone,
+    parameters: s.parameters, deliveryFormat: s.delivery_format, recipients: s.recipients, isActive: s.is_active,
+    lastRunAt: s.last_run_at ? new Date(s.last_run_at).toISOString() : null,
+    nextRunAt: s.next_run_at ? new Date(s.next_run_at).toISOString() : null,
+    lastError: s.last_error, createdBy: s.created_by, createdAt: new Date(s.created_at).toISOString(),
+  });
+
   fastify.post(
     '/reports/schedules',
     { preHandler: [requirePermission('report.schedule.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(ReportScheduleSchema, request.body);
+      const tenantId = request.tenantContext.tenantId;
+      const snapshot = await activeDefinition(body.reportDefinitionId, tenantId);
+      if (!snapshot) {
+        reply.code(404).send({ error: 'Report definition not found' });
+        return;
+      }
+      const problem = await scheduleSetupProblem(tenantId, snapshot, body.cronExpression, body.timezone, body.parameters);
+      if (problem) {
+        reply.code(400).send({ error: problem });
+        return;
+      }
       const result = await fastify.pg.query(
         `INSERT INTO report_schedule (
-          tenant_id, report_definition_id, name, cron_expression,
-          parameters, delivery_format, recipients, is_active, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8)
-        RETURNING id, name, cron_expression, delivery_format, is_active`,
+          tenant_id, report_definition_id, name, cron_expression, timezone,
+          parameters, delivery_format, recipients, is_active, next_run_at, created_by
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10)
+        RETURNING ${SCHEDULE_COLUMNS}`,
         [
-          request.tenantContext.tenantId, body.reportDefinitionId,
-          body.name, body.cronExpression, JSON.stringify(body.parameters),
+          tenantId, body.reportDefinitionId,
+          body.name, body.cronExpression, body.timezone, JSON.stringify(body.parameters),
           body.deliveryFormat, JSON.stringify(body.recipients),
+          nextRunAt(body.cronExpression, body.timezone, new Date()),
           request.tenantContext.userId,
         ]
       );
-      reply.code(201).send(result.rows[0]);
+      reply.code(201).send(scheduleBody(result.rows[0]));
+    }
+  );
+
+  fastify.get(
+    '/reports/schedules',
+    { preHandler: [requirePermission('report.schedule.manage')] },
+    async (request: any, reply: any) => {
+      const result = await fastify.pg.query(
+        `SELECT ${SCHEDULE_COLUMNS} FROM report_schedule WHERE tenant_id = $1 ORDER BY name, id`,
+        [request.tenantContext.tenantId]
+      );
+      reply.send({ schedules: result.rows.map(scheduleBody) });
+    }
+  );
+
+  // Changes a schedule, or switches it off and on. Switching on (or a new time)
+  // sets its next run from now; switching on again also makes the caller the
+  // person it runs as, since they are the one vouching for it now.
+  fastify.patch(
+    '/reports/schedules/:scheduleId',
+    { preHandler: [requirePermission('report.schedule.manage')] },
+    async (request: any, reply: any) => {
+      const { scheduleId } = parseRequest(z.object({ scheduleId: z.string().uuid() }), request.params, 'params');
+      const change = parseRequest(ReportScheduleUpdateSchema, request.body ?? {});
+      const tenantId = request.tenantContext.tenantId;
+      const current = (await fastify.pg.query(`SELECT ${SCHEDULE_COLUMNS} FROM report_schedule WHERE id = $1 AND tenant_id = $2`, [scheduleId, tenantId])).rows[0];
+      if (!current) {
+        reply.code(404).send({ error: 'Report schedule not found' });
+        return;
+      }
+      const cron = change.cronExpression ?? current.cron_expression;
+      const timezone = change.timezone ?? current.timezone;
+      const parameters = change.parameters ?? current.parameters;
+      const active = change.isActive ?? current.is_active;
+      if (active) {
+        const snapshot = await activeDefinition(current.report_definition_id, tenantId);
+        if (!snapshot) {
+          reply.code(409).send({ error: 'Its report definition is no longer active' });
+          return;
+        }
+        const problem = await scheduleSetupProblem(tenantId, snapshot, cron, timezone, parameters);
+        if (problem) {
+          reply.code(400).send({ error: problem });
+          return;
+        }
+      }
+      const retimed = active && (!current.is_active || change.cronExpression !== undefined || change.timezone !== undefined);
+      const reactivated = active && !current.is_active;
+      const result = await fastify.pg.query(
+        `UPDATE report_schedule SET name = $3, cron_expression = $4, timezone = $5, parameters = $6, is_active = $7,
+           next_run_at = CASE WHEN NOT $7 THEN next_run_at WHEN $8 THEN $9::timestamptz ELSE next_run_at END,
+           last_error = CASE WHEN $10 THEN NULL ELSE last_error END,
+           created_by = CASE WHEN $10 THEN $11::uuid ELSE created_by END,
+           updated_at = NOW()
+         WHERE id = $1 AND tenant_id = $2
+         RETURNING ${SCHEDULE_COLUMNS}`,
+        [scheduleId, tenantId, change.name ?? current.name, cron, timezone, JSON.stringify(parameters), active,
+          retimed, retimed ? nextRunAt(cron, timezone, new Date()) : null, reactivated, request.tenantContext.userId]
+      );
+      reply.send(scheduleBody(result.rows[0]));
     }
   );
 
