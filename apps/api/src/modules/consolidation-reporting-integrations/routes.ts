@@ -1,6 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { requirePermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -538,6 +538,26 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         ]
       );
       reply.code(201).send(result.rows[0]);
+    }
+  );
+
+  // The tenant's report definitions, for whoever sets up reports or schedules them.
+  fastify.get(
+    '/reports/definitions',
+    { preHandler: [requireAnyPermission('report.definition.manage', 'report.schedule.manage')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const result = await fastify.pg.query(
+        `SELECT id, code, name, report_type, legal_entity_id, layout, is_active
+         FROM management_report_definition WHERE tenant_id = $1 ORDER BY name, code`,
+        [request.tenantContext!.tenantId]
+      );
+      reply.send({
+        definitions: result.rows.map((d: {
+          id: string; code: string; name: string; report_type: string; legal_entity_id: string | null; layout: Record<string, unknown>; is_active: boolean;
+        }) => ({
+          id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id, layout: d.layout, isActive: d.is_active,
+        })),
+      });
     }
   );
 

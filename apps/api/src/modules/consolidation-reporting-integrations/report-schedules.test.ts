@@ -72,6 +72,18 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
     throw new Error(`report run ${runId} did not finish`);
   }
 
+  it('lists the tenant\'s report definitions to those who schedule reports', async () => {
+    const listed = await call(app, 'GET', '/reports/definitions', { token: adminToken });
+    expect(listed.status).toBe(200);
+    expect(listed.body.definitions).toContainEqual({
+      id: definitionId, code: 'BS-DAILY', name: 'Daily balance sheet', reportType: 'STATEMENT', legalEntityId: T.entityId,
+      layout: { statement: 'balance-sheet' }, isActive: true,
+    });
+    expect((await call(app, 'GET', '/reports/definitions', { token: otherToken })).body.definitions).toEqual([]);
+    const clerk = await data.user('rsched-defs-clerk', { tenant: T, role: 'ar_clerk' });
+    expect((await call(app, 'GET', '/reports/definitions', { token: (await login(app, clerk.email)).accessToken })).status).toBe(403);
+  });
+
   it('refuses schedules that cannot run', async () => {
     expect((await schedule({ cronExpression: '* * * * *' })).body.error).toBe('A report schedule runs at most once an hour');
     expect((await schedule({ cronExpression: '0 7 * * *', timezone: 'Nowhere/City' })).status).toBe(400);

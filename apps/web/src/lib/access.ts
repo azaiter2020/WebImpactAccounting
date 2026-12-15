@@ -52,6 +52,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/reports/cash-flow': ['accounting.report.view'],
   '/reports/changes-in-equity': ['accounting.report.view'],
   '/reports/custom': ['accounting.report.view'],
+  '/reports/scheduled': ['report.schedule.manage'],
   '/approvals': ['accounting.journal.approve', 'accounting.journal.post'],
   '/users': ['identity.user.read'],
   '/external-auditors': ['identity.role.read'],

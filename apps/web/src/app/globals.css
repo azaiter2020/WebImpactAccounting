@@ -413,6 +413,8 @@ tr.muted td { color: var(--gray-400); }
 .state.tone-success { background: var(--success-50); color: var(--success-700); }
 .state.tone-warning { background: var(--warning-50); color: var(--warning-700); }
 .state.tone-danger { background: var(--danger-50); color: var(--danger-700); }
+.tone-text-danger { color: var(--danger-700); }
+.recipients-cell bdi { display: block; font-size: 13px; }
 .toolbar > h2 { margin: 0; }
 .section-tabs { margin-bottom: 16px; }
 .compact-select { width: auto; min-width: 170px; }

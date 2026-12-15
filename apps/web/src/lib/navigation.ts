@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, BadgeDollarSign, Bell, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartColumn,
+  ArrowLeftRight, BadgeDollarSign, Bell, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
   ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Fingerprint, Globe, HandCoins, Hourglass, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
   Package, Percent, Scale, Settings, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
@@ -70,6 +70,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'cash-flow', href: '/reports/cash-flow', label: 'Cash flow', icon: Waves, keywords: 'cash flows statement' },
       { key: 'changes-in-equity', href: '/reports/changes-in-equity', label: 'Changes in equity', icon: ChartLine, keywords: 'equity statement' },
       { key: 'custom-statements', href: '/reports/custom', label: 'Custom statements', icon: LayoutList, keywords: 'layout designer presentation runs reproduce' },
+      { key: 'scheduled-reports', href: '/reports/scheduled', label: 'Scheduled reports', icon: CalendarClock, keywords: 'schedule cron email recurring automatic' },
     ],
   },
   {
@@ -116,7 +117,7 @@ export const SECTIONS: readonly NavSection[] = [
 export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing'
   | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
-  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements'
+  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors'
   | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account' | 'security';
 
@@ -137,7 +138,7 @@ const LABEL_AR: Record<string, string> = {
   'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', accounts: 'دليل الحسابات', journals: 'القيود اليومية', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
-  'custom-statements': 'القوائم المخصصة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
+  'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون',
   'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };
