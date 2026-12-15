@@ -10,7 +10,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { can } from '../../lib/access';
 import {
   CreateUserError, MANAGED_ELSEWHERE, listRemovedUsers, restoreUser, type RemovedUser, MIN_PASSWORD_LENGTH, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
-  newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, managedElsewhere, statusLabel, type Role, type User, type UserChanges,
+  invitationPending, newUserProblem, removeBlocker, removeUser, resendInvitation, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, managedElsewhere, statusLabel, type Role, type User, type UserChanges,
 } from '../../lib/users';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -91,6 +91,7 @@ export default function UsersPage() {
         email: form.email.trim().toLowerCase(), firstName: form.firstName.trim(), lastName: form.lastName.trim(), roles: form.roles,
         ...(form.password ? { password: form.password } : {}),
       });
+      if (created.invited) return t('usr.createdInvited', { email: created.email });
       return form.password
         ? t('usr.createdWithPassword', { email: created.email })
         : t('usr.createdNoPassword', { email: created.email });
@@ -114,6 +115,13 @@ export default function UsersPage() {
       return t(result.roles.length ? 'usr.restored' : 'usr.restoredNoRole', { name: displayName(person) });
     }, t('usr.err.restore'));
     if (ok) { setRestoring(null); setForm(EMPTY_FORM); }
+  }
+
+  async function invite(user: User) {
+    await run(async () => {
+      await resendInvitation(token, user.id);
+      return t('usr.invitationSent', { email: user.email });
+    }, t('usr.err.invite'));
   }
 
   async function save(user: User, changes: UserChanges) {
@@ -241,9 +249,16 @@ export default function UsersPage() {
                           <strong>{displayName(user)}</strong>{user.id === me && <span className="status">{t('usr.you')}</span>}
                           <br /><span className="muted">{user.email}</span>
                         </td>
-                        <td>{user.status === 'ACTIVE' ? statusLabel(user.status, locale) : <span className="status warning">{statusLabel(user.status, locale)}</span>}</td>
+                        <td>
+                          {user.status === 'ACTIVE' ? statusLabel(user.status, locale) : <span className="status warning">{statusLabel(user.status, locale)}</span>}
+                          {invitationPending(user) && <><br /><span className="status">{t('usr.invited')}</span></>}
+                        </td>
                         <td>{user.roles.length ? user.roles.map(roleName).join(t('per.sep')) : <span className="muted">{t('usr.noRole')}</span>}</td>
                         <td className="row-actions">
+                          {allowed.create && invitationPending(user) && (
+                            <button className="button secondary" type="button" disabled={!token || busy}
+                              onClick={() => void invite(user)}>{t('usr.inviteAgain')}</button>
+                          )}
                           {allowed.edit && (
                             <button className="button secondary" type="button" disabled={!token || busy}
                               aria-expanded={editing === user.id}

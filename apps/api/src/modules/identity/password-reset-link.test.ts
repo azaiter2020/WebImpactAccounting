@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { PASSWORD, TestData, call, integrationEnabled, startApp, type TestTenant } from '../../test/fixtures.js';
+import { PASSWORD, TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { MAX_ATTEMPTS, deliverPendingEmails, type EmailTransport } from '../../services/email.js';
 import {
-  MAX_PER_HOUR, RESET_LINK_INVALID, RESET_REQUESTED, requestPasswordReset, resetEmail, resetLink, tokenHash,
+  MAX_PER_HOUR, RESET_LINK_INVALID, RESET_REQUESTED, invitationEmail, requestPasswordReset, resetEmail, resetLink, sendInvitation, tokenHash,
 } from './password-reset-link.js';
 
 describe('reset link', () => {
@@ -14,6 +14,14 @@ describe('reset link', () => {
   it('keeps only a hash of the token', () => {
     expect(tokenHash('x')).toMatch(/^[0-9a-f]{64}$/);
     expect(tokenHash('x')).not.toBe(tokenHash('y'));
+  });
+
+  it('marks an invitation link as a welcome', () => {
+    expect(resetLink('https://erp.example', 'abc', true)).toBe('https://erp.example/reset-password#token=abc&welcome=1');
+    const en = invitationEmail('en', { company: 'Acme', inviter: 'Rania Haddad', email: 'a@b.test', link: 'L' });
+    expect(en.subject).toBe('You are invited to Acme on Impact ERP');
+    expect(en.body).toContain('Rania Haddad added you to Acme');
+    expect(invitationEmail('ar', { company: 'Acme', inviter: 'R', email: 'a@b.test', link: 'L' }).body).toContain('خلال 7 أيام');
   });
 
   it('is worded in the person\'s language', () => {
@@ -194,5 +202,107 @@ describe.skipIf(!integrationEnabled)('forgot password', () => {
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) statuses.push((await forgot(data.email(`pwlink-flood-${i}`))).status);
     expect(statuses).toContain(429);
+  });
+});
+
+describe.skipIf(!integrationEnabled)('invitations', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let admin: string;
+  let adminId: string;
+
+  async function invitation(userId: string): Promise<{ subject: string; token: string; welcome: boolean } | null> {
+    const row = (await data.owner.query(
+      `SELECT subject, body_text FROM email_message WHERE user_id = $1 AND kind = 'user_invitation' ORDER BY created_at DESC LIMIT 1`, [userId]
+    )).rows[0];
+    const match = row && /#token=([A-Za-z0-9_-]+)(&welcome=1)?/.exec(row.body_text);
+    return match ? { subject: row.subject, token: match[1]!, welcome: Boolean(match[2]) } : null;
+  }
+  const listed = async (email: string) =>
+    (await call(app, 'GET', `/users?email=${encodeURIComponent(email)}`, { token: admin })).body.users[0];
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('invite');
+    const a = await data.user('invite-admin', { tenant: T, role: 'tenant_admin', profile: { firstName: 'Rania', lastName: 'Haddad' } });
+    admin = (await login(app, a.email)).accessToken;
+    adminId = a.id;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await data?.cleanup();
+  });
+
+  /**
+   * A fresh invitation whose link can still be read: the routes have the email sent at
+   * once (by whichever worker takes the job), and a sent email no longer holds its link.
+   */
+  async function readableInvitation(userId: string) {
+    expect(await sendInvitation(app.pg.system, userId, T.tenantId, adminId)).toBe(true);
+    return (await invitation(userId))!;
+  }
+
+  it('emails someone added without a password a link to choose one', async () => {
+    const email = data.email('invite-new');
+    const created = await call(app, 'POST', '/users', { token: admin, body: { email, firstName: 'New', lastName: 'Clerk' } });
+    expect(created.status).toBe(201);
+    expect(created.body.invited).toBe(true);
+    expect((await listed(email)).passwordSet).toBe(false);
+
+    const queued = (await data.owner.query(
+      `SELECT subject FROM email_message WHERE user_id = $1 AND kind = 'user_invitation'`, [created.body.id]
+    )).rows;
+    expect(queued).toEqual([{ subject: expect.stringMatching(/^You are invited to test-invite-.+ on Impact ERP$/) }]);
+    const request = (await data.owner.query(
+      `SELECT purpose, expires_at > now() + interval '6 days' AS week FROM password_reset_request WHERE user_id = $1`, [created.body.id]
+    )).rows[0];
+    expect(request).toEqual({ purpose: 'invite', week: true });
+    const audited = (await data.owner.query(
+      `SELECT after_state ->> 'body_text' AS body FROM audit_event WHERE subject_type = 'email_message' AND subject_id IN
+         (SELECT id FROM email_message WHERE user_id = $1)`, [created.body.id]
+    )).rows;
+    expect(audited.map((r) => r.body)).toEqual(['[REDACTED]']);
+
+    const sent = await readableInvitation(created.body.id);
+    expect(sent.welcome).toBe(true);
+
+    const chosen = await call(app, 'POST', '/password/reset', { body: { token: sent.token, newPassword: 'My-first-password-1' } });
+    expect(chosen.status).toBe(200);
+    expect((await call(app, 'POST', '/login', { body: { email, password: 'My-first-password-1' } })).status).toBe(200);
+    expect((await listed(email)).passwordSet).toBe(true);
+    // Done: no invitation to send again.
+    expect((await call(app, 'POST', `/users/${created.body.id}/invitation`, { token: admin })).status).toBe(409);
+  });
+
+  it('sends the invitation again with a new link, only to a member without a password, by someone who adds users', async () => {
+    const email = data.email('invite-again');
+    const created = await call(app, 'POST', '/users', { token: admin, body: { email, firstName: 'Late', lastName: 'Joiner' } });
+    const first = await readableInvitation(created.body.id);
+    const again = await call(app, 'POST', `/users/${created.body.id}/invitation`, { token: admin });
+    expect(again.body).toEqual({ sent: true });
+    expect(await data.owner.query(`SELECT 1 FROM email_message WHERE user_id = $1 AND kind = 'user_invitation'`, [created.body.id]))
+      .toMatchObject({ rowCount: 3 });
+    expect((await call(app, 'POST', '/password/reset', { body: { token: first.token, newPassword: 'My-first-password-1' } })).status).toBe(400);
+
+    const clerk = await data.user('invite-clerk', { tenant: T, role: 'ar_clerk' });
+    const clerkToken = (await login(app, clerk.email)).accessToken;
+    expect((await call(app, 'POST', `/users/${created.body.id}/invitation`, { token: clerkToken })).status).toBe(403);
+    const other = await data.tenant('invite-other');
+    const stranger = await data.user('invite-stranger', { tenant: other, role: 'cashier' });
+    expect((await call(app, 'POST', `/users/${stranger.id}/invitation`, { token: admin })).status).toBe(404);
+
+    // A lost invitation can also be replaced from the sign-in page.
+    expect(await requestPasswordReset(app.pg.system, email, null)).toMatchObject({ queued: true });
+  });
+
+  it('sends nothing when the administrator sets the password', async () => {
+    const email = data.email('invite-set');
+    const created = await call(app, 'POST', '/users', { token: admin, body: { email, firstName: 'Set', lastName: 'Already', password: 'Given-password-123' } });
+    expect(created.body.invited).toBe(false);
+    expect(await invitation(created.body.id)).toBeNull();
+    expect((await listed(email)).passwordSet).toBe(true);
   });
 });

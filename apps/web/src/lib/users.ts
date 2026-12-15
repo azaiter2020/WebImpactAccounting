@@ -13,6 +13,8 @@ export type User = {
   /** Role names (tenant-wide grants that have not expired). */
   roles: string[];
   createdAt: string;
+  /** False while an invitation is pending: added without a password and has not chosen one yet. */
+  passwordSet?: boolean;
 };
 
 /** Someone removed from this company (GET /users/removed). */
@@ -95,8 +97,10 @@ export async function listRoles(token: string, fetcher: Fetch = fetch): Promise<
   return (await response.json()).roles;
 }
 
-/** Creates a member of this tenant. Without a password they cannot sign in until one is set. */
-export async function createUser(token: string, input: NewUser, fetcher: Fetch = fetch): Promise<{ id: string; email: string; status: string }> {
+/** Creates a member of this tenant. Without a password they are emailed a link to choose one (`invited`). */
+export async function createUser(
+  token: string, input: NewUser, fetcher: Fetch = fetch
+): Promise<{ id: string; email: string; status: string; invited?: boolean }> {
   const body = { ...input, ...(input.password ? {} : { password: undefined }) };
   const response = await fetcher('/api/v1/users', { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) {
@@ -134,6 +138,17 @@ export async function updateUser(token: string, id: string, changes: UserChanges
   const response = await fetcher(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'PATCH', headers: headers(token, true), body: JSON.stringify(changes) });
   if (!response.ok) throw await failure(response, 'Unable to update the user');
   return response.json();
+}
+
+/** Emails a new invitation link to a member who has not chosen a password yet (the earlier link stops working). */
+export async function resendInvitation(token: string, id: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher(`/api/v1/users/${encodeURIComponent(id)}/invitation`, { method: 'POST', headers: headers(token, true), body: '{}' });
+  if (!response.ok) throw await failure(response, 'Unable to send the invitation');
+}
+
+/** Whether to offer sending the invitation again: an active member still without a password. */
+export function invitationPending(user: Pick<User, 'status' | 'passwordSet'>): boolean {
+  return user.status === 'ACTIVE' && user.passwordSet === false;
 }
 
 /**

@@ -18,6 +18,7 @@ export type AuthAuditAction =
   | 'auth.password_reset'
   | 'auth.password_reset_requested'
   | 'auth.password_reset_by_link'
+  | 'auth.invitation_sent'
   | 'auth.mfa_change'
   | 'auth.switch_tenant';
 

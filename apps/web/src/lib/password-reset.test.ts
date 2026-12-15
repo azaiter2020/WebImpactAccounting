@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askForResetLink, chooseNewPassword, tokenFromHash } from './password-reset';
+import { askForResetLink, chooseNewPassword, tokenFromHash, welcomeFromHash } from './password-reset';
 
 const answer = (status: number, body: unknown = {}) =>
   (async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })) as unknown as typeof fetch;
@@ -11,6 +11,11 @@ describe('password reset', () => {
     expect(tokenFromHash('#token=short')).toBeNull();
     expect(tokenFromHash('#token=bad%20token%20with%20spaces%20xx')).toBeNull();
     expect(tokenFromHash('')).toBeNull();
+  });
+
+  it('knows an invitation link', () => {
+    expect(welcomeFromHash('#token=abc&welcome=1')).toBe(true);
+    expect(welcomeFromHash('#token=abc')).toBe(false);
   });
 
   it('asks for a link and sends the trimmed address', async () => {

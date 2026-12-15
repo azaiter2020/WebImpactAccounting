@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, CircleCheck, LoaderCircle } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { AuthFrame } from '../../components/AuthFrame';
 import { useLocale } from '../../components/LocaleProvider';
-import { chooseNewPassword, tokenFromHash, type ResetOutcome } from '../../lib/password-reset';
+import { chooseNewPassword, tokenFromHash, welcomeFromHash, type ResetOutcome } from '../../lib/password-reset';
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from '../../lib/session';
 
 /**
@@ -19,12 +19,15 @@ export default function ResetPasswordPage() {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<ResetOutcome | null>(null);
+  // An invitation link: a newcomer choosing their first password.
+  const [welcome, setWelcome] = useState(false);
 
   useEffect(() => {
     const location = globalThis.location;
     const found = tokenFromHash(location.hash);
     // Keep a token already taken: the address bar no longer has it when this runs again.
     setToken((taken) => taken ?? found);
+    if (welcomeFromHash(location.hash)) setWelcome(true);
     if (location.hash) globalThis.history.replaceState(null, '', location.pathname);
   }, []);
 
@@ -46,7 +49,7 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthFrame>
-      <h1>{t('reset.chooseTitle')}</h1>
+      <h1>{t(welcome ? 'reset.welcomeTitle' : 'reset.chooseTitle')}</h1>
       {token === undefined && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> {t('signIn.loading')}</p>}
 
       {outcome === 'done' && (
@@ -65,10 +68,11 @@ export default function ResetPasswordPage() {
 
       {token && outcome !== 'done' && outcome !== 'invalid' && (
         <>
-          <p className="lead">{t('reset.chooseLead')}</p>
+          <p className="lead">{t(welcome ? 'reset.welcomeLead' : 'reset.chooseLead')}</p>
           {outcome === 'too-many' && <p className="error" role="alert">{t('reset.tooMany')}</p>}
           {outcome === 'failed' && <p className="error" role="alert">{t('reset.failed')}</p>}
-          <form className="form single" onSubmit={submit}>
+          {/* method=post: a submit before the page has loaded must not put the password in the address. */}
+          <form className="form single" method="post" onSubmit={submit}>
             <div className="field">
               <label htmlFor="rp-new">{t('pw.new')}</label>
               <input id="rp-new" type="password" autoComplete="new-password" required minLength={MIN_PASSWORD_LENGTH} autoFocus value={next}

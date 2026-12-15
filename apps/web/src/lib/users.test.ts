@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CreateUserError, assignableRoles, createUser, listRemovedUsers, restoreUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
-  selfLockoutWarning, statusLabel,
+  invitationPending, resendInvitation, selfLockoutWarning, statusLabel,
   updateUser, type Role, type User,
 } from './users';
 
@@ -115,6 +115,24 @@ describe('password reset', () => {
     expect(resetBlocker(user({ id: 'op', roles: ['platform_operator'] }), 'me')).toMatch(/platform operators/);
     expect(resetBlocker(user({ id: 'u' }), 'me')).toBeNull();
     expect(resetBlocker(user({ id: 'u' }), null)).toBeNull();
+  });
+});
+
+describe('invitations', () => {
+  it('are offered again only to an active member without a password', () => {
+    expect(invitationPending(user({ passwordSet: false }))).toBe(true);
+    expect(invitationPending(user({ passwordSet: true }))).toBe(false);
+    expect(invitationPending(user({}))).toBe(false);
+    expect(invitationPending(user({ passwordSet: false, status: 'SUSPENDED' }))).toBe(false);
+  });
+
+  it('are sent again by POST, and a refusal says why', async () => {
+    const fetcher = vi.fn().mockImplementationOnce(async () => reply(200, { sent: true }))
+      .mockImplementationOnce(async () => reply(409, { error: 'They have already chosen a password' }));
+    await resendInvitation('tok', 'u 1', fetcher);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/users/u%201/invitation');
+    expect(fetcher.mock.calls[0]![1].method).toBe('POST');
+    await expect(resendInvitation('tok', 'u1', fetcher)).rejects.toThrow('already chosen');
   });
 });
 

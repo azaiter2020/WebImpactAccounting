@@ -18,7 +18,7 @@ import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes,
 import type { FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
-import { passwordResetLinkRoutes } from './password-reset-link.js';
+import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -1058,6 +1058,8 @@ export async function identityRoutes(fastify: any) {
             id: z.guid(),
             email: z.string(),
             status: z.string(),
+            /** Added without a password: emailed a link to choose one. */
+            invited: z.boolean(),
           }),
           400: ErrorSchema,
           403: ErrorSchema,
@@ -1132,7 +1134,13 @@ export async function identityRoutes(fastify: any) {
         return result.rows[0];
       });
 
-      reply.code(201).send({ id: created.id, email: created.email, status: created.status });
+      // Without a password they are emailed a link to choose one (sent at once).
+      const invited = password ? false : await sendInvitation(fastify.pg.system, created.id, tenantId, actorId);
+      if (invited) {
+        await recordAuthEvent(fastify, request, { action: 'auth.invitation_sent', userId: created.id, actorId, tenantId, result: 'SUCCESS' });
+        if (fastify.queue) await fastify.queue.send('email_delivery', {});
+      }
+      reply.code(201).send({ id: created.id, email: created.email, status: created.status, invited });
     });
 
     fastify.get('/users', {
@@ -1148,6 +1156,8 @@ export async function identityRoutes(fastify: any) {
               status: z.string(),
               roles: z.array(z.string()),
               createdAt: z.string(),
+              /** False until they choose a password (an invitation is pending). */
+              passwordSet: z.boolean(),
             })),
             nextCursor: z.guid().nullable(),
           }),
@@ -1161,7 +1171,7 @@ export async function identityRoutes(fastify: any) {
       const tenantId = request.tenantContext!.tenantId;
 
       let query = `
-        SELECT ${USER_COLUMNS}, ${userRolesSql(1)}
+        SELECT ${USER_COLUMNS}, u.password_hash IS NOT NULL AS password_set, ${userRolesSql(1)}
         FROM "user" u
         JOIN membership m ON u.id = m.user_id AND m.status <> '${REMOVED}'
         WHERE m.tenant_id = $1
@@ -1199,6 +1209,7 @@ export async function identityRoutes(fastify: any) {
             status: u.status,
             roles: u.roles,
             createdAt: toIso(u.created_at),
+            passwordSet: u.password_set,
           };
         }),
         nextCursor,
@@ -1516,6 +1527,46 @@ export async function identityRoutes(fastify: any) {
         metadata: { generated: temporaryPassword !== null },
       });
       reply.send({ temporaryPassword, passwordChangeRequired: true });
+    });
+
+    // Email the invitation again (a new link; the earlier one stops working) to a
+    // member who has not chosen a password yet.
+    fastify.post('/users/:id/invitation', {
+      schema: {
+        params: UserParamsSchema,
+        response: {
+          200: z.object({ sent: z.literal(true) }),
+          404: ErrorSchema,
+          409: ErrorSchema,
+        },
+        tags: ['Users'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requirePermission('identity.user.create')],
+    }, async (request, reply) => {
+      const { id } = request.params;
+      const { tenantId, userId: actorId } = request.tenantContext!;
+      const target = await fastify.pg.query(
+        `SELECT u.status, u.password_hash IS NOT NULL AS password_set FROM "user" u
+         JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2 AND m.status = 'ACTIVE' WHERE u.id = $1`,
+        [id, tenantId]
+      );
+      const user = target.rows[0];
+      if (!user) {
+        reply.code(404).send({ error: 'User not found' });
+        return;
+      }
+      if (user.password_set) {
+        reply.code(409).send({ error: 'They have already chosen a password; they can use "Forgot your password?" on the sign-in page' });
+        return;
+      }
+      if (user.status !== 'ACTIVE' || !(await sendInvitation(fastify.pg.system, id, tenantId, actorId))) {
+        reply.code(409).send({ error: 'This user is not active' });
+        return;
+      }
+      await recordAuthEvent(fastify, request, { action: 'auth.invitation_sent', userId: id, actorId, tenantId, result: 'SUCCESS' });
+      if (fastify.queue) await fastify.queue.send('email_delivery', {});
+      reply.send({ sent: true });
     });
 
     // Remove a user from this company. The user record stays (journals, approvals and the

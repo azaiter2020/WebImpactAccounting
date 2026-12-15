@@ -226,7 +226,7 @@ export default function SignInPage() {
       )}
 
       {ready && !signedIn && !mustChange && (
-        <form className="form single" onSubmit={submit}>
+        <form className="form single" method="post" onSubmit={submit}>
           <div className="field">
             <label htmlFor="si-email">{t('signIn.email')}</label>
             <input id="si-email" type="email" autoComplete="username" required autoFocus placeholder="you@company.com" value={form.email}

@@ -36,6 +36,11 @@ export async function chooseNewPassword(token: string, newPassword: string, fetc
   }
 }
 
+/** An invitation link (#token=...&welcome=1): the page greets a newcomer instead of talking of a reset. */
+export function welcomeFromHash(hash: string): boolean {
+  return new globalThis.URLSearchParams(hash.replace(/^#/, '')).get('welcome') === '1';
+}
+
 /** The token from the link's fragment (#token=...), or null when there is none or it can't be one. */
 export function tokenFromHash(hash: string): string | null {
   const token = new globalThis.URLSearchParams(hash.replace(/^#/, '')).get('token');

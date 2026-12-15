@@ -11,6 +11,9 @@
  *   an hour per person are honoured.
  * - Choosing the new password signs the person out everywhere, clears a lockout and
  *   a pending administrator reset. A second factor, if set up, is still asked at sign-in.
+ *
+ * Invitations: a user added without a password is emailed the same kind of link
+ * (purpose 'invite'), working for INVITE_DAYS, to choose one (sendInvitation).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -23,6 +26,8 @@ import { appUrl } from '../../services/email.js';
 export const RESET_MINUTES = 30;
 export const MAX_PER_HOUR = 3;
 export const PASSWORD_RESET_EMAIL = 'password_reset';
+export const INVITE_DAYS = 7;
+export const INVITATION_EMAIL = 'user_invitation';
 const PLATFORM_OPERATOR = 'platform_operator';
 
 /** What the person is told after asking, known address or not. */
@@ -35,8 +40,38 @@ export function tokenHash(token: string): string {
 }
 
 /** Link to the web page; the token is in the fragment, so it isn't sent to any server or in a Referer. */
-export function resetLink(base: string, token: string): string {
-  return `${base}/reset-password#token=${encodeURIComponent(token)}`;
+export function resetLink(base: string, token: string, welcome = false): string {
+  return `${base}/reset-password#token=${encodeURIComponent(token)}${welcome ? '&welcome=1' : ''}`;
+}
+
+export function invitationEmail(
+  language: string | undefined, details: { company: string; inviter: string; email: string; link: string }
+): { subject: string; body: string } {
+  const { company, inviter, email, link } = details;
+  if ((language ?? '').toLowerCase().startsWith('ar')) {
+    return {
+      subject: `دعوة إلى ${company} على Impact ERP`,
+      body: [
+        `أضافك ${inviter} إلى ${company} على Impact ERP.`,
+        '',
+        `لاختيار كلمة المرور وتسجيل الدخول افتح هذا الرابط خلال ${INVITE_DAYS} أيام:`,
+        link,
+        '',
+        `تسجّل الدخول بهذا البريد: ${email}`,
+      ].join('\n'),
+    };
+  }
+  return {
+    subject: `You are invited to ${company} on Impact ERP`,
+    body: [
+      `${inviter} added you to ${company} on Impact ERP.`,
+      '',
+      `To choose your password and sign in, open this link within ${INVITE_DAYS} days:`,
+      link,
+      '',
+      `You sign in with this address: ${email}`,
+    ].join('\n'),
+  };
 }
 
 export function resetEmail(language: string | undefined, link: string): { subject: string; body: string } {
@@ -81,9 +116,9 @@ export async function requestPasswordReset(
            AND (m.expires_at IS NULL OR m.expires_at > now())
          ORDER BY m.created_at LIMIT 1) AS tenant_id,
        (SELECT count(*)::int FROM password_reset_request p
-         WHERE p.user_id = u.id AND p.created_at > now() - interval '1 hour') AS recent
+         WHERE p.user_id = u.id AND p.purpose = 'reset' AND p.created_at > now() - interval '1 hour') AS recent
      FROM "user" u
-     WHERE u.email = $1 AND u.status = 'ACTIVE' AND u.password_hash IS NOT NULL`,
+     WHERE u.email = $1 AND u.status = 'ACTIVE'`,
     [email.trim().toLowerCase(), PLATFORM_OPERATOR]
   );
   const user = found.rows[0];
@@ -112,6 +147,46 @@ export async function requestPasswordReset(
     );
   });
   return { queued: true, userId: user.id };
+}
+
+/**
+ * Emails a user added without a password a link to choose one, as `inviterId` of
+ * `tenantId`. Earlier links stop working. False (nothing sent) once they have a password.
+ */
+export async function sendInvitation(
+  db: Db, userId: string, tenantId: string, inviterId: string, base: string = appUrl()
+): Promise<boolean> {
+  const found = await db.query(
+    `SELECT u.email, u.profile, u.password_hash IS NOT NULL AS has_password,
+       (SELECT name FROM tenant WHERE id = $2) AS company,
+       (SELECT coalesce(nullif(trim(concat(i.profile ->> 'firstName', ' ', i.profile ->> 'lastName')), ''), i.email::text)
+          FROM "user" i WHERE i.id = $3) AS inviter
+     FROM "user" u WHERE u.id = $1 AND u.status = 'ACTIVE'`,
+    [userId, tenantId, inviterId]
+  );
+  const user = found.rows[0];
+  if (!user || user.has_password) return false;
+
+  const token = randomBytes(32).toString('base64url');
+  const { subject, body } = invitationEmail(user.profile?.language, {
+    company: user.company ?? 'Impact ERP', inviter: user.inviter ?? 'Your administrator', email: user.email, link: resetLink(base, token, true),
+  });
+  await db.transaction(async (client) => {
+    await client.query(
+      `UPDATE password_reset_request SET ended_at = now(), ended_reason = 'superseded' WHERE user_id = $1 AND ended_at IS NULL`,
+      [userId]
+    );
+    await client.query(
+      `INSERT INTO password_reset_request (user_id, token_hash, expires_at, purpose)
+       VALUES ($1, $2, now() + make_interval(days => $3), 'invite')`,
+      [userId, tokenHash(token), INVITE_DAYS]
+    );
+    await client.query(
+      `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [tenantId, userId, INVITATION_EMAIL, user.email, subject, body]
+    );
+  });
+  return true;
 }
 
 /** Sets the new password if the token is live. Returns the user's id, or null for a bad, used or expired token. */

@@ -28,11 +28,11 @@ export const MAX_ATTEMPTS = 5;
 /**
  * Kinds of email that are not about an in-app notification (so having none is
  * no reason to cancel them): a scheduled report run (report-schedules.ts), a
- * password reset link (identity/password-reset-link.ts).
+ * password reset link or an invitation (identity/password-reset-link.ts).
  */
-export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset'];
-/** Kinds whose text holds a secret (a reset link): it is blanked once the email is sent or given up on. */
-export const SECRET_EMAIL_KINDS = ['password_reset'];
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation'];
+/** Kinds whose text holds a secret (a link to set a password): it is blanked once the email is sent or given up on. */
+export const SECRET_EMAIL_KINDS = ['password_reset', 'user_invitation'];
 const BLANKED = '[removed once sent]';
 /** Minutes to wait after the nth failed attempt. */
 const RETRY_MINUTES = [5, 15, 60, 240];

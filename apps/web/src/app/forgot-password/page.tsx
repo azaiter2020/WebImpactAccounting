@@ -37,7 +37,8 @@ export default function ForgotPasswordPage() {
           <p className="lead">{t('reset.forgotLead')}</p>
           {outcome === 'too-many' && <p className="error" role="alert">{t('reset.tooMany')}</p>}
           {outcome === 'failed' && <p className="error" role="alert">{t('reset.askFailed')}</p>}
-          <form className="form single" onSubmit={submit}>
+          {/* method=post: a submit before the page has loaded must not put the password in the address. */}
+          <form className="form single" method="post" onSubmit={submit}>
             <div className="field">
               <label htmlFor="fp-email">{t('signIn.email')}</label>
               <input id="fp-email" name="email" type="email" autoComplete="username" required autoFocus placeholder="you@company.com" value={email}

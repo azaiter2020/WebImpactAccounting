@@ -1077,7 +1077,7 @@ const en = {
   'usr.err.reset': 'Unable to reset the password',
   'usr.err.remove': 'Unable to remove the user',
   'usr.createdWithPassword': '{email} can now sign in with the password you set.',
-  'usr.createdNoPassword': '{email} was added without a password: they cannot sign in until one is set (npm run dev:user -- --email {email}).',
+  'usr.createdNoPassword': '{email} was added without a password, and no invitation could be sent: use Send invitation again.',
   'usr.restored': '{name} is back in this company.',
   'usr.restoredNoRole': '{name} is back in this company, with no role yet.',
   'usr.saved': '{name} saved.',
@@ -2745,6 +2745,13 @@ const en = {
   'reset.invalid': 'This link is not valid any more: it was used, replaced by a newer one, or more than 30 minutes have passed.',
   'reset.askAgain': 'Ask for a new link',
   'reset.failed': 'The password could not be changed. Try again in a moment.',
+  'usr.createdInvited': '{email} was added and emailed a link to choose a password. The link works for 7 days.',
+  'usr.invited': 'Invited, no password yet',
+  'usr.inviteAgain': 'Send invitation again',
+  'usr.invitationSent': 'A new invitation was emailed to {email}. The earlier link no longer works.',
+  'usr.err.invite': 'Unable to send the invitation',
+  'reset.welcomeTitle': 'Welcome to Impact ERP',
+  'reset.welcomeLead': 'Choose the password you will sign in with. Nobody else will know it.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -3787,7 +3794,7 @@ const ar: Record<MessageKey, string> = {
   'usr.err.reset': 'تعذّرت إعادة تعيين كلمة المرور',
   'usr.err.remove': 'تعذّرت إزالة المستخدم',
   'usr.createdWithPassword': 'يمكن لـ{email} الآن تسجيل الدخول بكلمة المرور التي حدّدتها.',
-  'usr.createdNoPassword': 'أُضيف {email} بلا كلمة مرور: لا يمكنه تسجيل الدخول حتى تُحدَّد له واحدة (npm run dev:user -- --email {email}).',
+  'usr.createdNoPassword': 'أُضيف {email} بلا كلمة مرور ولم تُرسَل إليه دعوة: استخدم إعادة إرسال الدعوة.',
   'usr.restored': 'عاد {name} إلى هذه الشركة.',
   'usr.restoredNoRole': 'عاد {name} إلى هذه الشركة، من دون أي دور بعد.',
   'usr.saved': 'حُفظت بيانات {name}.',
@@ -5447,6 +5454,13 @@ const ar: Record<MessageKey, string> = {
   'reset.invalid': 'هذا الرابط لم يعد صالحاً: إما استُخدم، أو حلّ محلّه رابط أحدث، أو مضت عليه أكثر من 30 دقيقة.',
   'reset.askAgain': 'اطلب رابطاً جديداً',
   'reset.failed': 'تعذّر تغيير كلمة المرور. أعد المحاولة بعد قليل.',
+  'usr.createdInvited': 'أُضيف {email} وأُرسل إليه رابط لاختيار كلمة المرور. يعمل الرابط لمدة 7 أيام.',
+  'usr.invited': 'مدعو، لم يختر كلمة مرور بعد',
+  'usr.inviteAgain': 'إعادة إرسال الدعوة',
+  'usr.invitationSent': 'أُرسلت دعوة جديدة إلى {email}. لم يعد الرابط السابق يعمل.',
+  'usr.err.invite': 'تعذّر إرسال الدعوة',
+  'reset.welcomeTitle': 'مرحباً بك في Impact ERP',
+  'reset.welcomeLead': 'اختر كلمة المرور التي ستسجّل الدخول بها، ولن يعرفها أحد غيرك.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
