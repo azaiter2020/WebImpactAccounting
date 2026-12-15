@@ -2484,6 +2484,9 @@ const en = {
   'ent.err.idLong': 'The registration number and tax ID are at most 100 characters.',
   'ent.err.currency': 'Choose the base currency.',
   'ent.err.month': 'Choose the month the fiscal year starts in.',
+  'rep.dimAll': 'All',
+  'rep.narrowedTb': 'Only lines tagged {tags}. Part of the company need not balance on its own.',
+  'rep.narrowedPl': 'Only lines tagged {tags}.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -4925,6 +4928,9 @@ const ar: Record<MessageKey, string> = {
   'ent.err.idLong': 'لا يتجاوز رقم السجل والرقم الضريبي 100 حرف.',
   'ent.err.currency': 'اختر العملة الأساسية.',
   'ent.err.month': 'اختر الشهر الذي تبدأ فيه السنة المالية.',
+  'rep.dimAll': 'الكل',
+  'rep.narrowedTb': 'يقتصر التقرير على البنود الموسومة بما يلي: {tags}. لا يلزم أن يتوازن جزء من الشركة وحده.',
+  'rep.narrowedPl': 'يقتصر التقرير على البنود الموسومة بما يلي: {tags}.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

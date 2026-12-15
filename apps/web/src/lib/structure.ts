@@ -5,6 +5,7 @@
  * keep it) or brought back; none is deleted, since journal lines refer to them.
  * A department can sit under another department; a cost centre under a department.
  */
+import { can, type Access } from './access';
 import type { Locale } from './i18n';
 
 type Fetch = typeof fetch;
@@ -106,6 +107,24 @@ export function sortItems(items: StructureItem[]): StructureItem[] {
 export function activeChoices(items: StructureItem[], current: string): StructureItem[] {
   return sortItems(items.filter((i) => i.isActive || i.id === current));
 }
+
+/** The company's branches and dimensions, by kind; a kind the user may not read, or that failed to load, is left out. */
+export type TagLists = Partial<Record<StructureKind, StructureItem[]>>;
+
+export async function loadTagLists(token: string, entityId: string, access: Access | null, fetcher: Fetch = fetch): Promise<TagLists> {
+  const lists = await Promise.all(STRUCTURE_KINDS.map(async (kind) => {
+    if (!can(access, kind === 'branches' ? 'readBranches' : 'readDimensions')) return null;
+    try {
+      return [kind, await listStructure(token, entityId, kind, fetcher)] as const;
+    } catch {
+      return null;
+    }
+  }));
+  return Object.fromEntries(lists.filter((l) => l !== null));
+}
+
+/** An item as a picker or report shows it: its code (if any) and name. */
+export const itemLabel = (item: StructureItem, locale: Locale) => [item.code, itemName(item, locale)].filter(Boolean).join(' ');
 
 const base = (entityId: string, kind: StructureKind) => `/api/v1/entities/${encodeURIComponent(entityId)}/${kind}`;
 const headers = (token: string | null, json = false): Record<string, string> => ({

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
-  VersionConflictError, createJournal, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
+  VersionConflictError, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
   journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
@@ -244,6 +244,9 @@ describe('the journal form', () => {
     const tagged = journal({ lines: [{ ...journal().lines[0]!, branchId: 'br1', costCenterId: 'cc1', departmentId: null }, journal().lines[1]!] });
     expect(hasDimensions(tagged.lines)).toBe(true);
     expect(hasDimensions(journal().lines)).toBe(false);
+    const lists = { branches: [{ id: 'br1', name: 'Beirut', nameAr: 'بيروت', code: null, departmentId: null, isActive: true }] };
+    expect(describeTags(tagged.lines[0]!, lists, 'en', (k) => k)).toBe('branches: Beirut · cost_centers: …');
+    expect(describeTags({ branchId: 'br1' }, lists, 'ar', (k) => k)).toBe('branches: بيروت');
     const f = journalForm(tagged);
     expect(f.lines[0]!.dimensions).toEqual({ branchId: 'br1', departmentId: '', costCenterId: 'cc1', profitCenterId: '' });
     f.lines[1]!.dimensions.profitCenterId = 'pc1';

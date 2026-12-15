@@ -7,7 +7,7 @@
 
 import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
-import type { StructureKind } from './structure';
+import { itemLabel, type StructureKind, type TagLists } from './structure';
 import { RATE_SCALE, SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
@@ -307,6 +307,21 @@ export const noDimensions = (): LineDimensions => ({ branchId: '', departmentId:
 /** The dimensions a stored line carries, as the form holds them. */
 export function lineDimensions(line: Pick<JournalLine, DimensionField>): LineDimensions {
   return { branchId: line.branchId ?? '', departmentId: line.departmentId ?? '', costCenterId: line.costCenterId ?? '', profitCenterId: line.profitCenterId ?? '' };
+}
+
+/**
+ * "Branch: Beirut · Cost centre: CC-100 Finance desk" for the tags given ('' when none), naming each
+ * from the lists (… for one not loaded). `label` names a kind, e.g. t(`jr.dim.${kind}`).
+ */
+export function describeTags(
+  tags: Partial<Record<DimensionField, string | null | undefined>>, lists: TagLists | null, locale: Locale, label: (kind: StructureKind) => string,
+): string {
+  return LINE_DIMENSIONS.flatMap(({ field, kind }) => {
+    const id = tags[field];
+    if (!id) return [];
+    const found = lists?.[kind]?.find((i) => i.id === id);
+    return [`${label(kind)}: ${found ? itemLabel(found, locale) : '…'}`];
+  }).join(' · ');
 }
 
 /** Whether any line of the journal is tagged with a dimension. */

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   balanceSheetRows, cashFlowRows, compareChoices, csvFileName, defaultOptions, defaultPeriodId, fetchAccountLines, fetchReport, money,
-  optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError,
+  narrowed, optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError,
   type BalanceSheet, type CashFlow, type ChangesInEquity, type PeriodChoice, type ProfitAndLoss, type ReportOptions, type TrialBalance,
 } from './reports';
 
@@ -35,6 +35,13 @@ describe('report options', () => {
       .toBe('periodId=p&yearToDate=true&compareTo=PREVIOUS_YEAR');
     expect(reportQuery('cash-flow', options({ mode: 'CUSTOM', fromDate: '2026-01-01', toDate: '2026-06-30' })))
       .toBe('fromDate=2026-01-01&toDate=2026-06-30');
+    // Branches and dimensions narrow the trial balance and the P&L only.
+    const tagged = { branchId: 'b1', departmentId: '', costCenterId: 'c1', profitCenterId: '' };
+    expect(reportQuery('trial-balance', options({ dimensions: tagged }))).toBe('periodId=p&branchId=b1&costCenterId=c1');
+    expect(reportQuery('profit-and-loss', options({ dimensions: tagged }))).toBe('periodId=p&branchId=b1&costCenterId=c1');
+    expect(reportQuery('balance-sheet', options({ date: '2026-12-31', dimensions: tagged }))).toBe('accountingDate=2026-12-31');
+    expect(narrowed(options({ dimensions: tagged }))).toBe(true);
+    expect(narrowed(options())).toBe(false);
     // A comparison the report does not take is left out.
     expect(reportQuery('changes-in-equity', options({ compareTo: 'PREVIOUS_YEAR_END' }))).toBe('periodId=p');
   });
@@ -189,6 +196,9 @@ describe('formatting and export', () => {
       components: [{ ...zero, accountId: 'c', accountCode: '3100', name: 'Capital', opening: 100, closing: 100 }], total: { ...zero, opening: 100, closing: 100 },
     };
     expect(reportCsv('changes-in-equity', ce).split('\r\n').slice(0, 2)).toEqual([',Capital,Total', 'Opening balance,100,100']);
+    // A narrowed report says so above its rows.
+    expect(reportCsv('trial-balance', tb, 'en', 'Branch: Beirut').split('\r\n').slice(0, 3))
+      .toEqual(['Branch: Beirut', '', 'Code,Account,Type,Opening debit,Opening credit,Period debit,Period credit,Closing debit,Closing credit']);
     expect(csvFileName('trial-balance', tb)).toBe('trial-balance_2026-12-01_2026-12-31.csv');
     expect(csvFileName('balance-sheet', { reportDate: '2026-12-31' })).toBe('balance-sheet_2026-12-31.csv');
   });
@@ -208,9 +218,11 @@ describe('report requests', () => {
   });
 
   it("loads an account's lines in the trial balance window, page by page", async () => {
-    const fetcher = vi.fn().mockResolvedValue(reply(200, { lines: [] }));
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { lines: [] }));
     await fetchAccountLines('tok', 'ent', 'acc', { periodId: 'p', date: '2026-12-09' }, 100, fetcher);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/ent/reports/trial-balance/accounts/acc/lines?periodId=p&accountingDate=2026-12-09&limit=100&offset=100');
+    await fetchAccountLines('tok', 'ent', 'acc', { periodId: 'p', date: '', dimensions: { branchId: '', departmentId: 'd1', costCenterId: '', profitCenterId: '' } }, 0, fetcher);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/ent/reports/trial-balance/accounts/acc/lines?periodId=p&departmentId=d1&limit=100');
   });
 });
 

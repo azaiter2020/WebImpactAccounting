@@ -14,6 +14,7 @@ import {
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS, type CashFlowClassification } from './cash-flow.js';
 import { FLOW_COMPARISONS, POINT_COMPARISONS } from './statements.js';
 import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
+import { DimensionFilterShape, dimensionConditions, dimensionFilter, dimensionFilterProblem } from './dimension-filter.js';
 import { buildTrialBalance } from './trial-balance.js';
 import { resolveReportWindow } from './report-windows.js';
 import { statementLayoutRoutes } from './statement-layout-routes.js';
@@ -141,6 +142,7 @@ const ReverseJournalSchema = z.object({
 });
 
 const TrialBalanceQuerySchema = z.object({
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
@@ -150,6 +152,8 @@ const TrialBalanceQuerySchema = z.object({
 
 
 const ProfitAndLossQuerySchema = z.object({
+  // Only the P&L takes these (the flow statements share this schema and refuse them).
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   // From the start of the fiscal year instead of the start of the period.
@@ -196,6 +200,7 @@ const ProfitAndLossSectionSchema = z.object({
 });
 
 const TrialBalanceLinesQuerySchema = z.object({
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
@@ -206,6 +211,8 @@ const TrialBalanceLinesQuerySchema = z.object({
 const DebitCreditSchema = z.object({ debit: z.number(), credit: z.number() });
 
 const FinancialStatementQuerySchema = z.object({
+  // Accepted so a filter is refused (the balance sheet covers the whole company), not silently dropped.
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
@@ -1952,6 +1959,15 @@ export async function accountingRoutes(fastify: any) {
     }
     const { fromDate, toDate } = window;
 
+    const filter = dimensionFilter(request.query);
+    const filterProblem = await dimensionFilterProblem(fastify.pg, entityId, filter);
+    if (filterProblem) {
+      reply.code(400).send({ error: filterProblem });
+      return;
+    }
+    const params: unknown[] = [entityId, fromDate, toDate];
+    const tagged = dimensionConditions(filter, params);
+
     // Every journal that reached the ledger: posted_at stays set when a posted
     // journal is later REVERSED (its posted reversal offsets it).
     const result = await fastify.pg.query(
@@ -1967,12 +1983,12 @@ export async function accountingRoutes(fastify: any) {
          SELECT jl.account_id, jl.debit_func, jl.credit_func, jh.accounting_date
          FROM journal_line jl
          JOIN journal_header jh ON jh.id = jl.journal_id
-         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
+         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date${tagged}
        ) l ON l.account_id = a.id
        WHERE coa.legal_entity_id = $1
        GROUP BY a.id, a.code, a.name_en, a.name_ar, a.account_type
        ORDER BY a.code`,
-      [entityId, fromDate, toDate]
+      params
     );
 
     const tb = buildTrialBalance(result.rows, includeZeroBalances);
@@ -2080,8 +2096,19 @@ export async function accountingRoutes(fastify: any) {
     }
     const { fromDate, toDate } = window;
 
+    const filter = dimensionFilter(request.query);
+    const filterProblem = await dimensionFilterProblem(fastify.pg, entityId, filter);
+    if (filterProblem) {
+      reply.code(400).send({ error: filterProblem });
+      return;
+    }
+    const summaryParams: unknown[] = [accountId, entityId, fromDate, toDate];
+    const summaryTagged = dimensionConditions(filter, summaryParams);
+    const lineParams: unknown[] = [accountId, entityId, fromDate, toDate, limit, offset];
+    const linesTagged = dimensionConditions(filter, lineParams);
+
     // Same ledger filter as the trial balance: posted (posted_at stays set on
-    // a REVERSED journal), on or before the window end.
+    // a REVERSED journal), on or before the window end, and the same dimensions.
     const ledger = `FROM journal_line jl
        JOIN journal_header jh ON jh.id = jl.journal_id
        WHERE jl.account_id = $1 AND jh.legal_entity_id = $2 AND jh.posted_at IS NOT NULL`;
@@ -2091,8 +2118,8 @@ export async function accountingRoutes(fastify: any) {
               COALESCE(SUM(jl.debit_func) FILTER (WHERE jh.accounting_date >= $3::date), 0)::text AS period_debit,
               COALESCE(SUM(jl.credit_func) FILTER (WHERE jh.accounting_date >= $3::date), 0)::text AS period_credit,
               COUNT(*) FILTER (WHERE jh.accounting_date >= $3::date)::int AS line_count
-       ${ledger} AND jh.accounting_date <= $4::date`,
-      [accountId, entityId, fromDate, toDate]
+       ${ledger}${summaryTagged} AND jh.accounting_date <= $4::date`,
+      summaryParams
     )).rows[0];
     const row = buildTrialBalance([{ ...account, ...summary }], true).accounts[0]!;
     const openingNet = Money.sub(row.openingDebit, row.openingCredit);
@@ -2107,10 +2134,10 @@ export async function accountingRoutes(fastify: any) {
                 ORDER BY jh.accounting_date, jh.posted_at, jh.journal_number, jl.line_number, jl.id
                 ROWS UNBOUNDED PRECEDING
               )::text AS running
-       ${ledger} AND jh.accounting_date BETWEEN $3::date AND $4::date
+       ${ledger}${linesTagged} AND jh.accounting_date BETWEEN $3::date AND $4::date
        ORDER BY jh.accounting_date, jh.posted_at, jh.journal_number, jl.line_number, jl.id
        LIMIT $5 OFFSET $6`,
-      [accountId, entityId, fromDate, toDate, limit, offset]
+      lineParams
     );
 
     const n = Money.toNumber;

@@ -4,10 +4,12 @@ import { CalendarRange, ChevronDown, ChevronRight, Download, FileBarChart, Print
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { listAccounts } from '../lib/accounts';
+import { LINE_DIMENSIONS, describeTags, noDimensions } from '../lib/journals';
 import { listPeriods, localToday } from '../lib/periods';
+import { itemLabel, loadTagLists, sortItems, type TagLists } from '../lib/structure';
 import {
   EQUITY_MOVEMENTS, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
-  compareLabel, fetchReport, isFlow, money, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
+  compareLabel, fetchReport, isFlow, money, narrowed, takesDimensions, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
   type AccountLines, type ChangesInEquity, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
   type StatementRow, type TrialBalance, type WindowMode,
 } from '../lib/reports';
@@ -85,7 +87,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
   );
 }
 
-function TrialBalanceTable({ data, options }: { data: TrialBalance; options: ReportOptions }) {
+function TrialBalanceTable({ data, options, partial }: { data: TrialBalance; options: ReportOptions; partial: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   // In Arabic, each account's Arabic name (the chart keeps both).
   const { locale, t: tr } = useLocale();
@@ -94,7 +96,7 @@ function TrialBalanceTable({ data, options }: { data: TrialBalance; options: Rep
   if (data.accounts.length === 0) return <p className="empty">{tr('rep.noBalances')}</p>;
   return (
     <>
-      {!balanced && <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {tr('rep.tbOut', { amount: money(t.totalClosingDebit - t.totalClosingCredit) })}</p>}
+      {!balanced && !partial && <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {tr('rep.tbOut', { amount: money(t.totalClosingDebit - t.totalClosingCredit) })}</p>}
       <div className="table-wrap">
         <table className="report-table tb-table">
           <thead>
@@ -219,8 +221,9 @@ function EquityTable({ data }: { data: ChangesInEquity }) {
  * and export. The five report pages are this screen with a different `kind`.
  */
 export function ReportsScreen({ kind }: { kind: ReportKind }) {
-  const { token, entityId, session } = useSession();
+  const { token, entityId, session, access } = useSession();
   const { locale, t } = useLocale();
+  const [tagLists, setTagLists] = useState<TagLists | null>(null);
   const [periods, setPeriods] = useState<PeriodChoice[] | null>(null);
   const [options, setOptions] = useState<ReportOptions | null>(null);
   const [data, setData] = useState<ReportData[ReportKind] | null>(null);
@@ -238,6 +241,14 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
     );
     return () => { current = false; };
   }, [locale, token, entityId, arabicNames]);
+
+  // The branches and dimensions a report can be narrowed to.
+  useEffect(() => {
+    if (!takesDimensions(kind) || !token || !entityId) return;
+    let current = true;
+    loadTagLists(token, entityId, access).then((lists) => { if (current) setTagLists(lists); }, () => { if (current) setTagLists({}); });
+    return () => { current = false; };
+  }, [kind, token, entityId, access]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -275,10 +286,13 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
   const comparisonLabel = data && 'comparative' in data && data.comparative && options?.compareTo ? compareLabel(options.compareTo as Exclude<CompareTo, ''>, locale) : null;
   const dates = data ? ('fromDate' in data && kind !== 'balance-sheet' ? `${data.fromDate} – ${data.toDate}` : t('rep.at', { date: 'reportDate' in data ? data.reportDate : '' })) : '';
   const noPeriods = periods !== null && periods.length === 0;
+  const partial = takesDimensions(kind) && options !== null && narrowed(options);
+  const narrowedTo = partial && options ? describeTags(options.dimensions ?? {}, tagLists, locale, (k) => t(`jr.dim.${k}`)) : '';
+  const tagKinds = takesDimensions(kind) ? LINE_DIMENSIONS.filter(({ kind: k }) => (tagLists?.[k]?.length ?? 0) > 0) : [];
 
   function exportCsv() {
     if (!data) return;
-    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), reportCsv(kind, data, locale)], { type: 'text/csv;charset=utf-8' });
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), reportCsv(kind, data, locale, narrowedTo)], { type: 'text/csv;charset=utf-8' });
     const url = globalThis.URL.createObjectURL(blob);
     const link = globalThis.document.createElement('a');
     link.href = url;
@@ -292,7 +306,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
       <Sidebar active={kind} />
       <main className="main report-main">
         <PageHeader screen={kind} title={info.title}
-          subtitle={<>{session?.entityName ?? t('rep.legalEntity')}{data ? ` · ${dates} · ${data.currency}` : ''}</>}
+          subtitle={<>{session?.entityName ?? t('rep.legalEntity')}{data ? ` · ${dates} · ${data.currency}` : ''}{narrowedTo ? ` · ${narrowedTo}` : ''}</>}
           actionsClassName="no-print"
           actions={<>
             <button type="button" className="button secondary" disabled={!data} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
@@ -358,6 +372,18 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
                 </select>
               </div>
             )}
+            {options && tagKinds.map(({ kind: k, field }) => (
+              <div className="field" key={field}>
+                <label htmlFor={`rp-${field}`}>{t(`jr.dim.${k}`)}</label>
+                <select id={`rp-${field}`} value={options.dimensions?.[field] ?? ''}
+                  onChange={(e) => set('dimensions', { ...(options.dimensions ?? noDimensions()), [field]: e.target.value })}>
+                  <option value="">{t('rep.dimAll')}</option>
+                  {sortItems(tagLists?.[k] ?? []).map((i) => (
+                    <option key={i.id} value={i.id}>{itemLabel(i, locale)}{i.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
             {kind === 'trial-balance' && (
               <label className="check-label"><input type="checkbox" checked={options.includeZero} onChange={(e) => set('includeZero', e.target.checked)} /> {t('rep.showZero')}</label>
             )}
@@ -387,7 +413,8 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
               {kind === 'cash-flow' && 'balanced' in data && !data.balanced && (
                 <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.cashOut', { amount: money((data as { difference: number }).difference) })}</p>
               )}
-              {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} />}
+              {partial && <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t(kind === 'trial-balance' ? 'rep.narrowedTb' : 'rep.narrowedPl', { tags: narrowedTo })}</p>}
+              {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} partial={partial} />}
               {rows && <StatementTable rows={rows} comparisonLabel={comparisonLabel} />}
               {kind === 'changes-in-equity' && (
                 <>

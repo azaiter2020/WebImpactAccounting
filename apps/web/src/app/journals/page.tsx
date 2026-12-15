@@ -8,12 +8,12 @@ import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
-import { can, type Access } from '../../lib/access';
+import { can } from '../../lib/access';
 import { amountString, formatAmount } from '../../lib/amounts';
 import { listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
-  JOURNAL_STATUSES, LINE_DIMENSIONS, VersionConflictError, hasDimensions, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
+  JOURNAL_STATUSES, LINE_DIMENSIONS, VersionConflictError, describeTags, hasDimensions, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
   getJournal, journalAction, lineAmounts, suggestRate, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
   reverseJournal, updateJournal,
   type Journal, type JournalFilter, type JournalForm, type JournalSummary, type LineForm, type SuggestedRate, type WorkflowAction,
@@ -21,33 +21,9 @@ import {
 import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
-import { activeChoices, itemName, listStructure, type StructureItem, type StructureKind } from '../../lib/structure';
+import { activeChoices, itemLabel, loadTagLists, type TagLists } from '../../lib/structure';
 
-/** The company's branches and dimensions, by kind; a kind the user may not read, or that failed to load, is left out. */
-type Dimensions = Partial<Record<StructureKind, StructureItem[]>>;
-
-async function loadDimensions(token: string, entityId: string, access: Access | null): Promise<Dimensions> {
-  const lists = await Promise.all(LINE_DIMENSIONS.map(async ({ kind }) => {
-    if (!can(access, kind === 'branches' ? 'readBranches' : 'readDimensions')) return null;
-    try {
-      return [kind, await listStructure(token, entityId, kind)] as const;
-    } catch {
-      return null;
-    }
-  }));
-  return Object.fromEntries(lists.filter((l) => l !== null));
-}
-
-/** "Branch: Beirut · Cost centre: CC-100 Finance desk" for a stored line, or '' when it has none. */
-function dimensionText(line: Journal['lines'][number], dimensions: Dimensions | null, locale: Locale, t: Translate): string {
-  return LINE_DIMENSIONS.flatMap(({ field, kind }) => {
-    const id = line[field];
-    if (!id) return [];
-    const found = dimensions?.[kind]?.find((i) => i.id === id);
-    const name = found ? [found.code, itemName(found, locale)].filter(Boolean).join(' ') : '…';
-    return [`${t(`jr.dim.${kind}`)}: ${name}`];
-  }).join(' · ');
-}
+type Dimensions = TagLists;
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -120,7 +96,7 @@ export default function JournalsPage() {
   useEffect(() => {
     if (dimensions || !selected || !hasDimensions(selected.lines) || !entityId) return;
     let current = true;
-    loadDimensions(token, entityId, access).then((found) => { if (current) setDimensions(found); }, () => { /* The tags show as … */ });
+    loadTagLists(token, entityId, access).then((found) => { if (current) setDimensions(found); }, () => { /* The tags show as … */ });
     return () => { current = false; };
   }, [dimensions, selected, token, entityId, access]);
 
@@ -167,7 +143,7 @@ export default function JournalsPage() {
     try {
       if (!accounts) setAccounts(await listAccounts(token, entityId));
       if (!currencies) setCurrencies(await listCurrencies(token));
-      if (!dimensions) setDimensions(await loadDimensions(token, entityId, access));
+      if (!dimensions) setDimensions(await loadTagLists(token, entityId, access));
       if (currency) return currency;
       const entity = (await listEntities(token)).find((e) => e.id === entityId);
       if (!entity) throw new Error('Unable to find the entity’s currency');
@@ -436,7 +412,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
                 <td><span className="account-code">{l.accountCode}</span> {nameOf(l.accountId, l.accountNameEn)}</td>
                 <td>
                   {l.description}
-                  {hasDimensions([l]) && <span className="line-tags">{dimensionText(l, dimensions, locale, t)}</span>}
+                  {hasDimensions([l]) && <span className="line-tags">{describeTags(l, dimensions, locale, (kind) => t(`jr.dim.${kind}`))}</span>}
                 </td>
                 {foreign && (
                   <td>
@@ -668,7 +644,7 @@ function JournalEditor({ form, accounts, currency, currencies, dimensions, token
                               onChange={(e) => setLine(line.key, { dimensions: { ...line.dimensions, [field]: e.target.value } })}>
                               <option value="">—</option>
                               {activeChoices(dimensions[kind] ?? [], line.dimensions[field]).map((i) => (
-                                <option key={i.id} value={i.id}>{[i.code, itemName(i, locale)].filter(Boolean).join(' ')}{i.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>
+                                <option key={i.id} value={i.id}>{itemLabel(i, locale)}{i.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>
                               ))}
                             </select>
                           </label>

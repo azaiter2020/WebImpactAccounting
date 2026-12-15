@@ -3,6 +3,7 @@ import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from '
 import { buildCashFlow, type CashFlowLine } from './cash-flow.js';
 import { buildChangesInEquity, type EquityMovements } from './changes-in-equity.js';
 import { buildProfitAndLoss, type ProfitAndLossSection } from './profit-and-loss.js';
+import { dimensionConditions, type DimensionFilter } from './dimension-filter.js';
 import { YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 
 /** Runs a query: fastify.pg or a transaction client. */
@@ -15,7 +16,9 @@ const n = Money.toNumber;
 // window or a date, so a route can build it twice: for the report and for
 // its comparison.
 
-export async function profitAndLossBody(q: Query, entityId: string, fromDate: string, toDate: string) {
+export async function profitAndLossBody(q: Query, entityId: string, fromDate: string, toDate: string, dimensions?: DimensionFilter) {
+  const params: unknown[] = [entityId, fromDate, toDate];
+  const tagged = dimensionConditions(dimensions, params);
   // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).
   const result = await q(
     `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type, a.pl_classification,
@@ -24,7 +27,7 @@ export async function profitAndLossBody(q: Query, entityId: string, fromDate: st
      JOIN journal_header jh ON jh.id = jl.journal_id
      JOIN account a ON a.id = jl.account_id
      WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
-       AND jh.accounting_date BETWEEN $2::date AND $3::date
+       AND jh.accounting_date BETWEEN $2::date AND $3::date${tagged}
        AND (
          a.account_type IN ('REVENUE', 'EXPENSE')
          -- OCI: an OCI reserve's movements from journals that touch something
@@ -37,7 +40,7 @@ export async function profitAndLossBody(q: Query, entityId: string, fromDate: st
        AND jh.source <> '${YEAR_END_CLOSE_SOURCE}'
      GROUP BY a.id, a.code, a.name_en, a.account_type, a.pl_classification, a.oci_classification
      ORDER BY a.code`,
-    [entityId, fromDate, toDate]
+    params
   );
 
   const pl = buildProfitAndLoss(result.rows);

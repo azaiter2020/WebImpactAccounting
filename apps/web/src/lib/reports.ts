@@ -5,6 +5,7 @@
  * into rows the screens render and export.
  */
 import { formatAmount } from './amounts';
+import { LINE_DIMENSIONS, noDimensions, type LineDimensions } from './journals';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { periodLabel as periodName } from './periods';
 
@@ -31,6 +32,13 @@ export const COMPARE_LABELS: Record<Exclude<CompareTo, ''>, string> = {
   PREVIOUS_YEAR_END: 'Previous year end',
 };
 
+/**
+ * The reports that can be narrowed to the lines tagged with a branch, department,
+ * cost centre or profit centre. The others cover the whole company (a balance sheet
+ * of one branch would not balance), and the API refuses a filter on them.
+ */
+export const takesDimensions = (kind: ReportKind) => kind === 'trial-balance' || kind === 'profit-and-loss';
+
 /** The comparisons a report takes (the trial balance takes none). */
 export function compareChoices(kind: ReportKind): Exclude<CompareTo, ''>[] {
   if (kind === 'trial-balance') return [];
@@ -50,6 +58,8 @@ export type ReportOptions = {
   compareTo: CompareTo;
   /** Trial balance: list accounts with nothing on them too. */
   includeZero: boolean;
+  /** Trial balance and P&L: only lines tagged with these ('' for any). */
+  dimensions?: LineDimensions;
 };
 
 export type PeriodChoice = { id: string; startDate: string; endDate: string; name: string | null; periodNumber: number; fiscalYear: number };
@@ -76,6 +86,7 @@ export function defaultOptions(kind: ReportKind, periods: PeriodChoice[], today:
     toDate: '',
     compareTo: '',
     includeZero: false,
+    dimensions: noDimensions(),
   };
 }
 
@@ -90,6 +101,15 @@ export function optionsProblem(kind: ReportKind, o: ReportOptions): string | nul
   return o.periodId ? null : 'Choose a fiscal period.';
 }
 
+/** Adds the dimensions chosen (none for a report that doesn't take them). */
+function setDimensions(q: InstanceType<typeof globalThis.URLSearchParams>, kind: ReportKind, dimensions: LineDimensions | undefined) {
+  if (!takesDimensions(kind) || !dimensions) return;
+  for (const { field } of LINE_DIMENSIONS) if (dimensions[field]) q.set(field, dimensions[field]);
+}
+
+/** Whether a dimension is chosen. */
+export const narrowed = (o: Pick<ReportOptions, 'dimensions'>) => LINE_DIMENSIONS.some(({ field }) => Boolean(o.dimensions?.[field]));
+
 /** The query string the report's route takes for these options. */
 export function reportQuery(kind: ReportKind, o: ReportOptions): string {
   const q = new globalThis.URLSearchParams();
@@ -97,6 +117,7 @@ export function reportQuery(kind: ReportKind, o: ReportOptions): string {
     if (o.periodId) q.set('periodId', o.periodId);
     if (o.date) q.set('accountingDate', o.date);
     if (o.includeZero) q.set('includeZeroBalances', 'true');
+    setDimensions(q, kind, o.dimensions);
     return q.toString();
   }
   if (kind === 'balance-sheet') {
@@ -109,6 +130,7 @@ export function reportQuery(kind: ReportKind, o: ReportOptions): string {
     if (o.mode === 'YEAR_TO_DATE') q.set('yearToDate', 'true');
   }
   if (o.compareTo && (compareChoices(kind) as string[]).includes(o.compareTo)) q.set('compareTo', o.compareTo);
+  setDimensions(q, kind, o.dimensions);
   return q.toString();
 }
 
@@ -354,7 +376,16 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
 
 /** The report as spreadsheet rows (raw numbers, so a spreadsheet can add them up). */
 /** The report as CSV, its headings and labels in the language (amounts as numbers). */
-export function reportCsv(kind: ReportKind, data: ReportData[ReportKind], locale: Locale = 'en'): string {
+/**
+ * The report as CSV. `narrowedTo` (e.g. "Branch: Beirut") heads a report narrowed to
+ * a branch or dimension, so the file says it is not the whole company.
+ */
+export function reportCsv(kind: ReportKind, data: ReportData[ReportKind], locale: Locale = 'en', narrowedTo = ''): string {
+  const csv = reportCsvRows(kind, data, locale);
+  return narrowedTo ? `${toCsv([[narrowedTo]])}\r\n\r\n${csv}` : csv;
+}
+
+function reportCsvRows(kind: ReportKind, data: ReportData[ReportKind], locale: Locale): string {
   const L = (key: MessageKey) => translate(locale, key);
   if (kind === 'trial-balance') {
     const tb = data as TrialBalance;
@@ -435,11 +466,13 @@ export type AccountLines = {
 
 /** The posted lines behind a trial balance row, in the trial balance's window. */
 export async function fetchAccountLines(
-  token: string, entityId: string, accountId: string, options: Pick<ReportOptions, 'periodId' | 'date'>, offset = 0, fetcher: Fetch = fetch,
+  token: string, entityId: string, accountId: string, options: Pick<ReportOptions, 'periodId' | 'date'> & Partial<Pick<ReportOptions, 'dimensions'>>,
+  offset = 0, fetcher: Fetch = fetch,
 ): Promise<AccountLines> {
   const q = new globalThis.URLSearchParams();
   if (options.periodId) q.set('periodId', options.periodId);
   if (options.date) q.set('accountingDate', options.date);
+  setDimensions(q, 'trial-balance', options.dimensions);
   q.set('limit', '100');
   if (offset) q.set('offset', String(offset));
   const response = await fetcher(`${base(entityId)}/trial-balance/accounts/${encodeURIComponent(accountId)}/lines?${q.toString()}`, { headers: headers(token), cache: 'no-store' });
