@@ -927,3 +927,19 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 @media print {
   .invoice-lines .statement-carried td, .invoice-lines .statement-closing td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Receivables and payables ageing (components/AgeingScreen.tsx). */
+.ageing-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ageing-card { padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.ageing-card-label { color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.ageing-card-value { margin-top: 4px; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ageing-card-note { margin-top: 2px; color: var(--text-muted); font-size: 12px; }
+.ageing-table th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
+.ageing-table td.number { white-space: nowrap; }
+.ageing-table td.ageing-late { color: var(--danger-600); font-weight: 600; }
+.ageing-table tr.ageing-total td { font-weight: 700; border-top: 1px solid var(--gray-300, #d0d5dd); background: var(--gray-50, #f9fafb); }
+.print-only { display: none; }
+@media print {
+  .print-only { display: block; }
+  .ageing-summary { display: none; }
+}

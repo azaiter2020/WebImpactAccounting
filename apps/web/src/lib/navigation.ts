@@ -5,7 +5,7 @@
  */
 import {
   ArrowLeftRight, BadgeDollarSign, Bell, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartColumn,
-  ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Globe, HandCoins, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
+  ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Globe, HandCoins, Hourglass, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
   Package, Percent, Scale, Settings, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
@@ -37,6 +37,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'ar', href: '/ar', label: 'Customers', icon: Contact, keywords: 'receivables ar clients' },
       { key: 'ar-invoices', href: '/ar/invoices', label: 'Customer invoices', icon: FileOutput, keywords: 'sales invoices billing ar' },
       { key: 'ar-receipts', href: '/ar/receipts', label: 'Receipts', icon: HandCoins, keywords: 'collections ar payments received' },
+      { key: 'ar-ageing', href: '/ar/ageing', label: 'Receivables ageing', icon: Hourglass, keywords: 'aging overdue late debtors owed collections' },
     ],
   },
   {
@@ -46,6 +47,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'ap', href: '/ap', label: 'Suppliers', icon: Truck, keywords: 'payables ap vendors' },
       { key: 'ap-invoices', href: '/ap/invoices', label: 'Supplier invoices', icon: FileInput, keywords: 'bills purchase invoices ap' },
       { key: 'ap-payments', href: '/ap/payments', label: 'Payments', icon: Wallet, keywords: 'ap pay suppliers' },
+      { key: 'ap-ageing', href: '/ap/ageing', label: 'Payables ageing', icon: Hourglass, keywords: 'aging overdue creditors owe due' },
     ],
   },
   {
@@ -112,7 +114,7 @@ export const SECTIONS: readonly NavSection[] = [
 ];
 
 export type SidebarKey =
-  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments'
+  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing'
   | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors'
@@ -131,7 +133,7 @@ const SECTION_AR: Record<string, string> = {
 };
 const LABEL_AR: Record<string, string> = {
   overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
-  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', accounts: 'دليل الحسابات', journals: 'القيود اليومية', approvals: 'الموافقات',
+  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', accounts: 'دليل الحسابات', journals: 'القيود اليومية', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
   'custom-statements': 'القوائم المخصصة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',

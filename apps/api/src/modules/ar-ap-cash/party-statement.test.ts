@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { ageBucket, ageing, statementEntries } from './party-statement.js';
+import { ageingTotals, type AgeingRow } from './party-ageing.js';
 
 describe('statement arithmetic', () => {
   it('runs the balance in date order, invoices before receipts on the same day', () => {
@@ -36,7 +37,20 @@ describe('statement arithmetic', () => {
   });
 });
 
-describe.skipIf(!integrationEnabled)('customer and supplier statements', () => {
+describe('ageing totals', () => {
+  it('adds rows up per currency, never across currencies', () => {
+    const row = (currency: string, current: string, unapplied: string, total: string): AgeingRow => ({
+      partyId: 'p', code: 'C', name: 'N', nameAr: null, currency,
+      current, days1to30: '0', days31to60: '0', days61to90: '0', over90: '0', unapplied, total,
+    });
+    expect(ageingTotals([row('USD', '10', '0', '10'), row('EUR', '5', '1', '4'), row('USD', '2.5', '0.5', '2')])).toEqual([
+      { currency: 'EUR', current: '5.0000', days1to30: '0.0000', days31to60: '0.0000', days61to90: '0.0000', over90: '0.0000', unapplied: '1.0000', total: '4.0000' },
+      { currency: 'USD', current: '12.5000', days1to30: '0.0000', days31to60: '0.0000', days61to90: '0.0000', over90: '0.0000', unapplied: '0.5000', total: '12.0000' },
+    ]);
+  });
+});
+
+describe.skipIf(!integrationEnabled)('customer and supplier statements and ageing', () => {
   let app: FastifyInstance;
   let data: TestData;
   let T: TestTenant;
@@ -162,6 +176,26 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements', () => {
     const res = await statement(`suppliers/${supplierId}`, 'from=2026-12-01&to=2026-12-31&currency=USD');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ closingBalance: '40.0000', ageing: { days1to30: '40.0000', total: '40.0000' } });
+  });
+
+  it('ages every customer on a date, per currency, matching their statements', async () => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=2026-12-15`, { token: approver });
+    expect(res.status).toBe(200);
+    expect(res.body.asOf).toBe('2026-12-15');
+    expect(res.body.rows).toEqual([
+      expect.objectContaining({ partyId: customerId, code: 'ST-C', nameAr: 'أغذية الأرز', currency: 'EUR', current: '100.0000', total: '100.0000' }),
+      expect.objectContaining({ partyId: customerId, currency: 'USD', current: '200.0000', days1to30: '40.0000', unapplied: '30.0000', total: '210.0000' }),
+    ]);
+    expect(res.body.totals.map((t: { currency: string; total: string }) => [t.currency, t.total])).toEqual([['EUR', '100.0000'], ['USD', '210.0000']]);
+
+    // Before anything was invoiced there is nothing to age; one currency can be asked for.
+    expect((await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=2026-11-30`, { token: approver })).body.rows).toEqual([]);
+    const usd = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=2026-12-31&currency=usd`, { token: approver });
+    expect(usd.body.rows.map((r: { currency: string; total: string }) => [r.currency, r.total])).toEqual([['USD', '170.0000']]);
+
+    const suppliers = await call(app, 'GET', `/entities/${T.entityId}/suppliers/ageing?asOf=2026-12-31`, { token: approver });
+    expect(suppliers.body.rows).toEqual([expect.objectContaining({ partyId: supplierId, currency: 'USD', days1to30: '40.0000', total: '40.0000' })]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/customers/ageing`, { token: outsider })).status).toBeGreaterThanOrEqual(403);
   });
 
   it('refuses a range that ends before it starts, and another tenant', async () => {
