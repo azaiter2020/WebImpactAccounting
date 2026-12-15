@@ -1,6 +1,6 @@
 'use client';
 
-import { FileInput, FileOutput, Plus } from 'lucide-react';
+import { FileInput, FileOutput, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -16,6 +16,7 @@ import {
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
+import { invoicePrintHref } from '../lib/invoice-print';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
@@ -376,7 +377,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
           <section className="panel">
             <div className="topbar">
               <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
-              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+              <div className="actions">
+                {kind === 'ar' && (
+                  <Link className="button secondary" href={invoicePrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
+                )}
+                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+              </div>
             </div>
             <dl className="facts">
               <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>

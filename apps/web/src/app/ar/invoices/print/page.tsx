@@ -1,0 +1,123 @@
+'use client';
+
+import { ArrowLeft, Printer } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useLocale } from '../../../../components/LocaleProvider';
+import { useSession } from '../../../../components/SessionProvider';
+import { getInvoice, listParties } from '../../../../lib/ar-ap';
+import { getEntity } from '../../../../lib/entities';
+import { invoiceDocument, type InvoiceDocument, type PrintParty, type PrintSeller } from '../../../../lib/invoice-print';
+import { listEntities } from '../../../../lib/session';
+
+const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** One customer invoice laid out for the customer: print it, or save it as a PDF from the print dialog. */
+export default function PrintInvoicePage() {
+  const { token, entityId } = useSession();
+  const { locale, t } = useLocale();
+  const [invoiceId, setInvoiceId] = useState<string | null | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ build: (l: typeof locale) => InvoiceDocument } | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => { setInvoiceId(new globalThis.URLSearchParams(globalThis.location.search).get('id')); }, []);
+
+  useEffect(() => {
+    if (!token || !entityId || !invoiceId) return;
+    let current = true;
+    (async () => {
+      const [invoice, entities, customers] = await Promise.all([
+        getInvoice(token, entityId, 'ar', invoiceId),
+        listEntities(token),
+        listParties(token, entityId, 'ar') as Promise<PrintParty[]>,
+      ]);
+      const entity = entities.find((e) => e.id === entityId);
+      // The tax and registration numbers come with the company details, which not everyone may read.
+      const details = await getEntity(token, entityId).catch(() => null);
+      const seller: PrintSeller = {
+        name: entity?.name ?? '', legalName: details?.legalName ?? entity?.legalName ?? '',
+        taxId: details?.taxId ?? null, registrationNumber: details?.registrationNumber ?? null,
+      };
+      const buyer = customers.find((c) => c.id === invoice.partyId) ?? null;
+      const baseCurrency = entity?.baseCurrency ?? invoice.currency;
+      if (current) setLoaded({ build: (l) => invoiceDocument(invoice, seller, buyer, baseCurrency, l) });
+    })().catch((e: unknown) => { if (current) setError(message(e, 'Unable to load the invoice')); });
+    return () => { current = false; };
+  }, [token, entityId, invoiceId]);
+
+  const doc = loaded?.build(locale) ?? null;
+  // The title names the file the print dialog saves.
+  const heading = doc ? `${t(doc.title)} ${doc.number}` : null;
+  useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
+
+  return (
+    <div className="print-page">
+      <div className="print-toolbar no-print">
+        <Link className="button secondary" href="/ar/invoices"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('print.back')}</Link>
+        <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
+          <Printer size={16} aria-hidden="true" /> {t('print.print')}
+        </button>
+      </div>
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {invoiceId === null && <p className="muted">{t('print.notFound')}</p>}
+      {invoiceId && !doc && !error && <p className="muted" role="status">{t('print.loading')}</p>}
+
+      {doc && (
+        <article className={`invoice-sheet${doc.draft ? ' is-draft' : ''}`} aria-label={heading ?? undefined}>
+          {doc.draft && <div className="invoice-watermark" aria-hidden="true">{t('print.draft')}</div>}
+          <header className="invoice-head">
+            <div>
+              <div className="invoice-seller">{doc.seller.name}</div>
+              {doc.seller.details.map((line) => <div key={line} className="invoice-muted">{line}</div>)}
+            </div>
+            <h1 className="invoice-title">{t(doc.title)}</h1>
+          </header>
+
+          {doc.draft && <p className="invoice-draft-note">{t('print.draftNote')}</p>}
+
+          <section className="invoice-parties">
+            <div>
+              <div className="invoice-label">{t('print.billTo')}</div>
+              <div className="invoice-buyer">{doc.buyer.name}</div>
+              {doc.buyer.details.map((line) => <div key={line} className="invoice-muted"><bdi>{line}</bdi></div>)}
+            </div>
+            <dl className="invoice-facts">
+              <dt>{t('print.number')}</dt><dd><bdi>{doc.number}</bdi></dd>
+              <dt>{t('print.date')}</dt><dd><bdi>{doc.date}</bdi></dd>
+              <dt>{t('print.due')}</dt><dd><bdi>{doc.dueDate}</bdi></dd>
+              <dt>{t('print.currency')}</dt><dd>{doc.currency}</dd>
+            </dl>
+          </section>
+
+          <table className="invoice-lines">
+            <thead>
+              <tr>
+                <th>#</th><th>{t('print.description')}</th><th className="number">{t('print.quantity')}</th><th className="number">{t('print.unitPrice')}</th>
+                <th className="number">{t('print.net')}</th><th className="number">{t('print.tax')}</th><th className="number">{t('print.lineTotal')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {doc.lines.map((l) => (
+                <tr key={l.number}>
+                  <td>{l.number}</td><td>{l.description}</td><td className="number">{l.quantity}</td><td className="number">{l.unitPrice}</td>
+                  <td className="number">{l.net}</td><td className="number">{l.tax}</td><td className="number">{l.total}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <dl className="invoice-totals">
+            <dt>{t('print.subtotal')}</dt><dd>{doc.subtotal}</dd>
+            <dt>{t('print.totalTax')}</dt><dd>{doc.tax}</dd>
+            <dt className="invoice-grand">{t('print.total')}</dt><dd className="invoice-grand"><bdi>{doc.total} {doc.currency}</bdi></dd>
+            {doc.paid && (<><dt>{t('print.paid')}</dt><dd>{doc.paid}</dd></>)}
+            {doc.paid && (<><dt className="invoice-grand">{t('print.balance')}</dt><dd className="invoice-grand"><bdi>{doc.balance} {doc.currency}</bdi></dd></>)}
+          </dl>
+
+          {doc.inBase && <p className="invoice-muted invoice-base">{t('print.baseTotal', doc.inBase)}</p>}
+        </article>
+      )}
+    </div>
+  );
+}
