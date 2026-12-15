@@ -1,0 +1,43 @@
+/**
+ * "Forgot your password?" (API: POST /password/forgot, POST /password/reset).
+ * The outcomes are codes, so the pages say them in the reader's language.
+ */
+type Fetch = typeof fetch;
+const json = { 'Content-Type': 'application/json' };
+
+export type LinkRequestOutcome = 'sent' | 'too-many' | 'failed';
+export type ResetOutcome = 'done' | 'invalid' | 'too-many' | 'failed';
+
+/** Asks for a reset link. "sent" whether or not the address has an account: the API doesn't say. */
+export async function askForResetLink(email: string, fetcher: Fetch = fetch): Promise<LinkRequestOutcome> {
+  try {
+    const response = await fetcher('/api/v1/password/forgot', { method: 'POST', headers: json, body: JSON.stringify({ email: email.trim() }) });
+    if (response.status === 202) return 'sent';
+    return response.status === 429 ? 'too-many' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+/** Sets the new password with the link's token. */
+export async function chooseNewPassword(token: string, newPassword: string, fetcher: Fetch = fetch): Promise<ResetOutcome> {
+  try {
+    const response = await fetcher('/api/v1/password/reset', { method: 'POST', headers: json, body: JSON.stringify({ token, newPassword }) });
+    if (response.ok) return 'done';
+    if (response.status === 429) return 'too-many';
+    if (response.status === 400) {
+      // A refused token says so in `error`; a malformed request lists `issues`.
+      const body = await response.json().catch(() => null);
+      return body && typeof body.error === 'string' && !body.issues ? 'invalid' : 'failed';
+    }
+    return 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+/** The token from the link's fragment (#token=...), or null when there is none or it can't be one. */
+export function tokenFromHash(hash: string): string | null {
+  const token = new globalThis.URLSearchParams(hash.replace(/^#/, '')).get('token');
+  return token && /^[A-Za-z0-9_-]{20,200}$/.test(token) ? token : null;
+}

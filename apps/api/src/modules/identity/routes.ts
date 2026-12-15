@@ -18,6 +18,7 @@ import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes,
 import type { FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
+import { passwordResetLinkRoutes } from './password-reset-link.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -555,6 +556,9 @@ export async function identityRoutes(fastify: any) {
     reply.header('set-cookie', clearRefreshCookie(getEnv().NODE_ENV === 'production'));
     reply.send({ message: 'Logged out successfully' });
   });
+
+  // "Forgot your password?" by email (password-reset-link.ts): open to anyone.
+  await passwordResetLinkRoutes(fastify);
 
   // ==================== Protected routes ====================
   // Registered in a child scope so the auth hook doesn't apply to the public routes above.

@@ -1,0 +1,198 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { PASSWORD, TestData, call, integrationEnabled, startApp, type TestTenant } from '../../test/fixtures.js';
+import { MAX_ATTEMPTS, deliverPendingEmails, type EmailTransport } from '../../services/email.js';
+import {
+  MAX_PER_HOUR, RESET_LINK_INVALID, RESET_REQUESTED, requestPasswordReset, resetEmail, resetLink, tokenHash,
+} from './password-reset-link.js';
+
+describe('reset link', () => {
+  it('carries the token in the fragment, never the query', () => {
+    expect(resetLink('https://erp.example', 'abc_-1')).toBe('https://erp.example/reset-password#token=abc_-1');
+  });
+
+  it('keeps only a hash of the token', () => {
+    expect(tokenHash('x')).toMatch(/^[0-9a-f]{64}$/);
+    expect(tokenHash('x')).not.toBe(tokenHash('y'));
+  });
+
+  it('is worded in the person\'s language', () => {
+    expect(resetEmail('ar', 'L').subject).toBe('إعادة تعيين كلمة المرور');
+    expect(resetEmail('en-US', 'L').body).toContain('within 30 minutes:\nL\n');
+    expect(resetEmail(undefined, 'L').subject).toBe('Reset your password');
+  });
+});
+
+describe.skipIf(!integrationEnabled)('forgot password', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  const forgot = (email: string) => call(app, 'POST', '/password/forgot', { body: { email } });
+  const choose = (token: string, newPassword: string) => call(app, 'POST', '/password/reset', { body: { token, newPassword } });
+  const signIn = (email: string, password: string) => call(app, 'POST', '/login', { body: { email, password } });
+
+  /** The token from the newest reset email to this user. */
+  async function tokenFor(userId: string): Promise<string | null> {
+    const row = (await data.owner.query(
+      `SELECT body_text FROM email_message WHERE user_id = $1 AND kind = 'password_reset' ORDER BY created_at DESC LIMIT 1`, [userId]
+    )).rows[0];
+    return row ? /#token=([A-Za-z0-9_-]+)/.exec(row.body_text)?.[1] ?? null : null;
+  }
+
+  async function requests(userId: string): Promise<number> {
+    return (await data.owner.query('SELECT count(*)::int AS n FROM password_reset_request WHERE user_id = $1', [userId])).rows[0].n;
+  }
+
+  /** The route answers before the work is done: wait for it. */
+  async function waitFor(check: () => Promise<boolean>): Promise<void> {
+    for (let i = 0; i < 50; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('timed out');
+  }
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('pwlink');
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await data?.cleanup();
+  });
+
+  it('answers the same for a known and an unknown address, and emails only the known one', async () => {
+    const user = await data.user('pwlink-clerk', { tenant: T, role: 'ar_clerk', profile: { language: 'en-US' } });
+    const unknown = await forgot(data.email('pwlink-nobody'));
+    const known = await forgot(user.email.toUpperCase());
+    expect(unknown.status).toBe(202);
+    expect(known.status).toBe(202);
+    expect(known.body).toEqual(unknown.body);
+    expect(known.body.message).toBe(RESET_REQUESTED);
+
+    await waitFor(async () => (await tokenFor(user.id)) !== null);
+    const email = (await data.owner.query(
+      `SELECT tenant_id, to_address, subject, body_text FROM email_message WHERE user_id = $1 AND kind = 'password_reset'`, [user.id]
+    )).rows[0];
+    expect(email.tenant_id).toBe(T.tenantId);
+    expect(email.to_address).toBe(user.email);
+    expect(email.subject).toBe('Reset your password');
+    const token = (await tokenFor(user.id))!;
+    // Only the hash is stored, and neither the token nor the email text reaches the audit trail.
+    const stored = (await data.owner.query('SELECT token_hash FROM password_reset_request WHERE user_id = $1', [user.id])).rows[0];
+    expect(stored.token_hash).toBe(tokenHash(token));
+    const audited = (await data.owner.query(
+      `SELECT count(*)::int AS n FROM audit_event WHERE timestamp > now() - interval '10 minutes' AND (after_state::text LIKE $1 OR after_state::text LIKE $2)`,
+      [`%${token}%`, `%${stored.token_hash}%`]
+    )).rows[0];
+    expect(audited.n).toBe(0);
+    const emailAudit = (await data.owner.query(
+      `SELECT after_state ->> 'body_text' AS body FROM audit_event WHERE tenant_id = $1 AND subject_type = 'email_message' ORDER BY timestamp DESC LIMIT 1`,
+      [T.tenantId]
+    )).rows[0];
+    expect(emailAudit.body).toBe('[REDACTED]');
+    const requested = (await data.owner.query(
+      `SELECT result FROM audit_event WHERE subject_id = $1 AND action = 'auth.password_reset_requested'`, [user.id]
+    )).rows;
+    expect(requested.map((r) => r.result)).toEqual(['SUCCESS']);
+  });
+
+  it('lets the link set a new password once: signs out everywhere, unlocks, ends an administrator reset', async () => {
+    const user = await data.user('pwlink-locked', { tenant: T, role: 'cashier' });
+    const session = await signIn(user.email, PASSWORD);
+    await data.owner.query(
+      `UPDATE "user" SET failed_login_attempts = 5, locked_until = now() + interval '1 hour', password_change_required = true WHERE id = $1`,
+      [user.id]
+    );
+    await requestPasswordReset(app.pg.system, user.email, '127.0.0.1');
+    const token = (await tokenFor(user.id))!;
+
+    expect((await choose(token, 'short')).status).toBe(400);
+    const done = await choose(token, 'Brand-new-password-9');
+    expect(done.status).toBe(200);
+    expect((await choose(token, 'Another-password-10')).body).toEqual({ error: RESET_LINK_INVALID });
+
+    expect((await signIn(user.email, PASSWORD)).status).toBe(401);
+    const after = await signIn(user.email, 'Brand-new-password-9');
+    expect(after.status).toBe(200);
+    expect(after.body.user.passwordChangeRequired).toBe(false);
+    expect((await call(app, 'POST', '/refresh', { body: { refreshToken: session.body.refreshToken } })).status).toBe(401);
+    const event = (await data.owner.query(
+      `SELECT result FROM audit_event WHERE subject_id = $1 AND action = 'auth.password_reset_by_link'`, [user.id]
+    )).rows;
+    expect(event).toEqual([{ result: 'SUCCESS' }]);
+  });
+
+  it('refuses an expired, superseded or made-up token', async () => {
+    const user = await data.user('pwlink-expiry', { tenant: T, role: 'cashier' });
+    await requestPasswordReset(app.pg.system, user.email, null);
+    const first = (await tokenFor(user.id))!;
+    await requestPasswordReset(app.pg.system, user.email, null);
+    const second = (await tokenFor(user.id))!;
+    expect(second).not.toBe(first);
+    expect((await choose(first, 'Brand-new-password-9')).status).toBe(400);
+
+    await data.owner.query('UPDATE password_reset_request SET expires_at = now() - interval \'1 second\' WHERE user_id = $1', [user.id]);
+    expect((await choose(second, 'Brand-new-password-9')).status).toBe(400);
+    expect((await choose('x'.repeat(43), 'Brand-new-password-9')).status).toBe(400);
+    expect((await signIn(user.email, PASSWORD)).status).toBe(200);
+  });
+
+  it('sends no link to a platform operator, an inactive user, a former member, or after three in an hour', async () => {
+    const operator = await data.user('pwlink-operator', { tenant: T, role: 'platform_operator' });
+    expect(await requestPasswordReset(app.pg.system, operator.email, null)).toMatchObject({ queued: false, reason: 'platform_operator' });
+
+    const suspended = await data.user('pwlink-suspended', { tenant: T, role: 'cashier' });
+    await data.owner.query(`UPDATE "user" SET status = 'SUSPENDED' WHERE id = $1`, [suspended.id]);
+    expect(await requestPasswordReset(app.pg.system, suspended.email, null)).toMatchObject({ queued: false, reason: 'unknown' });
+
+    const former = await data.user('pwlink-former', { tenant: T, role: 'cashier' });
+    await data.owner.query(`UPDATE membership SET status = 'REMOVED' WHERE user_id = $1`, [former.id]);
+    expect(await requestPasswordReset(app.pg.system, former.email, null)).toMatchObject({ queued: false, reason: 'no_company' });
+
+    const busy = await data.user('pwlink-busy', { tenant: T, role: 'cashier' });
+    for (let i = 0; i < MAX_PER_HOUR; i++) expect((await requestPasswordReset(app.pg.system, busy.email, null)).queued).toBe(true);
+    expect(await requestPasswordReset(app.pg.system, busy.email, null)).toMatchObject({ queued: false, reason: 'too_many' });
+    expect(await requests(busy.id)).toBe(MAX_PER_HOUR);
+    // A suspended user's token stops working too.
+    const token = (await tokenFor(busy.id))!;
+    await data.owner.query(`UPDATE "user" SET status = 'SUSPENDED' WHERE id = $1`, [busy.id]);
+    expect((await choose(token, 'Brand-new-password-9')).status).toBe(400);
+  });
+
+  it('blanks the link in the outbox once the email is sent', async () => {
+    const user = await data.user('pwlink-sent', { tenant: T, role: 'cashier' });
+    await requestPasswordReset(app.pg.system, user.email, null);
+    const transport: EmailTransport = { name: 'test', send: async () => undefined };
+    await deliverPendingEmails(app, transport, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+    // The dev server's own worker may have sent it first; either way it ends sent and blank.
+    const row = (await data.owner.query(
+      `SELECT status, body_text FROM email_message WHERE user_id = $1 AND kind = 'password_reset'`, [user.id]
+    )).rows[0];
+    expect(row).toEqual({ status: 'SENT', body_text: '[removed once sent]' });
+  });
+
+  it('blanks the link too when the email is given up on', async () => {
+    const user = await data.user('pwlink-bounced', { tenant: T, role: 'cashier' });
+    await requestPasswordReset(app.pg.system, user.email, null);
+    const broken: EmailTransport = { name: 'test', send: async () => { throw new Error('SMTP 550 no such mailbox'); } };
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      await data.owner.query(`UPDATE email_message SET next_attempt_at = now() WHERE user_id = $1 AND status = 'PENDING'`, [user.id]);
+      await deliverPendingEmails(app, broken, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+    }
+    const row = (await data.owner.query(
+      `SELECT status, body_text FROM email_message WHERE user_id = $1 AND kind = 'password_reset'`, [user.id]
+    )).rows[0];
+    // FAILED here; SENT only if the dev server's worker got to it first. Blank either way.
+    expect(['FAILED', 'SENT']).toContain(row.status);
+    expect(row.body_text).toBe('[removed once sent]');
+  });
+
+  it('limits how often anyone may ask', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await forgot(data.email(`pwlink-flood-${i}`))).status);
+    expect(statuses).toContain(429);
+  });
+});

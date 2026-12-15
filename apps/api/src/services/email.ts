@@ -27,9 +27,13 @@ export const MAX_ATTEMPTS = 5;
 
 /**
  * Kinds of email that are not about an in-app notification (so having none is
- * no reason to cancel them): a scheduled report run (report-schedules.ts).
+ * no reason to cancel them): a scheduled report run (report-schedules.ts), a
+ * password reset link (identity/password-reset-link.ts).
  */
-export const STANDALONE_EMAIL_KINDS = ['report_schedule_run'];
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset'];
+/** Kinds whose text holds a secret (a reset link): it is blanked once the email is sent or given up on. */
+export const SECRET_EMAIL_KINDS = ['password_reset'];
+const BLANKED = '[removed once sent]';
 /** Minutes to wait after the nth failed attempt. */
 const RETRY_MINUTES = [5, 15, 60, 240];
 /** A claimed email not finished by then (the worker stopped) is tried again. */
@@ -151,18 +155,21 @@ export async function deliverPendingEmails(
     try {
       await transport.send({ from, to: email.to_address, subject: email.subject, text: email.body_text });
       await db.query(
-        `UPDATE email_message SET status = 'SENT', sent_at = now(), delivered_via = $2, last_error = NULL, updated_at = now() WHERE id = $1`,
-        [email.id, transport.name]
+        `UPDATE email_message SET status = 'SENT', sent_at = now(), delivered_via = $2, last_error = NULL, updated_at = now(),
+           body_text = CASE WHEN kind = ANY($3::text[]) THEN $4 ELSE body_text END
+         WHERE id = $1`,
+        [email.id, transport.name, SECRET_EMAIL_KINDS, BLANKED]
       );
       result.sent++;
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
       const giveUp = email.attempts >= MAX_ATTEMPTS;
       await db.query(
-        `UPDATE email_message SET status = $2, last_error = $3, updated_at = now(),
-           next_attempt_at = now() + make_interval(mins => $4)
+        `UPDATE email_message SET status = $2::text, last_error = $3, updated_at = now(),
+           next_attempt_at = now() + make_interval(mins => $4),
+           body_text = CASE WHEN $2::text = 'FAILED' AND kind = ANY($5::text[]) THEN $6 ELSE body_text END
          WHERE id = $1`,
-        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts)]
+        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts), SECRET_EMAIL_KINDS, BLANKED]
       );
       fastify.log.warn({ emailId: email.id, attempts: email.attempts, giveUp, error: message }, 'Email delivery failed');
       if (giveUp) result.failed++; else result.retrying++;

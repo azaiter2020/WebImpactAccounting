@@ -323,6 +323,10 @@ kbd {
 .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .form.single { grid-template-columns: 1fr; }
 .field { display: grid; gap: 6px; align-content: start; }
+/* A field label with a link at the other end ("Forgot your password?"). */
+.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.label-row a { font-size: 13px; font-weight: 500; }
+.auth-card .back-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; font-size: 14px; font-weight: 500; }
 .field.full { grid-column: 1 / -1; }
 .field label, fieldset.choice legend, .inline-form label { font-size: 13px; font-weight: 500; color: var(--gray-700); }
 input:not([type="checkbox"]):not([type="radio"]), select, textarea {
