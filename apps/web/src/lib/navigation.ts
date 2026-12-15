@@ -124,7 +124,7 @@ export type SidebarKey =
 const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
   notifications: { section: 'Workspace', label: 'Notifications' },
   account: { section: 'My account', label: 'Change password' },
-  security: { section: 'My account', label: 'Security keys' },
+  security: { section: 'My account', label: 'Two-step sign-in' },
 };
 
 /** The menu in Arabic: section titles and screen labels by key (a first draft, see lib/i18n.ts). */
@@ -139,7 +139,7 @@ const LABEL_AR: Record<string, string> = {
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
   'custom-statements': 'القوائم المخصصة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون',
-  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'مفاتيح الأمان',
+  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };
 
 /** A screen's label in the locale. */

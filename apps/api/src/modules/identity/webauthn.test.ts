@@ -146,8 +146,13 @@ describe.skipIf(!integrationEnabled)('MFA (WebAuthn security keys)', () => {
 
   it('offers both factors when the user also has an authenticator app', async () => {
     const { user, accessToken, authenticator } = await enrolled('wa-both');
-    const setup = await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp' } });
-    expect((await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: totp(setup.body.secret) } })).status).toBe(200);
+    expect((await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp' } })).status).toBe(400);
+    const setup = await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp', password: PASSWORD } });
+    const verified = await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: totp(setup.body.secret) } });
+    expect(verified.status).toBe(200);
+    // The recovery codes saved with the key stay valid: none new.
+    expect(verified.body.recoveryCodes).toEqual([]);
+    expect((await call(app, 'GET', '/me/mfa', { token: accessToken })).body.recoveryCodesLeft).toBe(10);
     const first = await passwordOnly(user.email);
     expect([...first.body.methods].sort()).toEqual(['totp', 'webauthn']);
     expect((await login(app, user.email, { mfaCode: totp(setup.body.secret) })).accessToken).toBeTruthy();
@@ -157,12 +162,39 @@ describe.skipIf(!integrationEnabled)('MFA (WebAuthn security keys)', () => {
 
   it('removes a key; without another factor MFA goes off with the recovery codes', async () => {
     const { user, accessToken, authenticator } = await enrolled('wa-remove');
-    expect((await call(app, 'DELETE', `/me/mfa/webauthn/unknown-key`, { token: accessToken })).status).toBe(404);
-    const removed = await call(app, 'DELETE', `/me/mfa/webauthn/${authenticator.id}`, { token: accessToken });
+    const again = { password: PASSWORD };
+    expect((await call(app, 'DELETE', `/me/mfa/webauthn/unknown-key`, { token: accessToken, body: again })).status).toBe(404);
+    // Not without the password again.
+    expect((await call(app, 'DELETE', `/me/mfa/webauthn/${authenticator.id}`, { token: accessToken })).status).toBe(400);
+    expect((await call(app, 'DELETE', `/me/mfa/webauthn/${authenticator.id}`, { token: accessToken, body: { password: 'wrong-password' } })).status).toBe(400);
+    expect((await call(app, 'GET', '/me/mfa', { token: accessToken })).body.enabled).toBe(true);
+    const removed = await call(app, 'DELETE', `/me/mfa/webauthn/${authenticator.id}`, { token: accessToken, body: again });
     expect(removed.body).toEqual({ enabled: false });
     expect((await passwordOnly(user.email)).status).toBe(200);
     const row = (await data.owner.query('SELECT mfa_enabled, recovery_codes FROM "user" WHERE id = $1', [user.id])).rows[0];
     expect(row).toEqual({ mfa_enabled: false, recovery_codes: [] });
+  });
+
+  it('removes the authenticator app but keeps the key, and turns everything off only with the password', async () => {
+    const { user, accessToken, authenticator } = await enrolled('wa-app-off');
+    const setup = await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp', password: PASSWORD } });
+    await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: totp(setup.body.secret) } });
+
+    expect((await call(app, 'DELETE', '/me/mfa/totp', { token: accessToken, body: { password: 'wrong-password' } })).status).toBe(400);
+    expect((await call(app, 'DELETE', '/me/mfa/totp', { token: accessToken, body: { password: PASSWORD } })).body).toEqual({ enabled: true });
+    expect((await call(app, 'DELETE', '/me/mfa/totp', { token: accessToken, body: { password: PASSWORD } })).status).toBe(404);
+    expect((await passwordOnly(user.email)).body.methods).toEqual(['webauthn']);
+    expect((await withKey(user.email, authenticator.answer((await passwordOnly(user.email)).body.webauthnOptions))).status).toBe(200);
+
+    expect((await call(app, 'DELETE', '/me/mfa', { token: accessToken })).status).toBe(400);
+    expect((await call(app, 'DELETE', '/me/mfa', { token: accessToken, body: { password: 'wrong-password' } })).status).toBe(400);
+    expect((await call(app, 'GET', '/me/mfa', { token: accessToken })).body.enabled).toBe(true);
+    expect((await call(app, 'DELETE', '/me/mfa', { token: accessToken, body: { password: PASSWORD } })).status).toBe(200);
+    expect((await passwordOnly(user.email)).status).toBe(200);
+
+    const audit = await data.owner.query(
+      `SELECT metadata->>'change' AS change FROM audit_event WHERE action = 'auth.mfa_change' AND subject_id = $1 ORDER BY seq`, [user.id]);
+    expect(audit.rows.map((r) => r.change)).toEqual(['webauthn_added', 'totp_added', 'totp_removed', 'disabled']);
   });
 
   it('keeps the challenges away from the tenant-scoped database role', async () => {

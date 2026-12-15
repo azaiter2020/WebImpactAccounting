@@ -189,8 +189,42 @@ export async function addKey(
   return reply.json();
 }
 
-export async function removeKey(token: string, keyId: string, fetcher: Fetch = fetch): Promise<{ enabled: boolean }> {
-  const response = await fetcher(`/api/v1/me/mfa/webauthn/${encodeURIComponent(keyId)}`, { method: 'DELETE', headers: headers(token) });
+/** Removing a key asks for the password again. `enabled`: whether a second factor is left. */
+export async function removeKey(token: string, keyId: string, password: string, fetcher: Fetch = fetch): Promise<{ enabled: boolean }> {
+  const response = await fetcher(`/api/v1/me/mfa/webauthn/${encodeURIComponent(keyId)}`, {
+    method: 'DELETE', headers: headers(token, true), body: JSON.stringify({ password }),
+  });
   if (!response.ok) throw await failure(response, 'The security key could not be removed');
   return response.json();
 }
+
+// --- An authenticator app (TOTP) ---
+
+/** Step 1 of setting up an app: the password again, then the key to put in the app. */
+export async function startApp(token: string, password: string, fetcher: Fetch = fetch): Promise<{ secret: string; otpauthUrl: string }> {
+  const response = await fetcher('/api/v1/me/mfa', { method: 'POST', headers: headers(token, true), body: JSON.stringify({ type: 'totp', password }) });
+  if (!response.ok) throw await failure(response, 'Unable to start setting up the app');
+  return response.json();
+}
+
+/** Step 2: a code from the app proves it works. Recovery codes come back only with the first factor. */
+export async function confirmApp(token: string, code: string, fetcher: Fetch = fetch): Promise<{ recoveryCodes: string[] }> {
+  const response = await fetcher('/api/v1/me/mfa/verify', { method: 'POST', headers: headers(token, true), body: JSON.stringify({ code }) });
+  if (!response.ok) throw await failure(response, 'That code did not work');
+  return response.json();
+}
+
+export async function removeApp(token: string, password: string, fetcher: Fetch = fetch): Promise<{ enabled: boolean }> {
+  const response = await fetcher('/api/v1/me/mfa/totp', { method: 'DELETE', headers: headers(token, true), body: JSON.stringify({ password }) });
+  if (!response.ok) throw await failure(response, 'The authenticator app could not be removed');
+  return response.json();
+}
+
+/** Turns two-step sign-in off: every key, the app and the recovery codes go. */
+export async function turnOff(token: string, password: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher('/api/v1/me/mfa', { method: 'DELETE', headers: headers(token, true), body: JSON.stringify({ password }) });
+  if (!response.ok) throw await failure(response, 'Two-step sign-in could not be turned off');
+}
+
+/** The app's setup key in groups of four, easier to type. */
+export const groupedKey = (secret: string) => secret.replace(/(.{4})(?=.)/g, '$1 ');

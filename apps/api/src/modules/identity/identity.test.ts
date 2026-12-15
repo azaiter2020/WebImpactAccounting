@@ -149,7 +149,9 @@ describe.skipIf(!integrationEnabled)('identity', () => {
       const user = await data.user('mfa', { tenant: tenantA });
       const { accessToken } = await login(app, user.email);
 
-      const setup = await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp' } });
+      // The password again: a stolen session alone cannot put in its own authenticator.
+      expect((await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp', password: 'wrong-password' } })).status).toBe(400);
+      const setup = await call(app, 'POST', '/me/mfa', { token: accessToken, body: { type: 'totp', password: PASSWORD } });
       expect(setup.status).toBe(200);
       expect(setup.body.secret).toMatch(/^[A-Z2-7]{32}$/);
       expect(setup.body.otpauthUrl).toMatch(/^otpauth:\/\/totp\//);

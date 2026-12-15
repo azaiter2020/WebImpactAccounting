@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  addKey, answerWithKey, base64urlToBytes, bytesToBase64url, createKey, creationOptions, getMfaStatus, keyOptions, removeKey, requestOptions,
+  addKey, answerWithKey, base64urlToBytes, bytesToBase64url, confirmApp, createKey, creationOptions, getMfaStatus, groupedKey, keyOptions, removeApp, removeKey,
+  requestOptions, startApp, turnOff,
 } from './webauthn';
 import { SignInError, signIn } from './session';
 
@@ -90,11 +91,38 @@ describe('the account security API', () => {
     expect((await getMfaStatus('tok', fetcher)).recoveryCodesLeft).toBe(10);
     expect((await keyOptions('tok', 'secret', fetcher)).challenge).toBe('AQID');
     expect((await addKey('tok', { id: 'k' }, 'Desk key', fetcher)).recoveryCodes).toEqual(['A1']);
-    expect(await removeKey('tok', 'a/b', fetcher)).toEqual({ enabled: false });
+    expect(await removeKey('tok', 'a/b', 'secret', fetcher)).toEqual({ enabled: false });
     const calls = (fetcher as unknown as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[1]![1]).toMatchObject({ method: 'POST', body: JSON.stringify({ password: 'secret' }) });
     expect(calls[1]![1].headers.Authorization).toBe('Bearer tok');
     expect(calls[3]![0]).toBe('/api/v1/me/mfa/webauthn/a%2Fb');
+    expect(calls[3]![1]).toMatchObject({ method: 'DELETE', body: JSON.stringify({ password: 'secret' }) });
+  });
+
+  it('sets up and removes an authenticator app, and turns everything off, each with the password', async () => {
+    const seen: Array<[string, { method?: string; body?: string }]> = [];
+    const fetcher = (async (url: string, init: { method?: string; body?: string }) => {
+      seen.push([url, init]);
+      if (url === '/api/v1/me/mfa' && init.method === 'POST') return reply(200, { secret: 'ABCDEFGHIJKLMNOP', otpauthUrl: 'otpauth://totp/x' });
+      if (url.endsWith('/verify')) return reply(200, { recoveryCodes: [] });
+      if (url.endsWith('/totp')) return reply(200, { enabled: true });
+      return reply(200, { message: 'MFA disabled successfully' });
+    }) as unknown as typeof fetch;
+    expect((await startApp('tok', 'pw', fetcher)).secret).toBe('ABCDEFGHIJKLMNOP');
+    expect(await confirmApp('tok', '123456', fetcher)).toEqual({ recoveryCodes: [] });
+    expect(await removeApp('tok', 'pw', fetcher)).toEqual({ enabled: true });
+    await turnOff('tok', 'pw', fetcher);
+    expect(seen.map(([url, init]) => [url, init.method, init.body])).toEqual([
+      ['/api/v1/me/mfa', 'POST', JSON.stringify({ type: 'totp', password: 'pw' })],
+      ['/api/v1/me/mfa/verify', 'POST', JSON.stringify({ code: '123456' })],
+      ['/api/v1/me/mfa/totp', 'DELETE', JSON.stringify({ password: 'pw' })],
+      ['/api/v1/me/mfa', 'DELETE', JSON.stringify({ password: 'pw' })],
+    ]);
+  });
+
+  it('shows the setup key in groups of four', () => {
+    expect(groupedKey('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567')).toBe('ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567');
+    expect(groupedKey('ABCDEF')).toBe('ABCD EF');
   });
 
   it('passes on the API refusal', async () => {

@@ -580,8 +580,10 @@ td.nowrap { white-space: nowrap; }
 .mfa-state .ok { color: var(--success-700); }
 .mfa-app { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; }
 .key-list { list-style: none; margin: 8px 0 18px; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
-.key-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.key-list li { padding: 10px 12px; }
 .key-list li + li { border-top: 1px solid var(--border); }
+div.key-list { padding: 10px 12px; }
+.key-row { display: flex; align-items: center; gap: 12px; }
 .key-list .key-icon { flex: 0 0 auto; color: var(--brand-600); }
 .key-list .key-name { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; font-size: 14px; }
 .key-list .key-name .muted { font-size: 12.5px; }
@@ -589,6 +591,13 @@ td.nowrap { white-space: nowrap; }
 .recovery-panel h2 { display: flex; align-items: center; gap: 8px; }
 .recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; margin: 12px 0 16px; padding-inline-start: 24px; font-size: 14px; }
 .recovery-codes code { letter-spacing: 0.04em; }
+.confirm-change { display: grid; gap: 10px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--danger-600); border-radius: 10px; background: var(--surface); }
+.confirm-change p { margin: 0; font-size: 14px; }
+.confirm-change .actions { justify-content: flex-start; }
+.danger-link { color: var(--danger-600); }
+.app-steps { display: grid; gap: 12px; margin: 0; padding-inline-start: 20px; font-size: 14px; }
+.setup-key { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--gray-50); font-size: 16px; letter-spacing: 0.06em; text-align: center; }
+.app-steps .link-button { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 520px) { .recovery-codes { grid-template-columns: 1fr; } }
 .auth-card h1 { margin: 0 0 6px; font-size: 28px; font-weight: 700; letter-spacing: -0.025em; }
 .auth-card .lead { margin: 0 0 28px; color: var(--text-muted); font-size: 15px; }

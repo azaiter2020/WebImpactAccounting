@@ -15,6 +15,7 @@ import {
   hashRecoveryCode,
 } from '../../utils/totp.js';
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
+import type { FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 
@@ -71,7 +72,11 @@ const WebAuthnKeyParams = z.object({ keyId: z.string().min(1).max(1400) });
 
 const MfaSetupSchema = z.object({
   type: z.enum(['totp', 'webauthn']),
+  /** The password again: a stolen session alone can't put in its own authenticator. */
+  password: z.string().optional(),
 });
+/** Turning a second factor off asks for the password again. */
+const PasswordAgainSchema = z.object({ password: z.string() });
 
 const MfaVerifySchema = z.object({
   code: z.string().regex(/^\d{6}$/),
@@ -264,6 +269,34 @@ function deliverTokens(
 }
 
 export async function identityRoutes(fastify: any) {
+  /** Whether the password is the user's own (asked again before second factors change). */
+  const passwordMatches = async (userId: string, password: string | undefined) => {
+    if (!password) return false;
+    const hash = (await fastify.pg.system.query('SELECT password_hash FROM "user" WHERE id = $1', [userId])).rows[0]?.password_hash;
+    return Boolean(hash) && (await argon2.verify(hash, password));
+  };
+
+  /**
+   * Removes the second factors `drop` picks. With no confirmed factor left, MFA
+   * goes off and the recovery codes with it. Null when nothing matched.
+   */
+  const dropFactors = async (request: FastifyRequest, userId: string, drop: (m: StoredMfaMethod) => boolean, change: string) => {
+    const methods: StoredMfaMethod[] = (await fastify.pg.system.query('SELECT mfa_methods FROM "user" WHERE id = $1', [userId])).rows[0]?.mfa_methods ?? [];
+    const kept = methods.filter((m) => !drop(m));
+    if (kept.length === methods.length) return null;
+    const enabled = kept.some((m) => m.confirmed);
+    await fastify.pg.system.query(
+      `UPDATE "user" SET mfa_methods = $1::jsonb, mfa_enabled = $2,
+         recovery_codes = CASE WHEN $2 THEN recovery_codes ELSE '{}' END, updated_at = NOW()
+       WHERE id = $3`,
+      [JSON.stringify(kept), enabled, userId]
+    );
+    await recordAuthEvent(fastify, request, {
+      action: 'auth.mfa_change', userId, result: 'SUCCESS', metadata: { change, mfaEnabled: enabled },
+    });
+    return { enabled };
+  };
+
   // ==================== Public routes ====================
   // These run before a tenant is known, so they use the privileged connection
   // (fastify.pg.system) and must scope every query by user id explicitly.
@@ -775,11 +808,15 @@ export async function identityRoutes(fastify: any) {
         security: [{ bearerAuth: [] }],
       },
     }, async (request, reply) => {
-      const { type } = request.body;
+      const { type, password } = request.body;
       const user = (request as any).user;
 
       if (type === 'webauthn') {
         reply.code(400).send({ error: 'Add a security key with POST /me/mfa/webauthn/options, then POST /me/mfa/webauthn' });
+        return;
+      }
+      if (!(await passwordMatches(request.tenantContext!.userId, password))) {
+        reply.code(400).send({ error: 'Password is incorrect' });
         return;
       }
 
@@ -824,25 +861,40 @@ export async function identityRoutes(fastify: any) {
 
       const confirmed = { ...pending, confirmed: true, confirmedAt: new Date().toISOString() };
       const otherMethods = methods.filter((m) => m.type !== 'totp');
-      const recoveryCodes = generateRecoveryCodes();
+      // Codes come with the first factor; a new phone or a second factor keeps the ones already saved.
+      const left = (await fastify.pg.system.query('SELECT cardinality(recovery_codes) AS n FROM "user" WHERE id = $1', [userId])).rows[0]?.n ?? 0;
+      const recoveryCodes = left === 0 ? generateRecoveryCodes() : [];
 
       await fastify.pg.query(
-        `UPDATE "user" SET mfa_enabled = true, mfa_methods = $1::jsonb, recovery_codes = $2, updated_at = NOW() WHERE id = $3`,
+        `UPDATE "user" SET mfa_enabled = true, mfa_methods = $1::jsonb,
+           recovery_codes = CASE WHEN $2::text[] = '{}' THEN recovery_codes ELSE $2::text[] END, updated_at = NOW()
+         WHERE id = $3`,
         [JSON.stringify([...otherMethods, confirmed]), recoveryCodes.map(hashRecoveryCode), userId]
       );
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.mfa_change', userId, result: 'SUCCESS',
+        metadata: { change: methods.some((m) => m.type === 'totp' && m.confirmed) ? 'totp_replaced' : 'totp_added' },
+      });
 
       reply.send({ recoveryCodes });
     });
 
+    // Turning two-step sign-in off altogether: the password again.
     fastify.delete('/me/mfa', {
       schema: {
+        body: PasswordAgainSchema,
         response: {
           200: z.object({ message: z.string() }),
+          400: ErrorSchema,
         },
         tags: ['MFA'],
         security: [{ bearerAuth: [] }],
       },
     }, async (request, reply) => {
+      if (!(await passwordMatches(request.tenantContext!.userId, request.body.password))) {
+        reply.code(400).send({ error: 'Password is incorrect' });
+        return;
+      }
       await fastify.pg.query(
         `UPDATE "user" SET mfa_enabled = false, mfa_methods = '[]'::jsonb, recovery_codes = '{}', updated_at = NOW() WHERE id = $1`,
         [request.tenantContext!.userId]
@@ -947,32 +999,49 @@ export async function identityRoutes(fastify: any) {
     });
 
     // Removing one security key. With no second factor left, MFA is off and the recovery codes go.
+    // Removing one security key, with the password again.
     fastify.delete('/me/mfa/webauthn/:keyId', {
       schema: {
         params: WebAuthnKeyParams,
-        response: { 200: z.object({ enabled: z.boolean() }), 404: ErrorSchema },
+        body: PasswordAgainSchema,
+        response: { 200: z.object({ enabled: z.boolean() }), 400: ErrorSchema, 404: ErrorSchema },
         tags: ['MFA'],
         security: [{ bearerAuth: [] }],
       },
     }, async (request, reply) => {
       const userId = request.tenantContext!.userId;
-      const methods: StoredMfaMethod[] = (await fastify.pg.system.query('SELECT mfa_methods FROM "user" WHERE id = $1', [userId])).rows[0]?.mfa_methods ?? [];
-      const kept = methods.filter((m) => !(m.type === 'webauthn' && m.id === request.params.keyId));
-      if (kept.length === methods.length) {
+      if (!(await passwordMatches(userId, request.body.password))) {
+        reply.code(400).send({ error: 'Password is incorrect' });
+        return;
+      }
+      const result = await dropFactors(request, userId, (m) => m.type === 'webauthn' && m.id === request.params.keyId, 'webauthn_removed');
+      if (!result) {
         reply.code(404).send({ error: 'Security key not found' });
         return;
       }
-      const enabled = kept.some((m) => m.confirmed);
-      await fastify.pg.system.query(
-        `UPDATE "user" SET mfa_methods = $1::jsonb, mfa_enabled = $2,
-           recovery_codes = CASE WHEN $2 THEN recovery_codes ELSE '{}' END, updated_at = NOW()
-         WHERE id = $3`,
-        [JSON.stringify(kept), enabled, userId]
-      );
-      await recordAuthEvent(fastify, request, {
-        action: 'auth.mfa_change', userId, result: 'SUCCESS', metadata: { change: 'webauthn_removed', mfaEnabled: enabled },
-      });
-      reply.send({ enabled });
+      reply.send(result);
+    });
+
+    // Removing the authenticator app (and a set-up never finished), with the password again.
+    fastify.delete('/me/mfa/totp', {
+      schema: {
+        body: PasswordAgainSchema,
+        response: { 200: z.object({ enabled: z.boolean() }), 400: ErrorSchema, 404: ErrorSchema },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const userId = request.tenantContext!.userId;
+      if (!(await passwordMatches(userId, request.body.password))) {
+        reply.code(400).send({ error: 'Password is incorrect' });
+        return;
+      }
+      const result = await dropFactors(request, userId, (m) => m.type === 'totp', 'totp_removed');
+      if (!result) {
+        reply.code(404).send({ error: 'No authenticator app is set up' });
+        return;
+      }
+      reply.send(result);
     });
 
     // ==================== User management (tenant_admin+) ====================
