@@ -177,6 +177,26 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
       }
     );
 
+    const settlementSelect = `
+      SELECT d.*, d.${s.number} AS number, d.${s.date} AS date, d.${s.partyColumn} AS party_id, p.name AS party_name,
+             COALESCE((SELECT SUM(a.realized_fx) FROM ${s.allocation} a WHERE a.${s.settlementColumn} = d.id), 0) AS realized_fx,
+             (SELECT json_agg(json_build_object('invoiceId', i.id, 'invoiceNumber', i.invoice_number, 'amount', a.amount::text, 'realizedFx', a.realized_fx::text)
+                     ORDER BY i.invoice_number)
+              FROM ${s.allocation} a JOIN ${s.invoice} i ON i.id = a.invoice_id WHERE a.${s.settlementColumn} = d.id) AS allocations
+      FROM ${s.settlement} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}`;
+
+    // One receipt (ar) or payment (ap) with its allocations: for its printed voucher.
+    fastify.get(
+      `/entities/:entityId/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}/:id`,
+      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      async (request, reply) => {
+        const { entityId, id } = parseRequest(DocumentParams, request.params);
+        const found = await fastify.pg.query(`${settlementSelect} WHERE d.id = $1 AND d.legal_entity_id = $2`, [id, entityId]);
+        if (found.rows.length === 0) return reply.code(404).send({ error: kind === 'ar' ? 'Receipt not found' : 'Payment not found' });
+        return settlementOut(found.rows[0]);
+      }
+    );
+
     // Receipts (ar) or payments (ap), newest first, with their allocations.
     fastify.get(
       `/entities/:entityId/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}`,
@@ -192,12 +212,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
         }
         params.push(query.limit + 1);
         const rows = (await fastify.pg.query(
-          `SELECT d.*, d.${s.number} AS number, d.${s.date} AS date, d.${s.partyColumn} AS party_id, p.name AS party_name,
-                  COALESCE((SELECT SUM(a.realized_fx) FROM ${s.allocation} a WHERE a.${s.settlementColumn} = d.id), 0) AS realized_fx,
-                  (SELECT json_agg(json_build_object('invoiceId', i.id, 'invoiceNumber', i.invoice_number, 'amount', a.amount::text, 'realizedFx', a.realized_fx::text)
-                          ORDER BY i.invoice_number)
-                   FROM ${s.allocation} a JOIN ${s.invoice} i ON i.id = a.invoice_id WHERE a.${s.settlementColumn} = d.id) AS allocations
-           FROM ${s.settlement} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
+          `${settlementSelect}
            WHERE ${where.join(' AND ')}
            ORDER BY d.${s.date} DESC, d.created_at DESC, d.id DESC LIMIT $${params.length}`,
           params

@@ -943,3 +943,17 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
   .print-only { display: block; }
   .ageing-summary { display: none; }
 }
+
+/* Receipt voucher (app/ar/receipts/print): half a page, on the invoice sheet. */
+.receipt-sheet { min-height: 0; }
+.receipt-title { text-align: end; }
+.receipt-amount { margin: 20px 0; padding: 14px 18px; border: 2px solid #111827; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.receipt-amount .invoice-label { margin: 0; }
+.receipt-amount-value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.receipt-facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; margin: 0; }
+.receipt-facts dt { color: #6b7280; }
+.receipt-facts dd { margin: 0; padding-bottom: 10px; border-bottom: 1px dotted #d1d5db; }
+.receipt-settles { margin: 0; padding: 0; list-style: none; }
+.receipt-settles bdi, .receipt-facts dd > div > bdi { font-variant-numeric: tabular-nums; font-weight: 600; }
+.receipt-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; }
+.receipt-signatures div { padding-top: 8px; border-top: 1px solid #111827; color: #4b5563; font-size: 12px; }

@@ -62,6 +62,7 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
   let customerId: string;
   let supplierId: string;
   let bank: string;
+  let firstReceipt: string;
 
   const statement = async (path: string, query: string, token = approver) =>
     call(app, 'GET', `/entities/${T.entityId}/${path}/statement?${query}`, { token });
@@ -124,10 +125,11 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
         },
       });
       expect(res.status).toBe(201);
+      return res.body.id as string;
     };
 
     const a = await invoice('ar', 'INV-A', '2026-12-01', '2026-12-02', 'USD', 100);
-    await receive('R-1', '2026-12-03', 60, [{ invoiceId: a, amount: 60 }]);
+    firstReceipt = await receive('R-1', '2026-12-03', 60, [{ invoiceId: a, amount: 60 }]);
     await invoice('ar', 'INV-B', '2026-12-10', '2026-12-31', 'USD', 200);
     await receive('R-2', '2026-12-12', 30, []);
     await receive('R-3', '2026-12-20', 40, [{ invoiceId: a, amount: 40 }]);
@@ -196,6 +198,19 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
     const suppliers = await call(app, 'GET', `/entities/${T.entityId}/suppliers/ageing?asOf=2026-12-31`, { token: approver });
     expect(suppliers.body.rows).toEqual([expect.objectContaining({ partyId: supplierId, currency: 'USD', days1to30: '40.0000', total: '40.0000' })]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/customers/ageing`, { token: outsider })).status).toBeGreaterThanOrEqual(403);
+  });
+
+  it('reads one receipt with what it settled, for its voucher', async () => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/ar-receipts/${firstReceipt}`, { token: approver });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      id: firstReceipt, number: 'R-1', partyId: customerId, partyName: 'Cedar Foods', date: '2026-12-03', currency: 'USD',
+      amount: '60.0000', unapplied: '0.0000', paymentMethod: 'BANK_TRANSFER', reference: 'REF-R-1',
+      allocations: [expect.objectContaining({ invoiceNumber: 'INV-A', amount: '60.0000' })],
+    });
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ar-receipts/${randomUUID()}`, { token: approver })).status).toBe(404);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ap-payments/${firstReceipt}`, { token: approver })).status).toBe(404);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ar-receipts/${firstReceipt}`, { token: outsider })).status).toBeGreaterThanOrEqual(403);
   });
 
   it('refuses a range that ends before it starts, and another tenant', async () => {

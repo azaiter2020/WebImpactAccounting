@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Settlement } from './ar-ap';
+import { getReceipt, receiptDocument, receiptPrintHref } from './receipt-print';
+
+const receipt = (over: Partial<Settlement> = {}): Settlement => ({
+  id: 'r1', number: 'RC-7', partyId: 'c1', partyName: 'Cedar Foods', date: '2026-12-14', currency: 'USD',
+  amount: '1500.0000', unapplied: '0.0000', paymentMethod: 'CHEQUE', reference: 'CHQ 0042', exchangeRate: null,
+  realizedFx: '0.0000', journalId: 'j1', createdAt: '2026-12-14T09:00:00Z',
+  allocations: [
+    { invoiceId: 'i1', invoiceNumber: 'INV-1', amount: '1000.0000', realizedFx: '0' },
+    { invoiceId: 'i2', invoiceNumber: 'INV-2', amount: '500.0000', realizedFx: '0' },
+  ],
+  ...over,
+});
+const seller = { name: 'Integration', legalName: 'Integration Entity SAL', taxId: '12345' };
+const payer = { id: 'c1', code: 'C1', name: 'Cedar Foods', name_ar: 'أغذية الأرز', tax_id: '998' };
+
+describe('receiptDocument', () => {
+  it('says how much, from whom, how, and which invoices it paid', () => {
+    expect(receiptDocument(receipt(), seller, payer)).toEqual({
+      number: 'RC-7', date: '2026-12-14', currency: 'USD', amount: '1,500.00', method: 'Cheque', reference: 'CHQ 0042',
+      seller: { name: 'Integration Entity SAL', details: ['Tax number: 12345'] },
+      payer: { name: 'Cedar Foods', details: ['Tax number: 998'] },
+      settles: [{ invoice: 'INV-1', amount: '1,000.00' }, { invoice: 'INV-2', amount: '500.00' }],
+      onAccount: null,
+    });
+  });
+
+  it('shows what was kept on account, in Arabic with the Arabic names', () => {
+    const doc = receiptDocument(receipt({ unapplied: '250.0000', allocations: [], reference: ' ', paymentMethod: 'CASH' }), seller, payer, 'ar');
+    expect(doc).toMatchObject({ onAccount: '250.00', settles: [], reference: null, method: 'نقداً' });
+    expect(doc.payer.name).toBe('أغذية الأرز');
+  });
+
+  it('falls back to the name on the receipt when the customer is not listed', () => {
+    expect(receiptDocument(receipt(), { name: 'Shop', legalName: '' }, null).payer).toEqual({ name: 'Cedar Foods', details: [] });
+    expect(receiptDocument(receipt(), { name: 'Shop', legalName: '' }, null).seller.name).toBe('Shop');
+  });
+});
+
+describe('getReceipt', () => {
+  it('reads one receipt, and passes on a refusal', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(receipt())))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Receipt not found' }), { status: 404 }));
+    expect((await getReceipt('tok', 'e1', 'r1', fetcher)).number).toBe('RC-7');
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ar-receipts/r1');
+    await expect(getReceipt('tok', 'e1', 'nope', fetcher)).rejects.toThrow('Receipt not found');
+    expect(receiptPrintHref('a b')).toBe('/ar/receipts/print?id=a%20b');
+  });
+});

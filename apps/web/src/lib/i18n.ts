@@ -2576,6 +2576,20 @@ const en = {
   'age.statement': 'Statement',
   'age.ar.inCredit': 'Customers have paid more than they owe',
   'age.ap.inCredit': 'More paid to suppliers than owed',
+  'rcpt.title': 'Receipt',
+  'rcpt.back': 'Back to receipts',
+  'rcpt.none': 'Choose a receipt to print.',
+  'rcpt.loading': 'Loading the receipt…',
+  'rcpt.amount': 'Amount received',
+  'rcpt.from': 'Received from',
+  'rcpt.method': 'Paid by',
+  'rcpt.reference': 'Reference',
+  'rcpt.for': 'In payment of',
+  'rcpt.invoice': 'Invoice {number}:',
+  'rcpt.onAccount': 'Kept on account:',
+  'rcpt.nothingApplied': 'Kept on account',
+  'rcpt.receivedBy': 'Received by',
+  'rcpt.signature': 'Signature',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -5109,6 +5123,20 @@ const ar: Record<MessageKey, string> = {
   'age.statement': 'كشف الحساب',
   'age.ar.inCredit': 'دفع العملاء أكثر مما عليهم',
   'age.ap.inCredit': 'المدفوع للموردين أكثر من المستحق لهم',
+  'rcpt.title': 'سند قبض',
+  'rcpt.back': 'العودة إلى المقبوضات',
+  'rcpt.none': 'اختر سند قبض لطباعته.',
+  'rcpt.loading': 'جارٍ تحميل سند القبض…',
+  'rcpt.amount': 'المبلغ المقبوض',
+  'rcpt.from': 'استلمنا من',
+  'rcpt.method': 'طريقة الدفع',
+  'rcpt.reference': 'المرجع',
+  'rcpt.for': 'وذلك عن',
+  'rcpt.invoice': 'الفاتورة {number}:',
+  'rcpt.onAccount': 'رصيد على الحساب:',
+  'rcpt.nothingApplied': 'رصيد على الحساب',
+  'rcpt.receivedBy': 'المستلم',
+  'rcpt.signature': 'التوقيع',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
