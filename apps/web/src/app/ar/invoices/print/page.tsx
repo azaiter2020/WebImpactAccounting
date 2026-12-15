@@ -6,9 +6,7 @@ import { useEffect, useState } from 'react';
 import { useLocale } from '../../../../components/LocaleProvider';
 import { useSession } from '../../../../components/SessionProvider';
 import { getInvoice, listParties } from '../../../../lib/ar-ap';
-import { getEntity } from '../../../../lib/entities';
-import { invoiceDocument, type InvoiceDocument, type PrintParty, type PrintSeller } from '../../../../lib/invoice-print';
-import { listEntities } from '../../../../lib/session';
+import { invoiceDocument, loadSeller, type InvoiceDocument, type PrintParty } from '../../../../lib/invoice-print';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
@@ -26,20 +24,13 @@ export default function PrintInvoicePage() {
     if (!token || !entityId || !invoiceId) return;
     let current = true;
     (async () => {
-      const [invoice, entities, customers] = await Promise.all([
+      const [invoice, { seller, baseCurrency: base }, customers] = await Promise.all([
         getInvoice(token, entityId, 'ar', invoiceId),
-        listEntities(token),
+        loadSeller(token, entityId),
         listParties(token, entityId, 'ar') as Promise<PrintParty[]>,
       ]);
-      const entity = entities.find((e) => e.id === entityId);
-      // The tax and registration numbers come with the company details, which not everyone may read.
-      const details = await getEntity(token, entityId).catch(() => null);
-      const seller: PrintSeller = {
-        name: entity?.name ?? '', legalName: details?.legalName ?? entity?.legalName ?? '',
-        taxId: details?.taxId ?? null, registrationNumber: details?.registrationNumber ?? null,
-      };
       const buyer = customers.find((c) => c.id === invoice.partyId) ?? null;
-      const baseCurrency = entity?.baseCurrency ?? invoice.currency;
+      const baseCurrency = base ?? invoice.currency;
       if (current) setLoaded({ build: (l) => invoiceDocument(invoice, seller, buyer, baseCurrency, l) });
     })().catch((e: unknown) => { if (current) setError(message(e, 'Unable to load the invoice')); });
     return () => { current = false; };

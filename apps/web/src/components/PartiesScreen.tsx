@@ -1,6 +1,6 @@
 'use client';
 
-import { Contact, Pencil, Plus, Search, Truck } from 'lucide-react';
+import { Contact, FileText, Pencil, Plus, Search, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -9,13 +9,14 @@ import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
-import { can } from '../lib/access';
+import { can, canOpen } from '../lib/access';
 import { KIND_TEXT, type Kind } from '../lib/ar-ap';
 import { formatAmount } from '../lib/amounts';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { screenLabel } from '../lib/navigation';
 import { listEntities } from '../lib/session';
+import { statementHref } from '../lib/statements';
 import {
   PARTY_TEXT, accountLockReason, assignControlAccount, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
   updateParty, updatePartyRequest, type PartyForm, type PartyRecord,
@@ -43,6 +44,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
 
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
+  const canStatement = kind === 'ar' && canOpen('/ar/statement', access);
   const label = (a: Pick<Account, 'code' | 'nameEn' | 'nameAr'>) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
 
   async function load() {
@@ -263,7 +265,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td>{t('party.days', { count: r.payment_term_days })}</td>
                     <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span></td>
-                    <td className="row-actions">{canEdit && (
+                    <td className="row-actions">{canStatement && (
+                      <Link className="icon-button" href={statementHref(r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
+                    )}{canEdit && (
                       <button className="icon-button" type="button" onClick={() => open(r)} title={t('party.edit', { code: r.code })} aria-label={t('party.edit', { code: r.code })}><Pencil size={16} aria-hidden="true" /></button>
                     )}</td>
                   </tr>

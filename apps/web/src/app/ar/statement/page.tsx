@@ -1,0 +1,181 @@
+'use client';
+
+import { ArrowLeft, Printer } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useLocale } from '../../../components/LocaleProvider';
+import { useSession } from '../../../components/SessionProvider';
+import { formatAmount } from '../../../lib/amounts';
+import { listCurrencies, type Currency } from '../../../lib/currencies';
+import { loadSeller, type PrintSeller } from '../../../lib/invoice-print';
+import { localToday } from '../../../lib/periods';
+import {
+  AGE_BUCKETS, AGE_LABEL, getCustomerStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref,
+  type PartyStatement, type StatementRange,
+} from '../../../lib/statements';
+
+const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** A customer's statement of account for a date range: print it, or save it as a PDF from the print dialog. */
+export default function CustomerStatementPage() {
+  const { token, entityId } = useSession();
+  const { locale, t } = useLocale();
+  const [customerId, setCustomerId] = useState<string | null | undefined>(undefined);
+  const [range, setRange] = useState<StatementRange | null>(null);
+  const [draft, setDraft] = useState<StatementRange | null>(null);
+  const [statement, setStatement] = useState<PartyStatement | null>(null);
+  const [seller, setSeller] = useState<PrintSeller | null>(null);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const read = readStatementQuery(globalThis.location.search, localToday(new Date()));
+    setCustomerId(read.customerId);
+    setRange(read.range);
+    setDraft(read.range);
+  }, []);
+
+  useEffect(() => {
+    if (!token || !entityId) return;
+    let current = true;
+    loadSeller(token, entityId).then(({ seller: s }) => { if (current) setSeller(s); }, () => {});
+    listCurrencies(token).then((list) => { if (current) setCurrencies(list); }, () => {});
+    return () => { current = false; };
+  }, [token, entityId]);
+
+  useEffect(() => {
+    if (!token || !entityId || !customerId || !range || rangeProblem(range)) return;
+    let current = true;
+    setError('');
+    getCustomerStatement(token, entityId, customerId, range).then(
+      (s) => { if (current) setStatement(s); },
+      (e: unknown) => { if (current) setError(message(e, 'Unable to load the statement')); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, customerId, range]);
+
+  const problem = draft ? rangeProblem(draft) : null;
+  function apply() {
+    if (!draft || problem || !customerId) return;
+    const next = { ...draft, currency: draft.currency || statement?.currency };
+    globalThis.history.replaceState(null, '', statementHref(customerId, next));
+    setStatement(null);
+    setRange(next);
+  }
+
+  const customerName = statement ? (locale === 'ar' && statement.party.nameAr ? statement.party.nameAr : statement.party.name) : '';
+  const heading = statement ? `${t('stmt.title')} ${customerName} ${statement.to}` : null;
+  useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
+  // Isolated left to right, so a minus sign stays in front of the number in Arabic too.
+  const money = (value: string) => <bdi dir="ltr">{formatAmount(value)}</bdi>;
+  const inCredit = !!statement && statement.closingBalance.trim().startsWith('-') && !isZeroAmount(statement.closingBalance);
+  const sellerDetails = [
+    seller?.taxId ? t('print.taxId', { value: seller.taxId }) : null,
+    seller?.registrationNumber ? t('print.registration', { value: seller.registrationNumber }) : null,
+  ].filter((line): line is string => !!line);
+
+  return (
+    <div className="print-page">
+      <div className="print-toolbar no-print">
+        <Link className="button secondary" href="/ar"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('stmt.back')}</Link>
+        {draft && (
+          <form className="statement-range" onSubmit={(e) => { e.preventDefault(); apply(); }}>
+            <label>{t('stmt.from')} <input type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} /></label>
+            <label>{t('stmt.to')} <input type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} /></label>
+            <label>{t('print.currency')}{' '}
+              <select value={draft.currency ?? statement?.currency ?? ''} onChange={(e) => setDraft({ ...draft, currency: e.target.value })}>
+                {statement && !currencies.some((c) => c.enabled && c.code === statement.currency) && <option value={statement.currency}>{statement.currency}</option>}
+                {currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
+              </select>
+            </label>
+            <button className="button secondary" type="submit" disabled={!!problem}>{t('stmt.show')}</button>
+          </form>
+        )}
+        <button className="button" type="button" disabled={!statement} onClick={() => globalThis.print()}>
+          <Printer size={16} aria-hidden="true" /> {t('print.print')}
+        </button>
+      </div>
+
+      {problem && <p className="error no-print" role="alert">{t(problem)}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {customerId === null && <p className="muted">{t('stmt.noCustomer')}</p>}
+      {customerId && !statement && !error && !problem && <p className="muted" role="status">{t('stmt.loading')}</p>}
+
+      {statement && (
+        <article className="invoice-sheet" aria-label={heading ?? undefined}>
+          <header className="invoice-head">
+            <div>
+              <div className="invoice-seller">{seller?.legalName || seller?.name}</div>
+              {sellerDetails.map((line) => <div key={line} className="invoice-muted">{line}</div>)}
+            </div>
+            <h1 className="invoice-title">{t('stmt.title')}</h1>
+          </header>
+
+          <section className="invoice-parties">
+            <div>
+              <div className="invoice-label">{t('stmt.customer')}</div>
+              <div className="invoice-buyer">{customerName}</div>
+              {statement.party.taxId && <div className="invoice-muted">{t('print.taxId', { value: statement.party.taxId })}</div>}
+              {statement.party.email && <div className="invoice-muted"><bdi>{statement.party.email}</bdi></div>}
+              {statement.party.phone && <div className="invoice-muted"><bdi>{statement.party.phone}</bdi></div>}
+            </div>
+            <dl className="invoice-facts">
+              <dt>{t('stmt.account')}</dt><dd><bdi>{statement.party.code}</bdi></dd>
+              <dt>{t('stmt.period')}</dt><dd><bdi>{statement.from}</bdi> – <bdi>{statement.to}</bdi></dd>
+              <dt>{t('print.currency')}</dt><dd>{statement.currency}</dd>
+              <dt>{t(inCredit ? 'stmt.inCredit' : 'stmt.balanceDue')}</dt><dd><bdi dir="ltr">{formatAmount(statement.closingBalance)} {statement.currency}</bdi></dd>
+            </dl>
+          </section>
+
+          <table className="invoice-lines">
+            <thead>
+              <tr>
+                <th>{t('stmt.date')}</th><th>{t('stmt.document')}</th><th>{t('stmt.details')}</th>
+                <th className="number">{t('stmt.invoiced')}</th><th className="number">{t('stmt.paid')}</th><th className="number">{t('stmt.balance')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="statement-carried">
+                <td><bdi>{statement.from}</bdi></td><td colSpan={4}>{t('stmt.opening')}</td><td className="number">{money(statement.openingBalance)}</td>
+              </tr>
+              {statement.entries.map((e) => (
+                <tr key={`${e.type}-${e.id}`}>
+                  <td><bdi>{e.date}</bdi></td>
+                  <td>{t(e.type === 'INVOICE' ? 'stmt.invoice' : 'stmt.receipt', { number: e.number })}</td>
+                  <td className="invoice-muted">{e.type === 'INVOICE' ? t('stmt.due', { date: e.dueDate ?? '' }) : (e.reference ?? '')}</td>
+                  <td className="number">{isZeroAmount(e.invoiced) ? '' : money(e.invoiced)}</td>
+                  <td className="number">{isZeroAmount(e.paid) ? '' : money(e.paid)}</td>
+                  <td className="number">{money(e.balance)}</td>
+                </tr>
+              ))}
+              {statement.entries.length === 0 && <tr><td colSpan={6} className="invoice-muted">{t('stmt.nothing')}</td></tr>}
+              <tr className="statement-closing">
+                <td><bdi>{statement.to}</bdi></td><td colSpan={2}>{t('stmt.closing')}</td>
+                <td className="number">{money(statement.totals.invoiced)}</td><td className="number">{money(statement.totals.paid)}</td>
+                <td className="number">{money(statement.closingBalance)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 className="statement-subhead">{t('stmt.ageing', { date: statement.to })}</h2>
+          <table className="invoice-lines statement-ageing">
+            <thead>
+              <tr>
+                {AGE_BUCKETS.map((b) => <th key={b} className="number">{t(AGE_LABEL[b])}</th>)}
+                {!isZeroAmount(statement.ageing.unapplied) && <th className="number">{t('stmt.unapplied')}</th>}
+                <th className="number">{t(inCredit ? 'stmt.inCredit' : 'stmt.balanceDue')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                {AGE_BUCKETS.map((b) => <td key={b} className="number">{money(statement.ageing[b])}</td>)}
+                {!isZeroAmount(statement.ageing.unapplied) && <td className="number"><bdi dir="ltr">−{formatAmount(statement.ageing.unapplied)}</bdi></td>}
+                <td className="number"><strong>{money(statement.ageing.total)}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </article>
+      )}
+    </div>
+  );
+}

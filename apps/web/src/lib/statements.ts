@@ -1,0 +1,87 @@
+/**
+ * A customer's statement of account (API: GET /entities/:id/customers/:id/statement):
+ * the balance brought forward, invoices and receipts with the running balance,
+ * the closing balance, and how old the open amounts are. The page at
+ * app/ar/statement lays it out for printing or saving as a PDF.
+ */
+import type { MessageKey } from './i18n';
+
+type Fetch = typeof fetch;
+
+export type StatementEntry = {
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT';
+  id: string;
+  number: string;
+  date: string;
+  dueDate?: string;
+  reference?: string | null;
+  invoiced: string;
+  paid: string;
+  balance: string;
+};
+
+export const AGE_BUCKETS = ['current', 'days1to30', 'days31to60', 'days61to90', 'over90'] as const;
+export type AgeBucket = (typeof AGE_BUCKETS)[number];
+
+export type PartyStatement = {
+  party: { id: string; code: string; name: string; nameAr: string | null; taxId: string | null; email: string | null; phone: string | null };
+  currency: string;
+  from: string;
+  to: string;
+  openingBalance: string;
+  entries: StatementEntry[];
+  totals: { invoiced: string; paid: string };
+  closingBalance: string;
+  ageing: Record<AgeBucket, string> & { unapplied: string; total: string };
+};
+
+export type StatementRange = { from: string; to: string; currency?: string | undefined };
+
+/** The month so far: from its first day to today. */
+export const defaultRange = (today: string): StatementRange => ({ from: `${today.slice(0, 8)}01`, to: today });
+
+export const AGE_LABEL: Record<AgeBucket, MessageKey> = {
+  current: 'stmt.age.current', days1to30: 'stmt.age.1to30', days31to60: 'stmt.age.31to60', days61to90: 'stmt.age.61to90', over90: 'stmt.age.over90',
+};
+
+/** A problem with the dates typed, or null. */
+export function rangeProblem(range: StatementRange): MessageKey | null {
+  const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
+  if (!valid(range.from) || !valid(range.to)) return 'stmt.badDates';
+  if (range.from > range.to) return 'stmt.backwards';
+  return null;
+}
+
+/** Whether an amount string is zero, whatever its decimals. */
+export const isZeroAmount = (value: string) => /^-?0*(\.0*)?$/.test(value.trim());
+
+export function statementHref(customerId: string, range?: StatementRange): string {
+  const query = new globalThis.URLSearchParams({ customer: customerId });
+  if (range) { query.set('from', range.from); query.set('to', range.to); }
+  if (range?.currency) query.set('currency', range.currency);
+  return `/ar/statement?${query.toString()}`;
+}
+
+/** Reads the page address back: the customer and, when given, the range. */
+export function readStatementQuery(search: string, today: string): { customerId: string | null; range: StatementRange } {
+  const query = new globalThis.URLSearchParams(search);
+  const fallback = defaultRange(today);
+  return {
+    customerId: query.get('customer'),
+    range: { from: query.get('from') ?? fallback.from, to: query.get('to') ?? fallback.to, currency: query.get('currency') ?? undefined },
+  };
+}
+
+export async function getCustomerStatement(token: string, entityId: string, customerId: string, range: StatementRange, fetcher: Fetch = fetch): Promise<PartyStatement> {
+  const query = new globalThis.URLSearchParams({ from: range.from, to: range.to });
+  if (range.currency) query.set('currency', range.currency);
+  const response = await fetcher(
+    `/api/v1/entities/${encodeURIComponent(entityId)}/customers/${encodeURIComponent(customerId)}/statement?${query.toString()}`,
+    { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' },
+  );
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string; issues?: Array<{ message?: string }> } | null;
+    throw new Error(body?.issues?.[0]?.message ?? body?.error ?? 'Unable to load the statement');
+  }
+  return response.json();
+}

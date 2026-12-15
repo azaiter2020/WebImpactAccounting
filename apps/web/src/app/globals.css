@@ -914,3 +914,16 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
   .invoice-watermark { position: fixed; }
   .invoice-draft-note { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Customer statement (app/ar/statement): the same sheet as the invoice. */
+.statement-range { order: 3; flex-basis: 100%; display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.statement-range label { display: grid; gap: 2px; font-size: 12px; color: var(--text-muted); }
+.statement-range input, .statement-range select { height: 36px; }
+.invoice-lines .statement-carried td, .invoice-lines .statement-closing td { font-weight: 600; background: #f9fafb; }
+.invoice-lines .statement-closing td { border-top: 1px solid #111827; border-bottom: 0; }
+.statement-subhead { margin: 28px 0 4px; font-size: 13px; font-weight: 600; color: #374151; }
+.statement-ageing th, .statement-ageing td { width: 1%; }
+.invoice-lines.statement-ageing th { white-space: normal; vertical-align: bottom; }
+@media print {
+  .invoice-lines .statement-carried td, .invoice-lines .statement-closing td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

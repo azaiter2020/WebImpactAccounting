@@ -7,6 +7,8 @@
 import { amountString, formatAmount, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import type { InvoiceDetail, Party } from './ar-ap';
+import { getEntity } from './entities';
+import { listEntities } from './session';
 
 /** The customer as the API lists it (the list carries more than the pickers use). */
 export type PrintParty = Pick<Party, 'id' | 'code' | 'name'> & {
@@ -98,3 +100,16 @@ export function invoiceDocument(invoice: InvoiceDetail, seller: PrintSeller, buy
 
 /** The address of the printable page for one customer invoice. */
 export const invoicePrintHref = (invoiceId: string) => `/ar/invoices/print?id=${encodeURIComponent(invoiceId)}`;
+
+/** The company a printed document comes from, and its currency. Its tax and registration numbers need the company details permission: without it they are left off. */
+export async function loadSeller(token: string, entityId: string): Promise<{ seller: PrintSeller; baseCurrency: string | null }> {
+  const [entities, details] = await Promise.all([listEntities(token), getEntity(token, entityId).catch(() => null)]);
+  const entity = entities.find((e) => e.id === entityId);
+  return {
+    seller: {
+      name: entity?.name ?? details?.name ?? '', legalName: details?.legalName ?? entity?.legalName ?? '',
+      taxId: details?.taxId ?? null, registrationNumber: details?.registrationNumber ?? null,
+    },
+    baseCurrency: entity?.baseCurrency ?? details?.baseCurrency ?? null,
+  };
+}

@@ -1,0 +1,183 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { Money, type MoneyInput } from '@impact-erp/domain';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { parseRequest } from '../../utils/request-validation.js';
+
+/**
+ * A customer's or supplier's statement for a date range, in one currency:
+ * the balance brought forward, each posted invoice and each receipt (or
+ * payment) in the range with the running balance, the balance at the end,
+ * and how old what is still open was on the last day.
+ *
+ * Everything is as of the dates: an invoice counts from its invoice date, a
+ * receipt or payment from its own date, and an allocation from the date of
+ * the receipt or payment that made it. The ageing always adds back to the
+ * closing balance: open invoices by age, less cash not yet applied.
+ */
+
+const Bounds = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  currency: z.string().length(3).toUpperCase().optional(),
+});
+const Params = z.object({ entityId: z.string().uuid(), partyId: z.string().uuid() });
+
+type Side = 'customer' | 'supplier';
+const SHAPE = {
+  customer: {
+    path: 'customers', party: 'customer', invoice: 'ar_invoice', partyColumn: 'customer_id', read: 'ar.invoice.read',
+    settlement: 'ar_receipt', number: 'receipt_number', date: 'receipt_date', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id',
+    settlementType: 'RECEIPT',
+  },
+  supplier: {
+    path: 'suppliers', party: 'supplier', invoice: 'ap_invoice', partyColumn: 'supplier_id', read: 'ap.invoice.read',
+    settlement: 'ap_payment', number: 'payment_number', date: 'payment_date', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id',
+    settlementType: 'PAYMENT',
+  },
+} as const;
+
+export type StatementDocument = {
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT';
+  id: string;
+  number: string;
+  date: string;
+  /** Invoices only. */
+  dueDate?: string;
+  reference?: string | null;
+  /** What it added to the balance (an invoice) or took off it (a receipt or payment). */
+  invoiced: MoneyInput;
+  paid: MoneyInput;
+};
+
+export type StatementEntry = Omit<StatementDocument, 'invoiced' | 'paid'> & { invoiced: string; paid: string; balance: string };
+
+const str = (m: MoneyInput) => Money.toString(m);
+
+/** The documents in date order (an invoice before a receipt on the same day), each with the balance after it. */
+export function statementEntries(opening: MoneyInput, documents: StatementDocument[]): { entries: StatementEntry[]; closing: string } {
+  const ordered = [...documents].sort((a, b) =>
+    a.date.localeCompare(b.date) || (a.type === 'INVOICE' ? 0 : 1) - (b.type === 'INVOICE' ? 0 : 1) || a.number.localeCompare(b.number));
+  let balance = Money.orZero(opening);
+  const entries = ordered.map((d) => {
+    balance = Money.sub(Money.add(balance, d.invoiced), d.paid);
+    return { ...d, invoiced: str(d.invoiced), paid: str(d.paid), balance: str(balance) };
+  });
+  return { entries, closing: str(balance) };
+}
+
+export const AGE_BUCKETS = ['current', 'days1to30', 'days31to60', 'days61to90', 'over90'] as const;
+export type AgeBucket = (typeof AGE_BUCKETS)[number];
+
+const DAY_MS = 86_400_000;
+const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+
+/** Not yet due (or due that day), then by days past due. */
+export function ageBucket(dueDate: string, asOf: string): AgeBucket {
+  const late = dayNumber(asOf) - dayNumber(dueDate);
+  if (late <= 0) return 'current';
+  if (late <= 30) return 'days1to30';
+  if (late <= 60) return 'days31to60';
+  if (late <= 90) return 'days61to90';
+  return 'over90';
+}
+
+export type Ageing = Record<AgeBucket, string> & { unapplied: string; total: string };
+
+/** Open invoice amounts by age; whatever the closing balance is short of them is cash received but not applied. */
+export function ageing(open: Array<{ dueDate: string; open: MoneyInput }>, closing: MoneyInput, asOf: string): Ageing {
+  const sums = Object.fromEntries(AGE_BUCKETS.map((b) => [b, Money.orZero(0)])) as Record<AgeBucket, ReturnType<typeof Money.orZero>>;
+  for (const invoice of open) {
+    const bucket = ageBucket(invoice.dueDate, asOf);
+    sums[bucket] = Money.add(sums[bucket], invoice.open);
+  }
+  const openTotal = Money.sum(AGE_BUCKETS.map((b) => sums[b]));
+  return {
+    ...(Object.fromEntries(AGE_BUCKETS.map((b) => [b, str(sums[b])])) as Record<AgeBucket, string>),
+    unapplied: str(Money.sub(openTotal, closing)),
+    total: str(closing),
+  };
+}
+
+const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+const monthStart = (date: string) => `${date.slice(0, 8)}01`;
+
+export async function partyStatementRoutes(fastify: FastifyInstance) {
+  for (const side of ['customer', 'supplier'] as Side[]) {
+    const s = SHAPE[side];
+    fastify.get(
+      `/entities/:entityId/${s.path}/:partyId/statement`,
+      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      async (request, reply) => {
+        const { entityId, partyId } = parseRequest(Params, request.params);
+        const bounds = parseRequest(Bounds, request.query ?? {});
+        const to = bounds.to ?? new Date().toISOString().slice(0, 10);
+        const from = bounds.from ?? monthStart(to);
+        if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return reply.code(400).send({ error: 'Give real dates' });
+        if (from > to) return reply.code(400).send({ error: 'The statement must start on or before its last day' });
+
+        const party = (await fastify.pg.query(
+          `SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, e.base_currency
+           FROM ${s.party} p JOIN legal_entity e ON e.id = p.legal_entity_id
+           WHERE p.id = $1 AND p.legal_entity_id = $2`,
+          [partyId, entityId]
+        )).rows[0];
+        if (!party) return reply.code(404).send({ error: `${side === 'customer' ? 'Customer' : 'Supplier'} not found` });
+        const currency: string = bounds.currency ?? party.currency ?? String(party.base_currency).trim();
+
+        const args = [partyId, entityId, currency, from, to];
+        const opening = (await fastify.pg.query(
+          `SELECT
+             COALESCE((SELECT SUM(total_amount) FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                        AND status <> 'DRAFT' AND invoice_date < $4::date), 0)
+           - COALESCE((SELECT SUM(amount) FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                        AND status = 'POSTED' AND ${s.date} < $4::date), 0) AS opening`,
+          args.slice(0, 4)
+        )).rows[0].opening;
+        const invoices = (await fastify.pg.query(
+          `SELECT id, invoice_number AS number, invoice_date AS date, due_date, total_amount
+           FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+             AND status <> 'DRAFT' AND invoice_date BETWEEN $4::date AND $5::date`,
+          args
+        )).rows;
+        const settlements = (await fastify.pg.query(
+          `SELECT id, ${s.number} AS number, ${s.date} AS date, reference, amount
+           FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+             AND status = 'POSTED' AND ${s.date} BETWEEN $4::date AND $5::date`,
+          args
+        )).rows;
+        // What each invoice still had open on the last day: allocations count from their receipt's or payment's date.
+        const open = (await fastify.pg.query(
+          `SELECT i.due_date, i.total_amount - COALESCE((
+              SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
+              WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $4::date), 0) AS open
+           FROM ${s.invoice} i WHERE i.${s.partyColumn} = $1 AND i.legal_entity_id = $2 AND i.currency = $3
+             AND i.status <> 'DRAFT' AND i.invoice_date <= $4::date`,
+          [partyId, entityId, currency, to]
+        )).rows.filter((r) => !Money.isZero(r.open));
+
+        const { entries, closing } = statementEntries(opening, [
+          ...invoices.map((r): StatementDocument => ({
+            type: 'INVOICE', id: r.id, number: r.number, date: day(r.date), dueDate: day(r.due_date), invoiced: r.total_amount, paid: 0,
+          })),
+          ...settlements.map((r): StatementDocument => ({
+            type: s.settlementType, id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: 0, paid: r.amount,
+          })),
+        ]);
+        return {
+          party: { id: party.id, code: party.code, name: party.name, nameAr: party.name_ar, taxId: party.tax_id, email: party.email, phone: party.phone },
+          currency, from, to,
+          openingBalance: str(opening),
+          entries,
+          totals: {
+            invoiced: str(Money.sum(invoices.map((r) => r.total_amount))),
+            paid: str(Money.sum(settlements.map((r) => r.amount))),
+          },
+          closingBalance: closing,
+          ageing: ageing(open.map((r) => ({ dueDate: day(r.due_date), open: r.open })), closing, to),
+        };
+      }
+    );
+  }
+}
