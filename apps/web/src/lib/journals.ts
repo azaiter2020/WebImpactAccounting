@@ -7,6 +7,7 @@
 
 import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
+import type { StructureKind } from './structure';
 import { RATE_SCALE, SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
@@ -66,6 +67,11 @@ export type JournalLine = {
   exchangeRate: number;
   /** Null on lines a document posted without one. */
   description: string | null;
+  /** The branch, department, cost and profit centre the line is tagged with, if any. */
+  branchId?: string | null;
+  departmentId?: string | null;
+  costCenterId?: string | null;
+  profitCenterId?: string | null;
 };
 
 export type Journal = {
@@ -284,7 +290,28 @@ export function describeSource(source: string, locale: Locale = 'en'): string {
  * `base` puts a line in the entity's own currency instead (rate 1), e.g. for a
  * rounding difference or a cost booked in the entity's currency.
  */
-export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean };
+export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean; dimensions: LineDimensions };
+
+/** The dimensions a line can be tagged with, in the order the form shows them, and the structure list each comes from. */
+export const LINE_DIMENSIONS = [
+  { field: 'branchId', kind: 'branches' },
+  { field: 'departmentId', kind: 'departments' },
+  { field: 'costCenterId', kind: 'cost_centers' },
+  { field: 'profitCenterId', kind: 'profit_centers' },
+] as const satisfies ReadonlyArray<{ field: string; kind: StructureKind }>;
+export type DimensionField = (typeof LINE_DIMENSIONS)[number]['field'];
+/** A line's dimensions as chosen: an id, or '' for none. */
+export type LineDimensions = Record<DimensionField, string>;
+export const noDimensions = (): LineDimensions => ({ branchId: '', departmentId: '', costCenterId: '', profitCenterId: '' });
+
+/** The dimensions a stored line carries, as the form holds them. */
+export function lineDimensions(line: Pick<JournalLine, DimensionField>): LineDimensions {
+  return { branchId: line.branchId ?? '', departmentId: line.departmentId ?? '', costCenterId: line.costCenterId ?? '', profitCenterId: line.profitCenterId ?? '' };
+}
+
+/** Whether any line of the journal is tagged with a dimension. */
+export const hasDimensions = (lines: Array<Pick<JournalLine, DimensionField>>) =>
+  lines.some((l) => LINE_DIMENSIONS.some(({ field }) => Boolean(l[field])));
 
 /** The journal as typed. `currency` is the journal's currency; `rate` is ignored when it is the entity's own. */
 export type JournalForm = { accountingDate: string; description: string; currency: string; rate: string; lines: LineForm[] };
@@ -304,13 +331,17 @@ export type JournalRequest = {
     currency: string;
     exchangeRate: number;
     description: string;
+    branchId?: string;
+    departmentId?: string;
+    costCenterId?: string;
+    profitCenterId?: string;
   }>;
 };
 
 let lineKey = 0;
 export function emptyLine(base = false): LineForm {
   lineKey += 1;
-  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base };
+  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base, dimensions: noDimensions() };
 }
 
 export function newJournalForm(today: string, functionalCurrency: string): JournalForm {
@@ -353,6 +384,7 @@ export function journalForm(journal: Journal): JournalForm {
         debit: debit ? numberText(debit, SCALE) : '',
         credit: credit ? numberText(credit, SCALE) : '',
         description: l.description ?? '',
+        dimensions: lineDimensions(l),
       };
     }),
   };
@@ -456,6 +488,7 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
         currency: a.foreign ? form.currency : functionalCurrency,
         exchangeRate: a.foreign && foreignJournal ? Number(rateString(rate)) : 1,
         description: line.description.trim() || description,
+        ...Object.fromEntries(LINE_DIMENSIONS.filter(({ field }) => line.dimensions[field]).map(({ field }) => [field, line.dimensions[field]])),
       };
     }),
   };

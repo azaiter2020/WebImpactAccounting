@@ -102,6 +102,11 @@ export function sortItems(items: StructureItem[]): StructureItem[] {
     || (a.code ?? a.name).localeCompare(b.code ?? b.name, 'en', { numeric: true }));
 }
 
+/** What a record can be tagged with: the active items, and the one it already has even if retired since. */
+export function activeChoices(items: StructureItem[], current: string): StructureItem[] {
+  return sortItems(items.filter((i) => i.isActive || i.id === current));
+}
+
 const base = (entityId: string, kind: StructureKind) => `/api/v1/entities/${encodeURIComponent(entityId)}/${kind}`;
 const headers = (token: string | null, json = false): Record<string, string> => ({
   ...(token ? { Authorization: `Bearer ${token}` } : {}),

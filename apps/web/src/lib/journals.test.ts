@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
-  VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
+  VersionConflictError, createJournal, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
   journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
@@ -238,6 +238,19 @@ describe('the journal form', () => {
         { accountId: 'rev', creditFunc: 1150, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
       ],
     });
+  });
+
+  it('keeps a line\'s branch and dimensions through editing, and sends only the ones chosen', () => {
+    const tagged = journal({ lines: [{ ...journal().lines[0]!, branchId: 'br1', costCenterId: 'cc1', departmentId: null }, journal().lines[1]!] });
+    expect(hasDimensions(tagged.lines)).toBe(true);
+    expect(hasDimensions(journal().lines)).toBe(false);
+    const f = journalForm(tagged);
+    expect(f.lines[0]!.dimensions).toEqual({ branchId: 'br1', departmentId: '', costCenterId: 'cc1', profitCenterId: '' });
+    f.lines[1]!.dimensions.profitCenterId = 'pc1';
+    const lines = journalRequest(f, 'USD').lines;
+    expect(lines[0]).toMatchObject({ branchId: 'br1', costCenterId: 'cc1' });
+    expect(lines[0]).not.toHaveProperty('departmentId');
+    expect(lines[1]).toEqual({ accountId: 'a2', creditFunc: 1250.5, currency: 'USD', exchangeRate: 1, description: 'Paid', profitCenterId: 'pc1' });
   });
 });
 

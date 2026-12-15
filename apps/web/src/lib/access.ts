@@ -117,6 +117,8 @@ export const ACTION_PERMISSIONS = {
   readBudgets: 'budget.read',
   manageBudgets: 'budget.manage',
   approveBudgets: 'budget.approve',
+  readBranches: 'organization.branch.read',
+  readDimensions: 'organization.dimension.read',
   addBranch: 'organization.branch.create',
   editBranch: 'organization.branch.update',
   addDimension: 'organization.dimension.create',

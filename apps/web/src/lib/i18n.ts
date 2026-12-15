@@ -2432,6 +2432,11 @@ const en = {
   'str.reactivated': 'Reactivated {name}.',
   'str.err.load': 'The list could not be loaded.',
   'str.err.save': 'It could not be saved.',
+  'jr.dim.branches': 'Branch',
+  'jr.dim.departments': 'Department',
+  'jr.dim.cost_centers': 'Cost centre',
+  'jr.dim.profit_centers': 'Profit centre',
+  'jr.dim.retired': 'retired',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -4821,6 +4826,11 @@ const ar: Record<MessageKey, string> = {
   'str.reactivated': 'أُعيد تفعيل {name}.',
   'str.err.load': 'تعذّر تحميل القائمة.',
   'str.err.save': 'تعذّر الحفظ.',
+  'jr.dim.branches': 'الفرع',
+  'jr.dim.departments': 'القسم',
+  'jr.dim.cost_centers': 'مركز التكلفة',
+  'jr.dim.profit_centers': 'مركز الربح',
+  'jr.dim.retired': 'متوقف',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

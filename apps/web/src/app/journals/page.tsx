@@ -1,19 +1,19 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
-import { can } from '../../lib/access';
+import { can, type Access } from '../../lib/access';
 import { amountString, formatAmount } from '../../lib/amounts';
 import { listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
-  JOURNAL_STATUSES, VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
+  JOURNAL_STATUSES, LINE_DIMENSIONS, VersionConflictError, hasDimensions, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals,
   getJournal, journalAction, lineAmounts, suggestRate, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
   reverseJournal, updateJournal,
   type Journal, type JournalFilter, type JournalForm, type JournalSummary, type LineForm, type SuggestedRate, type WorkflowAction,
@@ -21,6 +21,33 @@ import {
 import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
+import { activeChoices, itemName, listStructure, type StructureItem, type StructureKind } from '../../lib/structure';
+
+/** The company's branches and dimensions, by kind; a kind the user may not read, or that failed to load, is left out. */
+type Dimensions = Partial<Record<StructureKind, StructureItem[]>>;
+
+async function loadDimensions(token: string, entityId: string, access: Access | null): Promise<Dimensions> {
+  const lists = await Promise.all(LINE_DIMENSIONS.map(async ({ kind }) => {
+    if (!can(access, kind === 'branches' ? 'readBranches' : 'readDimensions')) return null;
+    try {
+      return [kind, await listStructure(token, entityId, kind)] as const;
+    } catch {
+      return null;
+    }
+  }));
+  return Object.fromEntries(lists.filter((l) => l !== null));
+}
+
+/** "Branch: Beirut · Cost centre: CC-100 Finance desk" for a stored line, or '' when it has none. */
+function dimensionText(line: Journal['lines'][number], dimensions: Dimensions | null, locale: Locale, t: Translate): string {
+  return LINE_DIMENSIONS.flatMap(({ field, kind }) => {
+    const id = line[field];
+    if (!id) return [];
+    const found = dimensions?.[kind]?.find((i) => i.id === id);
+    const name = found ? [found.code, itemName(found, locale)].filter(Boolean).join(' ') : '…';
+    return [`${t(`jr.dim.${kind}`)}: ${name}`];
+  }).join(' · ');
+}
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -54,6 +81,7 @@ export default function JournalsPage() {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
   const [currencies, setCurrencies] = useState<Currency[] | null>(null);
+  const [dimensions, setDimensions] = useState<Dimensions | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,6 +115,14 @@ export default function JournalsPage() {
     listAccounts(token, entityId).then((list) => { if (current) setAccounts(list); }, () => { /* Then the English names stay. */ });
     return () => { current = false; };
   }, [locale, accounts, token, entityId]);
+
+  // A journal whose lines are tagged shows the names: load the lists once.
+  useEffect(() => {
+    if (dimensions || !selected || !hasDimensions(selected.lines) || !entityId) return;
+    let current = true;
+    loadDimensions(token, entityId, access).then((found) => { if (current) setDimensions(found); }, () => { /* The tags show as … */ });
+    return () => { current = false; };
+  }, [dimensions, selected, token, entityId, access]);
 
   async function reloadList() {
     const page = await listJournals(token, entityId, filter);
@@ -131,6 +167,7 @@ export default function JournalsPage() {
     try {
       if (!accounts) setAccounts(await listAccounts(token, entityId));
       if (!currencies) setCurrencies(await listCurrencies(token));
+      if (!dimensions) setDimensions(await loadDimensions(token, entityId, access));
       if (currency) return currency;
       const entity = (await listEntities(token)).find((e) => e.id === entityId);
       if (!entity) throw new Error('Unable to find the entity’s currency');
@@ -228,10 +265,10 @@ export default function JournalsPage() {
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        {editor && accounts && currency && currencies && (
+        {editor && accounts && currency && currencies && dimensions && (
           <section className="panel">
             <h2>{editor.kind === 'new' ? t('jr.new') : t('jr.edit', { number: editor.journal.journalNumber })}</h2>
-            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} token={token} busy={busy}
+            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} token={token} busy={busy}
               locale={locale} t={t}
               onChange={(form) => setEditor({ ...editor, form })}
               onSave={() => void save()} onCancel={() => setEditor(null)} />
@@ -239,7 +276,7 @@ export default function JournalsPage() {
         )}
 
         {selected && !editor && (
-          <JournalDetail journal={selected} access={access} userId={userId} busy={busy} accounts={accounts} locale={locale} t={t}
+          <JournalDetail journal={selected} access={access} userId={userId} busy={busy} accounts={accounts} dimensions={dimensions} locale={locale} t={t}
             onStep={(action, reason) => void step(selected, action, reason)}
             onReverse={(date, reason) => void reverse(selected, date, reason)}
             onEdit={() => void startEdit(selected)}
@@ -312,13 +349,15 @@ function FilterForm({ filter, locale, t, onChange }: { filter: JournalFilter; lo
 
 type Prompt = { kind: 'reject' | 'cancel' | 'reverse' | 'post'; reason: string; date: string };
 
-function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onStep, onReverse, onEdit, onOpen, onClose, files }: {
+function JournalDetail({ journal, access, userId, busy, accounts, dimensions, locale, t, onStep, onReverse, onEdit, onOpen, onClose, files }: {
   journal: Journal;
   access: Parameters<typeof journalActions>[1];
   userId: string | null;
   busy: boolean;
   /** The chart, when loaded: for the accounts' Arabic names. */
   accounts: Account[] | null;
+  /** The branches and dimensions, when loaded: for the names lines are tagged with. */
+  dimensions: Dimensions | null;
   locale: Locale;
   t: Translate;
   onStep: (action: WorkflowAction, reason?: string) => void;
@@ -395,7 +434,10 @@ function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onS
               <tr key={l.id}>
                 <td>{l.lineNumber}</td>
                 <td><span className="account-code">{l.accountCode}</span> {nameOf(l.accountId, l.accountNameEn)}</td>
-                <td>{l.description}</td>
+                <td>
+                  {l.description}
+                  {hasDimensions([l]) && <span className="line-tags">{dimensionText(l, dimensions, locale, t)}</span>}
+                </td>
                 {foreign && (
                   <td>
                     {l.currency === journal.functionalCurrency
@@ -468,12 +510,14 @@ function JournalDetail({ journal, access, userId, busy, accounts, locale, t, onS
   );
 }
 
-function JournalEditor({ form, accounts, currency, currencies, token, busy, locale, t, onChange, onSave, onCancel }: {
+function JournalEditor({ form, accounts, currency, currencies, dimensions, token, busy, locale, t, onChange, onSave, onCancel }: {
   form: JournalForm;
   accounts: Account[];
   /** The entity's own (functional) currency. */
   currency: string;
   currencies: Currency[];
+  /** The branches and dimensions lines can be tagged with. */
+  dimensions: Dimensions;
   token: string;
   busy: boolean;
   locale: Locale;
@@ -493,6 +537,10 @@ function JournalEditor({ form, accounts, currency, currencies, token, busy, loca
   const showAmount = (scaled: bigint) => formatAmount(amountString(scaled));
   const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
   // The journal's currency first, then the entity's, then the rest.
+  // Only the kinds the company has; a line keeps a tag whose item was retired since.
+  const tagKinds = LINE_DIMENSIONS.filter(({ kind, field }) =>
+    (dimensions[kind] ?? []).some((i) => i.isActive || form.lines.some((l) => l.dimensions[field] === i.id)));
+  const columns = foreign ? 7 : 5;
   const offered = currencies.some((c) => c.code === currency) ? currencies : [{ code: currency, nameEn: currency, isActive: true }, ...currencies];
 
   // Offer the recorded rate for the currency and date; the user can type another.
@@ -571,7 +619,8 @@ function JournalEditor({ form, accounts, currency, currencies, token, busy, loca
               {form.lines.map((line, index) => {
                 const a = lineAmounts(line, form, currency);
                 return (
-                  <tr key={line.key}>
+                  <Fragment key={line.key}>
+                  <tr className={tagKinds.length > 0 ? 'has-tags' : undefined}>
                     <td>
                       <select aria-label={`${t('jr.account')} ${index + 1}`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value })}>
                         <option value="">{t('jr.chooseAccount')}</option>
@@ -609,6 +658,25 @@ function JournalEditor({ form, accounts, currency, currencies, token, busy, loca
                         onClick={() => onChange({ ...form, lines: form.lines.filter((l) => l.key !== line.key) })}>{t('jr.remove')}</button>
                     </td>
                   </tr>
+                  {tagKinds.length > 0 && (
+                    <tr className="line-dims">
+                      <td colSpan={columns}>
+                        {tagKinds.map(({ kind, field }) => (
+                          <label key={field}>
+                            <span>{t(`jr.dim.${kind}`)}</span>
+                            <select aria-label={`${t(`jr.dim.${kind}`)} ${index + 1}`} value={line.dimensions[field]}
+                              onChange={(e) => setLine(line.key, { dimensions: { ...line.dimensions, [field]: e.target.value } })}>
+                              <option value="">—</option>
+                              {activeChoices(dimensions[kind] ?? [], line.dimensions[field]).map((i) => (
+                                <option key={i.id} value={i.id}>{[i.code, itemName(i, locale)].filter(Boolean).join(' ')}{i.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

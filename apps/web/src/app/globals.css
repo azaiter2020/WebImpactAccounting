@@ -393,6 +393,11 @@ tr.inline-row td, tr.inline-row:hover td { background: var(--gray-50); }
 tr.selected td { background: var(--brand-50); }
 tr.muted td { color: var(--gray-400); }
 .journal-lines select, .journal-lines input { width: 100%; min-width: 120px; }
+.journal-lines tr.has-tags td { border-bottom: 0; }
+.journal-lines tr.line-dims td { padding-top: 0; }
+.line-dims td > label { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 16px; font-size: 12px; color: var(--text-muted); }
+.line-dims td > label select { width: auto; min-width: 140px; font-size: 13px; padding-block: 4px; }
+.line-tags { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 
 /* ── Status pills ──────────────────────────────────────────── */
 .status, .state, .step-status {

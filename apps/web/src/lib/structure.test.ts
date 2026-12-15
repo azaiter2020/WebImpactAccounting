@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  changedFields, createBody, departmentAndBelow, departmentChoices, emptyStructureForm, formFromItem, listStructure, sortItems,
+  activeChoices, changedFields, createBody, departmentAndBelow, departmentChoices, emptyStructureForm, formFromItem, listStructure, sortItems,
   structureFormProblem, updateStructureItem, type StructureItem,
 } from './structure';
 
@@ -23,6 +23,11 @@ describe('company structure', () => {
     const onRetired = { ...dept('cc', 'old'), code: 'CC-1' };
     expect(departmentChoices('cost_centers', departments, onRetired).map((d) => d.id)).toContain('old');
     expect(departmentChoices('profit_centers', departments, null)).toEqual([]);
+  });
+
+  it('offers active items to tag a record with, and keeps the one it already has', () => {
+    expect(activeChoices(departments, '').map((d) => d.id)).not.toContain('old');
+    expect(activeChoices(departments, 'old').map((d) => d.id)).toContain('old');
   });
 
   it('checks the form before sending it', () => {
