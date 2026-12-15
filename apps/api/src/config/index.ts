@@ -30,6 +30,14 @@ const EnvSchema = z.object({
 
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
 
+  // WebAuthn (security keys, passkeys; modules/identity/webauthn.ts). A key is bound to
+  // the site it was registered on: WEBAUTHN_RP_ID is that domain (default: CORS_ORIGIN's
+  // host name) and WEBAUTHN_ORIGINS the web addresses allowed to use it, comma-separated
+  // (default: CORS_ORIGIN). Changing the domain later makes registered keys unusable.
+  WEBAUTHN_RP_ID: z.string().min(1).optional(),
+  WEBAUTHN_RP_NAME: z.string().min(1).default('Impact ERP'),
+  WEBAUTHN_ORIGINS: z.string().min(1).optional(),
+
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
   BCRYPT_ROUNDS: z.coerce.number().default(12),

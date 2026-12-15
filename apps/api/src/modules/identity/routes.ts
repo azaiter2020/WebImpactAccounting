@@ -15,6 +15,8 @@ import {
   hashRecoveryCode,
 } from '../../utils/totp.js';
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -55,7 +57,17 @@ const LoginSchema = z.object({
   tenantId: z.guid().optional(),
   mfaCode: z.string().optional(),
   mfaRecoveryCode: z.string().optional(),
+  /** A security key's answer to the webauthnOptions the "MFA required" reply gave (WebAuthn AuthenticationResponseJSON). */
+  webauthnResponse: z.record(z.string(), z.unknown()).optional(),
 });
+
+const WebAuthnOptionsSchema = z.object({ password: z.string() });
+const WebAuthnRegisterSchema = z.object({
+  /** The browser's answer to navigator.credentials.create() (WebAuthn RegistrationResponseJSON). */
+  response: z.record(z.string(), z.unknown()),
+  name: z.string().trim().min(1).max(60),
+});
+const WebAuthnKeyParams = z.object({ keyId: z.string().min(1).max(1400) });
 
 const MfaSetupSchema = z.object({
   type: z.enum(['totp', 'webauthn']),
@@ -88,6 +100,15 @@ const PLATFORM_OPERATOR = 'platform_operator';
 /** Membership status of someone removed from the company (DELETE /users/:id). */
 const REMOVED = 'REMOVED';
 const MAX_FAILED_ATTEMPTS = 5;
+/** Security keys one user can register. */
+const MAX_WEBAUTHN_KEYS = 10;
+
+/** One entry of user.mfa_methods as stored (TOTP or a security key). */
+type StoredMfaMethod = {
+  type?: unknown; id?: unknown; name?: unknown; confirmed?: unknown;
+  confirmedAt?: unknown; createdAt?: unknown; lastUsedAt?: unknown;
+};
+const textOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
 
 /** SQL fragment: the user's role names in tenant $<tenantParam>, as a text[]. */
 const userRolesSql = (tenantParam: number) => `COALESCE((
@@ -267,13 +288,20 @@ export async function identityRoutes(fastify: any) {
             passwordChangeRequired: z.boolean(),
           }),
         }),
-        401: z.object({ error: z.string(), mfaRequired: z.boolean().optional() }),
+        401: z.object({
+          error: z.string(),
+          mfaRequired: z.boolean().optional(),
+          /** The second factors the user has: 'totp', 'webauthn'. */
+          methods: z.array(z.string()).optional(),
+          /** For a user with a security key: what the browser passes to navigator.credentials.get(). */
+          webauthnOptions: z.record(z.string(), z.unknown()).optional(),
+        }),
         403: ErrorSchema,
       },
       tags: ['Auth'],
     },
   }, async (request, reply) => {
-    const { email, password, tenantId, mfaCode, mfaRecoveryCode } = request.body;
+    const { email, password, tenantId, mfaCode, mfaRecoveryCode, webauthnResponse } = request.body;
 
     const result = await fastify.pg.system.query(
       'SELECT id, email, password_hash, mfa_enabled, mfa_methods, recovery_codes, status, profile, locked_until, password_change_required FROM "user" WHERE email = $1',
@@ -340,8 +368,25 @@ export async function identityRoutes(fastify: any) {
           reply.code(401).send({ error: 'Invalid MFA code' });
           return;
         }
+      } else if (webauthnResponse) {
+        const updated = await verifyLogin(fastify.pg.system, user.id, user.mfa_methods, webauthnResponse as unknown as AuthenticationResponseJSON);
+        if (!updated) {
+          await recordFailure();
+          await loginFailed('INVALID_WEBAUTHN');
+          reply.code(401).send({ error: 'Security key not accepted' });
+          return;
+        }
+        // The key's signature counter moves on, so a cloned key is noticed.
+        await fastify.pg.system.query('UPDATE "user" SET mfa_methods = $1::jsonb WHERE id = $2', [JSON.stringify(updated), user.id]);
       } else {
-        reply.code(401).send({ error: 'MFA required', mfaRequired: true });
+        // The password checked out: say which second factors the user has, with a
+        // fresh challenge for their security keys.
+        const methods = [...new Set(((user.mfa_methods || []) as StoredMfaMethod[]).filter((m) => m.confirmed).map((m) => String(m.type)))];
+        const webauthnOptions = await loginOptions(fastify.pg.system, user.id, user.mfa_methods);
+        reply.code(401).send({
+          error: 'MFA required', mfaRequired: true, methods,
+          ...(webauthnOptions ? { webauthnOptions: webauthnOptions as unknown as Record<string, unknown> } : {}),
+        });
         return;
       }
       mfaVerified = true;
@@ -724,7 +769,7 @@ export async function identityRoutes(fastify: any) {
             secret: z.string(),
             otpauthUrl: z.string(),
           }),
-          501: ErrorSchema,
+          400: ErrorSchema,
         },
         tags: ['MFA'],
         security: [{ bearerAuth: [] }],
@@ -734,7 +779,7 @@ export async function identityRoutes(fastify: any) {
       const user = (request as any).user;
 
       if (type === 'webauthn') {
-        reply.code(501).send({ error: 'WebAuthn not yet implemented' });
+        reply.code(400).send({ error: 'Add a security key with POST /me/mfa/webauthn/options, then POST /me/mfa/webauthn' });
         return;
       }
 
@@ -802,7 +847,132 @@ export async function identityRoutes(fastify: any) {
         `UPDATE "user" SET mfa_enabled = false, mfa_methods = '[]'::jsonb, recovery_codes = '{}', updated_at = NOW() WHERE id = $1`,
         [request.tenantContext!.userId]
       );
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.mfa_change', userId: request.tenantContext!.userId, result: 'SUCCESS', metadata: { change: 'disabled' },
+      });
       reply.send({ message: 'MFA disabled successfully' });
+    });
+
+    // The user's second factors, without their secrets: for the security settings.
+    fastify.get('/me/mfa', {
+      schema: {
+        response: {
+          200: z.object({
+            enabled: z.boolean(),
+            methods: z.array(z.object({
+              type: z.string(), id: z.string().optional(), name: z.string().optional(),
+              createdAt: z.string().nullable(), lastUsedAt: z.string().nullable(),
+            })),
+            recoveryCodesLeft: z.number().int(),
+          }),
+        },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request) => {
+      const row = (await fastify.pg.system.query(
+        'SELECT mfa_enabled, mfa_methods, recovery_codes FROM "user" WHERE id = $1', [request.tenantContext!.userId]
+      )).rows[0];
+      const methods = ((row?.mfa_methods ?? []) as StoredMfaMethod[]).filter((m) => m.confirmed).map((m) => ({
+        type: String(m.type),
+        ...(m.type === 'webauthn' ? { id: String(m.id), name: String(m.name ?? '') } : {}),
+        createdAt: textOrNull(m.confirmedAt) ?? textOrNull(m.createdAt),
+        lastUsedAt: textOrNull(m.lastUsedAt),
+      }));
+      return { enabled: row?.mfa_enabled === true, methods, recoveryCodesLeft: (row?.recovery_codes ?? []).length };
+    });
+
+    // Adding a security key, step 1: the password again (a stolen session alone
+    // can't add a key), then the options for navigator.credentials.create().
+    fastify.post('/me/mfa/webauthn/options', {
+      schema: {
+        body: WebAuthnOptionsSchema,
+        response: { 200: z.record(z.string(), z.unknown()), 400: ErrorSchema },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const userId = request.tenantContext!.userId;
+      const row = (await fastify.pg.system.query('SELECT email, password_hash, mfa_methods FROM "user" WHERE id = $1', [userId])).rows[0];
+      if (!row?.password_hash || !(await argon2.verify(row.password_hash, request.body.password))) {
+        reply.code(400).send({ error: 'Password is incorrect' });
+        return;
+      }
+      if (webauthnMethods(row.mfa_methods).length >= MAX_WEBAUTHN_KEYS) {
+        reply.code(400).send({ error: `You can have at most ${MAX_WEBAUTHN_KEYS} security keys. Remove one first.` });
+        return;
+      }
+      const options = await registrationOptions(fastify.pg.system, { id: userId, email: row.email, methods: row.mfa_methods });
+      return options as unknown as Record<string, unknown>;
+    });
+
+    // Adding a security key, step 2: the key's answer. Turns MFA on; the first
+    // factor also brings one-time recovery codes (stored only as hashes).
+    fastify.post('/me/mfa/webauthn', {
+      schema: {
+        body: WebAuthnRegisterSchema,
+        response: {
+          200: z.object({ key: z.object({ id: z.string(), name: z.string() }), recoveryCodes: z.array(z.string()) }),
+          400: ErrorSchema,
+        },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const userId = request.tenantContext!.userId;
+      const key = await finishRegistration(
+        fastify.pg.system, userId, request.body.response as unknown as RegistrationResponseJSON, request.body.name
+      );
+      if (!key) {
+        reply.code(400).send({ error: 'The security key could not be added. Start again.' });
+        return;
+      }
+      const row = (await fastify.pg.system.query('SELECT mfa_methods, recovery_codes FROM "user" WHERE id = $1', [userId])).rows[0];
+      const methods: StoredMfaMethod[] = row?.mfa_methods ?? [];
+      if (webauthnMethods(methods).some((m) => m.id === key.id)) {
+        reply.code(400).send({ error: 'That security key is already added' });
+        return;
+      }
+      const recoveryCodes = (row?.recovery_codes ?? []).length === 0 ? generateRecoveryCodes() : [];
+      await fastify.pg.system.query(
+        `UPDATE "user" SET mfa_enabled = true, mfa_methods = $1::jsonb,
+           recovery_codes = CASE WHEN $2::text[] = '{}' THEN recovery_codes ELSE $2::text[] END, updated_at = NOW()
+         WHERE id = $3`,
+        [JSON.stringify([...methods, key]), recoveryCodes.map(hashRecoveryCode), userId]
+      );
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.mfa_change', userId, result: 'SUCCESS', metadata: { change: 'webauthn_added', keyName: key.name },
+      });
+      reply.send({ key: { id: key.id, name: key.name }, recoveryCodes });
+    });
+
+    // Removing one security key. With no second factor left, MFA is off and the recovery codes go.
+    fastify.delete('/me/mfa/webauthn/:keyId', {
+      schema: {
+        params: WebAuthnKeyParams,
+        response: { 200: z.object({ enabled: z.boolean() }), 404: ErrorSchema },
+        tags: ['MFA'],
+        security: [{ bearerAuth: [] }],
+      },
+    }, async (request, reply) => {
+      const userId = request.tenantContext!.userId;
+      const methods: StoredMfaMethod[] = (await fastify.pg.system.query('SELECT mfa_methods FROM "user" WHERE id = $1', [userId])).rows[0]?.mfa_methods ?? [];
+      const kept = methods.filter((m) => !(m.type === 'webauthn' && m.id === request.params.keyId));
+      if (kept.length === methods.length) {
+        reply.code(404).send({ error: 'Security key not found' });
+        return;
+      }
+      const enabled = kept.some((m) => m.confirmed);
+      await fastify.pg.system.query(
+        `UPDATE "user" SET mfa_methods = $1::jsonb, mfa_enabled = $2,
+           recovery_codes = CASE WHEN $2 THEN recovery_codes ELSE '{}' END, updated_at = NOW()
+         WHERE id = $3`,
+        [JSON.stringify(kept), enabled, userId]
+      );
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.mfa_change', userId, result: 'SUCCESS', metadata: { change: 'webauthn_removed', mfaEnabled: enabled },
+      });
+      reply.send({ enabled });
     });
 
     // ==================== User management (tenant_admin+) ====================

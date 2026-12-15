@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  ArrowLeftRight, ArrowRight, BookOpen, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, Languages, LoaderCircle, Lock, ShieldCheck,
+  ArrowLeftRight, ArrowRight, BookOpen, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, Fingerprint, Languages, LoaderCircle, Lock, ShieldCheck,
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { ChangePasswordForm } from '../../components/ChangePasswordForm';
@@ -12,8 +12,17 @@ import {
   type Company, type Entity,
 } from '../../lib/session';
 import { endedMessage } from '../../lib/session-ended';
+import { answerWithKey, type KeyRequestOptionsJSON } from '../../lib/webauthn';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+type Factor = 'key' | 'totp' | 'recovery';
+/** A security key when the user has one (nothing to type), else the authenticator code. */
+const firstFactor = (methods: string[]): Factor => (methods.includes('webauthn') ? 'key' : 'totp');
+/** The other ways to finish signing in: the user's other factor, and a recovery code. */
+const otherFactors = (methods: string[], current: Factor): Factor[] =>
+  ([methods.includes('webauthn') && 'key', (methods.includes('totp') || methods.length === 0) && 'totp', 'recovery'] as const)
+    .filter((f): f is Factor => Boolean(f) && f !== current);
 
 /**
  * Sign in, choose a new password if an administrator reset it, then choose the
@@ -25,6 +34,10 @@ export default function SignInPage() {
   const { locale, setLocale, t } = useLocale();
   const [form, setForm] = useState({ email: '', password: '', mfaCode: '' });
   const [mfaRequired, setMfaRequired] = useState(false);
+  // The second factors the user has, and the one being used: a security key, an
+  // authenticator code or a one-time recovery code.
+  const [factors, setFactors] = useState<string[]>([]);
+  const [factor, setFactor] = useState<Factor>('totp');
   const [showPassword, setShowPassword] = useState(false);
   const [entities, setEntities] = useState<Entity[] | null>(null);
   const [companies, setCompanies] = useState<Company[] | null>(null);
@@ -65,23 +78,52 @@ export default function SignInPage() {
     globalThis.location.assign(afterSignIn(new globalThis.URLSearchParams(globalThis.location.search).get('next')));
   }
 
+  /** A fresh challenge for the user's keys: the API issues one each time the password checks out. */
+  async function keyChallenge(): Promise<KeyRequestOptionsJSON> {
+    try {
+      await signIn({ email: form.email.trim(), password: form.password });
+    } catch (e) {
+      if (e instanceof SignInError && e.webauthnOptions) return e.webauthnOptions;
+      throw e;
+    }
+    throw new Error(t('signIn.keyUnavailable'));
+  }
+
+  /** The second factor typed or touched, as the sign-in request carries it. */
+  async function secondFactor(): Promise<Record<string, unknown> | null> {
+    if (!mfaRequired) return {};
+    if (factor === 'key') {
+      const answer = await answerWithKey(await keyChallenge());
+      return answer ? { webauthnResponse: answer } : null;
+    }
+    const code = form.mfaCode.trim();
+    return factor === 'recovery' ? { mfaRecoveryCode: code } : { mfaCode: code };
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const next = await signIn({
-        email: form.email.trim(), password: form.password, ...(mfaRequired && form.mfaCode ? { mfaCode: form.mfaCode.trim() } : {}),
-      });
+      const extra = await secondFactor();
+      // The key prompt was closed: nothing to say, the button is still there.
+      if (extra === null) return;
+      const next = await signIn({ email: form.email.trim(), password: form.password, ...extra });
       setTypedPassword(next.user?.passwordChangeRequired ? form.password : null);
       setForm({ email: '', password: '', mfaCode: '' });
       setMfaRequired(false);
+      setFactors([]);
       setNotice('');
       setSession(next);
     } catch (e) {
       if (e instanceof SignInError && e.mfaRequired) {
+        // First time: offer the key when there is one, else the authenticator code.
+        if (!mfaRequired) {
+          setFactors(e.methods);
+          setFactor(firstFactor(e.methods));
+        }
         setMfaRequired(true);
-        if (form.mfaCode) setError(e.message);
+        if (mfaRequired) setError(e.message);
       } else {
         setError(message(e, 'Unable to sign in'));
       }
@@ -242,16 +284,41 @@ export default function SignInPage() {
                   </button>
                 </div>
               </div>
-              {mfaRequired && (
+              {mfaRequired && factor === 'key' && (
+                <p className="key-prompt" role="status"><Fingerprint size={20} aria-hidden="true" /> {t('signIn.keyPrompt')}</p>
+              )}
+              {mfaRequired && factor === 'totp' && (
                 <div className="field">
                   <label htmlFor="si-mfa">{t('signIn.mfa')}</label>
                   <input id="si-mfa" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" required autoFocus placeholder={t('signIn.mfaPlaceholder')} value={form.mfaCode}
                     onChange={(e) => setForm((f) => ({ ...f, mfaCode: e.target.value }))} />
                 </div>
               )}
+              {mfaRequired && factor === 'recovery' && (
+                <div className="field">
+                  <label htmlFor="si-recovery">{t('signIn.recovery')}</label>
+                  <input id="si-recovery" autoComplete="off" spellCheck={false} required autoFocus value={form.mfaCode}
+                    onChange={(e) => setForm((f) => ({ ...f, mfaCode: e.target.value }))} />
+                  <span className="muted small">{t('signIn.recoveryHint')}</span>
+                </div>
+              )}
               <button className="button block" type="submit" disabled={busy}>
-                {busy ? <><LoaderCircle size={18} className="spin" aria-hidden="true" /> {t('signIn.signingIn')}</> : <>{t('signIn.submit')} <ArrowRight size={18} aria-hidden="true" className="flip-rtl" /></>}
+                {busy
+                  ? <><LoaderCircle size={18} className="spin" aria-hidden="true" /> {t(mfaRequired && factor === 'key' ? 'signIn.keyWaiting' : 'signIn.signingIn')}</>
+                  : mfaRequired && factor === 'key'
+                    ? <><Fingerprint size={18} aria-hidden="true" /> {t('signIn.useKey')}</>
+                    : <>{t('signIn.submit')} <ArrowRight size={18} aria-hidden="true" className="flip-rtl" /></>}
               </button>
+              {mfaRequired && (
+                <div className="factor-switch">
+                  {otherFactors(factors, factor).map((other) => (
+                    <button key={other} type="button" className="link-button" disabled={busy}
+                      onClick={() => { setFactor(other); setError(''); setForm((f) => ({ ...f, mfaCode: '' })); }}>
+                      {t(`signIn.switch.${other}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
               {session && !session.user && (
                 <p className="muted">{t('signIn.envToken')}</p>
               )}

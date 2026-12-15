@@ -8,6 +8,7 @@
  */
 
 import { translate, type Locale } from './i18n';
+import type { KeyRequestOptionsJSON } from './webauthn';
 
 export type SessionUser = {
   id: string;
@@ -36,9 +37,18 @@ export type Company = { id: string; name: string; current: boolean };
 
 export type Entity ={ id: string; name: string; legalName: string; baseCurrency: string; status: string };
 
-/** A refused sign-in. `mfaRequired`: ask for the authenticator code and try again. */
+/**
+ * A refused sign-in. `mfaRequired`: the password was right, ask for a second
+ * factor and try again: `methods` says which the user has ('totp', 'webauthn'),
+ * `webauthnOptions` is the challenge for their security keys.
+ */
 export class SignInError extends Error {
-  constructor(message: string, readonly mfaRequired = false) {
+  constructor(
+    message: string,
+    readonly mfaRequired = false,
+    readonly methods: string[] = [],
+    readonly webauthnOptions: KeyRequestOptionsJSON | null = null,
+  ) {
     super(message);
     this.name = 'SignInError';
   }
@@ -63,12 +73,19 @@ async function message(response: Response, fallback: string): Promise<{ text: st
 }
 
 export async function signIn(
-  input: { email: string; password: string; mfaCode?: string; tenantId?: string }, fetcher: Fetch = fetch
+  input: {
+    email: string; password: string; mfaCode?: string; mfaRecoveryCode?: string; webauthnResponse?: unknown; tenantId?: string;
+  },
+  fetcher: Fetch = fetch
 ): Promise<Session> {
   const response = await fetcher('/api/v1/login', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: JSON.stringify(input) });
   if (!response.ok) {
     const { text, body } = await message(response, 'Unable to sign in');
-    throw new SignInError(text, body?.mfaRequired === true);
+    throw new SignInError(
+      text, body?.mfaRequired === true,
+      Array.isArray(body?.methods) ? body.methods.filter((m: unknown) => typeof m === 'string') : [],
+      body?.webauthnOptions && typeof body.webauthnOptions.challenge === 'string' ? body.webauthnOptions : null,
+    );
   }
   const body = await response.json();
   return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null };

@@ -16,6 +16,7 @@ export type AuthAuditAction =
   | 'auth.refresh'
   | 'auth.password_change'
   | 'auth.password_reset'
+  | 'auth.mfa_change'
   | 'auth.switch_tenant';
 
 export interface AuthAuditEvent {

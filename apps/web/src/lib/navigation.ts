@@ -5,7 +5,7 @@
  */
 import {
   ArrowLeftRight, BadgeDollarSign, Bell, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarDays, CalendarRange, ChartColumn,
-  ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Globe, HandCoins, Hourglass, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
+  ChartLine, ChartPie, Coins, Contact, FileInput, FileOutput, Fingerprint, Globe, HandCoins, Hourglass, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
   Package, Percent, Scale, Settings, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
@@ -118,12 +118,13 @@ export type SidebarKey =
   | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors'
-  | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account';
+  | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account' | 'security';
 
 /** Screens outside the menu: reached from the header instead. */
 const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
   notifications: { section: 'Workspace', label: 'Notifications' },
   account: { section: 'My account', label: 'Change password' },
+  security: { section: 'My account', label: 'Security keys' },
 };
 
 /** The menu in Arabic: section titles and screen labels by key (a first draft, see lib/i18n.ts). */
@@ -138,7 +139,7 @@ const LABEL_AR: Record<string, string> = {
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
   'custom-statements': 'القوائم المخصصة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون',
-  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور',
+  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'مفاتيح الأمان',
 };
 
 /** A screen's label in the locale. */
@@ -161,6 +162,7 @@ export function visibleSections(active: string, access: Access | null): NavSecti
 export function screenIcon(key: SidebarKey): LucideIcon {
   if (key === 'notifications') return Bell;
   if (key === 'account') return KeyRound;
+  if (key === 'security') return Fingerprint;
   return SECTIONS.flatMap((s) => s.links).find((l) => l.key === key)?.icon ?? LayoutDashboard;
 }
 
