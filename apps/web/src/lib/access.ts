@@ -45,6 +45,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/structure': ['organization.branch.read', 'organization.dimension.read'],
   '/platform/exchange-rates': ['platform.exchangerate.manage'],
   '/platform/currencies': ['platform.currency.manage'],
+  '/platform/tenants': ['platform.tenant.read'],
   '/fx-revaluation': ['accounting.report.view'],
   '/reports/trial-balance': ['accounting.report.view'],
   '/reports/balance-sheet': ['accounting.report.view'],
@@ -71,6 +72,9 @@ export function canOpen(href: string, access: Access | null): boolean {
  * the user cannot use are hidden; the API still refuses them either way.
  */
 export const ACTION_PERMISSIONS = {
+  createTenant: 'platform.tenant.lifecycle',
+  configureTenant: 'platform.tenant.configure',
+  tenantLifecycle: 'platform.tenant.lifecycle',
   createUser: 'identity.user.create',
   editUser: 'identity.user.update',
   assignRoles: 'identity.role.assign',

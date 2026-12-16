@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createTenant, editTenantForm, filterTenants, lifecycleSteps, listTenants, newTenantForm, tenantChanges, tenantFormProblem,
+  tenantInput, updateTenant, type Tenant,
+} from './platform-tenants';
+
+const tenant = (over: Partial<Tenant> = {}): Tenant => ({
+  id: '11111111-1111-4111-8111-111111111111', name: 'Harbour Traders', legalName: 'Harbour Traders SAL', plan: 'STARTER',
+  status: 'ACTIVE', createdAt: '2026-12-01T00:00:00.000Z', ...over,
+});
+
+describe('platform tenants', () => {
+  it('loads every page and sorts by name', async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      const body = url.includes('cursor=')
+        ? { tenants: [tenant({ id: 'b', name: 'Alpha' })], nextCursor: null }
+        : { tenants: [tenant({ id: 'a', name: 'Zeta' })], nextCursor: 'a' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect((await listTenants('tok', fetcher)).map((t) => t.name)).toEqual(['Alpha', 'Zeta']);
+    expect(calls).toEqual(['/api/v1/platform?limit=100', '/api/v1/platform?limit=100&cursor=a']);
+  });
+
+  it('keeps the refusal code of a failed change', async () => {
+    const fetcher = (async () => new Response(JSON.stringify({ error: 'You cannot suspend or cancel the tenant you are signed in to', code: 'tenant_own' }), { status: 409 })) as unknown as typeof fetch;
+    await expect(updateTenant('tok', tenant(), { status: 'SUSPENDED' }, fetcher)).rejects.toMatchObject({ code: 'tenant_own' });
+  });
+
+  it('keeps createdAt after a change (the reply has none)', async () => {
+    const fetcher = (async () => new Response(JSON.stringify({ ...tenant({ status: 'SUSPENDED' }), createdAt: undefined, settings: {}, updatedAt: 'x' }), { status: 200 })) as unknown as typeof fetch;
+    const saved = await updateTenant('tok', tenant(), { status: 'SUSPENDED' }, fetcher);
+    expect(saved).toEqual(tenant({ status: 'SUSPENDED' }));
+  });
+
+  it('sends a trimmed new tenant, without an empty legal name', async () => {
+    let sent: unknown;
+    const fetcher = (async (_url: string, init: { body?: unknown }) => {
+      sent = JSON.parse(String(init.body));
+      return new Response(JSON.stringify(tenant()), { status: 201 });
+    }) as unknown as typeof fetch;
+    await createTenant('tok', { name: '  Cedar ', legalName: ' ', plan: 'PROFESSIONAL' }, fetcher);
+    expect(sent).toEqual({ name: 'Cedar', plan: 'PROFESSIONAL' });
+    expect(tenantInput({ name: 'A', legalName: 'A SAL', plan: 'STARTER' })).toEqual({ name: 'A', legalName: 'A SAL', plan: 'STARTER' });
+  });
+
+  it('checks the form as the server does', () => {
+    expect(tenantFormProblem(newTenantForm())).toBe('Give the tenant a name');
+    expect(tenantFormProblem({ ...newTenantForm(), name: 'x'.repeat(256) })).toMatch(/255/);
+    expect(tenantFormProblem({ ...newTenantForm(), name: 'Cedar' })).toBeNull();
+    expect(tenantFormProblem(newTenantForm(), 'ar')).not.toBe('Give the tenant a name');
+  });
+
+  it('sends only what changed', () => {
+    const t = tenant();
+    expect(tenantChanges(t, editTenantForm(t))).toEqual({});
+    expect(tenantChanges(t, { ...editTenantForm(t), legalName: '', plan: 'ENTERPRISE' })).toEqual({ legalName: null, plan: 'ENTERPRISE' });
+  });
+
+  it('offers the lifecycle steps the server allows', () => {
+    expect(lifecycleSteps('ACTIVE', false)).toEqual(['suspend', 'cancel']);
+    expect(lifecycleSteps('SUSPENDED', false)).toEqual(['reactivate', 'cancel']);
+    expect(lifecycleSteps('CANCELLED', false)).toEqual([]);
+    expect(lifecycleSteps('ACTIVE', true)).toEqual([]);
+    expect(lifecycleSteps('SUSPENDED', true)).toEqual(['reactivate']);
+  });
+
+  it('filters by name, legal name and status', () => {
+    const all = [tenant(), tenant({ id: 'c', name: 'Cedar', legalName: null, status: 'SUSPENDED' })];
+    expect(filterTenants(all, 'sal', 'all').map((t) => t.name)).toEqual(['Harbour Traders']);
+    expect(filterTenants(all, '', 'SUSPENDED').map((t) => t.name)).toEqual(['Cedar']);
+  });
+});

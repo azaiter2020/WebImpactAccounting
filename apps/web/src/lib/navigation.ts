@@ -111,6 +111,7 @@ export const SECTIONS: readonly NavSection[] = [
     links: [
       { key: 'platform-rates', href: '/platform/exchange-rates', label: 'Shared rates', icon: Globe, platform: true, keywords: 'ecb feed exchange rates' },
       { key: 'platform-currencies', href: '/platform/currencies', label: 'Currency catalogue', icon: Coins, platform: true, keywords: 'currencies iso' },
+      { key: 'platform-tenants', href: '/platform/tenants', label: 'Tenants', icon: Building, platform: true, keywords: 'customers subscriptions plans suspend cancel' },
     ],
   },
 ];
@@ -120,7 +121,7 @@ export type SidebarKey =
   | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'webhooks'
-  | 'platform-rates' | 'platform-currencies' | 'notifications' | 'account' | 'security';
+  | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
 
 /** Screens outside the menu: reached from the header instead. */
 const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
@@ -141,7 +142,7 @@ const LABEL_AR: Record<string, string> = {
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', webhooks: 'خطافات الويب',
-  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
+  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', 'platform-tenants': 'الجهات المشتركة', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };
 
 /** A screen's label in the locale. */
