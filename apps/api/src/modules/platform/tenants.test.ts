@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { PASSWORD, TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { sendInvitation } from '../identity/password-reset-link.js';
 
 describe.skipIf(!integrationEnabled)('tenants on the platform', () => {
   let app: FastifyInstance;
@@ -107,5 +108,101 @@ describe.skipIf(!integrationEnabled)('tenants on the platform', () => {
       expect(res.body.error).toBe('The tenant is cancelled; a cancelled tenant does not change');
     }
     expect((await tenants(`/${made}`)).body).toMatchObject({ status: 'CANCELLED', name: 'Harbour Traders Co' });
+  });
+
+  describe('first administrator', () => {
+    let fresh: string;
+    let operatorId: string;
+    const invite = (tenantId: string, body: object, token = operator) => tenants(`/${tenantId}/first-administrator`, 'POST', body, token);
+    const latestLink = async (userId: string) => {
+      const row = (await data.owner.query(
+        `SELECT to_address, body_text FROM email_message WHERE user_id = $1 AND kind = 'user_invitation' ORDER BY created_at DESC LIMIT 1`, [userId]
+      )).rows[0];
+      return { to: row?.to_address as string | undefined, token: /#token=([A-Za-z0-9_-]+)/.exec(row?.body_text ?? '')?.[1] };
+    };
+
+    beforeAll(async () => {
+      const created = await tenants('', 'POST', { name: 'Cedar Onboarding' });
+      fresh = created.body.id;
+      data.adoptTenant(fresh);
+      operatorId = (await data.owner.query(`SELECT user_id FROM role_assignment WHERE tenant_id = $1 AND role_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0001'`, [T.tenantId])).rows[0].user_id;
+    });
+
+    type Listed = { id: string; members: number; awaitingFirstAdministrator: boolean };
+    const tenantList = async (): Promise<Listed[]> => {
+      const all: Listed[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = (await tenants(`?limit=100${cursor ? `&cursor=${cursor}` : ''}`)).body;
+        all.push(...page.tenants);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return all;
+    };
+
+    it('lists how many members each tenant has', async () => {
+      const all = await tenantList();
+      expect(all.find((t) => t.id === fresh)?.members).toBe(0);
+      expect(all.find((t) => t.id === U.tenantId)?.members).toBe(1);
+      expect(all.find((t) => t.id === U.tenantId)).toMatchObject({ awaitingFirstAdministrator: false });
+    });
+
+    it('is for platform operators with the lifecycle permission only', async () => {
+      expect((await invite(fresh, { email: data.email('fa-x'), firstName: 'A', lastName: 'B' }, admin)).status).toBe(403);
+    });
+
+    it('invites the first administrator of an empty tenant, who then signs in as its tenant admin', async () => {
+      const email = data.email('fa-first');
+      const res = await invite(fresh, { email: email.toUpperCase(), firstName: 'Maya', lastName: 'Khoury', language: 'ar' });
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ userId: expect.any(String), email, resent: false });
+      data.trackUser(res.body.userId);
+      const roles = (await data.owner.query(
+        `SELECT r.name, m.status, m.invited_by FROM role_assignment ra JOIN role r ON r.id = ra.role_id
+         JOIN membership m ON m.user_id = ra.user_id AND m.tenant_id = ra.tenant_id WHERE ra.user_id = $1 AND ra.tenant_id = $2`,
+        [res.body.userId, fresh]
+      )).rows;
+      expect(roles).toEqual([{ name: 'tenant_admin', status: 'ACTIVE', invited_by: operatorId }]);
+      expect((await data.owner.query(`SELECT 1 FROM email_message WHERE user_id = $1 AND kind = 'user_invitation' AND subject LIKE 'دعوة إلى Cedar Onboarding%'`, [res.body.userId])).rows).toHaveLength(1);
+
+      // Lost the email: the operator sends it again to the same person, until they choose a password.
+      const again = await invite(fresh, { email, firstName: 'Maya', lastName: 'Khoury' });
+      expect(again.status).toBe(201);
+      expect(again.body).toMatchObject({ userId: res.body.userId, resent: true });
+      expect((await tenantList()).find((t) => t.id === fresh)).toMatchObject({ members: 1, awaitingFirstAdministrator: true });
+
+      // Anyone else is the tenant's own business.
+      const other = await invite(fresh, { email: data.email('fa-second'), firstName: 'Sami', lastName: 'Aoun' });
+      expect(other.status).toBe(409);
+      expect(other.body.code).toBe('tenant_has_members');
+
+      // Choosing a password through the invitation, then signing in to the tenant as its administrator.
+      expect(await sendInvitation(app.pg.system, res.body.userId, fresh, operatorId)).toBe(true);
+      const link = await latestLink(res.body.userId);
+      expect(link.to).toBe(email);
+      expect((await call(app, 'POST', '/password/reset', { body: { token: link.token, newPassword: 'Cedar-first-pass-1' } })).status).toBe(200);
+      const signedIn = await call(app, 'POST', '/login', { body: { email, password: 'Cedar-first-pass-1' } });
+      expect(signedIn.status).toBe(200);
+      const me = await call(app, 'GET', '/me', { token: signedIn.body.accessToken });
+      expect(me.body.roles).toContain('tenant_admin');
+
+      // With a password chosen there is nothing to send again.
+      expect((await invite(fresh, { email, firstName: 'Maya', lastName: 'Khoury' })).body.code).toBe('tenant_has_members');
+      expect((await tenantList()).find((t) => t.id === fresh)).toMatchObject({ members: 1, awaitingFirstAdministrator: false });
+      expect((await tenants(`/${fresh}`)).status).toBe(200);
+    });
+
+    it('refuses an address already in use, a tenant that is not active, and an unknown tenant', async () => {
+      const empty = await tenants('', 'POST', { name: 'Empty Onboarding' });
+      data.adoptTenant(empty.body.id);
+      const taken = await invite(empty.body.id, { email: customer.email, firstName: 'C', lastName: 'D' });
+      expect(taken.status).toBe(409);
+      expect(taken.body.code).toBe('email_registered');
+      expect((await tenants(`/${empty.body.id}`, 'PATCH', { status: 'SUSPENDED' })).status).toBe(200);
+      const suspended = await invite(empty.body.id, { email: data.email('fa-suspended'), firstName: 'E', lastName: 'F' });
+      expect(suspended.status).toBe(409);
+      expect(suspended.body).toMatchObject({ code: 'tenant_not_active', details: { status: 'SUSPENDED' } });
+      expect((await invite('00000000-0000-4000-8000-000000000000', { email: data.email('fa-none'), firstName: 'G', lastName: 'H' })).status).toBe(404);
+    });
   });
 });

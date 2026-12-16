@@ -4,6 +4,8 @@
  * Suspending one shuts its users out at once; reactivating lets them back in;
  * cancelling is final. An operator cannot suspend or cancel the tenant they are
  * signed in to. The plan is recorded only: nothing is limited by plan yet.
+ * A new tenant has no users: the operator invites its first administrator, who is
+ * emailed a link to choose a password; after that its administrators add users.
  */
 import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
@@ -19,7 +21,13 @@ export type Tenant = {
   plan: string;
   status: TenantStatus;
   createdAt: string;
+  /** Active members; none means it still needs its first administrator. */
+  members: number;
+  /** Its only member was invited and has not chosen a password yet. */
+  awaitingFirstAdministrator: boolean;
 };
+
+export type AdministratorForm = { email: string; firstName: string; lastName: string; language: 'en' | 'ar' };
 
 export type TenantForm = { name: string; legalName: string; plan: Plan };
 export type TenantChanges = Partial<{ name: string; legalName: string | null; plan: Plan; status: TenantStatus }>;
@@ -51,7 +59,32 @@ export async function listTenants(token: string, fetcher: Fetch = fetch): Promis
 export async function createTenant(token: string, form: TenantForm, fetcher: Fetch = fetch): Promise<Tenant> {
   const response = await fetcher('/api/v1/platform', { method: 'POST', headers: headers(token, true), body: JSON.stringify(tenantInput(form)) });
   if (!response.ok) throw await failure(response, 'Unable to add the tenant');
+  return { ...(await response.json()), members: 0, awaitingFirstAdministrator: false };
+}
+
+/** Invites the first administrator of a tenant with no members (or sends the invitation again to the same person). */
+export async function inviteFirstAdministrator(
+  token: string, tenantId: string, form: AdministratorForm, fetcher: Fetch = fetch,
+): Promise<{ userId: string; email: string; resent: boolean }> {
+  const response = await fetcher(`/api/v1/platform/${encodeURIComponent(tenantId)}/first-administrator`, {
+    method: 'POST', headers: headers(token, true),
+    body: JSON.stringify({ email: form.email.trim(), firstName: form.firstName.trim(), lastName: form.lastName.trim(), language: form.language }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to invite the administrator');
   return response.json();
+}
+
+/** Whether the operator can invite (or re-invite) the tenant's first administrator. */
+export const needsFirstAdministrator = (t: Tenant): boolean => t.status === 'ACTIVE' && (t.members === 0 || t.awaitingFirstAdministrator);
+
+export const newAdministratorForm = (locale: 'en' | 'ar' = 'en'): AdministratorForm => ({ email: '', firstName: '', lastName: '', language: locale });
+
+/** What is wrong with the administrator form, as the server would say it, or null. */
+export function administratorFormProblem(form: AdministratorForm, locale: Locale = 'en'): string | null {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return translate(locale, 'ten.pv.email');
+  if (!form.firstName.trim() || !form.lastName.trim()) return translate(locale, 'ten.pv.person');
+  if (form.firstName.trim().length > 100 || form.lastName.trim().length > 100) return translate(locale, 'ten.pv.personLong');
+  return null;
 }
 
 /** Saves changes; the reply has no createdAt, so the caller's copy keeps it. */

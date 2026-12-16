@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createTenant, editTenantForm, filterTenants, lifecycleSteps, listTenants, newTenantForm, tenantChanges, tenantFormProblem,
+  administratorFormProblem, createTenant, editTenantForm, inviteFirstAdministrator, needsFirstAdministrator, newAdministratorForm, filterTenants, lifecycleSteps, listTenants, newTenantForm, tenantChanges, tenantFormProblem,
   tenantInput, updateTenant, type Tenant,
 } from './platform-tenants';
 
 const tenant = (over: Partial<Tenant> = {}): Tenant => ({
   id: '11111111-1111-4111-8111-111111111111', name: 'Harbour Traders', legalName: 'Harbour Traders SAL', plan: 'STARTER',
-  status: 'ACTIVE', createdAt: '2026-12-01T00:00:00.000Z', ...over,
+  status: 'ACTIVE', createdAt: '2026-12-01T00:00:00.000Z', members: 1, awaitingFirstAdministrator: false, ...over,
 });
 
 describe('platform tenants', () => {
@@ -43,6 +43,26 @@ describe('platform tenants', () => {
     await createTenant('tok', { name: '  Cedar ', legalName: ' ', plan: 'PROFESSIONAL' }, fetcher);
     expect(sent).toEqual({ name: 'Cedar', plan: 'PROFESSIONAL' });
     expect(tenantInput({ name: 'A', legalName: 'A SAL', plan: 'STARTER' })).toEqual({ name: 'A', legalName: 'A SAL', plan: 'STARTER' });
+  });
+
+  it('offers the first-administrator invitation only to an active tenant with nobody, or only its invited administrator', () => {
+    expect(needsFirstAdministrator(tenant({ members: 0 }))).toBe(true);
+    expect(needsFirstAdministrator(tenant({ members: 1, awaitingFirstAdministrator: true }))).toBe(true);
+    expect(needsFirstAdministrator(tenant({ members: 1 }))).toBe(false);
+    expect(needsFirstAdministrator(tenant({ members: 0, status: 'SUSPENDED' }))).toBe(false);
+  });
+
+  it('checks the administrator form and sends it trimmed', async () => {
+    expect(administratorFormProblem(newAdministratorForm())).toBe('Give a valid email address');
+    expect(administratorFormProblem({ ...newAdministratorForm(), email: 'maya@cedar.test' })).toBe('Give the first and last name');
+    expect(administratorFormProblem({ email: 'maya@cedar.test', firstName: 'Maya', lastName: 'Khoury', language: 'ar' })).toBeNull();
+    let sent: { url?: string; body?: unknown } = {};
+    const fetcher = (async (url: string, init: { body?: unknown }) => {
+      sent = { url, body: JSON.parse(String(init.body)) };
+      return new Response(JSON.stringify({ userId: 'u', email: 'maya@cedar.test', resent: false }), { status: 201 });
+    }) as unknown as typeof fetch;
+    await inviteFirstAdministrator('tok', 't1', { email: ' maya@cedar.test ', firstName: ' Maya', lastName: 'Khoury ', language: 'ar' }, fetcher);
+    expect(sent).toEqual({ url: '/api/v1/platform/t1/first-administrator', body: { email: 'maya@cedar.test', firstName: 'Maya', lastName: 'Khoury', language: 'ar' } });
   });
 
   it('checks the form as the server does', () => {

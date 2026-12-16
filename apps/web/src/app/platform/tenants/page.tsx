@@ -9,9 +9,9 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { can, canOpen } from '../../../lib/access';
 import {
-  PLANS, STEP_STATUS, createTenant, editTenantForm, filterTenants, lifecycleSteps, listTenants, newTenantForm, sortTenants,
-  tenantChanges, tenantFormProblem, updateTenant,
-  type LifecycleStep, type Tenant, type TenantForm, type TenantStatus,
+  PLANS, STEP_STATUS, administratorFormProblem, createTenant, editTenantForm, filterTenants, inviteFirstAdministrator, lifecycleSteps,
+  listTenants, needsFirstAdministrator, newAdministratorForm, newTenantForm, sortTenants, tenantChanges, tenantFormProblem, updateTenant,
+  type AdministratorForm, type LifecycleStep, type Tenant, type TenantForm, type TenantStatus,
 } from '../../../lib/platform-tenants';
 
 const STATUS_TONE: Record<TenantStatus, string> = { ACTIVE: 'tone-success', SUSPENDED: 'tone-warning', CANCELLED: 'tone-neutral' };
@@ -31,6 +31,7 @@ export default function PlatformTenantsPage() {
   const [adding, setAdding] = useState<TenantForm>(newTenantForm);
   const [addSubmitted, setAddSubmitted] = useState(false);
   const [editing, setEditing] = useState<{ id: string; form: TenantForm; submitted: boolean } | null>(null);
+  const [inviting, setInviting] = useState<{ id: string; form: AdministratorForm; submitted: boolean } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,6 +50,8 @@ export default function PlatformTenantsPage() {
   const shown = filterTenants(list, search, show);
   const addProblem = tenantFormProblem(adding, locale);
   const editProblem = editing ? tenantFormProblem(editing.form, locale) : null;
+  const inviteProblem = inviting ? administratorFormProblem(inviting.form, locale) : null;
+  const open = editing !== null || inviting !== null;
   const replace = (saved: Tenant) => setTenants((all) => sortTenants([...(all ?? []).filter((x) => x.id !== saved.id), saved]));
   const planLabel = (plan: string) => ((PLANS as readonly string[]).includes(plan) ? t(`ten.plan.${plan}` as 'ten.plan.STARTER') : plan);
   const statusLabel = (status: string) => t(`ten.status.${status}` as 'ten.status.ACTIVE');
@@ -82,6 +85,26 @@ export default function PlatformTenantsPage() {
     if (Object.keys(changes).length === 0) { setEditing(null); return; }
     await change(tenant, changes, t('ten.saved', { name: editing.form.name.trim() }));
     setEditing(null);
+  }
+
+  async function invite(event: FormEvent<HTMLFormElement>, tenant: Tenant) {
+    event.preventDefault();
+    if (!inviting) return;
+    setInviting({ ...inviting, submitted: true });
+    if (inviteProblem) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const sent = await inviteFirstAdministrator(token, tenant.id, inviting.form);
+      replace({ ...tenant, members: 1, awaitingFirstAdministrator: true });
+      setInviting(null);
+      setNotice(t(sent.resent ? 'ten.inviteResent' : 'ten.inviteSent', { email: sent.email, name: tenant.name }));
+    } catch (e) {
+      setError(errorText(e, t, t('ten.inviteFailed')));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function step(tenant: Tenant, which: LifecycleStep) {
@@ -152,16 +175,33 @@ export default function PlatformTenantsPage() {
                   <thead>
                     <tr>
                       <th>{t('ten.col.name')}</th><th>{t('ten.col.legalName')}</th><th>{t('ten.col.plan')}</th><th>{t('ten.col.status')}</th>
-                      <th>{t('ten.col.created')}</th><th aria-label={t('ten.col.actions')} />
+                      <th>{t('ten.col.users')}</th><th>{t('ten.col.created')}</th><th aria-label={t('ten.col.actions')} />
                     </tr>
                   </thead>
                   <tbody>
                     {shown.map((x) => {
                       const own = x.id === ownTenant;
                       const steps = mayChangeStatus ? lifecycleSteps(x.status, own) : [];
+                      if (inviting?.id === x.id) {
+                        return (
+                          <tr key={x.id}>
+                            <td colSpan={7}>
+                              <form className="form" onSubmit={(e) => void invite(e, x)}>
+                                <p className="muted full-line">{t('ten.inviteIntro', { name: x.name })}</p>
+                                <AdministratorFields id={`invite-${x.id}`} form={inviting.form} onChange={(form) => setInviting({ ...inviting, form })} />
+                                {inviting.submitted && inviteProblem && <p className="error full-line">{inviteProblem}</p>}
+                                <div className="actions">
+                                  <button className="button" type="submit" disabled={busy}>{t('ten.inviteSend')}</button>
+                                  <button className="button secondary" type="button" onClick={() => setInviting(null)}>{t('ten.cancelEdit')}</button>
+                                </div>
+                              </form>
+                            </td>
+                          </tr>
+                        );
+                      }
                       return editing?.id === x.id ? (
                         <tr key={x.id}>
-                          <td colSpan={6}>
+                          <td colSpan={7}>
                             <form className="form" onSubmit={(e) => void save(e, x)}>
                               <TenantFields id={`edit-${x.id}`} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
                               {editing.submitted && editProblem && <p className="error full-line">{editProblem}</p>}
@@ -178,15 +218,24 @@ export default function PlatformTenantsPage() {
                           <td>{x.legalName ?? ''}</td>
                           <td>{planLabel(x.plan)}</td>
                           <td><span className={`state ${STATUS_TONE[x.status]}`}>{statusLabel(x.status)}</span></td>
+                          <td>{x.members === 0
+                            ? <span className="muted">{t('ten.noUsers')}</span>
+                            : x.awaitingFirstAdministrator ? <span className="muted">{t('ten.awaiting')}</span> : x.members}</td>
                           <td className="nowrap">{x.createdAt.slice(0, 10)}</td>
                           <td className="row-actions">
+                            {mayChangeStatus && needsFirstAdministrator(x) && (
+                              <button className="button" type="button" disabled={busy || open}
+                                onClick={() => setInviting({ id: x.id, form: newAdministratorForm(locale), submitted: false })}>
+                                {t(x.members === 0 ? 'ten.inviteButton' : 'ten.inviteAgain')}
+                              </button>
+                            )}
                             {mayEdit && x.status !== 'CANCELLED' && (
-                              <button className="button secondary" type="button" disabled={busy || editing !== null}
+                              <button className="button secondary" type="button" disabled={busy || open}
                                 onClick={() => setEditing({ id: x.id, form: editTenantForm(x), submitted: false })}>{t('ten.edit')}</button>
                             )}
                             {steps.map((s) => (
                               <button key={s} className={s === 'cancel' ? 'button secondary tone-text-danger' : 'button secondary'} type="button"
-                                disabled={busy || editing !== null} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
+                                disabled={busy || open} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
                             ))}
                           </td>
                         </tr>
@@ -200,6 +249,34 @@ export default function PlatformTenantsPage() {
         )}
       </main>
     </div>
+  );
+}
+
+function AdministratorFields({ id, form, onChange }: { id: string; form: AdministratorForm; onChange: (form: AdministratorForm) => void }) {
+  const { t } = useLocale();
+  const edit = <K extends keyof AdministratorForm>(field: K, value: AdministratorForm[K]) => onChange({ ...form, [field]: value });
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={`${id}-email`}>{t('ten.adminEmail')}</label>
+        <input id={`${id}-email`} type="email" required maxLength={255} autoComplete="off" value={form.email} onChange={(e) => edit('email', e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-first`}>{t('ten.adminFirst')}</label>
+        <input id={`${id}-first`} required maxLength={100} value={form.firstName} onChange={(e) => edit('firstName', e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-last`}>{t('ten.adminLast')}</label>
+        <input id={`${id}-last`} required maxLength={100} value={form.lastName} onChange={(e) => edit('lastName', e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-language`}>{t('ten.adminLanguage')}</label>
+        <select id={`${id}-language`} value={form.language} onChange={(e) => edit('language', e.target.value as AdministratorForm['language'])}>
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+        </select>
+      </div>
+    </>
   );
 }
 

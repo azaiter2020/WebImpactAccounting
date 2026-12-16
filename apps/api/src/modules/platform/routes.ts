@@ -5,6 +5,18 @@ import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
+import { recordAuthEvent } from '../../services/audit.js';
+import { sendInvitation } from '../identity/password-reset-link.js';
+
+/** The system tenant_admin role (migration seed). */
+const TENANT_ADMIN_ROLE_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002';
+
+const FirstAdministratorSchema = z.object({
+  email: z.string().email().max(255),
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  language: z.enum(['en', 'ar']).default('en'),
+});
 
 const CreateTenantSchema = z.object({
   name: z.string().min(1).max(255),
@@ -97,6 +109,10 @@ export async function platformRoutes(app: FastifyInstance) {
             plan: z.string(),
             status: z.string(),
             createdAt: z.string(),
+            /** Active members: none means it still needs its first administrator. */
+            members: z.number(),
+            /** Its only member was invited and has not chosen a password yet (the invitation can be sent again). */
+            awaitingFirstAdministrator: z.boolean(),
           })),
           nextCursor: z.guid().nullable(),
         }),
@@ -108,7 +124,11 @@ export async function platformRoutes(app: FastifyInstance) {
   }, async (request, reply) => {
     const { limit, cursor, status } = request.query;
 
-    let query = 'SELECT id, name, legal_name, plan, status, created_at FROM tenant WHERE 1=1';
+    let query = `SELECT id, name, legal_name, plan, status, created_at,
+      (SELECT count(*)::int FROM membership m WHERE m.tenant_id = tenant.id AND m.status = 'ACTIVE') AS members,
+      (SELECT count(*) = 1 AND bool_and(u.password_hash IS NULL) FROM membership m JOIN "user" u ON u.id = m.user_id
+        WHERE m.tenant_id = tenant.id AND m.status = 'ACTIVE') AS awaiting_first_administrator
+      FROM tenant WHERE 1=1`;
     const params: unknown[] = [];
 
     if (status) {
@@ -136,6 +156,8 @@ export async function platformRoutes(app: FastifyInstance) {
         plan: t.plan,
         status: t.status,
         createdAt: t.created_at,
+        members: t.members,
+        awaitingFirstAdministrator: Boolean(t.awaiting_first_administrator),
       })),
       nextCursor,
     });
@@ -296,5 +318,98 @@ export async function platformRoutes(app: FastifyInstance) {
       settings: tenant.settings ?? {},
       updatedAt: tenant.updated_at,
     });
+  });
+
+  /**
+   * Onboarding: invites the first administrator of a tenant that has no members yet
+   * (emailed a link to choose a password, as an invited user). Operators do not
+   * otherwise touch a tenant's users, so this is refused once anyone is a member;
+   * the one exception is sending the invitation again to that same person while they
+   * have not chosen a password yet (the old link stops working).
+   */
+  fastify.post<{
+    Params: z.infer<typeof TenantParamsSchema>;
+    Body: z.infer<typeof FirstAdministratorSchema>;
+  }>('/:id/first-administrator', {
+    schema: {
+      params: TenantParamsSchema,
+      body: FirstAdministratorSchema,
+      response: {
+        201: z.object({ userId: z.guid(), email: z.string(), resent: z.boolean() }),
+        404: RefusalSchema,
+        409: RefusalSchema,
+      },
+      tags: ['Tenants'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requirePermission('platform.tenant.lifecycle')],
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const email = request.body.email.trim().toLowerCase();
+    const { firstName, lastName, language } = request.body;
+    const operatorId = (request as unknown as { user: { userId: string } }).user.userId;
+
+    const tenant = (await fastify.pg.system.query('SELECT status FROM tenant WHERE id = $1', [id])).rows[0];
+    if (!tenant) {
+      reply.code(404).send(refusal('tenant_not_found', 'Tenant not found'));
+      return;
+    }
+    if (tenant.status !== 'ACTIVE') {
+      reply.code(409).send(refusal('tenant_not_active', 'Only an active tenant can be given an administrator', { status: tenant.status }));
+      return;
+    }
+
+    const members = (await fastify.pg.system.query(
+      `SELECT u.id, u.email, u.password_hash IS NOT NULL AS has_password FROM membership m JOIN "user" u ON u.id = m.user_id
+       WHERE m.tenant_id = $1 AND m.status = 'ACTIVE'`,
+      [id]
+    )).rows as Array<{ id: string; email: string; has_password: boolean }>;
+
+    let userId: string;
+    let resent = false;
+    if (members.length === 1 && !members[0]!.has_password && members[0]!.email === email) {
+      userId = members[0]!.id;
+      resent = true;
+    } else if (members.length > 0) {
+      reply.code(409).send(refusal('tenant_has_members', 'This tenant already has members: its administrators add users themselves'));
+      return;
+    } else {
+      const taken = await fastify.pg.system.query('SELECT 1 FROM "user" WHERE email = $1', [email]);
+      if (taken.rows.length > 0) {
+        reply.code(409).send(refusal('email_registered', 'Email already registered'));
+        return;
+      }
+      userId = await fastify.pg.system.transaction(async (client) => {
+        // Two operators at once: only one first administrator.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext('first_administrator:' || $1))`, [id]);
+        const again = await client.query(`SELECT 1 FROM membership WHERE tenant_id = $1 AND status = 'ACTIVE'`, [id]);
+        if (again.rows.length > 0) return '';
+        const user = await client.query(
+          `INSERT INTO "user" (email, email_verified, password_hash, profile, status, created_at, updated_at)
+           VALUES ($1, true, NULL, $2, 'ACTIVE', NOW(), NOW()) RETURNING id`,
+          [email, JSON.stringify({ firstName: firstName.trim(), lastName: lastName.trim(), language })]
+        );
+        const newId = user.rows[0].id as string;
+        await client.query(
+          `INSERT INTO membership (user_id, tenant_id, status, invited_by, accepted_at) VALUES ($1, $2, 'ACTIVE', $3, NOW())`,
+          [newId, id, operatorId]
+        );
+        await client.query(
+          `INSERT INTO role_assignment (user_id, tenant_id, role_id, scope_type, granted_by, granted_at)
+           VALUES ($1, $2, $3, 'TENANT', $4, NOW())`,
+          [newId, id, TENANT_ADMIN_ROLE_ID, operatorId]
+        );
+        return newId;
+      });
+      if (!userId) {
+        reply.code(409).send(refusal('tenant_has_members', 'This tenant already has members: its administrators add users themselves'));
+        return;
+      }
+    }
+
+    await sendInvitation(fastify.pg.system, userId, id, operatorId);
+    await recordAuthEvent(fastify, request, { action: 'auth.invitation_sent', userId, actorId: operatorId, tenantId: id, result: 'SUCCESS' });
+    if (fastify.queue) await fastify.queue.send('email_delivery', {});
+    reply.code(201).send({ userId, email, resent });
   });
 }
