@@ -3801,6 +3801,15 @@ const en = {
   'aud.onePerson': 'this person',
   'aud.oneRecord': 'Showing the history of one record.',
   'aud.showAll': 'Show all events',
+  'cs.asTemplate': 'Save as a company template, for every legal entity',
+  'cs.asTemplateNote': 'Every legal entity without its own layout of this code runs the template. A template picks accounts by code range only, since each entity has its own chart.',
+  'cs.templateByRange': 'A template picks accounts by code range only. Give these lines code ranges instead of chosen accounts: {lines}.',
+  'cs.templateSaved': 'Saved company template {code}, version {version}.',
+  'cs.adopt': 'Copy into this entity as it is',
+  'cs.adoptCode': 'Copy template {code} into this entity',
+  'cs.adopted': 'Copied the template into this entity as {code}, version {version}. This entity now runs its own copy.',
+  'cs.fromTemplate': 'This entity, from a template',
+  'cs.err.adopt': 'Unable to copy the template',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7559,6 +7568,15 @@ const ar: Record<MessageKey, string> = {
   'aud.onePerson': 'هذا الشخص',
   'aud.oneRecord': 'يُعرض سجل قيد واحد.',
   'aud.showAll': 'عرض كل الأحداث',
+  'cs.asTemplate': 'حفظه قالبًا للشركة لكل الكيانات القانونية',
+  'cs.asTemplateNote': 'كل كيان قانوني ليس له تنسيق خاص بهذا الرمز يشغّل القالب. يختار القالب الحسابات بنطاقات الرموز فقط، لأن لكل كيان دليل حسابات خاصًا به.',
+  'cs.templateByRange': 'يختار القالب الحسابات بنطاقات الرموز فقط. أعطِ هذه البنود نطاقات رموز بدل الحسابات المختارة: {lines}.',
+  'cs.templateSaved': 'حُفظ قالب الشركة {code}، الإصدار {version}.',
+  'cs.adopt': 'نسخه إلى هذا الكيان كما هو',
+  'cs.adoptCode': 'نسخ القالب {code} إلى هذا الكيان',
+  'cs.adopted': 'نُسخ القالب إلى هذا الكيان باسم {code}، الإصدار {version}. يشغّل هذا الكيان الآن نسخته الخاصة.',
+  'cs.fromTemplate': 'هذا الكيان، من قالب',
+  'cs.err.adopt': 'تعذّر نسخ القالب',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

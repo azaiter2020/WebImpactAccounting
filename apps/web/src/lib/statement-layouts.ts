@@ -107,6 +107,19 @@ export async function saveLayout(token: string, entityId: string, body: Record<s
   return postJson<Layout>(`${base(entityId)}/statement-layouts`, token, body, 'Unable to save the layout', fetcher);
 }
 
+/** Saves the layout as the company template every legal entity can run (a new code, or the template's next version). */
+export async function saveTemplate(token: string, body: Record<string, unknown>, fetcher: Fetch = fetch): Promise<Layout> {
+  return postJson<Layout>('/api/v1/statement-layout-templates', token, body, 'Unable to save the template', fetcher);
+}
+/** Copies a company template into the entity's own layouts, as it is, recording which template version it came from. */
+export async function adoptTemplate(token: string, entityId: string, templateId: string, fetcher: Fetch = fetch): Promise<Layout> {
+  return postJson<Layout>(`${base(entityId)}/statement-layouts/from-template`, token, { templateId }, 'Unable to copy the template', fetcher);
+}
+/** Lines that pick accounts one by one: a template runs on every entity's chart, so it can pick by code range only. */
+export function templateBlockers(form: LayoutForm): string[] {
+  return form.lines.filter((l) => l.kind === 'ACCOUNTS' && form.keptIds[l.code.trim()]?.length).map((l) => l.code.trim());
+}
+
 /** The query (or run body) for a layout statement's options. */
 export function runParameters(statement: LayoutStatement, o: RunOptions): Record<string, string | boolean> {
   const p: Record<string, string | boolean> = {};

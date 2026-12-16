@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  LAYOUT_STATEMENTS, exampleLayout, formatFormula, kindLabel, localized, statementLabel, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters,
+  LAYOUT_STATEMENTS, adoptTemplate, exampleLayout, saveTemplate, templateBlockers, formatFormula, kindLabel, localized, statementLabel, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters,
   type Layout,
 } from './statement-layouts';
 
@@ -90,5 +90,23 @@ describe('custom statements in Arabic', () => {
     expect(localized('Total assets', 'مجموع الأصول', 'ar')).toBe('مجموع الأصول');
     expect(localized('Total assets', ' ', 'ar')).toBe('Total assets');
     expect(localized('Total assets', 'مجموع الأصول')).toBe('Total assets');
+  });
+});
+
+describe('company templates', () => {
+  const ok = (body: unknown) => vi.fn(async () => new globalThis.Response(JSON.stringify(body), { status: 201, headers: { 'content-type': 'application/json' } }));
+  it('saves a template for the whole company and copies one into an entity', async () => {
+    const save = ok({ code: 'PL', version: 2 });
+    await saveTemplate('tok', { code: 'PL' }, save);
+    expect(save).toHaveBeenCalledWith('/api/v1/statement-layout-templates', expect.objectContaining({ method: 'POST', body: '{"code":"PL"}' }));
+    const copy = ok({ code: 'PL', version: 1 });
+    await adoptTemplate('tok', 'e-1', 't-9', copy);
+    expect(copy).toHaveBeenCalledWith('/api/v1/entities/e-1/statement-layouts/from-template', expect.objectContaining({ method: 'POST', body: '{"templateId":"t-9"}' }));
+  });
+  it('names the lines that pick accounts one by one, which a template cannot', () => {
+    const form = exampleLayout('PROFIT_AND_LOSS');
+    expect(templateBlockers(form)).toEqual([]);
+    const first = form.lines.find((l) => l.kind === 'ACCOUNTS')!;
+    expect(templateBlockers({ ...form, keptIds: { [first.code]: ['a-1'] } })).toEqual([first.code]);
   });
 });

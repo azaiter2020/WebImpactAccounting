@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../../../lib/api-error';
-import { CircleCheck, FileStack, History, LayoutList, Pencil, Play, Plus, Save, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CopyPlus, FileStack, History, LayoutList, Pencil, Play, Plus, Save, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
@@ -17,7 +17,7 @@ import { translate, type Locale } from '../../../lib/i18n';
 import { listPeriods, localToday } from '../../../lib/periods';
 import { EQUITY_MOVEMENTS, compareLabel, defaultPeriodId, money, movementLabel, periodLabel, type CompareTo, type PeriodChoice } from '../../../lib/reports';
 import {
-  LAYOUT_STATEMENTS, exampleLayout, localized, statementLabel, getLayout, layoutForm, layoutRequest, listLayouts, listRuns, reproduceRun, runLayout, saveLayout, saveRun,
+  LAYOUT_STATEMENTS, adoptTemplate, exampleLayout, localized, statementLabel, getLayout, layoutForm, layoutRequest, listLayouts, listRuns, reproduceRun, runLayout, saveLayout, saveRun, saveTemplate, templateBlockers,
   type LayoutForm, type LayoutReport, type LayoutStatement, type LayoutSummary, type Reproduction, type RunOptions, type RunSummary,
 } from '../../../lib/statement-layouts';
 
@@ -87,7 +87,7 @@ export default function CustomStatementsPage() {
   const [layouts, setLayouts] = useState<LayoutSummary[] | null>(null);
   const [periods, setPeriods] = useState<PeriodChoice[]>([]);
   const [selected, setSelected] = useState<LayoutSummary | null>(null);
-  const [editor, setEditor] = useState<{ form: LayoutForm; isNew: boolean } | null>(null);
+  const [editor, setEditor] = useState<{ form: LayoutForm; isNew: boolean; asTemplate: boolean } | null>(null);
   const [options, setOptions] = useState<RunOptions>({ periodId: '', date: '', yearToDate: false, compareTo: '' });
   const [report, setReport] = useState<LayoutReport | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
@@ -134,7 +134,7 @@ export default function CustomStatementsPage() {
   const layoutRuns = runs.filter((r) => selected && r.layoutCode === selected.code);
 
   function startNew(statement: LayoutStatement) {
-    setEditor({ form: exampleLayout(statement), isNew: true });
+    setEditor({ form: exampleLayout(statement), isNew: true, asTemplate: false });
     setSelected(null);
     setReport(null);
     setNotice('');
@@ -143,7 +143,7 @@ export default function CustomStatementsPage() {
   async function startEdit(layout: LayoutSummary) {
     setBusy(true);
     try {
-      setEditor({ form: layoutForm(await getLayout(token, entityId, layout.id)), isNew: layout.scope === 'TENANT' });
+      setEditor({ form: layoutForm(await getLayout(token, entityId, layout.id)), isNew: layout.scope === 'TENANT', asTemplate: false });
     } catch (e) {
       setError(errorText(e, t, t('cs.err.loadOne')));
     } finally {
@@ -153,17 +153,38 @@ export default function CustomStatementsPage() {
 
   async function save() {
     if (!editor) return;
+    const blockers = editor.asTemplate ? templateBlockers(editor.form) : [];
+    if (blockers.length) {
+      setError(t('cs.templateByRange', { lines: blockers.join(t('per.sep')) }));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      const saved = await saveLayout(token, entityId, layoutRequest(editor.form));
-      setNotice(t('cs.saved', { code: saved.code, version: saved.version }));
+      const saved = editor.asTemplate ? await saveTemplate(token, layoutRequest(editor.form)) : await saveLayout(token, entityId, layoutRequest(editor.form));
+      setNotice(t(editor.asTemplate ? 'cs.templateSaved' : 'cs.saved', { code: saved.code, version: saved.version }));
       setEditor(null);
       await load();
       setSelected(saved);
       setReport(null);
     } catch (e) {
       setError(errorText(e, t, t('cs.err.save')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function adopt(layout: LayoutSummary) {
+    setBusy(true);
+    setError('');
+    try {
+      const copy = await adoptTemplate(token, entityId, layout.id);
+      setNotice(t('cs.adopted', { code: copy.code, version: copy.version }));
+      await load();
+      setSelected(copy);
+      setReport(null);
+    } catch (e) {
+      setError(errorText(e, t, t('cs.err.adopt')));
     } finally {
       setBusy(false);
     }
@@ -235,6 +256,11 @@ export default function CustomStatementsPage() {
           <section className="panel">
             <div className="panel-head"><h2>{editor.isNew ? t('cs.newTitle', { statement: statementLabel(editor.form.statement, locale).toLowerCase() }) : t('cs.editTitle', { code: editor.form.code })}</h2></div>
             {editor.isNew && <p className="panel-sub">{t('cs.exampleNote')}</p>}
+            <label className="check-label layout-template-choice">
+              <input type="checkbox" checked={editor.asTemplate} onChange={(e) => setEditor({ ...editor, asTemplate: e.target.checked })} />
+              {' '}{t('cs.asTemplate')}
+            </label>
+            {editor.asTemplate && <p className="muted layout-template-note">{t('cs.asTemplateNote')}</p>}
             <LayoutEditor form={editor.form} isNew={editor.isNew} busy={busy} onChange={(form) => setEditor({ ...editor, form })} onSave={() => void save()} onCancel={() => setEditor(null)} />
           </section>
         )}
@@ -259,11 +285,12 @@ export default function CustomStatementsPage() {
                         <td><strong className="cell-title">{localized(l.name, l.nameAr, locale)}</strong> <span className="account-code muted">{l.code}</span></td>
                         <td>{statementLabel(l.statement, locale)}</td>
                         <td>v{l.version}</td>
-                        <td><span className={`state ${l.scope === 'ENTITY' ? 'tone-info' : 'tone-neutral'}`}>{l.scope === 'ENTITY' ? t('cs.thisEntity') : t('cs.companyTemplate')}</span></td>
+                        <td><span className={`state ${l.scope === 'ENTITY' ? 'tone-info' : 'tone-neutral'}`}>{l.scope === 'TENANT' ? t('cs.companyTemplate') : l.copiedFromTemplateId ? t('cs.fromTemplate') : t('cs.thisEntity')}</span></td>
                         <td className="date-range">{l.effectiveFrom || l.effectiveTo ? t('per.range', { start: l.effectiveFrom ?? '…', end: l.effectiveTo ?? '…' }) : t('cs.always')}</td>
                         <td className="row-actions">
                           <button type="button" className="button secondary" onClick={() => { setSelected(l); setReport(null); setChecks({}); }}><Play size={14} aria-hidden="true" /> {t('cs.run')}</button>
                           {manage && <button type="button" className="icon-button" disabled={busy} onClick={() => void startEdit(l)} aria-label={t('cs.editCode', { code: l.code })} title={l.scope === 'TENANT' ? t('cs.copyEdit') : t('cs.edit')}><Pencil size={16} aria-hidden="true" /></button>}
+                          {manage && l.scope === 'TENANT' && <button type="button" className="icon-button" disabled={busy} onClick={() => void adopt(l)} aria-label={t('cs.adoptCode', { code: l.code })} title={t('cs.adopt')}><CopyPlus size={16} aria-hidden="true" /></button>}
                         </td>
                       </tr>
                     ))}
