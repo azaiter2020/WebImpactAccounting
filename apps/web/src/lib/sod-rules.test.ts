@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { translate } from './i18n';
 import {
-  createSodRule, editSodForm, hasConflicts, listTenantPermissions, newSodForm, permissionGroups, sodChanges, sodFormProblem, sodInput,
+  createSodRule, editSodForm, hasConflicts, listTenantPermissions, newSodForm, permissionGroups, permissionText, sodChanges, sodFormProblem, sodInput,
   updateSodRule, type Permission, type SodRule,
 } from './sod-rules';
 
@@ -38,6 +39,15 @@ describe('duty separation rules', () => {
       .toEqual([['accounting', ['journal.post']], ['ap', ['invoice.create', 'payment.release']]]);
     expect(permissionGroups(list, 'release PAY').map((g) => g.permissions.map((p) => p.action))).toEqual([['payment.release']]);
     expect(permissionGroups(list, 'nothing')).toEqual([]);
+  });
+
+  it('describes permissions in the user language and finds them by those words', () => {
+    const ar = (key: string, vars?: Record<string, string | number>) => translate('ar', key as never, vars);
+    expect(permissionText('ap.payment.release', ar)).toBe('صرف الدفعات');
+    expect(permissionText('ap.unheard.of', ar, 'Do something')).toBe('Do something');
+    const list = [perm('ap', 'payment.release', 'Release payments'), perm('ap', 'invoice.create', 'Create supplier invoices')];
+    const found = permissionGroups(list, 'صرف', (p) => permissionText(`${p.module}.${p.action}`, ar, p.description));
+    expect(found.map((g) => g.permissions.map((p) => p.action))).toEqual([['payment.release']]);
   });
 
   it('leaves platform permissions out of the choice', async () => {

@@ -13,7 +13,7 @@ import { errorText } from '../../../lib/api-error';
 import { hasMessage } from '../../../lib/api-error';
 import { roleName, type MessageKey, type Translate } from '../../../lib/i18n';
 import {
-  createSodRule, editSodForm, hasConflicts, listSodRules, listTenantPermissions, newSodForm, permissionGroups, permissionName, removeSodRule,
+  createSodRule, editSodForm, hasConflicts, listSodRules, listTenantPermissions, newSodForm, permissionGroups, permissionName, permissionText, removeSodRule,
   sodChanges, sodFormProblem, sodInput, updateSodRule, type Permission, type SodAppliesTo, type SodForm, type SodRule, type SodSeverity,
 } from '../../../lib/sod-rules';
 
@@ -56,6 +56,7 @@ export default function SodRulesPage() {
   }, [token, mayManage, t]);
 
   const described = useMemo(() => new Map(permissions.map((p) => [permissionName(p), p.description])), [permissions]);
+  const describe = (name: string) => permissionText(name, t, described.get(name) ?? null);
 
   async function run(work: () => Promise<string>) {
     setBusy(true);
@@ -143,7 +144,7 @@ export default function SodRulesPage() {
                       <span className="muted">{t(`sod.applies.${rule.appliesTo}`)}</span>
                       <span className="tag-row">
                         {rule.permissions.map((p) => (
-                          <span key={p} className="tag" dir="ltr" title={described.get(p) ?? undefined}>{p}</span>
+                          <span key={p} className="tag" title={p}><bdi>{describe(p) ?? p}</bdi></span>
                         ))}
                       </span>
                       {hasConflicts(rule) ? (
@@ -201,7 +202,7 @@ function RuleFormPanel({ form, isNew, permissions, busy, onChange, onSubmit, onC
 }) {
   const { t } = useLocale();
   const [search, setSearch] = useState('');
-  const groups = useMemo(() => permissionGroups(permissions, search), [permissions, search]);
+  const groups = useMemo(() => permissionGroups(permissions, search, (p) => permissionText(permissionName(p), t, p.description)), [permissions, search, t]);
   const chosen = new Set(form.permissions);
   const toggle = (name: string, on: boolean) =>
     onChange({ ...form, permissions: on ? [...form.permissions, name] : form.permissions.filter((p) => p !== name) });
@@ -264,7 +265,7 @@ function RuleFormPanel({ form, isNew, permissions, busy, onChange, onSubmit, onC
                     <label key={p.id} className="check-label sod-permission">
                       <input type="checkbox" checked={chosen.has(name)} onChange={(e) => toggle(name, e.target.checked)} />
                       <code dir="ltr">{name}</code>
-                      {p.description && <span className="muted"><bdi>{p.description}</bdi></span>}
+                      {permissionText(name, t, p.description) && <span className="muted"><bdi>{permissionText(name, t, p.description)}</bdi></span>}
                     </label>
                   );
                 })}

@@ -4,7 +4,8 @@
  * no role may be given that completes the combination. People and roles that already
  * hold it are listed as conflicts, for blocking and warning rules alike.
  */
-import { readApiError } from './api-error';
+import { hasMessage, readApiError } from './api-error';
+import type { MessageKey, Translate } from './i18n';
 
 type Fetch = typeof fetch;
 
@@ -76,6 +77,12 @@ export const removeSodRule = (token: string, id: string, fetcher: Fetch = fetch)
 
 export const permissionName = (p: Pick<Permission, 'module' | 'action'>) => `${p.module}.${p.action}`;
 
+/** What a permission lets someone do, in the user's language; the API's English words for one the screen does not know. */
+export function permissionText(name: string, t: Translate, fallback: string | null = null): string | null {
+  const key = `perm.${name}`;
+  return hasMessage(key) ? t(key as MessageKey) : fallback;
+}
+
 export const newSodForm = (): SodForm => ({
   name: '', description: '', permissions: [], severity: 'ERROR', appliesTo: 'USER', isActive: true,
 });
@@ -110,11 +117,13 @@ export function sodFormProblem(form: SodForm): 'sod.pv.name' | 'sod.pv.permissio
 }
 
 /** Permissions grouped by module, each group and its permissions in name order, narrowed by a search. */
-export function permissionGroups(permissions: Permission[], search = ''): Array<{ module: string; permissions: Permission[] }> {
+export function permissionGroups(
+  permissions: Permission[], search = '', describe: (p: Permission) => string | null = (p) => p.description,
+): Array<{ module: string; permissions: Permission[] }> {
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = new Map<string, Permission[]>();
   for (const p of permissions) {
-    const text = `${permissionName(p)} ${p.description ?? ''}`.toLowerCase();
+    const text = `${permissionName(p)} ${describe(p) ?? ''}`.toLowerCase();
     if (!words.every((w) => text.includes(w))) continue;
     groups.set(p.module, [...(groups.get(p.module) ?? []), p]);
   }
