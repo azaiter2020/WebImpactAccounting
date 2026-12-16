@@ -1,5 +1,7 @@
 /** The signed-in user's in-app notifications (API: /api/v1/notifications). */
 
+import { readApiError, type ApiError } from './api-error';
+
 export type Notification = {
   id: string;
   kind: string;
@@ -22,15 +24,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    if (body && typeof body.error === 'string') return new Error(body.error);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 export async function fetchNotifications(token: string, filter: Filter, fetcher: Fetch = fetch): Promise<NotificationList> {
   const query = filter === 'unread' ? '?unread=true&limit=200' : '?limit=200';

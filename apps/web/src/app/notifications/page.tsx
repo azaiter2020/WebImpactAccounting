@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { errorText } from '../../lib/api-error';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -30,10 +31,10 @@ export default function NotificationsPage() {
     setError('');
     fetchNotifications(token, filter).then(
       (loaded) => { if (current) setList(loaded); },
-      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : 'Unable to load notifications'); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load notifications')); },
     );
     return () => { current = false; };
-  }, [token, filter]);
+  }, [token, filter, t]);
 
   async function read(id: string) {
     setError('');
@@ -41,7 +42,7 @@ export default function NotificationsPage() {
       await markRead(token, id);
       setList((current) => (current ? afterRead(current, id, filter, new Date()) : current));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to mark the notification as read');
+      setError(errorText(e, t, 'Unable to mark the notification as read'));
     }
   }
 
@@ -52,7 +53,7 @@ export default function NotificationsPage() {
       await markAllRead(token);
       setList((current) => (current ? afterReadAll(current, filter, new Date()) : current));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to mark notifications as read');
+      setError(errorText(e, t, 'Unable to mark notifications as read'));
     } finally {
       setBusy(false);
     }

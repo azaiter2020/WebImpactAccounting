@@ -3,6 +3,7 @@
  * or /suppliers/ageing): one row per party and currency, with totals per currency.
  * Amounts in different currencies are never added together.
  */
+import { readApiError } from './api-error';
 import { AGE_BUCKETS, type AgeBucket } from './statements';
 
 type Fetch = typeof fetch;
@@ -20,10 +21,7 @@ export async function getAgeing(token: string, entityId: string, side: AgeingSid
   const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${PATH[side]}/ageing?${query.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string; issues?: Array<{ message?: string }> } | null;
-    throw new Error(body?.issues?.[0]?.message ?? body?.error ?? 'Unable to load the ageing');
-  }
+  if (!response.ok) throw await readApiError(response, 'Unable to load the ageing');
   return response.json();
 }
 

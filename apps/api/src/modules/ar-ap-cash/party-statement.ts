@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
@@ -114,8 +115,8 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
         const bounds = parseRequest(Bounds, request.query ?? {});
         const to = bounds.to ?? new Date().toISOString().slice(0, 10);
         const from = bounds.from ?? monthStart(to);
-        if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return reply.code(400).send({ error: 'Give real dates' });
-        if (from > to) return reply.code(400).send({ error: 'The statement must start on or before its last day' });
+        if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return reply.code(400).send(refusal('date_invalid', 'Give real dates'));
+        if (from > to) return reply.code(400).send(refusal('statement_dates_order', 'The statement must start on or before its last day', { from, to }));
 
         const party = (await fastify.pg.query(
           `SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, e.base_currency
@@ -123,7 +124,7 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
            WHERE p.id = $1 AND p.legal_entity_id = $2`,
           [partyId, entityId]
         )).rows[0];
-        if (!party) return reply.code(404).send({ error: `${side === 'customer' ? 'Customer' : 'Supplier'} not found` });
+        if (!party) return reply.code(404).send(refusal(`${side}_not_found`, `${side === 'customer' ? 'Customer' : 'Supplier'} not found`));
         const currency: string = bounds.currency ?? party.currency ?? String(party.base_currency).trim();
 
         const args = [partyId, entityId, currency, from, to];

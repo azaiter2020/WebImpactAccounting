@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Buffer } from 'node:buffer';
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 
 // Events are written by the database (migration 20261207110100) and by
@@ -209,7 +209,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
       [request.params.id, request.tenantContext!.tenantId]
     );
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Audit event not found' });
+      reply.code(404).send(refusal('audit_event_not_found', 'Audit event not found'));
       return;
     }
     return toDetail(result.rows[0]);

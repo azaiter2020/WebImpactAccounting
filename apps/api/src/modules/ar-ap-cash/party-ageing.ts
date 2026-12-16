@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
@@ -60,7 +61,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
         const { entityId } = parseRequest(Params, request.params);
         const query = parseRequest(Query, request.query ?? {});
         const asOf = query.asOf ?? new Date().toISOString().slice(0, 10);
-        if (Number.isNaN(Date.parse(asOf))) return reply.code(400).send({ error: 'Give a real date' });
+        if (Number.isNaN(Date.parse(asOf))) return reply.code(400).send(refusal('date_invalid', 'Give a real date'));
         const params: unknown[] = [entityId, asOf, ...(query.currency ? [query.currency] : [])];
         const currencyFilter = (column: string) => (query.currency ? `AND ${column} = $3` : '');
 

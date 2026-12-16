@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../../../lib/api-error';
 import { ArrowLeft, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -8,7 +9,6 @@ import { useSession } from '../../../../components/SessionProvider';
 import { getInvoice, listParties } from '../../../../lib/ar-ap';
 import { invoiceDocument, loadSeller, type InvoiceDocument, type PrintParty } from '../../../../lib/invoice-print';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** One customer invoice laid out for the customer: print it, or save it as a PDF from the print dialog. */
 export default function PrintInvoicePage() {
@@ -32,9 +32,9 @@ export default function PrintInvoicePage() {
       const buyer = customers.find((c) => c.id === invoice.partyId) ?? null;
       const baseCurrency = base ?? invoice.currency;
       if (current) setLoaded({ build: (l) => invoiceDocument(invoice, seller, buyer, baseCurrency, l) });
-    })().catch((e: unknown) => { if (current) setError(message(e, 'Unable to load the invoice')); });
+    })().catch((e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the invoice')); });
     return () => { current = false; };
-  }, [token, entityId, invoiceId]);
+  }, [token, entityId, invoiceId, t]);
 
   const doc = loaded?.build(locale) ?? null;
   // The title names the file the print dialog saves.

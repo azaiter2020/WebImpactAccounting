@@ -7,7 +7,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
-import { refusal } from '../../utils/refusal.js';
+import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 
 /**
  * Stock movements at moving weighted average cost, the accounts they post to,
@@ -81,9 +81,9 @@ function valuationInput(body: Movement): MovementInput {
 
 /** Each account an item names, the account type it must be. */
 const ITEM_ACCOUNTS = [
-  { field: 'inventoryAccountId', label: 'inventory', types: ['ASSET'], kind: 'an asset account' },
-  { field: 'cogsAccountId', label: 'cost of sales', types: ['EXPENSE'], kind: 'an expense account' },
-  { field: 'salesAccountId', label: 'sales', types: ['REVENUE'], kind: 'a revenue account' },
+  { field: 'inventoryAccountId', key: 'inventory', label: 'inventory', types: ['ASSET'], kind: 'an asset account', needed: 'asset' },
+  { field: 'cogsAccountId', key: 'cogs', label: 'cost of sales', types: ['EXPENSE'], kind: 'an expense account', needed: 'expense' },
+  { field: 'salesAccountId', key: 'sales', label: 'sales', types: ['REVENUE'], kind: 'a revenue account', needed: 'revenue' },
 ] as const;
 
 export type ItemAccounts = { inventoryAccountId?: string | null | undefined; cogsAccountId?: string | null | undefined; salesAccountId?: string | null | undefined };
@@ -92,7 +92,7 @@ export type ItemAccounts = { inventoryAccountId?: string | null | undefined; cog
  * The problem with the first account an item names that is not an active
  * account of the company, of the right type; null when there is none.
  */
-export async function itemAccountsProblem(pg: Queryable, entityId: string, accounts: ItemAccounts): Promise<string | null> {
+export async function itemAccountsProblem(pg: Queryable, entityId: string, accounts: ItemAccounts): Promise<Refused | null> {
   const ids = ITEM_ACCOUNTS.map((a) => accounts[a.field]).filter((id): id is string => Boolean(id));
   if (ids.length === 0) return null;
   const rows = (await pg.query(
@@ -104,9 +104,14 @@ export async function itemAccountsProblem(pg: Queryable, entityId: string, accou
     const id = accounts[check.field];
     if (!id) continue;
     const account = rows.find((r) => r.id === id);
-    if (!account) return `The ${check.label} account is not an account of this company`;
-    if (!account.is_active) return `The ${check.label} account ${account.code} is not active`;
-    if (!(check.types as readonly string[]).includes(account.account_type)) return `The ${check.label} account ${account.code} must be ${check.kind}`;
+    if (!account) return refusal('setup_account_other', `The ${check.label} account is not an account of this company`, { setupAccount: check.key });
+    if (!account.is_active) {
+      return refusal('setup_account_inactive', `The ${check.label} account ${account.code} is not active`, { setupAccount: check.key, account: account.code });
+    }
+    if (!(check.types as readonly string[]).includes(account.account_type)) {
+      return refusal('setup_account_type', `The ${check.label} account ${account.code} must be ${check.kind}`,
+        { setupAccount: check.key, account: account.code, needed: check.needed });
+    }
   }
   return null;
 }
@@ -337,7 +342,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: EntityRequest, reply: FastifyReply) => {
       const accounts = await readInventoryAccounts(fastify.pg, request.params.entityId);
-      if (!accounts) return reply.code(404).send({ error: 'This entity has no inventory accounts yet' });
+      if (!accounts) return reply.code(404).send(refusal('inventory_accounts_missing', 'This entity has no inventory accounts yet'));
       return accounts;
     }
   );
@@ -405,7 +410,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
           return reply.code(409).send(refusal('item_account_locked', `Item ${item.code} has stock movements: its inventory account can no longer change`, { item: item.code }));
         }
         const problem = await itemAccountsProblem(fastify.pg, entityId, body);
-        if (problem) return reply.code(400).send({ error: problem });
+        if (problem) return reply.code(400).send(problem);
         const columns = { inventoryAccountId: 'inventory_account_id', cogsAccountId: 'cogs_account_id', salesAccountId: 'sales_account_id' } as const;
         const sets: string[] = [];
         const values: unknown[] = [];

@@ -4,6 +4,7 @@
  * the closing balance, and how old the open amounts are. StatementScreen
  * (app/ar/statement, app/ap/statement) lays it out for printing or saving as a PDF.
  */
+import { readApiError } from './api-error';
 import type { MessageKey } from './i18n';
 
 type Fetch = typeof fetch;
@@ -82,9 +83,6 @@ export async function getPartyStatement(token: string, entityId: string, side: S
     `/api/v1/entities/${encodeURIComponent(entityId)}/${side === 'ar' ? 'customers' : 'suppliers'}/${encodeURIComponent(partyId)}/statement?${query.toString()}`,
     { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' },
   );
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string; issues?: Array<{ message?: string }> } | null;
-    throw new Error(body?.issues?.[0]?.message ?? body?.error ?? 'Unable to load the statement');
-  }
+  if (!response.ok) throw await readApiError(response, 'Unable to load the statement');
   return response.json();
 }

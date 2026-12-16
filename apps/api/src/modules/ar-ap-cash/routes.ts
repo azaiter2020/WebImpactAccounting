@@ -241,10 +241,10 @@ export async function arApCashRoutes(fastify: any) {
   /** Replies 400 and returns true when a line names a goods receipt it cannot invoice (see goods-receipt-matching.ts). */
   async function refuseGoodsReceipts(kind: 'ar' | 'ap', entityId: string, reply: FastifyReply, lines: Array<z.infer<typeof InvoiceLineSchema>>): Promise<boolean> {
     const problem = kind === 'ar'
-      ? (lines.some((l) => l.goodsReceiptId) ? 'Only a supplier invoice line can name a goods receipt' : null)
+      ? (lines.some((l) => l.goodsReceiptId) ? refusal('goods_receipt_supplier_only', 'Only a supplier invoice line can name a goods receipt') : null)
       : await goodsReceiptProblem(fastify.pg, entityId, lines);
     if (!problem) return false;
-    reply.code(400).send({ error: problem });
+    reply.code(400).send(problem);
     return true;
   }
   const receiptIds = (lines: Array<{ goodsReceiptId?: string | undefined }>) => lines.flatMap((l) => (l.goodsReceiptId ? [l.goodsReceiptId] : []));

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -32,15 +33,16 @@ async function grniAccount(pg: Queryable, entityId: string) {
 }
 
 /** Why the lines' receipts cannot be matched as given, or null. Checks what is known before the invoice is saved. */
-export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines: MatchLine[]): Promise<string | null> {
+export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines: MatchLine[]): Promise<Refused | null> {
   const setup = await grniAccount(pg, entityId);
   const matched = lines.filter((l) => l.goodsReceiptId);
   const ids = matched.map((l) => l.goodsReceiptId!);
-  if (new Set(ids).size !== ids.length) return 'A goods receipt is on the invoice more than once';
-  if (matched.length > 0 && !setup) return 'This company has no goods received not invoiced account: set the inventory accounts first';
+  if (new Set(ids).size !== ids.length) return refusal('goods_receipt_repeated', 'A goods receipt is on the invoice more than once');
+  if (matched.length > 0 && !setup) return refusal('grni_account_missing', 'This company has no goods received not invoiced account: set the inventory accounts first');
   for (const [index, line] of lines.entries()) {
     if (!line.goodsReceiptId && setup && line.accountId === setup.grni_account_id) {
-      return `Line ${index + 1} is coded to goods received not invoiced (${setup.grni_code}): name the goods receipt it invoices`;
+      return refusal('grni_line_needs_receipt', `Line ${index + 1} is coded to goods received not invoiced (${setup.grni_code}): name the goods receipt it invoices`,
+        { line: index + 1, account: setup.grni_code });
     }
   }
   if (matched.length === 0) return null;
@@ -52,13 +54,19 @@ export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines
   for (const [index, line] of lines.entries()) {
     if (!line.goodsReceiptId) continue;
     const receipt = receipts.get(line.goodsReceiptId);
-    if (!receipt) return `Line ${index + 1}: the goods receipt is not one of this company's`;
-    if (receipt.movement_type !== 'RECEIPT') return `Line ${index + 1}: ${receipt.movement_number} is not a goods receipt`;
+    if (!receipt) return refusal('goods_receipt_other_company', `Line ${index + 1}: the goods receipt is not one of this company's`, { line: index + 1 });
+    if (receipt.movement_type !== 'RECEIPT') {
+      return refusal('goods_receipt_not_receipt', `Line ${index + 1}: ${receipt.movement_number} is not a goods receipt`, { line: index + 1, movement: receipt.movement_number });
+    }
     if (line.accountId !== setup!.grni_account_id) {
-      return `Line ${index + 1} invoices goods receipt ${receipt.movement_number}: code it to goods received not invoiced (${setup!.grni_code})`;
+      return refusal('goods_receipt_wrong_account',
+        `Line ${index + 1} invoices goods receipt ${receipt.movement_number}: code it to goods received not invoiced (${setup!.grni_code})`,
+        { line: index + 1, movement: receipt.movement_number, account: setup!.grni_code });
     }
     if (!Money.eq(line.quantity, receipt.quantity)) {
-      return `Line ${index + 1}: goods receipt ${receipt.movement_number} was for ${Number(receipt.quantity)} of ${receipt.item_code}; invoice the whole receipt`;
+      return refusal('goods_receipt_partial',
+        `Line ${index + 1}: goods receipt ${receipt.movement_number} was for ${Number(receipt.quantity)} of ${receipt.item_code}; invoice the whole receipt`,
+        { line: index + 1, movement: receipt.movement_number, quantity: Number(receipt.quantity), item: receipt.item_code });
     }
   }
   return null;
@@ -77,7 +85,8 @@ export async function lockReceipts(pg: Queryable, entityId: string, invoiceId: s
      WHERE l.goods_receipt_id = ANY($1::uuid[]) AND ($2::uuid IS NULL OR l.invoice_id <> $2::uuid) LIMIT 1`,
     [receiptIds, invoiceId]
   )).rows[0] as { movement_number: string; invoice_number: string } | undefined;
-  if (taken) throw new Refusal(409, { error: `Goods receipt ${taken.movement_number} is already matched to invoice ${taken.invoice_number}` });
+  if (taken) throw new Refusal(409, refusal('goods_receipt_matched', `Goods receipt ${taken.movement_number} is already matched to invoice ${taken.invoice_number}`,
+    { movement: taken.movement_number, invoice: taken.invoice_number }));
 }
 
 /**
@@ -92,7 +101,10 @@ export function matchedLinePosting(input: {
   const lines: PostingLine[] = [{ accountId: input.grniAccountId, side: 'debit', txn: input.txn, func: Money.toString(received), supplierId: input.supplierId }];
   if (!Money.eq(variance, 0)) {
     if (!input.varianceAccountId) {
-      throw new Refusal(422, { error: 'The invoiced price differs from the value received: set the purchase price variance account first', missingInventoryAccount: 'priceVariance' });
+      throw new Refusal(422, {
+        ...refusal('price_variance_account_missing', 'The invoiced price differs from the value received: set the purchase price variance account first'),
+        missingInventoryAccount: 'priceVariance',
+      });
     }
     lines.push({
       accountId: input.varianceAccountId, side: Money.isNegative(variance) ? 'credit' : 'debit',

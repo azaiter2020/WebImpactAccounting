@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -148,7 +149,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
       async (request: any, reply: any) => {
         const { entityId, id } = parseRequest(DocumentParams, request.params);
         const found = await fastify.pg.query(`${invoiceSelect} WHERE i.id = $1 AND i.legal_entity_id = $2`, [id, entityId]);
-        if (found.rows.length === 0) return reply.code(404).send({ error: 'Invoice not found' });
+        if (found.rows.length === 0) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
         const lines = (await fastify.pg.query(
           `SELECT line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount} AS account_id,
                   ${kind === 'ap'
@@ -192,7 +193,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
       async (request, reply) => {
         const { entityId, id } = parseRequest(DocumentParams, request.params);
         const found = await fastify.pg.query(`${settlementSelect} WHERE d.id = $1 AND d.legal_entity_id = $2`, [id, entityId]);
-        if (found.rows.length === 0) return reply.code(404).send({ error: kind === 'ar' ? 'Receipt not found' : 'Payment not found' });
+        if (found.rows.length === 0) return reply.code(404).send(kind === 'ar' ? refusal('receipt_not_found', 'Receipt not found') : refusal('payment_not_found', 'Payment not found'));
         return settlementOut(found.rows[0]);
       }
     );

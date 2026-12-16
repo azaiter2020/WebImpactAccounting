@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 
 /** The signed-in user's own in-app notifications. No permission is needed to read one's own. */
@@ -79,7 +80,7 @@ export async function notificationRoutes(fastify: FastifyInstance) {
       [request.params.id, tenantId, userId]
     );
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Notification not found' });
+      reply.code(404).send(refusal('notification_not_found', 'Notification not found'));
       return;
     }
     reply.code(204).send();

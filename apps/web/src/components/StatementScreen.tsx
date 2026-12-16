@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { ArrowLeft, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -14,7 +15,6 @@ import {
   type PartyStatement, type StatementRange, type StatementSide,
 } from '../lib/statements';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Per side: the words that differ between a customer's statement and a supplier's. */
 const SIDE_TEXT = {
@@ -56,10 +56,10 @@ export function StatementScreen({ side }: { side: StatementSide }) {
     setError('');
     getPartyStatement(token, entityId, side, partyId, range).then(
       (s) => { if (current) setStatement(s); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the statement')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the statement')); },
     );
     return () => { current = false; };
-  }, [token, entityId, side, partyId, range]);
+  }, [token, entityId, side, partyId, range, t]);
 
   const problem = draft ? rangeProblem(draft) : null;
   function apply() {

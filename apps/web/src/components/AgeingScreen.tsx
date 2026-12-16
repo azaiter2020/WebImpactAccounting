@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { Download, FileText, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -15,7 +16,6 @@ import { formatAmount } from '../lib/amounts';
 import { localToday } from '../lib/periods';
 import { AGE_BUCKETS, AGE_LABEL, isZeroAmount, statementHref } from '../lib/statements';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** What customers owe (ar) or what is owed to suppliers (ap), by how late it is, on a date. */
 export function AgeingScreen({ side }: { side: AgeingSide }) {
@@ -34,10 +34,10 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
     setError('');
     getAgeing(token, entityId, side, asOf, currency || undefined).then(
       (r) => { if (current) setReport(r); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the ageing')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the ageing')); },
     );
     return () => { current = false; };
-  }, [token, entityId, side, asOf, currency]);
+  }, [token, entityId, side, asOf, currency, t]);
 
   const currencies = report ? [...new Set(report.rows.map((r) => r.currency))] : [];
   const money = (value: string) => <bdi dir="ltr">{formatAmount(value)}</bdi>;

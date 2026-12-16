@@ -82,7 +82,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     async (request: any, reply: any) => {
       const body = parseRequest(ItemSchema, request.body);
       const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
-      if (accountProblem) return reply.code(400).send({ error: accountProblem });
+      if (accountProblem) return reply.code(400).send(accountProblem);
       const uom = await fastify.pg.query(
         `SELECT id FROM uom
          WHERE code = $1 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)
