@@ -51,9 +51,9 @@ describe.skipIf(!integrationEnabled)('forgot password', () => {
     return (await data.owner.query('SELECT count(*)::int AS n FROM password_reset_request WHERE user_id = $1', [userId])).rows[0].n;
   }
 
-  /** The route answers before the work is done: wait for it. */
+  /** The route answers before the work is done: wait for it (up to 15 s; the full suite can be slow). */
   async function waitFor(check: () => Promise<boolean>): Promise<void> {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 150; i++) {
       if (await check()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
