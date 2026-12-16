@@ -17,6 +17,9 @@ test.describe('Arabic, right to left', () => {
   test('overview: the menu sits on the right of the screen', async ({ page }) => {
     const app = await openApp(page, '/', { locale: 'ar' });
     await expect(page.locator('main.main h1')).toBeVisible();
+    // Wait for the session and the figures: under load the heading can show before they arrive.
+    await expect(page.getByText('Rania Haddad')).toBeVisible();
+    await expect(page.getByText('4.5B LBP')).toBeVisible();
     const menu = await box(page, 'aside.sidebar');
     const main = await box(page, 'main.main');
     expect(menu.x).toBeGreaterThan(main.x);
