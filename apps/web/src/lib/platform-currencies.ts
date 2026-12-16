@@ -5,6 +5,7 @@
  * choice. The server keeps an entity's base currency active and a used currency's
  * decimals as they are; the helpers here say so before the request.
  */
+import { readApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 
 export type CatalogueCurrency = {
@@ -46,16 +47,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export async function listCatalogue(token: string, fetcher: Fetch = fetch): Promise<CatalogueCurrency[]> {
   const response = await fetcher('/api/v1/platform/currencies', { headers: headers(token), cache: 'no-store' });

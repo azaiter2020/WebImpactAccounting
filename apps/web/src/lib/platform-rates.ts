@@ -6,6 +6,7 @@
 
 import { parseRate, rateString } from './amounts';
 import { RATE_TYPES, type RateSource, type RateType } from './exchange-rates';
+import { ApiError, apiErrorOf } from './api-error';
 import { translate, type Locale } from './i18n';
 
 /** The most rows the API takes in one load. */
@@ -102,9 +103,9 @@ export type LoadOptions = { source: RateSource; sourceReference: string; isOffic
 export type LoadResult = { created: number; unchanged: number; rates: SharedRate[] };
 
 /** The API refused the load (nothing was loaded): the problems, by line of the file. */
-export class LoadRefusedError extends Error {
-  constructor(message: string, readonly problems: LineProblem[]) {
-    super(message);
+export class LoadRefusedError extends ApiError {
+  constructor(message: string, readonly problems: LineProblem[], code?: string, details: Record<string, string | number> = {}) {
+    super(message, code, details);
     this.name = 'LoadRefusedError';
   }
 }
@@ -121,11 +122,12 @@ async function failure(response: Response, fallback: string, rows: RateRow[] = [
     const message = body?.issues?.[0]?.message ?? body?.error;
     const text = typeof message === 'string' ? message : fallback;
     if (Array.isArray(body?.problems)) {
-      return new LoadRefusedError(text, body.problems.map((p: { index: number; error: string }) => ({ line: rows[p.index]?.line ?? p.index + 1, error: p.error })));
+      const coded = apiErrorOf(body, text);
+      return new LoadRefusedError(text, body.problems.map((p: { index: number; error: string }) => ({ line: rows[p.index]?.line ?? p.index + 1, error: p.error })), coded.code, coded.details);
     }
-    return new Error(text);
+    return apiErrorOf(body, text);
   } catch {
-    return new Error(fallback);
+    return new ApiError(fallback);
   }
 }
 

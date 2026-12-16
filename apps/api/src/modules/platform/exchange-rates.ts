@@ -2,7 +2,7 @@ import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { RATE_USED_SQL } from '../masterdata/rate-usage.js';
 import { insertSharedRates, sharedRateProblems } from './shared-rates.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -78,7 +78,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
     if (!(request as any).user.roles.includes('platform_operator')) {
-      reply.code(403).send({ error: 'Platform operator access required' });
+      reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');
     }
   });
@@ -106,7 +106,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
 
     const problems = await sharedRateProblems(fastify.pg.system, rates);
     if (problems.length > 0) {
-      reply.code(400).send({ error: `${problems.length} row(s) cannot be loaded; nothing was loaded`, problems });
+      reply.code(400).send({ ...refusal('shared_rates_rows_invalid', `${problems.length} row(s) cannot be loaded; nothing was loaded`, { count: problems.length }), problems });
       return;
     }
 
@@ -116,7 +116,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
           source, sourceReference: sourceReference || null, isOfficial, createdBy: request.user.userId,
         });
         if (conflicts.length > 0) {
-          throw new Refused(409, { error: `${conflicts.length} rate(s) differ from the shared rates on file; nothing was loaded`, problems: conflicts });
+          throw new Refused(409, { ...refusal('shared_rates_conflict', `${conflicts.length} rate(s) differ from the shared rates on file; nothing was loaded`, { count: conflicts.length }), problems: conflicts });
         }
         return { created, unchanged };
       });
@@ -183,11 +183,11 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       return 'deleted';
     });
     if (outcome === 'missing') {
-      reply.code(404).send({ error: 'Shared exchange rate not found' });
+      reply.code(404).send(refusal('shared_rate_not_found', 'Shared exchange rate not found'));
       return;
     }
     if (outcome === 'used') {
-      reply.code(409).send({ error: "A company's FX revaluation or document used this rate: it is kept as their record" });
+      reply.code(409).send(refusal('shared_rate_used', "A company's FX revaluation or document used this rate: it is kept as their record"));
       return;
     }
     reply.code(204).send(null);

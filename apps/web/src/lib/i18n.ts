@@ -3157,6 +3157,20 @@ const en = {
   'err.access_removed': 'You no longer have access to this company',
   'err.password_reset_sign_in': 'Your password was reset: sign in again',
   'err.entity_inactive_changes': 'The company {company} is inactive: reactivate it to make changes',
+  'err.platform_operator_required': 'Only platform operators can do this',
+  'err.currency_in_catalogue': '{currency} is already in the catalogue',
+  'err.currency_not_found': 'Currency not found',
+  'err.currency_is_base': '{currency} is the base currency of a company: it stays active',
+  'err.currency_decimals_fixed': '{currency} is used by {companies} companies: its decimals stay as they are',
+  'err.shared_rates_rows_invalid': '{count} rows cannot be loaded: nothing was loaded',
+  'err.shared_rates_conflict': '{count} rates differ from the shared rates on file: nothing was loaded',
+  'err.shared_rate_not_found': 'Shared exchange rate not found',
+  'err.shared_rate_used': 'A company used this rate in a revaluation or document: it is kept as their record',
+  'err.rate_feed_misconfigured': 'The exchange-rate source is not set up correctly',
+  'err.rate_feed_not_set_up': 'No exchange-rate source is set up: the feed has nothing to ask',
+  'err.tenant_not_found': 'Tenant not found',
+  'err.tenant_cancelled': 'The tenant is cancelled: a cancelled tenant does not change',
+  'err.tenant_own': 'You cannot suspend or cancel the tenant you are signed in to',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6271,6 +6285,20 @@ const ar: Record<MessageKey, string> = {
   'err.access_removed': 'لم يعد لديك وصول إلى هذه الشركة',
   'err.password_reset_sign_in': 'أُعيد تعيين كلمة مرورك: سجّل الدخول مرة أخرى',
   'err.entity_inactive_changes': 'الشركة {company} غير نشطة: أعد تفعيلها لإجراء تغييرات',
+  'err.platform_operator_required': 'وحدهم مشغلو المنصة يمكنهم القيام بذلك',
+  'err.currency_in_catalogue': 'العملة {currency} موجودة في القائمة من قبل',
+  'err.currency_not_found': 'لم يُعثر على العملة',
+  'err.currency_is_base': 'العملة {currency} هي العملة الأساسية لإحدى الشركات: تبقى نشطة',
+  'err.currency_decimals_fixed': 'تستخدم {companies} شركة العملة {currency}: تبقى خاناتها العشرية كما هي',
+  'err.shared_rates_rows_invalid': 'لا يمكن تحميل {count} من الأسطر: لم يُحمَّل شيء',
+  'err.shared_rates_conflict': 'تختلف {count} من الأسعار عن الأسعار المشتركة المسجلة: لم يُحمَّل شيء',
+  'err.shared_rate_not_found': 'لم يُعثر على سعر الصرف المشترك',
+  'err.shared_rate_used': 'استخدمت إحدى الشركات هذا السعر في إعادة تقييم أو مستند: يُحتفظ به سجلًا لها',
+  'err.rate_feed_misconfigured': 'مصدر أسعار الصرف غير مُعدّ بشكل صحيح',
+  'err.rate_feed_not_set_up': 'لم يُعدّ أي مصدر لأسعار الصرف: لا يوجد ما تطلبه الخدمة',
+  'err.tenant_not_found': 'لم يُعثر على المستأجر',
+  'err.tenant_cancelled': 'المستأجر ملغى: المستأجر الملغى لا يتغير',
+  'err.tenant_own': 'لا يمكنك تعليق أو إلغاء المستأجر الذي سجلت الدخول إليه',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

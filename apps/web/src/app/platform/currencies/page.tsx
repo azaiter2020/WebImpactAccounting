@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
@@ -13,7 +14,6 @@ import {
   type CatalogueCurrency, type CurrencyForm,
 } from '../../../lib/platform-currencies';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function PlatformCurrenciesPage() {
   const { token, access } = useSession();
@@ -35,7 +35,7 @@ export default function PlatformCurrenciesPage() {
     let current = true;
     listCatalogue(token).then(
       (loaded) => { if (current) setCatalogue(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('pcur.loadFailed'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('pcur.loadFailed'))); },
     );
     return () => { current = false; };
   }, [token, allowed, t]);
@@ -63,7 +63,7 @@ export default function PlatformCurrenciesPage() {
       setAddSubmitted(false);
       setNotice(t(saved.isActive ? 'pcur.addedActive' : 'pcur.addedInactive', { code: saved.code, name: locale === 'ar' && saved.nameAr ? saved.nameAr : saved.nameEn }));
     } catch (e) {
-      setError(message(e, t('pcur.addFailed')));
+      setError(errorText(e, t, t('pcur.addFailed')));
     } finally {
       setBusy(false);
     }
@@ -87,7 +87,7 @@ export default function PlatformCurrenciesPage() {
         ? t('pcur.deactivated', { code: saved.code })
         : t('pcur.saved', { code: saved.code }));
     } catch (e) {
-      setError(message(e, t('pcur.changeFailed', { code: editing.code })));
+      setError(errorText(e, t, t('pcur.changeFailed', { code: editing.code })));
     } finally {
       setBusy(false);
     }

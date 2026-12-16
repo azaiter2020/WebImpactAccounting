@@ -2,7 +2,7 @@ import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
@@ -32,7 +32,7 @@ export async function platformRoutes(app: FastifyInstance) {
     await requireCurrentAccess(request, reply);
     const user = (request as any).user;
     if (!user.roles.includes('platform_operator')) {
-      reply.code(403).send({ error: 'Platform operator access required' });
+      reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');
     }
   });
@@ -173,7 +173,7 @@ export async function platformRoutes(app: FastifyInstance) {
     );
 
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Tenant not found' });
+      reply.code(404).send(refusal('tenant_not_found', 'Tenant not found'));
       return;
     }
 
@@ -224,23 +224,23 @@ export async function platformRoutes(app: FastifyInstance) {
 
     const current = await fastify.pg.system.query('SELECT status FROM tenant WHERE id = $1', [id]);
     if (current.rows.length === 0) {
-      reply.code(404).send({ error: 'Tenant not found' });
+      reply.code(404).send(refusal('tenant_not_found', 'Tenant not found'));
       return;
     }
     const before: string = current.rows[0].status;
     if (before === 'CANCELLED') {
-      reply.code(409).send({ error: 'The tenant is cancelled; a cancelled tenant does not change' });
+      reply.code(409).send(refusal('tenant_cancelled', 'The tenant is cancelled; a cancelled tenant does not change'));
       return;
     }
     if (updates.status !== undefined && updates.status !== before) {
       // Suspending, cancelling and reactivating are lifecycle changes, not configuration.
       if (!operator.permissions.includes('platform.tenant.lifecycle')) {
-        reply.code(403).send({ error: 'Insufficient permissions' });
+        reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
         return;
       }
       // Every request checks that the tenant is ACTIVE: the operator would lock themselves out.
       if (id === operator.tenantId && updates.status !== 'ACTIVE') {
-        reply.code(409).send({ error: 'You cannot suspend or cancel the tenant you are signed in to' });
+        reply.code(409).send(refusal('tenant_own', 'You cannot suspend or cancel the tenant you are signed in to'));
         return;
       }
     }
@@ -271,7 +271,7 @@ export async function platformRoutes(app: FastifyInstance) {
     }
 
     if (setParts.length === 0) {
-      reply.code(400).send({ error: 'No valid fields to update' });
+      reply.code(400).send(refusal('no_fields_to_update', 'No valid fields to update'));
       return;
     }
 
@@ -282,7 +282,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const result = await fastify.pg.system.query(query, params);
 
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Tenant not found' });
+      reply.code(404).send(refusal('tenant_not_found', 'Tenant not found'));
       return;
     }
 

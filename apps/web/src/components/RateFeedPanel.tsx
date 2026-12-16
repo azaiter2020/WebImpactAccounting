@@ -1,11 +1,11 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { Fragment, useEffect, useState } from 'react';
 import { describeRateType } from '../lib/exchange-rates';
 import { describeRun, describeSchedule, getFeedStatus, runFeedNow, type FeedStatus } from '../lib/rate-feed';
 import { useLocale } from './LocaleProvider';
 
-const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** The automatic exchange-rate feed: its source (none yet), what it leaves out, its runs, and running it now. */
 export function RateFeedPanel({ token, onLoaded }: { token: string; onLoaded: () => Promise<void> }) {
@@ -20,7 +20,7 @@ export function RateFeedPanel({ token, onLoaded }: { token: string; onLoaded: ()
     let current = true;
     getFeedStatus(token).then(
       (s) => { if (current) setStatus(s); },
-      (e: unknown) => { if (current) setMessage({ text: errorText(e, t('feed.loadFailed')), ok: false }); },
+      (e: unknown) => { if (current) setMessage({ text: errorText(e, t, t('feed.loadFailed')), ok: false }); },
     );
     return () => { current = false; };
   }, [token, t]);
@@ -34,7 +34,7 @@ export function RateFeedPanel({ token, onLoaded }: { token: string; onLoaded: ()
       setStatus(await getFeedStatus(token));
       if (run.rates_created > 0) await onLoaded();
     } catch (e) {
-      setMessage({ text: errorText(e, t('feed.runFailed')), ok: false });
+      setMessage({ text: errorText(e, t, t('feed.runFailed')), ok: false });
     } finally {
       setBusy(false);
     }

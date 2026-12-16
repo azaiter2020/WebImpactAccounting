@@ -1,6 +1,7 @@
 import { RequestAnswered } from '../../middleware/answered.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -22,7 +23,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
     if (!request.user.roles.includes('platform_operator')) {
-      reply.code(403).send({ error: 'Platform operator access required' });
+      reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');
     }
   });
@@ -55,7 +56,9 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
     const body = parseRequest(RunSchema, request.body ?? {});
     const { provider: configured, problem } = provider();
     if (!configured) {
-      return reply.code(409).send({ error: problem ?? 'No exchange-rate source is set up: the feed has nothing to ask (EXCHANGE_RATE_FEED_PROVIDER)' });
+      return reply.code(409).send(problem
+        ? refusal('rate_feed_misconfigured', problem)
+        : refusal('rate_feed_not_set_up', 'No exchange-rate source is set up: the feed has nothing to ask (EXCHANGE_RATE_FEED_PROVIDER)'));
     }
     const run = await runRateFeed(fastify.pg.system, configured, {
       rateDate: body.rateDate ?? new Date().toISOString().slice(0, 10), requestedBy: request.user.userId,

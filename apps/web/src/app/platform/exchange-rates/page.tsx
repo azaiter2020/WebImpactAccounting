@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../../lib/api-error';
 import { useEffect, useState } from 'react';
 import { RateFeedPanel } from '../../../components/RateFeedPanel';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -14,7 +15,6 @@ import {
   type LineProblem, type SharedFilter, type SharedRate,
 } from '../../../lib/platform-rates';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const PREVIEW_ROWS = 20;
 const EXAMPLE = 'from,to,type,rate,date\nEUR,USD,CLOSING,1.0821,2026-11-30\nUSD,LBP,CLOSING,89500,2026-11-30';
 
@@ -43,7 +43,7 @@ export default function SharedRatesPage() {
     let current = true;
     listSharedRates(token, filter).then(
       (page) => { if (current) { setRates(page.rates); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(message(e, t('sr.loadFailed'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('sr.loadFailed'))); },
     );
     return () => { current = false; };
   }, [token, allowed, filter, t]);
@@ -78,7 +78,7 @@ export default function SharedRatesPage() {
       await reload();
     } catch (e) {
       if (e instanceof LoadRefusedError) setRefused(e.problems);
-      setError(message(e, t('sr.loadRatesFailed')));
+      setError(errorText(e, t, t('sr.loadRatesFailed')));
     } finally {
       setBusy(false);
     }
@@ -94,7 +94,7 @@ export default function SharedRatesPage() {
       setNotice(t('sr.deleted', { from: rate.fromCurrency, to: rate.toCurrency, date: rate.effectiveAt.slice(0, 10) }));
       await reload();
     } catch (e) {
-      setError(message(e, t('xr.err.delete')));
+      setError(errorText(e, t, t('xr.err.delete')));
     } finally {
       setBusy(false);
     }
@@ -108,7 +108,7 @@ export default function SharedRatesPage() {
       setRates((list) => [...(list ?? []), ...page.rates.filter((r) => !list?.some((k) => k.id === r.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(message(e, t('sr.loadFailed')));
+      setError(errorText(e, t, t('sr.loadFailed')));
     } finally {
       setBusy(false);
     }

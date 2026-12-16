@@ -92,6 +92,7 @@ describe.skipIf(!integrationEnabled)('tenants on the platform', () => {
       const res = await tenants(`/${T.tenantId}`, 'PATCH', { status });
       expect(res.status).toBe(409);
       expect(res.body.error).toBe('You cannot suspend or cancel the tenant you are signed in to');
+      expect(res.body.code).toBe('tenant_own');
     }
     // Other changes to it are fine, and the operator still has access.
     expect((await tenants(`/${T.tenantId}`, 'PATCH', { status: 'ACTIVE', name: 'Home tenant' })).status).toBe(200);

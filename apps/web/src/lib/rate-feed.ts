@@ -3,6 +3,7 @@
  * A configured provider's rates are loaded each weekday as shared SPOT and
  * CLOSING rates. No provider is set up yet; LBP is never taken from a feed.
  */
+import { readApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 
 export type FeedRun = {
@@ -34,16 +35,7 @@ export type FeedStatus = {
 type Fetch = typeof fetch;
 const BASE = '/api/v1/platform/exchange-rate-feed';
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export async function getFeedStatus(token: string, fetcher: Fetch = fetch): Promise<FeedStatus> {
   const response = await fetcher(BASE, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
