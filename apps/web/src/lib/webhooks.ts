@@ -4,7 +4,10 @@
  */
 type Fetch = typeof fetch;
 
-export type WebhookEvent = 'journal_posted';
+export const WEBHOOK_EVENTS = [
+  'journal_posted', 'customer_invoice_posted', 'customer_invoice_paid', 'customer_receipt_recorded', 'supplier_invoice_posted', 'supplier_invoice_paid', 'supplier_payment_recorded',
+] as const;
+export type WebhookEvent = typeof WEBHOOK_EVENTS[number];
 
 export interface Webhook {
   id: string;

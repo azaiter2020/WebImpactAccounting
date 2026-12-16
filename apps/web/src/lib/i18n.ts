@@ -2831,6 +2831,12 @@ const en = {
   'hook.err.url': 'Give a full address, such as https://hooks.example.com/impact',
   'hook.err.https': 'Webhooks are sent only to https:// addresses',
   'hook.err.events': 'Choose at least one event',
+  'hook.ev.customer_invoice_posted': 'A customer invoice is posted',
+  'hook.ev.customer_invoice_paid': 'A customer invoice is paid in full',
+  'hook.ev.customer_receipt_recorded': 'A customer receipt is recorded',
+  'hook.ev.supplier_invoice_posted': 'A supplier invoice is posted',
+  'hook.ev.supplier_invoice_paid': 'A supplier invoice is paid in full',
+  'hook.ev.supplier_payment_recorded': 'A supplier payment is recorded',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -5619,6 +5625,12 @@ const ar: Record<MessageKey, string> = {
   'hook.err.url': 'أدخل عنواناً كاملاً مثل https://hooks.example.com/impact',
   'hook.err.https': 'تُرسَل خطافات الويب إلى عناوين https:// فقط',
   'hook.err.events': 'اختر حدثاً واحداً على الأقل',
+  'hook.ev.customer_invoice_posted': 'ترحيل فاتورة عميل',
+  'hook.ev.customer_invoice_paid': 'سداد فاتورة عميل بالكامل',
+  'hook.ev.customer_receipt_recorded': 'تسجيل مقبوضات من عميل',
+  'hook.ev.supplier_invoice_posted': 'ترحيل فاتورة مورد',
+  'hook.ev.supplier_invoice_paid': 'سداد فاتورة مورد بالكامل',
+  'hook.ev.supplier_payment_recorded': 'تسجيل دفعة لمورد',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

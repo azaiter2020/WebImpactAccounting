@@ -16,7 +16,16 @@ import {
 } from '../../../lib/webhooks';
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
-const EVENT_LABEL: Record<string, MessageKey> = { journal_posted: 'hook.ev.journal_posted', webhook_test: 'hook.ev.webhook_test' };
+const EVENT_LABEL: Record<string, MessageKey> = {
+  journal_posted: 'hook.ev.journal_posted',
+  customer_invoice_posted: 'hook.ev.customer_invoice_posted',
+  customer_invoice_paid: 'hook.ev.customer_invoice_paid',
+  customer_receipt_recorded: 'hook.ev.customer_receipt_recorded',
+  supplier_invoice_posted: 'hook.ev.supplier_invoice_posted',
+  supplier_invoice_paid: 'hook.ev.supplier_invoice_paid',
+  supplier_payment_recorded: 'hook.ev.supplier_payment_recorded',
+  webhook_test: 'hook.ev.webhook_test',
+};
 const STATUS_LABEL: Record<Delivery['status'], MessageKey> = {
   PENDING: 'hook.st.PENDING', DELIVERED: 'hook.st.DELIVERED', FAILED: 'hook.st.FAILED', CANCELLED: 'hook.st.CANCELLED',
 };

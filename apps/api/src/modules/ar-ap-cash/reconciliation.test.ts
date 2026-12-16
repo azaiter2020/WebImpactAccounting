@@ -131,6 +131,29 @@ describe.skipIf(!integrationEnabled)('AR/AP reconciliation', () => {
     await app?.close();
   });
 
+  it('writes invoice, receipt and payment events to the outbox for webhooks', async () => {
+    const events = (await data.owner.query(
+      `SELECT event_type, aggregate_id, payload FROM outbox_event WHERE tenant_id = $1 AND event_type <> 'journal_posted' ORDER BY created_at, event_type`,
+      [T.tenantId]
+    )).rows as Array<{ event_type: string; aggregate_id: string; payload: Record<string, unknown> }>;
+    const count = (type: string) => events.filter((e) => e.event_type === type).length;
+    expect(count('customer_invoice_posted')).toBe(3);
+    expect(count('supplier_invoice_posted')).toBe(1);
+    expect(count('customer_receipt_recorded')).toBe(5);
+    expect(count('supplier_payment_recorded')).toBe(1);
+    // Paid in full: eur2 (200 of 200) and the supplier invoice; usd (60 of 100) and eur (100 of 100 in two receipts).
+    expect(events.filter((e) => e.event_type === 'customer_invoice_paid').map((e) => e.aggregate_id).sort())
+      .toEqual([invoices.eur, invoices.eur2].sort());
+    const supplierPaid = events.find((e) => e.event_type === 'supplier_invoice_paid')!;
+    expect(supplierPaid.aggregate_id).toBe(invoices.supplier);
+    expect(supplierPaid.payload).toMatchObject({ invoiceId: invoices.supplier, supplierId, currency: 'USD', totalAmount: '40.0000', paidAmount: '40.0000' });
+    const posted = events.find((e) => e.event_type === 'customer_invoice_posted' && e.aggregate_id === invoices.usd)!;
+    expect(posted.payload).toMatchObject({ customerId, invoiceDate: '2026-12-02', currency: 'USD', totalAmount: '100.0000', paidAmount: '0.0000' });
+    expect(posted.payload.journalId).toEqual(expect.any(String));
+    const receipt = events.find((e) => e.event_type === 'customer_receipt_recorded' && e.payload.amount === '30.0000')!;
+    expect(receipt.payload).toMatchObject({ customerId, receiptDate: '2026-12-06', currency: 'USD', paymentMethod: 'BANK_TRANSFER', legalEntityId: T.entityId });
+  });
+
   it('reads receivables as of a date, in the company currency, before later receipts', async () => {
     const r = await reconcile('2026-12-04');
     expect(r.currency).toBe('USD');

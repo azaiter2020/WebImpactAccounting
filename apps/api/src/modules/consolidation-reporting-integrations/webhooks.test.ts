@@ -132,7 +132,7 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
     const hook = await subscribe('Listed');
     expect(hook.signingSecret).toMatch(/^whsec_[A-Za-z0-9_-]{43}$/);
     const listed = await call(app, 'GET', '/integrations/webhooks', { token: admin });
-    expect(listed.body.events).toEqual(['journal_posted']);
+    expect(listed.body.events).toEqual(['journal_posted', 'customer_invoice_posted', 'customer_invoice_paid', 'customer_receipt_recorded', 'supplier_invoice_posted', 'supplier_invoice_paid', 'supplier_payment_recorded']);
     expect(listed.body.webhooks.find((w: { id: string }) => w.id === hook.id)).toMatchObject({ description: 'Listed', isActive: true });
     expect(JSON.stringify(listed.body)).not.toContain(hook.signingSecret);
     // Another company sees none of it.

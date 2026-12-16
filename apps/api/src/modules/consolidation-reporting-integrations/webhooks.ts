@@ -29,7 +29,9 @@ import { getEnv } from '../../config/index.js';
 type Db = FastifyInstance['pg']['system'];
 
 /** The events a subscription may ask for (outbox_event.event_type). */
-export const WEBHOOK_EVENTS = ['journal_posted'] as const;
+export const WEBHOOK_EVENTS = [
+  'journal_posted', 'customer_invoice_posted', 'customer_invoice_paid', 'customer_receipt_recorded', 'supplier_invoice_posted', 'supplier_invoice_paid', 'supplier_payment_recorded',
+] as const;
 /** Sent by "Send a test event"; never from the outbox. */
 export const TEST_EVENT = 'webhook_test';
 export const MAX_ATTEMPTS = 6;
