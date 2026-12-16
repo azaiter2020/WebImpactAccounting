@@ -86,6 +86,7 @@ export const ACTION_PERMISSIONS = {
   engageAuditor: 'identity.role.assign',
   manageSodRules: 'identity.sod_rule.manage',
   exportAudit: 'audit.export',
+  readAudit: 'audit.read',
   manageCalendar: 'organization.period.manage',
   openPeriod: 'organization.period.manage',
   closePeriod: 'organization.period.close',

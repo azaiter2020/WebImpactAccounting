@@ -3792,6 +3792,10 @@ const en = {
   'aud.err.load': 'Unable to load the audit trail',
   'aud.err.verify': 'Unable to check the audit trail',
   'aud.err.export': 'Unable to export the audit trail',
+  'aud.history': 'History',
+  'aud.historyShow': 'Show history',
+  'aud.historyHide': 'Hide history',
+  'aud.historyNone': 'No recorded changes yet.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7541,6 +7545,10 @@ const ar: Record<MessageKey, string> = {
   'aud.err.load': 'تعذّر تحميل سجل التدقيق',
   'aud.err.verify': 'تعذّر فحص سجل التدقيق',
   'aud.err.export': 'تعذّر تصدير سجل التدقيق',
+  'aud.history': 'السجل',
+  'aud.historyShow': 'عرض السجل',
+  'aud.historyHide': 'إخفاء السجل',
+  'aud.historyNone': 'لا توجد تغييرات مسجلة بعد.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

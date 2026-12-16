@@ -47,6 +47,8 @@ export interface AuditFilters {
   from?: string;
   to?: string;
   actorId?: string;
+  /** One record: its id (with subjectType). */
+  subjectId?: string;
 }
 
 function headers(token: string): Record<string, string> {
@@ -80,6 +82,7 @@ export function auditQuery(filters: AuditFilters, cursor: string | null = null, 
   if (filters.subjectType) params.set('subjectType', filters.subjectType);
   if (filters.result) params.set('result', filters.result);
   if (filters.actorId) params.set('actorId', filters.actorId);
+  if (filters.subjectId) params.set('subjectId', filters.subjectId);
   const from = filters.from ? dayStart(filters.from) : null;
   const to = filters.to ? dayEnd(filters.to) : null;
   if (from) params.set('fromDate', from);

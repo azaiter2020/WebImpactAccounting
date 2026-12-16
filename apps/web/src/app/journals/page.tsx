@@ -3,6 +3,7 @@
 import { Plus } from 'lucide-react';
 import { Fragment, FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
+import { RecordHistory } from '../../components/RecordHistory';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -259,8 +260,11 @@ export default function JournalsPage() {
             onOpen={(id) => void open(id)}
             onClose={close}
             files={entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType="journal" ownerId={selected.id} status={selected.status}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              <>
+                <AttachmentsPanel token={token} entityId={entityId} ownerType="journal" ownerId={selected.id} status={selected.status}
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                <RecordHistory token={token} subjectType="journal_header" subjectId={selected.id} canRead={can(access, 'readAudit')} />
+              </>
             )} />
         )}
 

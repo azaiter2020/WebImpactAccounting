@@ -22,6 +22,7 @@ describe('audit trail', () => {
     expect(Object.fromEntries(q)).toMatchObject({ limit: '50', actionKind: 'update', subjectType: 'account', result: 'DENIED', cursor: 'c1' });
     expect(q.get('fromDate')).toBe(dayStart('2026-12-01'));
     expect(q.get('toDate')).toBe(dayEnd('2026-12-31'));
+    expect(auditQuery({ subjectType: 'journal_header', subjectId: 'j 1' })).toBe('limit=50&subjectType=journal_header&subjectId=j+1');
   });
 
   it('says what happened in the user language', () => {

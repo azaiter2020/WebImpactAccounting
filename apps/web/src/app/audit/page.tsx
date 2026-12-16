@@ -2,6 +2,7 @@
 
 import { ChevronDown, ChevronRight, Download, History, ShieldCheck } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
+import { AuditEventDetail } from '../../components/AuditEventDetail';
 import { EmptyState } from '../../components/EmptyState';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -11,7 +12,7 @@ import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
 import { errorText } from '../../lib/api-error';
 import {
-  AUDIT_SUBJECTS, actionText, actorText, changedFields, exportAuditCsv, getAuditEvent, listAuditEvents, saveText, subjectLabel, valueText,
+  AUDIT_SUBJECTS, actionText, actorText, exportAuditCsv, getAuditEvent, listAuditEvents, saveText, subjectLabel,
   verifyAuditChain, type ActionKind, type AuditDetail, type AuditEvent, type AuditFilters, type AuditResult,
 } from '../../lib/audit';
 import { localTime as when } from '../../lib/devices';
@@ -192,7 +193,7 @@ export default function AuditPage() {
                         </tr>
                         {isOpen && (
                           <tr className="audit-detail">
-                            <td colSpan={5}>{detail ? <EventDetail detail={detail} /> : <p className="muted">{t('aud.loading')}</p>}</td>
+                            <td colSpan={5}>{detail ? <AuditEventDetail detail={detail} /> : <p className="muted">{t('aud.loading')}</p>}</td>
                           </tr>
                         )}
                       </Fragment>
@@ -209,55 +210,6 @@ export default function AuditPage() {
           )}
         </section>
       </main>
-    </div>
-  );
-}
-
-function EventDetail({ detail }: { detail: AuditDetail }) {
-  const { t } = useLocale();
-  const fields = changedFields(detail);
-  const showBefore = detail.beforeState !== null;
-  const showAfter = detail.afterState !== null;
-  const facts: Array<[string, string | null]> = [
-    [t('aud.d.email'), detail.actorEmail],
-    [t('aud.d.ip'), detail.actorIp],
-    [t('aud.d.device'), detail.actorUserAgent],
-    [t('aud.d.record'), detail.subjectId],
-    [t('aud.d.request'), detail.correlationId],
-    [t('aud.d.sequence'), String(detail.sequence)],
-  ];
-  const metadata = Object.entries(detail.metadata ?? {});
-  return (
-    <div className="audit-event">
-      <dl className="audit-facts">
-        {facts.filter(([, v]) => v).map(([k, v]) => (
-          <Fragment key={k}><dt>{k}</dt><dd><bdi dir="ltr">{v}</bdi></dd></Fragment>
-        ))}
-        {metadata.map(([k, v]) => (
-          <Fragment key={`m-${k}`}><dt><bdi dir="ltr">{k}</bdi></dt><dd><bdi dir="ltr">{valueText(v)}</bdi></dd></Fragment>
-        ))}
-      </dl>
-      {fields.length === 0 ? <p className="muted">{t('aud.noFields')}</p> : (
-        <table className="audit-fields">
-          <thead>
-            <tr>
-              <th>{t('aud.col.field')}</th>
-              {showBefore && <th>{t('aud.col.before')}</th>}
-              {showAfter && <th>{t('aud.col.after')}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {fields.map((f) => (
-              <tr key={f.field}>
-                <td><code dir="ltr">{f.field}</code></td>
-                {showBefore && <td><bdi dir="ltr">{valueText(f.before)}</bdi></td>}
-                {showAfter && <td><bdi dir="ltr">{valueText(f.after)}</bdi></td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p className="muted audit-hash"><bdi dir="ltr">{t('aud.hash')}: {detail.rowHash}</bdi></p>
     </div>
   );
 }

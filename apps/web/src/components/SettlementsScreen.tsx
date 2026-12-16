@@ -4,6 +4,7 @@ import { HandCoins, Plus, Printer, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -301,6 +302,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} status="POSTED"
                 canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
+            <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>
         )}
 

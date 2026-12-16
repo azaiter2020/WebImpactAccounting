@@ -1046,3 +1046,9 @@ fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .audit-fields { width: 100%; font-size: 13px; }
 .audit-fields td { overflow-wrap: anywhere; max-width: 420px; }
 .audit-hash { font-size: 11.5px; overflow-wrap: anywhere; margin: 0; }
+.record-history { margin-top: 14px; }
+.history-list { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+.history-list li + li { border-top: 1px solid var(--border); }
+.history-list li > .audit-event { padding: 4px 12px 10px; }
+.history-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: none; font: inherit; font-size: 13px; text-align: start; cursor: pointer; color: inherit; flex-wrap: wrap; }
+.history-row:hover { background: var(--gray-50, #f8fafc); }

@@ -4,6 +4,7 @@ import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
+import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { EmptyState } from '../../components/EmptyState';
@@ -273,6 +274,7 @@ export default function PhaseFourPage() {
                   </dl>
                   <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
                     canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                  <RecordHistory token={token} subjectType="fixed_asset" subjectId={viewedAsset.id} canRead={can(access, 'readAudit')} />
                 </section>
               );
             })()}
