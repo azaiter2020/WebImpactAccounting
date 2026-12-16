@@ -16,19 +16,22 @@ export class ApiError extends Error {
   }
 }
 
+/** The ApiError a refusal body (already read) describes, with `message` as its words. */
+export function apiErrorOf(body: { code?: unknown; details?: unknown } | null | undefined, message: string): ApiError {
+  const details: Record<string, string | number> = {};
+  const given = body?.details && typeof body.details === 'object' ? body.details : {};
+  for (const [key, value] of Object.entries(given)) {
+    if (typeof value === 'string' || typeof value === 'number') details[key] = value;
+  }
+  return new ApiError(message, typeof body?.code === 'string' ? body.code : undefined, details);
+}
+
 /** The ApiError in a failed response; `fallback` when the body says nothing usable. */
 export async function readApiError(response: Response, fallback: string): Promise<ApiError> {
   try {
     const body = await response.json();
     const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') {
-      const details: Record<string, string | number> = {};
-      const given = body?.details && typeof body.details === 'object' ? body.details : {};
-      for (const [key, value] of Object.entries(given)) {
-        if (typeof value === 'string' || typeof value === 'number') details[key] = value;
-      }
-      return new ApiError(message, typeof body?.code === 'string' ? body.code : undefined, details);
-    }
+    if (typeof message === 'string') return apiErrorOf(body, message);
   } catch {
     // Not JSON: use the fallback.
   }
@@ -38,7 +41,9 @@ export async function readApiError(response: Response, fallback: string): Promis
 export const hasMessage = (key: string): key is MessageKey => Object.prototype.hasOwnProperty.call(MESSAGES.en, key);
 
 /** Details whose values have labels of their own: detail name to catalogue prefix. */
-const LABELLED_DETAILS: Record<string, string> = { state: 'state.', journalStatus: 'jstatus.' };
+const LABELLED_DETAILS: Record<string, string> = {
+  state: 'state.', journalStatus: 'jstatus.', fromStatus: 'jstatus.', toStatus: 'jstatus.', record: 'rec.',
+};
 
 /** What to show for an error caught on a screen. */
 export function errorText(e: unknown, t: Translate, fallback: string): string {

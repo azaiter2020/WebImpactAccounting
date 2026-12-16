@@ -26,6 +26,7 @@ import { notificationRoutes } from './modules/notifications/routes.js';
 import { attachmentRoutes } from './modules/attachments/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
+import { databaseRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError } from './utils/request-validation.js';
 import {
@@ -37,6 +38,9 @@ export interface BuildAppOptions {
   /** Fastify logger option; defaults to the configured LOG_LEVEL. Tests pass false. */
   logger?: FastifyServerOptions['logger'];
 }
+
+/** Database refusals (trigger SQLSTATEs) and the HTTP status each is answered with. */
+const DATABASE_REFUSALS: Record<string, number> = { SOD01: 403, JST01: 409, JPC01: 409, JDI01: 409, JEI01: 409, JAP01: 409, JLC01: 400 };
 
 /** Builds the API with all plugins and routes registered, without listening. */
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -188,39 +192,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       reply.code(400).send({ error: error.message, issues: error.issues });
       return;
     }
-    // Segregation-of-duties triggers (migration 20261207130000) raise SOD01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'SOD01') {
-      reply.code(403).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // The journal status-transition trigger (migration 20261207150000) raises JST01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JST01') {
-      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // Posting to a period that is not open (migration 20261212090000) raises JPC01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JPC01') {
-      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // Posting to an inactive branch, department, cost or profit centre (migration 20261215160000) raises JDI01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JDI01') {
-      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // Posting in an inactive company (migration 20261215140000) raises JEI01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JEI01') {
-      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // Posting to an inactive, blocked, out-of-dates or wrong-currency account (migration 20261214210000) raises JAP01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JAP01') {
-      reply.code(409).send({ error: String((error as { message?: unknown }).message) });
-      return;
-    }
-    // A journal line naming another company's account or record (migration 20261211120000) raises JLC01.
-    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'JLC01') {
-      reply.code(400).send({ error: String((error as { message?: unknown }).message) });
+    // Refusals the database raises itself, by SQLSTATE, answered with a code and the
+    // values in the message (utils/database-refusal.ts):
+    //   SOD01 segregation of duties (migration 20261207130000) — 403
+    //   JST01 journal status transition (20261207150000), JPC01 posting to a period that is not open (20261212090000),
+    //   JDI01 inactive branch, department, cost or profit centre (20261215160000), JEI01 inactive company (20261215140000),
+    //   JAP01 inactive, blocked, out-of-dates or wrong-currency account (20261214210000) — 409
+    //   JLC01 a journal line naming another company's account or record (20261211120000) — 400
+    const sqlState = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+    if (typeof sqlState === 'string' && sqlState in DATABASE_REFUSALS) {
+      reply.code(DATABASE_REFUSALS[sqlState]!).send(databaseRefusal(sqlState, String((error as { message?: unknown }).message)));
       return;
     }
     const statusCode =

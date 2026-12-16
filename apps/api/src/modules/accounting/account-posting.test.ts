@@ -104,7 +104,9 @@ describe.skipIf(!integrationEnabled)('posting only to accounts that can take it'
     await setAccount(expense, 'blocked_for_posting = true');
     const posted = await journalAction(app, data, created.body.id, 'post', alice);
     expect(posted.status).toBe(409);
-    expect(posted.body.error).toBe('Journal line 1: account 6000 is blocked for posting');
+    expect(posted.body).toEqual({
+      error: 'Journal line 1: account 6000 is blocked for posting', code: 'line_account_blocked', details: { line: '1', account: '6000' },
+    });
     expect((await data.owner.query('SELECT status FROM journal_header WHERE id = $1', [created.body.id])).rows[0].status).toBe('APPROVED');
 
     await reset();

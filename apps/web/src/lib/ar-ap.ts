@@ -9,6 +9,7 @@
  * gives it then. Amounts are exact (lib/amounts.ts), as the API checks them.
  */
 
+import { apiErrorOf } from './api-error';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 
@@ -100,7 +101,7 @@ async function failure(response: Response, fallback: string): Promise<Error> {
     if (typeof message === 'string') {
       if (body?.missingRate) return new MissingRateError(message);
       if (body?.missingRealizedFxAccounts) return new MissingRealizedAccountsError(message);
-      return new Error(message);
+      return apiErrorOf(body, message);
     }
   } catch {
     // Not JSON: use the fallback.

@@ -1,0 +1,63 @@
+import { refusal, type Refusal, type RefusalDetails } from './refusal.js';
+
+/**
+ * Refusals the database raises itself (trigger SQLSTATEs SOD01, JST01, JPC01, JDI01,
+ * JEI01, JAP01, JLC01), as a code and the values in the message, so the web app can
+ * say them in the user's language. The triggers word their messages in a fixed way
+ * (see the migrations named beside each pattern); a message that matches none of
+ * these is passed on as it is, with no code.
+ */
+
+/** Record and dimension names as the triggers write them, as one word (the web app labels them rec.<name>). */
+const RECORD = (name: string) => name.replace(/centre/, 'center').replace(/ /g, '_');
+
+const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: RegExpExecArray) => string); details?: (m: RegExpExecArray) => RefusalDetails }> = [
+  // 20261214210000_post_only_to_postable_accounts (journal_line_account_problem)
+  { sqlState: 'JAP01', pattern: /^Journal line (\d+): account (.+) is inactive$/, code: 'line_account_inactive', details: (m) => ({ line: m[1]!, account: m[2]! }) },
+  { sqlState: 'JAP01', pattern: /^Journal line (\d+): account (.+) is blocked for posting$/, code: 'line_account_blocked', details: (m) => ({ line: m[1]!, account: m[2]! }) },
+  {
+    sqlState: 'JAP01', pattern: /^Journal line (\d+): account (.+) is open for posting from (\S+?)(?: to (\S+))?, not on (\S+)$/,
+    code: (m) => (m[4] ? 'line_account_dates_to' : 'line_account_dates'),
+    details: (m) => ({ line: m[1]!, account: m[2]!, from: m[3]!, ...(m[4] ? { to: m[4] } : {}), day: m[5]! }),
+  },
+  {
+    sqlState: 'JAP01', pattern: /^Journal line (\d+): account (.+) takes only (\S+), not (\S+)$/, code: 'line_account_currency',
+    details: (m) => ({ line: m[1]!, account: m[2]!, allowed: m[3]!, currency: m[4]! }),
+  },
+  // 20261212090000_post_only_to_open_periods
+  { sqlState: 'JPC01', pattern: /^The period (\S+) to (\S+) is missing: nothing can be posted to it$/, code: 'period_missing' },
+  {
+    sqlState: 'JPC01', pattern: /^The period (\S+) to (\S+) is (\S+): nothing can be posted to it$/, code: 'period_dates_not_open',
+    details: (m) => ({ from: m[1]!, to: m[2]!, state: m[3]! }),
+  },
+  // 20261215140000_inactive_company
+  { sqlState: 'JEI01', pattern: /^The company (.+) is inactive: reactivate it to change its journals$/, code: 'entity_inactive', details: (m) => ({ company: m[1]! }) },
+  // 20261211120000_journal_line_same_company
+  {
+    sqlState: 'JLC01', pattern: /^Journal line (\d+): the (.+) is not one of this company's$/, code: 'line_other_company',
+    details: (m) => ({ line: m[1]!, record: RECORD(m[2]!) }),
+  },
+  // 20261215160000_inactive_dimensions (journal_line_dimension_problem)
+  {
+    sqlState: 'JDI01', pattern: /^Journal line (\d+): (branch|department|cost centre|profit centre) (.+) is inactive$/, code: 'line_dimension_inactive',
+    details: (m) => ({ line: m[1]!, record: RECORD(m[2]!), name: m[3]! }),
+  },
+  // 20261207150000_journal_reject_cancel (enforce_journal_status_transition)
+  { sqlState: 'JST01', pattern: /^A journal cannot go from (\S+) to (\S+)$/, code: 'journal_transition', details: (m) => ({ fromStatus: m[1]!, toStatus: m[2]! }) },
+  // 20261207130000_prevent_self_approval, 20261207160000_journal_edit, 20261208235000_invoice_draft_edit, 20261208140000_period_reopen_approval
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal approval must name the approver$/, code: 'sod_approver_missing' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by the user who created or submitted it$/, code: 'sod_own_journal' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by the user who last edited it$/, code: 'sod_edited_journal' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: an invoice cannot be approved by the user who created it$/, code: 'sod_own_invoice' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: an invoice cannot be approved by the user who last edited it$/, code: 'sod_edited_invoice' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: a reopen request cannot be approved by the user who made it$/, code: 'sod_own_reopen' },
+];
+
+export function databaseRefusal(sqlState: string, message: string): Refusal {
+  for (const p of PATTERNS) {
+    if (p.sqlState !== sqlState) continue;
+    const m = p.pattern.exec(message);
+    if (m) return refusal(typeof p.code === 'string' ? p.code : p.code(m), message, p.details?.(m));
+  }
+  return { error: message };
+}

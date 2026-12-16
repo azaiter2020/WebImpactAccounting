@@ -8,6 +8,7 @@ import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
+import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
@@ -25,7 +26,6 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const LINE_TYPES: Record<Kind, string[]> = { ar: ['REVENUE'], ap: ['EXPENSE', 'ASSET'] };
 const TAX_TYPES = ['LIABILITY', 'ASSET'];
@@ -79,10 +79,10 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     let current = true;
     listInvoices(token, entityId, kind, filter).then(
       (page) => { if (current) { setInvoices(page.invoices); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the invoices')); },
+      (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the invoices')); },
     );
     return () => { current = false; };
-  }, [token, entityId, kind, filter]);
+  }, [token, entityId, kind, filter, tr]);
 
   async function reload() {
     const page = await listInvoices(token, entityId, kind, filter);
@@ -98,7 +98,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       setInvoices((list) => [...(list ?? []), ...page.invoices.filter((i) => !list?.some((k) => k.id === i.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(message(e, 'Unable to load the invoices'));
+      setError(errorText(e, tr, 'Unable to load the invoices'));
     } finally {
       setBusy(false);
     }
@@ -111,7 +111,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     try {
       setSelected(await getInvoice(token, entityId, kind, id));
     } catch (e) {
-      setError(message(e, 'Unable to load the invoice'));
+      setError(errorText(e, tr, 'Unable to load the invoice'));
     }
   }
 
@@ -164,7 +164,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       await reload();
       await open(saved.id);
     } catch (e) {
-      setError(message(e, 'Unable to save the invoice'));
+      setError(errorText(e, tr, 'Unable to save the invoice'));
     } finally {
       setBusy(false);
     }
@@ -196,7 +196,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       setConfirmDelete(false);
       await reload();
     } catch (e) {
-      setError(message(e, 'Unable to delete the invoice'));
+      setError(errorText(e, tr, 'Unable to delete the invoice'));
     } finally {
       setBusy(false);
     }
@@ -215,7 +215,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       await reload();
       await open(invoice.id);
     } catch (e) {
-      setError(e instanceof MissingRateError ? `${e.message}.` : message(e, 'Unable to post the invoice'));
+      setError(e instanceof MissingRateError ? `${e.message}.` : errorText(e, tr, 'Unable to post the invoice'));
     } finally {
       setBusy(false);
     }

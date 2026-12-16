@@ -24,6 +24,15 @@ describe('API errors', () => {
     expect(errorText(e, ar, 'fallback')).not.toContain('company');
   });
 
+  it('labels a state, a journal status or a record named in the details', () => {
+    expect(errorText(new ApiError('x', 'line_dimension_inactive', { line: '2', record: 'cost_center', name: 'Retail' }), ar, 'f'))
+      .toBe('سطر القيد 2: مركز التكلفة «Retail» غير نشط');
+    expect(errorText(new ApiError('x', 'journal_transition', { fromStatus: 'POSTED', toStatus: 'DRAFT' }), en, 'f'))
+      .toBe(`A journal cannot go from ${translate('en', 'jstatus.POSTED')} to ${translate('en', 'jstatus.DRAFT')}`);
+    expect(errorText(new ApiError('x', 'period_dates_not_open', { from: '2026-11-01', to: '2026-11-30', state: 'CLOSED' }), ar, 'f'))
+      .toBe(translate('ar', 'err.period_dates_not_open', { from: '2026-11-01', to: '2026-11-30', state: translate('ar', 'state.CLOSED') }));
+  });
+
   it('falls back to the API words for an unknown code, and to the fallback when there are none', () => {
     expect(errorText(new ApiError('Something new', 'not_in_catalogue'), ar, 'fallback')).toBe('Something new');
     expect(errorText(new ApiError('Plain'), ar, 'fallback')).toBe('Plain');

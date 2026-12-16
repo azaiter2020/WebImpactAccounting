@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { databaseRefusal } from './database-refusal.js';
+
+describe('database refusals', () => {
+  it.each([
+    ['JAP01', 'Journal line 1: account 6000 is inactive', 'line_account_inactive', { line: '1', account: '6000' }],
+    ['JAP01', 'Journal line 2: account 6000 is blocked for posting', 'line_account_blocked', { line: '2', account: '6000' }],
+    ['JAP01', 'Journal line 1: account 6000 is open for posting from 2026-01-01, not on 2025-12-31', 'line_account_dates',
+      { line: '1', account: '6000', from: '2026-01-01', day: '2025-12-31' }],
+    ['JAP01', 'Journal line 3: account 1000 is open for posting from 2026-01-01 to 2026-06-30, not on 2026-07-01', 'line_account_dates_to',
+      { line: '3', account: '1000', from: '2026-01-01', to: '2026-06-30', day: '2026-07-01' }],
+    ['JAP01', 'Journal line 1: account 1000 takes only LBP, not USD', 'line_account_currency', { line: '1', account: '1000', allowed: 'LBP', currency: 'USD' }],
+    ['JPC01', 'The period 2026-11-01 to 2026-11-30 is CLOSED: nothing can be posted to it', 'period_dates_not_open',
+      { from: '2026-11-01', to: '2026-11-30', state: 'CLOSED' }],
+    ['JPC01', 'The period <NULL> to <NULL> is missing: nothing can be posted to it', 'period_missing', undefined],
+    ['JEI01', 'The company Cedar Trading SAL is inactive: reactivate it to change its journals', 'entity_inactive', { company: 'Cedar Trading SAL' }],
+    ['JLC01', 'Journal line 2: the cost center is not one of this company\'s', 'line_other_company', { line: '2', record: 'cost_center' }],
+    ['JLC01', 'Journal line 1: the account is not one of this company\'s', 'line_other_company', { line: '1', record: 'account' }],
+    ['JDI01', 'Journal line 1: profit centre Retail East is inactive', 'line_dimension_inactive', { line: '1', record: 'profit_center', name: 'Retail East' }],
+    ['JST01', 'A journal cannot go from POSTED to DRAFT', 'journal_transition', { fromStatus: 'POSTED', toStatus: 'DRAFT' }],
+    ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who created or submitted it', 'sod_own_journal', undefined],
+    ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who last edited it', 'sod_edited_journal', undefined],
+    ['SOD01', 'Segregation of duties: a journal approval must name the approver', 'sod_approver_missing', undefined],
+    ['SOD01', 'Segregation of duties: an invoice cannot be approved by the user who created it', 'sod_own_invoice', undefined],
+    ['SOD01', 'Segregation of duties: an invoice cannot be approved by the user who last edited it', 'sod_edited_invoice', undefined],
+    ['SOD01', 'Segregation of duties: a reopen request cannot be approved by the user who made it', 'sod_own_reopen', undefined],
+  ] as const)('%s: %s', (sqlState, message, code, details) => {
+    expect(databaseRefusal(sqlState, message)).toEqual({ error: message, code, ...(details ? { details } : {}) });
+  });
+
+  it('passes on a message it does not know, or one under another SQLSTATE, as it is', () => {
+    expect(databaseRefusal('JAP01', 'Something new')).toEqual({ error: 'Something new' });
+    expect(databaseRefusal('JPC01', 'Journal line 1: account 6000 is inactive')).toEqual({ error: 'Journal line 1: account 6000 is inactive' });
+  });
+});
