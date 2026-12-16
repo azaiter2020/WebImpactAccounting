@@ -49,6 +49,10 @@ const UpdateSchema = z.object({
   isActive: z.boolean().optional(),
 });
 const ParamsSchema = z.object({ id: z.guid() });
+const CheckSchema = z.object({ roleIds: z.array(z.guid()).max(50) });
+const CheckReplySchema = z.object({
+  conflicts: z.array(z.object({ id: z.guid(), name: z.string(), severity: Severity, permissions: z.array(z.string()) })),
+});
 const security = [{ bearerAuth: [] }];
 const tags = ['Roles'];
 
@@ -202,6 +206,34 @@ export async function sodRuleRoutes(fastify: FastifyInstance) {
     }
     const row = (await rows(tenantId, request.params.id)).rows[0];
     return toRule(app.pg, tenantId, row);
+  });
+
+  /**
+   * The active rules for people that one person holding all these roles would break: blocking
+   * ones (the change would be refused) and warnings (to flag before saving). For the Users screen.
+   */
+  app.post('/sod-rules/check', {
+    schema: { body: CheckSchema, response: { 200: CheckReplySchema, 400: RefusalSchema }, tags, security },
+    preHandler: [requirePermission('identity.role.assign')],
+  }, async (request: Req<unknown, z.infer<typeof CheckSchema>>, reply: Rep) => {
+    const tenantId = request.tenantContext!.tenantId;
+    const roleIds = [...new Set(request.body.roleIds)];
+    const known = await app.pg.query(
+      'SELECT id FROM role WHERE id = ANY($1::uuid[]) AND (tenant_id = $2 OR tenant_id IS NULL)', [roleIds, tenantId]
+    );
+    if (known.rows.length !== roleIds.length) return reply.code(400).send(refusal('role_unknown', 'Unknown role'));
+    const result = await app.pg.query(
+      `SELECT r.id, r.name, r.severity, r.conflicting_permissions
+         FROM sod_rule r
+        WHERE r.tenant_id = $1 AND r.is_active AND r.applies_to IN ('USER', 'BOTH')
+          AND sod_rule_list(r.conflicting_permissions) <@ COALESCE((
+            SELECT array_agg(DISTINCT p) FROM unnest($2::uuid[]) AS role_id, unnest(sod_role_permissions(role_id)) AS p), '{}')
+        ORDER BY r.severity, lower(r.name)`,
+      [tenantId, roleIds]
+    );
+    return {
+      conflicts: result.rows.map((r) => ({ id: r.id, name: r.name, severity: r.severity, permissions: r.conflicting_permissions })),
+    };
   });
 
   app.delete('/sod-rules/:id', {

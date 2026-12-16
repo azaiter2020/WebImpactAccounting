@@ -134,3 +134,9 @@ export function permissionGroups(
 
 /** Whether anyone (or any role) holds every permission of the rule now. */
 export const hasConflicts = (rule: SodRule) => rule.conflicts.users.length + rule.conflicts.roles.length > 0;
+
+export interface SodConflict { id: string; name: string; severity: SodSeverity; permissions: string[] }
+
+/** The active rules for people that one person holding all these roles would break, blocking ones first. */
+export const checkSodRoles = async (token: string, roleIds: string[], fetcher: Fetch = fetch) =>
+  (await send<{ conflicts: SodConflict[] }>(fetcher, `${BASE}/check`, token, 'Unable to check the roles', 'POST', { roleIds })).conflicts;

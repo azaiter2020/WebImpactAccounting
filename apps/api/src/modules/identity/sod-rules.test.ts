@@ -152,6 +152,21 @@ describe.skipIf(!integrationEnabled)('segregation-of-duties rules', () => {
     expect((await as('admin', 'PATCH', `/sod-rules/${randomUUID()}`, { isActive: false })).body.code).toBe('sod_rule_not_found');
   });
 
+  it('says which rules a set of roles would break, for the Users screen', async () => {
+    const check = (who: string, names: string[]) => as(who, 'POST', '/sod-rules/check', { roleIds: names.map((n) => roles[n]!) });
+    const both = await check('admin', ['ap_clerk', 'cashier', 'finance_director']);
+    expect(both.status).toBe(200);
+    // Person-level rules only: the blocking one first, then the warning; the ROLE-only rule is left out.
+    expect(both.body.conflicts.map((c: { name: string; severity: string }) => [c.name, c.severity]))
+      .toEqual([['AP prepare and pay', 'ERROR'], ['Approve and pay', 'WARNING']]);
+    expect(both.body.conflicts[0].permissions).toEqual([PREPARE, PAY]);
+    expect((await check('admin', ['ap_clerk'])).body.conflicts).toEqual([]);
+    expect((await check('admin', [])).body.conflicts).toEqual([]);
+    expect((await as('admin', 'POST', '/sod-rules/check', { roleIds: [randomUUID()] })).body.code).toBe('role_unknown');
+    expect((await check('auditor', ['ap_clerk'])).status).toBe(403);
+    expect((await check('outsider', ['ap_clerk', 'cashier'])).body.conflicts).toEqual([]);
+  });
+
   it('deletes a rule, after which the combination may be granted', async () => {
     for (const rule of (await as('admin', 'GET', '/sod-rules')).body.rules) {
       expect((await as('admin', 'DELETE', `/sod-rules/${rule.id}`)).status).toBe(204);

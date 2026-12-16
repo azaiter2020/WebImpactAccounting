@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from './i18n';
 import {
-  createSodRule, editSodForm, hasConflicts, listTenantPermissions, newSodForm, permissionGroups, permissionText, sodChanges, sodFormProblem, sodInput,
+  checkSodRoles, createSodRule, editSodForm, hasConflicts, listTenantPermissions, newSodForm, permissionGroups, permissionText, sodChanges, sodFormProblem, sodInput,
   updateSodRule, type Permission, type SodRule,
 } from './sod-rules';
 
@@ -76,5 +76,16 @@ describe('duty separation rules', () => {
     const refused = (async () => new Response(JSON.stringify({ error: 'A rule with this name already exists', code: 'sod_rule_name_taken' }), { status: 409 })) as unknown as typeof fetch;
     await expect(createSodRule('tok', sodInput({ ...newSodForm(), name: 'A', permissions: ['a.b', 'a.c'] }), refused))
       .rejects.toMatchObject({ code: 'sod_rule_name_taken' });
+  });
+
+  it('asks which rules a set of roles would break', async () => {
+    const calls: Array<[string, { method?: string; body?: unknown } | undefined]> = [];
+    const fetcher = (async (url: string, init?: { method?: string; body?: unknown }) => {
+      calls.push([url, init]);
+      return new Response(JSON.stringify({ conflicts: [{ id: 'r1', name: 'Pay', severity: 'ERROR', permissions: ['a.b', 'a.c'] }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect((await checkSodRoles('tok', ['x', 'y'], fetcher)).map((c) => c.name)).toEqual(['Pay']);
+    expect(calls[0]![0]).toBe('/api/v1/sod-rules/check');
+    expect(JSON.parse(String(calls[0]![1]!.body))).toEqual({ roleIds: ['x', 'y'] });
   });
 });

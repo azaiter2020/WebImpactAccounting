@@ -1029,3 +1029,5 @@ fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .sod-permission { white-space: normal; align-items: baseline; flex-wrap: wrap; }
 .sod-permission code { font-size: 12.5px; }
 .sod-permission .muted { font-size: 12.5px; }
+.sod-warnings { display: grid; gap: 4px; margin-top: 8px; grid-column: 1 / -1; }
+.sod-warnings p { margin: 0; font-size: 13px; }

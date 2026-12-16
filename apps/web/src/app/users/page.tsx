@@ -9,6 +9,7 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { can } from '../../lib/access';
+import { checkSodRoles, permissionText, type SodConflict } from '../../lib/sod-rules';
 import {
   CreateUserError, MANAGED_ELSEWHERE, listRemovedUsers, restoreUser, type RemovedUser, MIN_PASSWORD_LENGTH, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
   invitationPending, newUserProblem, removeBlocker, removeUser, resendInvitation, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, managedElsewhere, statusLabel, type Role, type User, type UserChanges,
@@ -351,8 +352,10 @@ export default function UsersPage() {
   );
 }
 
-function RolePicker({ idPrefix, roles, selected, onChange }: {
+function RolePicker({ idPrefix, roles, selected, onChange, alsoHeld = [] }: {
   idPrefix: string; roles: Role[]; selected: string[]; onChange: (ids: string[]) => void;
+  /** Roles the person keeps that are managed elsewhere (they count towards duty separation). */
+  alsoHeld?: string[];
 }) {
   const toggle = (id: string, on: boolean) => onChange(on ? [...selected, id] : selected.filter((r) => r !== id));
   const { locale, t } = useLocale();
@@ -365,7 +368,42 @@ function RolePicker({ idPrefix, roles, selected, onChange }: {
           {' '}{roleLabel(role, locale)}{!role.isSystem && <span className="muted">{t('usr.custom')}</span>}
         </label>
       ))}
+      <SodWarnings roleIds={[...selected, ...alsoHeld]} />
     </fieldset>
+  );
+}
+
+/**
+ * The duty separation rules one person holding these roles would break: a blocking rule means
+ * saving will be refused; a warning is flagged for review before saving.
+ */
+function SodWarnings({ roleIds }: { roleIds: string[] }) {
+  const { token } = useSession();
+  const { t } = useLocale();
+  const key = [...new Set(roleIds)].sort().join();
+  const [conflicts, setConflicts] = useState<SodConflict[]>([]);
+  useEffect(() => {
+    const ids = key ? key.split(',') : [];
+    let live = true;
+    if (!token || ids.length === 0) {
+      setConflicts([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      checkSodRoles(token, ids).then((found) => { if (live) setConflicts(found); }, () => { if (live) setConflicts([]); });
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [token, key]);
+  if (conflicts.length === 0) return null;
+  const named = (c: SodConflict) => c.permissions.map((p) => permissionText(p, t, p) ?? p).join(t('per.sep'));
+  return (
+    <div className="sod-warnings" role="status">
+      {conflicts.map((c) => (
+        <p key={c.id} className={c.severity === 'ERROR' ? 'tone-text-danger' : 'warning-text'}>
+          {t(c.severity === 'ERROR' ? 'sod.check.blocks' : 'sod.check.warns', { rule: `\u2068${c.name}\u2069`, permissions: named(c) })}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -409,7 +447,7 @@ function EditUser({ user, roles, assignable, canAssign, me, busy, onSave, onCanc
           <option value="LOCKED">{t('usr.opt.LOCKED')}</option>
         </select>
       </div>
-      {canAssign && <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} />}
+      {canAssign && <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} alsoHeld={roleIds(elsewhere, roles)} />}
       {elsewhere.length > 0 && (
         <p className="field full muted">
           {elsewhere.map((name) => `${roleLabel({ name, description: null }, locale)}: ${managedElsewhere(name, locale)}`).join(' ')}

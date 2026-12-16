@@ -3621,6 +3621,8 @@ const en = {
   'perm.sales.order.create': 'Create sales orders',
   'perm.tax.report.read': 'Read tax reports',
   'perm.tax.transaction.create': 'Create tax transactions',
+  'sod.check.blocks': 'Blocked by the duty separation rule {rule}: one person cannot hold all of these: {permissions}. Saving will be refused.',
+  'sod.check.warns': 'Breaks the duty separation rule {rule} (a warning): this person would hold all of these: {permissions}.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7199,6 +7201,8 @@ const ar: Record<MessageKey, string> = {
   'perm.sales.order.create': 'إنشاء أوامر البيع',
   'perm.tax.report.read': 'عرض التقارير الضريبية',
   'perm.tax.transaction.create': 'إنشاء المعاملات الضريبية',
+  'sod.check.blocks': 'تمنعه قاعدة فصل المهام {rule}: لا يجوز لشخص واحد أن يملك كل هذه الصلاحيات: {permissions}. سيُرفض الحفظ.',
+  'sod.check.warns': 'يخالف قاعدة فصل المهام {rule} (تحذير): سيملك هذا الشخص كل هذه الصلاحيات: {permissions}.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
