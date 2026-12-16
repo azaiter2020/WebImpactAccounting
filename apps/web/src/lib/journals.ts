@@ -5,6 +5,7 @@
  * journal is undone only by a reversal journal.
  */
 
+import { ApiError, readApiError } from './api-error';
 import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 import { itemLabel, type StructureKind, type TagLists } from './structure';
@@ -116,9 +117,9 @@ export type JournalPage = { journals: JournalSummary[]; nextCursor: string | nul
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'cancel' | 'post';
 
 /** Someone changed the journal since it was loaded: reload it before trying again. */
-export class VersionConflictError extends Error {
-  constructor(message: string, readonly currentVersion: number) {
-    super(message);
+export class VersionConflictError extends ApiError {
+  constructor(message: string, readonly currentVersion: number, details: Record<string, string | number> = {}) {
+    super(message, 'journal_changed', details);
     this.name = 'VersionConflictError';
   }
 }
@@ -130,17 +131,17 @@ function headers(token: string, json = false): Record<string, string> {
 }
 
 async function failure(response: Response, fallback: string): Promise<Error> {
+  let currentVersion: unknown;
   try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (response.status === 409 && typeof body?.currentVersion === 'number') {
-      return new VersionConflictError(typeof message === 'string' ? message : fallback, body.currentVersion);
-    }
-    if (typeof message === 'string') return new Error(message);
+    currentVersion = (await response.clone().json())?.currentVersion;
   } catch {
-    // Not JSON: use the fallback.
+    // Not JSON: readApiError uses the fallback.
   }
-  return new Error(fallback);
+  const error = await readApiError(response, fallback);
+  if (response.status === 409 && typeof currentVersion === 'number') {
+    return new VersionConflictError(error.message, currentVersion, error.details);
+  }
+  return error;
 }
 
 const entityBase = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;

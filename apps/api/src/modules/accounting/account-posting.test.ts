@@ -80,9 +80,10 @@ describe.skipIf(!integrationEnabled)('posting only to accounts that can take it'
     expect((await draft()).body.error).toBe('Account 6000 is inactive');
     await reset();
     await setAccount(expense, 'blocked_for_posting = true');
-    expect((await draft()).body.error).toBe('Account 6000 is blocked for posting');
+    expect((await draft()).body).toEqual({ error: 'Account 6000 is blocked for posting', code: 'account_blocked', details: { account: '6000' } });
     await reset();
     await setAccount(cash, `currency_restriction = 'LBP'`);
+    expect((await draft()).body).toMatchObject({ code: 'account_currency', details: { account: '1000', allowed: 'LBP', currency: 'USD' } });
     expect((await draft()).body.error).toBe('Account 1000 takes only LBP, not USD');
   });
 

@@ -96,7 +96,9 @@ describe.skipIf(!integrationEnabled)('money arithmetic', () => {
     it('rejects a one-unit (0.0001) imbalance that the old tolerance let through', async () => {
       const res = await journal([[cash, 100.0001, 0], [revenue, 0, 100]]);
       expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Journal unbalanced: DR 100.0001 ≠ CR 100.0000');
+      expect(res.body).toEqual({
+        error: 'Journal unbalanced: DR 100.0001 ≠ CR 100.0000', code: 'journal_unbalanced', details: { debit: '100.0001', credit: '100.0000' },
+      });
     });
 
     it('checks the rounded amounts it stores, not the unrounded input', async () => {

@@ -25,7 +25,7 @@ import { activeChoices, itemLabel, loadTagLists, type TagLists } from '../../lib
 
 type Dimensions = TagLists;
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+import { errorText } from '../../lib/api-error';
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 /** An account's name in the language: the Arabic one in Arabic when the chart has it. */
 const accountName = (a: Pick<Account, 'nameEn' | 'nameAr'>, locale: Locale) => (locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn);
@@ -67,10 +67,10 @@ export default function JournalsPage() {
     let current = true;
     listJournals(token, entityId, filter).then(
       (page) => { if (current) { setJournals(page.journals); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the journals')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the journals')); },
     );
     return () => { current = false; };
-  }, [entityId, token, filter]);
+  }, [entityId, token, filter, t]);
 
   // A journal named in the address opens on load.
   useEffect(() => {
@@ -79,10 +79,10 @@ export default function JournalsPage() {
     let current = true;
     getJournal(token, id).then(
       (journal) => { if (current) setSelected(journal); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the journal')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the journal')); },
     );
     return () => { current = false; };
-  }, [entityId, token]);
+  }, [entityId, token, t]);
 
   // In Arabic, journal lines show their accounts' Arabic names: load the chart once.
   useEffect(() => {
@@ -114,7 +114,7 @@ export default function JournalsPage() {
       setJournals((list) => [...(list ?? []), ...page.journals.filter((j) => !list?.some((k) => k.id === j.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(message(e, 'Unable to load the journals'));
+      setError(errorText(e, t, 'Unable to load the journals'));
     } finally {
       setBusy(false);
     }
@@ -129,7 +129,7 @@ export default function JournalsPage() {
       addressJournal(id);
       globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
     } catch (e) {
-      setError(message(e, 'Unable to load the journal'));
+      setError(errorText(e, t, 'Unable to load the journal'));
     }
   }
 
@@ -150,7 +150,7 @@ export default function JournalsPage() {
       setCurrency(entity.baseCurrency);
       return entity.baseCurrency;
     } catch (e) {
-      setError(message(e, 'Unable to load the accounts'));
+      setError(errorText(e, t, 'Unable to load the accounts'));
       return null;
     }
   }
@@ -186,7 +186,7 @@ export default function JournalsPage() {
       addressJournal(saved.id);
       await reloadList();
     } catch (e) {
-      setError(message(e, 'Unable to save the journal'));
+      setError(errorText(e, t, 'Unable to save the journal'));
     } finally {
       setBusy(false);
     }
@@ -206,7 +206,7 @@ export default function JournalsPage() {
       setNotice(done.text);
       if (done.show) show = done.show;
     } catch (e) {
-      setError(e instanceof VersionConflictError ? t('jr.conflict') : message(e, 'Unable to update the journal'));
+      setError(e instanceof VersionConflictError ? t('jr.conflict') : errorText(e, t, 'Unable to update the journal'));
     }
     try {
       setSelected(await getJournal(token, show));
@@ -527,10 +527,10 @@ function JournalEditor({ form, accounts, currency, currencies, dimensions, token
     let current = true;
     suggestRate(token, form.currency, currency, form.accountingDate).then(
       (found) => { if (current) setSuggested(found); },
-      (e: unknown) => { if (current) { setSuggested(null); setRateError(message(e, 'Unable to load the exchange rates')); } },
+      (e: unknown) => { if (current) { setSuggested(null); setRateError(errorText(e, t, 'Unable to load the exchange rates')); } },
     );
     return () => { current = false; };
-  }, [token, foreign, form.currency, form.accountingDate, currency]);
+  }, [token, foreign, form.currency, form.accountingDate, currency, t]);
 
   // A new journal currency with no rate typed yet takes the recorded one.
   useEffect(() => {

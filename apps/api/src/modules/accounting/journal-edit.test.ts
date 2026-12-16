@@ -198,6 +198,7 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
         error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and try again.',
+        code: 'journal_changed', details: { expected: 1, current: 2 },
         currentVersion: 2,
       });
       expect(await header(id)).toMatchObject({ description: 'first save', last_edited_by: preparer.id });
@@ -246,7 +247,7 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
 
       const res = await step(id, 'approve', admin.token);
       expect(res.status).toBe(403);
-      expect(res.body.error).toBe('Segregation of duties: you cannot approve a journal you edited');
+      expect(res.body).toEqual({ error: 'Segregation of duties: you cannot approve a journal you edited', code: 'sod_edited_journal' });
       expect((await step(id, 'approve', reviewer.token)).status).toBe(200);
     });
 

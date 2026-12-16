@@ -1,10 +1,11 @@
 /**
  * Errors from the API in the user's language.
  *
- * The API answers a refused request with `{ error, code?, ...details }`: `error` is
- * English, `code` names the problem. A screen shows `err.<code>` from the catalogue
- * when there is one (with the reply's other string and number fields as its
- * variables), and the API's own words otherwise.
+ * The API answers a refused request with `{ error, code?, details? }` (api utils/refusal.ts):
+ * `error` is English, `code` names the problem, `details` are the values in it. A
+ * screen shows `err.<code>` from the catalogue when there is one, with the details as
+ * its variables (a period state or journal status in the user's language too), and
+ * the API's own words otherwise.
  */
 import { MESSAGES, type MessageKey, type Translate } from './i18n';
 
@@ -22,8 +23,9 @@ export async function readApiError(response: Response, fallback: string): Promis
     const message = body?.issues?.[0]?.message ?? body?.error;
     if (typeof message === 'string') {
       const details: Record<string, string | number> = {};
-      for (const [key, value] of Object.entries(body ?? {})) {
-        if (key !== 'error' && key !== 'code' && (typeof value === 'string' || typeof value === 'number')) details[key] = value;
+      const given = body?.details && typeof body.details === 'object' ? body.details : {};
+      for (const [key, value] of Object.entries(given)) {
+        if (typeof value === 'string' || typeof value === 'number') details[key] = value;
       }
       return new ApiError(message, typeof body?.code === 'string' ? body.code : undefined, details);
     }
@@ -35,11 +37,21 @@ export async function readApiError(response: Response, fallback: string): Promis
 
 export const hasMessage = (key: string): key is MessageKey => Object.prototype.hasOwnProperty.call(MESSAGES.en, key);
 
+/** Details whose values have labels of their own: detail name to catalogue prefix. */
+const LABELLED_DETAILS: Record<string, string> = { state: 'state.', journalStatus: 'jstatus.' };
+
 /** What to show for an error caught on a screen. */
 export function errorText(e: unknown, t: Translate, fallback: string): string {
   if (e instanceof ApiError && e.code) {
     const key = `err.${e.code}`;
-    if (hasMessage(key)) return t(key, e.details);
+    if (hasMessage(key)) {
+      const vars: Record<string, string | number> = { ...e.details };
+      for (const [name, prefix] of Object.entries(LABELLED_DETAILS)) {
+        const label = `${prefix}${vars[name]}`;
+        if (vars[name] !== undefined && hasMessage(label)) vars[name] = t(label);
+      }
+      return t(key, vars);
+    }
   }
   return e instanceof Error && e.message ? e.message : fallback;
 }

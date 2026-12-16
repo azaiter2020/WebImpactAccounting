@@ -12,11 +12,11 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
-import { batchSummary, reviewQueue, runBatch, waitingFor, type BatchResult } from '../../lib/approvals';
+import { errorText } from '../../lib/api-error';
+import { batchSummary, reviewQueue, runBatch, waitingFor, type BatchAction, type BatchResult } from '../../lib/approvals';
 import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
 
 type Tab = 'approve' | 'post' | 'mine';
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Every journal in one status (the list pages by 50). */
 async function allWithStatus(token: string, entityId: string, status: string): Promise<JournalSummary[]> {
@@ -58,9 +58,9 @@ export default function ApprovalsPage() {
       setNow(Date.now());
       setError('');
     } catch (e) {
-      setError(message(e, 'Unable to load the journals'));
+      setError(errorText(e, t, 'Unable to load the journals'));
     }
-  }, [token, entityId]);
+  }, [token, entityId, t]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -86,12 +86,12 @@ export default function ApprovalsPage() {
     });
   }
 
-  async function run(step: (j: JournalSummary) => Promise<unknown>, done: string) {
+  async function run(step: (j: JournalSummary) => Promise<unknown>, done: BatchAction) {
     if (chosen.length === 0) return;
     setBusy(true);
     setOutcome(null);
-    const results: BatchResult[] = await runBatch(chosen, step);
-    setOutcome({ text: batchSummary(results, done), ok: results.every((r) => r.ok) });
+    const results: BatchResult[] = await runBatch(chosen, step, (e) => errorText(e, t, t('apr.failed')));
+    setOutcome({ text: batchSummary(results, done, t), ok: results.every((r) => r.ok) });
     setSelected(new Set(results.filter((r) => !r.ok).map((r) => r.id)));
     setRejecting(false);
     setReason('');
@@ -104,9 +104,9 @@ export default function ApprovalsPage() {
   const approveAndPost = () => run(async (j) => {
     const next = await journalAction(token, j.id, 'approve', version(j));
     await journalAction(token, j.id, 'post', next ?? version(j) + 1);
-  }, 'approved and posted');
+  }, 'approvedPosted');
   const post = () => run((j) => journalAction(token, j.id, 'post', version(j)), 'posted');
-  const reject = () => run((j) => journalAction(token, j.id, 'reject', version(j), reason), 'sent back');
+  const reject = () => run((j) => journalAction(token, j.id, 'reject', version(j), reason), 'rejected');
 
   const tabs: [Tab, string, number, boolean][] = [
     ['approve', t('approvals.toApprove'), queue.toApprove.length, mayApprove],

@@ -1,0 +1,25 @@
+import { z } from 'zod';
+
+/**
+ * A refused request: `error` in English for people and logs, `code` naming the
+ * problem, `details` the values in the message. The web app shows `err.<code>`
+ * from its catalogue in the user's language with these details, and `error`
+ * when it has no entry for the code (apps/web/src/lib/api-error.ts).
+ */
+export type RefusalDetails = Record<string, string | number>;
+export interface Refusal {
+  error: string;
+  code?: string;
+  details?: RefusalDetails;
+}
+
+export function refusal(code: string, error: string, details?: RefusalDetails): Refusal {
+  return details ? { error, code, details } : { error, code };
+}
+
+/** Response schema for a refusal (a plain `{ error }` still fits). */
+export const RefusalSchema = z.object({
+  error: z.string(),
+  code: z.string().optional(),
+  details: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+});

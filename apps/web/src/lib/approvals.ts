@@ -3,7 +3,7 @@
  * action over several of them. The API still checks every action itself.
  */
 import { can, type Access } from './access';
-import type { Locale } from './i18n';
+import type { Locale, Translate } from './i18n';
 import type { JournalSummary } from './journals';
 
 export type ReviewQueue = {
@@ -64,25 +64,35 @@ export function waitingFor(since: string | null | undefined, now: number, locale
 
 export type BatchResult = { id: string; journalNumber: string; ok: boolean; error?: string };
 
-/** Runs `step` on each journal in turn (not at once: each changes its journal's version), collecting what happened. */
-export async function runBatch(journals: JournalSummary[], step: (journal: JournalSummary) => Promise<unknown>): Promise<BatchResult[]> {
+/**
+ * Runs `step` on each journal in turn (not at once: each changes its journal's version), collecting what happened.
+ * `describe` says why one failed (the screen passes errorText, in the user's language).
+ */
+export async function runBatch(
+  journals: JournalSummary[],
+  step: (journal: JournalSummary) => Promise<unknown>,
+  describe: (e: unknown) => string = (e) => (e instanceof Error ? e.message : 'Failed'),
+): Promise<BatchResult[]> {
   const results: BatchResult[] = [];
   for (const journal of journals) {
     try {
       await step(journal);
       results.push({ id: journal.id, journalNumber: journal.journalNumber, ok: true });
     } catch (e) {
-      results.push({ id: journal.id, journalNumber: journal.journalNumber, ok: false, error: e instanceof Error ? e.message : 'Failed' });
+      results.push({ id: journal.id, journalNumber: journal.journalNumber, ok: false, error: describe(e) });
     }
   }
   return results;
 }
 
-/** "3 journals approved." / "2 journals posted; 1 could not be: JE-000014 (…)." */
-export function batchSummary(results: BatchResult[], done: string): string {
+export type BatchAction = 'approved' | 'approvedPosted' | 'posted' | 'rejected';
+
+/** "3 journals approved." / "2 journals posted; 1 could not be: JE-000014 (…).", in the user's language. */
+export function batchSummary(results: BatchResult[], action: BatchAction, t: Translate): string {
   const ok = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok);
-  const head = ok > 0 ? `${ok} journal${ok === 1 ? '' : 's'} ${done}` : `No journal ${done}`;
-  if (failed.length === 0) return `${head}.`;
-  return `${head}; ${failed.length} could not be: ${failed.map((f) => `${f.journalNumber} (${f.error})`).join('; ')}.`;
+  const done = t(`apr.done.${action}`);
+  const head = ok === 0 ? t('apr.sum.none', { done }) : ok === 1 ? t('apr.sum.one', { done }) : t('apr.sum.many', { count: ok, done });
+  if (failed.length === 0) return t('apr.sum.end', { head });
+  return t('apr.sum.failed', { head, count: failed.length, list: failed.map((f) => `${f.journalNumber} (${f.error})`).join('; ') });
 }

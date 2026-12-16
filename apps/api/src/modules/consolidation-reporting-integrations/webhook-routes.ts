@@ -73,7 +73,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     }
     const count = (await fastify.pg.query('SELECT count(*)::int AS n FROM webhook_subscription')).rows[0].n as number;
     if (count >= MAX_SUBSCRIPTIONS) {
-      reply.code(409).send({ error: `A company can have at most ${MAX_SUBSCRIPTIONS} webhooks`, code: 'webhook_limit', limit: MAX_SUBSCRIPTIONS });
+      reply.code(409).send({ error: `A company can have at most ${MAX_SUBSCRIPTIONS} webhooks`, code: 'webhook_limit', details: { limit: MAX_SUBSCRIPTIONS } });
       return;
     }
     const secret = newSigningSecret();

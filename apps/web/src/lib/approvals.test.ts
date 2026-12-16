@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { batchSummary, isOwnWork, reviewQueue, runBatch, waitingFor } from './approvals';
 import type { JournalSummary } from './journals';
+import { translate, type Translate } from './i18n';
 
 const journal = (journalNumber: string, status: string, over: Partial<JournalSummary> = {}): JournalSummary => ({
   id: journalNumber, journalNumber, accountingDate: '2026-12-01', documentDate: '2026-12-01', status, source: 'MANUAL', description: '',
@@ -64,8 +65,17 @@ describe('runBatch and batchSummary', () => {
       if (j.journalNumber === 'J2') throw new Error('Journal changed since you loaded it');
     });
     expect(order).toEqual(['J1', 'J2', 'J3']);
-    expect(batchSummary(results, 'approved')).toBe('2 journals approved; 1 could not be: J2 (Journal changed since you loaded it).');
-    expect(batchSummary(results.slice(0, 1), 'posted')).toBe('1 journal posted.');
-    expect(batchSummary([results[1]!], 'posted')).toBe('No journal posted; 1 could not be: J2 (Journal changed since you loaded it).');
+    const en: Translate = (key, vars) => translate('en', key, vars);
+    const ar: Translate = (key, vars) => translate('ar', key, vars);
+    expect(batchSummary(results, 'approved', en)).toBe('2 journals approved; 1 could not be: J2 (Journal changed since you loaded it).');
+    expect(batchSummary(results.slice(0, 1), 'posted', en)).toBe('1 journal posted.');
+    expect(batchSummary([results[1]!], 'posted', en)).toBe('No journal posted; 1 could not be: J2 (Journal changed since you loaded it).');
+    expect(batchSummary(results, 'approvedPosted', ar)).toBe('الموافقة والترحيل: 2 من القيود؛ وتعذّر ذلك على 1: J2 (Journal changed since you loaded it).');
+    expect(batchSummary(results.slice(0, 1), 'rejected', ar)).toBe('الإعادة إلى المُعِدّ: قيد واحد.');
+  });
+
+  it('says why each journal failed in the words given', async () => {
+    const results = await runBatch([journal('J1', 'SUBMITTED')], async () => { throw new Error('raw'); }, () => 'translated');
+    expect(results[0]).toMatchObject({ ok: false, error: 'translated' });
   });
 });

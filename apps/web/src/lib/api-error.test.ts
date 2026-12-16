@@ -8,7 +8,7 @@ const reply = (status: number, body: unknown) => new Response(typeof body === 's
 
 describe('API errors', () => {
   it('reads the message, the code and the details of a refused request', async () => {
-    const e = await readApiError(reply(409, { error: 'A company can have at most 20 webhooks', code: 'webhook_limit', limit: 20, nested: { x: 1 } }), 'fallback');
+    const e = await readApiError(reply(409, { error: 'A company can have at most 20 webhooks', code: 'webhook_limit', details: { limit: 20, nested: { x: 1 } }, other: 'x' }), 'fallback');
     expect(e).toBeInstanceOf(ApiError);
     expect(e.message).toBe('A company can have at most 20 webhooks');
     expect(e.code).toBe('webhook_limit');

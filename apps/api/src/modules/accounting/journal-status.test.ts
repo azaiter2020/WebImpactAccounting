@@ -187,6 +187,7 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
         error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and try again.',
+        code: 'journal_changed', details: { expected: 1, current: 2 },
         currentVersion: 2,
       });
       expect((await row(id)).status).toBe(status);
