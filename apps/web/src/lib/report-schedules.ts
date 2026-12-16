@@ -7,6 +7,7 @@
  * The screen offers daily, weekly and monthly times; any other cron
  * expression (set through the API) is shown as it is and kept unless changed.
  */
+import { readApiError } from './api-error';
 import type { Locale } from './i18n';
 
 type Fetch = typeof fetch;
@@ -103,16 +104,7 @@ export const definitionCode = (statement: Statement, entityId: string) => `SCHED
 const headers = (token: string, json = false): Record<string, string> =>
   ({ ...(json ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const text = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof text === 'string') return new Error(text);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 async function send<T>(fetcher: Fetch, url: string, token: string, fallback: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetcher(url, {

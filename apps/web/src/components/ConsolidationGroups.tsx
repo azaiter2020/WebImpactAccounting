@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { can } from '../lib/access';
+import { errorText, readApiError } from '../lib/api-error';
 import {
   METHODS, groupForm, groupFormProblem, groupLockReason, groupUpdateRequest, listGroups, updateGroup,
   methodLabel, type ConsolidationMethod, type Group, type GroupForm,
@@ -14,7 +15,6 @@ import { GroupMembers } from './GroupMembers';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 
-const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Consolidation groups: create, list, edit, deactivate and reactivate. */
 export function ConsolidationGroups() {
@@ -35,7 +35,7 @@ export function ConsolidationGroups() {
     try {
       setGroups(await listGroups(token));
     } catch (e) {
-      setMessage({ text: errorText(e, t('grp.loadFailed')), ok: false });
+      setMessage({ text: errorText(e, t, t('grp.loadFailed')), ok: false });
     }
   }
 
@@ -67,7 +67,7 @@ export function ConsolidationGroups() {
       }),
     });
     if (!response.ok) {
-      setMessage({ text: (await response.json().catch(() => ({}))).error || t('grp.createFailed'), ok: false });
+      setMessage({ text: errorText(await readApiError(response, t('grp.createFailed')), t, t('grp.createFailed')), ok: false });
       return;
     }
     element.reset();
@@ -87,7 +87,7 @@ export function ConsolidationGroups() {
       setEditing(null);
       await load();
     } catch (e) {
-      setMessage({ text: errorText(e, t('grp.saveFailed')), ok: false });
+      setMessage({ text: errorText(e, t, t('grp.saveFailed')), ok: false });
     } finally {
       setBusy(false);
     }
@@ -102,7 +102,7 @@ export function ConsolidationGroups() {
       if (editing?.group.id === group.id) setEditing(null);
       await load();
     } catch (e) {
-      setMessage({ text: errorText(e, t('grp.changeFailed')), ok: false });
+      setMessage({ text: errorText(e, t, t('grp.changeFailed')), ok: false });
     } finally {
       setBusy(false);
     }

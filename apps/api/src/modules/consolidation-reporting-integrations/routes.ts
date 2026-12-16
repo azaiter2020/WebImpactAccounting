@@ -4,6 +4,7 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { refusal } from '../../utils/refusal.js';
 import { webhookRoutes } from './webhook-routes.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
@@ -123,12 +124,12 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       'SELECT id, name, status FROM consolidation_group WHERE id = $1 AND tenant_id = $2', [groupId, request.tenantContext.tenantId]
     );
     if (group.rows.length === 0) {
-      reply.code(404).send({ error: 'Consolidation group not found' });
+      reply.code(404).send(refusal('consolidation_group_not_found', 'Consolidation group not found'));
       return null;
     }
     // An inactive group keeps its history but takes nothing new.
     if (active && group.rows[0].status !== 'ACTIVE') {
-      reply.code(409).send({ error: `Consolidation group ${group.rows[0].name} is inactive: reactivate it first` });
+      reply.code(409).send(refusal('consolidation_group_inactive', `Consolidation group ${group.rows[0].name} is inactive: reactivate it first`, { group: group.rows[0].name }));
       return null;
     }
     return groupId;
@@ -158,12 +159,12 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         [body.parentEntityId, request.tenantContext.tenantId]
       );
       if (parent.rows.length === 0) {
-        return reply.code(404).send({ error: 'Parent legal entity not found' });
+        return reply.code(404).send(refusal('parent_entity_not_found', 'Parent legal entity not found'));
       }
       // Group figures are reported in one of the company's currencies.
       const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext.tenantId, [body.functionalCurrency]);
       if (notInUse.length > 0) {
-        return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+        return reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
       }
       try {
         const result = await fastify.pg.query(
@@ -179,7 +180,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         );
         reply.code(201).send(result.rows[0]);
       } catch (error) {
-        if (duplicateName(error)) return reply.code(409).send({ error: `A consolidation group is already named ${body.name}` });
+        if (duplicateName(error)) return reply.code(409).send(refusal('consolidation_group_name_used', `A consolidation group is already named ${body.name}`, { name: body.name }));
         throw error;
       }
     }
@@ -213,7 +214,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const fixed: string[] = [];
       if (changed(body.parentEntityId, current.parent_entity_id)) {
         const parent = await fastify.pg.query('SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.parentEntityId, tenantId]);
-        if (parent.rows.length === 0) return reply.code(404).send({ error: 'Parent legal entity not found' });
+        if (parent.rows.length === 0) return reply.code(404).send(refusal('parent_entity_not_found', 'Parent legal entity not found'));
         fixed.push('parent entity');
         changes.push(['parent_entity_id', body.parentEntityId]);
       }
@@ -227,7 +228,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       }
       if (fixed.length > 0 && current.runs > 0) {
         const list = fixed.length > 1 ? `${fixed.slice(0, -1).join(', ')} and ${fixed[fixed.length - 1]}` : fixed[0];
-        return reply.code(409).send({ error: `${current.name} has consolidation runs: its ${list} ${fixed.length > 1 ? 'stay' : 'stays'} as those runs used` });
+        return reply.code(409).send(refusal('consolidation_group_runs_fixed', `${current.name} has consolidation runs: its ${list} ${fixed.length > 1 ? 'stay' : 'stays'} as those runs used`, { group: current.name }));
       }
       if (changed(body.status, current.status)) changes.push(['status', body.status]);
 
@@ -236,7 +237,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const becomesActive = (body.status ?? current.status) === 'ACTIVE';
       if (becomesActive && (changed(body.functionalCurrency, current.functional_currency) || changed(body.status, current.status))) {
         const notInUse = await currenciesNotInUse(fastify.pg, tenantId, [currency]);
-        if (notInUse.length > 0) return reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+        if (notInUse.length > 0) return reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
       }
 
       if (changes.length > 0) {
@@ -246,7 +247,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
             [groupId, ...changes.map(([, value]) => value)]
           );
         } catch (error) {
-          if (duplicateName(error)) return reply.code(409).send({ error: `A consolidation group is already named ${body.name}` });
+          if (duplicateName(error)) return reply.code(409).send(refusal('consolidation_group_name_used', `A consolidation group is already named ${body.name}`, { name: body.name! }));
           throw error;
         }
       }
@@ -265,7 +266,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         [body.legalEntityId, request.tenantContext.tenantId]
       );
       if (entity.rows.length === 0) {
-        return reply.code(404).send({ error: 'Member legal entity not found' });
+        return reply.code(404).send(refusal('member_entity_not_found', 'Member legal entity not found'));
       }
       try {
         const result = await fastify.pg.query(
@@ -282,7 +283,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         );
         reply.code(201).send(result.rows[0]);
       } catch (error) {
-        if ((error as any)?.code === '23505') return reply.code(409).send({ error: 'That entity is already a member of this group' });
+        if ((error as any)?.code === '23505') return reply.code(409).send(refusal('consolidation_member_exists', 'That entity is already a member of this group'));
         throw error;
       }
     }
@@ -305,7 +306,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     if (!(await tenantGroup(request, reply))) return null;
     const member = (await fastify.pg.query(`${MEMBER_SELECT} WHERE m.id = $1 AND m.group_id = $2`, [memberId, groupId])).rows[0];
     if (!member) {
-      reply.code(404).send({ error: 'Consolidation group member not found' });
+      reply.code(404).send(refusal('consolidation_member_not_found', 'Consolidation group member not found'));
       return null;
     }
     return member;
@@ -367,7 +368,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         used.mappings > 0 ? 'it has account mappings in the group' : null,
       ].filter(Boolean);
       if (reasons.length > 0) {
-        return reply.code(409).send({ error: `${member.entity_name} stays a member because ${reasons.join(' and ')}: deactivate it instead` });
+        return reply.code(409).send(refusal('consolidation_member_used', `${member.entity_name} stays a member because ${reasons.join(' and ')}: deactivate it instead`, { entity: member.entity_name }));
       }
       await fastify.pg.query('DELETE FROM consolidation_member WHERE id = $1', [member.id]);
       reply.code(204).send();
@@ -394,7 +395,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
           [request.params.groupId, request.tenantContext.tenantId]
         );
         if (Number(members.rows[0].count) === 0) {
-          return reply.code(400).send({ error: 'Consolidation group has no active members' });
+          return reply.code(400).send(refusal('consolidation_no_members', 'Consolidation group has no active members'));
         }
         const result = await fastify.pg.query(
           `INSERT INTO consolidation_run (
@@ -430,7 +431,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
           return reply.code(200).send(existing.rows[0]);
         }
         if (body.sourceEntityId === body.counterpartyEntityId) {
-          return reply.code(400).send({ error: 'The source and counterparty entities must differ' });
+          return reply.code(400).send(refusal('intercompany_same_entity', 'The source and counterparty entities must differ'));
         }
         const members = await fastify.pg.query(
           `SELECT legal_entity_id FROM consolidation_member
@@ -440,7 +441,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         const found = new Set(members.rows.map((row: any) => row.legal_entity_id));
         const missing = [body.sourceEntityId, body.counterpartyEntityId].filter((id) => !found.has(id));
         if (missing.length > 0) {
-          return reply.code(400).send({ error: `Not an active member of this consolidation group: ${missing.join(', ')}` });
+          return reply.code(400).send(refusal('intercompany_not_member', `Not an active member of this consolidation group: ${missing.join(', ')}`));
         }
         const result = await fastify.pg.query(
           `INSERT INTO intercompany_transaction (
@@ -472,7 +473,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         [runId, request.tenantContext.tenantId]
       );
       if (run.rows.length === 0) {
-        return reply.code(404).send({ error: 'Consolidation run not found' });
+        return reply.code(404).send(refusal('consolidation_run_not_found', 'Consolidation run not found'));
       }
       if (body.intercompanyTransactionId) {
         const transaction = await fastify.pg.query(
@@ -480,7 +481,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
           [body.intercompanyTransactionId, request.tenantContext.tenantId, run.rows[0].group_id]
         );
         if (transaction.rows.length === 0) {
-          return reply.code(400).send({ error: "Intercompany transaction not found in this run's consolidation group" });
+          return reply.code(400).send(refusal('intercompany_not_in_group', "Intercompany transaction not found in this run's consolidation group"));
         }
       }
       const result = await fastify.pg.query(
@@ -512,6 +513,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       // A STATEMENT report runs a financial statement: its layout names which.
       if (body.reportType === 'STATEMENT' && !statementTarget(body.layout)) {
         reply.code(400).send({
+          code: 'report_statement_layout',
           error: 'A STATEMENT report\'s layout names the statement it runs: {"statement": "balance-sheet" | "profit-and-loss" | "cash-flow" | "changes-in-equity"} or {"statementLayoutCode": "<code>"}',
         });
         return;
@@ -519,7 +521,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       if (body.legalEntityId) {
         const entity = await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.legalEntityId, request.tenantContext.tenantId]);
         if (entity.rows.length === 0) {
-          reply.code(400).send({ error: 'Legal entity not found' });
+          reply.code(400).send(refusal('entity_not_found', 'Legal entity not found'));
           return;
         }
       }
@@ -606,13 +608,13 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const tenantId = request.tenantContext.tenantId;
       const snapshot = await activeDefinition(body.reportDefinitionId, tenantId);
       if (!snapshot) {
-        reply.code(404).send({ error: 'Report definition not found' });
+        reply.code(404).send(refusal('report_definition_not_found', 'Report definition not found'));
         return;
       }
       const problem = await scheduleSetupProblem(tenantId, snapshot, body.cronExpression, body.timezone, body.parameters)
         ?? await recipientProblem(fastify, tenantId, body.recipients);
       if (problem) {
-        reply.code(400).send({ error: problem });
+        reply.code(400).send(problem);
         return;
       }
       const result = await fastify.pg.query(
@@ -658,7 +660,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const tenantId = request.tenantContext.tenantId;
       const current = (await fastify.pg.query(`SELECT ${SCHEDULE_COLUMNS} FROM report_schedule WHERE id = $1 AND tenant_id = $2`, [scheduleId, tenantId])).rows[0];
       if (!current) {
-        reply.code(404).send({ error: 'Report schedule not found' });
+        reply.code(404).send(refusal('report_schedule_not_found', 'Report schedule not found'));
         return;
       }
       const cron = change.cronExpression ?? current.cron_expression;
@@ -668,7 +670,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       if (change.recipients) {
         const problem = await recipientProblem(fastify, tenantId, change.recipients);
         if (problem) {
-          reply.code(400).send({ error: problem });
+          reply.code(400).send(problem);
           return;
         }
       }
@@ -676,12 +678,12 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       if (active) {
         const snapshot = await activeDefinition(current.report_definition_id, tenantId);
         if (!snapshot) {
-          reply.code(409).send({ error: 'Its report definition is no longer active' });
+          reply.code(409).send(refusal('report_definition_inactive', 'Its report definition is no longer active'));
           return;
         }
         const problem = await scheduleSetupProblem(tenantId, snapshot, cron, timezone, parameters);
         if (problem) {
-          reply.code(400).send({ error: problem });
+          reply.code(400).send(problem);
           return;
         }
       }
@@ -721,7 +723,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         [reportDefinitionId, tenantId]
       );
       if (definition.rows.length === 0 || !definition.rows[0].is_active) {
-        reply.code(404).send({ error: 'Report definition not found' });
+        reply.code(404).send(refusal('report_definition_not_found', 'Report definition not found'));
         return;
       }
       const d = definition.rows[0];
@@ -732,7 +734,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const problem = await statementRunProblem(snapshot, body.parameters, async (id) =>
         (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
       if (problem) {
-        reply.code(400).send({ error: problem });
+        reply.code(400).send(problem);
         return;
       }
 
@@ -807,7 +809,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         [runId, request.tenantContext.tenantId]
       );
       if (result.rows.length === 0) {
-        reply.code(404).send({ error: 'Report run not found' });
+        reply.code(404).send(refusal('report_run_not_found', 'Report run not found'));
         return;
       }
       const row = result.rows[0];

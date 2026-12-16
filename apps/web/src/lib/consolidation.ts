@@ -5,6 +5,7 @@
  * An inactive group keeps its history but takes no new members, runs or
  * intercompany entries.
  */
+import { readApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 
 export type ConsolidationMethod = 'FULL' | 'PROPORTIONATE' | 'EQUITY';
@@ -37,16 +38,7 @@ const headers = (token: string, json = false): Record<string, string> => ({
   ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export async function listGroups(token: string, fetcher: Fetch = fetch): Promise<Group[]> {
   const response = await fetcher('/api/v1/consolidation/groups', { headers: headers(token), cache: 'no-store' });

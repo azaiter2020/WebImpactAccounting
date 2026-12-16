@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer';
 import { appUrl, type EmailAttachment } from '../../services/email.js';
 import { statementCsv, statementCsvName } from './statement-csv.js';
 import { statementRunProblem, type DefinitionSnapshot } from './management-report-run.js';
+import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /**
  * Report schedules (migration 20261215180000): each minute the worker queues a
@@ -47,11 +48,11 @@ export async function reportReaders(fastify: FastifyInstance, tenantId: string, 
 }
 
 /** Why these recipients can't be on a schedule, or null. */
-export async function recipientProblem(fastify: FastifyInstance, tenantId: string, emails: string[]): Promise<string | null> {
+export async function recipientProblem(fastify: FastifyInstance, tenantId: string, emails: string[]): Promise<RefusalBody | null> {
   const readers = await reportReaders(fastify, tenantId, emails);
   const outside = normalRecipients(emails).filter((e) => !readers.has(e));
   if (outside.length === 0) return null;
-  return `Reports are emailed only to members of this company who may read reports: ${outside.join(', ')} ${outside.length === 1 ? 'is' : 'are'} not`;
+  return refusal('schedule_recipients_not_readers', `Reports are emailed only to members of this company who may read reports: ${outside.join(', ')} ${outside.length === 1 ? 'is' : 'are'} not`, { emails: outside.join(', ') });
 }
 
 /**
@@ -146,19 +147,19 @@ export function nextRunAt(cron: string, timezone: string, after: Date): Date {
 }
 
 /** Why the cron expression and time zone can't be a schedule, or null. */
-export function scheduleProblem(cron: string, timezone: string, now = new Date()): string | null {
-  if (!validTimeZone(timezone)) return `Unknown time zone ${timezone}: use an IANA name such as Asia/Beirut or UTC`;
+export function scheduleProblem(cron: string, timezone: string, now = new Date()): RefusalBody | null {
+  if (!validTimeZone(timezone)) return refusal('schedule_timezone_unknown', `Unknown time zone ${timezone}: use an IANA name such as Asia/Beirut or UTC`, { timezone });
   let times: Date[];
   try {
     const expression = CronExpressionParser.parse(cron, { currentDate: now, tz: timezone });
     times = expression.take(LOOK_AHEAD).map((d) => d.toDate());
   } catch (err) {
-    return `Invalid cron expression "${cron}": ${err instanceof Error ? err.message : 'it cannot be read'}`;
+    return refusal('schedule_cron_invalid', `Invalid cron expression "${cron}": ${err instanceof Error ? err.message : 'it cannot be read'}`, { cron });
   }
-  if (times.length === 0) return `The cron expression "${cron}" never runs`;
+  if (times.length === 0) return refusal('schedule_cron_never', `The cron expression "${cron}" never runs`, { cron });
   for (let i = 1; i < times.length; i++) {
     if (times[i]!.getTime() - times[i - 1]!.getTime() < MIN_INTERVAL_MS) {
-      return 'A report schedule runs at most once an hour';
+      return refusal('schedule_too_often', 'A report schedule runs at most once an hour');
     }
   }
   return null;
@@ -243,8 +244,8 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
     id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
     parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
   };
-  const problem = await statementRunProblem(snapshot, s.parameters, async (id) =>
-    (await fastify.pg.system.query(`SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2 AND status = 'ACTIVE'`, [id, s.tenant_id])).rows.length > 0);
+  const problem = (await statementRunProblem(snapshot, s.parameters, async (id) =>
+    (await fastify.pg.system.query(`SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2 AND status = 'ACTIVE'`, [id, s.tenant_id])).rows.length > 0))?.error ?? null;
 
   // Written as that person, like a run they asked for (the audit trail names them).
   const runId = await fastify.pg.asTenant({ tenantId: s.tenant_id, userId: s.created_by, correlationId: `report-schedule:${s.id}` }, async () =>

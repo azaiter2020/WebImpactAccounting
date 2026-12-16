@@ -7,6 +7,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
+import { errorText } from '../../../lib/api-error';
 import { screenLabel } from '../../../lib/navigation';
 import {
   STATEMENTS, browserTimeZone, createSchedule, cronFor, definitionFor, definitionStatement, describeTiming, listDefinitions, listRuns,
@@ -14,7 +15,6 @@ import {
   type ReportDefinition, type ReportRun, type Schedule, type Statement, type Timing,
 } from '../../../lib/report-schedules';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : '—');
 
 /** The statement names, as the Reports menu has them. */
@@ -63,7 +63,7 @@ export default function ScheduledReportsPage() {
       setDefinitions(d);
       setRuns(r);
     } catch (e) {
-      setError(message(e, t('sched.err.load')));
+      setError(errorText(e, t, t('sched.err.load')));
     }
   }, [token, t]);
   useEffect(() => { void load(); }, [load]);
@@ -130,7 +130,7 @@ export default function ScheduledReportsPage() {
       await load();
       setNotice(said);
     } catch (e) {
-      setError(message(e, t('sched.err.save')));
+      setError(errorText(e, t, t('sched.err.save')));
     } finally {
       setBusy(false);
     }
@@ -146,7 +146,7 @@ export default function ScheduledReportsPage() {
       await load();
       setNotice(t(schedule.isActive ? 'sched.paused' : 'sched.resumed', { name: schedule.name }));
     } catch (e) {
-      setError(message(e, t('sched.err.save')));
+      setError(errorText(e, t, t('sched.err.save')));
     } finally {
       setBusy(false);
     }

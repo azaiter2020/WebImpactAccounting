@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { STANDARD_STATEMENTS } from '../accounting/standard-statements.js';
 import { recordStatementRun, runStatement, type RunTarget } from '../accounting/statement-run-routes.js';
@@ -55,19 +56,20 @@ export function statementTarget(layout: unknown): RunTarget | null {
  */
 export async function statementRunProblem(
   snapshot: DefinitionSnapshot, parameters: unknown, entityExists: (id: string) => Promise<boolean>
-): Promise<string | null> {
+): Promise<RefusalBody | null> {
   if (snapshot.reportType !== 'STATEMENT') return null;
-  if (!statementTarget(snapshot.layout)) return `Report ${snapshot.code} names no statement to run`;
+  if (!statementTarget(snapshot.layout)) return refusal('report_no_statement', `Report ${snapshot.code} names no statement to run`, { report: snapshot.code });
   const params = StatementRunParametersSchema.safeParse(parameters);
   if (!params.success) {
-    return `Invalid run parameters: ${params.error.issues.map((i) => `${i.path.join('.') || '(parameters)'}: ${i.message}`).join('; ')}`;
+    const problems = params.error.issues.map((i) => `${i.path.join('.') || '(parameters)'}: ${i.message}`).join('; ');
+    return refusal('report_parameters_invalid', `Invalid run parameters: ${problems}`, { problems });
   }
   const entityId = snapshot.legalEntityId ?? params.data.legalEntityId;
-  if (!entityId) return 'A STATEMENT report needs a legal entity: on its definition, or legalEntityId in the run parameters';
+  if (!entityId) return refusal('report_entity_needed', 'A STATEMENT report needs a legal entity: on its definition, or legalEntityId in the run parameters');
   if (snapshot.legalEntityId && params.data.legalEntityId && params.data.legalEntityId !== snapshot.legalEntityId) {
-    return `Report ${snapshot.code} is for legal entity ${snapshot.legalEntityId}`;
+    return refusal('report_entity_fixed', `Report ${snapshot.code} is for legal entity ${snapshot.legalEntityId}`, { report: snapshot.code });
   }
-  if (!(await entityExists(entityId))) return 'Legal entity not found';
+  if (!(await entityExists(entityId))) return refusal('entity_not_found', 'Legal entity not found');
   return null;
 }
 

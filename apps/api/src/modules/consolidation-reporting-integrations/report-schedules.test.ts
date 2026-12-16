@@ -19,11 +19,13 @@ describe('schedule timing', () => {
   it('accepts a sound schedule and says what is wrong with others', () => {
     expect(scheduleProblem('0 7 * * 1', 'Asia/Beirut', now)).toBeNull();
     expect(scheduleProblem('0 * * * *', 'UTC', now)).toBeNull();
-    expect(scheduleProblem('0 7 * * 1', 'Mars/Olympus', now)).toMatch(/^Unknown time zone Mars\/Olympus/);
-    expect(scheduleProblem('every monday', 'UTC', now)).toMatch(/^Invalid cron expression "every monday"/);
-    expect(scheduleProblem('* * * * *', 'UTC', now)).toBe('A report schedule runs at most once an hour');
-    expect(scheduleProblem('0,30 * * * *', 'UTC', now)).toBe('A report schedule runs at most once an hour');
+    expect(scheduleProblem('0 7 * * 1', 'Mars/Olympus', now)?.error).toMatch(/^Unknown time zone Mars\/Olympus/);
+    expect(scheduleProblem('every monday', 'UTC', now)?.error).toMatch(/^Invalid cron expression "every monday"/);
+    expect(scheduleProblem('* * * * *', 'UTC', now)?.error).toBe('A report schedule runs at most once an hour');
+    expect(scheduleProblem('0,30 * * * *', 'UTC', now)?.error).toBe('A report schedule runs at most once an hour');
     expect(scheduleProblem('0 7 30 2 *', 'UTC', now)).not.toBeNull();
+    expect(scheduleProblem('* * * * *', 'UTC', now)?.code).toBe('schedule_too_often');
+    expect(scheduleProblem('0 7 * * 1', 'Mars/Olympus', now)).toMatchObject({ code: 'schedule_timezone_unknown', details: { timezone: 'Mars/Olympus' } });
   });
 });
 

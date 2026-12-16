@@ -5,10 +5,10 @@ import {
   METHODS, addMember, methodLabel, addMemberRequest, listMembers, memberForm, memberFormProblem, memberUpdateRequest, newMemberForm, removeMember,
   updateMember, type ConsolidationMethod, type Group, type Member, type MemberForm,
 } from '../lib/consolidation';
+import { errorText } from '../lib/api-error';
 import type { Entity } from '../lib/session';
 import { useLocale } from './LocaleProvider';
 
-const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const percentText = (value: string) => `${value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value}%`;
 
 /** One group's members: add, edit ownership/control/method, deactivate, remove (while nothing uses the membership). */
@@ -28,7 +28,7 @@ export function GroupMembers({ token, group, entities, canManage, onClose }: {
     try {
       setMembers(await listMembers(token, group.id));
     } catch (e) {
-      setMessage({ text: errorText(e, t('mem.loadFailed')), ok: false });
+      setMessage({ text: errorText(e, t, t('mem.loadFailed')), ok: false });
     }
   }
 
@@ -50,7 +50,7 @@ export function GroupMembers({ token, group, entities, canManage, onClose }: {
       await load();
       return true;
     } catch (e) {
-      setMessage({ text: errorText(e, fallback), ok: false });
+      setMessage({ text: errorText(e, t, fallback), ok: false });
       return false;
     } finally {
       setBusy(false);

@@ -29,14 +29,15 @@ describe('statementRunProblem', () => {
   });
 
   it('says what is wrong', async () => {
-    expect(await statementRunProblem(snapshot({ layout: {} }), {}, exists)).toBe('Report R1 names no statement to run');
-    expect(await statementRunProblem(snapshot(), { legalEntityId: entity, colour: 'red' }, exists))
+    expect((await statementRunProblem(snapshot({ layout: {} }), {}, exists))?.error).toBe('Report R1 names no statement to run');
+    expect((await statementRunProblem(snapshot(), { legalEntityId: entity, colour: 'red' }, exists))?.error)
       .toBe("Invalid run parameters: (parameters): Unrecognized key: \"colour\"");
-    expect(await statementRunProblem(snapshot(), {}, exists))
+    expect((await statementRunProblem(snapshot(), {}, exists))?.error)
       .toBe('A STATEMENT report needs a legal entity: on its definition, or legalEntityId in the run parameters');
-    expect(await statementRunProblem(snapshot({ legalEntityId: entity }), { legalEntityId: randomUUID() }, exists))
+    expect((await statementRunProblem(snapshot({ legalEntityId: entity }), { legalEntityId: randomUUID() }, exists))?.error)
       .toBe(`Report R1 is for legal entity ${entity}`);
-    expect(await statementRunProblem(snapshot(), { legalEntityId: randomUUID() }, exists)).toBe('Legal entity not found');
+    expect((await statementRunProblem(snapshot(), { legalEntityId: randomUUID() }, exists))?.error).toBe('Legal entity not found');
+    expect(await statementRunProblem(snapshot({ layout: {} }), {}, exists)).toMatchObject({ code: 'report_no_statement', details: { report: 'R1' } });
   });
 });
 
