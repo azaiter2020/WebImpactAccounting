@@ -2,6 +2,8 @@
  * Signed-in devices (Security › Signed-in devices): the user's own sessions, from
  * GET /api/v1/me/sessions, ended one at a time or all but this one.
  */
+import { readApiError, type ApiError } from './api-error';
+
 type Fetch = typeof fetch;
 
 export interface Device {
@@ -19,16 +21,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 /** This device first, then the others by when they were last used. */
 export async function listDevices(token: string, fetcher: Fetch = fetch): Promise<Device[]> {

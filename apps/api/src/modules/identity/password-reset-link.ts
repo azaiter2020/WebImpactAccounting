@@ -21,6 +21,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import argon2 from 'argon2';
 import { recordAuthEvent } from '../../services/audit.js';
+import { refusal, RefusalSchema } from '../../utils/refusal.js';
 import { endSessions } from './sessions.js';
 import { appUrl } from '../../services/email.js';
 
@@ -263,13 +264,13 @@ export async function passwordResetLinkRoutes(fastify: FastifyInstance): Promise
     config: limited,
     schema: {
       body: ResetSchema,
-      response: { 200: z.object({ message: z.string() }), 400: z.object({ error: z.string() }) },
+      response: { 200: z.object({ message: z.string() }), 400: RefusalSchema },
       tags: ['Auth'],
     },
   }, async (request: FastifyRequest<{ Body: z.infer<typeof ResetSchema> }>, reply) => {
     const userId = await resetWithToken(fastify.pg.system, request.body.token, request.body.newPassword);
     if (!userId) {
-      reply.code(400).send({ error: RESET_LINK_INVALID });
+      reply.code(400).send(refusal('reset_link_invalid', RESET_LINK_INVALID));
       return;
     }
     await recordAuthEvent(fastify, request, { action: 'auth.password_reset_by_link', userId, result: 'SUCCESS' });

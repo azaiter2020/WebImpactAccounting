@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,7 +17,6 @@ import { statusLabel } from '../../lib/users';
 
 type Row = { userId: string; kind: 'renew' | 'confirm-end' };
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function ExternalAuditorsPage() {
   const { token, access } = useSession();
@@ -43,7 +43,7 @@ export default function ExternalAuditorsPage() {
     let current = true;
     Promise.all([listEngagements(token), listMembers(token)]).then(
       ([loaded, people]) => { if (current) { setEngagements(loaded); setMembers(people); } },
-      (e: unknown) => { if (current) setError(message(e, t('ea.err.load'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('ea.err.load'))); },
     );
     return () => { current = false; };
   }, [token, t]);
@@ -61,7 +61,7 @@ export default function ExternalAuditorsPage() {
       setRow(null);
       await reload();
     } catch (e) {
-      setError(message(e, fallback));
+      setError(errorText(e, t, fallback));
     } finally {
       setBusy(false);
     }

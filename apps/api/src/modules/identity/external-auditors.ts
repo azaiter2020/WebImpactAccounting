@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { engagementEndDate, engagementEndProblem, engagementExpiresAt } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
+import { refusal, RefusalSchema, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /**
  * External auditor assignments. The external_auditor system role (migration
@@ -28,7 +29,15 @@ const AssignmentSchema = z.object({
   grantedAt: z.string(),
 });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
+
+/** The engagement end problem (domain words) with its code. */
+function endDateRefusal(problem: string): RefusalBody {
+  if (problem.includes('in the past')) return refusal('engagement_end_past', problem);
+  const most = /at most (\d+) days/.exec(problem);
+  if (most) return refusal('engagement_end_too_far', problem, { days: Number(most[1]) });
+  return refusal('engagement_end_not_date', problem);
+}
 const ParamsSchema = z.object({ userId: z.string().uuid() });
 const AssignSchema = z.object({
   endDate: z.iso.date({ message: 'The end date must be a date (YYYY-MM-DD)' }),
@@ -94,9 +103,9 @@ export async function externalAuditorRoutes(fastify: FastifyInstance) {
     const { userId } = request.params;
     const { endDate } = request.body;
 
-    if (userId === actorId) return reply.code(403).send({ error: 'You cannot make yourself the external auditor' });
+    if (userId === actorId) return reply.code(403).send(refusal('auditor_self', 'You cannot make yourself the external auditor'));
     const problem = engagementEndProblem(endDate, new Date().toISOString().slice(0, 10));
-    if (problem) return reply.code(400).send({ error: problem });
+    if (problem) return reply.code(400).send(endDateRefusal(problem));
 
     const outcome = await fastify.pg.transaction(async (client: any) => {
       const member = await client.query(
@@ -107,7 +116,7 @@ export async function externalAuditorRoutes(fastify: FastifyInstance) {
          FOR UPDATE OF u`,
         [userId, tenantId]
       );
-      if (member.rows.length === 0) return { status: 404, error: 'No active member of this tenant has that id' };
+      if (member.rows.length === 0) return { status: 404, refused: refusal('auditor_member_not_found', 'No active member of this tenant has that id') };
 
       // Independence: an external auditor holds no other role here.
       const others = await client.query(
@@ -119,7 +128,7 @@ export async function externalAuditorRoutes(fastify: FastifyInstance) {
       );
       if (others.rows.length > 0) {
         const names = others.rows.map((r: any) => r.name).join(', ');
-        return { status: 409, error: `An external auditor must hold no other role; this user holds ${names}` };
+        return { status: 409, refused: refusal('auditor_other_roles', `An external auditor must hold no other role; this user holds ${names}`, { roles: names }) };
       }
 
       // Assigning again renews (or shortens) the engagement.
@@ -136,7 +145,7 @@ export async function externalAuditorRoutes(fastify: FastifyInstance) {
       return { status: 200, assignment: toAssignment(row.rows[0]) };
     });
 
-    if ('error' in outcome) return reply.code(outcome.status).send({ error: outcome.error });
+    if ('refused' in outcome) return reply.code(outcome.status).send(outcome.refused);
     reply.send(outcome.assignment);
   });
 
@@ -148,7 +157,7 @@ export async function externalAuditorRoutes(fastify: FastifyInstance) {
       'DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2 AND role_id = $3',
       [request.params.userId, request.tenantContext.tenantId, EXTERNAL_AUDITOR_ROLE_ID]
     );
-    if (result.rowCount === 0) return reply.code(404).send({ error: 'That user is not an external auditor of this tenant' });
+    if (result.rowCount === 0) return reply.code(404).send(refusal('auditor_not_found', 'That user is not an external auditor of this tenant'));
     reply.code(204).send();
   });
 }

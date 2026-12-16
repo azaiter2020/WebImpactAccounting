@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../../lib/api-error';
 import { ExternalLink, Fingerprint, KeyRound, ShieldCheck, ShieldOff, Smartphone, Trash2 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -50,7 +51,7 @@ export default function SecurityPage() {
     try {
       setStatus(await getMfaStatus(token));
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('sec.loadErr'));
+      setError(errorText(e, t, t('sec.loadErr')));
     }
   }, [token, t]);
   useEffect(() => { void load(); }, [load]);
@@ -65,7 +66,7 @@ export default function SecurityPage() {
       await load();
       if (said) setNotice(said);
     } catch (e) {
-      setError(e instanceof Error ? e.message : fallback);
+      setError(errorText(e, t, fallback));
     } finally {
       setBusy(false);
     }

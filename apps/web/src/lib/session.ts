@@ -7,6 +7,7 @@
  * NEXT_PUBLIC_ENTITY_ID.
  */
 
+import { ApiError, apiErrorOf } from './api-error';
 import { translate, type Locale } from './i18n';
 import type { KeyRequestOptionsJSON } from './webauthn';
 
@@ -42,14 +43,15 @@ export type Entity ={ id: string; name: string; legalName: string; baseCurrency:
  * factor and try again: `methods` says which the user has ('totp', 'webauthn'),
  * `webauthnOptions` is the challenge for their security keys.
  */
-export class SignInError extends Error {
+export class SignInError extends ApiError {
   constructor(
     message: string,
     readonly mfaRequired = false,
     readonly methods: string[] = [],
     readonly webauthnOptions: KeyRequestOptionsJSON | null = null,
+    code?: string,
   ) {
-    super(message);
+    super(message, code);
     this.name = 'SignInError';
   }
 }
@@ -72,6 +74,12 @@ async function message(response: Response, fallback: string): Promise<{ text: st
   }
 }
 
+/** The ApiError in a failed response (its code shown in the user's language). */
+async function refusedBy(response: Response, fallback: string): Promise<ApiError> {
+  const { text, body } = await message(response, fallback);
+  return apiErrorOf(body, text);
+}
+
 export async function signIn(
   input: {
     email: string; password: string; mfaCode?: string; mfaRecoveryCode?: string; webauthnResponse?: unknown; tenantId?: string;
@@ -85,6 +93,7 @@ export async function signIn(
       text, body?.mfaRequired === true,
       Array.isArray(body?.methods) ? body.methods.filter((m: unknown) => typeof m === 'string') : [],
       body?.webauthnOptions && typeof body.webauthnOptions.challenge === 'string' ? body.webauthnOptions : null,
+      typeof body?.code === 'string' ? body.code : undefined,
     );
   }
   const body = await response.json();
@@ -106,7 +115,7 @@ export async function refreshSession(
     await pause(RACE_RETRY_MS);
     response = await ask();
   }
-  if (!response.ok) throw new Error((await message(response, 'Your session has ended')).text);
+  if (!response.ok) throw await refusedBy(response, 'Your session has ended');
   const body = await response.json();
   return { ...session, accessToken: body.accessToken };
 }
@@ -133,7 +142,7 @@ export async function changePassword(token: string, currentPassword: string, new
   const response = await fetcher('/api/v1/me/password', {
     method: 'POST', headers: { ...json, Authorization: `Bearer ${token}` }, body: JSON.stringify({ currentPassword, newPassword }),
   });
-  if (!response.ok) throw new Error((await message(response, 'Unable to change the password')).text);
+  if (!response.ok) throw await refusedBy(response, 'Unable to change the password');
 }
 
 /**
@@ -158,7 +167,7 @@ export async function changePasswordAndSignIn(
 /** The companies the signed-in user belongs to, by name. */
 export async function listCompanies(token: string, fetcher: Fetch = fetch): Promise<Company[]> {
   const response = await fetcher('/api/v1/me/tenants', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-  if (!response.ok) throw new Error((await message(response, 'Unable to load your companies')).text);
+  if (!response.ok) throw await refusedBy(response, 'Unable to load your companies');
   return (await response.json()).tenants;
 }
 
@@ -172,7 +181,7 @@ export async function switchCompany(session: Session, company: Pick<Company, 'id
     method: 'POST', headers: { ...json, ...cookieTransport, Authorization: `Bearer ${session.accessToken}` }, credentials: 'same-origin',
     body: JSON.stringify({ tenantId: company.id }),
   });
-  if (!response.ok) throw new Error((await message(response, 'Unable to switch company')).text);
+  if (!response.ok) throw await refusedBy(response, 'Unable to switch company');
   const body = await response.json();
   return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null, companyName: company.name };
 }
@@ -190,7 +199,7 @@ export async function listEntities(token: string, fetcher: Fetch = fetch): Promi
   do {
     const query: string = `?status=ACTIVE&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     const response = await fetcher(`/api/v1/entities${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-    if (!response.ok) throw new Error((await message(response, 'Unable to load legal entities')).text);
+    if (!response.ok) throw await refusedBy(response, 'Unable to load legal entities');
     const page: { entities: Entity[]; nextCursor: string | null } = await response.json();
     entities.push(...page.entities);
     cursor = page.nextCursor;

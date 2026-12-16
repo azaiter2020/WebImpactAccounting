@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { LogOut, Monitor, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { describeAgent, listDevices, localTime as when, signOutDevice, signOutOtherDevices, type Device } from '../lib/devices';
@@ -23,7 +24,7 @@ export function SignedInDevices({ token }: Readonly<{ token: string }>) {
     try {
       setDevices(await listDevices(token));
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('dev.loadErr'));
+      setError(errorText(e, t, t('dev.loadErr')));
     }
   }, [token, t]);
   useEffect(() => { void load(); }, [load]);
@@ -43,7 +44,7 @@ export function SignedInDevices({ token }: Readonly<{ token: string }>) {
       await load();
       setNotice(said);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('dev.endErr'));
+      setError(errorText(e, t, t('dev.endErr')));
     } finally {
       setBusy(false);
     }

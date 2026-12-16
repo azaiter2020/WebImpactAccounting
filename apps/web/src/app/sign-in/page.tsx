@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import {
   ArrowRight, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, Fingerprint, LoaderCircle, Lock,
 } from 'lucide-react';
@@ -15,7 +16,6 @@ import {
 import { endedMessage } from '../../lib/session-ended';
 import { answerWithKey, type KeyRequestOptionsJSON } from '../../lib/webauthn';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 type Factor = 'key' | 'totp' | 'recovery';
 /** A security key when the user has one (nothing to type), else the authenticator code. */
@@ -70,10 +70,10 @@ export default function SignInPage() {
     );
     listEntities(token).then(
       (loaded) => { if (current) setEntities(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load legal entities')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load legal entities')); },
     );
     return () => { current = false; };
-  }, [signedIn, token]);
+  }, [signedIn, token, t]);
 
   function proceed() {
     globalThis.location.assign(afterSignIn(new globalThis.URLSearchParams(globalThis.location.search).get('next')));
@@ -124,9 +124,9 @@ export default function SignInPage() {
           setFactor(firstFactor(e.methods));
         }
         setMfaRequired(true);
-        if (mfaRequired) setError(e.message);
+        if (mfaRequired) setError(errorText(e, t, e.message));
       } else {
-        setError(message(e, 'Unable to sign in'));
+        setError(errorText(e, t, 'Unable to sign in'));
       }
     } finally {
       setBusy(false);
@@ -149,7 +149,7 @@ export default function SignInPage() {
         setNotice('Your password was changed. Sign in with your new password.');
       }
     } catch (e) {
-      setError(message(e, 'Unable to change the password'));
+      setError(errorText(e, t, 'Unable to change the password'));
     } finally {
       setBusy(false);
     }
@@ -171,7 +171,7 @@ export default function SignInPage() {
       setCompanyChosen(true);
       setSession(next);
     } catch (e) {
-      setError(message(e, 'Unable to switch company'));
+      setError(errorText(e, t, 'Unable to switch company'));
     } finally {
       setBusy(false);
     }

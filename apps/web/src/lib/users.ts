@@ -1,5 +1,6 @@
 /** The tenant's users and their roles (API: /api/v1/users, /api/v1/roles). */
 
+import { ApiError, readApiError } from './api-error';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 
 export type UserStatus = 'ACTIVE' | 'LOCKED' | 'SUSPENDED' | 'PENDING_VERIFICATION';
@@ -21,9 +22,9 @@ export type User = {
 export type RemovedUser = { id: string; email: string; firstName: string; lastName: string; removedAt: string };
 
 /** A refused user creation; `removedUserId` when the email belongs to someone removed from this company. */
-export class CreateUserError extends Error {
-  constructor(message: string, readonly removedUserId: string | null = null) {
-    super(message);
+export class CreateUserError extends ApiError {
+  constructor(message: string, readonly removedUserId: string | null = null, code?: string, details: Record<string, string | number> = {}) {
+    super(message, code, details);
     this.name = 'CreateUserError';
   }
 }
@@ -65,16 +66,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 /** Every user of the tenant, following the pages of /users. */
 export async function listUsers(token: string, fetcher: Fetch = fetch): Promise<User[]> {
@@ -107,10 +99,11 @@ export async function createUser(
     if (response.status === 409) {
       const body = await response.clone().json().catch(() => null);
       if (typeof body?.removedUserId === 'string') {
-        throw new CreateUserError(typeof body.error === 'string' ? body.error : 'This person was removed from this company', body.removedUserId);
+        throw new CreateUserError(typeof body.error === 'string' ? body.error : 'This person was removed from this company', body.removedUserId, typeof body.code === 'string' ? body.code : undefined);
       }
     }
-    throw new CreateUserError((await failure(response, 'Unable to create the user')).message);
+    const refused = await failure(response, 'Unable to create the user');
+    throw new CreateUserError(refused.message, null, refused.code, refused.details);
   }
   return response.json();
 }

@@ -101,9 +101,12 @@ describe.skipIf(!integrationEnabled)('forgot password', () => {
       [T.tenantId]
     )).rows[0];
     expect(emailAudit.body).toBe('[REDACTED]');
-    const requested = (await data.owner.query(
+    // The request is audited after the reply and the stored token: wait for it.
+    const requestedRows = async () => (await data.owner.query(
       `SELECT result FROM audit_event WHERE subject_id = $1 AND action = 'auth.password_reset_requested'`, [user.id]
     )).rows;
+    await waitFor(async () => (await requestedRows()).length > 0);
+    const requested = await requestedRows();
     expect(requested.map((r) => r.result)).toEqual(['SUCCESS']);
   });
 
@@ -120,7 +123,7 @@ describe.skipIf(!integrationEnabled)('forgot password', () => {
     expect((await choose(token, 'short')).status).toBe(400);
     const done = await choose(token, 'Brand-new-password-9');
     expect(done.status).toBe(200);
-    expect((await choose(token, 'Another-password-10')).body).toEqual({ error: RESET_LINK_INVALID });
+    expect((await choose(token, 'Another-password-10')).body).toEqual({ error: RESET_LINK_INVALID, code: 'reset_link_invalid' });
 
     expect((await signIn(user.email, PASSWORD)).status).toBe(401);
     const after = await signIn(user.email, 'Brand-new-password-9');

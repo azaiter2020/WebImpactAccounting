@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../../lib/api-error';
 import { useState } from 'react';
 import { ChangePasswordForm } from '../../../components/ChangePasswordForm';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -34,7 +35,7 @@ export default function ChangePasswordPage() {
         globalThis.location.assign('/sign-in?next=%2Faccount%2Fpassword');
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('pw.err'));
+      setError(errorText(e, t, t('pw.err')));
     } finally {
       setBusy(false);
     }

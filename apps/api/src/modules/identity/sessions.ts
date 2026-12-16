@@ -17,6 +17,7 @@ import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { recordAuthEvent } from '../../services/audit.js';
+import { refusal, RefusalSchema } from '../../utils/refusal.js';
 
 type Db = FastifyInstance['pg']['system'];
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> };
@@ -201,7 +202,7 @@ export async function sessionRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.delete('/me/sessions/:id', {
     schema: {
       params: z.object({ id: z.guid() }),
-      response: { 200: z.object({ ended: z.boolean() }), 404: z.object({ error: z.string() }) },
+      response: { 200: z.object({ ended: z.boolean() }), 404: RefusalSchema },
       tags: ['Auth'],
       security: [{ bearerAuth: [] }],
     },
@@ -209,7 +210,7 @@ export async function sessionRoutes(fastify: FastifyInstance): Promise<void> {
     const user = request.user!;
     const ended = await endSessions(fastify.pg.system, user.userId, 'ended_by_user', { only: request.params.id });
     if (ended.length === 0) {
-      reply.code(404).send({ error: 'That device is not signed in' });
+      reply.code(404).send(refusal('device_not_signed_in', 'That device is not signed in'));
       return;
     }
     await recordAuthEvent(fastify, request, {

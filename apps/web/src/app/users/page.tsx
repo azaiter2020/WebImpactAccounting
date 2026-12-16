@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { Plus } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -13,7 +14,6 @@ import {
   invitationPending, newUserProblem, removeBlocker, removeUser, resendInvitation, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, managedElsewhere, statusLabel, type Role, type User, type UserChanges,
 } from '../../lib/users';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const EMPTY_FORM = { email: '', firstName: '', lastName: '', password: '', roles: [] as string[] };
 
 export default function UsersPage() {
@@ -58,7 +58,7 @@ export default function UsersPage() {
       ([loadedUsers, loadedRoles, loadedRemoved]) => {
         if (current) { setUsers(loadedUsers); setRoles(loadedRoles); setRemoved(loadedRemoved); }
       },
-      (e: unknown) => { if (current) setError(message(e, t('usr.err.load'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('usr.err.load'))); },
     );
     return () => { current = false; };
   }, [token, t]);
@@ -73,7 +73,7 @@ export default function UsersPage() {
       await reload();
       return true;
     } catch (e) {
-      setError(message(e, fallback));
+      setError(errorText(e, t, fallback));
       onError?.(e);
       return false;
     } finally {
@@ -146,7 +146,7 @@ export default function UsersPage() {
         setNotice(t('usr.resetToSet', { name: displayName(user) }));
       }
     } catch (e) {
-      setError(message(e, t('usr.err.reset')));
+      setError(errorText(e, t, t('usr.err.reset')));
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,6 @@
 /** External auditor engagements (API: /api/v1/external-auditors) and the tenant's members (/api/v1/users). */
 
+import { readApiError, type ApiError } from './api-error';
 import { addDays } from '@impact-erp/domain/fiscal-calendar';
 import { translate, type Locale } from './i18n';
 import { engagementEndProblem, latestEngagementEnd } from '@impact-erp/domain/engagement';
@@ -31,16 +32,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 export async function listEngagements(token: string, fetcher: Fetch = fetch): Promise<Engagement[]> {
   const response = await fetcher('/api/v1/external-auditors', { headers: headers(token), cache: 'no-store' });

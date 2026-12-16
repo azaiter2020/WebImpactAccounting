@@ -5,6 +5,7 @@ import argon2 from 'argon2';
 import { randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { getEnv } from '../../config/index.js';
+import { refusal, RefusalSchema, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { recordAuthEvent } from '../../services/audit.js';
 import { grantColumns } from '../../services/grants.js';
 import {
@@ -103,7 +104,7 @@ const UserQuerySchema = z.object({
   email: z.string().email().optional(),
 });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 
 const PLATFORM_OPERATOR = 'platform_operator';
 /** Membership status of someone removed from the company (DELETE /users/:id). */
@@ -242,18 +243,18 @@ async function issueTokens(
  * or system roles. platform_operator can only be granted by a platform operator;
  * external_auditor only through /external-auditors (it needs an end date).
  */
-async function validateAssignableRoles(pg: any, roleIds: string[], tenantId: string, grantorRoles: string[]): Promise<string | null> {
+async function validateAssignableRoles(pg: any, roleIds: string[], tenantId: string, grantorRoles: string[]): Promise<RefusalBody | null> {
   if (roleIds.length === 0) return null;
   const result = await pg.query(
     'SELECT id, name FROM role WHERE id = ANY($1::uuid[]) AND (tenant_id = $2 OR tenant_id IS NULL)',
     [roleIds, tenantId]
   );
-  if (result.rows.length !== new Set(roleIds).size) return 'Unknown role';
+  if (result.rows.length !== new Set(roleIds).size) return refusal('role_unknown', 'Unknown role');
   if (result.rows.some((r: any) => r.name === PLATFORM_OPERATOR) && !grantorRoles.includes(PLATFORM_OPERATOR)) {
-    return 'Only platform operators can grant platform_operator';
+    return refusal('role_operator_only', 'Only platform operators can grant platform_operator');
   }
   if (result.rows.some((r: any) => r.name === EXTERNAL_AUDITOR_ROLE)) {
-    return 'Assign external auditors through /external-auditors';
+    return refusal('role_auditor_separate', 'Assign external auditors through /external-auditors');
   }
   return null;
 }
@@ -346,8 +347,7 @@ export async function identityRoutes(fastify: any) {
             passwordChangeRequired: z.boolean(),
           }),
         }),
-        401: z.object({
-          error: z.string(),
+        401: RefusalSchema.extend({
           mfaRequired: z.boolean().optional(),
           /** The second factors the user has: 'totp', 'webauthn'. */
           methods: z.array(z.string()).optional(),
@@ -367,7 +367,7 @@ export async function identityRoutes(fastify: any) {
     );
 
     if (result.rows.length === 0) {
-      reply.code(401).send({ error: 'Invalid credentials' });
+      reply.code(401).send(refusal('invalid_credentials', 'Invalid credentials'));
       return;
     }
 
@@ -377,7 +377,7 @@ export async function identityRoutes(fastify: any) {
 
     if (user.locked_until && new Date(user.locked_until) > new Date()) {
       await loginFailed('ACCOUNT_LOCKED');
-      reply.code(401).send({ error: 'Account temporarily locked' });
+      reply.code(401).send(refusal('account_locked', 'Account temporarily locked'));
       return;
     }
 
@@ -392,14 +392,14 @@ export async function identityRoutes(fastify: any) {
     if (!validPassword) {
       await recordFailure();
       await loginFailed('INVALID_PASSWORD');
-      reply.code(401).send({ error: 'Invalid credentials' });
+      reply.code(401).send(refusal('invalid_credentials', 'Invalid credentials'));
       return;
     }
 
     // Checked only after the password, so the response doesn't reveal account state.
     if (user.status !== 'ACTIVE') {
       await loginFailed('ACCOUNT_INACTIVE');
-      reply.code(401).send({ error: 'Account not active' });
+      reply.code(401).send(refusal('user_account_inactive', 'Account not active'));
       return;
     }
 
@@ -411,7 +411,7 @@ export async function identityRoutes(fastify: any) {
         if (!hashes.includes(hash)) {
           await recordFailure();
           await loginFailed('INVALID_RECOVERY_CODE');
-          reply.code(401).send({ error: 'Invalid recovery code' });
+          reply.code(401).send(refusal('mfa_recovery_invalid', 'Invalid recovery code'));
           return;
         }
         await fastify.pg.system.query(
@@ -423,7 +423,7 @@ export async function identityRoutes(fastify: any) {
         if (!totpMethod || !verifyTotp(totpMethod.secret, mfaCode)) {
           await recordFailure();
           await loginFailed('INVALID_MFA_CODE');
-          reply.code(401).send({ error: 'Invalid MFA code' });
+          reply.code(401).send(refusal('mfa_code_invalid', 'Invalid MFA code'));
           return;
         }
       } else if (webauthnResponse) {
@@ -431,7 +431,7 @@ export async function identityRoutes(fastify: any) {
         if (!updated) {
           await recordFailure();
           await loginFailed('INVALID_WEBAUTHN');
-          reply.code(401).send({ error: 'Security key not accepted' });
+          reply.code(401).send(refusal('security_key_rejected', 'Security key not accepted'));
           return;
         }
         // The key's signature counter moves on, so a cloned key is noticed.
@@ -442,7 +442,7 @@ export async function identityRoutes(fastify: any) {
         const methods = [...new Set(((user.mfa_methods || []) as StoredMfaMethod[]).filter((m) => m.confirmed).map((m) => String(m.type)))];
         const webauthnOptions = await loginOptions(fastify.pg.system, user.id, user.mfa_methods);
         reply.code(401).send({
-          error: 'MFA required', mfaRequired: true, methods,
+          ...refusal('mfa_required', 'MFA required'), mfaRequired: true, methods,
           ...(webauthnOptions ? { webauthnOptions: webauthnOptions as unknown as Record<string, unknown> } : {}),
         });
         return;
@@ -453,7 +453,9 @@ export async function identityRoutes(fastify: any) {
     const claims = await resolveSessionClaims(fastify.pg.system, user.id, tenantId);
     if (!claims) {
       await loginFailed('NO_ACTIVE_MEMBERSHIP', 'DENIED');
-      reply.code(403).send({ error: tenantId ? 'No active membership in this tenant' : 'No active tenant membership' });
+      reply.code(403).send(tenantId
+        ? refusal('no_membership_here', 'No active membership in this tenant')
+        : refusal('no_membership', 'No active tenant membership'));
       return;
     }
 
@@ -497,7 +499,7 @@ export async function identityRoutes(fastify: any) {
         }),
         401: ErrorSchema,
         // Another refresh from the same browser got there first: try again with the new cookie.
-        409: z.object({ error: z.string(), retry: z.boolean() }),
+        409: RefusalSchema.extend({ retry: z.boolean() }),
       },
       tags: ['Auth'],
     },
@@ -538,7 +540,7 @@ export async function identityRoutes(fastify: any) {
       return;
     }
     const presented = sessionTokenHash(refreshToken);
-    const raced = () => reply.code(409).send({ error: 'Your session was just refreshed: try again', retry: true });
+    const raced = () => reply.code(409).send({ ...refusal('session_refresh_raced', 'Your session was just refreshed: try again'), retry: true });
     const check = await checkRefreshToken(fastify.pg.system, payload.sid, user.id, presented);
     if (check.outcome === 'raced') {
       raced();
@@ -640,7 +642,7 @@ export async function identityRoutes(fastify: any) {
       );
 
       if (result.rows.length === 0) {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
       }
 
@@ -682,7 +684,7 @@ export async function identityRoutes(fastify: any) {
     }, async (request, reply) => {
       const patch = profilePatch(request.body);
       if (Object.keys(patch).length === 0) {
-        reply.code(400).send({ error: 'No valid fields to update' });
+        reply.code(400).send(refusal('no_fields_to_update', 'No valid fields to update'));
         return;
       }
 
@@ -719,17 +721,17 @@ export async function identityRoutes(fastify: any) {
       );
 
       if (result.rows.length === 0) {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
       }
 
       const hash = result.rows[0].password_hash;
       if (!hash || !(await argon2.verify(hash, currentPassword))) {
-        reply.code(400).send({ error: 'Current password is incorrect' });
+        reply.code(400).send(refusal('password_current_wrong', 'Current password is incorrect'));
         return;
       }
       if (newPassword === currentPassword) {
-        reply.code(400).send({ error: 'Choose a password different from the current one' });
+        reply.code(400).send(refusal('password_unchanged', 'Choose a password different from the current one'));
         return;
       }
 
@@ -796,7 +798,7 @@ export async function identityRoutes(fastify: any) {
               passwordChangeRequired: z.boolean(),
             }),
           }),
-          401: z.object({ error: z.string(), sessionEnded: z.boolean().optional() }),
+          401: RefusalSchema.extend({ sessionEnded: z.boolean().optional() }),
           403: ErrorSchema,
         },
         tags: ['Auth'],
@@ -810,7 +812,7 @@ export async function identityRoutes(fastify: any) {
         await recordAuthEvent(fastify, request, {
           action: 'auth.switch_tenant', userId: current.userId, result: 'DENIED', errorCode: 'NO_ACTIVE_MEMBERSHIP', tenantId: current.tenantId,
         });
-        reply.code(403).send({ error: 'You are not an active member of that company' });
+        reply.code(403).send(refusal('not_company_member', 'You are not an active member of that company'));
         return;
       }
       const user = (await fastify.pg.system.query(
@@ -822,7 +824,7 @@ export async function identityRoutes(fastify: any) {
         ? await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true, { id: current.sessionId })
         : await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true, { start: deviceOf(request) });
       if (!issued) {
-        reply.code(401).send({ error: 'You were signed out on this device', sessionEnded: true });
+        reply.code(401).send({ ...refusal('device_signed_out', 'You were signed out on this device'), sessionEnded: true });
         return;
       }
       const tokens = deliverTokens(request, reply, issued);
@@ -866,11 +868,11 @@ export async function identityRoutes(fastify: any) {
       const user = (request as any).user;
 
       if (type === 'webauthn') {
-        reply.code(400).send({ error: 'Add a security key with POST /me/mfa/webauthn/options, then POST /me/mfa/webauthn' });
+        reply.code(400).send(refusal('security_key_add_first', 'Add a security key with POST /me/mfa/webauthn/options, then POST /me/mfa/webauthn'));
         return;
       }
       if (!(await passwordMatches(request.tenantContext!.userId, password))) {
-        reply.code(400).send({ error: 'Password is incorrect' });
+        reply.code(400).send(refusal('password_wrong', 'Password is incorrect'));
         return;
       }
 
@@ -909,7 +911,7 @@ export async function identityRoutes(fastify: any) {
       const pending = [...methods].reverse().find((m) => m.type === 'totp' && !m.confirmed);
 
       if (!pending || !verifyTotp(pending.secret, request.body.code)) {
-        reply.code(400).send({ error: 'Invalid code or no pending MFA setup' });
+        reply.code(400).send(refusal('mfa_setup_code_invalid', 'Invalid code or no pending MFA setup'));
         return;
       }
 
@@ -946,7 +948,7 @@ export async function identityRoutes(fastify: any) {
       },
     }, async (request, reply) => {
       if (!(await passwordMatches(request.tenantContext!.userId, request.body.password))) {
-        reply.code(400).send({ error: 'Password is incorrect' });
+        reply.code(400).send(refusal('password_wrong', 'Password is incorrect'));
         return;
       }
       await fastify.pg.query(
@@ -1001,11 +1003,11 @@ export async function identityRoutes(fastify: any) {
       const userId = request.tenantContext!.userId;
       const row = (await fastify.pg.system.query('SELECT email, password_hash, mfa_methods FROM "user" WHERE id = $1', [userId])).rows[0];
       if (!row?.password_hash || !(await argon2.verify(row.password_hash, request.body.password))) {
-        reply.code(400).send({ error: 'Password is incorrect' });
+        reply.code(400).send(refusal('password_wrong', 'Password is incorrect'));
         return;
       }
       if (webauthnMethods(row.mfa_methods).length >= MAX_WEBAUTHN_KEYS) {
-        reply.code(400).send({ error: `You can have at most ${MAX_WEBAUTHN_KEYS} security keys. Remove one first.` });
+        reply.code(400).send(refusal('security_key_limit', `You can have at most ${MAX_WEBAUTHN_KEYS} security keys. Remove one first.`, { limit: MAX_WEBAUTHN_KEYS }));
         return;
       }
       const options = await registrationOptions(fastify.pg.system, { id: userId, email: row.email, methods: row.mfa_methods });
@@ -1030,13 +1032,13 @@ export async function identityRoutes(fastify: any) {
         fastify.pg.system, userId, request.body.response as unknown as RegistrationResponseJSON, request.body.name
       );
       if (!key) {
-        reply.code(400).send({ error: 'The security key could not be added. Start again.' });
+        reply.code(400).send(refusal('security_key_not_added', 'The security key could not be added. Start again.'));
         return;
       }
       const row = (await fastify.pg.system.query('SELECT mfa_methods, recovery_codes FROM "user" WHERE id = $1', [userId])).rows[0];
       const methods: StoredMfaMethod[] = row?.mfa_methods ?? [];
       if (webauthnMethods(methods).some((m) => m.id === key.id)) {
-        reply.code(400).send({ error: 'That security key is already added' });
+        reply.code(400).send(refusal('security_key_exists', 'That security key is already added'));
         return;
       }
       const recoveryCodes = (row?.recovery_codes ?? []).length === 0 ? generateRecoveryCodes() : [];
@@ -1065,12 +1067,12 @@ export async function identityRoutes(fastify: any) {
     }, async (request, reply) => {
       const userId = request.tenantContext!.userId;
       if (!(await passwordMatches(userId, request.body.password))) {
-        reply.code(400).send({ error: 'Password is incorrect' });
+        reply.code(400).send(refusal('password_wrong', 'Password is incorrect'));
         return;
       }
       const result = await dropFactors(request, userId, (m) => m.type === 'webauthn' && m.id === request.params.keyId, 'webauthn_removed');
       if (!result) {
-        reply.code(404).send({ error: 'Security key not found' });
+        reply.code(404).send(refusal('security_key_not_found', 'Security key not found'));
         return;
       }
       reply.send(result);
@@ -1087,12 +1089,12 @@ export async function identityRoutes(fastify: any) {
     }, async (request, reply) => {
       const userId = request.tenantContext!.userId;
       if (!(await passwordMatches(userId, request.body.password))) {
-        reply.code(400).send({ error: 'Password is incorrect' });
+        reply.code(400).send(refusal('password_wrong', 'Password is incorrect'));
         return;
       }
       const result = await dropFactors(request, userId, (m) => m.type === 'totp', 'totp_removed');
       if (!result) {
-        reply.code(404).send({ error: 'No authenticator app is set up' });
+        reply.code(404).send(refusal('authenticator_not_set_up', 'No authenticator app is set up'));
         return;
       }
       reply.send(result);
@@ -1114,7 +1116,7 @@ export async function identityRoutes(fastify: any) {
           400: ErrorSchema,
           403: ErrorSchema,
           /** The email belongs to someone removed from this company: re-add them with POST /users/:id/restore. */
-          409: z.object({ error: z.string(), removedUserId: z.guid() }),
+          409: RefusalSchema.extend({ removedUserId: z.guid() }),
         },
         tags: ['Users'],
         security: [{ bearerAuth: [] }],
@@ -1127,12 +1129,12 @@ export async function identityRoutes(fastify: any) {
 
       if (roles && roles.length > 0) {
         if (!canAssignRoles(actor)) {
-          reply.code(403).send({ error: 'Insufficient permissions to assign roles' });
+          reply.code(403).send(refusal('roles_not_assignable', 'Insufficient permissions to assign roles'));
           return;
         }
         const roleError = await validateAssignableRoles(fastify.pg, roles, tenantId, actor.roles);
         if (roleError) {
-          reply.code(400).send({ error: roleError });
+          reply.code(400).send(roleError);
           return;
         }
       }
@@ -1147,13 +1149,13 @@ export async function identityRoutes(fastify: any) {
       );
       if (existing.rows[0]?.membership_status === REMOVED) {
         reply.code(409).send({
-          error: 'This person was removed from this company: re-add them instead of creating a new user',
+          ...refusal('user_removed_readd', 'This person was removed from this company: re-add them instead of creating a new user'),
           removedUserId: existing.rows[0].id,
         });
         return;
       }
       if (existing.rows.length > 0) {
-        reply.code(400).send({ error: 'Email already registered' });
+        reply.code(400).send(refusal('email_registered', 'Email already registered'));
         return;
       }
 
@@ -1332,12 +1334,12 @@ export async function identityRoutes(fastify: any) {
 
       if (roles.length > 0) {
         if (!canAssignRoles(actor)) {
-          reply.code(403).send({ error: 'Insufficient permissions to assign roles' });
+          reply.code(403).send(refusal('roles_not_assignable', 'Insufficient permissions to assign roles'));
           return;
         }
         const roleError = await validateAssignableRoles(fastify.pg, roles, tenantId, actor.roles);
         if (roleError) {
-          reply.code(400).send({ error: roleError });
+          reply.code(400).send(roleError);
           return;
         }
       }
@@ -1360,7 +1362,7 @@ export async function identityRoutes(fastify: any) {
       });
 
       if (!restored) {
-        reply.code(404).send({ error: 'No removed user with this id in this company' });
+        reply.code(404).send(refusal('removed_user_not_found', 'No removed user with this id in this company'));
         return;
       }
       reply.send({ id: restored.id, email: restored.email, status: restored.status, roles: restored.roles });
@@ -1402,7 +1404,7 @@ export async function identityRoutes(fastify: any) {
       );
 
       if (result.rows.length === 0) {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
       }
 
@@ -1450,22 +1452,22 @@ export async function identityRoutes(fastify: any) {
 
       const patch = profilePatch(updates);
       if (Object.keys(patch).length === 0 && updates.status === undefined && updates.roles === undefined) {
-        reply.code(400).send({ error: 'No valid fields to update' });
+        reply.code(400).send(refusal('no_fields_to_update', 'No valid fields to update'));
         return;
       }
 
       if (updates.roles !== undefined) {
         if (!canAssignRoles(actor)) {
-          reply.code(403).send({ error: 'Insufficient permissions to assign roles' });
+          reply.code(403).send(refusal('roles_not_assignable', 'Insufficient permissions to assign roles'));
           return;
         }
         const roleError = await validateAssignableRoles(fastify.pg, updates.roles, tenantId, actor.roles);
         if (roleError) {
-          reply.code(400).send({ error: roleError });
+          reply.code(400).send(roleError);
           return;
         }
         if (updates.roles.length > 0 && await isExternalAuditor(fastify.pg, tenantId, id)) {
-          reply.code(409).send({ error: 'This user is an external auditor, who must hold no other role; end that assignment first' });
+          reply.code(409).send(refusal('auditor_holds_no_role', 'This user is an external auditor, who must hold no other role; end that assignment first'));
           return;
         }
       }
@@ -1495,7 +1497,7 @@ export async function identityRoutes(fastify: any) {
       });
 
       if (!updated) {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
       }
 
@@ -1536,7 +1538,7 @@ export async function identityRoutes(fastify: any) {
       const { tenantId, userId: actorId } = request.tenantContext!;
 
       if (id === actorId) {
-        reply.code(403).send({ error: 'Change your own password with POST /me/password' });
+        reply.code(403).send(refusal('password_reset_own', 'Change your own password with POST /me/password'));
         return;
       }
       const target = await fastify.pg.query(
@@ -1544,7 +1546,7 @@ export async function identityRoutes(fastify: any) {
         [id, tenantId]
       );
       if (target.rows.length === 0) {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
       }
       // The password works in every tenant the user belongs to, and for platform access:
@@ -1557,11 +1559,11 @@ export async function identityRoutes(fastify: any) {
         [id, tenantId]
       );
       if (reach.rows[0].platform_operator) {
-        reply.code(403).send({ error: 'A platform operator\'s password cannot be reset by a tenant administrator' });
+        reply.code(403).send(refusal('password_reset_operator', 'A platform operator\'s password cannot be reset by a tenant administrator'));
         return;
       }
       if (reach.rows[0].other_tenants > 0) {
-        reply.code(409).send({ error: 'This user also belongs to other companies; they must reset their own password' });
+        reply.code(409).send(refusal('password_reset_shared_user', 'This user also belongs to other companies; they must reset their own password'));
         return;
       }
 
@@ -1604,15 +1606,15 @@ export async function identityRoutes(fastify: any) {
       );
       const user = target.rows[0];
       if (!user) {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
       }
       if (user.password_set) {
-        reply.code(409).send({ error: 'They have already chosen a password; they can use "Forgot your password?" on the sign-in page' });
+        reply.code(409).send(refusal('invitation_password_chosen', 'They have already chosen a password; they can use "Forgot your password?" on the sign-in page'));
         return;
       }
       if (user.status !== 'ACTIVE' || !(await sendInvitation(fastify.pg.system, id, tenantId, actorId))) {
-        reply.code(409).send({ error: 'This user is not active' });
+        reply.code(409).send(refusal('user_inactive', 'This user is not active'));
         return;
       }
       await recordAuthEvent(fastify, request, { action: 'auth.invitation_sent', userId: id, actorId, tenantId, result: 'SUCCESS' });
@@ -1644,7 +1646,7 @@ export async function identityRoutes(fastify: any) {
       const { tenantId, userId: actorId } = request.tenantContext!;
 
       if (id === actorId) {
-        reply.code(403).send({ error: 'You cannot remove yourself' });
+        reply.code(403).send(refusal('remove_self', 'You cannot remove yourself'));
         return;
       }
 
@@ -1684,11 +1686,11 @@ export async function identityRoutes(fastify: any) {
       });
 
       if (outcome === 'not_found') {
-        reply.code(404).send({ error: 'User not found' });
+        reply.code(404).send(refusal('user_not_found', 'User not found'));
       } else if (outcome === 'platform_operator') {
-        reply.code(403).send({ error: 'A platform operator cannot be removed by a tenant administrator' });
+        reply.code(403).send(refusal('remove_operator', 'A platform operator cannot be removed by a tenant administrator'));
       } else if (outcome === 'last_admin') {
-        reply.code(409).send({ error: 'This is the company\'s only administrator; make someone else an administrator first' });
+        reply.code(409).send(refusal('remove_last_admin', 'This is the company\'s only administrator; make someone else an administrator first'));
       } else {
         reply.code(204).send(null);
       }

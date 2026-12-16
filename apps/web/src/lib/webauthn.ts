@@ -7,6 +7,8 @@
  * /api/v1/me/mfa for the account's security page.
  */
 
+import { readApiError, type ApiError } from './api-error';
+
 type Fetch = typeof fetch;
 type Json = Record<string, unknown>;
 
@@ -156,16 +158,7 @@ export type MfaStatus = { enabled: boolean; methods: MfaMethod[]; recoveryCodesL
 const headers = (token: string, json = false): Record<string, string> =>
   ({ ...(json ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const text = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof text === 'string') return new Error(text);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 export async function getMfaStatus(token: string, fetcher: Fetch = fetch): Promise<MfaStatus> {
   const response = await fetcher('/api/v1/me/mfa', { headers: headers(token), cache: 'no-store' });
