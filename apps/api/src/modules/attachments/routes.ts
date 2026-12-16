@@ -7,6 +7,16 @@ import { env } from '../../config/index.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
+
+/** The file check's words (services/file-storage.ts) with their code. */
+function fileRefusal(problem: string, fileName: string): RefusalBody {
+  if (problem === 'The file is empty') return refusal('file_empty', problem);
+  if (problem.startsWith('The file is larger')) return refusal('file_too_large', problem, { megabytes: 10 });
+  if (problem.startsWith('Only ')) return refusal('file_type_not_allowed', problem);
+  const ext = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.') + 1).toUpperCase() : '';
+  return refusal('file_content_mismatch', problem, { type: ext });
+}
 import {
   MAX_ATTACHMENT_BYTES, attachmentType, cleanFileName, contentDisposition, directoryStorage, sha256, type FileStorage,
 } from '../../services/file-storage.js';
@@ -141,16 +151,16 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
       const { tenantId, userId } = userOf(request);
       const content = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       const fileName = cleanFileName(query.fileName);
-      if (!fileName) return reply.code(400).send({ error: 'The file needs a name' });
+      if (!fileName) return reply.code(400).send(refusal('file_name_needed', 'The file needs a name'));
       const type = attachmentType(fileName, content);
-      if ('problem' in type) return reply.code(content.length > MAX_ATTACHMENT_BYTES ? 413 : 400).send({ error: type.problem });
+      if ('problem' in type) return reply.code(content.length > MAX_ATTACHMENT_BYTES ? 413 : 400).send(fileRefusal(type.problem, fileName));
 
       const status = await ownerStatus(pg, entityId, query.ownerType, query.ownerId);
-      if (status === null) return reply.code(404).send({ error: "The record is not one of this company's" });
+      if (status === null) return reply.code(404).send(refusal('attachment_owner_other', "The record is not one of this company's"));
       const held = ((await pg.query(
         'SELECT count(*)::int AS n FROM attachment WHERE owner_type = $1 AND owner_id = $2', [query.ownerType, query.ownerId]
       )).rows[0] as { n: number }).n;
-      if (held >= MAX_FILES_PER_RECORD) return reply.code(409).send({ error: `A record holds at most ${MAX_FILES_PER_RECORD} files` });
+      if (held >= MAX_FILES_PER_RECORD) return reply.code(409).send(refusal('attachment_limit', `A record holds at most ${MAX_FILES_PER_RECORD} files`, { limit: MAX_FILES_PER_RECORD }));
 
       const key = await storage.put(tenantId, content);
       try {
@@ -174,15 +184,15 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
     async (request, reply) => {
       const { entityId, attachmentId } = parseRequest(AttachmentParams, request.params);
       const row = (await pg.query(`${SELECT} WHERE a.id = $1 AND a.legal_entity_id = $2`, [attachmentId, entityId])).rows[0] as Row | undefined;
-      if (!row) return reply.code(404).send({ error: 'Attachment not found' });
+      if (!row) return reply.code(404).send(refusal('attachment_not_found', 'Attachment not found'));
       const content = await storage.get(row.storage_key!);
       if (!content) {
         request.log.error({ attachmentId }, 'Attached file missing from storage');
-        return reply.code(500).send({ error: 'The file is missing from storage' });
+        return reply.code(500).send(refusal('attachment_missing_in_storage', 'The file is missing from storage'));
       }
       if (sha256(content) !== row.checksum) {
         request.log.error({ attachmentId }, 'Attached file does not match its checksum');
-        return reply.code(500).send({ error: 'The stored file does not match what was uploaded' });
+        return reply.code(500).send(refusal('attachment_damaged', 'The stored file does not match what was uploaded'));
       }
       return reply
         .header('Content-Type', row.mime_type)
@@ -200,25 +210,25 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
     { preHandler: [requireEntityContext, requirePermission('document.attachment.delete')] },
     async (request, reply) => {
       const { entityId, attachmentId } = parseRequest(AttachmentParams, request.params);
-      const outcome: { code: number; error: string } | { key: string } = await fastify.pg.transaction(async (client: Queryable) => {
+      const outcome: { code: number; refused: RefusalBody } | { key: string } = await fastify.pg.transaction(async (client: Queryable) => {
         const row = (await client.query(
           'SELECT owner_type, owner_id, storage_key FROM attachment WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [attachmentId, entityId]
         )).rows[0] as { owner_type: string; owner_id: string; storage_key: string } | undefined;
-        if (!row) return { code: 404, error: 'Attachment not found' };
+        if (!row) return { code: 404, refused: refusal('attachment_not_found', 'Attachment not found') };
         const status = await ownerStatus(client, entityId, row.owner_type, row.owner_id, true);
         const removable = ATTACHMENT_OWNERS[row.owner_type]!.removableWhile;
         if (status !== null && !removable.includes(status)) {
           return {
             code: 409,
-            error: removable.length === 0
-              ? 'Files on this kind of record stay with it'
-              : `The record is ${status}; its files stay with it`,
+            refused: removable.length === 0
+              ? refusal('attachment_fixed_kind', 'Files on this kind of record stay with it')
+              : refusal('attachment_fixed_status', `The record is ${status}; its files stay with it`, { documentStatus: status }),
           };
         }
         await client.query('DELETE FROM attachment WHERE id = $1', [attachmentId]);
         return { key: row.storage_key };
       });
-      if ('error' in outcome) return reply.code(outcome.code).send({ error: outcome.error });
+      if ('refused' in outcome) return reply.code(outcome.code).send(outcome.refused);
       await storage.delete(outcome.key).catch((error: unknown) => request.log.warn({ error, attachmentId }, 'Attached file not removed from storage'));
       return reply.code(204).send();
     }

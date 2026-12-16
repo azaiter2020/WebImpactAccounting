@@ -159,7 +159,7 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     await writeFile(path.join(attachmentDirectory(), ...key.split('/')), Buffer.from('%PDF-1.7 altered'));
     const res = await download(admin, T.entityId, created.body.id);
     expect(res.statusCode).toBe(500);
-    expect(res.json()).toEqual({ error: 'The stored file does not match what was uploaded' });
+    expect(res.json()).toEqual({ error: 'The stored file does not match what was uploaded', code: 'attachment_damaged' });
   });
 
   it('records each attachment in the audit trail', async () => {

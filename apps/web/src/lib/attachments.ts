@@ -4,6 +4,7 @@
  * the API checks the kind by content too, keeps at most 50 files a record, and lets a
  * file be removed only while its record is a draft (a journal also when rejected).
  */
+import { readApiError, type ApiError } from './api-error';
 import type { Locale } from './i18n';
 
 type Fetch = typeof fetch;
@@ -62,11 +63,7 @@ export function fileSize(bytes: number, locale: Locale = 'en'): string {
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/attachments`;
 const auth = (token: string | null): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => null);
-  const message = body?.issues?.[0]?.message ?? body?.error;
-  return new Error(typeof message === 'string' ? message : fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 export async function listAttachments(token: string | null, entityId: string, ownerType: OwnerType, ownerId: string, fetcher: Fetch = fetch): Promise<Attachment[]> {
   const query = new globalThis.URLSearchParams({ ownerType, ownerId });

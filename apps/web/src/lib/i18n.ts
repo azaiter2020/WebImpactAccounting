@@ -3238,6 +3238,18 @@ const en = {
   'err.tax_code_not_found': 'Tax code not found',
   'err.tax_code_overlap': 'Tax code {code} already has a version for those dates: versions of a code must not overlap',
   'err.tax_code_used_fixed': 'This tax code is already used, so its rate and treatment stay as they are. For a new rate, end this version and add the code again from the next day.',
+  'err.file_name_needed': 'The file needs a name',
+  'err.file_empty': 'The file is empty',
+  'err.file_too_large': 'The file is larger than {megabytes} MB',
+  'err.file_type_not_allowed': 'Only PDF, PNG, JPEG, CSV, XLSX and DOCX files can be attached',
+  'err.file_content_mismatch': 'The content of the file is not a {type} file',
+  'err.attachment_owner_other': 'The record is not one of this company records',
+  'err.attachment_limit': 'A record holds at most {limit} files',
+  'err.attachment_not_found': 'Attachment not found',
+  'err.attachment_missing_in_storage': 'The file is missing from storage',
+  'err.attachment_damaged': 'The stored file does not match what was uploaded',
+  'err.attachment_fixed_kind': 'Files on this kind of record stay with it',
+  'err.attachment_fixed_status': 'The record is {documentStatus}: its files stay with it',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6433,6 +6445,18 @@ const ar: Record<MessageKey, string> = {
   'err.tax_code_not_found': 'لم يُعثر على رمز الضريبة',
   'err.tax_code_overlap': 'لرمز الضريبة {code} إصدار لتلك التواريخ من قبل: يجب ألا تتداخل إصدارات الرمز',
   'err.tax_code_used_fixed': 'رمز الضريبة هذا مستخدم، لذا تبقى نسبته ومعالجته كما هي. لنسبة جديدة، أنهِ هذا الإصدار وأضف الرمز مجددًا من اليوم التالي.',
+  'err.file_name_needed': 'يحتاج الملف إلى اسم',
+  'err.file_empty': 'الملف فارغ',
+  'err.file_too_large': 'حجم الملف أكبر من {megabytes} ميغابايت',
+  'err.file_type_not_allowed': 'يمكن إرفاق ملفات PDF وPNG وJPEG وCSV وXLSX وDOCX فقط',
+  'err.file_content_mismatch': 'محتوى الملف ليس ملف {type}',
+  'err.attachment_owner_other': 'السجل ليس من سجلات هذه الشركة',
+  'err.attachment_limit': 'يحمل السجل {limit} ملفًا على الأكثر',
+  'err.attachment_not_found': 'لم يُعثر على المرفق',
+  'err.attachment_missing_in_storage': 'الملف غير موجود في التخزين',
+  'err.attachment_damaged': 'الملف المخزن لا يطابق ما رُفع',
+  'err.attachment_fixed_kind': 'تبقى الملفات مع هذا النوع من السجلات',
+  'err.attachment_fixed_status': 'حالة السجل {documentStatus}: تبقى ملفاته معه',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

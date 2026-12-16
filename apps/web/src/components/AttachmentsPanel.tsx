@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { Download, FileText, Paperclip, Trash2 } from 'lucide-react';
 import { ChangeEvent, DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -8,7 +9,6 @@ import {
 } from '../lib/attachments';
 import { useLocale } from './LocaleProvider';
 
-const message = (e: unknown) => (e instanceof Error && e.message ? e.message : '');
 
 /**
  * The files on one journal or document: list and download them, attach more (picked or
@@ -31,7 +31,7 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
       setFiles(await listAttachments(token, entityId, ownerType, ownerId));
     } catch (e) {
       setFiles([]);
-      setError(message(e) || t('att.loadFailed'));
+      setError(errorText(e, t, t('att.loadFailed')));
     }
   }, [token, entityId, ownerType, ownerId, t]);
 
@@ -57,7 +57,7 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
     try {
       for (const file of chosen) await uploadAttachment(token, entityId, ownerType, ownerId, file);
     } catch (e) {
-      setError(message(e) || t('att.uploadFailed'));
+      setError(errorText(e, t, t('att.uploadFailed')));
     } finally {
       setBusy(false);
       await reload();
@@ -77,7 +77,7 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
       link.remove();
       setTimeout(() => globalThis.URL.revokeObjectURL(url), 10_000);
     } catch (e) {
-      setError(message(e) || t('att.downloadFailed'));
+      setError(errorText(e, t, t('att.downloadFailed')));
     }
   }
 
@@ -88,7 +88,7 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
     try {
       await deleteAttachment(token, entityId, file.id);
     } catch (e) {
-      setError(message(e) || t('att.removeFailed'));
+      setError(errorText(e, t, t('att.removeFailed')));
     } finally {
       setBusy(false);
       await reload();
