@@ -1000,3 +1000,17 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .receipt-settles bdi, .receipt-facts dd > div > bdi { font-variant-numeric: tabular-nums; font-weight: 600; }
 .receipt-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; }
 .receipt-signatures div { padding-top: 8px; border-top: 1px solid #111827; color: #4b5563; font-size: 12px; }
+
+/* ── Settings › Webhooks ─────────────────────────────────────── */
+.status.danger { background: var(--danger-50); color: var(--danger-700); }
+.status.muted-status { background: var(--gray-100); color: var(--gray-700); }
+.hook-list .key-name strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hook-list .hook-url { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all; }
+.hook-list .warning-text { font-size: 12.5px; }
+.hook-actions { justify-content: flex-start; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-inline-start: 30px; }
+.hook-actions .button { padding: 5px 10px; font-size: 13px; }
+.hook-deliveries { margin-top: 12px; }
+.hook-deliveries .link-button { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
+.recovery-panel .setup-key code { word-break: break-all; font-size: 14px; letter-spacing: 0; }
+fieldset.field { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }

@@ -53,6 +53,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/reports/changes-in-equity': ['accounting.report.view'],
   '/reports/custom': ['accounting.report.view'],
   '/reports/scheduled': ['report.schedule.manage'],
+  '/settings/webhooks': ['integration.webhook.manage'],
   '/approvals': ['accounting.journal.approve', 'accounting.journal.post'],
   '/users': ['identity.user.read'],
   '/external-auditors': ['identity.role.read'],

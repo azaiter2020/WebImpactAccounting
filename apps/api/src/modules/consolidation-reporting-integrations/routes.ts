@@ -4,6 +4,7 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { webhookRoutes } from './webhook-routes.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 
@@ -90,12 +91,6 @@ const ReportScheduleUpdateSchema = z.object({
   attachCsv: z.boolean().optional(),
   isActive: z.boolean().optional(),
 }).strict();
-
-const WebhookSchema = z.object({
-  endpointUrl: z.string().url(),
-  eventTypes: z.array(z.string().min(1)).min(1),
-  secretReference: z.string().min(1).max(255),
-});
 
 const DataJobSchema = z.object({
   type: z.string().min(1).max(50),
@@ -820,24 +815,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     }
   );
 
-  fastify.post(
-    '/integrations/webhooks',
-    { preHandler: [requirePermission('integration.webhook.manage')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(WebhookSchema, request.body);
-      const result = await fastify.pg.query(
-        `INSERT INTO webhook_subscription (
-          tenant_id, endpoint_url, event_types, secret_reference, status, is_active
-        ) VALUES ($1,$2,$3,$4,'ACTIVE',true)
-        RETURNING id, endpoint_url, event_types, status, is_active`,
-        [
-          request.tenantContext.tenantId, body.endpointUrl,
-          body.eventTypes, body.secretReference,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
-    }
-  );
+  // Settings › Webhooks: subscriptions, signing secrets, tests and deliveries.
+  await webhookRoutes(fastify);
 
   fastify.post(
     '/integrations/imports',

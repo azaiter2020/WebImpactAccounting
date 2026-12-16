@@ -6,6 +6,7 @@ import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax
 import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
 import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 import { emailScheduledRun, runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
+import { deliverDueWebhooks, dispatchOutbox, httpTransport } from '../modules/consolidation-reporting-integrations/webhooks.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
@@ -127,46 +128,13 @@ async function queuePlugin(fastify: FastifyInstance) {
     if (results.length > 0) fastify.log.info({ results }, 'Report schedules done');
   }));
 
-  boss.work('webhook_delivery', { localConcurrency: 4 }, eachJob(async (data: any) => {
-    const { deliveryId, tenantId } = data;
-    const delivery = await fastify.pg.system.query(
-      `SELECT d.id, d.payload, d.event_type, s.endpoint_url
-       FROM webhook_delivery d
-       JOIN webhook_subscription s ON s.id = d.subscription_id
-       WHERE d.id = $1 AND d.tenant_id = $2 AND s.is_active = true`,
-      [deliveryId, tenantId]
-    );
-    if (delivery.rows.length === 0) return;
-    const row = delivery.rows[0];
-    try {
-      const response = await fetch(row.endpoint_url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Impact-Event': row.event_type },
-        body: JSON.stringify(row.payload),
-      });
-      await fastify.pg.system.query(
-        `UPDATE webhook_delivery
-         SET status = $1, attempts = attempts + 1, last_http_status = $2,
-             delivered_at = CASE WHEN $3 THEN NOW() ELSE NULL END,
-             last_error = CASE WHEN $3 THEN NULL ELSE $4 END
-         WHERE id = $5 AND tenant_id = $6`,
-        [
-          response.ok ? 'DELIVERED' : 'FAILED',
-          response.status,
-          response.ok,
-          response.ok ? null : `HTTP ${response.status}`,
-          deliveryId,
-          tenantId,
-        ]
-      );
-    } catch (error) {
-      await fastify.pg.system.query(
-        `UPDATE webhook_delivery
-         SET status = 'FAILED', attempts = attempts + 1,
-             last_error = $1, next_attempt_at = NOW() + interval '5 minutes'
-         WHERE id = $2 AND tenant_id = $3`,
-        [error instanceof Error ? error.message : 'Webhook delivery failed', deliveryId, tenantId]
-      );
+  // Each minute (and when asked): outbox events become webhook deliveries, and due deliveries
+  // are sent, signed, to public addresses only (webhooks.ts).
+  boss.work('webhook_delivery', eachJob(async () => {
+    const dispatched = await dispatchOutbox(fastify.pg.system);
+    const sent = await deliverDueWebhooks(fastify.pg.system, httpTransport());
+    if (dispatched.deliveries > 0 || sent.length > 0) {
+      fastify.log.info({ dispatched, sent: sent.map((o) => ({ id: o.id, status: o.status, error: o.error })) }, 'Webhooks');
     }
   }));
 
@@ -194,6 +162,7 @@ async function queuePlugin(fastify: FastifyInstance) {
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});
   await boss.schedule('report_schedule_tick', '* * * * *', {});
+  await boss.schedule('webhook_delivery', '* * * * *', {});
 
   fastify.decorate('queue', boss);
 

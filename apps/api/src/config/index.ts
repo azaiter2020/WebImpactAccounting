@@ -69,6 +69,10 @@ const EnvSchema = z.object({
   // each email to the log instead (the default in development); none leaves emails
   // queued (the default in test and production until SMTP is set up).
   MAIL_TRANSPORT: z.enum(['none', 'log', 'smtp']).optional(),
+  // Webhooks (consolidation-reporting-integrations/webhooks.ts) go only to public HTTPS
+  // addresses. true also allows http and private or local addresses: for development only,
+  // and refused when NODE_ENV is production.
+  WEBHOOK_ALLOW_PRIVATE: z.enum(['true', 'false']).optional(),
   // e.g. smtps://user:password@smtp.example.com:465 (TLS is verified).
   SMTP_URL: z.string().url().optional(),
   MAIL_FROM: z.string().default('Impact ERP <no-reply@impact-erp.local>'),

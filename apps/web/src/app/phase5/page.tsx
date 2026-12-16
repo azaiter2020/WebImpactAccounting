@@ -69,7 +69,9 @@ export default function PhaseFivePage() {
 
         {section === 'webhooks' && (
           <section className="panel">
-            <EmptyState icon={Webhook} title={t('p5.webhooksTitle')}>{t('p5.webhooksBody')}</EmptyState>
+            <EmptyState icon={Webhook} title={t('p5.webhooksTitle')}>
+              {t('p5.webhooksBody')} <a href="/settings/webhooks">{t('p5.webhooksLink')}</a>
+            </EmptyState>
           </section>
         )}
 
