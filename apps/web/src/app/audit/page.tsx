@@ -13,7 +13,7 @@ import { can } from '../../lib/access';
 import { errorText } from '../../lib/api-error';
 import {
   AUDIT_SUBJECTS, actionText, actorText, exportAuditCsv, getAuditEvent, listAuditEvents, saveText, subjectLabel,
-  verifyAuditChain, type ActionKind, type AuditDetail, type AuditEvent, type AuditFilters, type AuditResult,
+  filtersFromQuery, verifyAuditChain, type ActionKind, type AuditDetail, type AuditEvent, type AuditFilters, type AuditResult,
 } from '../../lib/audit';
 import { localTime as when } from '../../lib/devices';
 
@@ -30,7 +30,9 @@ export default function AuditPage() {
   const { token, access } = useSession();
   const { t } = useLocale();
   const mayExport = can(access, 'exportAudit');
-  const [filters, setFilters] = useState<AuditFilters>({ actionKind: '', subjectType: '', result: '', from: '', to: '' });
+  // Read from the address on the first render in the browser (a link can ask for one person or one record).
+  const [filters, setFilters] = useState<AuditFilters | null>(null);
+  useEffect(() => { setFilters(filtersFromQuery(globalThis.location?.search ?? '')); }, []);
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export default function AuditPage() {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async (cursor: string | null) => {
-    if (!token) return;
+    if (!token || !filters) return;
     setBusy(true);
     setError('');
     try {
@@ -86,7 +88,7 @@ export default function AuditPage() {
   }
 
   async function exportCsv() {
-    if (!filters.from || !filters.to) {
+    if (!filters?.from || !filters.to) {
       setError(t('aud.exportDates'));
       return;
     }
@@ -102,7 +104,9 @@ export default function AuditPage() {
     }
   }
 
-  const set = (change: Partial<AuditFilters>) => { setOpen(null); setFilters((f) => ({ ...f, ...change })); };
+  const set = (change: Partial<AuditFilters>) => { setOpen(null); setFilters((f) => ({ ...(f ?? {}), ...change })); };
+  const shownFilters: AuditFilters = filters ?? {};
+  const person = shownFilters.actorId ? events?.find((e) => e.actorId === shownFilters.actorId) : undefined;
 
   return (
     <div className="shell">
@@ -129,14 +133,14 @@ export default function AuditPage() {
           <div className="filters audit-filters">
             <label>
               <span>{t('aud.f.kind')}</span>
-              <select value={filters.actionKind} onChange={(e) => set({ actionKind: e.target.value as ActionKind | '' })}>
+              <select value={shownFilters.actionKind} onChange={(e) => set({ actionKind: e.target.value as ActionKind | '' })}>
                 <option value="">{t('aud.f.all')}</option>
                 {KINDS.map((k) => <option key={k} value={k}>{t(`aud.kind.${k}`)}</option>)}
               </select>
             </label>
             <label>
               <span>{t('aud.f.record')}</span>
-              <select value={filters.subjectType} onChange={(e) => set({ subjectType: e.target.value })}>
+              <select value={shownFilters.subjectType} onChange={(e) => set({ subjectType: e.target.value })}>
                 <option value="">{t('aud.f.all')}</option>
                 {[...AUDIT_SUBJECTS].sort((a, b) => subjectLabel(a, t).localeCompare(subjectLabel(b, t))).map((s) => (
                   <option key={s} value={s}>{subjectLabel(s, t)}</option>
@@ -145,21 +149,29 @@ export default function AuditPage() {
             </label>
             <label>
               <span>{t('aud.f.result')}</span>
-              <select value={filters.result} onChange={(e) => set({ result: e.target.value as AuditResult | '' })}>
+              <select value={shownFilters.result} onChange={(e) => set({ result: e.target.value as AuditResult | '' })}>
                 <option value="">{t('aud.f.all')}</option>
                 {RESULTS.map((r) => <option key={r} value={r}>{t(`aud.result.${r}`)}</option>)}
               </select>
             </label>
             <label>
               <span>{t('aud.f.from')}</span>
-              <input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => set({ from: e.target.value })} />
+              <input type="date" value={shownFilters.from} max={shownFilters.to || undefined} onChange={(e) => set({ from: e.target.value })} />
             </label>
             <label>
               <span>{t('aud.f.to')}</span>
-              <input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => set({ to: e.target.value })} />
+              <input type="date" value={shownFilters.to} min={shownFilters.from || undefined} onChange={(e) => set({ to: e.target.value })} />
             </label>
           </div>
           <p className="muted">{t('aud.intro')}</p>
+          {(shownFilters.actorId || shownFilters.subjectId) && (
+            <p className="audit-scope">
+              {shownFilters.actorId
+                ? t('aud.byPerson', { name: `\u2068${person ? actorText(person, t) : t('aud.onePerson')}\u2069` })
+                : t('aud.oneRecord')}
+              {' '}<button type="button" className="link-button" onClick={() => { setOpen(null); setFilters((f) => { const { actorId: _a, subjectId: _s, ...rest } = f ?? {}; return rest; }); }}>{t('aud.showAll')}</button>
+            </p>
+          )}
 
           {events === null && !error && <p className="muted">{t('aud.loading')}</p>}
           {events?.length === 0 && <EmptyState icon={History} title={t('aud.none')}>{t('aud.noneBody')}</EmptyState>}

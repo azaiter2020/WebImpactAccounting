@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
+import { filtersFromQuery,
   AUDIT_SUBJECTS, actionKind, actionText, actorText, auditQuery, changedFields, dayEnd, dayStart, listAuditEvents, subjectLabel, valueText,
 } from './audit';
 import { hasMessage } from './api-error';
@@ -69,5 +69,21 @@ describe('audit trail', () => {
     }) as unknown as typeof fetch;
     await listAuditEvents('tok', { actionKind: 'auth' }, null, fetcher);
     expect(calls).toEqual(['/api/v1/audit?limit=50&actionKind=auth']);
+  });
+});
+
+describe('filtersFromQuery', () => {
+  const id = '0b6c2f0e-6a8e-4f7e-9a51-2f1d1c3b4a5d';
+  it('takes a person from the link', () => {
+    expect(filtersFromQuery(`?actorId=${id}`)).toMatchObject({ actorId: id, subjectType: '' });
+  });
+  it('takes one record from the link', () => {
+    expect(filtersFromQuery(`?subjectType=journal_header&subjectId=${id}`)).toMatchObject({ subjectType: 'journal_header', subjectId: id });
+  });
+  it('ignores anything that is not an id or a table name', () => {
+    const filters = filtersFromQuery('?actorId=x%27%20or&subjectType=DROP%20TABLE&subjectId=1');
+    expect(filters.actorId).toBeUndefined();
+    expect(filters.subjectId).toBeUndefined();
+    expect(filters.subjectType).toBe('');
   });
 });

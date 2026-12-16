@@ -3796,6 +3796,11 @@ const en = {
   'aud.historyShow': 'Show history',
   'aud.historyHide': 'Hide history',
   'aud.historyNone': 'No recorded changes yet.',
+  'usr.activity': 'Activity',
+  'aud.byPerson': 'Showing what {name} did.',
+  'aud.onePerson': 'this person',
+  'aud.oneRecord': 'Showing the history of one record.',
+  'aud.showAll': 'Show all events',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7549,6 +7554,11 @@ const ar: Record<MessageKey, string> = {
   'aud.historyShow': 'عرض السجل',
   'aud.historyHide': 'إخفاء السجل',
   'aud.historyNone': 'لا توجد تغييرات مسجلة بعد.',
+  'usr.activity': 'النشاط',
+  'aud.byPerson': 'يُعرض ما قام به {name}.',
+  'aud.onePerson': 'هذا الشخص',
+  'aud.oneRecord': 'يُعرض سجل قيد واحد.',
+  'aud.showAll': 'عرض كل الأحداث',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

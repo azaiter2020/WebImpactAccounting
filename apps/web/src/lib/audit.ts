@@ -185,3 +185,18 @@ export const AUDIT_SUBJECTS = [
   'purchase_order', 'report_schedule', 'role', 'role_assignment', 'sales_order', 'sod_rule', 'statement_layout', 'supplier', 'tax_code',
   'tenant_currency', 'user', 'user_session', 'warehouse', 'webhook_subscription',
 ] as const;
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The filters a link to the screen asks for (?actorId=, ?subjectType=&subjectId=); anything else is ignored. */
+export function filtersFromQuery(search: string): AuditFilters {
+  const params = new globalThis.URLSearchParams(search);
+  const filters: AuditFilters = { actionKind: '', subjectType: '', result: '', from: '', to: '' };
+  const actorId = params.get('actorId');
+  if (actorId && GUID.test(actorId)) filters.actorId = actorId;
+  const subjectType = params.get('subjectType');
+  if (subjectType && /^[a-z_]{1,100}$/.test(subjectType)) filters.subjectType = subjectType;
+  const subjectId = params.get('subjectId');
+  if (subjectId && GUID.test(subjectId)) filters.subjectId = subjectId;
+  return filters;
+}

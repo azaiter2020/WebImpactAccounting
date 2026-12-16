@@ -2,6 +2,7 @@
 
 import { errorText } from '../../lib/api-error';
 import { Plus } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -24,6 +25,7 @@ export default function UsersPage() {
   const allowed = {
     create: can(access, 'createUser'), edit: can(access, 'editUser'), assign: can(access, 'assignRoles'),
     reset: can(access, 'resetPassword'), remove: can(access, 'removeUser'), restore: can(access, 'restoreUser'),
+    activity: can(access, 'readAudit'),
   };
   const me = session?.user?.id ?? null;
   const [users, setUsers] = useState<User[] | null>(null);
@@ -274,6 +276,9 @@ export default function UsersPage() {
                             <button className="button secondary" type="button" disabled={!token || busy}
                               aria-expanded={removing === user.id}
                               onClick={() => open('remove', user.id)}>{t('usr.remove')}</button>
+                          )}
+                          {allowed.activity && (
+                            <Link className="button secondary" href={`/audit?actorId=${encodeURIComponent(user.id)}`}>{t('usr.activity')}</Link>
                           )}
                         </td>
                       </tr>
