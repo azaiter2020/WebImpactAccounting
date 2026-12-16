@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
+import { refusal, type RefusalDetails } from '../../utils/refusal.js';
 
 /**
  * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
@@ -73,7 +74,7 @@ const AssignAccountSchema = z.object({
 });
 
 class Refused extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string, readonly details?: RefusalDetails) { super(message); }
 }
 
 export async function partyRoutes(fastify: FastifyInstance) {
@@ -86,25 +87,26 @@ export async function partyRoutes(fastify: FastifyInstance) {
     );
     const account = found.rows[0];
     const s = SHAPE[kind];
-    if (!account) throw new Refused(400, `The ${s.account} account is not an account of this entity`);
-    if (!account.is_active) throw new Refused(400, `The ${s.account} account ${account.code} is not active`);
+    if (!account) throw new Refused(400, `The ${s.account} account is not an account of this entity`, 'control_account_other', { controlKind: s.account });
+    if (!account.is_active) throw new Refused(400, `The ${s.account} account ${account.code} is not active`, 'control_account_inactive', { controlKind: s.account, account: account.code });
     if (account.account_type !== s.accountType) {
-      throw new Refused(400, `The ${s.account} account ${account.code} must be ${s.accountType === 'ASSET' ? 'an asset' : 'a liability'} account`);
+      throw new Refused(400, `The ${s.account} account ${account.code} must be ${s.accountType === 'ASSET' ? 'an asset' : 'a liability'} account`,
+        s.accountType === 'ASSET' ? 'control_account_not_asset' : 'control_account_not_liability', { controlKind: s.account, account: account.code });
     }
   }
 
   async function checkCurrency(request: any, currency: string | null | undefined) {
     if (!currency) return;
     const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [currency]);
-    if (notInUse.length > 0) throw new Refused(400, `Not a currency this company uses: ${notInUse.join(', ')}`);
+    if (notInUse.length > 0) throw new Refused(400, `Not a currency this company uses: ${notInUse.join(', ')}`, 'currency_not_used', { currencies: notInUse.join(', ') });
   }
 
   async function refusing(reply: any, kind: Kind, work: () => Promise<unknown>) {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof Refused) return reply.code(error.status).send({ error: error.message });
-      if ((error as any)?.code === '23505') return reply.code(409).send({ error: `That ${kind} code is already used` });
+      if (error instanceof Refused) return reply.code(error.status).send(error.code ? refusal(error.code, error.message, error.details) : { error: error.message });
+      if ((error as any)?.code === '23505') return reply.code(409).send(refusal(`${kind}_code_used`, `That ${kind} code is already used`));
       throw error;
     }
   }
@@ -192,7 +194,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
         const body = parseRequest(UpdateSchema[kind], request.body ?? {}) as any;
         return refusing(reply, kind, async () => {
           const current = (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1 AND p.legal_entity_id = $2`, [partyId, entityId])).rows[0];
-          if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`);
+          if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`, `${kind}_not_found`);
 
           const fields: Array<[string, unknown]> = [];
           const set = (column: string, value: unknown) => { if (value !== undefined) fields.push([column, value === '' ? null : value]); };
@@ -210,7 +212,8 @@ export async function partyRoutes(fastify: FastifyInstance) {
           }
           if (body.accountId !== undefined && body.accountId !== current.account_id) {
             if (current.account_locked) {
-              throw new Refused(409, `${current.name} has posted documents: their balance is on the ${s.account} account, which stays`);
+              throw new Refused(409, `${current.name} has posted documents: their balance is on the ${s.account} account, which stays`,
+                'party_has_postings', { name: current.name, controlKind: s.account });
             }
             await checkAccount(kind, entityId, body.accountId);
             set('account_id', body.accountId);

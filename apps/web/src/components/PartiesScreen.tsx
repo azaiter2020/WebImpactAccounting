@@ -1,6 +1,7 @@
 'use client';
 
 import { Contact, FileText, Pencil, Plus, Search, Truck } from 'lucide-react';
+import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -53,7 +54,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       setRecords(await listPartyRecords(token, entityId, kind));
       setLoadError('');
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : `Unable to load the ${k.parties}`);
+      setLoadError(errorText(error, t, `Unable to load the ${k.parties}`));
     }
   }
 
@@ -103,7 +104,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       setEditing(null);
       await load();
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : `Unable to save the ${k.party}`, ok: false });
+      setMessage({ text: errorText(error, t, `Unable to save the ${k.party}`), ok: false });
     } finally {
       setSaving(false);
     }
@@ -121,7 +122,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       setBackfillAccount('');
       await load();
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : `Unable to set the ${k.account} account`, ok: false });
+      setMessage({ text: errorText(error, t, `Unable to set the ${k.account} account`), ok: false });
     } finally {
       setSaving(false);
     }

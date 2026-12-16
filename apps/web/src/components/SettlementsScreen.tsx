@@ -8,6 +8,7 @@ import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
+import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, MissingRealizedAccountsError, PAYMENT_METHODS, autoAllocate, paymentMethodLabel, createSettlement, listCashAccounts,
@@ -24,7 +25,6 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `set-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** Gain or loss text for an amount in ten-thousandths (or an exact string), in the language. */
@@ -63,10 +63,10 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     if (allowCreate) listCashAccounts(token, entityId).then((list) => { if (current) setCashAccounts(list.filter((c) => c.isActive)); }, () => {});
     listSettlements(token, entityId, kind).then(
       (page) => { if (current) { setSettlements(page.settlements); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(message(e, `Unable to load the ${t.settlement}s`)); },
+      (e: unknown) => { if (current) setError(errorText(e, tr, `Unable to load the ${t.settlement}s`)); },
     );
     return () => { current = false; };
-  }, [token, entityId, kind, allowCreate, t.settlement]);
+  }, [token, entityId, kind, allowCreate, t.settlement, tr]);
 
   const cashAccount = cashAccounts.find((c) => c.id === form?.cashAccountId);
   const currency = cashAccount?.currency ?? '';
@@ -78,10 +78,10 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     let current = true;
     listOpenInvoices(token, entityId, kind, form.partyId, currency).then(
       (list) => { if (current) setOpenInvoices(list); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the open invoices')); },
+      (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the open invoices')); },
     );
     return () => { current = false; };
-  }, [token, entityId, kind, form?.partyId, currency]);
+  }, [token, entityId, kind, form?.partyId, currency, tr]);
 
   async function reload() {
     const page = await listSettlements(token, entityId, kind);
@@ -97,7 +97,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       setSettlements((list) => [...(list ?? []), ...page.settlements.filter((s) => !list?.some((k) => k.id === s.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(message(e, `Unable to load the ${t.settlement}s`));
+      setError(errorText(e, tr, `Unable to load the ${t.settlement}s`));
     } finally {
       setBusy(false);
     }
@@ -128,7 +128,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       // A refusal is final for this attempt (nothing was written): the next try is a new request.
       setFormKey(newKey());
       setMissingAccounts(e instanceof MissingRealizedAccountsError);
-      setError(message(e, `Unable to record the ${t.settlement}`));
+      setError(errorText(e, tr, `Unable to record the ${t.settlement}`));
     } finally {
       setBusy(false);
     }

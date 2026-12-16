@@ -11,7 +11,7 @@ import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, MissingRateError, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  KIND_TEXT, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
   postInvoice, rateProblem, statedRate, updateInvoice,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
@@ -215,7 +215,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       await reload();
       await open(invoice.id);
     } catch (e) {
-      setError(e instanceof MissingRateError ? `${e.message}.` : errorText(e, tr, 'Unable to post the invoice'));
+      setError(errorText(e, tr, 'Unable to post the invoice'));
     } finally {
       setBusy(false);
     }

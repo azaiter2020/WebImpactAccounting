@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { storedRate } from './document-fx.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { refusal } from '../../utils/refusal.js';
 
 /**
  * Posting AR/AP documents (migration 20261208230000): the document's exchange
@@ -29,14 +30,14 @@ export async function documentRate(
   fastify: FastifyInstance, entityId: string, currency: string, date: unknown, given: GivenRate, required: boolean
 ): Promise<DocumentRate> {
   const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-  if (entity.rows.length === 0) throw new Refusal(404, { error: 'Legal entity not found' });
+  if (entity.rows.length === 0) throw new Refusal(404, refusal('entity_not_found', 'Legal entity not found'));
   const baseCurrency = String(entity.rows[0].base_currency).trim();
 
   if (currency === baseCurrency) {
-    if (given.exchangeRateId) throw new Refusal(400, { error: `A ${baseCurrency} document has no exchange rate to reference` });
+    if (given.exchangeRateId) throw new Refusal(400, refusal('base_rate_reference', `A ${baseCurrency} document has no exchange rate to reference`, { currency: baseCurrency }));
     const typed = given.exchangeRate == null ? null : storedRate(given.exchangeRate);
     if (typed && (!('rate' in typed) || typed.rate !== '1.00000000')) {
-      throw new Refusal(400, { error: `A ${baseCurrency} document has exchange rate 1` });
+      throw new Refusal(400, refusal('base_rate_one', `A ${baseCurrency} document has exchange rate 1`, { currency: baseCurrency }));
     }
     return { rate: '1.00000000', rateId: null, baseCurrency };
   }
@@ -51,24 +52,24 @@ export async function documentRate(
       [given.exchangeRateId, date]
     );
     const row = found.rows[0];
-    if (!row) throw new Refusal(400, { error: 'Exchange rate not found' });
+    if (!row) throw new Refusal(400, refusal('rate_not_found', 'Exchange rate not found'));
     const pair = `${String(row.from_currency).trim()}/${String(row.to_currency).trim()}`;
-    if (pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, { error: `That rate is ${pair}, not ${currency}/${baseCurrency}` });
-    if (!row.applies) throw new Refusal(400, { error: `That rate applies from ${row.day}, after the document's date` });
+    if (pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, refusal('rate_pair', `That rate is ${pair}, not ${currency}/${baseCurrency}`, { pair, expected: `${currency}/${baseCurrency}` }));
+    if (!row.applies) throw new Refusal(400, refusal('rate_after_date', `That rate applies from ${row.day}, after the document's date`, { day: row.day }));
     rate = (storedRate(row.rate) as { rate: string }).rate;
     rateId = row.id;
   }
   if (given.exchangeRate != null) {
     const typed = storedRate(given.exchangeRate);
-    if ('error' in typed) throw new Refusal(400, { error: typed.error });
+    if ('error' in typed) throw new Refusal(400, refusal(typed.code, typed.error));
     if (rate !== null && typed.rate !== rate) {
-      throw new Refusal(400, { error: `The rate given (${typed.rate}) is not the recorded rate (${rate})` });
+      throw new Refusal(400, refusal('rate_mismatch', `The rate given (${typed.rate}) is not the recorded rate (${rate})`, { given: typed.rate, recorded: rate }));
     }
     rate = typed.rate;
   }
   if (rate === null && required) {
     throw new Refusal(422, {
-      error: `Give the exchange rate of this ${currency} document: how much 1 ${currency} is in ${baseCurrency}`,
+      ...refusal('missing_rate', `Give the exchange rate of this ${currency} document: how much 1 ${currency} is in ${baseCurrency}`, { currency, baseCurrency }),
       missingRate: { fromCurrency: currency, toCurrency: baseCurrency },
     });
   }
@@ -80,7 +81,7 @@ export async function realizedFxAccounts(fastify: FastifyInstance, entityId: str
   const found = await fastify.pg.query('SELECT gain_account_id, loss_account_id FROM fx_realized_accounts WHERE legal_entity_id = $1', [entityId]);
   if (found.rows.length === 0) {
     throw new Refusal(422, {
-      error: 'This settlement makes a realized FX gain or loss: set the entity\'s realized FX gain and loss accounts first',
+      ...refusal('realized_accounts_missing', 'This settlement makes a realized FX gain or loss: set the entity\'s realized FX gain and loss accounts first'),
       missingRealizedFxAccounts: true,
     });
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowLeft, Printer } from 'lucide-react';
+import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -9,7 +10,6 @@ import { listParties } from '../lib/ar-ap';
 import { loadSeller, type PrintParty } from '../lib/invoice-print';
 import { getReceipt, receiptDocument, type ReceiptDocument } from '../lib/receipt-print';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Per kind: the words that differ between a receipt voucher and a payment voucher. */
 const KIND_TEXT = {
@@ -45,9 +45,9 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
       ]);
       const party = customers.find((c) => c.id === receipt.partyId) ?? null;
       if (current) setLoaded({ build: (l) => receiptDocument(receipt, seller, party, l) });
-    })().catch((e: unknown) => { if (current) setError(message(e, kind === 'ar' ? 'Unable to load the receipt' : 'Unable to load the payment')); });
+    })().catch((e: unknown) => { if (current) setError(errorText(e, t, kind === 'ar' ? 'Unable to load the receipt' : 'Unable to load the payment')); });
     return () => { current = false; };
-  }, [token, entityId, receiptId, kind]);
+  }, [token, entityId, receiptId, kind, t]);
 
   const doc = loaded?.build(locale) ?? null;
   const heading = doc ? `${t(words.title)} ${doc.number}` : null;

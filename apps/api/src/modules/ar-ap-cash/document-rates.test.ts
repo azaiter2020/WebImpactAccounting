@@ -102,6 +102,7 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     expect(missing.status).toBe(422);
     expect(missing.body).toEqual({
       error: 'Give the exchange rate of this EUR document: how much 1 EUR is in USD', missingRate: { fromCurrency: 'EUR', toCurrency: 'USD' },
+      code: 'missing_rate', details: { currency: 'EUR', baseCurrency: 'USD' },
     });
     expect((await postInvoice('ar', created.body.id, { exchangeRate: 0 })).status).toBe(400);
 

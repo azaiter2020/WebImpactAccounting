@@ -11,6 +11,8 @@ export interface Refusal {
   error: string;
   code?: string;
   details?: RefusalDetails;
+  /** Some replies carry more for the client (missingRate, currentVersion...). */
+  [more: string]: unknown;
 }
 
 export function refusal(code: string, error: string, details?: RefusalDetails): Refusal {

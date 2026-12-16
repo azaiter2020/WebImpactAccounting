@@ -9,7 +9,7 @@
  * gives it then. Amounts are exact (lib/amounts.ts), as the API checks them.
  */
 
-import { apiErrorOf } from './api-error';
+import { ApiError, apiErrorOf } from './api-error';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 
@@ -90,17 +90,18 @@ function headers(token: string, json = false): Record<string, string> {
 }
 
 /** The document needs its exchange rate (422 missingRate). */
-export class MissingRateError extends Error {}
+export class MissingRateError extends ApiError {}
 /** The settlement makes a realized gain or loss and the entity has no accounts for it (422). */
-export class MissingRealizedAccountsError extends Error {}
+export class MissingRealizedAccountsError extends ApiError {}
 
 async function failure(response: Response, fallback: string): Promise<Error> {
   try {
     const body = await response.json();
     const message = body?.issues?.[0]?.message ?? body?.error;
     if (typeof message === 'string') {
-      if (body?.missingRate) return new MissingRateError(message);
-      if (body?.missingRealizedFxAccounts) return new MissingRealizedAccountsError(message);
+      const known = apiErrorOf(body, message);
+      if (body?.missingRate) return new MissingRateError(message, known.code, known.details);
+      if (body?.missingRealizedFxAccounts) return new MissingRealizedAccountsError(message, known.code, known.details);
       return apiErrorOf(body, message);
     }
   } catch {

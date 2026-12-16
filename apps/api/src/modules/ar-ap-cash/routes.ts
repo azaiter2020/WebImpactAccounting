@@ -16,6 +16,7 @@ import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
 import { goodsReceiptProblem, goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
+import { refusal } from '../../utils/refusal.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
@@ -137,7 +138,7 @@ export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mo
 async function refuseCurrencyNotInUse(fastify: FastifyInstance, request: any, reply: any, codes: Array<string | undefined>): Promise<boolean> {
   const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, codes.filter((c): c is string => Boolean(c)));
   if (notInUse.length === 0) return false;
-  reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+  reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
   return true;
 }
 
@@ -187,7 +188,7 @@ export async function arApCashRoutes(fastify: any) {
       const constraint = String((error as any)?.constraint ?? '');
       if ((error as any)?.code === '23505' && /(invoice|receipt|payment)_number/.test(constraint)) {
         const what = constraint.includes('invoice') ? 'invoice' : constraint.includes('receipt') ? 'receipt' : 'payment';
-        return reply.code(409).send({ error: `That ${what} number is already used` });
+        return reply.code(409).send(refusal(`${what}_number_used`, `That ${what} number is already used`));
       }
       throw error;
     }
@@ -227,11 +228,11 @@ export async function arApCashRoutes(fastify: any) {
       [partyId, request.params.entityId]
     )).rows[0];
     if (!party) {
-      reply.code(404).send({ error: kind === 'ar' ? 'Customer not found' : 'Supplier not found' });
+      reply.code(404).send(refusal(`${kind === 'ar' ? 'customer' : 'supplier'}_not_found`, kind === 'ar' ? 'Customer not found' : 'Supplier not found'));
       return true;
     }
     if (!party.is_active) {
-      reply.code(400).send({ error: `${party.name} is inactive` });
+      reply.code(400).send(refusal('party_inactive', `${party.name} is inactive`, { name: party.name }));
       return true;
     }
     return false;
@@ -277,9 +278,10 @@ export async function arApCashRoutes(fastify: any) {
       `SELECT id, invoice_number, status, journal_id FROM ${table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
       [request.params.id, request.params.entityId]
     )).rows[0];
-    if (!current) throw new Refusal(404, { error: 'Invoice not found' });
+    if (!current) throw new Refusal(404, refusal('invoice_not_found', 'Invoice not found'));
     if (current.status !== 'DRAFT' || current.journal_id) {
-      throw new Refusal(409, { error: `Invoice ${current.invoice_number} is ${String(current.status).toLowerCase()}: only a draft can be changed or deleted` });
+      throw new Refusal(409, refusal('invoice_not_draft', `Invoice ${current.invoice_number} is ${String(current.status).toLowerCase()}: only a draft can be changed or deleted`,
+        { invoice: current.invoice_number, documentStatus: String(current.status) }));
     }
     return current;
   }
@@ -403,17 +405,17 @@ export async function arApCashRoutes(fastify: any) {
            FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id WHERE i.id = $1 AND i.legal_entity_id = $2`,
       [request.params.id, request.params.entityId]
     );
-    if (invoiceResult.rows.length === 0) return reply.code(404).send({ error: 'Invoice not found' });
+    if (invoiceResult.rows.length === 0) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
     const invoice = invoiceResult.rows[0];
     if (invoice.status === 'POSTED' || invoice.status === 'PAID') {
       return reply.send({ id: invoice.id, status: invoice.status, journalId: invoice.journal_id, exchangeRate: invoice.rate_text });
     }
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
     if (invoice.created_by === request.user.userId) {
-      return reply.code(403).send({ error: 'Segregation of duties: you cannot approve an invoice you created' });
+      return reply.code(403).send(refusal('sod_own_invoice', 'Segregation of duties: you cannot approve an invoice you created'));
     }
     if (invoice.last_edited_by === request.user.userId) {
-      return reply.code(403).send({ error: 'Segregation of duties: you cannot approve an invoice you last edited' });
+      return reply.code(403).send(refusal('sod_edited_invoice', 'Segregation of duties: you cannot approve an invoice you last edited'));
     }
 
     return refusing(reply, async () => {
@@ -425,7 +427,7 @@ export async function arApCashRoutes(fastify: any) {
         stated && !givenNow ? { exchangeRate: invoice.rate_text, exchangeRateId: invoice.exchange_rate_id } : given, true
       );
       if (stated && givenNow && rate.rate !== invoice.rate_text) {
-        throw new Refusal(400, { error: `This invoice's exchange rate is ${invoice.rate_text}, not ${rate.rate}` });
+        throw new Refusal(400, refusal('invoice_rate_differs', `This invoice's exchange rate is ${invoice.rate_text}, not ${rate.rate}`, { rate: invoice.rate_text ?? '', given: rate.rate ?? '' }));
       }
       const docRate = rate.rate!;
       const rateId = stated && !givenNow ? invoice.exchange_rate_id : rate.rateId ?? invoice.exchange_rate_id;
@@ -486,7 +488,7 @@ export async function arApCashRoutes(fastify: any) {
           [created.id, invoice.id, docRate, rateId, valued.total, invoice.version]
         );
         // Edited or posted by someone else since it was read: the journal rolls back.
-        if (updated.rowCount !== 1) throw new Refusal(409, { error: `Invoice ${invoice.invoice_number} changed while it was being posted: reload it and try again` });
+        if (updated.rowCount !== 1) throw new Refusal(409, refusal('invoice_changed', `Invoice ${invoice.invoice_number} changed while it was being posted: reload it and try again`, { invoice: invoice.invoice_number }));
         return created;
       });
       reply.send({ id: invoice.id, status: 'POSTED', journalId: journal.id, exchangeRate: docRate });
@@ -559,29 +561,30 @@ export async function arApCashRoutes(fastify: any) {
     const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
     const amount = Money.round(body.amount);
     if (Money.gt(allocationTotal, amount)) {
-      return reply.code(400).send({ error: `Allocation total exceeds ${kind} amount` });
+      return reply.code(400).send(refusal(`allocation_exceeds_${kind}`, `Allocation total exceeds ${kind} amount`));
     }
     if (new Set(allocations.map((a) => a.invoiceId)).size !== allocations.length) {
-      return reply.code(400).send({ error: 'An invoice is allocated more than once' });
+      return reply.code(400).send(refusal('invoice_allocated_twice', 'An invoice is allocated more than once'));
     }
 
     const party = await fastify.pg.query(
       `SELECT id, name, account_id, is_active FROM ${ar ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
       [partyId, request.params.entityId]
     );
-    if (party.rows.length === 0) return reply.code(404).send({ error: ar ? 'Customer not found' : 'Supplier not found' });
-    if (!party.rows[0].is_active) return reply.code(400).send({ error: `${party.rows[0].name} is inactive` });
-    if (!party.rows[0].account_id) return reply.code(400).send({ error: ar ? 'Customer has no receivable account' : 'Supplier has no payable account' });
+    if (party.rows.length === 0) return reply.code(404).send(refusal(ar ? 'customer_not_found' : 'supplier_not_found', ar ? 'Customer not found' : 'Supplier not found'));
+    if (!party.rows[0].is_active) return reply.code(400).send(refusal('party_inactive', `${party.rows[0].name} is inactive`, { name: party.rows[0].name }));
+    if (!party.rows[0].account_id) return reply.code(400).send(refusal(ar ? 'customer_no_account' : 'supplier_no_account', ar ? 'Customer has no receivable account' : 'Supplier has no payable account'));
     const partyAccount: string = party.rows[0].account_id;
 
     const cashAccount = await fastify.pg.query(
       'SELECT code, gl_account_id, currency FROM cash_account WHERE id = $1 AND legal_entity_id = $2',
       [body.cashAccountId, request.params.entityId]
     );
-    if (cashAccount.rows.length === 0) return reply.code(404).send({ error: 'Cash account not found' });
+    if (cashAccount.rows.length === 0) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
     const cashCurrency = String(cashAccount.rows[0].currency).trim();
     if (cashCurrency !== body.currency) {
-      return reply.code(400).send({ error: `Cash account ${cashAccount.rows[0].code} is in ${cashCurrency}, not ${body.currency}` });
+      return reply.code(400).send(refusal('cash_account_currency', `Cash account ${cashAccount.rows[0].code} is in ${cashCurrency}, not ${body.currency}`,
+        { account: cashAccount.rows[0].code, accountCurrency: cashCurrency, currency: body.currency }));
     }
 
     const table = ar ? 'ar_receipt' : 'ap_payment';
@@ -625,16 +628,18 @@ export async function arApCashRoutes(fastify: any) {
             [allocation.invoiceId, partyId, request.params.entityId]
           );
           const invoice = found.rows[0];
-          if (!invoice) throw new Refusal(404, { error: `${ar ? 'Receivable' : 'Payable'} invoice not found` });
+          if (!invoice) throw new Refusal(404, refusal('invoice_not_found', `${ar ? 'Receivable' : 'Payable'} invoice not found`));
           if (invoice.status !== 'POSTED') {
-            throw new Refusal(400, { error: `Invoice ${invoice.invoice_number} is ${String(invoice.status).toLowerCase()}: only a posted, unpaid invoice is settled` });
+            throw new Refusal(400, refusal('invoice_not_open', `Invoice ${invoice.invoice_number} is ${String(invoice.status).toLowerCase()}: only a posted, unpaid invoice is settled`,
+              { invoice: invoice.invoice_number, documentStatus: String(invoice.status) }));
           }
           if (String(invoice.currency).trim() !== body.currency) {
-            throw new Refusal(400, { error: `Invoice ${invoice.invoice_number} is in ${String(invoice.currency).trim()}, not ${body.currency}` });
+            throw new Refusal(400, refusal('invoice_currency', `Invoice ${invoice.invoice_number} is in ${String(invoice.currency).trim()}, not ${body.currency}`,
+              { invoice: invoice.invoice_number, invoiceCurrency: String(invoice.currency).trim(), currency: body.currency }));
           }
           const allocated = Money.round(allocation.amount);
           if (Money.gt(allocated, Money.sub(invoice.total, invoice.paid))) {
-            throw new Refusal(400, { error: `${ar ? 'Receipt' : 'Payment'} allocation exceeds open invoice amount` });
+            throw new Refusal(400, refusal('allocation_exceeds_open', `${ar ? 'Receipt' : 'Payment'} allocation exceeds open invoice amount`, { invoice: invoice.invoice_number }));
           }
           open.push({
             invoiceId: invoice.id, amount: Money.toString(allocated), rate: invoice.rate, total: invoice.total,

@@ -17,10 +17,10 @@ const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 const fixed = (value: Decimal.Value) => new D(value).toFixed(FUNC_SCALE);
 
 /** A rate as stored (8 decimals), or why it can't be one. */
-export function storedRate(rate: number | string): { rate: string } | { error: string } {
+export function storedRate(rate: number | string): { rate: string } | { error: string; code: string } {
   const value = new D(rate).toDecimalPlaces(RATE_SCALE);
-  if (!value.isFinite() || value.lte(0)) return { error: 'The exchange rate must be above zero' };
-  if (value.gte(new D(10).pow(11))) return { error: 'The exchange rate is too large' };
+  if (!value.isFinite() || value.lte(0)) return { error: 'The exchange rate must be above zero', code: 'rate_not_positive' };
+  if (value.gte(new D(10).pow(11))) return { error: 'The exchange rate is too large', code: 'rate_too_large' };
   return { rate: value.toFixed(RATE_SCALE) };
 }
 

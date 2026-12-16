@@ -5,6 +5,7 @@
  * balance is on that account.
  */
 
+import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale } from './i18n';
 import { KIND_TEXT, type Kind } from './ar-ap';
@@ -54,16 +55,7 @@ const headers = (token: string, json = false): Record<string, string> => ({
   ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 const url = (entityId: string, kind: Kind, id?: string) =>
   `/api/v1/entities/${encodeURIComponent(entityId)}/${KIND_TEXT[kind].partyPath}${id ? `/${encodeURIComponent(id)}` : ''}`;
