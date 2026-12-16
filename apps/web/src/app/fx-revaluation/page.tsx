@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -15,7 +16,6 @@ import {
 } from '../../lib/fx-revaluation';
 import { listPeriods, localToday, periodLabel as periodTitle, type Period } from '../../lib/periods';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `fx-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default function FxRevaluationPage() {
@@ -43,11 +43,11 @@ export default function FxRevaluationPage() {
     let current = true;
     getPolicy(token, entityId).then(
       (loaded) => { if (current) setPolicy(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('fx.loadPolicyFailed'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fx.loadPolicyFailed'))); },
     );
     listRuns(token, entityId).then(
       (loaded) => { if (current) setRuns(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('fx.loadRunsFailed'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fx.loadRunsFailed'))); },
     );
     listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, () => { if (current) setAccounts([]); });
     listPeriods(token, entityId).then((loaded) => { if (current) setPeriods(loaded); }, () => { if (current) setPeriods([]); });
@@ -73,7 +73,7 @@ export default function FxRevaluationPage() {
       setEditing(false);
       setNotice(t('fx.saved'));
     } catch (e) {
-      setError(message(e, t('fx.saveFailed')));
+      setError(errorText(e, t, t('fx.saveFailed')));
     } finally {
       setBusy(false);
     }
@@ -102,7 +102,7 @@ export default function FxRevaluationPage() {
       // A refusal is final for this attempt: the next click is a new request.
       setRunKey(newKey());
       if (e instanceof MissingRatesError) setMissingRates(e.missingRates);
-      setError(message(e, t('fx.runFailed')));
+      setError(errorText(e, t, t('fx.runFailed')));
     } finally {
       setBusy(false);
     }
@@ -370,7 +370,7 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
     let current = true;
     getRealizedAccounts(token, entityId).then(
       (loaded) => { if (current) { setSaved(loaded); setForm(loaded ?? { gainAccountId: '', lossAccountId: '' }); } },
-      (e: unknown) => { if (current) setError(message(e, t('fx.r.loadFailed'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fx.r.loadFailed'))); },
     );
     return () => { current = false; };
   }, [token, entityId, t]);
@@ -389,7 +389,7 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
       setEditing(false);
       setSubmitted(false);
     } catch (e) {
-      setError(message(e, t('fx.r.saveFailed')));
+      setError(errorText(e, t, t('fx.r.saveFailed')));
     } finally {
       setBusy(false);
     }

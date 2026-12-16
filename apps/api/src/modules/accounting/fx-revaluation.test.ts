@@ -197,6 +197,8 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
     expect(res.status).toBe(422);
     expect(res.body).toEqual({
       error: `No CLOSING (source ${source}) rate to USD on or before 2026-12-31 for LBP`, missingRates: ['LBP'],
+      code: 'fx_rates_missing',
+      details: { rateType: `CLOSING (source ${source})`, currency: 'USD', day: '2026-12-31', currencies: 'LBP' },
     });
   });
 

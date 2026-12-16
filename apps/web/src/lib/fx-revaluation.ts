@@ -4,6 +4,7 @@
  */
 
 import { translate, type Locale } from './i18n';
+import { ApiError, apiErrorOf, readApiError } from './api-error';
 import { periodLabel as periodName, type Period } from './periods';
 
 export { formatAmount } from './amounts';
@@ -89,9 +90,9 @@ export function postableAccounts<A extends Account>(accounts: A[], onDate?: stri
 export type RunOutcome = { kind: 'run'; run: Run; created: boolean } | { kind: 'nothing'; message: string };
 
 /** The run was refused because rates are missing: lists the currencies (and dates) without one. */
-export class MissingRatesError extends Error {
-  constructor(message: string, readonly missingRates: string[]) {
-    super(message);
+export class MissingRatesError extends ApiError {
+  constructor(message: string, readonly missingRates: string[], code?: string, details?: Record<string, string | number>) {
+    super(message, code, details);
     this.name = 'MissingRatesError';
   }
 }
@@ -102,16 +103,14 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
+async function failure(response: Response, fallback: string): Promise<ApiError> {
+  const body = await response.clone().json().catch(() => null);
+  if (Array.isArray(body?.missingRates)) {
     const message = body?.issues?.[0]?.message ?? body?.error;
-    if (Array.isArray(body?.missingRates)) return new MissingRatesError(typeof message === 'string' ? message : fallback, body.missingRates);
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
+    const known = apiErrorOf(body, typeof message === 'string' ? message : fallback);
+    return new MissingRatesError(known.message, body.missingRates, known.code, known.details);
   }
-  return new Error(fallback);
+  return readApiError(response, fallback);
 }
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;

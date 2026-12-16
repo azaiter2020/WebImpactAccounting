@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RATE_TYPES, REVALUABLE_ACCOUNT_TYPES, loadRun, runFxRevaluation, type FxRevaluationRun } from './fx-revaluation.js';
@@ -78,7 +78,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
   }, async (request: any, reply: any) => {
     const accounts = await readRealizedAccounts(fastify.pg, request.params.entityId);
-    if (!accounts) return reply.code(404).send({ error: 'This entity has no realized FX accounts yet' });
+    if (!accounts) return reply.code(404).send(refusal('fx_realized_accounts_missing', 'This entity has no realized FX accounts yet'));
     return accounts;
   });
 
@@ -102,10 +102,14 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
     const accounts = new Map<string, any>(found.rows.map((a: any) => [a.id, a]));
     for (const [field, id] of [['gain', body.gainAccountId], ['loss', body.lossAccountId]] as const) {
       const account = accounts.get(id);
-      if (!account) return reply.code(400).send({ error: `The realized FX ${field} account is not an account of this entity` });
-      if (!account.is_active) return reply.code(400).send({ error: `The realized FX ${field} account ${account.code} is not active` });
+      const side = `realized_${field}`;
+      if (!account) return reply.code(400).send(refusal('fx_account_other_company', `The realized FX ${field} account is not an account of this entity`, { side }));
+      if (!account.is_active) {
+        return reply.code(400).send(refusal('fx_account_inactive', `The realized FX ${field} account ${account.code} is not active`, { side, account: account.code }));
+      }
       if (!PROFIT_AND_LOSS_TYPES.includes(account.account_type)) {
-        return reply.code(400).send({ error: `The realized FX ${field} account ${account.code} must be a revenue or expense account` });
+        return reply.code(400).send(refusal('fx_account_not_pl', `The realized FX ${field} account ${account.code} must be a revenue or expense account`,
+          { side, account: account.code }));
       }
     }
     await fastify.pg.query(
@@ -127,7 +131,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
   }, async (request: any, reply: any) => {
     const policy = await readPolicy(fastify.pg, request.params.entityId);
-    if (!policy) return reply.code(404).send({ error: 'This entity has no FX revaluation policy yet' });
+    if (!policy) return reply.code(404).send(refusal('fx_policy_missing', 'This entity has no FX revaluation policy yet'));
     return policy;
   });
 
@@ -153,17 +157,22 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
     );
     const accounts = new Map<string, any>(found.rows.map((a: any) => [a.id, a]));
     const unknown = ids.filter((id) => !accounts.has(id));
-    if (unknown.length > 0) return reply.code(400).send({ error: `Not an account of this entity: ${unknown.join(', ')}` });
+    if (unknown.length > 0) return reply.code(400).send(refusal('accounts_other_company', `Not an account of this entity: ${unknown.join(', ')}`, { count: unknown.length }));
     const notBalanceSheet = body.accountIds.filter((id) => !REVALUABLE_ACCOUNT_TYPES.includes(accounts.get(id).account_type));
     if (notBalanceSheet.length > 0) {
-      return reply.code(400).send({
-        error: `Only asset and liability accounts are revalued: ${notBalanceSheet.map((id) => accounts.get(id).code).join(', ')}`,
-      });
+      const codes = notBalanceSheet.map((id) => accounts.get(id).code).join(', ');
+      return reply.code(400).send(refusal('fx_accounts_not_balance_sheet', `Only asset and liability accounts are revalued: ${codes}`, { accounts: codes }));
     }
-    for (const [field, id] of [['unrealized gain', body.unrealizedGainAccountId], ['unrealized loss', body.unrealizedLossAccountId]] as const) {
+    for (const [field, id, side] of [
+      ['unrealized gain', body.unrealizedGainAccountId, 'unrealized_gain'], ['unrealized loss', body.unrealizedLossAccountId, 'unrealized_loss'],
+    ] as const) {
       const account = accounts.get(id);
-      if (!account.is_active) return reply.code(400).send({ error: `The ${field} account ${account.code} is not active` });
-      if (body.accountIds.includes(id)) return reply.code(400).send({ error: `The ${field} account ${account.code} cannot also be revalued` });
+      if (!account.is_active) {
+        return reply.code(400).send(refusal('fx_account_inactive', `The ${field} account ${account.code} is not active`, { side, account: account.code }));
+      }
+      if (body.accountIds.includes(id)) {
+        return reply.code(400).send(refusal('fx_account_also_revalued', `The ${field} account ${account.code} cannot also be revalued`, { side, account: account.code }));
+      }
     }
 
     await fastify.pg.transaction(async (client: any) => {
@@ -209,7 +218,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       idempotencyKey: request.body.idempotencyKey ?? `fx-revaluation:${request.body.periodId}:${request.id}`,
     });
     if (outcome.kind === 'problem') {
-      return reply.code(outcome.status).send({ error: outcome.error, ...(outcome.missingRates ? { missingRates: outcome.missingRates } : {}) });
+      return reply.code(outcome.status).send({ ...refusalOf(outcome), ...(outcome.missingRates ? { missingRates: outcome.missingRates } : {}) });
     }
     if (outcome.kind === 'nothing-due') {
       return reply.code(200).send({
@@ -253,9 +262,9 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
   }, async (request: any, reply: any) => {
     const run = await loadRun(fastify.pg, request.params.runId);
-    if (!run) return reply.code(404).send({ error: 'Revaluation run not found' });
+    if (!run) return reply.code(404).send(refusal('fx_run_not_found', 'Revaluation run not found'));
     const owner = await fastify.pg.query('SELECT 1 FROM fx_revaluation_run WHERE id = $1 AND legal_entity_id = $2', [run.id, request.params.entityId]);
-    if (owner.rows.length === 0) return reply.code(404).send({ error: 'Revaluation run not found' });
+    if (owner.rows.length === 0) return reply.code(404).send(refusal('fx_run_not_found', 'Revaluation run not found'));
     return run;
   });
 }

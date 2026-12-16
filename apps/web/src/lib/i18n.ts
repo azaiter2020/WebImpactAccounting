@@ -3284,6 +3284,21 @@ const en = {
   'err.account_deactivation_blocked': 'This account cannot be made inactive while it has active sub-accounts, customers, suppliers or cash accounts using it, or a posted balance',
   'err.chart_template_not_found': 'No chart template {code}',
   'err.chart_import_problems': '{count} problem(s): nothing was added',
+  'err.fx_policy_missing': 'This company has no FX revaluation policy yet: record the approved policy first',
+  'err.fx_revaluation_pending': 'Revaluation journal {journal} is not posted or cancelled yet: finish it before revaluing again',
+  'err.fx_rates_missing': 'No {rateType} rate to {currency} on or before {day} for {currencies}',
+  'err.fx_realized_accounts_missing': 'This company has no realized FX accounts yet',
+  'err.fx_account_other_company': 'The {side} account is not an account of this company',
+  'err.fx_account_inactive': 'The {side} account {account} is not active',
+  'err.fx_account_not_pl': 'The {side} account {account} must be a revenue or expense account',
+  'err.accounts_other_company': '{count} of the accounts chosen are not accounts of this company',
+  'err.fx_accounts_not_balance_sheet': 'Only asset and liability accounts are revalued: {accounts}',
+  'err.fx_account_also_revalued': 'The {side} account {account} cannot also be revalued',
+  'err.fx_run_not_found': 'Revaluation run not found',
+  'fxside.realized_gain': 'realized FX gain',
+  'fxside.realized_loss': 'realized FX loss',
+  'fxside.unrealized_gain': 'unrealized gain',
+  'fxside.unrealized_loss': 'unrealized loss',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6525,6 +6540,21 @@ const ar: Record<MessageKey, string> = {
   'err.account_deactivation_blocked': 'لا يمكن إيقاف هذا الحساب ما دامت له حسابات فرعية نشطة، أو عملاء أو موردون أو حسابات نقدية تستخدمه، أو رصيد مرحّل',
   'err.chart_template_not_found': 'لا يوجد قالب دليل حسابات {code}',
   'err.chart_import_problems': '{count} مشكلة: لم يُضف شيء',
+  'err.fx_policy_missing': 'لا توجد لهذه الشركة سياسة إعادة تقييم للعملات بعد: سجّل السياسة المعتمدة أولًا',
+  'err.fx_revaluation_pending': 'قيد إعادة التقييم {journal} لم يُرحّل أو يُلغَ بعد: أنهِه قبل إعادة التقييم مجددًا',
+  'err.fx_rates_missing': 'لا يوجد سعر {rateType} إلى {currency} في {day} أو قبله لـ {currencies}',
+  'err.fx_realized_accounts_missing': 'لا توجد لهذه الشركة حسابات فروق صرف محققة بعد',
+  'err.fx_account_other_company': 'حساب {side} ليس من حسابات هذه الشركة',
+  'err.fx_account_inactive': 'حساب {side} {account} غير نشط',
+  'err.fx_account_not_pl': 'يجب أن يكون حساب {side} {account} حساب إيرادات أو مصروفات',
+  'err.accounts_other_company': '{count} من الحسابات المختارة ليست من حسابات هذه الشركة',
+  'err.fx_accounts_not_balance_sheet': 'يُعاد تقييم حسابات الأصول والخصوم فقط: {accounts}',
+  'err.fx_account_also_revalued': 'لا يمكن إعادة تقييم حساب {side} {account} أيضًا',
+  'err.fx_run_not_found': 'لم يُعثر على عملية إعادة التقييم',
+  'fxside.realized_gain': 'أرباح فروق الصرف المحققة',
+  'fxside.realized_loss': 'خسائر فروق الصرف المحققة',
+  'fxside.unrealized_gain': 'الأرباح غير المحققة',
+  'fxside.unrealized_loss': 'الخسائر غير المحققة',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
