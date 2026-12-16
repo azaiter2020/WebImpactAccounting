@@ -142,6 +142,22 @@ describe.skipIf(!integrationEnabled)('audit trail', () => {
       expect((await call(app, 'GET', `/audit/${id}`, { token: tokenB })).status).toBe(404);
     });
 
+    it('names the person who acted and narrows by kind of change', async () => {
+      const added = await call(app, 'GET', '/audit?actionKind=insert&limit=20', { token: adminToken });
+      expect(added.status).toBe(200);
+      expect(added.body.events.length).toBeGreaterThan(0);
+      expect(added.body.events.every((e: { action: string }) => e.action.endsWith('.insert'))).toBe(true);
+      const mine = added.body.events.find((e: { actorId: string | null }) => e.actorId === admin.id);
+      expect(mine).toMatchObject({ actorEmail: admin.email });
+
+      const signIns = await call(app, 'GET', `/audit?actionKind=auth&actorId=${admin.id}`, { token: adminToken });
+      expect(signIns.body.events.length).toBeGreaterThan(0);
+      expect(signIns.body.events.every((e: { action: string }) => e.action.startsWith('auth.'))).toBe(true);
+      const detail = await call(app, 'GET', `/audit/${signIns.body.events[0].id}`, { token: adminToken });
+      expect(detail.body.actorEmail).toBe(admin.email);
+      expect((await call(app, 'GET', '/audit?actionKind=drop', { token: adminToken })).status).toBe(400);
+    });
+
     it('exports events as CSV', async () => {
       const res = await call(app, 'GET', '/audit/export?fromDate=2020-01-01T00:00:00Z&toDate=2100-01-01T00:00:00Z', { token: adminToken });
       expect(res.status).toBe(200);

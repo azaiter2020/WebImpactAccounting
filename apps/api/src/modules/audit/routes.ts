@@ -20,6 +20,8 @@ const AuditQuerySchema = z.object({
   fromDate: z.string().datetime({ offset: true }).optional(),
   toDate: z.string().datetime({ offset: true }).optional(),
   correlationId: z.guid().optional(),
+  /** Row changes by kind (insert, update, delete) or sign-in and security events (auth). */
+  actionKind: z.enum(['insert', 'update', 'delete', 'auth']).optional(),
 });
 
 const AuditSummarySchema = z.object({
@@ -37,6 +39,9 @@ const AuditSummarySchema = z.object({
   legalEntityId: z.guid().nullable(),
   result: z.string(),
   errorCode: z.string().nullable(),
+  /** The person who acted, when they are a member of this tenant. */
+  actorEmail: z.string().nullable(),
+  actorName: z.string().nullable(),
 });
 
 const AuditDetailSchema = AuditSummarySchema.extend({
@@ -47,6 +52,9 @@ const AuditDetailSchema = AuditSummarySchema.extend({
   previousHash: z.string().nullable(),
   rowHash: z.string(),
 });
+
+/** The acting user, seen through RLS: only members of this tenant are named. */
+const ACTOR_JOIN = 'LEFT JOIN "user" u ON u.id = e.actor_id';
 
 const hex = (value: Buffer | null) => (value ? value.toString('hex') : null);
 
@@ -66,6 +74,8 @@ function toSummary(e: any) {
     legalEntityId: e.legal_entity_id,
     result: e.result,
     errorCode: e.error_code,
+    actorEmail: e.actor_email ?? null,
+    actorName: [e.actor_profile?.firstName, e.actor_profile?.lastName].filter(Boolean).join(' ') || null,
   };
 }
 
@@ -121,13 +131,18 @@ export async function auditRoutes(fastify: FastifyInstance) {
     if (q.fromDate) add('timestamp >= ?', q.fromDate);
     if (q.toDate) add('timestamp <= ?', q.toDate);
     if (q.correlationId) add('correlation_id = ?', q.correlationId);
+    if (q.actionKind === 'auth') add("action LIKE ?", 'auth.%');
+    else if (q.actionKind) add("action LIKE ?", `%.${q.actionKind}`);
     if (q.cursor) add('seq < (SELECT seq FROM audit_event WHERE id = ?)', q.cursor);
 
     params.push(q.limit + 1);
     const result = await fastify.pg.query(
-      `SELECT id, seq, timestamp, correlation_id, actor_type, actor_id, host(actor_ip) AS actor_ip,
-              action, subject_type, subject_id, tenant_id, legal_entity_id, result, error_code
-       FROM audit_event WHERE ${where} ORDER BY seq DESC LIMIT $${params.length}`,
+      `SELECT e.id, e.seq, e.timestamp, e.correlation_id, e.actor_type, e.actor_id, host(e.actor_ip) AS actor_ip,
+              e.action, e.subject_type, e.subject_id, e.tenant_id, e.legal_entity_id, e.result, e.error_code,
+              u.email AS actor_email, u.profile AS actor_profile
+       FROM (SELECT * FROM audit_event WHERE ${where} ORDER BY seq DESC LIMIT $${params.length}) e
+       ${ACTOR_JOIN}
+       ORDER BY e.seq DESC`,
       params
     );
     const events = result.rows.slice(0, q.limit);
@@ -172,9 +187,9 @@ export async function auditRoutes(fastify: FastifyInstance) {
   }, async (request: any) => {
     const { fromDate, toDate, format } = request.query;
     const result = await fastify.pg.query(
-      `SELECT *, host(actor_ip) AS actor_ip FROM audit_event
-       WHERE tenant_id = $1 AND timestamp >= $2 AND timestamp <= $3
-       ORDER BY seq ASC`,
+      `SELECT e.*, host(e.actor_ip) AS actor_ip, u.email AS actor_email, u.profile AS actor_profile FROM audit_event e ${ACTOR_JOIN}
+       WHERE e.tenant_id = $1 AND e.timestamp >= $2 AND e.timestamp <= $3
+       ORDER BY e.seq ASC`,
       [request.tenantContext!.tenantId, fromDate, toDate]
     );
     const events = result.rows.map(toDetail);
@@ -205,7 +220,8 @@ export async function auditRoutes(fastify: FastifyInstance) {
     preHandler: [requirePermission('audit.read')],
   }, async (request: any, reply: any) => {
     const result = await fastify.pg.query(
-      'SELECT *, host(actor_ip) AS actor_ip FROM audit_event WHERE id = $1 AND tenant_id = $2',
+      `SELECT e.*, host(e.actor_ip) AS actor_ip, u.email AS actor_email, u.profile AS actor_profile
+       FROM audit_event e ${ACTOR_JOIN} WHERE e.id = $1 AND e.tenant_id = $2`,
       [request.params.id, request.tenantContext!.tenantId]
     );
     if (result.rows.length === 0) {
