@@ -27,6 +27,48 @@ describe('parseRequest', () => {
   it('names the part of the request when the issue has no path', () => {
     expect(() => parseRequest(schema, undefined, 'query')).toThrow(/^query: /);
   });
+
+  const refused = (s: z.ZodType, value: unknown): RequestValidationError => {
+    try {
+      parseRequest(s, value);
+    } catch (error) {
+      return error as RequestValidationError;
+    }
+    throw new Error('accepted');
+  };
+
+  it('codes zod\'s own words so the web app can say them in the user\'s language', () => {
+    const s = z.object({
+      name: z.string().min(1), code: z.string().min(3).max(5), amount: z.number().min(0).max(10), email: z.string().email(),
+      kind: z.enum(['A', 'B']), id: z.string().uuid(), lines: z.array(z.string()).min(1), note: z.string(), count: z.number(),
+    }).strict();
+    const e = refused(s, { name: '', code: 'ab', amount: 11, email: 'x', kind: 'C', id: 'q', lines: [], count: 'one', extra: 1 });
+    expect(Object.fromEntries(e.issues.map((i) => [i.path, [i.code, i.details]]))).toEqual({
+      name: ['validation_required', undefined],
+      code: ['validation_too_short', { minimum: 3 }],
+      amount: ['validation_too_high', { maximum: 10 }],
+      email: ['validation_email', undefined],
+      kind: ['validation_choice', undefined],
+      id: ['validation_format', undefined],
+      lines: ['validation_too_few', { minimum: 1 }],
+      note: ['validation_required', undefined],
+      count: ['validation_type', undefined],
+      body: ['validation_unknown_field', { names: 'extra' }],
+    });
+    expect(refused(z.object({ code: z.string().max(2) }), { code: 'abc' }).issues[0]).toMatchObject({ code: 'validation_too_long', details: { maximum: 2 } });
+    expect(refused(z.object({ n: z.number().min(5) }), { n: 1 }).issues[0]).toMatchObject({ code: 'validation_too_low', details: { minimum: 5 } });
+  });
+
+  it('keeps a schema\'s own message as it is, without a code', () => {
+    const e = refused(z.object({ name: z.string().min(1, 'Say who it is for') }), { name: '' });
+    expect(e.issues[0]).toEqual({ path: 'name', message: 'Say who it is for' });
+    expect(e.reply()).toEqual({ error: 'name: Say who it is for', issues: e.issues });
+  });
+
+  it('puts the first issue\'s code and field at the top of the reply', () => {
+    const e = refused(z.object({ code: z.string().min(3) }), { code: 'a' });
+    expect(e.reply()).toMatchObject({ code: 'validation_too_short', details: { field: 'code', minimum: 3 } });
+  });
 });
 
 describe.skipIf(!integrationEnabled)('invalid requests', () => {
@@ -58,7 +100,9 @@ describe.skipIf(!integrationEnabled)('invalid requests', () => {
     expect(res.status).toBe(400);
     expect(typeof res.body.error).toBe('string');
     expect(res.body.issues.length).toBeGreaterThan(0);
-    expect(res.body.issues[0]).toEqual({ path: expect.any(String), message: expect.any(String) });
+    expect(res.body.issues[0]).toEqual({ path: expect.any(String), message: expect.any(String), code: expect.stringMatching(/^validation_/) });
+    expect(res.body.code).toBe(res.body.issues[0].code);
+    expect(res.body.details.field).toBe(res.body.issues[0].path);
   });
 
   it('answers a bad query or path with 400', async () => {

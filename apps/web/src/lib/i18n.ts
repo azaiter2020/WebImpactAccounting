@@ -3344,6 +3344,20 @@ const en = {
   'invacct.cogs': 'cost of sales',
   'invacct.sales': 'sales',
   'acctkind.revenue': 'a revenue account',
+  'err.validation_required': '{field}: a value is required',
+  'err.validation_type': '{field}: the value is of the wrong kind',
+  'err.validation_too_short': '{field}: give at least {minimum} characters',
+  'err.validation_too_long': '{field}: give at most {maximum} characters',
+  'err.validation_too_few': '{field}: give at least {minimum}',
+  'err.validation_too_many': '{field}: give at most {maximum}',
+  'err.validation_too_low': '{field}: must be at least {minimum}',
+  'err.validation_too_high': '{field}: must be at most {maximum}',
+  'err.validation_too_early': '{field}: must be on or after {minimum}',
+  'err.validation_too_late': '{field}: must be on or before {maximum}',
+  'err.validation_email': '{field}: not a valid email address',
+  'err.validation_format': '{field}: not in the right format',
+  'err.validation_choice': '{field}: not one of the allowed values',
+  'err.validation_unknown_field': 'Unknown field: {names}',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6645,6 +6659,20 @@ const ar: Record<MessageKey, string> = {
   'invacct.cogs': 'تكلفة المبيعات',
   'invacct.sales': 'المبيعات',
   'acctkind.revenue': 'من حسابات الإيرادات',
+  'err.validation_required': '{field}: القيمة مطلوبة',
+  'err.validation_type': '{field}: نوع القيمة غير صحيح',
+  'err.validation_too_short': '{field}: أدخل {minimum} أحرف على الأقل',
+  'err.validation_too_long': '{field}: أدخل {maximum} أحرف على الأكثر',
+  'err.validation_too_few': '{field}: أدخل {minimum} على الأقل',
+  'err.validation_too_many': '{field}: أدخل {maximum} على الأكثر',
+  'err.validation_too_low': '{field}: يجب ألا تقل القيمة عن {minimum}',
+  'err.validation_too_high': '{field}: يجب ألا تزيد القيمة على {maximum}',
+  'err.validation_too_early': '{field}: يجب أن يكون في {minimum} أو بعده',
+  'err.validation_too_late': '{field}: يجب أن يكون في {maximum} أو قبله',
+  'err.validation_email': '{field}: عنوان بريد إلكتروني غير صالح',
+  'err.validation_format': '{field}: الصيغة غير صحيحة',
+  'err.validation_choice': '{field}: ليست من القيم المسموح بها',
+  'err.validation_unknown_field': 'حقل غير معروف: {names}',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

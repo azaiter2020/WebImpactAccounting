@@ -17,6 +17,17 @@ describe('API errors', () => {
     expect((await readApiError(reply(502, 'Bad gateway'), 'Unable to save')).message).toBe('Unable to save');
   });
 
+  it('shows a coded validation issue in the user language, and a schema message as it is', async () => {
+    const coded = await readApiError(reply(400, {
+      error: 'code: Too small: expected string to have >=3 characters', code: 'validation_too_short', details: { field: 'code', minimum: 3 },
+      issues: [{ path: 'code', message: 'Too small: expected string to have >=3 characters', code: 'validation_too_short' }],
+    }), 'fallback');
+    expect(errorText(coded, en, 'f')).toBe('code: give at least 3 characters');
+    expect(errorText(coded, ar, 'f')).toBe('code: أدخل 3 أحرف على الأقل');
+    const own = await readApiError(reply(400, { error: 'reason: Say why the step does not apply', issues: [{ path: 'reason', message: 'Say why the step does not apply' }] }), 'fallback');
+    expect(errorText(own, ar, 'f')).toBe('Say why the step does not apply');
+  });
+
   it('shows a known code in the user language, with its details', () => {
     const e = new ApiError('A company can have at most 20 webhooks', 'webhook_limit', { limit: 20 });
     expect(errorText(e, en, 'fallback')).toBe('A company can have at most 20 webhooks');

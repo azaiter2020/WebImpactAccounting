@@ -43,6 +43,8 @@ describe('API refusal codes', () => {
     for (const m of text.matchAll(/^\s+(endpoint_[a-z_]+): '/gm)) codes.add(m[1]!);
     for (const m of text.matchAll(/, code: '([a-z][a-z0-9_]+)' \}/g)) codes.add(m[1]!);
     for (const m of text.matchAll(/\bcode: '([a-z]+_[a-z0-9_]+)', details/g)) codes.add(m[1]!);
+    // Validation issues (utils/request-validation.ts): { code: 'validation_x' }
+    for (const m of text.matchAll(/\{ code: '(validation_[a-z_]+)'/g)) codes.add(m[1]!);
   }
 
   it('finds the codes', () => {
@@ -51,6 +53,7 @@ describe('API refusal codes', () => {
     expect(codes.has('line_account_blocked')).toBe(true);
     expect(codes.has('endpoint_private')).toBe(true);
     expect(codes.has('stock_insufficient')).toBe(true);
+    expect(codes.has('validation_too_short')).toBe(true);
   });
 
   it('has English and Arabic words for each', () => {

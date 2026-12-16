@@ -28,7 +28,7 @@ import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 import { databaseRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
-import { RequestValidationError } from './utils/request-validation.js';
+import { RequestValidationError, validationIssue } from './utils/request-validation.js';
 import {
   BUSINESS_COUNTS_SQL, RequestMetrics, businessFamilies, cachedReader, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed,
   type BusinessCount, type Family,
@@ -180,16 +180,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // A route's zod schema (validatorCompiler) refused the request: answer as parseRequest does.
     if (hasZodFastifySchemaValidationErrors(error)) {
       const part = (error as { validationContext?: string }).validationContext ?? 'body';
-      const invalid = new RequestValidationError(error.validation.map((issue) => ({
-        path: issue.instancePath.replace(/^\//, '').replace(/\//g, '.') || part,
-        message: issue.message ?? 'Invalid value',
-      })));
-      reply.code(400).send({ error: invalid.message, issues: invalid.issues });
+      const invalid = new RequestValidationError(error.validation.map((issue) => validationIssue(
+        issue.instancePath.replace(/^\//, '').replace(/\//g, '.') || part,
+        issue.keyword, issue.message ?? 'Invalid value', (issue.params ?? {}) as Record<string, unknown>,
+      )));
+      reply.code(400).send(invalid.reply());
       return;
     }
     // parseRequest: the request did not match its schema.
     if (error instanceof RequestValidationError) {
-      reply.code(400).send({ error: error.message, issues: error.issues });
+      reply.code(400).send(error.reply());
       return;
     }
     // Refusals the database raises itself, by SQLSTATE, answered with a code and the
