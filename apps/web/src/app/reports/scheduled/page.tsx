@@ -24,7 +24,7 @@ const STATEMENT_LABEL: Record<Statement, string> = {
 
 type Form = {
   statement: Statement; name: string; every: Timing['every']; weekday: number; day: number; time: string;
-  timezone: string; recipients: string;
+  timezone: string; recipients: string; attachCsv: boolean;
   /** Editing a schedule whose cron the screen has no words for: kept unless the time is changed. */
   customCron: string | null;
 };
@@ -77,7 +77,7 @@ export default function ScheduledReportsPage() {
     if (!schedule) {
       setEditor({ editing: null, form: {
         statement: 'balance-sheet', name: '', every: 'week', weekday: 1, day: 1, time: '07:00',
-        timezone: browserTimeZone(), recipients: session?.user?.email ?? '', customCron: null,
+        timezone: browserTimeZone(), recipients: session?.user?.email ?? '', attachCsv: false, customCron: null,
       } });
       return;
     }
@@ -92,6 +92,7 @@ export default function ScheduledReportsPage() {
       time: timing ? `${String(timing.hour).padStart(2, '0')}:${String(timing.minute).padStart(2, '0')}` : '07:00',
       timezone: schedule.timezone,
       recipients: schedule.recipients.join(', '),
+      attachCsv: schedule.attachCsv === true,
       customCron: timing ? null : schedule.cronExpression,
     } });
   }
@@ -112,6 +113,7 @@ export default function ScheduledReportsPage() {
         cronExpression: form.customCron ?? cronFor(timingFromForm(form)),
         timezone: form.timezone.trim(),
         recipients: parseRecipients(form.recipients),
+        attachCsv: form.attachCsv,
       };
       let said: string;
       if (editing) {
@@ -220,6 +222,12 @@ export default function ScheduledReportsPage() {
                 <textarea id="sc-to" dir="ltr" rows={2} value={form.recipients} onChange={(e) => set('recipients', e.target.value)} />
                 <span className="note">{t('sched.recipientsNote')}</span>
               </div>
+              <div className="field full">
+                <label className="check-label">
+                  <input type="checkbox" checked={form.attachCsv} onChange={(e) => set('attachCsv', e.target.checked)} /> {t('sched.attachCsv')}
+                </label>
+                <span className="note">{t('sched.attachCsvNote')}</span>
+              </div>
               <div className="actions">
                 <button type="button" className="button secondary" onClick={() => setEditor(null)}>{t('sched.cancel')}</button>
                 <button type="submit" className="button" disabled={busy}>{busy ? t('sched.saving') : editor.editing ? t('sched.save') : t('sched.add')}</button>
@@ -252,7 +260,8 @@ export default function ScheduledReportsPage() {
                         <td>{d ? (definitionStatement(d) ? statementName(definitionStatement(d)) : d.name) : '—'}</td>
                         <td>{describeTiming(s.cronExpression, locale)}<span className="secondary-name" dir="ltr">{s.timezone}</span></td>
                         <td className="recipients-cell">{s.recipients.length === 0 ? <span className="muted">{t('sched.noRecipients')}</span>
-                          : s.recipients.map((r) => <bdi key={r} dir="ltr">{r}</bdi>)}</td>
+                          : s.recipients.map((r) => <bdi key={r} dir="ltr">{r}</bdi>)}
+                          {s.attachCsv && s.recipients.length > 0 && <span className="tag info">{t('sched.csvTag')}</span>}</td>
                         <td>{s.isActive ? <bdi dir="ltr">{when(s.nextRunAt)}</bdi> : '—'}</td>
                         <td><bdi dir="ltr">{when(s.lastRunAt)}</bdi></td>
                         <td>

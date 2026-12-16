@@ -1,7 +1,9 @@
 import { CronExpressionParser } from 'cron-parser';
 import type { FastifyInstance } from 'fastify';
 import { usersWithPermission } from '../notifications/notify.js';
-import { appUrl } from '../../services/email.js';
+import { Buffer } from 'node:buffer';
+import { appUrl, type EmailAttachment } from '../../services/email.js';
+import { statementCsv, statementCsvName } from './statement-csv.js';
 import { statementRunProblem, type DefinitionSnapshot } from './management-report-run.js';
 
 /**
@@ -55,7 +57,8 @@ export async function recipientProblem(fastify: FastifyInstance, tenantId: strin
 /**
  * Emails a finished scheduled run to its schedule's recipients (those still
  * allowed to read reports): that it is ready, with a link to the saved runs, or
- * why it failed. The figures stay in the app. Once per run: returns how many
+ * why it failed. The figures stay in the app unless the schedule asks for them as
+ * a CSV file (attach_csv), built from the run's saved statement. Once per run: returns how many
  * emails were queued (0 for a run not from a schedule, or one already emailed).
  */
 export async function emailScheduledRun(fastify: FastifyInstance, runId: string, tenantId: string, link = appUrl()): Promise<number> {
@@ -64,11 +67,13 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
      FROM report_schedule s
      WHERE r.id = $1 AND r.tenant_id = $2 AND s.id = r.schedule_id AND r.emailed_at IS NULL
        AND r.status IN ('COMPLETED', 'FAILED') AND jsonb_array_length(s.recipients) > 0
-     RETURNING r.status, r.error_message, r.completed_at, r.definition_snapshot->>'name' AS report, s.name AS schedule, s.recipients`,
+     RETURNING r.status, r.error_message, r.completed_at, r.definition_snapshot->>'name' AS report, s.name AS schedule, s.recipients,
+               s.attach_csv, r.statement_run_id`,
     [runId, tenantId]
   );
   const run = claimed.rows[0] as {
     status: string; error_message: string | null; completed_at: Date | null; report: string | null; schedule: string; recipients: string[];
+    attach_csv: boolean; statement_run_id: string | null;
   } | undefined;
   if (!run) return 0;
   const readers = await reportReaders(fastify, tenantId, run.recipients);
@@ -76,6 +81,9 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
   const report = run.report ?? run.schedule;
   const at = (run.completed_at ? new Date(run.completed_at) : new Date()).toISOString().slice(0, 16).replace('T', ' ');
   const ok = run.status === 'COMPLETED';
+  const attachment = ok && run.attach_csv && run.statement_run_id
+    ? await statementAttachment(fastify, run.statement_run_id, tenantId, report)
+    : null;
   const subject = ok ? `Report ready: ${report}` : `Report failed: ${report}`;
   const body = [
     ok
@@ -83,16 +91,40 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
       : `The scheduled report "${run.schedule}" (${report}) could not run at ${at} UTC: ${run.error_message ?? 'no reason was recorded'}.`,
     '',
     ok ? `Open it in Impact ERP: ${link.replace(/\/+$/, '')}/reports/custom` : 'Check the schedule and its report in Impact ERP.',
+    ...(attachment === null ? [] : attachment === 'too_large'
+      ? ['', 'The figures are too large to attach: open the run in Impact ERP.']
+      : ['', `The figures are attached as a CSV file (${attachment.filename}).`]),
     '',
     'You get this email because you are on the schedule\'s recipient list.',
   ].join('\n');
   const queued = await fastify.pg.system.query(
-    `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text)
-     SELECT $1, u.id, $2, u.email, $3, $4 FROM "user" u WHERE u.id = ANY($5::uuid[])
+    `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
+     SELECT $1, u.id, $2, u.email, $3, $4, $6::jsonb FROM "user" u WHERE u.id = ANY($5::uuid[])
      RETURNING id`,
-    [tenantId, SCHEDULED_RUN_EMAIL, subject, body, [...readers.values()]]
+    [tenantId, SCHEDULED_RUN_EMAIL, subject, body, [...readers.values()],
+      attachment && attachment !== 'too_large' ? JSON.stringify([attachment]) : null]
   );
   return queued.rows.length;
+}
+
+/** Largest CSV attached to a scheduled report email; a bigger one is left in the app. */
+export const MAX_ATTACHMENT_BYTES = 2_000_000;
+
+/** The run's saved statement as a CSV attachment, 'too_large', or null when the statement is gone. */
+async function statementAttachment(
+  fastify: FastifyInstance, statementRunId: string, tenantId: string, report: string
+): Promise<EmailAttachment | 'too_large' | null> {
+  const found = await fastify.pg.system.query(
+    `SELECT sr.output, sr.currency, le.name AS company
+       FROM statement_run sr JOIN legal_entity le ON le.id = sr.legal_entity_id
+      WHERE sr.id = $1 AND sr.tenant_id = $2`,
+    [statementRunId, tenantId]
+  );
+  const row = found.rows[0] as { output: Record<string, unknown>; currency: string; company: string } | undefined;
+  if (!row) return null;
+  const csv = statementCsv(row.output, { report, company: row.company, currency: row.currency });
+  if (Buffer.byteLength(csv, 'utf8') > MAX_ATTACHMENT_BYTES) return 'too_large';
+  return { filename: statementCsvName(report, row.output), contentType: 'text/csv; charset=utf-8', contentBase64: Buffer.from(csv, 'utf8').toString('base64') };
 }
 
 export function validTimeZone(tz: string): boolean {

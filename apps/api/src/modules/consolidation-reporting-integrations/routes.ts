@@ -75,6 +75,8 @@ const ReportScheduleSchema = z.object({
   parameters: z.record(z.string(), z.unknown()).default({}),
   deliveryFormat: z.enum(['PDF', 'CSV', 'XLSX', 'JSON']).default('PDF'),
   recipients: z.array(z.string().trim().email()).max(50).default([]),
+  /** Email the figures as a CSV file with each run (off: the email only says the run is ready). */
+  attachCsv: z.boolean().default(false),
 });
 
 /** A field left out stays. */
@@ -85,6 +87,7 @@ const ReportScheduleUpdateSchema = z.object({
   parameters: z.record(z.string(), z.unknown()).optional(),
   /** Members of the company who may read reports; [] emails no one. */
   recipients: z.array(z.string().trim().email()).max(50).optional(),
+  attachCsv: z.boolean().optional(),
   isActive: z.boolean().optional(),
 }).strict();
 
@@ -585,16 +588,16 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
   }
 
-  const SCHEDULE_COLUMNS = `id, report_definition_id, name, cron_expression, timezone, parameters, delivery_format, recipients,
+  const SCHEDULE_COLUMNS = `id, report_definition_id, name, cron_expression, timezone, parameters, delivery_format, recipients, attach_csv,
     is_active, last_run_at, next_run_at, last_error, created_by, created_at, updated_at`;
   type ScheduleRow = {
     id: string; report_definition_id: string; name: string; cron_expression: string; timezone: string;
-    parameters: Record<string, unknown>; delivery_format: string; recipients: string[]; is_active: boolean;
+    parameters: Record<string, unknown>; delivery_format: string; recipients: string[]; attach_csv: boolean; is_active: boolean;
     last_run_at: Date | null; next_run_at: Date | null; last_error: string | null; created_by: string; created_at: Date;
   };
   const scheduleBody = (s: ScheduleRow) => ({
     id: s.id, reportDefinitionId: s.report_definition_id, name: s.name, cronExpression: s.cron_expression, timezone: s.timezone,
-    parameters: s.parameters, deliveryFormat: s.delivery_format, recipients: s.recipients, isActive: s.is_active,
+    parameters: s.parameters, deliveryFormat: s.delivery_format, recipients: s.recipients, attachCsv: s.attach_csv, isActive: s.is_active,
     lastRunAt: s.last_run_at ? new Date(s.last_run_at).toISOString() : null,
     nextRunAt: s.next_run_at ? new Date(s.next_run_at).toISOString() : null,
     lastError: s.last_error, createdBy: s.created_by, createdAt: new Date(s.created_at).toISOString(),
@@ -620,8 +623,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const result = await fastify.pg.query(
         `INSERT INTO report_schedule (
           tenant_id, report_definition_id, name, cron_expression, timezone,
-          parameters, delivery_format, recipients, is_active, next_run_at, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10)
+          parameters, delivery_format, recipients, is_active, next_run_at, created_by, attach_csv
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11)
         RETURNING ${SCHEDULE_COLUMNS}`,
         [
           tenantId, body.reportDefinitionId,
@@ -629,6 +632,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
           body.deliveryFormat, JSON.stringify(normalRecipients(body.recipients)),
           nextRunAt(body.cronExpression, body.timezone, new Date()),
           request.tenantContext.userId,
+          body.attachCsv,
         ]
       );
       reply.code(201).send(scheduleBody(result.rows[0]));
@@ -690,6 +694,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
       const reactivated = active && !current.is_active;
       const result = await fastify.pg.query(
         `UPDATE report_schedule SET name = $3, cron_expression = $4, timezone = $5, parameters = $6, is_active = $7, recipients = $12,
+           attach_csv = COALESCE($13, attach_csv),
            next_run_at = CASE WHEN NOT $7 THEN next_run_at WHEN $8 THEN $9::timestamptz ELSE next_run_at END,
            last_error = CASE WHEN $10 THEN NULL ELSE last_error END,
            created_by = CASE WHEN $10 THEN $11::uuid ELSE created_by END,
@@ -698,7 +703,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
          RETURNING ${SCHEDULE_COLUMNS}`,
         [scheduleId, tenantId, change.name ?? current.name, cron, timezone, JSON.stringify(parameters), active,
           retimed, retimed ? nextRunAt(cron, timezone, new Date()) : null, reactivated, request.tenantContext.userId,
-          JSON.stringify(recipients)]
+          JSON.stringify(recipients), change.attachCsv ?? null]
       );
       reply.send(scheduleBody(result.rows[0]));
     }

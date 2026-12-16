@@ -66,6 +66,15 @@ describe('report definitions', () => {
     });
   });
 
+  it('sends whether to attach the figures as a CSV file', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, { id: 's1', attachCsv: true }));
+    await updateSchedule('tok', 's1', { attachCsv: true }, fetcher as unknown as typeof fetch);
+    const [url, init] = fetcher.mock.calls[0] as [string, { method: string; body: string }];
+    expect(url).toBe('/api/v1/reports/schedules/s1');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ attachCsv: true });
+  });
+
   it('passes on the API refusal', async () => {
     const fetcher = (async () => reply(400, { error: 'Reports are emailed only to members of this company who may read reports: x@y.z is not' })) as unknown as typeof fetch;
     await expect(updateSchedule('tok', 's1', { recipients: ['x@y.z'] }, fetcher)).rejects.toThrow('x@y.z is not');

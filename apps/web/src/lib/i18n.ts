@@ -2688,7 +2688,7 @@ const en = {
   'sched.timezone': 'Time zone',
   'sched.timezoneNote': 'An IANA name such as Asia/Beirut or UTC. The time above is read in it.',
   'sched.recipients': 'Email when ready',
-  'sched.recipientsNote': 'Addresses of people in this company who may read reports, separated by commas. The email says the report is ready, with a link; the figures stay in the app.',
+  'sched.recipientsNote': 'Addresses of people in this company who may read reports, separated by commas. The email says the report is ready, with a link.',
   'sched.cancel': 'Cancel',
   'sched.saving': 'Saving…',
   'sched.save': 'Save changes',
@@ -2768,6 +2768,9 @@ const en = {
   'dev.none': 'No other device is signed in.',
   'dev.loadErr': 'Unable to load your signed-in devices',
   'dev.endErr': 'Unable to sign that device out',
+  'sched.attachCsv': 'Attach the figures as a CSV file',
+  'sched.attachCsvNote': 'Off: the email only says the report is ready, and the figures stay in the app. On: anyone the email is forwarded to can read them.',
+  'sched.csvTag': 'CSV attached',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -5413,7 +5416,7 @@ const ar: Record<MessageKey, string> = {
   'sched.timezone': 'المنطقة الزمنية',
   'sched.timezoneNote': 'اسم IANA مثل Asia/Beirut أو UTC. تُقرأ الساعة أعلاه بحسبها.',
   'sched.recipients': 'إرسال بريد عند الجاهزية إلى',
-  'sched.recipientsNote': 'عناوين أشخاص في هذه الشركة يحق لهم الاطلاع على التقارير، مفصولة بفواصل. يقول البريد إن التقرير جاهز مع رابط؛ وتبقى الأرقام داخل التطبيق.',
+  'sched.recipientsNote': 'عناوين أشخاص في هذه الشركة يحق لهم الاطلاع على التقارير، مفصولة بفواصل. يقول البريد إن التقرير جاهز مع رابط.',
   'sched.cancel': 'إلغاء',
   'sched.saving': 'جارٍ الحفظ…',
   'sched.save': 'حفظ التغييرات',
@@ -5493,6 +5496,9 @@ const ar: Record<MessageKey, string> = {
   'dev.none': 'لا يوجد جهاز آخر مسجَّل الدخول.',
   'dev.loadErr': 'تعذّر تحميل الأجهزة المسجَّل الدخول منها',
   'dev.endErr': 'تعذّر تسجيل خروج ذلك الجهاز',
+  'sched.attachCsv': 'إرفاق الأرقام بملف CSV',
+  'sched.attachCsvNote': 'عند الإيقاف: يكتفي البريد بالإعلام بجاهزية التقرير وتبقى الأرقام داخل التطبيق. عند التشغيل: يستطيع قراءتها كل من يُعاد إليه توجيه البريد.',
+  'sched.csvTag': 'مرفق CSV',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

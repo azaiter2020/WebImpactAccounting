@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { FastifyInstance } from 'fastify';
 /**
  * Email delivery from the email_message outbox (migration 20261208180000).
@@ -11,10 +12,18 @@ import type { FastifyInstance } from 'fastify';
  */
 import { getEnv, type Env } from '../config/index.js';
 
+export interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  contentBase64: string;
+}
+
 export interface OutgoingEmail {
   to: string;
   subject: string;
   text: string;
+  /** Files sent with it (email_message.attachments), removed from the outbox once sent or given up on. */
+  attachments?: EmailAttachment[];
 }
 
 export interface EmailTransport {
@@ -59,7 +68,9 @@ export function logTransport(log: { info: (obj: object, msg: string) => void }):
   return {
     name: 'log',
     async send(email) {
-      log.info({ to: email.to, subject: email.subject, text: email.text }, 'Email (MAIL_TRANSPORT=log: not sent)');
+      // Attachments by name and size only: their content stays out of the log.
+      const files = (email.attachments ?? []).map((a) => ({ filename: a.filename, bytes: Buffer.byteLength(a.contentBase64, 'base64') }));
+      log.info({ to: email.to, subject: email.subject, text: email.text, ...(files.length ? { attachments: files } : {}) }, 'Email (MAIL_TRANSPORT=log: not sent)');
     },
   };
 }
@@ -80,7 +91,12 @@ export async function smtpTransport(smtpUrl: string): Promise<EmailTransport> {
   return {
     name: 'smtp',
     async send(email) {
-      await transporter.sendMail({ from: email.from, to: email.to, subject: email.subject, text: email.text });
+      await transporter.sendMail({
+        from: email.from, to: email.to, subject: email.subject, text: email.text,
+        ...(email.attachments?.length
+          ? { attachments: email.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, content: Buffer.from(a.contentBase64, 'base64') })) }
+          : {}),
+      });
     },
   };
 }
@@ -147,15 +163,19 @@ export async function deliverPendingEmails(
      )
      UPDATE email_message e SET attempts = e.attempts + 1, next_attempt_at = now() + make_interval(mins => $3), updated_at = now()
      FROM due WHERE e.id = due.id
-     RETURNING e.id, e.to_address, e.subject, e.body_text, e.attempts`,
+     RETURNING e.id, e.to_address, e.subject, e.body_text, e.attachments, e.attempts`,
     [options.tenantId ?? null, options.limit ?? BATCH, CLAIM_MINUTES]
   );
 
   for (const email of claimed.rows) {
     try {
-      await transport.send({ from, to: email.to_address, subject: email.subject, text: email.body_text });
+      await transport.send({
+        from, to: email.to_address, subject: email.subject, text: email.body_text,
+        ...(Array.isArray(email.attachments) && email.attachments.length ? { attachments: email.attachments } : {}),
+      });
       await db.query(
         `UPDATE email_message SET status = 'SENT', sent_at = now(), delivered_via = $2, last_error = NULL, updated_at = now(),
+           attachments = NULL,
            body_text = CASE WHEN kind = ANY($3::text[]) THEN $4 ELSE body_text END
          WHERE id = $1`,
         [email.id, transport.name, SECRET_EMAIL_KINDS, BLANKED]
@@ -167,7 +187,8 @@ export async function deliverPendingEmails(
       await db.query(
         `UPDATE email_message SET status = $2::text, last_error = $3, updated_at = now(),
            next_attempt_at = now() + make_interval(mins => $4),
-           body_text = CASE WHEN $2::text = 'FAILED' AND kind = ANY($5::text[]) THEN $6 ELSE body_text END
+           body_text = CASE WHEN $2::text = 'FAILED' AND kind = ANY($5::text[]) THEN $6 ELSE body_text END,
+           attachments = CASE WHEN $2::text = 'FAILED' THEN NULL ELSE attachments END
          WHERE id = $1`,
         [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts), SECRET_EMAIL_KINDS, BLANKED]
       );

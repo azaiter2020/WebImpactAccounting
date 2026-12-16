@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -204,6 +205,50 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       const status = await data.owner.query(
         `SELECT status FROM email_message WHERE tenant_id = $1 AND user_id = $2 AND kind = 'report_schedule_run' ORDER BY created_at DESC LIMIT 1`, [T.tenantId, admin.id]);
       expect(status.rows[0].status).toBe('SENT');
+      await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+    });
+
+    it('attaches the figures as a CSV file only when the schedule asks, and keeps them out of the audit trail', async () => {
+      const made = await schedule({ cronExpression: '30 10 * * *', recipients: [admin.email], attachCsv: true });
+      expect(made.status).toBe(201);
+      expect(made.body.attachCsv).toBe(true);
+      const off = await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { attachCsv: false } });
+      expect(off.body.attachCsv).toBe(false);
+      const on = await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { attachCsv: true } });
+      expect(on.body.attachCsv).toBe(true);
+
+      const results = await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
+      const runId = results.find((r) => r.scheduleId === made.body.id)!.runId!;
+      expect((await finished(runId)).status).toBe('COMPLETED');
+      // Email it again here (the worker already did), so the row is read before any worker sends it.
+      await data.owner.query('UPDATE report_run SET emailed_at = NULL WHERE id = $1', [runId]);
+      expect(await emailScheduledRun(app, runId, T.tenantId)).toBe(1);
+      const row = (await data.owner.query(
+        `SELECT id, body_text, attachments FROM email_message WHERE tenant_id = $1 AND user_id = $2 AND kind = 'report_schedule_run'
+          ORDER BY created_at DESC LIMIT 1`, [T.tenantId, admin.id])).rows[0];
+      expect(row.body_text).toContain('The figures are attached as a CSV file (Daily balance sheet ');
+      expect(row.attachments).toHaveLength(1);
+      {
+        const [file] = row.attachments;
+        expect(file.filename).toMatch(/^Daily balance sheet \d{4}-\d{2}-\d{2}\.csv$/);
+        expect(file.contentType).toBe('text/csv; charset=utf-8');
+        const csv = Buffer.from(file.contentBase64, 'base64').toString('utf8');
+        expect(csv.startsWith('\uFEFFReport,Daily balance sheet\r\nCompany,')).toBe(true);
+        expect(csv).toContain('Section,Code,Line,Amount');
+        expect(csv).toContain('Total liabilities and equity');
+      }
+      const audited = (await data.owner.query(
+        `SELECT after_state ->> 'attachments' AS files FROM audit_event WHERE subject_type = 'email_message' AND subject_id = $1 ORDER BY timestamp LIMIT 1`,
+        [row.id])).rows[0];
+      expect(audited.files).toBe('[REDACTED]');
+
+      // Sent with the file, then the outbox lets it go. (A dev server's worker may send it first.)
+      const got: Array<{ filename: string }> = [];
+      const transport: EmailTransport = { name: 'test', send: async (email) => { got.push(...(email.attachments ?? [])); } };
+      await deliverPendingEmails(app, transport, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+      if (got.length) expect(got.map((f) => f.filename)).toContain(row.attachments[0].filename);
+      const after = (await data.owner.query('SELECT status, attachments FROM email_message WHERE id = $1', [row.id])).rows[0];
+      expect(after).toEqual({ status: 'SENT', attachments: null });
       await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
     });
 

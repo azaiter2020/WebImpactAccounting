@@ -21,6 +21,8 @@ export type ReportDefinition = {
 export type Schedule = {
   id: string; reportDefinitionId: string; name: string; cronExpression: string; timezone: string;
   parameters: Record<string, unknown>; recipients: string[]; isActive: boolean;
+  /** Each run's email carries the figures as a CSV file. */
+  attachCsv?: boolean;
   lastRunAt: string | null; nextRunAt: string | null; lastError: string | null; createdBy: string;
 };
 export type ReportRun = {
@@ -145,7 +147,7 @@ export async function definitionFor(
   return made.id;
 }
 
-export type ScheduleInput = { name: string; cronExpression: string; timezone: string; recipients: string[] };
+export type ScheduleInput = { name: string; cronExpression: string; timezone: string; recipients: string[]; attachCsv: boolean };
 
 export const createSchedule = (token: string, reportDefinitionId: string, input: ScheduleInput, fetcher: Fetch = fetch) =>
   send<Schedule>(fetcher, '/api/v1/reports/schedules', token, 'Unable to schedule the report', 'POST', { reportDefinitionId, ...input });
