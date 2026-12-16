@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
+  RACE_RETRY_MS, SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
   tokenExpiry, userInitials, userName, type Session,
 } from './session';
 
@@ -51,6 +51,21 @@ describe('signing in', () => {
     await expect(refreshSession({ ...session, refreshable: false }, fetcher)).rejects.toThrow('cannot be refreshed');
     await expect(refreshSession(session, vi.fn().mockImplementation(async () => reply(401, { error: 'Invalid refresh token' }))))
       .rejects.toThrow('Invalid refresh token');
+  });
+
+  it('tries once more when another tab refreshed with the same cookie a moment before', async () => {
+    const fetcher = vi.fn()
+      .mockImplementationOnce(async () => reply(409, { error: 'Your session was just refreshed: try again', retry: true }))
+      .mockImplementationOnce(async () => reply(200, { accessToken: 'at3' }));
+    const pause = vi.fn().mockResolvedValue(undefined);
+    expect(await refreshSession(session, fetcher, pause)).toEqual({ ...session, accessToken: 'at3' });
+    expect(pause).toHaveBeenCalledWith(RACE_RETRY_MS);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    // Only once: a second race ends the session like any refused refresh.
+    const twice = vi.fn().mockImplementation(async () => reply(409, { error: 'Your session was just refreshed: try again', retry: true }));
+    await expect(refreshSession(session, twice, pause)).rejects.toThrow('try again');
+    expect(twice).toHaveBeenCalledTimes(2);
   });
 
   it('signs out on the server, unless the token came from the environment', async () => {

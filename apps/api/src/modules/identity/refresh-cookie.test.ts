@@ -81,7 +81,14 @@ describe.skipIf(!integrationEnabled)('signing in with the refresh token in a coo
     expect(second).not.toBe('');
     expect(second).not.toBe(first);
 
-    // The superseded cookie is refused, and removed.
+    // Straight after, the superseded cookie is a tab that raced the refresh: try again, and
+    // leave the browser's new cookie alone.
+    const raced = await post('/refresh', { body: {}, headers: { ...COOKIE_MODE, cookie: `impact_refresh=${first}` } });
+    expect(raced.statusCode).toBe(409);
+    expect(raced.headers['set-cookie']).toBeUndefined();
+
+    // Later it is refused, and removed.
+    await data.owner.query("UPDATE user_session SET rotated_at = now() - interval '1 minute' WHERE refresh_token_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')", [second]);
     const reused = await post('/refresh', { body: {}, headers: { ...COOKIE_MODE, cookie: `impact_refresh=${first}` } });
     expect(reused.statusCode).toBe(401);
     expect(setCookie(reused)).toMatch(/^impact_refresh=; .*Max-Age=0/);

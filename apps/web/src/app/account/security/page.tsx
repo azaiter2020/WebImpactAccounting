@@ -6,11 +6,12 @@ import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { useSession } from '../../../components/SessionProvider';
 import { Sidebar } from '../../../components/Sidebar';
+import { SignedInDevices } from '../../../components/SignedInDevices';
+import { localTime as when } from '../../../lib/devices';
 import {
   addKey, confirmApp, createKey, getMfaStatus, groupedKey, keyOptions, keysSupported, removeApp, removeKey, startApp, turnOff, type MfaStatus,
 } from '../../../lib/webauthn';
 
-const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : '');
 
 /** A change that asks for the password again before it is made. */
 type Pending = { kind: 'key'; id: string; name: string } | { kind: 'app' } | { kind: 'off' };
@@ -321,6 +322,8 @@ export default function SecurityPage() {
             </section>
           </>
         )}
+
+        {session?.user && token && <SignedInDevices token={token} />}
       </main>
     </div>
   );

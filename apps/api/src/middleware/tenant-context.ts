@@ -14,7 +14,7 @@ export interface TenantContext {
 declare module 'fastify' {
   interface FastifyRequest {
     tenantContext?: TenantContext;
-    user?: { userId: UUID; tenantId: UUID; entityId: UUID | null; roles: string[]; permissions: string[]; email: string; mfaVerified: boolean; passwordChangeRequired?: boolean };
+    user?: { userId: UUID; tenantId: UUID; entityId: UUID | null; roles: string[]; permissions: string[]; email: string; mfaVerified: boolean; passwordChangeRequired?: boolean; sessionId?: string };
   }
   interface FastifyInstance {
     authenticateToken: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
@@ -72,9 +72,9 @@ export async function requireCurrentAccess(request: FastifyRequest, reply: Fasti
 
 async function checkAccess(
   request: FastifyRequest, reply: FastifyReply, db: Queryable,
-  user: { userId: string; tenantId: string; passwordChangeRequired?: boolean }
+  user: { userId: string; tenantId: string; passwordChangeRequired?: boolean; sessionId?: string }
 ): Promise<void> {
-  const access = await currentAccess(db, user.userId, user.tenantId, user.passwordChangeRequired === true);
+  const access = await currentAccess(db, user.userId, user.tenantId, user.passwordChangeRequired === true, user.sessionId ?? null);
   if ('problem' in access) {
     reply.code(401).send({ error: access.problem, sessionEnded: true });
     throw new RequestAnswered('Session ended');
@@ -93,22 +93,27 @@ const accessChecked = new WeakSet<FastifyRequest>();
  * The same rules as when tokens are issued (resolveSessionClaims): an ACTIVE, unexpired membership of an ACTIVE tenant
  * and an ACTIVE user. A password reset after the token was issued also ends it (the
  * reset sets password_change_required; a token issued since then carries pwd_change).
+ * A token for a signed-in device (sid) stops working once that session ends: signed out,
+ * ended from another device, a password change or reset.
  * Runs on the request's tenant-scoped connection (RLS keeps it to this tenant), or for
  * platform routes on the owner connection, scoped by the explicit tenant id.
  */
 async function currentAccess(
-  db: Queryable, userId: string, tenantId: string, tokenRequiresChange: boolean
+  db: Queryable, userId: string, tenantId: string, tokenRequiresChange: boolean, sessionId: string | null
 ): Promise<Grants | { problem: string }> {
   const result = await db.query(
     `SELECT ${grantColumns('$1', '$2')},
        u.status AS user_status, u.password_change_required,
        m.status AS membership_status, (m.expires_at IS NULL OR m.expires_at > NOW()) AS membership_current,
-       t.status AS tenant_status
+       t.status AS tenant_status,
+       ($3::uuid IS NULL OR EXISTS (
+         SELECT 1 FROM user_session s
+          WHERE s.id = $3::uuid AND s.user_id = u.id AND s.ended_at IS NULL AND s.expires_at > now())) AS session_live
      FROM "user" u
      LEFT JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2
      LEFT JOIN tenant t ON t.id = m.tenant_id
      WHERE u.id = $1`,
-    [userId, tenantId]
+    [userId, tenantId, sessionId]
   );
   const row = result.rows[0];
   if (!row || row.membership_status !== 'ACTIVE' || !row.membership_current || row.tenant_status !== 'ACTIVE') {
@@ -116,6 +121,7 @@ async function currentAccess(
   }
   if (row.user_status !== 'ACTIVE') return { problem: 'Your account is not active' };
   if (row.password_change_required && !tokenRequiresChange) return { problem: 'Your password was reset: sign in again' };
+  if (!row.session_live) return { problem: 'You were signed out on this device' };
   return { roles: row.roles, permissions: row.permissions };
 }
 

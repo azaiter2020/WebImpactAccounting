@@ -15,10 +15,13 @@ import {
   hashRecoveryCode,
 } from '../../utils/totp.js';
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
+import { checkRefreshToken, deviceOf, endSessions, rotateSession, sessionRoutes, sessionTokenHash, startSession } from './sessions.js';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CreateUserSchema = z.object({
   email: z.string().email(),
@@ -186,12 +189,27 @@ async function resolveSessionClaims(pg: any, userId: string, requestedTenantId?:
   return { tenantId, roles: grants.rows[0].roles, permissions: grants.rows[0].permissions };
 }
 
+type Tokens = { accessToken: string; refreshToken: string };
+type SystemDb = FastifyInstance['pg']['system'];
+type Device = { userAgent: string | null; ip: string | null };
+
+/**
+ * Tokens for a session (sessions.ts): `start` signs a device in (a new session); `id`
+ * continues one (refresh, company switch), and returns null when that session has ended
+ * or, with `expectedHash`, another refresh got there first.
+ */
+async function issueTokens(pg: SystemDb, user: { id: string; email: string }, claims: SessionClaims, mfaVerified: boolean,
+  session: { start: Device }): Promise<Tokens>;
+async function issueTokens(pg: SystemDb, user: { id: string; email: string }, claims: SessionClaims, mfaVerified: boolean,
+  session: { id: string; expectedHash?: string }): Promise<Tokens | null>;
 async function issueTokens(
-  pg: any,
+  pg: SystemDb,
   user: { id: string; email: string },
   claims: SessionClaims,
-  mfaVerified: boolean
-): Promise<{ accessToken: string; refreshToken: string }> {
+  mfaVerified: boolean,
+  session: { start: Device } | { id: string; expectedHash?: string }
+): Promise<Tokens | null> {
+  const sessionId = 'id' in session ? session.id : crypto.randomUUID();
   // After an administrator's reset, the token works only to change the password (middleware/auth.ts).
   const flags = await pg.query('SELECT password_change_required FROM "user" WHERE id = $1', [user.id]);
   const accessToken = await generateAccessToken({
@@ -201,15 +219,21 @@ async function issueTokens(
     permissions: claims.permissions,
     email: user.email,
     mfa_verified: mfaVerified,
+    sid: sessionId,
     ...(flags.rows[0]?.password_change_required ? { pwd_change: true } : {}),
   });
-  const refreshToken = await generateRefreshToken(user.id, claims.tenantId, mfaVerified);
-
-  // One refresh token per user: issuing a new one revokes the previous one.
-  await pg.query(
-    'UPDATE "user" SET refresh_token_hash = $1, updated_at = NOW() WHERE id = $2',
-    [await argon2.hash(refreshToken), user.id]
-  );
+  const refreshToken = await generateRefreshToken(user.id, claims.tenantId, mfaVerified, sessionId);
+  const ttlSeconds = durationSeconds(getEnv().JWT_REFRESH_EXPIRY);
+  const tokenHash = sessionTokenHash(refreshToken);
+  if ('id' in session) {
+    const rotated = await rotateSession(pg, {
+      id: sessionId, userId: user.id, tenantId: claims.tenantId, tokenHash, ttlSeconds,
+      ...(session.expectedHash ? { expectedHash: session.expectedHash } : {}),
+    });
+    if (!rotated) return null;
+  } else {
+    await startSession(pg, { id: sessionId, userId: user.id, tenantId: claims.tenantId, mfaVerified, tokenHash, ttlSeconds, ...session.start });
+  }
   return { accessToken, refreshToken };
 }
 
@@ -438,7 +462,7 @@ export async function identityRoutes(fastify: any) {
       [user.id]
     );
 
-    const tokens = deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, mfaVerified));
+    const tokens = deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, mfaVerified, { start: deviceOf(request) }));
     await recordAuthEvent(fastify, request, {
       action: 'auth.login',
       userId: user.id,
@@ -472,6 +496,8 @@ export async function identityRoutes(fastify: any) {
           refreshToken: z.string().optional(),
         }),
         401: ErrorSchema,
+        // Another refresh from the same browser got there first: try again with the new cookie.
+        409: z.object({ error: z.string(), retry: z.boolean() }),
       },
       tags: ['Auth'],
     },
@@ -489,7 +515,7 @@ export async function identityRoutes(fastify: any) {
       return;
     }
 
-    let payload: { sub?: string; type?: string; tenant_id?: string; mfa_verified?: boolean };
+    let payload: { sub?: string; type?: string; tenant_id?: string; mfa_verified?: boolean; sid?: string };
     try {
       ({ payload } = await jwtVerify(refreshToken, new TextEncoder().encode(env.JWT_SECRET), {
         issuer: env.JWT_ISSUER,
@@ -499,40 +525,52 @@ export async function identityRoutes(fastify: any) {
       refuse('Invalid refresh token');
       return;
     }
-    if (payload.type !== 'refresh' || !payload.sub) {
+    // Tokens issued before sessions (no sid) no longer refresh: sign in again.
+    if (payload.type !== 'refresh' || !payload.sub || typeof payload.sid !== 'string' || !UUID_PATTERN.test(payload.sid)) {
       refuse('Invalid refresh token');
       return;
     }
 
-    const result = await fastify.pg.system.query(
-      'SELECT id, email, status, refresh_token_hash FROM "user" WHERE id = $1',
-      [payload.sub]
-    );
+    const result = await fastify.pg.system.query('SELECT id, email, status FROM "user" WHERE id = $1', [payload.sub]);
     const user = result.rows[0];
-    // The stored hash is of the latest refresh token, so older ones are rejected (rotation).
-    if (!user || user.status !== 'ACTIVE' || !user.refresh_token_hash
-        || !(await argon2.verify(user.refresh_token_hash, refreshToken))) {
-      if (user) {
-        // A correctly signed but superseded token: possible token theft.
-        await recordAuthEvent(fastify, request, {
-          action: 'auth.refresh',
-          userId: user.id,
-          result: 'DENIED',
-          errorCode: 'REFRESH_TOKEN_REJECTED',
-          tenantId: payload.tenant_id ?? null,
-        });
-      }
+    if (!user || user.status !== 'ACTIVE') {
+      refuse('Invalid refresh token');
+      return;
+    }
+    const presented = sessionTokenHash(refreshToken);
+    const raced = () => reply.code(409).send({ error: 'Your session was just refreshed: try again', retry: true });
+    const check = await checkRefreshToken(fastify.pg.system, payload.sid, user.id, presented);
+    if (check.outcome === 'raced') {
+      raced();
+      return;
+    }
+    if (check.outcome !== 'current') {
+      // An ended session, or a replayed old token of a live one (possible theft: that session was just ended).
+      await recordAuthEvent(fastify, request, {
+        action: 'auth.refresh',
+        userId: user.id,
+        result: 'DENIED',
+        errorCode: check.outcome === 'reused' ? 'REFRESH_TOKEN_REUSED' : 'SESSION_ENDED',
+        tenantId: payload.tenant_id ?? null,
+        metadata: { sessionId: payload.sid },
+      });
       refuse('Invalid refresh token');
       return;
     }
 
-    const claims = await resolveSessionClaims(fastify.pg.system, user.id, payload.tenant_id);
+    const claims = await resolveSessionClaims(fastify.pg.system, user.id, check.tenantId ?? payload.tenant_id);
     if (!claims) {
       refuse('No active tenant membership');
       return;
     }
 
-    reply.send(deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, payload.mfa_verified === true)));
+    const tokens = await issueTokens(fastify.pg.system, user, claims, check.mfaVerified,
+      { id: payload.sid, expectedHash: presented });
+    if (!tokens) {
+      raced();
+      return;
+    }
+    reply.send(deliverTokens(request, reply, tokens));
   });
 
   fastify.post('/logout', {
@@ -546,12 +584,11 @@ export async function identityRoutes(fastify: any) {
     preHandler: [authenticateToken],
   }, async (request, reply) => {
     const user = (request as any).user;
-    await fastify.pg.system.query(
-      'UPDATE "user" SET refresh_token_hash = NULL WHERE id = $1',
-      [user.userId]
-    );
+    // This device only: other signed-in devices carry on (Security › Signed-in devices ends them).
+    if (user.sessionId) await endSessions(fastify.pg.system, user.userId, 'signed_out', { only: user.sessionId });
     await recordAuthEvent(fastify, request, {
       action: 'auth.logout', userId: user.userId, result: 'SUCCESS', tenantId: user.tenantId,
+      ...(user.sessionId ? { metadata: { sessionId: user.sessionId } } : {}),
     });
     reply.header('set-cookie', clearRefreshCookie(getEnv().NODE_ENV === 'production'));
     reply.send({ message: 'Logged out successfully' });
@@ -696,17 +733,21 @@ export async function identityRoutes(fastify: any) {
         return;
       }
 
-      // Revoke the refresh token so other sessions must sign in with the new password.
+      // End every session, so each device must sign in with the new password.
       // This also ends a reset: the user chose their own password.
       await fastify.pg.query(
-        `UPDATE "user" SET password_hash = $1, refresh_token_hash = NULL, password_change_required = false, updated_at = NOW()
+        `UPDATE "user" SET password_hash = $1, password_change_required = false, updated_at = NOW()
          WHERE id = $2`,
         [await argon2.hash(newPassword), userId]
       );
+      await endSessions(fastify.pg.system, userId, 'password_changed');
       await recordAuthEvent(fastify, request, { action: 'auth.password_change', userId, result: 'SUCCESS' });
 
       reply.send({ message: 'Password changed successfully' });
     });
+
+    // Signed-in devices: list them, end one or all the others (sessions.ts).
+    await sessionRoutes(fastify);
 
     // The companies (tenants) the user can sign in to: active, unexpired
     // memberships in active tenants. Login without a tenantId picks the oldest.
@@ -755,6 +796,7 @@ export async function identityRoutes(fastify: any) {
               passwordChangeRequired: z.boolean(),
             }),
           }),
+          401: z.object({ error: z.string(), sessionEnded: z.boolean().optional() }),
           403: ErrorSchema,
         },
         tags: ['Auth'],
@@ -775,7 +817,15 @@ export async function identityRoutes(fastify: any) {
         'SELECT id, email, mfa_enabled, profile, password_change_required FROM "user" WHERE id = $1',
         [current.userId]
       )).rows[0];
-      const tokens = deliverTokens(request, reply, await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true));
+      // The same session, now in the other company (a token without one starts a session).
+      const issued = current.sessionId
+        ? await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true, { id: current.sessionId })
+        : await issueTokens(fastify.pg.system, user, claims, current.mfaVerified === true, { start: deviceOf(request) });
+      if (!issued) {
+        reply.code(401).send({ error: 'You were signed out on this device', sessionEnded: true });
+        return;
+      }
+      const tokens = deliverTokens(request, reply, issued);
       await recordAuthEvent(fastify, request, {
         action: 'auth.switch_tenant', userId: user.id, result: 'SUCCESS', tenantId: claims.tenantId,
         metadata: { fromTenantId: current.tenantId },
@@ -1517,11 +1567,12 @@ export async function identityRoutes(fastify: any) {
 
       const temporaryPassword = request.body.password ? null : randomBytes(18).toString('base64url');
       await fastify.pg.query(
-        `UPDATE "user" SET password_hash = $2, password_change_required = true, refresh_token_hash = NULL,
+        `UPDATE "user" SET password_hash = $2, password_change_required = true,
            failed_login_attempts = 0, locked_until = NULL, updated_at = NOW()
          WHERE id = $1`,
         [id, await argon2.hash(request.body.password ?? temporaryPassword!)]
       );
+      await endSessions(fastify.pg.system, id, 'password_reset');
       await recordAuthEvent(fastify, request, {
         action: 'auth.password_reset', userId: id, actorId, tenantId, result: 'SUCCESS',
         metadata: { generated: temporaryPassword !== null },
@@ -1750,9 +1801,9 @@ async function generateAccessToken(payload: Record<string, unknown>): Promise<st
     .sign(new TextEncoder().encode(env.JWT_SECRET));
 }
 
-async function generateRefreshToken(userId: string, tenantId: string, mfaVerified: boolean): Promise<string> {
+async function generateRefreshToken(userId: string, tenantId: string, mfaVerified: boolean, sessionId: string): Promise<string> {
   const env = getEnv();
-  return new SignJWT({ sub: userId, tenant_id: tenantId, mfa_verified: mfaVerified, type: 'refresh' })
+  return new SignJWT({ sub: userId, tenant_id: tenantId, mfa_verified: mfaVerified, sid: sessionId, type: 'refresh' })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     // Unique per token, so two refreshes in the same second still yield different tokens.

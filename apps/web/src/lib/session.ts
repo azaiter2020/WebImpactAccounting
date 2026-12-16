@@ -92,9 +92,20 @@ export async function signIn(
 }
 
 /** A new access token for the session, from the refresh cookie (which the API then replaces). */
-export async function refreshSession(session: Session, fetcher: Fetch = fetch): Promise<Session> {
+/** How long to wait before refreshing again after another tab's refresh won the race. */
+export const RACE_RETRY_MS = 1_000;
+
+export async function refreshSession(
+  session: Session, fetcher: Fetch = fetch, pause: (ms: number) => Promise<void> = (ms) => new Promise((done) => globalThis.setTimeout(done, ms))
+): Promise<Session> {
   if (!session.refreshable) throw new Error('This session cannot be refreshed');
-  const response = await fetcher('/api/v1/refresh', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: '{}' });
+  const ask = () => fetcher('/api/v1/refresh', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: '{}' });
+  let response = await ask();
+  // Another tab refreshed with the same cookie a moment before: the browser now holds the new one.
+  if (response.status === 409) {
+    await pause(RACE_RETRY_MS);
+    response = await ask();
+  }
   if (!response.ok) throw new Error((await message(response, 'Your session has ended')).text);
   const body = await response.json();
   return { ...session, accessToken: body.accessToken };

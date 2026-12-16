@@ -21,6 +21,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import argon2 from 'argon2';
 import { recordAuthEvent } from '../../services/audit.js';
+import { endSessions } from './sessions.js';
 import { appUrl } from '../../services/email.js';
 
 export const RESET_MINUTES = 30;
@@ -205,11 +206,13 @@ export async function resetWithToken(db: Db, token: string, newPassword: string)
     const userId: string | undefined = taken.rows[0]?.user_id;
     if (!userId) return null;
     await client.query(
-      `UPDATE "user" SET password_hash = $2, password_change_required = false, refresh_token_hash = NULL,
+      `UPDATE "user" SET password_hash = $2, password_change_required = false,
          failed_login_attempts = 0, locked_until = NULL, updated_at = now()
        WHERE id = $1`,
       [userId, hash]
     );
+    // Signed out everywhere: each device signs in with the new password.
+    await endSessions(client, userId, 'password_reset');
     await client.query(
       `UPDATE password_reset_request SET ended_at = now(), ended_reason = 'superseded'
        WHERE user_id = $1 AND ended_at IS NULL`,

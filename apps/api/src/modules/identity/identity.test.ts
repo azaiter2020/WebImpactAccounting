@@ -133,7 +133,18 @@ describe.skipIf(!integrationEnabled)('identity', () => {
       expect(refreshed.status).toBe(200);
       expect(decodeJwt(refreshed.body.accessToken)['tenant_id']).toBe(tenantA.tenantId);
 
+      // Straight after, the old token is taken for a second tab racing the first: try again.
+      const raced = await call(app, 'POST', '/refresh', { body: { refreshToken } });
+      expect(raced.status).toBe(409);
+      expect(raced.body.retry).toBe(true);
+      // Later it is a replayed copy: refused, and the whole session ends (the new tokens too).
+      const sid = decodeJwt(refreshToken)['sid'] as string;
+      await data.owner.query("UPDATE user_session SET rotated_at = now() - interval '1 minute' WHERE id = $1", [sid]);
       expect((await call(app, 'POST', '/refresh', { body: { refreshToken } })).status).toBe(401);
+      expect((await call(app, 'POST', '/refresh', { body: { refreshToken: refreshed.body.refreshToken } })).status).toBe(401);
+      const ended = await call(app, 'GET', '/me', { token: refreshed.body.accessToken });
+      expect(ended.status).toBe(401);
+      expect((await data.owner.query('SELECT ended_reason FROM user_session WHERE id = $1', [sid])).rows[0].ended_reason).toBe('token_reused');
       expect((await call(app, 'POST', '/refresh', { body: { refreshToken: 'garbage' } })).status).toBe(401);
     });
 

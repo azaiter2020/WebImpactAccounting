@@ -15,6 +15,8 @@ interface UserContext {
   mfaVerified: boolean;
   /** An administrator reset the password: only PASSWORD_CHANGE_ROUTES answer until the user picks their own. */
   passwordChangeRequired: boolean;
+  /** The signed-in device (identity/sessions.ts); absent from tokens issued outside a sign-in. */
+  sessionId?: string;
 }
 
 /** What a user who must change their password may still call (route URL suffixes, by method). */
@@ -37,6 +39,7 @@ interface JWTPayloadExtended extends JWTPayload {
   email: string;
   mfa_verified: boolean;
   pwd_change?: boolean;
+  sid?: string;
 }
 
 /**
@@ -114,6 +117,7 @@ export async function authenticateToken(
       email: payload.email,
       mfaVerified: payload.mfa_verified || false,
       passwordChangeRequired: payload.pwd_change === true,
+      ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
     };
 
     if (userContext.passwordChangeRequired && !allowedWhilePasswordChangeRequired(request.method, request.routeOptions?.url)) {
