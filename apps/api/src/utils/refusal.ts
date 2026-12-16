@@ -19,6 +19,12 @@ export function refusal(code: string, error: string, details?: RefusalDetails): 
   return details ? { error, code, details } : { error, code };
 }
 
+/** The refusal an outcome describes: its `error` words, `code` and `details` (either may be missing). */
+export function refusalOf(outcome: object): Refusal {
+  const o = outcome as { error?: string; code?: string; details?: RefusalDetails };
+  return { error: o.error ?? '', ...(o.code ? { code: o.code } : {}), ...(o.details ? { details: o.details } : {}) };
+}
+
 /** Response schema for a refusal (a plain `{ error }` still fits). */
 export const RefusalSchema = z.object({
   error: z.string(),

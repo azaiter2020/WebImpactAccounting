@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { useState } from 'react';
 import { reopenDecisions } from '../lib/access';
 import { useLocale } from './LocaleProvider';
@@ -37,7 +38,7 @@ export function ReopenRequestPanel({ token, request, onChange }: {
       onChange(await decideReopen(token, request.id, decision, body));
       setNote('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : t(`reo.err.${decision}`));
+      setError(errorText(e, t, t(`reo.err.${decision}`)));
     } finally {
       setBusy(false);
     }

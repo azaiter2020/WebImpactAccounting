@@ -53,6 +53,7 @@ describe.skipIf(!integrationEnabled)('period lock', () => {
     expect(outOfOrder.status).toBe(409);
     expect(outOfOrder.body).toEqual({
       error: 'Periods lock in order: lock October 2026 (now CLOSED) first', unlockedEarlierPeriods: [periods['October']],
+      code: 'periods_lock_order', details: { period: 'October 2026', state: 'CLOSED', others: 0 },
     });
 
     const locked = await lock('director', periods['October']!);

@@ -18,9 +18,9 @@ describe('reopen rules', () => {
     expect(chooseCapacity(['FINANCE_DIRECTOR', 'CONTROLLER'], ['CONTROLLER'])).toEqual({ capacity: 'CONTROLLER' });
     expect(chooseCapacity(['FINANCE_DIRECTOR', 'CONTROLLER'], ['CONTROLLER', 'FINANCE_DIRECTOR'])).toMatchObject({ status: 400 });
     expect(chooseCapacity(['FINANCE_DIRECTOR', 'CONTROLLER'], ['CONTROLLER', 'FINANCE_DIRECTOR'], 'FINANCE_DIRECTOR')).toEqual({ capacity: 'FINANCE_DIRECTOR' });
-    expect(chooseCapacity(['CONTROLLER'], ['FINANCE_DIRECTOR'])).toEqual({ status: 403, error: 'You cannot give any of the approvals this request still needs' });
+    expect(chooseCapacity(['CONTROLLER'], ['FINANCE_DIRECTOR'])).toEqual({ status: 403, error: 'You cannot give any of the approvals this request still needs', code: 'reopen_no_capacity' });
     expect(chooseCapacity(['CONTROLLER'], ['FINANCE_DIRECTOR'], 'FINANCE_DIRECTOR')).toMatchObject({ status: 409 });
-    expect(chooseCapacity(['CFO'], ['CONTROLLER'], 'CFO')).toEqual({ status: 403, error: 'You cannot approve as CFO' });
+    expect(chooseCapacity(['CFO'], ['CONTROLLER'], 'CFO')).toEqual({ status: 403, error: 'You cannot approve as CFO', code: 'reopen_capacity_not_held', details: { capacity: 'CFO' } });
   });
 });
 

@@ -5,6 +5,7 @@
  * keep it) or brought back; none is deleted, since journal lines refer to them.
  * A department can sit under another department; a cost centre under a department.
  */
+import { readApiError, type ApiError } from './api-error';
 import { can, type Access } from './access';
 import type { Locale } from './i18n';
 
@@ -132,11 +133,7 @@ const headers = (token: string | null, json = false): Record<string, string> => 
   ...(json ? { 'Content-Type': 'application/json' } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => null);
-  const message = body?.issues?.[0]?.message ?? body?.error;
-  return new Error(typeof message === 'string' ? message : fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 type Raw = { id: string; name: string; nameAr: string | null; code?: string | null; departmentId?: string | null; isActive: boolean };
 const item = (r: Raw): StructureItem => ({

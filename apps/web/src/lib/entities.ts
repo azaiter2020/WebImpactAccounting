@@ -4,6 +4,7 @@
  * refuses changes to it until it is reactivated.
  */
 
+import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale, type MessageKey } from './i18n';
 
 export type EntityStatus = 'ACTIVE' | 'INACTIVE';
@@ -84,11 +85,7 @@ const headers = (token: string | null, json = false): Record<string, string> => 
   ...(json ? { 'Content-Type': 'application/json' } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => null);
-  const message = body?.issues?.[0]?.message ?? body?.error;
-  return new Error(typeof message === 'string' ? message : fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 /** Every company of the tenant, active or not. */
 export async function listAllEntities(token: string | null, fetcher: Fetch = fetch): Promise<EntitySummary[]> {

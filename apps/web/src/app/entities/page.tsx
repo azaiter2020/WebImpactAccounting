@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { Pencil, Plus, Power, PowerOff, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -15,7 +16,6 @@ import {
   type EntityDetail, type EntityForm, type EntitySummary,
 } from '../../lib/entities';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 /** The add/edit form: `editing` is the company changed, null when adding one. */
@@ -41,7 +41,7 @@ export default function EntitiesPage() {
   }, [token]);
 
   useEffect(() => {
-    load().catch((e: unknown) => setError(message(e, t('ent.err.load'))));
+    load().catch((e: unknown) => setError(errorText(e, t, t('ent.err.load'))));
   }, [load, t]);
 
   // The currencies a company can keep its books in: the active catalogue.
@@ -64,7 +64,7 @@ export default function EntitiesPage() {
       const detail = await getEntity(token, entity.id);
       setEditor({ editing: detail, form: formFromEntity(detail) });
     } catch (e) {
-      setError(message(e, t('ent.err.load')));
+      setError(errorText(e, t, t('ent.err.load')));
     }
   }
 
@@ -90,7 +90,7 @@ export default function EntitiesPage() {
       setEditor(null);
       await load();
     } catch (e) {
-      setError(message(e, t('ent.err.save')));
+      setError(errorText(e, t, t('ent.err.save')));
     } finally {
       setBusy(false);
     }
@@ -105,7 +105,7 @@ export default function EntitiesPage() {
       if (editor?.editing?.id === entity.id) setEditor(null);
       await load();
     } catch (e) {
-      setError(message(e, t('ent.err.save')));
+      setError(errorText(e, t, t('ent.err.save')));
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { CalendarCheck, CalendarClock, CalendarRange, FileClock } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
@@ -56,7 +57,7 @@ export default function PeriodsPage() {
         setPeriods(loaded);
         setRequests(pendingByPeriod(pendingRequests));
       },
-      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : t('per.err.load')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('per.err.load'))); },
     );
     return () => { current = false; };
   }, [entityId, token, t]);
@@ -94,18 +95,18 @@ export default function PeriodsPage() {
       if (e instanceof PeriodError && e.remainingSteps) {
         // The close checklist is not complete: show it with the reason.
         setPending({ periodId: period.id, kind: 'checklist' });
-        setError(e.message);
+        setError(errorText(e, t, e.message));
       } else if (e instanceof PeriodError && e.unlockedEarlierPeriods?.length) {
         // Someone else changed an earlier period: point at the first one to lock.
         setPending(null);
-        setError(e.message);
+        setError(errorText(e, t, e.message));
         setHighlight(`period-${e.unlockedEarlierPeriods[0]}`);
         await refresh().catch(() => undefined);
       } else if (e instanceof PeriodError && e.pendingJournals) {
         // The server saw journals this page did not: ask again with its numbers.
         setPending({ periodId: period.id, kind: 'confirm-close', journals: e.pendingJournals });
       } else {
-        setError(e instanceof Error ? e.message : t('per.err.update'));
+        setError(errorText(e, t, t('per.err.update')));
       }
     } finally {
       setBusy(null);
@@ -143,7 +144,7 @@ export default function PeriodsPage() {
       setPending({ periodId: period.id, kind: 'reopen-request' });
       setMessage(t('per.requested', { period: named(period), who: describeCapacities(created.requiredCapacities, locale).toLowerCase() }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('per.err.request'));
+      setError(errorText(e, t, t('per.err.request')));
     } finally {
       setBusy(null);
     }
@@ -162,7 +163,7 @@ export default function PeriodsPage() {
     try {
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('per.err.load'));
+      setError(errorText(e, t, t('per.err.load')));
     }
   }
 

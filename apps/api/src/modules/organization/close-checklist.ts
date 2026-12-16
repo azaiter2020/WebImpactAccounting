@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
+import { refusal, refusalOf } from '../../utils/refusal.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -168,7 +169,7 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
     preHandler: [requirePermission('organization.period.read')],
   }, async (request: any, reply: any) => {
     const checklist = await loadChecklist(fastify.pg, request.params.id);
-    if (!checklist) return reply.code(404).send({ error: 'Period not found' });
+    if (!checklist) return reply.code(404).send(refusal('period_not_found', 'Period not found'));
     return checklist;
   });
 
@@ -190,9 +191,9 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
          WHERE p.id = $1 FOR UPDATE OF p`,
         [id]
       );
-      if (period.rows.length === 0) return { status: 404, error: 'Period not found' };
+      if (period.rows.length === 0) return { status: 404, error: 'Period not found', code: 'period_not_found' };
       const { state, legal_entity_id: entityId } = period.rows[0];
-      if (!EDITABLE_STATES.includes(state)) return { status: 409, error: `The checklist of a ${state} period cannot change` };
+      if (!EDITABLE_STATES.includes(state)) return { status: 409, ...refusal('checklist_period_fixed', `The checklist of a ${state} period cannot change`, { state }) };
       if (status === 'PENDING') {
         await client.query('DELETE FROM period_close_task WHERE period_id = $1 AND step_code = $2', [id, step]);
       } else {
@@ -206,7 +207,7 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
       }
       return { status: 200, checklist: await loadChecklist(client, id) };
     });
-    if (outcome.status !== 200) return reply.code(outcome.status).send({ error: outcome.error });
+    if (outcome.status !== 200) return reply.code(outcome.status).send(refusalOf(outcome));
     return outcome.checklist;
   });
 }

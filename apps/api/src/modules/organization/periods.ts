@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { constraintConflict } from './calendar-conflicts.js';
+import { constraintRefusal } from './calendar-conflicts.js';
+import { refusal as coded, refusalOf } from '../../utils/refusal.js';
 import { loadChecklist } from './close-checklist.js';
 
 /**
@@ -123,8 +124,8 @@ function unposted(period: z.infer<typeof PeriodSchema>): number {
 }
 
 function answer(reply: any, outcome: Transition, action: string) {
-  if (outcome.kind === 'not-found') return reply.code(404).send({ error: 'Period not found' });
-  if (outcome.kind === 'wrong-state') return reply.code(409).send({ error: `Cannot ${action} a period that is ${outcome.state}` });
+  if (outcome.kind === 'not-found') return reply.code(404).send(coded('period_not_found', 'Period not found'));
+  if (outcome.kind === 'wrong-state') return reply.code(409).send(coded('period_wrong_state', `Cannot ${action} a period that is ${outcome.state}`, { state: outcome.state }));
   if (outcome.kind === 'refused') return reply.code(409).send(outcome.body);
   return reply.send(outcome.period);
 }
@@ -153,7 +154,7 @@ export async function periodRoutes(fastify: FastifyInstance) {
   }, async (request: any, reply: any) => {
     const { entityId } = request.params;
     const { fiscalCalendarId, periodNumber, name, startDate, endDate } = request.body;
-    if (endDate < startDate) return reply.code(400).send({ error: 'endDate must not be before startDate' });
+    if (endDate < startDate) return reply.code(400).send(coded('dates_reversed', 'endDate must not be before startDate'));
     try {
       const outcome = await fastify.pg.transaction(async (client: any) => {
         // Lock the fiscal year: periods are added to it one at a time.
@@ -161,10 +162,10 @@ export async function periodRoutes(fastify: FastifyInstance) {
           'SELECT name, start_date, end_date FROM fiscal_calendar WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
           [fiscalCalendarId, entityId]
         );
-        if (year.rows.length === 0) return { status: 404, error: 'Fiscal calendar not found for this entity' };
+        if (year.rows.length === 0) return { status: 404, error: 'Fiscal calendar not found for this entity', code: 'fiscal_year_not_found' };
         const fy = year.rows[0];
         if (startDate < fy.start_date || endDate > fy.end_date) {
-          return { status: 409, error: `The period must lie within ${fy.name} (${fy.start_date} to ${fy.end_date})` };
+          return { status: 409, ...coded('period_outside_year', `The period must lie within ${fy.name} (${fy.start_date} to ${fy.end_date})`, { year: fy.name, from: fy.start_date, to: fy.end_date }) };
         }
         const clash = await client.query(
           `SELECT period_number, start_date, end_date FROM period
@@ -176,9 +177,9 @@ export async function periodRoutes(fastify: FastifyInstance) {
           const c = clash.rows[0];
           return {
             status: 409,
-            error: c.period_number === periodNumber
-              ? `Period ${periodNumber} already exists in ${fy.name}`
-              : `The period overlaps period ${c.period_number} (${c.start_date} to ${c.end_date})`,
+            ...(c.period_number === periodNumber
+              ? coded('period_number_exists', `Period ${periodNumber} already exists in ${fy.name}`, { number: periodNumber, year: fy.name })
+              : coded('period_overlaps', `The period overlaps period ${c.period_number} (${c.start_date} to ${c.end_date})`, { number: c.period_number, from: c.start_date, to: c.end_date })),
           };
         }
         const inserted = await client.query(
@@ -189,14 +190,14 @@ export async function periodRoutes(fastify: FastifyInstance) {
         );
         return { status: 201, period: inserted.rows[0] };
       });
-      if (outcome.status !== 201) return reply.code(outcome.status).send({ error: outcome.error });
+      if (outcome.status !== 201) return reply.code(outcome.status).send(refusalOf(outcome));
       const period = outcome.period;
       return reply.code(201).send({
         id: period.id, periodNumber: period.period_number, startDate: period.start_date, endDate: period.end_date, state: period.state,
       });
     } catch (error) {
-      const conflict = constraintConflict(error);
-      if (conflict) return reply.code(409).send({ error: conflict });
+      const conflict = constraintRefusal(error);
+      if (conflict) return reply.code(409).send(conflict);
       throw error;
     }
   });
@@ -256,13 +257,13 @@ export async function periodRoutes(fastify: FastifyInstance) {
         const remaining = checklist!.steps.filter((s) => s.status === 'PENDING');
         if (remaining.length > 0) {
           return {
-            error: `The close checklist is not complete: ${remaining.length} step(s) remaining (${remaining.map((s) => s.title).join(', ')})`,
+            ...coded('checklist_incomplete', `The close checklist is not complete: ${remaining.length} step(s) remaining (${remaining.map((s) => s.title).join(', ')})`, { count: remaining.length }),
             remainingSteps: remaining.map((s) => s.code),
           };
         }
         if (!force && unposted(period) > 0) {
           return {
-            error: `${unposted(period)} journal(s) in this period are not posted. Post or cancel them, or close with force.`,
+            ...coded('period_unposted_journals', `${unposted(period)} journal(s) in this period are not posted. Post or cancel them, or close with force.`, { count: unposted(period) }),
             pendingJournals: period.pendingJournals,
           };
         }
@@ -297,8 +298,8 @@ export async function periodRoutes(fastify: FastifyInstance) {
           const first = earlier.rows[0];
           const others = earlier.rows.length - 1;
           return {
-            error: `Periods lock in order: lock ${first.name ?? `period ${first.period_number}`} ${first.year} (now ${first.state})` +
-              `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`,
+            ...coded('periods_lock_order', `Periods lock in order: lock ${first.name ?? `period ${first.period_number}`} ${first.year} (now ${first.state})` +
+              `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`, { period: `${first.name ?? `period ${first.period_number}`} ${first.year}`, state: first.state, others }),
             unlockedEarlierPeriods: earlier.rows.map((r: any) => r.id),
           };
         }
@@ -306,7 +307,7 @@ export async function periodRoutes(fastify: FastifyInstance) {
           `SELECT id FROM period_reopen_request WHERE period_id = $1 AND status = 'PENDING'`, [period.id]
         );
         if (pending.rows.length > 0) {
-          return { error: 'A reopen request for this period is pending; approve, reject or cancel it first', reopenRequestId: pending.rows[0].id };
+          return { ...coded('period_reopen_pending', 'A reopen request for this period is pending; approve, reject or cancel it first'), reopenRequestId: pending.rows[0].id };
         }
         return null;
       }

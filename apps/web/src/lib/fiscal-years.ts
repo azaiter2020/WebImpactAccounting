@@ -1,5 +1,6 @@
 /** Fiscal years of a legal entity (API: /api/v1/entities/:entityId/fiscal-years). */
 
+import { readApiError, type ApiError } from './api-error';
 import { addDays, addMonths, defaultFiscalYearEnd, fiscalYearDatesProblem, isIsoDate, monthlyPeriods, type PlannedPeriod } from '@impact-erp/domain/fiscal-calendar';
 import { translate, type Locale } from './i18n';
 import { periodLabel, stateLabel, type Period } from './periods';
@@ -29,16 +30,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
 

@@ -3,7 +3,14 @@ import { z } from 'zod';
 import { defaultFiscalYearEnd, fiscalYearDatesProblem, isIsoDate, monthlyPeriods } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { constraintConflict } from './calendar-conflicts.js';
+import { constraintRefusal } from './calendar-conflicts.js';
+import { refusal, refusalOf, type Refusal as RefusalBody } from '../../utils/refusal.js';
+
+/** The fiscal year dates problem (domain words) with its code. */
+function datesRefusal(problem: string): RefusalBody {
+  const months = /at most (\d+) months/.exec(problem);
+  return months ? refusal('fiscal_year_too_long', problem, { months: Number(months[1]) }) : refusal('dates_reversed', problem);
+}
 import { PERIOD_GROUP, PERIOD_SELECT, PeriodSchema, toPeriod } from './periods.js';
 
 /**
@@ -104,7 +111,7 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
     preHandler: [requireEntityContext, requirePermission('organization.period.read')],
   }, async (request: any, reply: any) => {
     const year = await loadFiscalYear(fastify.pg, request.params.entityId, request.params.fiscalYearId);
-    if (!year) return reply.code(404).send({ error: 'Fiscal year not found' });
+    if (!year) return reply.code(404).send(refusal('fiscal_year_not_found', 'Fiscal year not found'));
     return year;
   });
 
@@ -124,7 +131,7 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
     const endDate: string = request.body.endDate ?? defaultFiscalYearEnd(startDate);
     const name: string = request.body.name ?? `FY${year}`;
     const problem = fiscalYearDatesProblem(startDate, endDate);
-    if (problem) return reply.code(400).send({ error: problem });
+    if (problem) return reply.code(400).send(datesRefusal(problem));
 
     try {
       const created = await fastify.pg.transaction(async (client: any) => {
@@ -140,8 +147,8 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
           const c = clash.rows[0];
           return {
             conflict: c.year === year
-              ? `This entity already has a fiscal year for ${year} (${c.name})`
-              : `The fiscal year overlaps ${c.name} (${c.start_date} to ${c.end_date})`,
+              ? refusal('fiscal_year_exists_for', `This entity already has a fiscal year for ${year} (${c.name})`, { year, name: c.name })
+              : refusal('fiscal_year_overlaps', `The fiscal year overlaps ${c.name} (${c.start_date} to ${c.end_date})`, { name: c.name, from: c.start_date, to: c.end_date }),
           };
         }
         const id = (await client.query(
@@ -158,11 +165,11 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
         }
         return { year: await loadFiscalYear(client, entityId, id) };
       });
-      if ('conflict' in created) return reply.code(409).send({ error: created.conflict });
+      if ('conflict' in created) return reply.code(409).send(created.conflict);
       return reply.code(201).send(created.year);
     } catch (error) {
-      const conflict = constraintConflict(error);
-      if (conflict) return reply.code(409).send({ error: conflict });
+      const conflict = constraintRefusal(error);
+      if (conflict) return reply.code(409).send(conflict);
       throw error;
     }
   });
@@ -177,7 +184,7 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
         const found = await client.query(
           'SELECT 1 FROM fiscal_calendar WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [fiscalYearId, entityId]
         );
-        if (found.rows.length === 0) return { status: 404, error: 'Fiscal year not found' };
+        if (found.rows.length === 0) return { status: 404, error: 'Fiscal year not found', code: 'fiscal_year_not_found' };
         // Lock the periods so none is opened while this runs.
         await client.query('SELECT id FROM period WHERE fiscal_calendar_id = $1 FOR UPDATE', [fiscalYearId]);
         const used = await client.query(
@@ -186,16 +193,16 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
           [fiscalYearId]
         );
         const { opened, journals } = used.rows[0];
-        if (opened > 0) return { status: 409, error: `${opened} period(s) of this fiscal year have been opened; it can no longer be deleted` };
-        if (journals > 0) return { status: 409, error: `${journals} journal(s) are dated in this fiscal year; it can no longer be deleted` };
+        if (opened > 0) return { status: 409, ...refusal('fiscal_year_periods_opened', `${opened} period(s) of this fiscal year have been opened; it can no longer be deleted`, { count: opened }) };
+        if (journals > 0) return { status: 409, ...refusal('fiscal_year_has_journals', `${journals} journal(s) are dated in this fiscal year; it can no longer be deleted`, { count: journals }) };
         await client.query('DELETE FROM fiscal_calendar WHERE id = $1', [fiscalYearId]);
         return { status: 204 };
       });
-      if (outcome.status !== 204) return reply.code(outcome.status).send({ error: outcome.error });
+      if (outcome.status !== 204) return reply.code(outcome.status).send(refusalOf(outcome));
       return reply.code(204).send();
     } catch (error) {
-      const conflict = constraintConflict(error);
-      if (conflict) return reply.code(409).send({ error: conflict });
+      const conflict = constraintRefusal(error);
+      if (conflict) return reply.code(409).send(conflict);
       throw error;
     }
   });
@@ -216,7 +223,7 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
          FROM fiscal_calendar WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
         [fiscalYearId, entityId]
       );
-      if (found.rows.length === 0) return { status: 404, body: { error: 'Fiscal year not found' } };
+      if (found.rows.length === 0) return { status: 404, body: refusal('fiscal_year_not_found', 'Fiscal year not found') };
       const fy = found.rows[0];
       const periods = (await client.query(
         `SELECT id, name, period_number, state FROM period WHERE fiscal_calendar_id = $1 ORDER BY start_date FOR UPDATE`,
@@ -224,16 +231,17 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
       )).rows;
       const label = (p: any) => p.name ?? `period ${p.period_number}`;
 
-      if (periods.length === 0) return { status: 409, body: { error: `${fy.name} has no periods to lock` } };
+      if (periods.length === 0) return { status: 409, body: refusal('fiscal_year_no_periods', `${fy.name} has no periods to lock`, { year: fy.name }) };
       const toLock = periods.filter((p: any) => p.state === 'CLOSED');
-      if (periods.every((p: any) => p.state === 'LOCKED')) return { status: 409, body: { error: `${fy.name} is already locked` } };
+      if (periods.every((p: any) => p.state === 'LOCKED')) return { status: 409, body: refusal('fiscal_year_locked', `${fy.name} is already locked`, { year: fy.name }) };
 
       const notClosed = periods.filter((p: any) => p.state !== 'CLOSED' && p.state !== 'LOCKED');
       if (notClosed.length > 0) {
         return {
           status: 409,
           body: {
-            error: `Close every period of ${fy.name} first: ${notClosed.map((p: any) => `${label(p)} (${p.state})`).join(', ')}`,
+            ...refusal('fiscal_year_periods_not_closed', `Close every period of ${fy.name} first: ${notClosed.map((p: any) => `${label(p)} (${p.state})`).join(', ')}`,
+              { year: fy.name, periods: notClosed.map(label).join(', ') }),
             notClosedPeriods: notClosed.map((p: any) => p.id),
           },
         };
@@ -252,8 +260,8 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
         return {
           status: 409,
           body: {
-            error: `Periods lock in order: lock ${label(first)} ${first.year} (now ${first.state})` +
-              `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`,
+            ...refusal('periods_lock_order', `Periods lock in order: lock ${label(first)} ${first.year} (now ${first.state})` +
+              `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`, { period: `${label(first)} ${first.year}`, state: first.state, others }),
             unlockedEarlierPeriods: earlier.map((p: any) => p.id),
           },
         };
@@ -267,7 +275,7 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
         return {
           status: 409,
           body: {
-            error: `${pending.length} reopen request(s) for periods of ${fy.name} are pending; approve, reject or cancel them first`,
+            ...refusal('fiscal_year_reopen_pending', `${pending.length} reopen request(s) for periods of ${fy.name} are pending; approve, reject or cancel them first`, { year: fy.name, count: pending.length }),
             reopenRequestIds: pending.map((r: any) => r.id),
           },
         };
@@ -290,8 +298,8 @@ export async function fiscalYearRoutes(fastify: FastifyInstance) {
         return {
           status: 409,
           body: {
-            error: `${fy.name} has not been closed to retained earnings: ${unclosed} revenue or expense account(s) still have a balance. ` +
-              'Reopen its last period and run the year-end close first.',
+            ...refusal('fiscal_year_not_closed_out', `${fy.name} has not been closed to retained earnings: ${unclosed} revenue or expense account(s) still have a balance. ` +
+              'Reopen its last period and run the year-end close first.', { year: fy.name, count: unclosed }),
             unclosedAccounts: unclosed,
           },
         };

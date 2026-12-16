@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { Archive, ArchiveRestore, Pencil, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -14,7 +15,6 @@ import {
   type StructureForm, type StructureItem, type StructureKind,
 } from '../../lib/structure';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 /** The add/edit form: `editing` is the item changed, null when adding one. */
 type Editor = { editing: StructureItem | null; form: StructureForm };
@@ -41,7 +41,7 @@ export default function StructurePage() {
   }, [token, entityId]);
 
   useEffect(() => {
-    load(STRUCTURE_KINDS).catch((e: unknown) => setError(message(e, t('str.err.load'))));
+    load(STRUCTURE_KINDS).catch((e: unknown) => setError(errorText(e, t, t('str.err.load'))));
   }, [load, t]);
 
   const departments = useMemo(() => lists.departments ?? [], [lists.departments]);
@@ -85,7 +85,7 @@ export default function StructurePage() {
       setEditor(null);
       await load([kind]);
     } catch (e) {
-      setError(message(e, t('str.err.save')));
+      setError(errorText(e, t, t('str.err.save')));
     } finally {
       setBusy(false);
     }
@@ -101,7 +101,7 @@ export default function StructurePage() {
       setNotice(t(isActive ? 'str.reactivated' : 'str.retiredDone', { name: itemName(item, locale) }));
       await load([kind]);
     } catch (e) {
-      setError(message(e, t('str.err.save')));
+      setError(errorText(e, t, t('str.err.save')));
     } finally {
       setBusy(false);
     }

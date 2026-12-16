@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -21,7 +22,6 @@ type Row =
   | { id: string; kind: 'confirm-lock' }
   | { id: string; kind: 'year-end-close'; detail: FiscalYearDetail | null; accounts: EquityAccount[] | null };
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function FiscalYearsPage() {
   const { token, entityId, access } = useSession();
@@ -48,7 +48,7 @@ export default function FiscalYearsPage() {
     let current = true;
     listFiscalYears(token, entityId).then(
       (loaded) => { if (current) setYears(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('fy.err.load'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fy.err.load'))); },
     );
     return () => { current = false; };
   }, [entityId, token, t]);
@@ -91,7 +91,7 @@ export default function FiscalYearsPage() {
       setForm({ year: '', name: '', startDate: '', endDate: '', plan: 'MONTHLY' });
       await reload();
     } catch (e) {
-      setError(message(e, t('fy.err.create')));
+      setError(errorText(e, t, t('fy.err.create')));
     } finally {
       setBusy(false);
     }
@@ -107,7 +107,7 @@ export default function FiscalYearsPage() {
       setNotice(t('fy.deleted', { name: year.name }));
       await reload();
     } catch (e) {
-      setError(message(e, t('fy.err.delete')));
+      setError(errorText(e, t, t('fy.err.delete')));
     } finally {
       setBusy(false);
     }
@@ -123,7 +123,7 @@ export default function FiscalYearsPage() {
       setNotice(t('fy.locked', { name: locked.name, n: locked.periodCount }));
       await reload();
     } catch (e) {
-      setError(message(e, t('fy.err.lock')));
+      setError(errorText(e, t, t('fy.err.lock')));
     } finally {
       setBusy(false);
     }
@@ -138,7 +138,7 @@ export default function FiscalYearsPage() {
       setRow((r) => (r?.id === year.id && r.kind === 'year-end-close' ? { ...r, detail, accounts } : r));
     } catch (e) {
       setRow(null);
-      setError(message(e, t('fy.err.prepareClose')));
+      setError(errorText(e, t, t('fy.err.prepareClose')));
     }
   }
 
@@ -155,7 +155,7 @@ export default function FiscalYearsPage() {
       }));
       await reload();
     } catch (e) {
-      setError(message(e, t('fy.err.close')));
+      setError(errorText(e, t, t('fy.err.close')));
     } finally {
       setBusy(false);
     }
@@ -170,7 +170,7 @@ export default function FiscalYearsPage() {
       setRow((r) => (r?.id === year.id && r.kind === 'add-period' ? { ...r, detail } : r));
     } catch (e) {
       setRow(null);
-      setError(message(e, t('fy.err.loadOne')));
+      setError(errorText(e, t, t('fy.err.loadOne')));
     }
   }
 
@@ -193,7 +193,7 @@ export default function FiscalYearsPage() {
       await reload();
       setRow({ id: year.id, kind: 'add-period', detail: await getFiscalYear(token, entityId, year.id) });
     } catch (e) {
-      setError(message(e, t('fy.err.addPeriod')));
+      setError(errorText(e, t, t('fy.err.addPeriod')));
     } finally {
       setBusy(false);
     }

@@ -84,6 +84,8 @@ describe.skipIf(!integrationEnabled)('fiscal year lock', () => {
     expect(res.status).toBe(409);
     expect(res.body).toEqual({
       error: 'Close every period of FY2026 first: November (OPEN), period 12 (OPEN)',
+      code: 'fiscal_year_periods_not_closed',
+      details: { year: 'FY2026', periods: 'November, period 12' },
       notClosedPeriods: [periods['Nov26'], periods['Dec26']],
     });
     await data.owner.query(`UPDATE period SET state = 'CLOSED' WHERE fiscal_calendar_id = $1`, [fy2026]);

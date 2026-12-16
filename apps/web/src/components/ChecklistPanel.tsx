@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { useEffect, useState } from 'react';
 import {
   checklistProgress, fetchChecklist, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
@@ -25,7 +26,7 @@ export function ChecklistPanel({ token, periodId, onChange }: {
     let current = true;
     fetchChecklist(token, periodId).then(
       (loaded) => { if (current) { setChecklist(loaded); onChange?.(loaded); } },
-      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : t('chk.err.load')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('chk.err.load'))); },
     );
     return () => { current = false; };
     // onChange is a callback from the parent; reloading on its identity is not wanted.
@@ -40,7 +41,7 @@ export function ChecklistPanel({ token, periodId, onChange }: {
       setChecklist(next);
       onChange?.(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('chk.err.update'));
+      setError(errorText(e, t, t('chk.err.update')));
     } finally {
       setBusyStep(null);
     }

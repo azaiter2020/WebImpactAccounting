@@ -1,5 +1,6 @@
 /** Accounting periods of a legal entity (API: /api/v1/entities/:entityId/periods, /api/v1/periods/:id/...). */
 
+import { ApiError, apiErrorOf } from './api-error';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 
 export type PeriodState = 'FUTURE' | 'OPEN' | 'SOFT_CLOSE' | 'CLOSED' | 'LOCKED';
@@ -31,15 +32,17 @@ export type TransitionAction = Exclude<PeriodAction, 'reopen'>;
  * is not complete) or pendingJournals (journals are not posted). A refused lock may
  * carry unlockedEarlierPeriods (periods lock in date order).
  */
-export class PeriodError extends Error {
+export class PeriodError extends ApiError {
   constructor(
     message: string,
     readonly status: number,
     readonly pendingJournals?: PendingJournals,
     readonly remainingSteps?: string[],
     readonly unlockedEarlierPeriods?: string[],
+    code?: string,
+    details: Record<string, string | number> = {},
   ) {
-    super(message);
+    super(message, code, details);
     this.name = 'PeriodError';
   }
 }
@@ -60,7 +63,8 @@ async function failure(response: Response, fallback: string): Promise<PeriodErro
     // Not JSON: use the fallback.
   }
   const message = body?.issues?.[0]?.message ?? (typeof body?.error === 'string' ? body.error : fallback);
-  return new PeriodError(message, response.status, body?.pendingJournals, body?.remainingSteps, body?.unlockedEarlierPeriods);
+  const coded = apiErrorOf(body as { code?: unknown; details?: unknown } | null, message);
+  return new PeriodError(message, response.status, body?.pendingJournals, body?.remainingSteps, body?.unlockedEarlierPeriods, coded.code, coded.details);
 }
 
 export async function listPeriods(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Period[]> {

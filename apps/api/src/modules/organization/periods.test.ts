@@ -105,6 +105,7 @@ describe.skipIf(!integrationEnabled)('period lifecycle', () => {
     expect(refused.body).toEqual({
       error: '3 journal(s) in this period are not posted. Post or cancel them, or close with force.',
       pendingJournals: { draft: 2, submitted: 1, approved: 0 },
+      code: 'period_unposted_journals', details: { count: 3 },
     });
 
     const forced = await act(admin, periods['November']!, 'close', { force: true });
