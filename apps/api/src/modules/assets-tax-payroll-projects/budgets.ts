@@ -5,6 +5,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /**
  * Budgets: one of the company's fiscal years, lines on revenue and expense accounts
@@ -22,18 +23,22 @@ export const BUDGET_ACCOUNT_TYPES: readonly string[] = ['REVENUE', 'EXPENSE'];
 export type BudgetLineInput = { accountId: string; periodId?: string | null | undefined; amount: number };
 
 /** Why the lines can't be a budget: an account twice for a period, or both for the year and for a period. */
-export function budgetLinesProblem(lines: BudgetLineInput[]): string | null {
+export function budgetLinesProblem(lines: BudgetLineInput[]): RefusalBody | null {
   const seen = new Set<string>();
   const annual = new Set<string>();
   const periodic = new Set<string>();
   for (const [index, line] of lines.entries()) {
     const key = `${line.accountId}/${line.periodId ?? 'year'}`;
-    if (seen.has(key)) return `Line ${index + 1}: the account is already budgeted for ${line.periodId ? 'that period' : 'the year'}`;
+    if (seen.has(key)) {
+      return line.periodId
+        ? refusal('budget_line_period_twice', `Line ${index + 1}: the account is already budgeted for that period`, { line: index + 1 })
+        : refusal('budget_line_year_twice', `Line ${index + 1}: the account is already budgeted for the year`, { line: index + 1 });
+    }
     seen.add(key);
     (line.periodId ? periodic : annual).add(line.accountId);
   }
   for (const account of annual) {
-    if (periodic.has(account)) return 'An account is budgeted either for the whole year or by period, not both';
+    if (periodic.has(account)) return refusal('budget_year_and_periods', 'An account is budgeted either for the whole year or by period, not both');
   }
   return null;
 }
@@ -88,7 +93,7 @@ async function fiscalYear(db: Queryable, entityId: string, id: string) {
 /** Each account a revenue or expense account of the company, each period one of the fiscal year's. */
 async function checkLines(db: Queryable, entityId: string, fiscalYearId: string, lines: BudgetLineInput[]): Promise<void> {
   const problem = budgetLinesProblem(lines);
-  if (problem) throw new Refusal(400, { error: problem });
+  if (problem) throw new Refusal(400, problem);
   const accountIds = [...new Set(lines.map((l) => l.accountId))];
   const accounts = new Map((await db.query(
     `SELECT a.id, a.code, a.account_type FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
@@ -101,12 +106,12 @@ async function checkLines(db: Queryable, entityId: string, fiscalYearId: string,
   )).rows.map((r) => r.id as string));
   for (const [index, line] of lines.entries()) {
     const account = accounts.get(line.accountId);
-    if (!account) throw new Refusal(400, { error: `Line ${index + 1}: the account is not one of this company's` });
+    if (!account) throw new Refusal(400, refusal('budget_line_account_other', `Line ${index + 1}: the account is not one of this company's`, { line: index + 1 }));
     if (!BUDGET_ACCOUNT_TYPES.includes(account.account_type)) {
-      throw new Refusal(400, { error: `Line ${index + 1}: account ${account.code} is not a revenue or expense account` });
+      throw new Refusal(400, refusal('budget_line_account_type', `Line ${index + 1}: account ${account.code} is not a revenue or expense account`, { line: index + 1, account: account.code }));
     }
     if (line.periodId && !periods.has(line.periodId)) {
-      throw new Refusal(400, { error: `Line ${index + 1}: the period is not one of the budget's fiscal year` });
+      throw new Refusal(400, refusal('budget_line_period_other', `Line ${index + 1}: the period is not one of the budget's fiscal year`, { line: index + 1 }));
     }
   }
 }
@@ -164,7 +169,7 @@ async function loadBudget(db: Queryable, entityId: string, budgetId: string) {
 export async function budgetVsActual(db: Queryable, entityId: string, budgetId: string, asOfDate: string | null) {
   const budget = await loadBudget(db, entityId, budgetId);
   if (!budget) return null;
-  if (!budget.fiscalYearId) throw new Refusal(422, { error: 'This budget is not tied to a fiscal year; recreate it for one' });
+  if (!budget.fiscalYearId) throw new Refusal(422, refusal('budget_no_fiscal_year', 'This budget is not tied to a fiscal year; recreate it for one'));
   const asOf = !asOfDate || asOfDate > budget.endDate ? budget.endDate : asOfDate;
   const periods = (await db.query(
     'SELECT id, start_date::text AS start_date FROM period WHERE fiscal_calendar_id = $1 ORDER BY start_date', [budget.fiscalYearId]
@@ -227,7 +232,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
       return await work();
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
-      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: 'A budget with that name and version already exists for the year' });
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send(refusal('budget_name_used', 'A budget with that name and version already exists for the year'));
       throw error;
     }
   };
@@ -246,7 +251,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request, reply) => {
       const budget = await loadBudget(pg, request.params.entityId, request.params.budgetId);
-      return budget ?? reply.code(404).send({ error: 'Budget not found' });
+      return budget ?? reply.code(404).send(refusal('budget_not_found', 'Budget not found'));
     }
   );
 
@@ -259,7 +264,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
       const { tenantId, userId } = userOf(request);
       return refusing(reply, async () => {
         const year = await fiscalYear(pg, entityId, body.fiscalYearId);
-        if (!year) throw new Refusal(400, { error: "The fiscal year is not one of this company's" });
+        if (!year) throw new Refusal(400, refusal('fiscal_year_other', "The fiscal year is not one of this company's"));
         await checkLines(pg, entityId, year.id, body.lines);
         const id = await fastify.pg.transaction(async (client: Queryable) => {
           const created = (await client.query(
@@ -288,9 +293,9 @@ export async function budgetRoutes(fastify: FastifyInstance) {
           const budget = (await client.query(
             'SELECT status, fiscal_calendar_id FROM budget WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [budgetId, entityId]
           )).rows[0];
-          if (!budget) throw new Refusal(404, { error: 'Budget not found' });
-          if (budget.status !== 'DRAFT') throw new Refusal(409, { error: 'An approved budget is not changed; prepare a new version' });
-          if (!budget.fiscal_calendar_id) throw new Refusal(422, { error: 'This budget is not tied to a fiscal year; recreate it for one' });
+          if (!budget) throw new Refusal(404, refusal('budget_not_found', 'Budget not found'));
+          if (budget.status !== 'DRAFT') throw new Refusal(409, refusal('budget_approved_locked', 'An approved budget is not changed; prepare a new version'));
+          if (!budget.fiscal_calendar_id) throw new Refusal(422, refusal('budget_no_fiscal_year', 'This budget is not tied to a fiscal year; recreate it for one'));
           await checkLines(client, entityId, budget.fiscal_calendar_id, lines);
           await client.query('DELETE FROM budget_line WHERE budget_id = $1', [budgetId]);
           await insertLines(client, budgetId, lines);
@@ -313,11 +318,11 @@ export async function budgetRoutes(fastify: FastifyInstance) {
             'SELECT status, created_by, last_edited_by, (SELECT count(*)::int FROM budget_line WHERE budget_id = $1) AS lines FROM budget WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
             [budgetId, entityId]
           )).rows[0];
-          if (!budget) throw new Refusal(404, { error: 'Budget not found' });
-          if (budget.status !== 'DRAFT') throw new Refusal(409, { error: 'The budget is already approved' });
-          if (budget.lines === 0) throw new Refusal(422, { error: 'A budget with no lines is not approved' });
+          if (!budget) throw new Refusal(404, refusal('budget_not_found', 'Budget not found'));
+          if (budget.status !== 'DRAFT') throw new Refusal(409, refusal('budget_already_approved', 'The budget is already approved'));
+          if (budget.lines === 0) throw new Refusal(422, refusal('budget_empty', 'A budget with no lines is not approved'));
           if (budget.created_by === userId || budget.last_edited_by === userId) {
-            throw new Refusal(403, { error: 'You prepared or last edited this budget, so someone else must approve it' });
+            throw new Refusal(403, refusal('sod_own_budget', 'You prepared or last edited this budget, so someone else must approve it'));
           }
           await client.query(
             `UPDATE budget SET status = 'APPROVED', approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $1`, [budgetId, userId]
@@ -335,7 +340,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
       const query = parseRequest(z.object({ budgetId: z.string().uuid(), asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
       return refusing(reply, async () => {
         const report = await budgetVsActual(pg, request.params.entityId, query.budgetId, query.asOfDate ?? null);
-        return report ?? reply.code(404).send({ error: 'Budget not found' });
+        return report ?? reply.code(404).send(refusal('budget_not_found', 'Budget not found'));
       });
     }
   );

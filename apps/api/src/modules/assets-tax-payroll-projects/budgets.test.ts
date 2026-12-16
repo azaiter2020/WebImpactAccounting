@@ -30,9 +30,9 @@ describe('budget arithmetic', () => {
 
   it('refuses an account twice for a period, or for the year and by period', () => {
     expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'b', periodId: 'p1', amount: 1 }, { accountId: 'b', periodId: 'p2', amount: 1 }])).toBeNull();
-    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', amount: 2 }])).toBe('Line 2: the account is already budgeted for the year');
-    expect(budgetLinesProblem([{ accountId: 'b', periodId: 'p1', amount: 1 }, { accountId: 'b', periodId: 'p1', amount: 1 }])).toBe('Line 2: the account is already budgeted for that period');
-    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', periodId: 'p1', amount: 1 }])).toBe('An account is budgeted either for the whole year or by period, not both');
+    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', amount: 2 }])).toEqual({ error: 'Line 2: the account is already budgeted for the year', code: 'budget_line_year_twice', details: { line: 2 } });
+    expect(budgetLinesProblem([{ accountId: 'b', periodId: 'p1', amount: 1 }, { accountId: 'b', periodId: 'p1', amount: 1 }])?.error).toBe('Line 2: the account is already budgeted for that period');
+    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', periodId: 'p1', amount: 1 }])?.code).toBe('budget_year_and_periods');
   });
 });
 
@@ -192,6 +192,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     const change = await call(app, 'PUT', path(`budgets/${id}/lines`), { token: preparer, body: { lines: [] } });
     expect(change.status).toBe(409);
     expect(change.body.error).toBe('An approved budget is not changed; prepare a new version');
+    expect(change.body.code).toBe('budget_approved_locked');
 
     const empty = await create([]);
     expect((await call(app, 'POST', path(`budgets/${empty.body.id}/approve`), { token: approver })).body.error).toBe('A budget with no lines is not approved');

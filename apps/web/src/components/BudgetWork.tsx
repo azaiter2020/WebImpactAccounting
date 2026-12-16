@@ -3,6 +3,7 @@
 import { CircleDollarSign, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount } from '../lib/amounts';
+import { errorText } from '../lib/api-error';
 import {
   BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, createBudget,
   getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
@@ -18,7 +19,6 @@ type Notify = (text: string, ok: boolean) => void;
 const STATUS_TONE = { DRAFT: 'tone-neutral', APPROVED: 'tone-success' } as const;
 /** A failure with no message of its own, shown as bud.loadFailed. */
 const FAILED = '-';
-const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 /** The company's budgets: prepare one for a fiscal year, approve it, and compare it with actuals as of a date. */
 export function BudgetsSection({ token, entityId, chart, userId, canManage, canApprove, notify }: {
@@ -49,17 +49,17 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
     let current = true;
     loadBudgetVsActual(token, entityId, selected.id, asOf).then(
       (c) => { if (current) { setComparison(c); setComparisonError(''); } },
-      (e: unknown) => { if (current) { setComparison(null); setComparisonError(message(e, FAILED)); } },
+      (e: unknown) => { if (current) { setComparison(null); setComparisonError(errorText(e, t, FAILED)); } },
     );
     return () => { current = false; };
-  }, [token, entityId, selected, asOf]);
+  }, [token, entityId, selected, asOf, t]);
 
   async function open(id: string) {
     try {
       setSelected(await getBudget(token, entityId, id));
       setEditing(null);
     } catch (e) {
-      notify(message(e, t('bud.loadFailed')), false);
+      notify(errorText(e, t, t('bud.loadFailed')), false);
     }
   }
 
@@ -70,7 +70,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
       notify(t('bud.approved', { name: budget.name }), true);
       await reload();
     } catch (e) {
-      notify(message(e, t('bud.approveFailed')), false);
+      notify(errorText(e, t, t('bud.approveFailed')), false);
     } finally {
       setBusy(false);
     }
@@ -238,7 +238,7 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
       notify(t('bud.saved', { name: saved.name }), true);
       await onSaved(saved);
     } catch (e) {
-      setProblem(message(e, t('bud.saveFailed')));
+      setProblem(errorText(e, t, t('bud.saveFailed')));
     } finally {
       setBusy(false);
     }

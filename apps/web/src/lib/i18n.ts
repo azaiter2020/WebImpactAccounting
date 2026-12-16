@@ -3057,6 +3057,20 @@ const en = {
   'acctrole.net_pay': 'net pay payable',
   'acctrole.deductions_payable': 'employee deductions payable',
   'acctrole.contributions_payable': 'employer contributions payable',
+  'err.budget_line_year_twice': 'Line {line}: the account is already budgeted for the year',
+  'err.budget_line_period_twice': 'Line {line}: the account is already budgeted for that period',
+  'err.budget_year_and_periods': 'An account is budgeted either for the whole year or by period, not both',
+  'err.budget_line_account_other': 'Line {line}: the account is not one of this company accounts',
+  'err.budget_line_account_type': 'Line {line}: account {account} is not a revenue or expense account',
+  'err.budget_line_period_other': 'Line {line}: the period is not in the fiscal year of the budget',
+  'err.budget_no_fiscal_year': 'This budget is not tied to a fiscal year: create it again for one',
+  'err.budget_name_used': 'A budget with that name and version already exists for the year',
+  'err.budget_not_found': 'Budget not found',
+  'err.fiscal_year_other': 'The fiscal year is not one of this company fiscal years',
+  'err.budget_approved_locked': 'An approved budget does not change: prepare a new version',
+  'err.budget_already_approved': 'The budget is already approved',
+  'err.budget_empty': 'A budget with no lines cannot be approved',
+  'err.sod_own_budget': 'Segregation of duties: you prepared or last edited this budget, so someone else must approve it',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6071,6 +6085,20 @@ const ar: Record<MessageKey, string> = {
   'acctrole.net_pay': 'صافي الأجور المستحقة',
   'acctrole.deductions_payable': 'استقطاعات الموظفين المستحقة',
   'acctrole.contributions_payable': 'اشتراكات صاحب العمل المستحقة',
+  'err.budget_line_year_twice': 'السطر {line}: الحساب مدرج في موازنة السنة من قبل',
+  'err.budget_line_period_twice': 'السطر {line}: الحساب مدرج في موازنة تلك الفترة من قبل',
+  'err.budget_year_and_periods': 'يُدرج الحساب في الموازنة إما للسنة كاملة أو حسب الفترات، لا الاثنين معًا',
+  'err.budget_line_account_other': 'السطر {line}: الحساب ليس من حسابات هذه الشركة',
+  'err.budget_line_account_type': 'السطر {line}: الحساب {account} ليس من حسابات الإيرادات أو المصروفات',
+  'err.budget_line_period_other': 'السطر {line}: الفترة ليست ضمن السنة المالية للموازنة',
+  'err.budget_no_fiscal_year': 'هذه الموازنة غير مرتبطة بسنة مالية: أنشئها من جديد لسنة مالية',
+  'err.budget_name_used': 'توجد موازنة بهذا الاسم والإصدار لهذه السنة من قبل',
+  'err.budget_not_found': 'لم يُعثر على الموازنة',
+  'err.fiscal_year_other': 'السنة المالية ليست من السنوات المالية لهذه الشركة',
+  'err.budget_approved_locked': 'لا تتغير الموازنة المعتمدة: أعدّ إصدارًا جديدًا',
+  'err.budget_already_approved': 'الموازنة معتمدة من قبل',
+  'err.budget_empty': 'لا يمكن اعتماد موازنة بلا أسطر',
+  'err.sod_own_budget': 'الفصل بين المهام: أنت من أعدّ هذه الموازنة أو عدّلها آخر مرة، لذا يجب أن يعتمدها شخص آخر',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
