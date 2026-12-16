@@ -86,15 +86,15 @@ describe('buildReversalLines', () => {
     ['the same line twice', [{ lineId: 'a', debitFunc: 20 }, { lineId: 'a', debitFunc: 20 }, { lineId: 'c', creditFunc: 40 }], 'Line a is listed more than once'],
     ['no lines', [], 'A PARTIAL reversal needs at least one line'],
   ])('rejects a partial reversal with %s', (_label, requested, error) => {
-    expect(buildReversalLines(original, 'PARTIAL', requested)).toEqual({ error });
+    expect(buildReversalLines(original, 'PARTIAL', requested)).toMatchObject({ error });
   });
 
   it('rejects a partial reversal with no lines given', () => {
-    expect(buildReversalLines(original, 'PARTIAL', undefined)).toEqual({ error: 'A PARTIAL reversal needs at least one line' });
+    expect(buildReversalLines(original, 'PARTIAL', undefined)).toMatchObject({ error: 'A PARTIAL reversal needs at least one line' });
   });
 
   it('rejects line amounts on a full reversal', () => {
-    expect(buildReversalLines(original, 'FULL', [{ lineId: 'a', debitFunc: 1 }])).toEqual({
+    expect(buildReversalLines(original, 'FULL', [{ lineId: 'a', debitFunc: 1 }])).toMatchObject({
       error: 'Line amounts are only accepted for a PARTIAL reversal, not FULL',
     });
   });
@@ -118,7 +118,7 @@ describe('buildReversalLines', () => {
 
     it('rejects a PARTIAL amount above what is left', () => {
       expect(buildReversalLines(original, 'PARTIAL', [{ lineId: 'a', debitFunc: 60.0001 }, { lineId: 'c', creditFunc: 60.0001 }], taken))
-        .toEqual({ error: 'Line a: cannot reverse 60.0001, only 60.0000 of 100.0000 is not already reversed' });
+        .toMatchObject({ error: 'Line a: cannot reverse 60.0001, only 60.0000 of 100.0000 is not already reversed' });
     });
 
     it('accepts a PARTIAL amount equal to what is left', () => {
@@ -128,7 +128,7 @@ describe('buildReversalLines', () => {
 
     it('has nothing to reverse once every line is taken', () => {
       const all = new Map([['a', '100'], ['b', '50'], ['c', '150']]);
-      expect(buildReversalLines(original, 'FULL', undefined, all)).toEqual({ error: NOTHING_LEFT });
+      expect(buildReversalLines(original, 'FULL', undefined, all)).toMatchObject({ error: NOTHING_LEFT });
     });
   });
 
@@ -140,7 +140,7 @@ describe('buildReversalLines', () => {
   });
 
   it('rejects a journal with no lines', () => {
-    expect(buildReversalLines([], 'FULL', undefined)).toEqual({ error: 'Journal has no lines to reverse' });
+    expect(buildReversalLines([], 'FULL', undefined)).toMatchObject({ error: 'Journal has no lines to reverse' });
   });
 });
 
@@ -149,10 +149,10 @@ describe('which journals can be reversed', () => {
     expect(reversalSourceProblem('MANUAL')).toBeNull();
     expect(reversalSourceProblem('FX_REVALUATION')).toBeNull();
     for (const source of ['AR_INVOICE', 'AP_INVOICE', 'AR_RECEIPT', 'AP_PAYMENT', 'INVENTORY', 'ASSET_ACQUISITION', 'ASSET_DISPOSAL', 'DEPRECIATION', 'PAYROLL', 'PAYROLL_PAYMENT']) {
-      expect(reversalSourceProblem(source)).toBe(`A ${source} journal was posted by its document and can't be reversed here: the document would still stand. Correct the document, or post an adjusting manual journal`);
+      expect(reversalSourceProblem(source)?.error).toBe(`A ${source} journal was posted by its document and can't be reversed here: the document would still stand. Correct the document, or post an adjusting manual journal`);
     }
-    expect(reversalSourceProblem('REVERSAL')).toMatch(/A reversal can't itself be reversed/);
-    expect(reversalSourceProblem('YEAR_END_CLOSE')).toMatch(/close the year again/);
+    expect(reversalSourceProblem('REVERSAL')?.error).toMatch(/A reversal can't itself be reversed/);
+    expect(reversalSourceProblem('YEAR_END_CLOSE')?.error).toMatch(/close the year again/);
   });
 });
 

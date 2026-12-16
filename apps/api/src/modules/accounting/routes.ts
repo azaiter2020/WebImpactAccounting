@@ -476,23 +476,23 @@ export async function accountingRoutes(fastify: any) {
       [accountId, entityId, request.tenantContext!.tenantId]
     );
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Account not found' });
+      reply.code(404).send(refusal('ledger_account_not_found', 'Account not found'));
       return;
     }
     if (balanceSheetClassification && !CLASSIFIABLE_TYPES.includes(found.rows[0].account_type)) {
-      reply.code(400).send({ error: 'Only asset and liability accounts can be current or non-current' });
+      reply.code(400).send(refusal('classification_current_types', 'Only asset and liability accounts can be current or non-current'));
       return;
     }
     if (!plClassificationFits(found.rows[0].account_type, plClassification)) {
-      reply.code(400).send({ error: PL_CLASSIFICATION_ERROR });
+      reply.code(400).send(refusal('classification_pl_types', PL_CLASSIFICATION_ERROR));
       return;
     }
     if (!cashFlowClassificationFits(found.rows[0].account_type, cashFlowClassification)) {
-      reply.code(400).send({ error: CASH_FLOW_CLASSIFICATION_ERROR });
+      reply.code(400).send(refusal('classification_cash_types', CASH_FLOW_CLASSIFICATION_ERROR));
       return;
     }
     if (!ociClassificationFits(found.rows[0].account_type, ociClassification)) {
-      reply.code(400).send({ error: OCI_CLASSIFICATION_ERROR });
+      reply.code(400).send(refusal('classification_oci_types', OCI_CLASSIFICATION_ERROR));
       return;
     }
 
@@ -1577,7 +1577,7 @@ export async function accountingRoutes(fastify: any) {
 
     const sourceProblem = reversalSourceProblem(original.source);
     if (sourceProblem) {
-      reply.code(400).send({ error: sourceProblem });
+      reply.code(400).send(sourceProblem);
       return;
     }
 
@@ -1689,7 +1689,7 @@ export async function accountingRoutes(fastify: any) {
     });
 
     if ('error' in result) {
-      reply.code(400).send({ error: result.error });
+      reply.code(400).send(refusalOf(result));
       return;
     }
 
@@ -1801,7 +1801,7 @@ export async function accountingRoutes(fastify: any) {
       [fiscalYearId, entityId, tenantId]
     );
     if (yearResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Fiscal year not found' });
+      reply.code(404).send(refusal('fiscal_year_not_found', 'Fiscal year not found'));
       return;
     }
     const fy = yearResult.rows[0] as { year: number; start_date: string; end_date: string; base_currency: string };
@@ -1812,7 +1812,7 @@ export async function accountingRoutes(fastify: any) {
       [retainedEarningsAccountId, entityId]
     );
     if (reAccount.rows.length === 0 || reAccount.rows[0].account_type !== 'EQUITY') {
-      reply.code(400).send({ error: 'The retained earnings account must be an equity account of this entity' });
+      reply.code(400).send(refusal('year_end_retained_not_equity', 'The retained earnings account must be an equity account of this entity'));
       return;
     }
 
@@ -1821,11 +1821,12 @@ export async function accountingRoutes(fastify: any) {
       [fiscalYearId, fy.end_date]
     );
     if (yearEndPeriod.rows.length === 0) {
-      reply.code(409).send({ error: `No period of FY${fy.year} covers its last day (${fy.end_date})` });
+      reply.code(409).send(refusal('year_end_no_period', `No period of FY${fy.year} covers its last day (${fy.end_date})`, { year: fy.year, day: fy.end_date }));
       return;
     }
     if (!['OPEN', 'SOFT_CLOSE'].includes(yearEndPeriod.rows[0].state)) {
-      reply.code(409).send({ error: `The period containing ${fy.end_date} is ${yearEndPeriod.rows[0].state}; reopen it to close the year` });
+      reply.code(409).send(refusal('year_end_period_closed', `The period containing ${fy.end_date} is ${yearEndPeriod.rows[0].state}; reopen it to close the year`,
+        { day: fy.end_date, state: yearEndPeriod.rows[0].state }));
       return;
     }
 
@@ -1843,7 +1844,7 @@ export async function accountingRoutes(fastify: any) {
         [entityId, fy.start_date, fy.end_date]
       );
       if (pending.rows[0].n > 0) {
-        return { error: `${pending.rows[0].n} journal(s) dated in FY${fy.year} are not posted or cancelled yet` };
+        return refusal('year_end_pending', `${pending.rows[0].n} journal(s) dated in FY${fy.year} are not posted or cancelled yet`, { count: pending.rows[0].n, year: fy.year });
       }
 
       // Balances include earlier closing journals of the year.
@@ -1862,7 +1863,7 @@ export async function accountingRoutes(fastify: any) {
       );
       const entry = buildClosingEntry(balances.rows, retainedEarningsAccountId, label);
       if (entry.lines.length === 0) {
-        return { error: `Nothing to close: every revenue and expense account of FY${fy.year} is at zero` };
+        return refusal('year_end_nothing', `Nothing to close: every revenue and expense account of FY${fy.year} is at zero`, { year: fy.year });
       }
 
       const earlier = await client.query(
@@ -1896,7 +1897,7 @@ export async function accountingRoutes(fastify: any) {
     });
 
     if ('error' in outcome) {
-      reply.code(409).send({ error: outcome.error as string });
+      reply.code(409).send(refusalOf(outcome));
       return;
     }
     reply.code(201).send({
@@ -1956,7 +1957,7 @@ export async function accountingRoutes(fastify: any) {
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
     if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The trial balance is only available in the entity's functional currency (${baseCurrency})` });
+      reply.code(400).send(refusal('trial_balance_functional_currency', `The trial balance is only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency }));
       return;
     }
 
@@ -2078,7 +2079,7 @@ export async function accountingRoutes(fastify: any) {
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
     if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The trial balance is only available in the entity's functional currency (${baseCurrency})` });
+      reply.code(400).send(refusal('trial_balance_functional_currency', `The trial balance is only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency }));
       return;
     }
 
@@ -2092,7 +2093,7 @@ export async function accountingRoutes(fastify: any) {
       [accountId, entityId, request.tenantContext!.tenantId]
     );
     if (accountResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Account not found' });
+      reply.code(404).send(refusal('ledger_account_not_found', 'Account not found'));
       return;
     }
     const account = accountResult.rows[0];
