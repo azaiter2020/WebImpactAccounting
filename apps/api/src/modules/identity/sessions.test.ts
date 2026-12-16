@@ -58,7 +58,7 @@ describe.skipIf(!integrationEnabled)('signed-in devices', () => {
 
     const refused = await periods(laptop.accessToken);
     expect(refused.status).toBe(401);
-    expect(refused.body).toEqual({ error: 'You were signed out on this device', sessionEnded: true });
+    expect(refused.body).toEqual({ error: 'You were signed out on this device', code: 'device_signed_out', sessionEnded: true });
     expect((await call(app, 'POST', '/refresh', { body: { refreshToken: laptop.refreshToken } })).status).toBe(401);
     expect((await periods(phone.accessToken)).status).toBe(200);
     expect(await reason(sid(laptop.accessToken))).toBe('ended_by_user');

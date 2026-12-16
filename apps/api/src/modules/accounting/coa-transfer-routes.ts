@@ -7,6 +7,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
@@ -80,7 +81,7 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
       params: z.object({ code: z.string().min(1).max(50) }),
       response: {
         200: TemplateSummarySchema.extend({ accounts: z.array(RowSummarySchema) }),
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Chart of Accounts'],
       security: [{ bearerAuth: [] }],
@@ -115,9 +116,9 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
           dryRun: z.boolean(), created: z.number().int(), activeFrom: z.string(),
           accounts: z.array(RowSummarySchema), problems: z.array(ProblemSchema),
         }),
-        400: z.object({ error: z.string(), problems: z.array(ProblemSchema).optional() }),
-        404: z.object({ error: z.string() }),
-        409: z.object({ error: z.string() }),
+        400: RefusalSchema.extend({ problems: z.array(ProblemSchema).optional() }),
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Chart of Accounts'],
       security: [{ bearerAuth: [] }],

@@ -36,7 +36,7 @@ describe.skipIf(!integrationEnabled)('per-request access check', () => {
     expect((await call(app, 'DELETE', `/users/${user.id}`, { token: admin })).status).toBe(204);
     const res = await periods(user.token);
     expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: 'You no longer have access to this company', sessionEnded: true });
+    expect(res.body).toEqual({ error: 'You no longer have access to this company', code: 'access_removed', sessionEnded: true });
     expect((await call(app, 'GET', '/me', { token: user.token })).status).toBe(401);
   });
 
@@ -124,6 +124,6 @@ describe.skipIf(!integrationEnabled)('per-request access check', () => {
     await data.owner.query(`UPDATE "user" SET status = 'SUSPENDED' WHERE id = $1`, [operator.id]);
     const ended = await platform(token);
     expect(ended.status).toBe(401);
-    expect(ended.body).toEqual({ error: 'Your account is not active', sessionEnded: true });
+    expect(ended.body).toEqual({ error: 'Your account is not active', code: 'user_account_inactive', sessionEnded: true });
   });
 });

@@ -2,6 +2,7 @@ import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
@@ -48,7 +49,7 @@ const CatalogueCurrency = z.object({
   entities: z.number().int(),
 });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 
 const SELECT = `
   SELECT c.code, c.name_en, c.name_ar, c.symbol, c.minor_units, c.precision, c.is_active,

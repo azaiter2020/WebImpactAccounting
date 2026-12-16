@@ -4,6 +4,7 @@ import { UUID } from '@impact-erp/domain';
 import { setDbTenantContext } from '../plugins/database.js';
 import { grantColumns, type Grants } from '../services/grants.js';
 import { setCurrentGrants } from './auth.js';
+import { refusal, type Refusal as RefusalBody } from '../utils/refusal.js';
 
 export interface TenantContext {
   tenantId: UUID;
@@ -33,12 +34,12 @@ export async function requireTenantContext(
   const user = (request as any).user;
 
   if (!user) {
-    reply.code(401).send({ error: 'Authentication required' });
+    reply.code(401).send(refusal('auth_missing', 'Authentication required'));
     throw new RequestAnswered('Unauthorized');
   }
 
   if (!user.tenantId) {
-    reply.code(403).send({ error: 'Tenant context required' });
+    reply.code(403).send(refusal('tenant_required', 'Tenant context required'));
     throw new RequestAnswered('Tenant context required');
   }
 
@@ -64,7 +65,7 @@ export async function requireTenantContext(
 export async function requireCurrentAccess(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const user = (request as any).user;
   if (!user?.tenantId) {
-    reply.code(401).send({ error: 'Authentication required' });
+    reply.code(401).send(refusal('auth_missing', 'Authentication required'));
     throw new RequestAnswered('Unauthorized');
   }
   if (!accessChecked.has(request)) await checkAccess(request, reply, request.server.pg.system, user);
@@ -76,7 +77,7 @@ async function checkAccess(
 ): Promise<void> {
   const access = await currentAccess(db, user.userId, user.tenantId, user.passwordChangeRequired === true, user.sessionId ?? null);
   if ('problem' in access) {
-    reply.code(401).send({ error: access.problem, sessionEnded: true });
+    reply.code(401).send({ ...access.problem, sessionEnded: true });
     throw new RequestAnswered('Session ended');
   }
   setCurrentGrants(request, access);
@@ -100,7 +101,7 @@ const accessChecked = new WeakSet<FastifyRequest>();
  */
 async function currentAccess(
   db: Queryable, userId: string, tenantId: string, tokenRequiresChange: boolean, sessionId: string | null
-): Promise<Grants | { problem: string }> {
+): Promise<Grants | { problem: RefusalBody }> {
   const result = await db.query(
     `SELECT ${grantColumns('$1', '$2')},
        u.status AS user_status, u.password_change_required,
@@ -117,11 +118,11 @@ async function currentAccess(
   );
   const row = result.rows[0];
   if (!row || row.membership_status !== 'ACTIVE' || !row.membership_current || row.tenant_status !== 'ACTIVE') {
-    return { problem: 'You no longer have access to this company' };
+    return { problem: refusal('access_removed', 'You no longer have access to this company') };
   }
-  if (row.user_status !== 'ACTIVE') return { problem: 'Your account is not active' };
-  if (row.password_change_required && !tokenRequiresChange) return { problem: 'Your password was reset: sign in again' };
-  if (!row.session_live) return { problem: 'You were signed out on this device' };
+  if (row.user_status !== 'ACTIVE') return { problem: refusal('user_account_inactive', 'Your account is not active') };
+  if (row.password_change_required && !tokenRequiresChange) return { problem: refusal('password_reset_sign_in', 'Your password was reset: sign in again') };
+  if (!row.session_live) return { problem: refusal('device_signed_out', 'You were signed out on this device') };
   return { roles: row.roles, permissions: row.permissions };
 }
 
@@ -161,7 +162,7 @@ export async function requireEntityContext(
   if (!entityId) return;
 
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entityId)) {
-    reply.code(404).send({ error: 'Legal entity not found' });
+    reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
     throw new RequestAnswered('Entity not found');
   }
 
@@ -170,12 +171,12 @@ export async function requireEntityContext(
     [entityId, ctx.tenantId]
   );
   if (result.rows.length === 0) {
-    reply.code(404).send({ error: 'Legal entity not found' });
+    reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
     throw new RequestAnswered('Entity not found');
   }
   const entity = result.rows[0] as { name: string; status: string };
   if (entity.status !== 'ACTIVE' && changes(request.method) && !ALLOWED_WHEN_INACTIVE.has(request.routeOptions.url ?? '')) {
-    reply.code(409).send({ error: `The company ${entity.name} is inactive: reactivate it to make changes` });
+    reply.code(409).send(refusal('entity_inactive_changes', `The company ${entity.name} is inactive: reactivate it to make changes`, { company: entity.name }));
     throw new RequestAnswered('Entity inactive');
   }
   ctx.entityId = entityId as UUID;

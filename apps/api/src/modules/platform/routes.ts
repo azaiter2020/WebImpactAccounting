@@ -2,6 +2,7 @@ import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
@@ -157,7 +158,7 @@ export async function platformRoutes(app: FastifyInstance) {
           createdAt: z.string(),
           updatedAt: z.string(),
         }),
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Tenants'],
       security: [{ bearerAuth: [] }],
@@ -207,10 +208,10 @@ export async function platformRoutes(app: FastifyInstance) {
           settings: z.record(z.string(), z.unknown()),
           updatedAt: z.string(),
         }),
-        400: z.object({ error: z.string() }),
-        403: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
-        409: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        403: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Tenants'],
       security: [{ bearerAuth: [] }],

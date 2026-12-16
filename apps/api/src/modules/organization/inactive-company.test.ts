@@ -62,7 +62,12 @@ describe.skipIf(!integrationEnabled)('an inactive company', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.error).toMatch(/is inactive: reactivate it to make changes/);
     expect((await journalAction(app, data, before.body.id, 'submit', alice)).status).toBe(409);
-    expect((await call(app, 'POST', `/entities/${T.entityId}/branches`, { token: alice, body: { code: 'B1', name: 'Branch' } })).status).toBe(409);
+    const branch = await call(app, 'POST', `/entities/${T.entityId}/branches`, { token: alice, body: { code: 'B1', name: 'Branch' } });
+    expect(branch.status).toBe(409);
+    expect(branch.body).toMatchObject({ code: 'entity_inactive_changes', details: { company: expect.any(String) } });
+    // A route that declares its 409 reply keeps the code too (the reply schema lets it through).
+    const centre = await call(app, 'PATCH', `/entities/${T.entityId}/cost_centers/${randomUUID()}`, { token: alice, body: { name: 'x' } });
+    expect(centre).toMatchObject({ status: 409, body: { code: 'entity_inactive_changes' } });
 
     expect((await call(app, 'GET', `/entities/${T.entityId}/journals`, { token: alice })).status).toBe(200);
     expect((await call(app, 'GET', `/entities/${T.entityId}`, { token: alice })).body.status).toBe('INACTIVE');

@@ -57,7 +57,7 @@ describe.skipIf(!integrationEnabled)('password reset', () => {
     const token = first.body.accessToken;
     const blocked = await call(app, 'GET', `/entities/${T.entityId}/periods`, { token });
     expect(blocked.status).toBe(403);
-    expect(blocked.body).toEqual({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
+    expect(blocked.body).toEqual({ error: 'Your password was reset: choose a new password first', code: 'password_change_required', passwordChangeRequired: true });
     // Refreshing keeps the restriction.
     const refreshed = await call(app, 'POST', '/refresh', { body: { refreshToken: first.body.refreshToken } });
     expect((await call(app, 'GET', `/entities/${T.entityId}/periods`, { token: refreshed.body.accessToken })).status).toBe(403);

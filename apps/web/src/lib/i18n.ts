@@ -3148,6 +3148,15 @@ const en = {
   'err.engagement_end_not_date': 'The end date must be a date',
   'err.engagement_end_past': 'The end date is in the past',
   'err.engagement_end_too_far': 'The end date can be at most {days} days ahead: assign again to renew',
+  'err.auth_missing': 'Sign in to continue',
+  'err.token_invalid': 'Your sign-in has expired: sign in again',
+  'err.password_change_required': 'Your password was reset: choose a new password first',
+  'err.permission_denied': 'You do not have permission to do this',
+  'err.role_denied': 'Your role does not allow this',
+  'err.tenant_required': 'Choose a company first',
+  'err.access_removed': 'You no longer have access to this company',
+  'err.password_reset_sign_in': 'Your password was reset: sign in again',
+  'err.entity_inactive_changes': 'The company {company} is inactive: reactivate it to make changes',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6253,6 +6262,15 @@ const ar: Record<MessageKey, string> = {
   'err.engagement_end_not_date': 'يجب أن يكون تاريخ الانتهاء تاريخًا',
   'err.engagement_end_past': 'تاريخ الانتهاء في الماضي',
   'err.engagement_end_too_far': 'يمكن أن يكون تاريخ الانتهاء بعد {days} يومًا على الأكثر: أعد الإسناد للتجديد',
+  'err.auth_missing': 'سجّل الدخول للمتابعة',
+  'err.token_invalid': 'انتهت صلاحية تسجيل دخولك: سجّل الدخول مرة أخرى',
+  'err.password_change_required': 'أُعيد تعيين كلمة مرورك: اختر كلمة مرور جديدة أولًا',
+  'err.permission_denied': 'ليست لديك صلاحية للقيام بذلك',
+  'err.role_denied': 'دورك لا يسمح بذلك',
+  'err.tenant_required': 'اختر شركة أولًا',
+  'err.access_removed': 'لم يعد لديك وصول إلى هذه الشركة',
+  'err.password_reset_sign_in': 'أُعيد تعيين كلمة مرورك: سجّل الدخول مرة أخرى',
+  'err.entity_inactive_changes': 'الشركة {company} غير نشطة: أعد تفعيلها لإجراء تغييرات',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

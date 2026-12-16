@@ -1,4 +1,5 @@
 import { RequestAnswered } from './answered.js';
+import { refusal } from '../utils/refusal.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
@@ -76,7 +77,7 @@ export async function authenticateToken(
   const authHeader = request.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    reply.code(401).send({ error: 'Missing or invalid Authorization header' });
+    reply.code(401).send(refusal('auth_missing', 'Missing or invalid Authorization header'));
     throw new RequestAnswered('Unauthorized');
   }
 
@@ -121,7 +122,7 @@ export async function authenticateToken(
     };
 
     if (userContext.passwordChangeRequired && !allowedWhilePasswordChangeRequired(request.method, request.routeOptions?.url)) {
-      reply.code(403).send({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
+      reply.code(403).send({ ...refusal('password_change_required', 'Your password was reset: choose a new password first'), passwordChangeRequired: true });
       throw new RequestAnswered('Password change required');
     }
 
@@ -136,7 +137,7 @@ export async function authenticateToken(
     // false until the answer is written, and answering again would replace the 403 with a 401.
     if (error instanceof RequestAnswered || reply.sent) throw error;
     request.log.warn({ error }, 'Token verification failed');
-    reply.code(401).send({ error: 'Invalid or expired token' });
+    reply.code(401).send(refusal('token_invalid', 'Invalid or expired token'));
     throw new RequestAnswered('Unauthorized');
   }
 }
@@ -167,7 +168,7 @@ export function requirePermission(permission: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!user.permissions.includes(permission)) {
-      reply.code(403).send({ error: 'Insufficient permissions' });
+      reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
       throw new RequestAnswered('Forbidden');
     }
   };
@@ -179,7 +180,7 @@ export function requireAnyPermission(...permissions: string[]) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!permissions.some((p) => user.permissions.includes(p))) {
-      reply.code(403).send({ error: 'Insufficient permissions' });
+      reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
       throw new RequestAnswered('Forbidden');
     }
   };
@@ -189,7 +190,7 @@ export function requireRole(role: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!user.roles.includes(role)) {
-      reply.code(403).send({ error: 'Insufficient role' });
+      reply.code(403).send(refusal('role_denied', 'Insufficient role'));
       throw new RequestAnswered('Forbidden');
     }
   };

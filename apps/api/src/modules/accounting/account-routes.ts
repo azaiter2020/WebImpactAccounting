@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 
@@ -80,7 +81,7 @@ const UpdateAccountSchema = z.object({
   sortOrder: z.number().int().optional(),
 }).refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Pass at least one field to change' });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 
 export const PARENT_TYPE_ERROR = 'An account sits under an account of the same type';
 

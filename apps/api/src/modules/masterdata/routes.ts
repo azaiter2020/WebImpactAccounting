@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
@@ -188,7 +189,7 @@ export async function masterdataRoutes(fastify: any) {
   fastify.get('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
-      response: { 200: CurrencySchema, 404: z.object({ error: z.string() }) },
+      response: { 200: CurrencySchema, 404: RefusalSchema },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
@@ -210,7 +211,7 @@ export async function masterdataRoutes(fastify: any) {
     schema: {
       params: CurrencyParamsSchema,
       body: z.object({ enabled: z.boolean() }),
-      response: { 200: CurrencySchema, 400: z.object({ error: z.string() }), 404: z.object({ error: z.string() }), 409: z.object({ error: z.string() }) },
+      response: { 200: CurrencySchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
@@ -312,7 +313,7 @@ export async function masterdataRoutes(fastify: any) {
     shared: r.shared,
     createdAt: new Date(r.created_at).toISOString(),
   });
-  const ErrorSchema = z.object({ error: z.string() });
+  const ErrorSchema = RefusalSchema;
 
   fastify.post('/exchange-rates', {
     schema: {
@@ -556,7 +557,7 @@ export async function masterdataRoutes(fastify: any) {
       params: TaxCodeParamsSchema,
       response: {
         200: TaxCodeSchema,
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Tax Codes'],
       security: [{ bearerAuth: [] }],
@@ -582,9 +583,9 @@ export async function masterdataRoutes(fastify: any) {
       body: UpdateTaxCodeSchema,
       response: {
         200: TaxCodeSchema,
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
-        409: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Tax Codes'],
       security: [{ bearerAuth: [] }],

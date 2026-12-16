@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Buffer } from 'node:buffer';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 
 // Events are written by the database (migration 20261207110100) and by
@@ -196,7 +197,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
       params: z.object({ id: z.guid() }),
       response: {
         200: AuditDetailSchema,
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Audit'],
       security: [{ bearerAuth: [] }],

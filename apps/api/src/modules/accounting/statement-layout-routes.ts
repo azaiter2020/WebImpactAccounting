@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext, requireTenantContext } from '../../middleware/tenant-context.js';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
@@ -114,7 +115,7 @@ const EquityLayoutBodySchema = z.object({
   total: z.object(MovementsShape),
 });
 
-export const ErrorSchema = z.object({ error: z.string() });
+export const ErrorSchema = RefusalSchema;
 
 export type LayoutRow = {
   id: string; legal_entity_id: string | null; code: string; version: number; statement: LayoutStatementKind; name: string; name_ar: string | null;

@@ -53,20 +53,20 @@ describe.skipIf(!integrationEnabled)('a request the access checks have answered'
 
   it('keeps a missing or bad token at 401', async () => {
     const none = await get('/signed-in');
-    expect([none.statusCode, none.json()]).toEqual([401, { error: 'Missing or invalid Authorization header' }]);
+    expect([none.statusCode, none.json()]).toEqual([401, { error: 'Missing or invalid Authorization header', code: 'auth_missing' }]);
     const bad = await get('/signed-in', 'not-a-token');
-    expect([bad.statusCode, bad.json()]).toEqual([401, { error: 'Invalid or expired token' }]);
+    expect([bad.statusCode, bad.json()]).toEqual([401, { error: 'Invalid or expired token', code: 'token_invalid' }]);
   });
 
   it('keeps "choose a new password first" at 403', async () => {
     const res = await get('/signed-in', await token({ permissions: [], pwd_change: true }));
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
+    expect(res.json()).toEqual({ error: 'Your password was reset: choose a new password first', code: 'password_change_required', passwordChangeRequired: true });
   });
 
   it('keeps a missing permission at 403, and lets the right one through', async () => {
     const refused = await get('/needs-permission', await token({ permissions: ['other.thing.read'] }));
-    expect([refused.statusCode, refused.json()]).toEqual([403, { error: 'Insufficient permissions' }]);
+    expect([refused.statusCode, refused.json()]).toEqual([403, { error: 'Insufficient permissions', code: 'permission_denied' }]);
     const allowed = await get('/needs-permission', await token({ permissions: ['test.thing.read'] }));
     expect([allowed.statusCode, allowed.json()]).toEqual([200, { ok: true }]);
   });

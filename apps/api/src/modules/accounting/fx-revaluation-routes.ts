@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RATE_TYPES, REVALUABLE_ACCOUNT_TYPES, loadRun, runFxRevaluation, type FxRevaluationRun } from './fx-revaluation.js';
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 const EntityParams = z.object({ entityId: z.guid() });
 
 const PolicySchema = z.object({
@@ -196,7 +197,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
         200: z.object({ run: RunSchema.nullable(), message: z.string().optional() }),
         201: z.object({ run: RunSchema }),
         404: ErrorSchema, 409: ErrorSchema,
-        422: z.object({ error: z.string(), missingRates: z.array(z.string()) }),
+        422: RefusalSchema.extend({ missingRates: z.array(z.string()) }),
       },
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },

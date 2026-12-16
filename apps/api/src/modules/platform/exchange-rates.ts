@@ -2,6 +2,7 @@ import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema } from '../../utils/refusal.js';
 import { RATE_USED_SQL } from '../masterdata/rate-usage.js';
 import { insertSharedRates, sharedRateProblems } from './shared-rates.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -47,7 +48,7 @@ const SharedRate = z.object({
   createdAt: z.string(),
 });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 const Problem = z.object({ index: z.number().int(), error: z.string() });
 
 const COLUMNS = 'id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at';
@@ -93,8 +94,8 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       body: LoadSchema,
       response: {
         201: z.object({ created: z.number().int(), unchanged: z.number().int(), rates: z.array(SharedRate) }),
-        400: z.object({ error: z.string(), problems: z.array(Problem) }),
-        409: z.object({ error: z.string(), problems: z.array(Problem) }),
+        400: RefusalSchema.extend({ problems: z.array(Problem) }),
+        409: RefusalSchema.extend({ problems: z.array(Problem) }),
       },
       tags: ['Platform'],
       security: [{ bearerAuth: [] }],
