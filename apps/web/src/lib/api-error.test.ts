@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError, errorText, readApiError } from './api-error';
+import { translate, type Translate } from './i18n';
+
+const en: Translate = (key, vars) => translate('en', key, vars);
+const ar: Translate = (key, vars) => translate('ar', key, vars);
+const reply = (status: number, body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+
+describe('API errors', () => {
+  it('reads the message, the code and the details of a refused request', async () => {
+    const e = await readApiError(reply(409, { error: 'A company can have at most 20 webhooks', code: 'webhook_limit', limit: 20, nested: { x: 1 } }), 'fallback');
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.message).toBe('A company can have at most 20 webhooks');
+    expect(e.code).toBe('webhook_limit');
+    expect(e.details).toEqual({ limit: 20 });
+    expect((await readApiError(reply(400, { error: 'Bad', issues: [{ message: 'Name is required' }] }), 'fallback')).message).toBe('Name is required');
+    expect((await readApiError(reply(502, 'Bad gateway'), 'Unable to save')).message).toBe('Unable to save');
+  });
+
+  it('shows a known code in the user language, with its details', () => {
+    const e = new ApiError('A company can have at most 20 webhooks', 'webhook_limit', { limit: 20 });
+    expect(errorText(e, en, 'fallback')).toBe('A company can have at most 20 webhooks');
+    expect(errorText(e, ar, 'fallback')).toContain('20');
+    expect(errorText(e, ar, 'fallback')).not.toContain('company');
+  });
+
+  it('falls back to the API words for an unknown code, and to the fallback when there are none', () => {
+    expect(errorText(new ApiError('Something new', 'not_in_catalogue'), ar, 'fallback')).toBe('Something new');
+    expect(errorText(new ApiError('Plain'), ar, 'fallback')).toBe('Plain');
+    expect(errorText(new Error(''), ar, 'fallback')).toBe('fallback');
+    expect(errorText('thrown text', ar, 'fallback')).toBe('fallback');
+  });
+});

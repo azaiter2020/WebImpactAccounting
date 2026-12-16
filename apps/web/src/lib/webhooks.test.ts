@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from './api-error';
+import { translate, type Translate } from './i18n';
 import {
-  createWebhook, listDeliveries, listWebhooks, removeWebhook, replaceSecret, retryDelivery, retryable, sendTest, updateWebhook, webhookFormProblem,
+  createWebhook, failureText, offReasonText, listDeliveries, listWebhooks, removeWebhook, replaceSecret, retryDelivery, retryable, sendTest, updateWebhook, webhookFormProblem,
 } from './webhooks';
 
 type Init = { method?: string; body?: unknown };
@@ -33,9 +35,30 @@ describe('webhooks', () => {
   });
 
   it('passes on what the API refused', async () => {
-    const fetcher = vi.fn().mockImplementation(async () => reply(400, { error: 'Webhooks are sent only to public addresses' }));
-    await expect(createWebhook('t', { endpointUrl: 'https://10.0.0.1/x', eventTypes: ['journal_posted'] }, fetcher))
-      .rejects.toThrow('Webhooks are sent only to public addresses');
+    const fetcher = vi.fn().mockImplementation(async () => reply(400, { error: 'Webhooks are sent only to public addresses', code: 'endpoint_private' }));
+    const refused = createWebhook('t', { endpointUrl: 'https://10.0.0.1/x', eventTypes: ['journal_posted'] }, fetcher);
+    await expect(refused).rejects.toThrow('Webhooks are sent only to public addresses');
+    await expect(refused).rejects.toBeInstanceOf(ApiError);
+    await expect(refused).rejects.toMatchObject({ code: 'endpoint_private' });
+  });
+
+  it('says why a delivery failed in the user language, keeping the code', () => {
+    const en: Translate = (key, vars) => translate('en', key, vars);
+    const ar: Translate = (key, vars) => translate('ar', key, vars);
+    const notFound = 'The address could not be found (no such host name) (ENOTFOUND)';
+    expect(failureText(notFound, en)).toBe(notFound);
+    expect(failureText(notFound, ar)).toBe(`${translate('ar', 'hook.fail.ENOTFOUND')} (ENOTFOUND)`);
+    expect(failureText('Webhooks are sent only to public addresses (endpoint_private)', ar))
+      .toBe(`${translate('ar', 'err.endpoint_private')} (endpoint_private)`);
+    expect(failureText('HTTP 500', ar)).toBe('HTTP 500');
+    expect(failureText('socket hang up (UNKNOWN_THING)', ar)).toBe('socket hang up (UNKNOWN_THING)');
+
+    expect(offReasonText('Switched off by a person', ar)).toBe(translate('ar', 'hook.off.person'));
+    expect(offReasonText(`Switched off after 20 failed attempts in a row; the last: ${notFound}`, ar))
+      .toBe(translate('ar', 'hook.off.failures', { count: '20', last: `${translate('ar', 'hook.fail.ENOTFOUND')} (ENOTFOUND)` }));
+    expect(offReasonText('Switched off after 20 failed attempts in a row; the last: HTTP 503', en))
+      .toBe('Switched off after 20 failed attempts in a row; the last: HTTP 503');
+    expect(offReasonText('Something else', ar)).toBe('Something else');
   });
 
   it('checks the form before sending it', () => {

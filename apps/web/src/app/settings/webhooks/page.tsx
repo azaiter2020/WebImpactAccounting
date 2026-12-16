@@ -8,14 +8,14 @@ import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
+import { errorText } from '../../../lib/api-error';
 import { localTime as when } from '../../../lib/devices';
 import type { MessageKey } from '../../../lib/i18n';
 import {
-  createWebhook, listDeliveries, listWebhooks, removeWebhook, replaceSecret, retryDelivery, retryable, sendTest, updateWebhook,
-  webhookFormProblem, type Delivery, type Webhook, type WebhookEvent,
+  createWebhook, failureText, listDeliveries, listWebhooks, offReasonText, removeWebhook, replaceSecret, retryDelivery, retryable, sendTest,
+  updateWebhook, webhookFormProblem, type Delivery, type Webhook, type WebhookEvent,
 } from '../../../lib/webhooks';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const EVENT_LABEL: Record<string, MessageKey> = {
   journal_posted: 'hook.ev.journal_posted',
   customer_invoice_posted: 'hook.ev.customer_invoice_posted',
@@ -62,7 +62,7 @@ export default function WebhooksPage() {
       setHooks(listed.webhooks);
       setEvents(listed.events);
     } catch (e) {
-      setError(message(e, t('hook.err.load')));
+      setError(errorText(e, t, t('hook.err.load')));
     }
   }, [token, t]);
   useEffect(() => { void load(); }, [load]);
@@ -72,7 +72,7 @@ export default function WebhooksPage() {
     try {
       setDeliveries(await listDeliveries(token, id));
     } catch (e) {
-      setError(message(e, t('hook.err.load')));
+      setError(errorText(e, t, t('hook.err.load')));
     }
   }, [token, t]);
 
@@ -85,7 +85,7 @@ export default function WebhooksPage() {
       const said = await work();
       if (said) setNotice(said);
     } catch (e) {
-      setError(message(e, t('hook.err.save')));
+      setError(errorText(e, t, t('hook.err.save')));
     } finally {
       await load();
       if (open) await loadDeliveries(open);
@@ -227,14 +227,14 @@ export default function WebhooksPage() {
                           })
                           : t('hook.never')}
                       </span>
-                      {!hook.isActive && hook.disabledReason && <span className="warning-text">{hook.disabledReason}</span>}
+                      {!hook.isActive && hook.disabledReason && <span className="warning-text">{offReasonText(hook.disabledReason, t)}</span>}
                     </span>
                   </div>
                   <div className="actions hook-actions">
                     <button type="button" className="button secondary" disabled={busy}
                       onClick={() => void run(async () => {
                         const res = await sendTest(token, hook.id);
-                        if (!res.delivered) throw new Error(t('hook.testFailed', { reason: res.error ?? `HTTP ${res.httpStatus ?? '?'}` }));
+                        if (!res.delivered) throw new Error(t('hook.testFailed', { reason: res.error ? failureText(res.error, t) : `HTTP ${res.httpStatus ?? '?'}` }));
                         return t('hook.testOk', { status: res.httpStatus ?? 200 });
                       })}>
                       <Send size={15} aria-hidden="true" /> {t('hook.test')}
@@ -290,7 +290,7 @@ export default function WebhooksPage() {
                                   {d.status === 'PENDING' && d.nextAttemptAt && <span className="muted small"> {t('hook.nextTry', { when: when(d.nextAttemptAt) })}</span>}
                                 </td>
                                 <td className="num">{d.attempts}</td>
-                                <td><bdi dir="ltr">{d.error ?? (d.httpStatus ? `HTTP ${d.httpStatus}` : '—')}{d.responseMs !== null ? ` · ${d.responseMs} ms` : ''}</bdi></td>
+                                <td><bdi>{d.error ? failureText(d.error, t) : d.httpStatus ? `HTTP ${d.httpStatus}` : '—'}{d.responseMs !== null ? ` · ${d.responseMs} ms` : ''}</bdi></td>
                                 <td>
                                   {retryable(d) && hook.isActive && (
                                     <button type="button" className="link-button" disabled={busy}

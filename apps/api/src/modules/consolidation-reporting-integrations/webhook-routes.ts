@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import {
-  TEST_EVENT, WEBHOOK_EVENTS, endpointProblem, httpTransport, newSigningSecret, sendTestEvent, type WebhookTransport,
+  TEST_EVENT, WEBHOOK_EVENTS, ENDPOINT_PROBLEMS, endpointProblemCode, httpTransport, newSigningSecret, sendTestEvent, type WebhookTransport,
 } from './webhooks.js';
 
 /** At most this many subscriptions per company. */
@@ -66,14 +66,14 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
   fastify.post('/integrations/webhooks', guard, async (request: FastifyRequest, reply: FastifyReply) => {
     const input = parseRequest(CreateSchema, request.body);
     const { tenantId, userId } = (request as Req).tenantContext;
-    const problem = endpointProblem(input.endpointUrl);
+    const problem = endpointProblemCode(input.endpointUrl);
     if (problem) {
-      reply.code(400).send({ error: problem });
+      reply.code(400).send({ error: ENDPOINT_PROBLEMS[problem], code: problem });
       return;
     }
     const count = (await fastify.pg.query('SELECT count(*)::int AS n FROM webhook_subscription')).rows[0].n as number;
     if (count >= MAX_SUBSCRIPTIONS) {
-      reply.code(409).send({ error: `A company can have at most ${MAX_SUBSCRIPTIONS} webhooks` });
+      reply.code(409).send({ error: `A company can have at most ${MAX_SUBSCRIPTIONS} webhooks`, code: 'webhook_limit', limit: MAX_SUBSCRIPTIONS });
       return;
     }
     const secret = newSigningSecret();
@@ -92,13 +92,13 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     const change = parseRequest(UpdateSchema, request.body);
     const current = await one(id);
     if (!current) {
-      reply.code(404).send({ error: 'Webhook not found' });
+      reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
       return;
     }
     if (change.endpointUrl !== undefined) {
-      const problem = endpointProblem(change.endpointUrl);
+      const problem = endpointProblemCode(change.endpointUrl);
       if (problem) {
-        reply.code(400).send({ error: problem });
+        reply.code(400).send({ error: ENDPOINT_PROBLEMS[problem], code: problem });
         return;
       }
     }
@@ -122,7 +122,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
       reply.send(body(updated.rows[0]));
     } catch (error) {
       if ((error as { constraint?: string }).constraint === 'webhook_subscription_active_signed') {
-        reply.code(409).send({ error: 'Make a signing secret for it first' });
+        reply.code(409).send({ error: 'Make a signing secret for it first', code: 'webhook_no_secret' });
         return;
       }
       throw error;
@@ -140,7 +140,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
       [id, secret]
     );
     if (updated.rows.length === 0) {
-      reply.code(404).send({ error: 'Webhook not found' });
+      reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
       return;
     }
     reply.send({ ...body(updated.rows[0]), signingSecret: secret });
@@ -150,7 +150,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     const { id } = parseRequest(IdParams, request.params);
     const removed = await fastify.pg.query('DELETE FROM webhook_subscription WHERE id = $1 RETURNING id', [id]);
     if (removed.rows.length === 0) {
-      reply.code(404).send({ error: 'Webhook not found' });
+      reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
       return;
     }
     reply.code(204).send();
@@ -161,12 +161,12 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     const { id } = parseRequest(IdParams, request.params);
     const { tenantId, userId } = (request as Req).tenantContext;
     if (!(await one(id))) {
-      reply.code(404).send({ error: 'Webhook not found' });
+      reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
       return;
     }
     const outcome = await sendTestEvent(fastify.pg.system, transport(), tenantId, id, userId);
     if (!outcome) {
-      reply.code(409).send({ error: 'Make a signing secret for it first' });
+      reply.code(409).send({ error: 'Make a signing secret for it first', code: 'webhook_no_secret' });
       return;
     }
     reply.send({ delivered: outcome.status === 'DELIVERED', httpStatus: outcome.httpStatus, error: outcome.error });
@@ -175,7 +175,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
   fastify.get('/integrations/webhooks/:id/deliveries', guard, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = parseRequest(IdParams, request.params);
     if (!(await one(id))) {
-      reply.code(404).send({ error: 'Webhook not found' });
+      reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
       return;
     }
     const result = await fastify.pg.query(
@@ -199,11 +199,11 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     const { id, deliveryId } = parseRequest(z.object({ id: z.guid(), deliveryId: z.guid() }), request.params);
     const current = await one(id);
     if (!current) {
-      reply.code(404).send({ error: 'Webhook not found' });
+      reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
       return;
     }
     if (!current.is_active) {
-      reply.code(409).send({ error: 'Switch the webhook on first' });
+      reply.code(409).send({ error: 'Switch the webhook on first', code: 'webhook_off' });
       return;
     }
     const retried = await fastify.pg.query(
@@ -213,7 +213,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
       [deliveryId, id, TEST_EVENT]
     );
     if (retried.rows.length === 0) {
-      reply.code(409).send({ error: 'Only a delivery that failed or was cancelled can be tried again' });
+      reply.code(409).send({ error: 'Only a delivery that failed or was cancelled can be tried again', code: 'delivery_not_retryable' });
       return;
     }
     if (fastify.queue) await fastify.queue.send('webhook_delivery', {});

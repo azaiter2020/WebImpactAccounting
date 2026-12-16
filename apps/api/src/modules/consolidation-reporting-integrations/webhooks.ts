@@ -82,24 +82,40 @@ export function privateAllowed(): boolean {
 }
 
 /** Why this endpoint can't be used, or null. Checks what can be checked without resolving the name. */
-export function endpointProblem(url: string, allowPrivate = privateAllowed()): string | null {
+/** Why an endpoint is refused, by code (sent to the web app, which shows it in the user's language). */
+export const ENDPOINT_PROBLEMS = {
+  endpoint_invalid: 'Give a full address, such as https://example.com/hooks/impact',
+  endpoint_not_https: 'Webhooks are sent only to https:// addresses',
+  endpoint_credentials: 'Leave the user name and password out of the address',
+  endpoint_too_long: 'The address is too long',
+  endpoint_private: 'Webhooks are sent only to public addresses',
+} as const;
+export type EndpointProblem = keyof typeof ENDPOINT_PROBLEMS;
+
+export function endpointProblemCode(url: string, allowPrivate = privateAllowed()): EndpointProblem | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return 'Give a full address, such as https://example.com/hooks/impact';
+    return 'endpoint_invalid';
   }
-  if (parsed.protocol !== 'https:' && !(allowPrivate && parsed.protocol === 'http:')) return 'Webhooks are sent only to https:// addresses';
-  if (parsed.username || parsed.password) return 'Leave the user name and password out of the address';
-  if (url.length > 2000) return 'The address is too long';
+  if (parsed.protocol !== 'https:' && !(allowPrivate && parsed.protocol === 'http:')) return 'endpoint_not_https';
+  if (parsed.username || parsed.password) return 'endpoint_credentials';
+  if (url.length > 2000) return 'endpoint_too_long';
   if (!allowPrivate) {
     const host = parsed.hostname.replace(/^\[|\]$/g, '');
     if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
-      return 'Webhooks are sent only to public addresses';
+      return 'endpoint_private';
     }
-    if (isIP(host) && !addressAllowed(host)) return 'Webhooks are sent only to public addresses';
+    if (isIP(host) && !addressAllowed(host)) return 'endpoint_private';
   }
   return null;
+}
+
+/** endpointProblemCode, in words. */
+export function endpointProblem(url: string, allowPrivate = privateAllowed()): string | null {
+  const code = endpointProblemCode(url, allowPrivate);
+  return code ? ENDPOINT_PROBLEMS[code] : null;
 }
 
 export interface WebhookRequest { url: string; headers: Record<string, string>; body: string }
@@ -231,9 +247,10 @@ async function sendOne(db: Db, transport: WebhookTransport, row: {
   const started = Date.now();
   let httpStatus: number | null = null;
   let error: string | null = null;
-  const problem = endpointProblem(row.endpoint_url, transport.allowPrivate ?? privateAllowed());
+  const problem = endpointProblemCode(row.endpoint_url, transport.allowPrivate ?? privateAllowed());
   if (problem) {
-    error = problem;
+    // Ends with its code, like describeFailure, so the web app can say it in the user's language.
+    error = `${ENDPOINT_PROBLEMS[problem]} (${problem})`;
   } else {
     try {
       httpStatus = (await transport({

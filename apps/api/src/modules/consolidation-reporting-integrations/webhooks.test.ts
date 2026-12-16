@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import {
-  DISABLE_AFTER, MAX_ATTEMPTS, addressAllowed, describeFailure, deliverDueWebhooks, dispatchOutbox, endpointProblem, httpTransport,
+  DISABLE_AFTER, MAX_ATTEMPTS, addressAllowed, describeFailure, deliverDueWebhooks, dispatchOutbox, endpointProblem, endpointProblemCode, httpTransport,
   retryDelayMinutes, sendTestEvent, signatureHeader,
 } from './webhooks.js';
 
@@ -53,6 +53,10 @@ describe('webhook signing and where requests may go', () => {
     expect(endpointProblem('hooks.example.com', false)).toMatch(/^Give a full address/);
     expect(endpointProblem('ftp://hooks.example.com', true)).toBe('Webhooks are sent only to https:// addresses');
     expect(endpointProblem('http://127.0.0.1:9000/x', true)).toBeNull();
+    // Each refusal has a code, which the web app shows in the user's language.
+    expect(['hooks.example.com', 'http://hooks.example.com/x', 'https://u:p@hooks.example.com/x', `https://hooks.example.com/${'x'.repeat(2000)}`, 'https://10.1.2.3/x']
+      .map((url) => endpointProblemCode(url, false)))
+      .toEqual(['endpoint_invalid', 'endpoint_not_https', 'endpoint_credentials', 'endpoint_too_long', 'endpoint_private']);
   });
 
   it('refuses to connect to a private address, given as an address or found by name', async () => {
@@ -121,9 +125,10 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
      RETURNING id`, [tenant.tenantId, randomUUID()])).rows[0].id as string;
 
   it('takes only public https endpoints and known events, and shows the signing secret once', async () => {
-    for (const endpointUrl of ['http://hooks.example.com/x', 'https://10.0.0.5/x', 'https://localhost/x']) {
+    for (const [endpointUrl, code] of [['http://hooks.example.com/x', 'endpoint_not_https'], ['https://10.0.0.5/x', 'endpoint_private'], ['https://localhost/x', 'endpoint_private']]) {
       const res = await call(app, 'POST', '/integrations/webhooks', { token: admin, body: { endpointUrl, eventTypes: ['journal_posted'] } });
       expect(res.status).toBe(400);
+      expect(res.body.code).toBe(code);
     }
     expect((await call(app, 'POST', '/integrations/webhooks', {
       token: admin, body: { endpointUrl: 'https://hooks.example.com/x', eventTypes: ['everything'] },
@@ -137,7 +142,9 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
     expect(JSON.stringify(listed.body)).not.toContain(hook.signingSecret);
     // Another company sees none of it.
     expect((await call(app, 'GET', '/integrations/webhooks', { token: otherAdmin })).body.webhooks).toEqual([]);
-    expect((await call(app, 'PATCH', `/integrations/webhooks/${hook.id}`, { token: otherAdmin, body: { isActive: false } })).status).toBe(404);
+    const theirs = await call(app, 'PATCH', `/integrations/webhooks/${hook.id}`, { token: otherAdmin, body: { isActive: false } });
+    expect(theirs.status).toBe(404);
+    expect(theirs.body.code).toBe('webhook_not_found');
     // The secret never reaches the audit trail.
     const audited = (await data.owner.query(
       `SELECT after_state ->> 'signing_secret' AS secret FROM audit_event WHERE subject_type = 'webhook_subscription' AND subject_id = $1`, [hook.id]
@@ -195,7 +202,9 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
       expect(retry.status).toBe(200);
       const [again] = await deliverDueWebhooks(app.pg.system, local, { tenantId: T.tenantId });
       expect(again).toMatchObject({ id: first!.id, status: 'DELIVERED', httpStatus: 204 });
-      expect((await call(app, 'POST', `/integrations/webhooks/${hook.id}/deliveries/${first!.id}/retry`, { token: admin, body: {} })).status).toBe(409);
+      const twice = await call(app, 'POST', `/integrations/webhooks/${hook.id}/deliveries/${first!.id}/retry`, { token: admin, body: {} });
+      expect(twice.status).toBe(409);
+      expect(twice.body.code).toBe('delivery_not_retryable');
     } finally {
       r.state.status = 200;
       await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });

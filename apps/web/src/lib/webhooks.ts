@@ -2,6 +2,9 @@
  * Settings › Webhooks: company events sent to the company's own HTTPS endpoints,
  * signed with a secret shown once (API: /api/v1/integrations/webhooks).
  */
+import { hasMessage, readApiError } from './api-error';
+import type { Translate } from './i18n';
+
 type Fetch = typeof fetch;
 
 export const WEBHOOK_EVENTS = [
@@ -41,23 +44,12 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
-
 async function send<T>(fetcher: Fetch, url: string, token: string, fallback: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetcher(url, {
     method, headers: headers(token, body !== undefined), cache: 'no-store',
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  if (!response.ok) throw await failure(response, fallback);
+  if (!response.ok) throw await readApiError(response, fallback);
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
@@ -91,6 +83,36 @@ export const listDeliveries = async (token: string, id: string, fetcher: Fetch =
 
 export const retryDelivery = (token: string, id: string, deliveryId: string, fetcher: Fetch = fetch) =>
   send<{ queued: boolean }>(fetcher, `${one(id)}/deliveries/${encodeURIComponent(deliveryId)}/retry`, token, 'Unable to try it again', 'POST', {});
+
+/**
+ * Why a delivery failed, in the user's language. The API's words end with a code in
+ * brackets (ENOTFOUND, a TLS code, endpoint_private...): known codes are translated
+ * and keep the code; anything else (HTTP 500) is shown as it is.
+ */
+export function failureText(error: string, t: Translate): string {
+  const code = /\(([A-Za-z_]+)\)$/.exec(error)?.[1];
+  if (code) {
+    for (const key of [`hook.fail.${code}`, `err.${code}`]) {
+      if (hasMessage(key)) return `${t(key)} (${code})`;
+    }
+  }
+  return error;
+}
+
+const OFF_REASONS: Record<string, 'hook.off.person' | 'hook.off.newSecret' | 'hook.off.unsigned'> = {
+  'Switched off by a person': 'hook.off.person',
+  'Switched off: switch it on when the receiver has the new secret': 'hook.off.newSecret',
+  'Saved before webhooks were signed: make a signing secret, then switch it on': 'hook.off.unsigned',
+};
+
+/** Why a webhook was switched off, in the user's language when the reason is one the API writes. */
+export function offReasonText(reason: string, t: Translate): string {
+  const known = OFF_REASONS[reason];
+  if (known) return t(known);
+  const failures = /^Switched off after (\d+) failed attempts in a row; the last: ([\s\S]*)$/.exec(reason);
+  if (failures) return t('hook.off.failures', { count: failures[1]!, last: failureText(failures[2]!, t) });
+  return reason;
+}
 
 /** Why the add form can't be sent yet, as an i18n key, or null. Mirrors the API's own checks for a quick answer. */
 export function webhookFormProblem(endpointUrl: string, eventTypes: string[]): 'hook.err.url' | 'hook.err.https' | 'hook.err.events' | null {
