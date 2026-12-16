@@ -3404,7 +3404,7 @@ const en = {
   'ten.col.users': 'Users',
   'ten.noUsers': 'None yet',
   'ten.awaiting': 'Administrator invited',
-  'ten.inviteButton': 'Invite first administrator',
+  'ten.inviteButton': 'Invite administrator',
   'ten.inviteAgain': 'Send invitation again',
   'ten.inviteIntro': 'The first administrator of {name} is emailed a link to choose a password. After that, its administrators add their own users.',
   'ten.inviteSend': 'Send invitation',

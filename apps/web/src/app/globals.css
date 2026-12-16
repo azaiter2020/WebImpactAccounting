@@ -369,6 +369,8 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .row-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 /* As a table cell it stays a cell (a flex td loses its row border); its buttons sit in a line at the end. */
 td.row-actions { display: table-cell; text-align: end; white-space: nowrap; }
+.tenant-legal { font-size: 12.5px; margin-top: 2px; }
+.tenant-actions .button { white-space: nowrap; }
 td.row-actions > * { vertical-align: middle; }
 /* A date, date range or currency pair cell never breaks inside a date or code. */
 td.date-range { white-space: nowrap; }

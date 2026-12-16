@@ -174,7 +174,7 @@ export default function PlatformTenantsPage() {
                 <table>
                   <thead>
                     <tr>
-                      <th>{t('ten.col.name')}</th><th>{t('ten.col.legalName')}</th><th>{t('ten.col.plan')}</th><th>{t('ten.col.status')}</th>
+                      <th>{t('ten.col.name')}</th><th>{t('ten.col.plan')}</th><th>{t('ten.col.status')}</th>
                       <th>{t('ten.col.users')}</th><th>{t('ten.col.created')}</th><th aria-label={t('ten.col.actions')} />
                     </tr>
                   </thead>
@@ -185,7 +185,7 @@ export default function PlatformTenantsPage() {
                       if (inviting?.id === x.id) {
                         return (
                           <tr key={x.id}>
-                            <td colSpan={7}>
+                            <td colSpan={6}>
                               <form className="form" onSubmit={(e) => void invite(e, x)}>
                                 <p className="muted full-line">{t('ten.inviteIntro', { name: x.name })}</p>
                                 <AdministratorFields id={`invite-${x.id}`} form={inviting.form} onChange={(form) => setInviting({ ...inviting, form })} />
@@ -201,7 +201,7 @@ export default function PlatformTenantsPage() {
                       }
                       return editing?.id === x.id ? (
                         <tr key={x.id}>
-                          <td colSpan={7}>
+                          <td colSpan={6}>
                             <form className="form" onSubmit={(e) => void save(e, x)}>
                               <TenantFields id={`edit-${x.id}`} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
                               {editing.submitted && editProblem && <p className="error full-line">{editProblem}</p>}
@@ -214,29 +214,31 @@ export default function PlatformTenantsPage() {
                         </tr>
                       ) : (
                         <tr key={x.id}>
-                          <td><strong>{x.name}</strong>{own && <span className="muted"> {t('ten.yours')}</span>}</td>
-                          <td>{x.legalName ?? ''}</td>
+                          <td><strong>{x.name}</strong>{own && <span className="muted"> {t('ten.yours')}</span>}
+                            {x.legalName && <div className="muted tenant-legal">{x.legalName}</div>}</td>
                           <td>{planLabel(x.plan)}</td>
                           <td><span className={`state ${STATUS_TONE[x.status]}`}>{statusLabel(x.status)}</span></td>
                           <td>{x.members === 0
                             ? <span className="muted">{t('ten.noUsers')}</span>
                             : x.awaitingFirstAdministrator ? <span className="muted">{t('ten.awaiting')}</span> : x.members}</td>
                           <td className="nowrap">{x.createdAt.slice(0, 10)}</td>
-                          <td className="row-actions">
-                            {mayChangeStatus && needsFirstAdministrator(x) && (
-                              <button className="button" type="button" disabled={busy || open}
-                                onClick={() => setInviting({ id: x.id, form: newAdministratorForm(locale), submitted: false })}>
-                                {t(x.members === 0 ? 'ten.inviteButton' : 'ten.inviteAgain')}
-                              </button>
-                            )}
-                            {mayEdit && x.status !== 'CANCELLED' && (
-                              <button className="button secondary" type="button" disabled={busy || open}
-                                onClick={() => setEditing({ id: x.id, form: editTenantForm(x), submitted: false })}>{t('ten.edit')}</button>
-                            )}
-                            {steps.map((s) => (
-                              <button key={s} className={s === 'cancel' ? 'button secondary tone-text-danger' : 'button secondary'} type="button"
-                                disabled={busy || open} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
-                            ))}
+                          <td className="tenant-actions">
+                            <div className="row-actions">
+                              {mayChangeStatus && needsFirstAdministrator(x) && (
+                                <button className="button" type="button" disabled={busy || open}
+                                  onClick={() => setInviting({ id: x.id, form: newAdministratorForm(locale), submitted: false })}>
+                                  {t(x.members === 0 ? 'ten.inviteButton' : 'ten.inviteAgain')}
+                                </button>
+                              )}
+                              {mayEdit && x.status !== 'CANCELLED' && (
+                                <button className="button secondary" type="button" disabled={busy || open}
+                                  onClick={() => setEditing({ id: x.id, form: editTenantForm(x), submitted: false })}>{t('ten.edit')}</button>
+                              )}
+                              {steps.map((s) => (
+                                <button key={s} className={s === 'cancel' ? 'button secondary tone-text-danger' : 'button secondary'} type="button"
+                                  disabled={busy || open} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
+                              ))}
+                            </div>
                           </td>
                         </tr>
                       );
