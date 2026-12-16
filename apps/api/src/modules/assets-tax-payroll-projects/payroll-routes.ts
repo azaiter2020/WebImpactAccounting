@@ -6,6 +6,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
+import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import {
   PAYROLL_ACCOUNTS, payrollJournalLines, payrollLineAmounts, payrollTotals, reconcilePayroll, type PayrollAccounts,
 } from './payroll.js';
@@ -81,14 +82,15 @@ async function companyAccounts(pg: Queryable, entityId: string, ids: string[]) {
 }
 
 /** Why these payroll accounts cannot be used, or null. */
-async function payrollAccountsProblem(pg: Queryable, entityId: string, accounts: PayrollAccounts): Promise<string | null> {
+async function payrollAccountsProblem(pg: Queryable, entityId: string, accounts: PayrollAccounts): Promise<RefusalBody | null> {
   const found = await companyAccounts(pg, entityId, PAYROLL_ACCOUNTS.map((a) => accounts[a.field]));
   for (const check of PAYROLL_ACCOUNTS) {
     const account = found.get(accounts[check.field]);
-    if (!account) return `The ${check.label} account is not an account of this company`;
-    if (!account.is_active) return `The ${check.label} account ${account.code} is not active`;
+    if (!account) return refusal('payroll_account_other', `The ${check.label} account is not an account of this company`, { role: check.role });
+    if (!account.is_active) return refusal('payroll_account_inactive', `The ${check.label} account ${account.code} is not active`, { role: check.role, account: account.code });
     if (account.account_type !== check.type) {
-      return `The ${check.label} account ${account.code} must be ${check.type === 'EXPENSE' ? 'an expense' : 'a liability'} account`;
+      return refusal('payroll_account_type', `The ${check.label} account ${account.code} must be ${check.type === 'EXPENSE' ? 'an expense' : 'a liability'} account`,
+        { role: check.role, account: account.code, needed: check.type.toLowerCase() });
     }
   }
   return null;
@@ -135,25 +137,25 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     const { entityId } = request.params;
     const { tenantId, userId } = request.tenantContext!;
     const accounts = await readPayrollAccounts(pg, entityId);
-    if (!accounts) throw new Refusal(422, { error: 'Set the payroll accounts before running payroll', missingPayrollAccounts: true });
+    if (!accounts) throw new Refusal(422, { ...refusal('payroll_accounts_missing', 'Set the payroll accounts before running payroll'), missingPayrollAccounts: true });
     if (body.payrollExpenseAccountId && body.payrollExpenseAccountId !== accounts.wagesExpenseAccountId) {
-      throw new Refusal(400, { error: 'Payroll is debited to the company\'s wages expense account; payrollExpenseAccountId is a different one' });
+      throw new Refusal(400, refusal('payroll_expense_account_fixed', 'Payroll is debited to the company\'s wages expense account; payrollExpenseAccountId is a different one'));
     }
     if (body.payrollLiabilityAccountId && body.payrollLiabilityAccountId !== accounts.netPayAccountId) {
-      throw new Refusal(400, { error: 'Net pay is credited to the company\'s net pay account; payrollLiabilityAccountId is a different one' });
+      throw new Refusal(400, refusal('payroll_net_pay_account_fixed', 'Net pay is credited to the company\'s net pay account; payrollLiabilityAccountId is a different one'));
     }
     if (body.payrollCashAccountId) {
-      throw new Refusal(400, { error: 'Pay the net pay after the run, with POST /payroll-runs/:runId/payment' });
+      throw new Refusal(400, refusal('payroll_pay_after_run', 'Pay the net pay after the run, with POST /payroll-runs/:runId/payment'));
     }
     const accountProblem = await payrollAccountsProblem(pg, entityId, accounts);
-    if (accountProblem) throw new Refusal(422, { error: `${accountProblem}: change the payroll accounts`, missingPayrollAccounts: true });
+    if (accountProblem) throw new Refusal(422, { ...accountProblem, error: `${accountProblem.error}: change the payroll accounts`, missingPayrollAccounts: true });
 
     const period = await periodCovering(pg, entityId, body.payrollDate);
-    if (!period) throw new Refusal(422, { error: `No fiscal period covers ${body.payrollDate}` });
-    if (body.periodId && body.periodId !== period.id) throw new Refusal(400, { error: `periodId is not the period covering ${body.payrollDate}` });
+    if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.payrollDate}`, { day: body.payrollDate }));
+    if (body.periodId && body.periodId !== period.id) throw new Refusal(400, refusal('period_not_covering', `periodId is not the period covering ${body.payrollDate}`, { day: body.payrollDate }));
 
     const employeeIds = body.lines.map((l) => l.employeeId);
-    if (new Set(employeeIds).size !== employeeIds.length) throw new Refusal(400, { error: 'An employee is on the run more than once' });
+    if (new Set(employeeIds).size !== employeeIds.length) throw new Refusal(400, refusal('payroll_employee_twice', 'An employee is on the run more than once'));
     const employees = (await pg.query(
       `SELECT id, employee_number, employment_status, contract_start_date::text AS start, contract_end_date::text AS end
        FROM payroll_employee WHERE legal_entity_id = $1 AND id = ANY($2::uuid[])`,
@@ -162,21 +164,21 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     const employeeOf = new Map(employees.map((e) => [e.id, e]));
     const amounts = body.lines.map((line) => {
       const employee = employeeOf.get(line.employeeId);
-      if (!employee) throw new Refusal(400, { error: 'An employee on the run is not an employee of this company' });
-      if (employee.employment_status !== 'ACTIVE') throw new Refusal(400, { error: `Employee ${employee.employee_number} is not active` });
-      if (employee.start > body.payrollDate) throw new Refusal(400, { error: `Employee ${employee.employee_number}'s contract starts after ${body.payrollDate}` });
+      if (!employee) throw new Refusal(400, refusal('payroll_employee_other', 'An employee on the run is not an employee of this company'));
+      if (employee.employment_status !== 'ACTIVE') throw new Refusal(400, refusal('employee_inactive', `Employee ${employee.employee_number} is not active`, { employee: employee.employee_number }));
+      if (employee.start > body.payrollDate) throw new Refusal(400, refusal('employee_not_started', `Employee ${employee.employee_number}'s contract starts after ${body.payrollDate}`, { employee: employee.employee_number, day: body.payrollDate }));
       const result = payrollLineAmounts(line);
-      if ('problem' in result) throw new Refusal(400, { error: `Employee ${employee.employee_number}: ${result.problem}` });
+      if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
       return { employeeId: line.employeeId, ...result };
     });
     const totals = payrollTotals(amounts);
     if (!Money.isPositive(totals.gross) && !Money.isPositive(totals.contributions)) {
-      throw new Refusal(400, { error: 'The run pays nothing' });
+      throw new Refusal(400, refusal('payroll_run_empty', 'The run pays nothing'));
     }
 
     await lockIdempotencyKey(fastify.pg, 'payroll-run-number', entityId, body.runNumber);
     const taken = await pg.query('SELECT 1 FROM payroll_run WHERE legal_entity_id = $1 AND run_number = $2', [entityId, body.runNumber]);
-    if (taken.rows.length > 0) throw new Refusal(409, { error: `Payroll run ${body.runNumber} already exists` });
+    if (taken.rows.length > 0) throw new Refusal(409, refusal('payroll_run_number_used', `Payroll run ${body.runNumber} already exists`, { run: body.runNumber }));
 
     const run = (await pg.query(
       `INSERT INTO payroll_run (
@@ -226,7 +228,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest, reply) => {
       const accounts = await readPayrollAccounts(pg, request.params.entityId);
-      if (!accounts) return reply.code(404).send({ error: 'This entity has no payroll accounts yet' });
+      if (!accounts) return reply.code(404).send(refusal('payroll_accounts_not_set', 'This entity has no payroll accounts yet'));
       return accounts;
     }
   );
@@ -238,9 +240,9 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       const { entityId } = request.params;
       const body = parseRequest(AccountsSchema, request.body);
       const problem = await payrollAccountsProblem(pg, entityId, body);
-      if (problem) return reply.code(400).send({ error: problem });
+      if (problem) return reply.code(400).send(problem);
       if (body.netPayAccountId === body.deductionsAccountId || body.netPayAccountId === body.contributionsAccountId) {
-        return reply.code(400).send({ error: 'Net pay needs an account of its own: what is paid to employees and what is owed to the authorities are settled apart' });
+        return reply.code(400).send(refusal('payroll_net_pay_shared', 'Net pay needs an account of its own: what is paid to employees and what is owed to the authorities are settled apart'));
       }
       const { tenantId, userId } = request.tenantContext!;
       await pg.query(
@@ -302,7 +304,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         );
         return result.rows[0];
       });
-      if (!created) return reply.code(409).send({ error: `Employee ${body.employeeNumber} already exists` });
+      if (!created) return reply.code(409).send(refusal('employee_number_used', `Employee ${body.employeeNumber} already exists`, { employee: body.employeeNumber }));
       return reply.code(201).send(created);
     }
   );
@@ -361,21 +363,21 @@ export async function payrollRoutes(fastify: FastifyInstance) {
             id: string; run_number: string; payroll_date: string; net_total: string; journal_id: string | null;
             payroll_liability_account_id: string | null; paid_date: string | null; payroll_cash_account_id: string | null; payment_journal_id: string | null;
           } | undefined;
-          if (!run) throw new Refusal(404, { error: 'Payroll run not found' });
+          if (!run) throw new Refusal(404, refusal('payroll_run_not_found', 'Payroll run not found'));
           if (run.payment_journal_id) {
             if (run.paid_date === body.paymentDate && run.payroll_cash_account_id === body.paidFromAccountId) return { status: 200 };
-            throw new Refusal(409, { error: `Payroll run ${run.run_number} was paid on ${run.paid_date}` });
+            throw new Refusal(409, refusal('payroll_run_paid', `Payroll run ${run.run_number} was paid on ${run.paid_date}`, { run: run.run_number, day: run.paid_date ?? '' }));
           }
           if (!run.journal_id || !run.payroll_liability_account_id) {
-            throw new Refusal(409, { error: `Payroll run ${run.run_number} has no journal: its net pay is not in the ledger to pay` });
+            throw new Refusal(409, refusal('payroll_run_no_journal', `Payroll run ${run.run_number} has no journal: its net pay is not in the ledger to pay`, { run: run.run_number }));
           }
-          if (!Money.isPositive(run.net_total)) throw new Refusal(409, { error: `Payroll run ${run.run_number} has no net pay to pay` });
-          if (body.paymentDate < run.payroll_date) throw new Refusal(400, { error: `The net pay cannot be paid before the run, ${run.payroll_date}` });
+          if (!Money.isPositive(run.net_total)) throw new Refusal(409, refusal('payroll_run_no_net_pay', `Payroll run ${run.run_number} has no net pay to pay`, { run: run.run_number }));
+          if (body.paymentDate < run.payroll_date) throw new Refusal(400, refusal('payroll_payment_before_run', `The net pay cannot be paid before the run, ${run.payroll_date}`, { day: run.payroll_date }));
           const account = (await companyAccounts(pg, entityId, [body.paidFromAccountId])).get(body.paidFromAccountId);
-          if (!account) throw new Refusal(400, { error: 'The account paid from is not an account of this company' });
-          if (!account.is_active) throw new Refusal(400, { error: `The account paid from, ${account.code}, is not active` });
-          if (account.account_type !== 'ASSET') throw new Refusal(400, { error: `The account paid from, ${account.code}, must be a bank or cash (asset) account` });
-          if (!(await periodCovering(pg, entityId, body.paymentDate))) throw new Refusal(422, { error: `No fiscal period covers ${body.paymentDate}` });
+          if (!account) throw new Refusal(400, refusal('paid_from_account_other', 'The account paid from is not an account of this company'));
+          if (!account.is_active) throw new Refusal(400, refusal('paid_from_account_inactive', `The account paid from, ${account.code}, is not active`, { account: account.code }));
+          if (account.account_type !== 'ASSET') throw new Refusal(400, refusal('paid_from_account_type', `The account paid from, ${account.code}, must be a bank or cash (asset) account`, { account: account.code }));
+          if (!(await periodCovering(pg, entityId, body.paymentDate))) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.paymentDate}`, { day: body.paymentDate }));
 
           const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
           const amount = Money.toString(run.net_total);

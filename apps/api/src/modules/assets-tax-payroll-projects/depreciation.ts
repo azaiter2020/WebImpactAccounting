@@ -208,7 +208,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
   )).rows[0];
   if (!period) return { kind: 'problem', status: 400, code: 'period_missing_on', error: `No fiscal period covers ${input.runDate}`, details: { day: input.runDate } };
   if (input.periodId && input.periodId !== period.id) {
-    return { kind: 'problem', status: 400, code: 'depreciation_period_mismatch', error: `periodId is not the period that covers ${input.runDate}`, details: { day: input.runDate } };
+    return { kind: 'problem', status: 400, code: 'period_not_covering', error: `periodId is not the period that covers ${input.runDate}`, details: { day: input.runDate } };
   }
   if (!POSTABLE.includes(period.state)) {
     return { kind: 'problem', status: 409, code: 'depreciation_period_closed', error: `Period ${period.name ?? period.id} is ${period.state}, cannot post depreciation`, details: { period: period.name ?? period.id, state: period.state } };

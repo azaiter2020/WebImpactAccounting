@@ -29,26 +29,26 @@ export type PayrollAccounts = {
 
 /** Each payroll account, the account type it must be. */
 export const PAYROLL_ACCOUNTS = [
-  { field: 'wagesExpenseAccountId', column: 'wages_expense_account_id', label: 'wages expense', type: 'EXPENSE' },
-  { field: 'employerCostExpenseAccountId', column: 'employer_cost_expense_account_id', label: 'employer contributions expense', type: 'EXPENSE' },
-  { field: 'netPayAccountId', column: 'net_pay_account_id', label: 'net pay payable', type: 'LIABILITY' },
-  { field: 'deductionsAccountId', column: 'deductions_account_id', label: 'employee deductions payable', type: 'LIABILITY' },
-  { field: 'contributionsAccountId', column: 'contributions_account_id', label: 'employer contributions payable', type: 'LIABILITY' },
+  { field: 'wagesExpenseAccountId', column: 'wages_expense_account_id', label: 'wages expense', role: 'wages_expense', type: 'EXPENSE' },
+  { field: 'employerCostExpenseAccountId', column: 'employer_cost_expense_account_id', label: 'employer contributions expense', role: 'employer_cost_expense', type: 'EXPENSE' },
+  { field: 'netPayAccountId', column: 'net_pay_account_id', label: 'net pay payable', role: 'net_pay', type: 'LIABILITY' },
+  { field: 'deductionsAccountId', column: 'deductions_account_id', label: 'employee deductions payable', role: 'deductions_payable', type: 'LIABILITY' },
+  { field: 'contributionsAccountId', column: 'contributions_account_id', label: 'employer contributions payable', role: 'contributions_payable', type: 'LIABILITY' },
 ] as const;
 
 export type PayrollLineInput = { employeeId: string; grossPay: MoneyInput; employeeDeductions: MoneyInput; employerContributions: MoneyInput };
 export type PayrollTotals = { gross: string; deductions: string; net: string; contributions: string };
 
 /** A line's amounts at storage precision, or why it cannot be paid. */
-export function payrollLineAmounts(line: PayrollLineInput): { gross: string; deductions: string; contributions: string; net: string } | { problem: string } {
+export function payrollLineAmounts(line: PayrollLineInput): { gross: string; deductions: string; contributions: string; net: string } | { problem: string; code: string } {
   const gross = Money.round(line.grossPay);
   const deductions = Money.round(line.employeeDeductions);
   const contributions = Money.round(line.employerContributions);
   if (Money.isNegative(gross) || Money.isNegative(deductions) || Money.isNegative(contributions)) {
-    return { problem: 'Payroll amounts cannot be negative' };
+    return { problem: 'Payroll amounts cannot be negative', code: 'payroll_amount_negative' };
   }
   const net = Money.sub(gross, deductions);
-  if (Money.isNegative(net)) return { problem: 'An employee\'s deductions cannot be more than their gross pay' };
+  if (Money.isNegative(net)) return { problem: 'An employee\'s deductions cannot be more than their gross pay', code: 'payroll_deductions_exceed' };
   return { gross: Money.toString(gross), deductions: Money.toString(deductions), contributions: Money.toString(contributions), net: Money.toString(net) };
 }
 

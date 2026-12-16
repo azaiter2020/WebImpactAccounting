@@ -3,6 +3,7 @@
 import { Banknote, Plus, Users } from 'lucide-react';
 import { FormEvent, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
+import { errorText } from '../lib/api-error';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
 import {
@@ -48,7 +49,7 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
       setForm(null);
       await onChanged();
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('pay.acc.failed'));
+      setProblem(errorText(e, t, t('pay.acc.failed')));
     } finally {
       setBusy(false);
     }
@@ -122,7 +123,7 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
       setForm(null);
       await onChanged();
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('pay.emp.failed'));
+      setProblem(errorText(e, t, t('pay.emp.failed')));
     } finally {
       setBusy(false);
     }
@@ -197,7 +198,7 @@ function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Co
       onClose();
       await onChanged();
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('pay.pay.failed'));
+      setProblem(errorText(e, t, t('pay.pay.failed')));
     } finally {
       setBusy(false);
     }
@@ -247,7 +248,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose }: C
       onClose();
       await onChanged();
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('pay.run.failed'));
+      setProblem(errorText(e, t, t('pay.run.failed')));
     } finally {
       setBusy(false);
     }

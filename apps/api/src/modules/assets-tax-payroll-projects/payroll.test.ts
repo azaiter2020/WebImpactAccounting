@@ -30,7 +30,7 @@ describe('payroll journal lines', () => {
     const totals = payrollTotals([{ gross: '100.0000', deductions: '0.0000', contributions: '0.0000', net: '100.0000' }]);
     expect(payrollJournalLines(totals, accounts).map((l) => l.accountId)).toEqual(['wages', 'net']);
     expect(payrollLineAmounts({ employeeId: 'a', grossPay: 100, employeeDeductions: 100.01, employerContributions: 0 }))
-      .toEqual({ problem: expect.stringContaining('more than their gross pay') });
+      .toEqual({ problem: expect.stringContaining('more than their gross pay'), code: 'payroll_deductions_exceed' });
   });
 });
 
@@ -147,7 +147,10 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     const none = await run({});
     expect(none.status).toBe(422);
     expect(none.body.missingPayrollAccounts).toBe(true);
-    expect((await setAccounts({ wagesExpenseAccountId: acc.netPay })).body.error).toBe('The wages expense account 2200 must be an expense account');
+    expect(none.body.code).toBe('payroll_accounts_missing');
+    const wrongType = await setAccounts({ wagesExpenseAccountId: acc.netPay });
+    expect(wrongType.body.error).toBe('The wages expense account 2200 must be an expense account');
+    expect(wrongType.body).toMatchObject({ code: 'payroll_account_type', details: { role: 'wages_expense', account: '2200', needed: 'expense' } });
     expect((await setAccounts({ deductionsAccountId: acc.wages })).status).toBe(400);
     expect((await setAccounts({ deductionsAccountId: acc.netPay })).status).toBe(400);
     expect((await setAccounts({ netPayAccountId: randomUUID() })).body.error).toBe('The net pay payable account is not an account of this company');
@@ -165,6 +168,7 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     const over = await run({ lines: [{ employeeId: employees[0], grossPay: 100, employeeDeductions: 101 }] });
     expect(over.status).toBe(400);
     expect(over.body.error).toContain('more than their gross pay');
+    expect(over.body).toMatchObject({ code: 'payroll_deductions_exceed', details: { employee: expect.any(String) } });
     expect((await run({ payrollExpenseAccountId: acc.employerCost })).status).toBe(400);
     expect((await run({ payrollCashAccountId: acc.bank })).status).toBe(400);
     expect((await run({ lines: [{ employeeId: employees[0], grossPay: 0 }] })).status).toBe(400);
