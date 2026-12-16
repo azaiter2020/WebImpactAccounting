@@ -5,6 +5,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /**
  * Disposing of a fixed asset (migration 20261214150000): one journal
@@ -67,12 +68,12 @@ async function companyAccount(pg: Queryable, entityId: string, id: string) {
 }
 
 /** Why an account cannot take gains and losses on disposal, or null. */
-export async function disposalAccountProblem(pg: Queryable, entityId: string, id: string): Promise<string | null> {
+export async function disposalAccountProblem(pg: Queryable, entityId: string, id: string): Promise<RefusalBody | null> {
   const account = await companyAccount(pg, entityId, id);
-  if (!account) return 'The gain or loss on disposal account is not an account of this company';
-  if (!account.is_active) return `The gain or loss on disposal account ${account.code} is not active`;
+  if (!account) return refusal('disposal_account_other', 'The gain or loss on disposal account is not an account of this company');
+  if (!account.is_active) return refusal('disposal_account_inactive', `The gain or loss on disposal account ${account.code} is not active`, { account: account.code });
   if (!['REVENUE', 'EXPENSE'].includes(account.account_type)) {
-    return `The gain or loss on disposal account ${account.code} must be a revenue or expense account`;
+    return refusal('disposal_account_type', `The gain or loss on disposal account ${account.code} must be a revenue or expense account`, { account: account.code });
   }
   return null;
 }
@@ -105,7 +106,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
       const body = parseRequest(CategoryChangeSchema, request.body);
       if (body.disposalAccountId) {
         const problem = await disposalAccountProblem(pg, entityId, body.disposalAccountId);
-        if (problem) return reply.code(400).send({ error: problem });
+        if (problem) return reply.code(400).send(problem);
       }
       const updated = (await pg.query(
         `UPDATE asset_category SET disposal_account_id = $1, updated_at = now() WHERE id = $2 AND legal_entity_id = $3
@@ -113,7 +114,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
            accumulated_depreciation_account_id, depreciation_expense_account_id, disposal_account_id, is_active`,
         [body.disposalAccountId, categoryId, entityId]
       )).rows[0];
-      if (!updated) return reply.code(404).send({ error: 'Asset category not found' });
+      if (!updated) return reply.code(404).send(refusal('asset_category_not_found', 'Asset category not found'));
       return updated;
     }
   );
@@ -137,29 +138,29 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
              WHERE f.id = $1 AND f.legal_entity_id = $2 FOR UPDATE OF f`,
             [assetId, entityId]
           )).rows[0] as AssetRow | undefined;
-          if (!asset) throw new Refusal(404, { error: 'Asset not found' });
+          if (!asset) throw new Refusal(404, refusal('asset_not_found', 'Asset not found'));
           if (asset.status === 'DISPOSED') {
             const same = asset.disposal_date === body.disposalDate && Money.eq(asset.disposal_proceeds ?? '0', proceeds)
               && (asset.disposal_proceeds_account_id ?? undefined) === (Money.isPositive(proceeds) ? body.proceedsAccountId : undefined);
             if (same) return 200;
-            throw new Refusal(409, { error: `Asset ${asset.asset_number} was disposed of on ${asset.disposal_date}` });
+            throw new Refusal(409, refusal('asset_disposed', `Asset ${asset.asset_number} was disposed of on ${asset.disposal_date}`, { asset: asset.asset_number, day: asset.disposal_date ?? '' }));
           }
           if (body.disposalDate < asset.acquisition_date) {
-            throw new Refusal(400, { error: `An asset cannot be disposed of before it was acquired, ${asset.acquisition_date}` });
+            throw new Refusal(400, refusal('disposal_before_acquisition', `An asset cannot be disposed of before it was acquired, ${asset.acquisition_date}`, { day: asset.acquisition_date }));
           }
-          if (Money.isPositive(proceeds) && !body.proceedsAccountId) throw new Refusal(400, { error: 'Say which account the proceeds went to' });
+          if (Money.isPositive(proceeds) && !body.proceedsAccountId) throw new Refusal(400, refusal('proceeds_account_needed', 'Say which account the proceeds went to'));
           if (!asset.asset_account_id || !asset.accumulated_depreciation_account_id) {
-            throw new Refusal(422, { error: `Category ${asset.category_code} has no asset or accumulated depreciation account`, missingCategoryAccount: 'asset' });
+            throw new Refusal(422, { ...refusal('category_no_asset_accounts', `Category ${asset.category_code} has no asset or accumulated depreciation account`, { category: asset.category_code }), missingCategoryAccount: 'asset' });
           }
           if (!asset.disposal_account_id) {
-            throw new Refusal(422, { error: `Category ${asset.category_code} has no gain or loss on disposal account`, missingCategoryAccount: 'disposal' });
+            throw new Refusal(422, { ...refusal('category_no_disposal_account', `Category ${asset.category_code} has no gain or loss on disposal account`, { category: asset.category_code }), missingCategoryAccount: 'disposal' });
           }
           if (Money.isPositive(proceeds)) {
             const account = await companyAccount(pg, entityId, body.proceedsAccountId!);
-            if (!account) throw new Refusal(400, { error: 'The proceeds account is not an account of this company' });
-            if (!account.is_active) throw new Refusal(400, { error: `The proceeds account ${account.code} is not active` });
+            if (!account) throw new Refusal(400, refusal('proceeds_account_other', 'The proceeds account is not an account of this company'));
+            if (!account.is_active) throw new Refusal(400, refusal('proceeds_account_inactive', `The proceeds account ${account.code} is not active`, { account: account.code }));
             if (account.account_type !== 'ASSET' || [asset.asset_account_id, asset.accumulated_depreciation_account_id].includes(account.id)) {
-              throw new Refusal(400, { error: `The proceeds account ${account.code} must be a bank, cash or receivable account` });
+              throw new Refusal(400, refusal('proceeds_account_type', `The proceeds account ${account.code} must be a bank, cash or receivable account`, { account: account.code }));
             }
           }
           // Depreciation dated after the disposal would have been charged on an asset already gone.
@@ -169,14 +170,14 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
             [asset.id, body.disposalDate]
           )).rows[0] as { run_date: string | null };
           if (later.run_date) {
-            throw new Refusal(409, { error: `Asset ${asset.asset_number} was depreciated up to ${later.run_date}: dispose of it on or after that date` });
+            throw new Refusal(409, refusal('asset_depreciated_after', `Asset ${asset.asset_number} was depreciated up to ${later.run_date}: dispose of it on or after that date`, { asset: asset.asset_number, day: later.run_date }));
           }
           const period = (await pg.query(
             `SELECT p.id FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
              WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date LIMIT 1`,
             [entityId, body.disposalDate]
           )).rows[0];
-          if (!period) throw new Refusal(422, { error: `No fiscal period covers ${body.disposalDate}` });
+          if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.disposalDate}`, { day: body.disposalDate }));
 
           const { gainLoss } = disposalResult(asset.acquisition_cost, asset.accumulated_depreciation, proceeds);
           const lines = disposalJournalLines({

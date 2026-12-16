@@ -3,6 +3,7 @@
 import { Plus } from 'lucide-react';
 import { FormEvent, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
+import { errorText } from '../lib/api-error';
 import {
   CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, DISPOSAL_ACCOUNT_TYPES, assetSideState, blankCategory, categoryRequest, createCategory,
   disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount,
@@ -44,7 +45,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
       setEditingDisposal(null);
       await onChanged();
     } catch (e) {
-      notify(e instanceof Error && e.message ? e.message : t('p4.cat.failed'), false);
+      notify(errorText(e, t, t('p4.cat.failed')), false);
     } finally {
       setBusy(false);
     }
@@ -63,7 +64,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
       setForm(null);
       await onChanged();
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('p4.cat.failed'));
+      setProblem(errorText(e, t, t('p4.cat.failed')));
     } finally {
       setBusy(false);
     }
@@ -264,7 +265,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
       onClose();
       await onDone();
     } catch (e) {
-      setProblem(e instanceof Error && e.message ? e.message : t('p4.disp.failed'));
+      setProblem(errorText(e, t, t('p4.disp.failed')));
     } finally {
       setBusy(false);
     }

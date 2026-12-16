@@ -15,6 +15,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
+import { errorText, readApiError } from '../../lib/api-error';
 import { listCategories, loadAssetReconciliation, type AssetCategory, type AssetReconciliation } from '../../lib/assets';
 import { accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
@@ -122,7 +123,7 @@ export default function PhaseFourPage() {
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      setMessage({ text: (await response.json().catch(() => ({}))).error || failed, ok: false });
+      setMessage({ text: errorText(await readApiError(response, failed), t, failed), ok: false });
       return;
     }
     formElement.reset();

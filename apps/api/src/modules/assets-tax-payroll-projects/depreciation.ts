@@ -161,7 +161,7 @@ export type DepreciationOutcome =
   | { kind: 'created'; run: DepreciationRun }
   | { kind: 'existing'; run: DepreciationRun }
   | { kind: 'nothing-due'; skipped: SkippedAsset[] }
-  | { kind: 'problem'; status: 400 | 404 | 409; error: string };
+  | { kind: 'problem'; status: 400 | 404 | 409; code: string; error: string; details?: Record<string, string | number> };
 
 async function storedRun(fastify: FastifyInstance, id: string): Promise<DepreciationRun> {
   const run = (await fastify.pg.query(
@@ -198,7 +198,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
      WHERE e.id = $1 AND e.tenant_id = $2`,
     [input.entityId, input.tenantId]
   )).rows[0];
-  if (!entity) return { kind: 'problem', status: 404, error: 'Legal entity not found' };
+  if (!entity) return { kind: 'problem', status: 404, code: 'entity_not_found', error: 'Legal entity not found' };
 
   const period = (await fastify.pg.query(
     `SELECT p.id, p.name, p.state, p.end_date FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
@@ -206,18 +206,18 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
      ORDER BY c.is_active DESC LIMIT 1`,
     [input.entityId, input.runDate]
   )).rows[0];
-  if (!period) return { kind: 'problem', status: 400, error: `No fiscal period covers ${input.runDate}` };
+  if (!period) return { kind: 'problem', status: 400, code: 'period_missing_on', error: `No fiscal period covers ${input.runDate}`, details: { day: input.runDate } };
   if (input.periodId && input.periodId !== period.id) {
-    return { kind: 'problem', status: 400, error: `periodId is not the period that covers ${input.runDate}` };
+    return { kind: 'problem', status: 400, code: 'depreciation_period_mismatch', error: `periodId is not the period that covers ${input.runDate}`, details: { day: input.runDate } };
   }
   if (!POSTABLE.includes(period.state)) {
-    return { kind: 'problem', status: 409, error: `Period ${period.name ?? period.id} is ${period.state}, cannot post depreciation` };
+    return { kind: 'problem', status: 409, code: 'depreciation_period_closed', error: `Period ${period.name ?? period.id} is ${period.state}, cannot post depreciation`, details: { period: period.name ?? period.id, state: period.state } };
   }
   const already = await fastify.pg.query(
     'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND period_id = $2', [input.entityId, period.id]
   );
   if (already.rows.length > 0) {
-    return { kind: 'problem', status: 409, error: `Depreciation has already been run for this period (run ${already.rows[0].id})` };
+    return { kind: 'problem', status: 409, code: 'depreciation_already_run', error: `Depreciation has already been run for this period (run ${already.rows[0].id})` };
   }
 
   const minorUnits = Number(entity.minor_units ?? 2);
@@ -337,7 +337,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
         'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [input.entityId, input.idempotencyKey]
       );
       if (raced.rows.length > 0) return { kind: 'existing', run: await storedRun(fastify, raced.rows[0].id) };
-      return { kind: 'problem', status: 409, error: 'Depreciation has already been run for this period' };
+      return { kind: 'problem', status: 409, code: 'depreciation_already_run', error: 'Depreciation has already been run for this period' };
     }
     throw error;
   }

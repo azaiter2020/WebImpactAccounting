@@ -31,6 +31,10 @@ describe('API errors', () => {
       .toBe(`A journal cannot go from ${translate('en', 'jstatus.POSTED')} to ${translate('en', 'jstatus.DRAFT')}`);
     expect(errorText(new ApiError('x', 'period_dates_not_open', { from: '2026-11-01', to: '2026-11-30', state: 'CLOSED' }), ar, 'f'))
       .toBe(translate('ar', 'err.period_dates_not_open', { from: '2026-11-01', to: '2026-11-30', state: translate('ar', 'state.CLOSED') }));
+    expect(errorText(new ApiError('x', 'category_account_type', { role: 'accumulated_depreciation', account: '6100', needed: 'asset' }), en, 'f'))
+      .toBe('The accumulated depreciation account 6100 must be an asset account');
+    expect(errorText(new ApiError('x', 'category_account_type', { role: 'accumulated_depreciation', account: '6100', needed: 'asset' }), ar, 'f'))
+      .toBe('يجب أن يكون حساب مجمع الإهلاك 6100 من حسابات الأصول');
   });
 
   it('falls back to the API words for an unknown code, and to the fallback when there are none', () => {

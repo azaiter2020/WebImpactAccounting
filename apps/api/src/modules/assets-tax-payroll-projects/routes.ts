@@ -10,6 +10,7 @@ import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js'
 import { reconcileAssets } from './asset-reconciliation.js';
 import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
+import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -60,9 +61,9 @@ const AssetSchema = z.object({
 
 /** Each account a category names, the account type it must be: accumulated depreciation is a contra-asset. */
 const CATEGORY_ACCOUNTS = [
-  { field: 'assetAccountId', label: 'asset', type: 'ASSET' },
-  { field: 'accumulatedDepreciationAccountId', label: 'accumulated depreciation', type: 'ASSET' },
-  { field: 'depreciationExpenseAccountId', label: 'depreciation expense', type: 'EXPENSE' },
+  { field: 'assetAccountId', label: 'asset', role: 'asset', type: 'ASSET' },
+  { field: 'accumulatedDepreciationAccountId', label: 'accumulated depreciation', role: 'accumulated_depreciation', type: 'ASSET' },
+  { field: 'depreciationExpenseAccountId', label: 'depreciation expense', role: 'depreciation_expense', type: 'EXPENSE' },
 ] as const;
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -85,12 +86,15 @@ async function categoryAccountsProblem(pg: Queryable, entityId: string, body: Pa
     const id = body[check.field];
     if (!id) continue;
     const account = found.get(id);
-    if (!account) return `The ${check.label} account is not an account of this company`;
-    if (!account.is_active) return `The ${check.label} account ${account.code} is not active`;
-    if (account.account_type !== check.type) return `The ${check.label} account ${account.code} must be ${check.type === 'ASSET' ? 'an asset' : 'an expense'} account`;
+    if (!account) return refusal('category_account_other', `The ${check.label} account is not an account of this company`, { role: check.role });
+    if (!account.is_active) return refusal('category_account_inactive', `The ${check.label} account ${account.code} is not active`, { role: check.role, account: account.code });
+    if (account.account_type !== check.type) {
+      return refusal('category_account_type', `The ${check.label} account ${account.code} must be ${check.type === 'ASSET' ? 'an asset' : 'an expense'} account`,
+        { role: check.role, account: account.code, needed: check.type.toLowerCase() });
+    }
   }
   if (body.assetAccountId && body.assetAccountId === body.accumulatedDepreciationAccountId) {
-    return 'The asset and accumulated depreciation accounts must differ';
+    return refusal('category_accounts_same', 'The asset and accumulated depreciation accounts must differ');
   }
   return null;
 }
@@ -144,12 +148,12 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       'SELECT id, code, asset_account_id, depreciation_method FROM asset_category WHERE id = $1 AND legal_entity_id = $2',
       [body.categoryId, entityId]
     )).rows[0] as { id: string; code: string; asset_account_id: string | null; depreciation_method: string } | undefined;
-    if (!category) throw new Refusal(404, { error: 'Asset category not found' });
+    if (!category) throw new Refusal(404, refusal('asset_category_not_found', 'Asset category not found'));
     const byUnits = category.depreciation_method === 'UNITS_OF_PRODUCTION';
-    if (byUnits && body.totalUnits === undefined) throw new Refusal(400, { error: 'A units-of-production asset needs totalUnits' });
-    if (!byUnits && body.totalUnits !== undefined) throw new Refusal(400, { error: 'totalUnits applies only to units-of-production assets' });
+    if (byUnits && body.totalUnits === undefined) throw new Refusal(400, refusal('asset_units_needed', 'A units-of-production asset needs totalUnits'));
+    if (!byUnits && body.totalUnits !== undefined) throw new Refusal(400, refusal('asset_units_not_applicable', 'totalUnits applies only to units-of-production assets'));
     if (body.acquisitionAccountId && body.acquisitionAccountId !== category.asset_account_id) {
-      throw new Refusal(400, { error: `An acquisition is debited to the category's asset account; acquisitionAccountId is not category ${category.code}'s` });
+      throw new Refusal(400, refusal('acquisition_account_not_category', `An acquisition is debited to the category's asset account; acquisitionAccountId is not category ${category.code}'s`, { category: category.code }));
     }
 
     const creditAccountId = body.creditAccountId ?? body.cashAccountId;
@@ -157,12 +161,12 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     const posting = Boolean(creditAccountId) && Money.isPositive(cost);
     if (creditAccountId) {
       if (!category.asset_account_id) {
-        throw new Refusal(422, { error: `Category ${category.code} has no asset account to debit`, missingCategoryAccount: 'asset' });
+        throw new Refusal(422, { ...refusal('category_no_asset_account', `Category ${category.code} has no asset account to debit`, { category: category.code }), missingCategoryAccount: 'asset' });
       }
       const account = (await companyAccounts(fastify.pg, entityId, [creditAccountId])).get(creditAccountId);
-      if (!account) throw new Refusal(400, { error: 'The account to credit is not an account of this company' });
-      if (!account.is_active) throw new Refusal(400, { error: `The account to credit, ${account.code}, is not active` });
-      if (creditAccountId === category.asset_account_id) throw new Refusal(400, { error: 'The account to credit is the asset account itself' });
+      if (!account) throw new Refusal(400, refusal('credit_account_other', 'The account to credit is not an account of this company'));
+      if (!account.is_active) throw new Refusal(400, refusal('credit_account_inactive', `The account to credit, ${account.code}, is not active`, { account: account.code }));
+      if (creditAccountId === category.asset_account_id) throw new Refusal(400, refusal('credit_account_is_asset', 'The account to credit is the asset account itself'));
     }
     if (posting) {
       const period = (await fastify.pg.query(
@@ -171,7 +175,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
          ORDER BY p.start_date DESC LIMIT 1`,
         [entityId, body.acquisitionDate]
       )).rows[0] as { state: string } | undefined;
-      if (!period) throw new Refusal(422, { error: `No fiscal period covers ${body.acquisitionDate}` });
+      if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.acquisitionDate}`, { day: body.acquisitionDate }));
     }
 
     const asset = (await fastify.pg.query(
@@ -222,12 +226,12 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     async (request: any, reply: any) => {
       const body = parseRequest(AssetCategorySchema, request.body);
       const accountProblem = await categoryAccountsProblem(fastify.pg, request.params.entityId, body);
-      if (accountProblem) return reply.code(400).send({ error: accountProblem });
+      if (accountProblem) return reply.code(400).send(accountProblem);
       const disposalProblem = body.disposalAccountId ? await disposalAccountProblem(fastify.pg, request.params.entityId, body.disposalAccountId) : null;
-      if (disposalProblem) return reply.code(400).send({ error: disposalProblem });
+      if (disposalProblem) return reply.code(400).send(disposalProblem);
       const declining = body.depreciationMethod === 'DECLINING_BALANCE';
       if (!declining && body.decliningBalanceFactor !== undefined) {
-        return reply.code(400).send({ error: 'decliningBalanceFactor applies only to DECLINING_BALANCE' });
+        return reply.code(400).send(refusal('declining_factor_not_applicable', 'decliningBalanceFactor applies only to DECLINING_BALANCE'));
       }
       const result = await fastify.pg.query(
         `INSERT INTO asset_category (
@@ -325,21 +329,21 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
            WHERE f.id = $1 AND f.legal_entity_id = $2 FOR UPDATE OF f`,
           [assetId, entityId]
         );
-        if (asset.rows.length === 0) return { status: 404, body: { error: 'Asset not found' } };
+        if (asset.rows.length === 0) return { status: 404, body: refusal('asset_not_found', 'Asset not found') };
         if (asset.rows[0].depreciation_method !== 'UNITS_OF_PRODUCTION') {
-          return { status: 400, body: { error: 'Usage is recorded only for units-of-production assets' } };
+          return { status: 400, body: refusal('usage_units_only', 'Usage is recorded only for units-of-production assets') };
         }
         const period = await client.query(
           `SELECT p.id FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
            WHERE p.id = $1 AND c.legal_entity_id = $2`,
           [periodId, entityId]
         );
-        if (period.rows.length === 0) return { status: 404, body: { error: 'Period not found' } };
+        if (period.rows.length === 0) return { status: 404, body: refusal('period_not_found', 'Period not found') };
         const run = await client.query(
           'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND period_id = $2', [entityId, periodId]
         );
         if (run.rows.length > 0) {
-          return { status: 409, body: { error: 'This period has been depreciated; record the usage in a later period' } };
+          return { status: 409, body: refusal('usage_period_depreciated', 'This period has been depreciated; record the usage in a later period') };
         }
         const saved = await client.query(
           `INSERT INTO asset_usage (tenant_id, legal_entity_id, asset_id, period_id, units, note, recorded_by)
@@ -363,7 +367,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       const asset = await fastify.pg.query(
         'SELECT total_units FROM fixed_asset WHERE id = $1 AND legal_entity_id = $2', [assetId, entityId]
       );
-      if (asset.rows.length === 0) return reply.code(404).send({ error: 'Asset not found' });
+      if (asset.rows.length === 0) return reply.code(404).send(refusal('asset_not_found', 'Asset not found'));
       const usage = await fastify.pg.query(
         `SELECT u.period_id AS "periodId", p.name AS "periodName", p.start_date AS "startDate", p.end_date AS "endDate",
                 u.units, u.note, u.recorded_by AS "recordedBy", u.recorded_at AS "recordedAt"
@@ -385,7 +389,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         tenantId: request.tenantContext.tenantId, entityId: request.params.entityId, runDate: body.runDate,
         periodId: body.periodId, idempotencyKey: body.idempotencyKey, actorId: request.tenantContext.userId,
       });
-      if (outcome.kind === 'problem') return reply.code(outcome.status).send({ error: outcome.error });
+      if (outcome.kind === 'problem') return reply.code(outcome.status).send(refusal(outcome.code, outcome.error, outcome.details));
       if (outcome.kind === 'nothing-due') return reply.code(201).send({ skipped: outcome.skipped });
       return reply.code(outcome.kind === 'created' ? 201 : 200).send(outcome.run);
     }
@@ -509,7 +513,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         [body.projectId, request.params.entityId]
       );
       if (project.rows.length === 0) {
-        return reply.code(404).send({ error: 'Project not found' });
+        return reply.code(404).send(refusal('project_not_found', 'Project not found'));
       }
       if (body.taskId) {
         const task = await fastify.pg.query(
@@ -517,7 +521,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
           [body.taskId, body.projectId]
         );
         if (task.rows.length === 0) {
-          return reply.code(404).send({ error: 'Project task not found' });
+          return reply.code(404).send(refusal('project_task_not_found', 'Project task not found'));
         }
       }
       const result = await fastify.pg.query(

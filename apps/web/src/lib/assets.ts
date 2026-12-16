@@ -2,6 +2,7 @@
  * Fixed asset categories, registering an asset, and the register against the
  * general ledger (GET /entities/:entityId/asset-reconciliation).
  */
+import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
 
 type Fetch = typeof fetch;
@@ -11,11 +12,7 @@ const headers = (token: string | null, json = false): Record<string, string> => 
   ...(json ? { 'Content-Type': 'application/json' } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => null);
-  const message = body?.issues?.[0]?.message ?? body?.error;
-  return new Error(typeof message === 'string' ? message : fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export const DEPRECIATION_METHODS = ['STRAIGHT_LINE', 'DECLINING_BALANCE', 'UNITS_OF_PRODUCTION'] as const;
 export type DepreciationMethod = (typeof DEPRECIATION_METHODS)[number];

@@ -295,6 +295,7 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     const closed = await run({ runDate: '2026-09-30', idempotencyKey: randomUUID() });
     expect(closed.status).toBe(409);
     expect(closed.body.error).toMatch(/CLOSED/);
+    expect(closed.body).toMatchObject({ code: 'depreciation_period_closed', details: { state: 'CLOSED' } });
     expect((await run({ runDate: '2026-12-31', periodId: periods['nov'], idempotencyKey: randomUUID() })).status).toBe(400);
     expect((await run({ runDate: '2027-01-31', idempotencyKey: randomUUID() })).status).toBe(400);
 

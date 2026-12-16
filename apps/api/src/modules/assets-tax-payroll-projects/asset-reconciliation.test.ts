@@ -74,6 +74,7 @@ describe.skipIf(!integrationEnabled)('fixed asset acquisitions and reconciliatio
     const wrongAsset = await category({ assetAccountId: acc.depreciation });
     expect(wrongAsset.status).toBe(400);
     expect(wrongAsset.body.error).toBe('The asset account 6100 must be an asset account');
+    expect(wrongAsset.body).toMatchObject({ code: 'category_account_type', details: { role: 'asset', account: '6100', needed: 'asset' } });
     expect((await category({ depreciationExpenseAccountId: acc.accumulated })).status).toBe(400);
     expect((await category({ assetAccountId: acc.equipment, accumulatedDepreciationAccountId: acc.equipment })).status).toBe(400);
     expect((await category({ assetAccountId: randomUUID() })).body.error).toBe('The asset account is not an account of this company');

@@ -107,6 +107,7 @@ describe.skipIf(!integrationEnabled)('fixed asset disposals', () => {
     const none = await dispose('FA-A', { disposalDate: '2026-12-31' });
     expect(none.status).toBe(422);
     expect(none.body.missingCategoryAccount).toBe('disposal');
+    expect(none.body.code).toBe('category_no_disposal_account');
     const patch = (disposalAccountId: string) => call(app, 'PATCH', `/entities/${T.entityId}/asset-categories/${categoryId}`, { token, body: { disposalAccountId } });
     expect((await patch(acc.bank)).body.error).toBe('The gain or loss on disposal account 1000 must be a revenue or expense account');
     expect((await patch(randomUUID())).status).toBe(400);
@@ -119,6 +120,7 @@ describe.skipIf(!integrationEnabled)('fixed asset disposals', () => {
     const early = await dispose('FA-A', { disposalDate: '2026-12-15' });
     expect(early.status).toBe(409);
     expect(early.body.error).toContain('depreciated up to 2026-12-31');
+    expect(early.body).toMatchObject({ code: 'asset_depreciated_after', details: { asset: 'FA-A', day: '2026-12-31' } });
     expect((await dispose('FA-A', { disposalDate: '2026-10-31' })).status).toBe(400);
     expect((await dispose('FA-A', { disposalDate: '2026-12-31', proceeds: 10 })).status).toBe(400);
     expect((await dispose('FA-A', { disposalDate: '2026-12-31', proceeds: 10, proceedsAccountId: acc.equipment })).status).toBe(400);
