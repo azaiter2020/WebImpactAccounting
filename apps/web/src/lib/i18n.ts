@@ -3226,6 +3226,18 @@ const en = {
   'reostatus.APPROVED': 'approved',
   'reostatus.REJECTED': 'rejected',
   'reostatus.CANCELLED': 'cancelled',
+  'err.currency_left_catalogue': '{currency} is no longer in the currency catalogue',
+  'err.currency_is_entity_base': '{currency} is the base currency of one of your companies: it stays in use',
+  'err.currency_used_by_accounts': '{currency} stays in use: accounts {accounts} take only {currency}. Deactivate them first.',
+  'err.currency_used_by_cash': '{currency} stays in use: cash accounts {accounts} are in {currency}. Deactivate them first.',
+  'err.currency_used_by_groups': '{currency} stays in use: consolidation groups {groups} report in {currency}',
+  'err.rate_same_currency': 'A rate is between two different currencies',
+  'err.rate_exists': 'A rate from {from} to {to} is already recorded at that time',
+  'err.rate_shared': 'This is a shared rate: a company cannot delete it',
+  'err.rate_used': 'A revaluation or a customer or supplier document used this rate: it is kept as their record',
+  'err.tax_code_not_found': 'Tax code not found',
+  'err.tax_code_overlap': 'Tax code {code} already has a version for those dates: versions of a code must not overlap',
+  'err.tax_code_used_fixed': 'This tax code is already used, so its rate and treatment stay as they are. For a new rate, end this version and add the code again from the next day.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -6409,6 +6421,18 @@ const ar: Record<MessageKey, string> = {
   'reostatus.APPROVED': 'معتمد',
   'reostatus.REJECTED': 'مرفوض',
   'reostatus.CANCELLED': 'ملغى',
+  'err.currency_left_catalogue': 'العملة {currency} لم تعد في قائمة العملات',
+  'err.currency_is_entity_base': 'العملة {currency} هي العملة الأساسية لإحدى شركاتك: تبقى مستخدمة',
+  'err.currency_used_by_accounts': 'تبقى العملة {currency} مستخدمة: الحسابات {accounts} لا تقبل سوى {currency}. ألغِ تنشيطها أولًا.',
+  'err.currency_used_by_cash': 'تبقى العملة {currency} مستخدمة: حسابات النقدية {accounts} بعملة {currency}. ألغِ تنشيطها أولًا.',
+  'err.currency_used_by_groups': 'تبقى العملة {currency} مستخدمة: مجموعات التوحيد {groups} تعرض بعملة {currency}',
+  'err.rate_same_currency': 'يكون السعر بين عملتين مختلفتين',
+  'err.rate_exists': 'يوجد سعر من {from} إلى {to} مسجل في ذلك الوقت من قبل',
+  'err.rate_shared': 'هذا سعر مشترك: لا يمكن للشركة حذفه',
+  'err.rate_used': 'استُخدم هذا السعر في إعادة تقييم أو مستند عميل أو مورد: يُحتفظ به سجلًا لها',
+  'err.tax_code_not_found': 'لم يُعثر على رمز الضريبة',
+  'err.tax_code_overlap': 'لرمز الضريبة {code} إصدار لتلك التواريخ من قبل: يجب ألا تتداخل إصدارات الرمز',
+  'err.tax_code_used_fixed': 'رمز الضريبة هذا مستخدم، لذا تبقى نسبته ومعالجته كما هي. لنسبة جديدة، أنهِ هذا الإصدار وأضف الرمز مجددًا من اليوم التالي.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

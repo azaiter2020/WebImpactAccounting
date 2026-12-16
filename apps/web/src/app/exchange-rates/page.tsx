@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -17,7 +18,6 @@ import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function ExchangeRatesPage() {
   const { token, entityId, access } = useSession();
@@ -41,7 +41,7 @@ export default function ExchangeRatesPage() {
     let current = true;
     listCurrencies(token).then(
       (loaded) => { if (current) setCurrencies(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('xr.err.loadCurrencies'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('xr.err.loadCurrencies'))); },
     );
     return () => { current = false; };
   }, [token, t]);
@@ -62,7 +62,7 @@ export default function ExchangeRatesPage() {
     let current = true;
     listRates(token, filter).then(
       (page) => { if (current) { setRates(page.rates); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(message(e, t('xr.err.load'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('xr.err.load'))); },
     );
     return () => { current = false; };
   }, [token, filter, t]);
@@ -110,7 +110,7 @@ export default function ExchangeRatesPage() {
       setPrevious(saved);
       await reload();
     } catch (e) {
-      setError(message(e, t('xr.err.record')));
+      setError(errorText(e, t, t('xr.err.record')));
     } finally {
       setBusy(false);
     }
@@ -126,7 +126,7 @@ export default function ExchangeRatesPage() {
       setNotice(t('xr.deleted', { from: rate.fromCurrency, to: rate.toCurrency, date: rate.effectiveAt.slice(0, 10) }));
       await reload();
     } catch (e) {
-      setError(message(e, t('xr.err.delete')));
+      setError(errorText(e, t, t('xr.err.delete')));
     } finally {
       setBusy(false);
     }
@@ -140,7 +140,7 @@ export default function ExchangeRatesPage() {
       setRates((list) => [...(list ?? []), ...page.rates.filter((r) => !list?.some((k) => k.id === r.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(message(e, t('xr.err.load')));
+      setError(errorText(e, t, t('xr.err.load')));
     } finally {
       setBusy(false);
     }

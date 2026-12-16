@@ -153,6 +153,7 @@ describe.skipIf(!integrationEnabled)('the currencies a company uses', () => {
     const kept = await choose(adminA, 'CHF', false);
     expect(kept.status).toBe(409);
     expect(kept.body.error).toBe('CHF stays in use: accounts 1150 take only CHF. Deactivate them first.');
+    expect(kept.body).toMatchObject({ code: 'currency_used_by_accounts', details: { currency: 'CHF', accounts: '1150' } });
     // Another company's choice is not held by A's account.
     expect((await choose(adminB, 'CHF', true)).status).toBe(200);
     expect((await choose(adminB, 'CHF', false)).status).toBe(200);

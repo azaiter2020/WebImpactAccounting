@@ -74,6 +74,7 @@ describe.skipIf(!integrationEnabled)('tax codes', () => {
     const overlapping = await create({ effectiveFrom: '2026-06-01' });
     expect(overlapping.status).toBe(409);
     expect(overlapping.body.error).toBe('Tax code VAT11 already has a version from 2026-01-01 with no end date: versions of a code must not overlap');
+    expect(overlapping.body).toMatchObject({ code: 'tax_code_overlap', details: { code: 'VAT11' } });
   });
 
   it('shows a tax code to those who read them, in its own company only', async () => {

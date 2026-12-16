@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -10,7 +11,6 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { can } from '../../lib/access';
 import { arrangeCatalogue, listCatalogue, lockedReason, setCurrencyUse, type Currency } from '../../lib/currencies';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function CurrenciesPage() {
   const { token, access } = useSession();
@@ -27,7 +27,7 @@ export default function CurrenciesPage() {
     let current = true;
     listCatalogue(token).then(
       (loaded) => { if (current) setCatalogue(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('cur.err.load'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('cur.err.load'))); },
     );
     return () => { current = false; };
   }, [token, t]);
@@ -43,7 +43,7 @@ export default function CurrenciesPage() {
         ? t('cur.enabled', { code: saved.code })
         : t('cur.disabled', { code: saved.code }));
     } catch (e) {
-      setError(message(e, t('cur.err.change', { code: currency.code })));
+      setError(errorText(e, t, t('cur.err.change', { code: currency.code })));
     } finally {
       setBusy(null);
     }

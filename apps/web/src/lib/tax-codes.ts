@@ -7,6 +7,7 @@
  * reviewer (PD-007); this screen only records them.
  */
 
+import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale, type MessageKey } from './i18n';
 
 export const TAX_TYPES = ['VAT', 'WHT', 'INCOME', 'CUSTOM'] as const;
@@ -43,16 +44,7 @@ const headers = (token: string, json = false): Record<string, string> => ({
   ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/tax-codes`;
 

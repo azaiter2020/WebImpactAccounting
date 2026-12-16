@@ -5,6 +5,7 @@
  * by mistake is deleted (unless a revaluation used it) and entered again.
  */
 
+import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 
 import { RATE_SCALE, parseRate, rateString } from './amounts';
@@ -63,16 +64,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 /** One page of rates, latest first (the company's own before a shared one at the same time). */
 export async function listRates(token: string, filter: RateFilter = {}, cursor: string | null = null, limit = 50, fetcher: Fetch = fetch): Promise<RatePage> {

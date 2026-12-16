@@ -5,6 +5,7 @@
  * Journals and rates take only the currencies in use, so pickers list those.
  */
 
+import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 
 export type Currency = {
@@ -33,16 +34,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 async function allPages(token: string, enabledOnly: boolean, fetcher: Fetch): Promise<Currency[]> {
   const currencies = new Map<string, Currency>();

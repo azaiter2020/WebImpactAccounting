@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
@@ -197,7 +197,7 @@ export async function masterdataRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const result = await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [request.tenantContext!.tenantId, request.params.code.toUpperCase()]);
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Currency not found' });
+      reply.code(404).send(refusal('currency_not_found', 'Currency not found'));
       return;
     }
     reply.send(currencyOut(result.rows[0]));
@@ -221,12 +221,12 @@ export async function masterdataRoutes(fastify: any) {
     const code = request.params.code.toUpperCase();
     const current = (await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [tenantId, code])).rows[0];
     if (!current) {
-      reply.code(404).send({ error: 'Currency not found' });
+      reply.code(404).send(refusal('currency_not_found', 'Currency not found'));
       return;
     }
     if (request.body.enabled) {
       if (!current.is_active) {
-        reply.code(400).send({ error: `${code} is no longer in the currency catalogue` });
+        reply.code(400).send(refusal('currency_left_catalogue', `${code} is no longer in the currency catalogue`, { currency: code }));
         return;
       }
       await fastify.pg.query(
@@ -235,7 +235,7 @@ export async function masterdataRoutes(fastify: any) {
       );
     } else {
       if (current.entity_currency) {
-        reply.code(409).send({ error: `${code} is the base currency of one of the company's legal entities: it stays in use` });
+        reply.code(409).send(refusal('currency_is_entity_base', `${code} is the base currency of one of the company's legal entities: it stays in use`, { currency: code }));
         return;
       }
       if (current.restricted_accounts > 0) {
@@ -249,7 +249,7 @@ export async function masterdataRoutes(fastify: any) {
         );
         const codes = accounts.rows.map((a: { code: string }) => a.code).join(', ');
         const more = current.restricted_accounts > accounts.rows.length ? ` and ${current.restricted_accounts - accounts.rows.length} more` : '';
-        reply.code(409).send({ error: `${code} stays in use: accounts ${codes}${more} take only ${code}. Deactivate them first.` });
+        reply.code(409).send(refusal('currency_used_by_accounts', `${code} stays in use: accounts ${codes}${more} take only ${code}. Deactivate them first.`, { currency: code, accounts: `${codes}${more}` }));
         return;
       }
       if (current.cash_accounts > 0) {
@@ -259,7 +259,7 @@ export async function masterdataRoutes(fastify: any) {
         );
         const codes = cash.rows.map((a: { code: string }) => a.code).join(', ');
         const more = current.cash_accounts > cash.rows.length ? ` and ${current.cash_accounts - cash.rows.length} more` : '';
-        reply.code(409).send({ error: `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.` });
+        reply.code(409).send(refusal('currency_used_by_cash', `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.`, { currency: code, accounts: `${codes}${more}` }));
         return;
       }
       if (current.consolidation_groups > 0) {
@@ -269,7 +269,7 @@ export async function masterdataRoutes(fastify: any) {
         );
         const names = groups.rows.map((g: { name: string }) => g.name).join(', ');
         const more = current.consolidation_groups > groups.rows.length ? ` and ${current.consolidation_groups - groups.rows.length} more` : '';
-        reply.code(409).send({ error: `${code} stays in use: consolidation groups ${names}${more} report in ${code}.` });
+        reply.code(409).send(refusal('currency_used_by_groups', `${code} stays in use: consolidation groups ${names}${more} report in ${code}.`, { currency: code, groups: `${names}${more}` }));
         return;
       }
       await fastify.pg.query('DELETE FROM tenant_currency WHERE tenant_id = $1 AND currency_code = $2', [tenantId, code]);
@@ -326,13 +326,13 @@ export async function masterdataRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const { fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference, isOfficial } = request.body;
     if (fromCurrency === toCurrency) {
-      reply.code(400).send({ error: 'A rate is between two different currencies' });
+      reply.code(400).send(refusal('rate_same_currency', 'A rate is between two different currencies'));
       return;
     }
 
     const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [fromCurrency, toCurrency]);
     if (notInUse.length > 0) {
-      reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
       return;
     }
 
@@ -347,7 +347,7 @@ export async function masterdataRoutes(fastify: any) {
       reply.code(201).send(rateOut(result.rows[0]));
     } catch (error: any) {
       if (error?.code === '23505') {
-        reply.code(409).send({ error: `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}` });
+        reply.code(409).send(refusal('rate_exists', `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}`, { from: fromCurrency, to: toCurrency, at: String(effectiveAt) }));
         return;
       }
       throw error;
@@ -404,7 +404,7 @@ export async function masterdataRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const result = await fastify.pg.query(`SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE id = $1`, [request.params.id]);
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Exchange rate not found' });
+      reply.code(404).send(refusal('rate_not_found', 'Exchange rate not found'));
       return;
     }
     reply.send(rateOut(result.rows[0]));
@@ -422,16 +422,16 @@ export async function masterdataRoutes(fastify: any) {
   }, async (request: any, reply: any) => {
     const found = await fastify.pg.query('SELECT tenant_id IS NULL AS shared FROM exchange_rate WHERE id = $1', [request.params.id]);
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Exchange rate not found' });
+      reply.code(404).send(refusal('rate_not_found', 'Exchange rate not found'));
       return;
     }
     if (found.rows[0].shared) {
-      reply.code(403).send({ error: 'This is a shared rate: it cannot be deleted by a company' });
+      reply.code(403).send(refusal('rate_shared', 'This is a shared rate: it cannot be deleted by a company'));
       return;
     }
     const used = await fastify.pg.query(RATE_USED_SQL, [request.params.id]);
     if (used.rows.length > 0) {
-      reply.code(409).send({ error: RATE_USED_ERROR });
+      reply.code(409).send(refusal('rate_used', RATE_USED_ERROR));
       return;
     }
     await fastify.pg.query('DELETE FROM exchange_rate WHERE id = $1', [request.params.id]);
@@ -468,16 +468,16 @@ export async function masterdataRoutes(fastify: any) {
       [entityId, request.tenantContext!.tenantId]
     );
     if (entityCheck.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
       return;
     }
     if (!datesInOrder(effectiveFrom, effectiveTo)) {
-      reply.code(400).send({ error: 'The end date (effective to) is before the start date' });
+      reply.code(400).send(refusal('dates_reversed', 'The end date (effective to) is before the start date'));
       return;
     }
     const overlap = await fastify.pg.query(TAX_CODE_OVERLAP_SQL, [entityId, code, effectiveFrom, effectiveTo || null, null]);
     if (overlap.rows.length > 0) {
-      reply.code(409).send({ error: overlapRefusal(code, overlap.rows[0]) });
+      reply.code(409).send(refusal('tax_code_overlap', overlapRefusal(code, overlap.rows[0]), { code }));
       return;
     }
 
@@ -570,7 +570,7 @@ export async function masterdataRoutes(fastify: any) {
     const result = await fastify.pg.query(`SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE id = $1`, [id]);
 
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Tax code not found' });
+      reply.code(404).send(refusal('tax_code_not_found', 'Tax code not found'));
       return;
     }
 
@@ -598,16 +598,16 @@ export async function masterdataRoutes(fastify: any) {
       const found = await client.query(
         `SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [id, entityId]
       );
-      if (found.rows.length === 0) return { status: 404 as const, error: 'Tax code not found' };
+      if (found.rows.length === 0) return { status: 404 as const, ...refusal('tax_code_not_found', 'Tax code not found') };
       const current = taxCodeFromRow(found.rows[0]);
       const next = { ...current, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) } as typeof current;
-      if (!datesInOrder(next.effectiveFrom, next.effectiveTo)) return { status: 400 as const, error: 'The end date (effective to) is before the start date' };
+      if (!datesInOrder(next.effectiveFrom, next.effectiveTo)) return { status: 400 as const, ...refusal('dates_reversed', 'The end date (effective to) is before the start date') };
       const locked = lockedChanges(current, change);
       if (locked.length > 0 && (await client.query(TAX_CODE_USED_SQL, [id])).rows.length > 0) {
-        return { status: 409 as const, error: usedRefusal(locked) };
+        return { status: 409 as const, ...refusal('tax_code_used_fixed', usedRefusal(locked)) };
       }
       const overlap = await client.query(TAX_CODE_OVERLAP_SQL, [entityId, next.code, next.effectiveFrom, next.effectiveTo, id]);
-      if (overlap.rows.length > 0) return { status: 409 as const, error: overlapRefusal(next.code, overlap.rows[0]) };
+      if (overlap.rows.length > 0) return { status: 409 as const, ...refusal('tax_code_overlap', overlapRefusal(next.code, overlap.rows[0]), { code: next.code }) };
       const saved = await client.query(
         `UPDATE tax_code SET code = $2, name_en = $3, name_ar = $4, rate = $5, type = $6, recoverability = $7, calculation_basis = $8,
            effective_from = $9, effective_to = $10, reporting_box = $11, is_active = $12, updated_at = NOW()
@@ -617,7 +617,7 @@ export async function masterdataRoutes(fastify: any) {
       );
       return { status: 200 as const, taxCode: taxCodeFromRow(saved.rows[0]) };
     });
-    if (outcome.status !== 200) return reply.code(outcome.status).send({ error: outcome.error });
+    if (outcome.status !== 200) return reply.code(outcome.status).send(refusalOf(outcome));
     return outcome.taxCode;
   });
 }

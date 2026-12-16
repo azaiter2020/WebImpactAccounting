@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { Pencil, Plus, TrendingUp, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -15,7 +16,6 @@ import {
   type TaxCode, type TaxCodeForm, type TaxType,
 } from '../../lib/tax-codes';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** The add/edit form: `editing` is the tax code changed, null when adding one. */
 type Editor = { editing: TaxCode | null; form: TaxCodeForm };
@@ -44,7 +44,7 @@ export default function TaxCodesPage() {
     try {
       setCodes(await listTaxCodes(token, entityId));
     } catch (e) {
-      setError(message(e, t('tax.err.load')));
+      setError(errorText(e, t, t('tax.err.load')));
     }
   }
 
@@ -53,7 +53,7 @@ export default function TaxCodesPage() {
     let current = true;
     listTaxCodes(token, entityId).then(
       (loaded) => { if (current) setCodes(loaded); },
-      (e: unknown) => { if (current) setError(message(e, t('tax.err.load'))); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('tax.err.load'))); },
     );
     return () => { current = false; };
   }, [token, entityId, t]);
@@ -88,7 +88,7 @@ export default function TaxCodesPage() {
       setEditor(null);
       await load();
     } catch (e) {
-      setError(message(e, t('tax.err.save')));
+      setError(errorText(e, t, t('tax.err.save')));
     } finally {
       setBusy(false);
     }
@@ -108,7 +108,7 @@ export default function TaxCodesPage() {
       setNewRate(null);
       await load();
     } catch (e) {
-      setError(message(e, t('tax.err.save')));
+      setError(errorText(e, t, t('tax.err.save')));
     } finally {
       setBusy(false);
     }
