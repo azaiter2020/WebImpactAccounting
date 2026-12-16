@@ -5,6 +5,7 @@
  * into rows the screens render and export.
  */
 import { formatAmount } from './amounts';
+import { ApiError, readApiError } from './api-error';
 import { LINE_DIMENSIONS, noDimensions, type LineDimensions } from './journals';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { periodLabel as periodName } from './periods';
@@ -420,26 +421,22 @@ export function csvFileName(kind: ReportKind, data: { fromDate?: string; toDate?
 type Fetch = typeof fetch;
 
 /** The API refused the options (e.g. no fiscal period covers the date). */
-export class ReportError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
+export class ReportError extends ApiError {
+  constructor(message: string, readonly status: number, code?: string, details?: Record<string, string | number>) {
+    super(message, code, details);
   }
 }
+
+/** Refusals that mean the company has no fiscal period for the report (the screen offers to set up years). */
+export const NO_PERIOD_CODES: ReadonlySet<string> = new Set(['no_period_covers', 'comparison_no_period', 'comparison_no_period_before', 'comparison_no_year']);
 
 function headers(token: string): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 async function failure(response: Response, fallback: string): Promise<ReportError> {
-  let text = fallback;
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') text = message;
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new ReportError(text, response.status);
+  const e = await readApiError(response, fallback);
+  return new ReportError(e.message, response.status, e.code, e.details);
 }
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/reports`;

@@ -7,7 +7,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
@@ -90,7 +90,7 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { code } = request.params as { code: string };
     const template = findTemplate(code);
-    if (!template) return reply.code(404).send({ error: `No template ${code}` });
+    if (!template) return reply.code(404).send(refusal('chart_template_not_found', `No template ${code}`, { code }));
     return { ...templateSummary(template), accounts: template.rows.map(summary) };
   });
 
@@ -136,7 +136,7 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
     let lineOf = (i: number) => i + 1;
     if (templateCode !== undefined) {
       const template = findTemplate(templateCode);
-      if (!template) return reply.code(404).send({ error: `No template ${templateCode}` });
+      if (!template) return reply.code(404).send(refusal('chart_template_not_found', `No template ${templateCode}`, { code: templateCode }));
       rows = template.rows;
     } else {
       const parsed = chartFromCsv(csv!);
@@ -170,7 +170,10 @@ export async function coaTransferRoutes(fastify: FastifyInstance) {
     const ordered = problems.length === 0 ? parentsFirst(rows) : rows;
     if (dryRun) return { dryRun: true, created: 0, activeFrom: activeFrom!, accounts: ordered.map(summary), problems };
     if (problems.length > 0) {
-      return reply.code(400).send({ error: `${problems.length} problem${problems.length === 1 ? '' : 's'}: nothing was added`, problems });
+      return reply.code(400).send({
+        ...refusal('chart_import_problems', `${problems.length} problem${problems.length === 1 ? '' : 's'}: nothing was added`, { count: problems.length }),
+        problems,
+      });
     }
 
     await pg.transaction(async (client) => {

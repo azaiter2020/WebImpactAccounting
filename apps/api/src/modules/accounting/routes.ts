@@ -24,7 +24,7 @@ import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { RefusalSchema, refusal, type Refusal } from '../../utils/refusal.js';
+import { RefusalSchema, refusal, refusalOf, type Refusal } from '../../utils/refusal.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 
 /**
@@ -412,11 +412,11 @@ export async function accountingRoutes(fastify: any) {
         [parentId, coaId]
       );
       if (parentCheck.rows.length === 0) {
-        reply.code(400).send({ error: 'Parent account not found' });
+        reply.code(400).send(refusal('parent_account_not_found', 'Parent account not found'));
         return;
       }
       if (parentCheck.rows[0].account_type !== accountType) {
-        reply.code(400).send({ error: PARENT_TYPE_ERROR });
+        reply.code(400).send(refusal('parent_type_differs', PARENT_TYPE_ERROR));
         return;
       }
     }
@@ -667,9 +667,9 @@ export async function accountingRoutes(fastify: any) {
       ['department', line.departmentId], ['profitCenter', line.profitCenterId], ['branch', line.branchId],
       ['taxCode', line.taxCodeId],
     ]));
-    if (foreign) return { error: foreign };
+    if (foreign) return foreign;
     const taxDate = await taxCodeDateProblem(fastify.pg, entityId, lines.map((line) => line.taxCodeId), accountingDate);
-    if (taxDate) return { error: taxDate };
+    if (taxDate) return taxDate;
 
     const periodResult = await fastify.pg.query(
       `SELECT p.id, p.state FROM period p
@@ -1962,7 +1962,7 @@ export async function accountingRoutes(fastify: any) {
 
     const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
     if ('error' in window) {
-      reply.code(400).send({ error: window.error });
+      reply.code(400).send(refusalOf(window));
       return;
     }
     const { fromDate, toDate } = window;
@@ -1970,7 +1970,7 @@ export async function accountingRoutes(fastify: any) {
     const filter = dimensionFilter(request.query);
     const filterProblem = await dimensionFilterProblem(fastify.pg, entityId, filter);
     if (filterProblem) {
-      reply.code(400).send({ error: filterProblem });
+      reply.code(400).send(filterProblem);
       return;
     }
     const params: unknown[] = [entityId, fromDate, toDate];
@@ -2099,7 +2099,7 @@ export async function accountingRoutes(fastify: any) {
 
     const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
     if ('error' in window) {
-      reply.code(400).send({ error: window.error });
+      reply.code(400).send(refusalOf(window));
       return;
     }
     const { fromDate, toDate } = window;
@@ -2107,7 +2107,7 @@ export async function accountingRoutes(fastify: any) {
     const filter = dimensionFilter(request.query);
     const filterProblem = await dimensionFilterProblem(fastify.pg, entityId, filter);
     if (filterProblem) {
-      reply.code(400).send({ error: filterProblem });
+      reply.code(400).send(filterProblem);
       return;
     }
     const summaryParams: unknown[] = [accountId, entityId, fromDate, toDate];
@@ -2190,7 +2190,7 @@ export async function accountingRoutes(fastify: any) {
     const { entityId } = request.params;
     const prepared = await prepareStandard(fastify, entityId, statement, request.query);
     if ('error' in prepared) {
-      reply.code(400).send({ error: prepared.error });
+      reply.code(400).send(refusalOf(prepared));
       return;
     }
     reply.send(await buildStandard(fastify, entityId, statement, prepared));

@@ -4,6 +4,7 @@
  * presentation of a statement, edited as lines, run for a period, and saved
  * runs that can be reproduced.
  */
+import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 import type { CompareTo } from './reports';
 
@@ -82,16 +83,7 @@ const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entity
 const headers = (token: string, json = false): Record<string, string> => ({
   ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 async function getJson<T>(url: string, token: string, fallback: string, fetcher: Fetch): Promise<T> {
   const response = await fetcher(url, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, fallback);

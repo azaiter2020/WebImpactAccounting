@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../../lib/api-error';
 import { CircleCheck, FileStack, History, LayoutList, Pencil, Play, Plus, Save, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
@@ -20,7 +21,6 @@ import {
   type LayoutForm, type LayoutReport, type LayoutStatement, type LayoutSummary, type Reproduction, type RunOptions, type RunSummary,
 } from '../../../lib/statement-layouts';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const ROW_CLASS: Record<string, string> = { HEADING: 'row-section', ACCOUNTS: 'row-heading', TOTAL: 'row-total', CASH_BALANCE: 'row-subtotal' };
 
 /** A layout's report: lines with their accounts, or equity columns by movement. */
@@ -114,7 +114,7 @@ export default function CustomStatementsPage() {
       setLayouts(list);
       setRuns(saved);
     } catch (e) {
-      setError(message(e, t('cs.err.loadAll')));
+      setError(errorText(e, t, t('cs.err.loadAll')));
     }
   }, [token, entityId, t]);
 
@@ -145,7 +145,7 @@ export default function CustomStatementsPage() {
     try {
       setEditor({ form: layoutForm(await getLayout(token, entityId, layout.id)), isNew: layout.scope === 'TENANT' });
     } catch (e) {
-      setError(message(e, t('cs.err.loadOne')));
+      setError(errorText(e, t, t('cs.err.loadOne')));
     } finally {
       setBusy(false);
     }
@@ -163,7 +163,7 @@ export default function CustomStatementsPage() {
       setSelected(saved);
       setReport(null);
     } catch (e) {
-      setError(message(e, t('cs.err.save')));
+      setError(errorText(e, t, t('cs.err.save')));
     } finally {
       setBusy(false);
     }
@@ -177,7 +177,7 @@ export default function CustomStatementsPage() {
       setReport(await runLayout(token, entityId, selected, options));
     } catch (e) {
       setReport(null);
-      setError(message(e, t('cs.err.run')));
+      setError(errorText(e, t, t('cs.err.run')));
     } finally {
       setBusy(false);
     }
@@ -193,7 +193,7 @@ export default function CustomStatementsPage() {
       setNotice(t('cs.runSaved', { hash: saved.outputHash.slice(0, 12) }));
       setRuns(await listRuns(token, entityId));
     } catch (e) {
-      setError(message(e, t('cs.err.saveRun')));
+      setError(errorText(e, t, t('cs.err.saveRun')));
     } finally {
       setBusy(false);
     }
@@ -205,7 +205,7 @@ export default function CustomStatementsPage() {
       const result = await reproduceRun(token, entityId, runId);
       setChecks((c) => ({ ...c, [runId]: result }));
     } catch (e) {
-      setError(message(e, t('cs.err.reproduce')));
+      setError(errorText(e, t, t('cs.err.reproduce')));
     } finally {
       setBusy(false);
     }

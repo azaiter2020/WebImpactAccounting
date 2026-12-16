@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { RefusalSchema } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 
@@ -134,10 +134,10 @@ export async function accountRoutes(fastify: FastifyInstance) {
        WHERE a.id = $1 AND c.legal_entity_id = $2 AND le.tenant_id = $3`,
       [accountId, entityId, tenantId]
     );
-    if (!account) return reply.code(404).send({ error: 'Account not found' });
+    if (!account) return reply.code(404).send(refusal('ledger_account_not_found', 'Account not found'));
 
     if (body.parentId) {
-      if (body.parentId === accountId) return reply.code(400).send({ error: 'An account cannot be its own parent' });
+      if (body.parentId === accountId) return reply.code(400).send(refusal('account_own_parent', 'An account cannot be its own parent'));
       // The new parent must be in the same chart and not below this account (no loops).
       const { rows: [parent] } = await fastify.pg.query(
         `WITH RECURSIVE below AS (
@@ -148,20 +148,20 @@ export async function accountRoutes(fastify: FastifyInstance) {
          FROM account p WHERE p.id = $2 AND p.chart_of_accounts_id = $3`,
         [accountId, body.parentId, account.chart_of_accounts_id]
       );
-      if (!parent) return reply.code(400).send({ error: 'Parent account not found' });
-      if (parent.is_below) return reply.code(400).send({ error: 'The parent cannot be one of this account\'s own sub-accounts' });
-      if (parent.account_type !== account.account_type) return reply.code(400).send({ error: PARENT_TYPE_ERROR });
+      if (!parent) return reply.code(400).send(refusal('parent_account_not_found', 'Parent account not found'));
+      if (parent.is_below) return reply.code(400).send(refusal('parent_is_sub_account', 'The parent cannot be one of this account\'s own sub-accounts'));
+      if (parent.account_type !== account.account_type) return reply.code(400).send(refusal('parent_type_differs', PARENT_TYPE_ERROR));
     }
 
     const activeFrom = dateOnly(account.active_from);
     if (body.activeTo && activeFrom && body.activeTo < activeFrom) {
-      return reply.code(400).send({ error: `The last active day cannot be before the account's first (${activeFrom})` });
+      return reply.code(400).send(refusal('active_to_before_from', `The last active day cannot be before the account's first (${activeFrom})`, { from: activeFrom }));
     }
 
     if (body.isActive === false && account.is_active) {
       const blockers = await deactivationBlockers(fastify.pg, accountId);
       if (blockers.length > 0) {
-        return reply.code(409).send({ error: `This account can't be made inactive: ${blockers.join('; ')}` });
+        return reply.code(409).send(refusal('account_deactivation_blocked', `This account can't be made inactive: ${blockers.join('; ')}`));
       }
     }
 

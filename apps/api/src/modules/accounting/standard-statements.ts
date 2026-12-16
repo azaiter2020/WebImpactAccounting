@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal, type Refusal } from '../../utils/refusal.js';
 import { dimensionFilter, dimensionFilterProblem, hasDimensionFilter, type DimensionFilter } from './dimension-filter.js';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
 import {
@@ -47,25 +48,25 @@ export interface PreparedStandard {
  */
 export async function prepareStandard(
   fastify: FastifyInstance, entityId: string, statement: StandardStatement, o: StandardOptions
-): Promise<PreparedStandard | { error: string }> {
+): Promise<PreparedStandard | Refusal> {
   const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
   const baseCurrency = entity.rows[0].base_currency as string;
   if (o.currency && o.currency !== baseCurrency) {
-    return { error: `The ${NAMES[statement]} is only available in the entity's functional currency (${baseCurrency})` };
+    return refusal('statement_functional_currency', `The ${NAMES[statement]} is only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency });
   }
   const q: Query = (sql, params) => fastify.pg.query(sql, params);
 
   // A branch, department or centre narrows the P&L; the other statements need the whole ledger to hold together.
   const dimensions = dimensionFilter(o);
   if (hasDimensionFilter(dimensions)) {
-    if (statement !== 'PROFIT_AND_LOSS') return { error: `The ${NAMES[statement]} covers the whole company: only the profit and loss statement and the trial balance can be narrowed to a branch, department, cost centre or profit centre` };
+    if (statement !== 'PROFIT_AND_LOSS') return refusal('statement_whole_company', `The ${NAMES[statement]} covers the whole company: only the profit and loss statement and the trial balance can be narrowed to a branch, department, cost centre or profit centre`);
     const problem = await dimensionFilterProblem(fastify.pg, entityId, dimensions);
-    if (problem) return { error: problem };
+    if (problem) return problem;
   }
   const tagged = hasDimensionFilter(dimensions) ? { dimensions } : {};
 
   if (statement === 'BALANCE_SHEET') {
-    if (o.yearToDate || o.fromDate || o.toDate) return { error: 'The balance sheet reports as of a date: pass periodId or accountingDate' };
+    if (o.yearToDate || o.fromDate || o.toDate) return refusal('balance_sheet_as_of', 'The balance sheet reports as of a date: pass periodId or accountingDate');
     const resolved = await resolveAsOf(fastify, entityId, o.periodId, o.accountingDate);
     if ('error' in resolved) return resolved;
     if (!o.compareTo) return { baseCurrency, window: { toDate: resolved.asOf }, comparison: null };

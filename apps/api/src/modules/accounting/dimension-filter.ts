@@ -32,7 +32,7 @@ export const hasDimensionFilter = (filter: DimensionFilter | undefined): boolean
 /** Why the filter can't be used (an id that is not this company's), or null. */
 export function dimensionFilterProblem(
   db: Parameters<typeof foreignRecordProblem>[0], entityId: string, filter: DimensionFilter
-): Promise<string | null> {
+): ReturnType<typeof foreignRecordProblem> {
   return foreignRecordProblem(db, entityId, KINDS.map(([key, kind]) => [kind, filter[key]]));
 }
 

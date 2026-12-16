@@ -162,7 +162,7 @@ export async function arApCashRoutes(fastify: any) {
       const body = parseRequest(CashAccountSchema, request.body);
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const foreign = await foreignRecordProblem(fastify.pg, request.params.entityId, [['account', body.glAccountId]]);
-      if (foreign) return reply.code(400).send({ error: foreign });
+      if (foreign) return reply.code(400).send(foreign);
       const result = await fastify.pg.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
@@ -217,7 +217,7 @@ export async function arApCashRoutes(fastify: any) {
       ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId]]),
     ]) ?? await taxCodeDateProblem(fastify.pg, entityId, body.lines.map((line) => line.taxCodeId), body.invoiceDate);
     if (!problem) return false;
-    reply.code(400).send({ error: problem });
+    reply.code(400).send(problem);
     return true;
   }
 

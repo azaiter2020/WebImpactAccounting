@@ -1,4 +1,5 @@
 import { Money } from '@impact-erp/domain';
+import { refusal, type Refusal } from '../../utils/refusal.js';
 import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildCashFlow, type CashFlowLine } from './cash-flow.js';
 import { buildChangesInEquity, type EquityMovements } from './changes-in-equity.js';
@@ -234,7 +235,7 @@ export function yearBefore(date: string): string {
  */
 export async function comparisonWindow(
   q: Query, entityId: string, fromDate: string, toDate: string, compareTo: Comparison
-): Promise<{ fromDate: string; toDate: string } | { error: string }> {
+): Promise<{ fromDate: string; toDate: string } | Refusal> {
   if (compareTo === 'PREVIOUS_YEAR') {
     // A window ending on a month end ends on that month's end a year earlier
     // (28 Feb 2029 compares with 29 Feb 2028).
@@ -243,14 +244,15 @@ export async function comparisonWindow(
     const monthEnd = iso(new Date(Date.UTC(Number(prevTo.slice(0, 4)), Number(prevTo.slice(5, 7)), 0)));
     return { fromDate: yearBefore(fromDate), toDate: endsMonth ? monthEnd : prevTo };
   }
-  if (compareTo !== 'PREVIOUS_PERIOD') return { error: `${compareTo} only applies to the balance sheet; use PREVIOUS_YEAR or PREVIOUS_PERIOD` };
+  if (compareTo !== 'PREVIOUS_PERIOD') return refusal('comparison_balance_sheet_only', `${compareTo} only applies to the balance sheet; use PREVIOUS_YEAR or PREVIOUS_PERIOD`);
   const exact = await q(
     `SELECT 1 FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
      WHERE fc.legal_entity_id = $1 AND p.start_date = $2::date AND p.end_date = $3::date`,
     [entityId, fromDate, toDate]
   );
   if (exact.rows.length === 0) {
-    return { error: `PREVIOUS_PERIOD compares a whole fiscal period, and ${fromDate} to ${toDate} is not one; use PREVIOUS_YEAR` };
+    return refusal('comparison_not_whole_period',
+      `PREVIOUS_PERIOD compares a whole fiscal period, and ${fromDate} to ${toDate} is not one; use PREVIOUS_YEAR`, { from: fromDate, to: toDate });
   }
   const previous = await q(
     `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date
@@ -259,7 +261,7 @@ export async function comparisonWindow(
      ORDER BY p.start_date DESC LIMIT 1`,
     [entityId, dayBefore(fromDate)]
   );
-  if (previous.rows.length === 0) return { error: `No fiscal period ends on ${dayBefore(fromDate)}, the day before this one starts` };
+  if (previous.rows.length === 0) return refusal('comparison_no_period_before', `No fiscal period ends on ${dayBefore(fromDate)}, the day before this one starts`, { day: dayBefore(fromDate) });
   return { fromDate: previous.rows[0].start_date, toDate: previous.rows[0].end_date };
 }
 
@@ -271,7 +273,7 @@ export async function comparisonWindow(
  */
 export async function comparisonDate(
   q: Query, entityId: string, asOf: string, compareTo: Comparison
-): Promise<{ date: string } | { error: string }> {
+): Promise<{ date: string } | Refusal> {
   if (compareTo === 'PREVIOUS_YEAR') return { date: yearBefore(asOf) };
   if (compareTo === 'PREVIOUS_YEAR_END') {
     const year = await q(
@@ -280,7 +282,7 @@ export async function comparisonDate(
        ORDER BY start_date DESC LIMIT 1`,
       [entityId, asOf]
     );
-    if (year.rows.length === 0) return { error: `No fiscal year covers ${asOf}, so there is no previous year end` };
+    if (year.rows.length === 0) return refusal('comparison_no_year', `No fiscal year covers ${asOf}, so there is no previous year end`, { day: asOf });
     return { date: dayBefore(year.rows[0].start_date) };
   }
   const period = await q(
@@ -290,7 +292,7 @@ export async function comparisonDate(
      ORDER BY p.start_date DESC LIMIT 1`,
     [entityId, asOf]
   );
-  if (period.rows.length === 0) return { error: `No fiscal period covers ${asOf}, so there is no previous period` };
+  if (period.rows.length === 0) return refusal('comparison_no_period', `No fiscal period covers ${asOf}, so there is no previous period`, { day: asOf });
   return { date: dayBefore(period.rows[0].start_date) };
 }
 

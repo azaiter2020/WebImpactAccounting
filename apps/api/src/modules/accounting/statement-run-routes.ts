@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { refusal, refusalOf, type Refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import {
@@ -77,11 +78,11 @@ export interface StatementRunResult {
  */
 export async function runStatement(
   fastify: FastifyInstance, tenantId: string, entityId: string, target: RunTarget, options: Record<string, unknown>
-): Promise<StatementRunResult | { status: 400 | 404; error: string }> {
+): Promise<StatementRunResult | ({ status: 400 | 404 } & Refusal)> {
   if ('statement' in target) {
     const statement = STANDARD_STATEMENTS[target.statement] as StandardStatement;
     const prepared = await prepareStandard(fastify, entityId, statement, options);
-    if ('error' in prepared) return { status: 400, error: prepared.error };
+    if ('error' in prepared) return { status: 400, ...refusalOf(prepared) };
     const report = await buildStandard(fastify, entityId, statement, prepared);
     return { statement, layout: null, currency: prepared.baseCurrency, window: prepared.window, comparison: prepared.comparison, report };
   }
@@ -125,7 +126,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
     const tenantId = request.tenantContext!.tenantId;
     const result = await runStatement(fastify, tenantId, entityId, target, request.body ?? {});
     if ('error' in result) {
-      reply.code(result.status).send({ error: result.error });
+      reply.code(result.status).send(refusalOf(result));
       return;
     }
     const id = await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: request.body ?? {}, createdBy: request.user.userId });
@@ -207,7 +208,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
   }, async (request: any, reply: any) => {
     const run = await findRun(request, request.params.entityId, request.params.runId, true);
     if (!run) {
-      reply.code(404).send({ error: 'Statement run not found' });
+      reply.code(404).send(refusal('statement_run_not_found', 'Statement run not found'));
       return;
     }
     reply.send({ run: runSummary(run), report: run.output });
@@ -240,7 +241,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
     const { entityId, runId } = request.params;
     const run = await findRun(request, entityId, runId, true);
     if (!run) {
-      reply.code(404).send({ error: 'Statement run not found' });
+      reply.code(404).send(refusal('statement_run_not_found', 'Statement run not found'));
       return;
     }
     const dates = { window: run.parameters.window, comparison: run.parameters.comparison };

@@ -4,6 +4,7 @@
  */
 
 import { translate, type Locale } from './i18n';
+import { ApiError, apiErrorOf, readApiError } from './api-error';
 
 type Fetch = typeof fetch;
 
@@ -23,9 +24,9 @@ export type ImportResult = { dryRun: boolean; created: number; activeFrom: strin
 export type ImportSource = { kind: 'template'; code: string; name: string } | { kind: 'csv'; fileName: string; text: string };
 
 /** A refusal that lists the rows at fault. */
-export class ImportError extends Error {
-  constructor(message: string, readonly problems: ImportProblem[]) {
-    super(message);
+export class ImportError extends ApiError {
+  constructor(message: string, readonly problems: ImportProblem[], code?: string, details?: Record<string, string | number>) {
+    super(message, code, details);
   }
 }
 
@@ -33,16 +34,14 @@ const headers = (token: string, json = false): Record<string, string> => ({
   ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
+async function failure(response: Response, fallback: string): Promise<ApiError> {
+  const body = await response.clone().json().catch(() => null);
+  if (Array.isArray(body?.problems)) {
     const message = body?.issues?.[0]?.message ?? body?.error;
-    if (Array.isArray(body?.problems)) return new ImportError(typeof message === 'string' ? message : fallback, body.problems);
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
+    const known = apiErrorOf(body, typeof message === 'string' ? message : fallback);
+    return new ImportError(known.message, body.problems, known.code, known.details);
   }
-  return new Error(fallback);
+  return readApiError(response, fallback);
 }
 
 export async function listTemplates(token: string, fetcher: Fetch = fetch): Promise<ChartTemplate[]> {

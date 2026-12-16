@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { Check, FileSpreadsheet, LayoutTemplate, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { typeLabel, type AccountType } from '../lib/accounts';
@@ -9,7 +10,6 @@ import {
   templateText, type ChartTemplate, type ImportProblem, type ImportResult, type ImportSource,
 } from '../lib/coa-transfer';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const PREVIEW_ROWS = 15;
 
 /**
@@ -29,7 +29,7 @@ export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCanc
 
   useEffect(() => {
     let current = true;
-    listTemplates(token).then((list) => { if (current) setTemplates(list); }, (e: unknown) => { if (current) setError(message(e, t('cimp.loadFailed'))); });
+    listTemplates(token).then((list) => { if (current) setTemplates(list); }, (e: unknown) => { if (current) setError(errorText(e, t, t('cimp.loadFailed'))); });
     return () => { current = false; };
   }, [token, t]);
 
@@ -44,7 +44,7 @@ export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCanc
       setPreview(result);
       setProblems(result.problems);
     } catch (e) {
-      setError(message(e, t('cimp.checkFailed')));
+      setError(errorText(e, t, t('cimp.checkFailed')));
     } finally {
       setBusy(false);
     }
@@ -67,7 +67,7 @@ export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCanc
       onDone(result.created);
     } catch (e) {
       if (e instanceof ImportError) setProblems(e.problems);
-      setError(message(e, t('cimp.addFailed')));
+      setError(errorText(e, t, t('cimp.addFailed')));
     } finally {
       setBusy(false);
     }

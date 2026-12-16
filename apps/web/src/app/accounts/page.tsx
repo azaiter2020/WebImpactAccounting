@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import { ChevronRight, Download, ListTree, Pencil, Plus, Search, Upload, X } from 'lucide-react';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ChartImportPanel } from '../../components/ChartImportPanel';
@@ -19,7 +20,6 @@ import { listCurrencies, type Currency } from '../../lib/currencies';
 import type { Locale, Translate } from '../../lib/i18n';
 import { localToday } from '../../lib/periods';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 type Tab = 'ALL' | AccountType;
 /** The account's name in the language, and the other one to show under it (if it differs). */
 const names = (a: Pick<Account, 'nameEn' | 'nameAr'>, locale: Locale) => {
@@ -96,7 +96,7 @@ export default function AccountsPage() {
       link.click();
       globalThis.URL.revokeObjectURL(url);
     } catch (e) {
-      setError(message(e, 'Unable to export the chart of accounts'));
+      setError(errorText(e, t, 'Unable to export the chart of accounts'));
     } finally {
       setBusy(false);
     }
@@ -107,9 +107,9 @@ export default function AccountsPage() {
     try {
       setAccounts(await listAccounts(token, entityId));
     } catch (e) {
-      setError(message(e, 'Unable to load the chart of accounts'));
+      setError(errorText(e, t, 'Unable to load the chart of accounts'));
     }
-  }, [token, entityId]);
+  }, [token, entityId, t]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -149,7 +149,7 @@ export default function AccountsPage() {
       setCreating(null);
       await load();
     } catch (e) {
-      setError(message(e, 'Unable to create the account'));
+      setError(errorText(e, t, 'Unable to create the account'));
     } finally {
       setBusy(false);
     }
@@ -169,7 +169,7 @@ export default function AccountsPage() {
       setEditing(null);
       await load();
     } catch (e) {
-      setError(message(e, 'Unable to save the account'));
+      setError(errorText(e, t, 'Unable to save the account'));
     } finally {
       setBusy(false);
     }

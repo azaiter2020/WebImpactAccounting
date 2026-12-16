@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CircleCheck, Clock, FilePlus2, Landmark, Layers, Scale, ChartColumn,
   TrendingUp, TriangleAlert, Wallet,
@@ -21,18 +22,18 @@ import { defaultPeriodId, fetchReport, money, type BalanceSheet, type CashFlow, 
 
 type Load<T> = { data: T | null; error: string; loading: boolean };
 const idle = <T,>(): Load<T> => ({ data: null, error: '', loading: false });
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Loads `run()` whenever its inputs change; `run` null means nothing to load. */
 function useLoad<T>(run: (() => Promise<T>) | null, deps: readonly unknown[]): Load<T> {
   const [state, setState] = useState<Load<T>>(idle);
+  const { t } = useLocale();
   useEffect(() => {
     if (!run) { setState(idle()); return; }
     let current = true;
     setState({ data: null, error: '', loading: true });
     run().then(
       (data) => { if (current) setState({ data, error: '', loading: false }); },
-      (e: unknown) => { if (current) setState({ data: null, error: message(e, 'Unable to load'), loading: false }); },
+      (e: unknown) => { if (current) setState({ data: null, error: errorText(e, t, 'Unable to load'), loading: false }); },
     );
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

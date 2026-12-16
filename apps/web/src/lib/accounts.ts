@@ -4,6 +4,7 @@
  * its names, parent, dates, flags and reporting classifications can change.
  */
 
+import { readApiError, type ApiError } from './api-error';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 
 export const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'] as const;
@@ -290,16 +291,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 /** Every account of the entity, active or not, by code. */
 export async function listAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<Account[]> {

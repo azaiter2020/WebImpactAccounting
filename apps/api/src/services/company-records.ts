@@ -7,6 +7,8 @@
  * 20261211120000), and these checks give the clear 400 first.
  */
 
+import { refusal, type Refusal } from '../utils/refusal.js';
+
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 
 export type CompanyRecordKind =
@@ -17,6 +19,13 @@ const LABELS: Record<CompanyRecordKind, string> = {
   account: 'Account', customer: 'Customer', supplier: 'Supplier', employee: 'Employee', asset: 'Asset',
   project: 'Project', costCenter: 'Cost center', department: 'Department', profitCenter: 'Profit center',
   branch: 'Branch', taxCode: 'Tax code',
+};
+
+/** The web's rec.* label of each kind. */
+const RECORD_LABEL_KEYS: Record<CompanyRecordKind, string> = {
+  account: 'account', customer: 'customer', supplier: 'supplier', employee: 'employee', asset: 'asset',
+  project: 'project', costCenter: 'cost_center', department: 'department', profitCenter: 'profit_center',
+  branch: 'branch', taxCode: 'tax_code',
 };
 
 const TABLES: Record<Exclude<CompanyRecordKind, 'account'>, string> = {
@@ -41,7 +50,7 @@ export type CompanyReference = [kind: CompanyRecordKind, id: string | null | und
  */
 export async function foreignRecordProblem(
   db: Queryable, entityId: string, references: CompanyReference[]
-): Promise<string | null> {
+): Promise<Refusal | null> {
   const byKind = new Map<CompanyRecordKind, Set<string>>();
   for (const [kind, id] of references) {
     if (!id) continue;
@@ -54,7 +63,9 @@ export async function foreignRecordProblem(
     found.set(kind, new Set(rows.map((row) => String(row.id))));
   }
   for (const [kind, id] of references) {
-    if (id && !found.get(kind)?.has(id)) return `${LABELS[kind]} ${id} is not one of this company's`;
+    if (id && !found.get(kind)?.has(id)) {
+      return refusal('record_other_company', `${LABELS[kind]} ${id} is not one of this company's`, { record: RECORD_LABEL_KEYS[kind], id });
+    }
   }
   return null;
 }
@@ -66,7 +77,7 @@ export async function foreignRecordProblem(
  */
 export async function taxCodeDateProblem(
   db: Queryable, entityId: string, taxCodeIds: Array<string | null | undefined>, date: string
-): Promise<string | null> {
+): Promise<Refusal | null> {
   const ids = [...new Set(taxCodeIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return null;
   const rows = (await db.query(
@@ -75,9 +86,11 @@ export async function taxCodeDateProblem(
     [ids, entityId]
   )).rows as Array<{ id: string; code: string; is_active: boolean; effective_from: string; effective_to: string | null }>;
   for (const row of rows) {
-    if (!row.is_active) return `Tax code ${row.code} is inactive`;
+    if (!row.is_active) return refusal('tax_code_inactive', `Tax code ${row.code} is inactive`, { code: row.code });
     if (date < row.effective_from || (row.effective_to && date > row.effective_to)) {
-      return `Tax code ${row.code} (from ${row.effective_from}${row.effective_to ? ` to ${row.effective_to}` : ''}) is not in effect on ${date}`;
+      return refusal('tax_code_not_in_effect',
+        `Tax code ${row.code} (from ${row.effective_from}${row.effective_to ? ` to ${row.effective_to}` : ''}) is not in effect on ${date}`,
+        { code: row.code, from: row.effective_from, to: row.effective_to ?? '…', day: date });
     }
   }
   return null;

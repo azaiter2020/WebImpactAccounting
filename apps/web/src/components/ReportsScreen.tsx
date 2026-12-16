@@ -1,5 +1,6 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { CalendarRange, ChevronDown, ChevronRight, Download, FileBarChart, Printer, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
@@ -8,7 +9,7 @@ import { LINE_DIMENSIONS, describeTags, noDimensions } from '../lib/journals';
 import { listPeriods, localToday } from '../lib/periods';
 import { itemLabel, loadTagLists, sortItems, type TagLists } from '../lib/structure';
 import {
-  EQUITY_MOVEMENTS, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
+  EQUITY_MOVEMENTS, NO_PERIOD_CODES, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
   compareLabel, fetchReport, isFlow, money, narrowed, takesDimensions, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
   type AccountLines, type ChangesInEquity, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
   type StatementRow, type TrialBalance, type WindowMode,
@@ -19,7 +20,6 @@ import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const MODES: WindowMode[] = ['PERIOD', 'YEAR_TO_DATE', 'CUSTOM'];
 
 /** One account's posted lines, under its trial balance row. */
@@ -33,10 +33,10 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
     let current = true;
     fetchAccountLines(token, entityId, accountId, options).then(
       (loaded) => { if (current) setData(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the account lines')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the account lines')); },
     );
     return () => { current = false; };
-  }, [token, entityId, accountId, options]);
+  }, [token, entityId, accountId, options, t]);
 
   async function more() {
     if (!data) return;
@@ -44,7 +44,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
       const next = await fetchAccountLines(token, entityId, accountId, options, data.lines.length);
       setData({ ...next, lines: [...data.lines, ...next.lines] });
     } catch (e) {
-      setError(message(e, 'Unable to load more lines'));
+      setError(errorText(e, t, 'Unable to load more lines'));
     }
   }
 
@@ -273,7 +273,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
     setError(null);
     fetchReport(kind, token, entityId, options).then(
       (loaded) => { if (current) { setData(loaded); setLoading(false); } },
-      (e: unknown) => { if (current) { setData(null); setError(e instanceof Error ? e : new Error(message(e, 'Unable to run the report'))); setLoading(false); } },
+      (e: unknown) => { if (current) { setData(null); setError(e instanceof Error ? e : new Error('Unable to run the report')); setLoading(false); } },
     );
     return () => { current = false; };
   }, [kind, options, problem, token, entityId]);
@@ -393,7 +393,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
         <section className="panel report-body">
           {!options && entityId && <p className="empty">{t('rep.loading')}</p>}
           {problem && !(noPeriods && kind !== 'balance-sheet') && <p className="empty">{problem}</p>}
-          {(noPeriods && kind !== 'balance-sheet' && !(isFlow(kind) && options?.mode === 'CUSTOM')) || (error instanceof ReportError && /fiscal period/i.test(error.message)) ? (
+          {(noPeriods && kind !== 'balance-sheet' && !(isFlow(kind) && options?.mode === 'CUSTOM')) || (error instanceof ReportError && (error.code ? NO_PERIOD_CODES.has(error.code) : /fiscal period/i.test(error.message))) ? (
             <div className="empty-state">
               <span className="empty-icon"><CalendarRange size={26} aria-hidden="true" /></span>
               <h3>{t('rep.noPeriodTitle')}</h3>
@@ -401,7 +401,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
               <Link className="button" href="/fiscal-years">{t('rep.setUpYears')}</Link>
             </div>
           ) : error ? (
-            <p className="error" role="alert">{error.message}</p>
+            <p className="error" role="alert">{errorText(error, t, error.message)}</p>
           ) : null}
           {loading && !data && <p className="empty">{t('rep.running')}</p>}
 
