@@ -508,9 +508,9 @@ export async function identityRoutes(fastify: any) {
     const cookieTransport = wantsCookieTransport(request.headers);
     const refreshToken = request.body?.refreshToken ?? (cookieTransport ? readRefreshCookie(request.headers.cookie) : null);
     // A refused cookie is removed, so the browser stops sending it.
-    const refuse = (error: string) => {
+    const refuse = (error: string, code = 'token_invalid') => {
       if (cookieTransport) reply.header('set-cookie', clearRefreshCookie(env.NODE_ENV === 'production'));
-      reply.code(401).send({ error });
+      reply.code(401).send(refusal(code, error));
     };
     if (!refreshToken) {
       refuse('Invalid refresh token');
@@ -562,7 +562,7 @@ export async function identityRoutes(fastify: any) {
 
     const claims = await resolveSessionClaims(fastify.pg.system, user.id, check.tenantId ?? payload.tenant_id);
     if (!claims) {
-      refuse('No active tenant membership');
+      refuse('No active tenant membership', 'no_membership');
       return;
     }
 
