@@ -25,7 +25,9 @@ export type MovementInput =
   | { kind: 'COUNT'; counted: MoneyInput; unitCost?: MoneyInput | undefined };
 
 /** What a movement does to the warehouse it is recorded against (a transfer: the warehouse it leaves). */
-export type Valuation = { quantityChange: string; valueChange: string } | { refusal: string; status: 400 | 409 };
+export type Valuation =
+  | { quantityChange: string; valueChange: string }
+  | { refusal: string; status: 400 | 409; code: string; details?: Record<string, string> };
 
 const qty = (m: MoneyInput) => Money.toString(m, QUANTITY_SCALE);
 const money = (m: MoneyInput) => Money.toString(m);
@@ -33,7 +35,10 @@ const money = (m: MoneyInput) => Money.toString(m);
 /** Taking `quantity` out at the average; refused beyond what is on hand. */
 function out(stock: StockPosition, quantity: MoneyInput): Valuation {
   if (Money.gt(Money.round(quantity, QUANTITY_SCALE), Money.round(stock.quantity, QUANTITY_SCALE))) {
-    return { refusal: `Only ${qty(stock.quantity)} on hand: ${qty(quantity)} cannot be taken out`, status: 409 };
+    return {
+      refusal: `Only ${qty(stock.quantity)} on hand: ${qty(quantity)} cannot be taken out`, status: 409,
+      code: 'stock_insufficient', details: { onHand: qty(stock.quantity), quantity: qty(quantity) },
+    };
   }
   const value = Money.eq(quantity, stock.quantity)
     ? Money.of(stock.value)
@@ -49,7 +54,7 @@ function into(stock: StockPosition, quantity: MoneyInput, unitCost: MoneyInput |
   } else if (Money.isPositive(stock.quantity)) {
     value = Money.round(Money.div(Money.mul(stock.value, quantity), stock.quantity));
   } else {
-    return { refusal: 'There is none of this item here to take an average cost from: give the unit cost', status: 400 };
+    return { refusal: 'There is none of this item here to take an average cost from: give the unit cost', status: 400, code: 'no_average_cost' };
   }
   return { quantityChange: qty(quantity), valueChange: money(value) };
 }

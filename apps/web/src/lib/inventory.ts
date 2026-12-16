@@ -6,6 +6,7 @@
  * adjustment account. A supplier invoice line matched to a receipt clears GRNI at
  * the value received; a price difference goes to the purchase price variance account.
  */
+import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
 
 export type InventoryReconciliation = {
@@ -53,11 +54,7 @@ const headers = (token: string | null, json = false): Record<string, string> => 
   ...(json ? { 'Content-Type': 'application/json' } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => null);
-  const message = body?.issues?.[0]?.message ?? body?.error;
-  return new Error(typeof message === 'string' ? message : fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export async function loadInventoryReconciliation(
   token: string | null, entityId: string, asOfDate: string, fetcher: Fetch = fetch

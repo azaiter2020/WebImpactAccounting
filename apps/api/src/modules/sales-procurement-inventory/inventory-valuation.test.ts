@@ -33,7 +33,10 @@ describe('moving weighted average', () => {
 
   it('refuses to take out more than is on hand', () => {
     expect(valueMovement({ quantity: '5', value: '50' }, { kind: 'ISSUE', quantity: 6 }))
-      .toEqual({ refusal: 'Only 5.000000 on hand: 6.000000 cannot be taken out', status: 409 });
+      .toEqual({
+        refusal: 'Only 5.000000 on hand: 6.000000 cannot be taken out', status: 409,
+        code: 'stock_insufficient', details: { onHand: '5.000000', quantity: '6.000000' },
+      });
     expect(valueMovement(empty, { kind: 'TRANSFER', quantity: 1 })).toMatchObject({ status: 409 });
     expect(valueMovement(empty, { kind: 'ADJUSTMENT', direction: 'DECREASE', quantity: 1 })).toMatchObject({ status: 409 });
   });

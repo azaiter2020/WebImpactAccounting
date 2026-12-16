@@ -43,7 +43,7 @@ export const hasMessage = (key: string): key is MessageKey => Object.prototype.h
 /** Details whose values have labels of their own: detail name to catalogue prefix. */
 const LABELLED_DETAILS: Record<string, string> = {
   state: 'state.', journalStatus: 'jstatus.', fromStatus: 'jstatus.', toStatus: 'jstatus.', record: 'rec.',
-  documentStatus: 'arap.status.', controlKind: 'ctl.',
+  documentStatus: 'arap.status.', controlKind: 'ctl.', setupAccount: 'invacct.', needed: 'acctkind.',
 };
 
 /** What to show for an error caught on a screen. */

@@ -1,6 +1,7 @@
 'use client';
 
 import { Boxes, Hash, Package, Plus, RefreshCw, Search, Warehouse } from 'lucide-react';
+import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, StockPanel, WarehousesPanel } from '../../components/InventoryWork';
@@ -438,7 +439,7 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
       setEditing(false);
       onSaved();
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : t('stk.acc.saveFailed'));
+      setError(errorText(e, t, t('stk.acc.saveFailed')));
     } finally {
       setBusy(false);
     }

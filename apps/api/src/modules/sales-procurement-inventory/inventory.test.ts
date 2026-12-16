@@ -125,6 +125,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     const res = await move({ movementType: 'ISSUE', movementDate: '2026-12-03', quantity: 24 });
     expect(res.status).toBe(409);
     expect(res.body.error).toContain('Only 23.000000 on hand');
+    expect(res.body).toMatchObject({ code: 'stock_insufficient', details: { onHand: '23.000000' } });
     expect(await stock(main)).toEqual({ quantity: '23.000000', value: '276.0000', average: '12.0000' });
     expect((await data.owner.query('SELECT count(*)::int AS n FROM inventory_movement WHERE legal_entity_id = $1', [T.entityId])).rows[0].n).toBe(before);
   });
@@ -151,6 +152,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     const res = await move({ movementType: 'RECEIPT', movementDate: '2026-12-02', quantity: 1, unitCost: 1 });
     expect(res.status).toBe(409);
     expect(res.body.error).toContain('2026-12-05');
+    expect(res.body).toMatchObject({ code: 'movement_out_of_order', details: { day: '2026-12-05' } });
   });
 
   it('answers a repeated request with the movement it already made', async () => {

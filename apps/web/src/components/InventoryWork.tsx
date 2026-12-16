@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowRightLeft, Plus } from 'lucide-react';
+import { errorText } from '../lib/api-error';
 import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
@@ -18,7 +19,6 @@ import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
 
-const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function WarehousesPanel({ token, entityId, warehouses, canManage, onChanged, notify }: {
@@ -39,7 +39,7 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
       notify(t('stk.wh.added', { code }), true);
       await onChanged();
     } catch (e) {
-      notify(errorText(e, t('stk.wh.failed')), false);
+      notify(errorText(e, t, t('stk.wh.failed')), false);
     } finally {
       setBusy(false);
     }
@@ -107,7 +107,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
       setOpen(false);
       await onRecorded();
     } catch (e) {
-      setProblem(errorText(e, t('stk.mv.failed')));
+      setProblem(errorText(e, t, t('stk.mv.failed')));
     } finally {
       setBusy(false);
     }
@@ -305,7 +305,7 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
       notify(t('stk.ia.saved', { code: item.code }), true);
       await onDone(true);
     } catch (e) {
-      setError(errorText(e, t('stk.ia.failed')));
+      setError(errorText(e, t, t('stk.ia.failed')));
     } finally {
       setBusy(false);
     }

@@ -42,6 +42,7 @@ describe('API refusal codes', () => {
     // Named problems with a code each (webhooks ENDPOINT_PROBLEMS, document-fx storedRate)
     for (const m of text.matchAll(/^\s+(endpoint_[a-z_]+): '/gm)) codes.add(m[1]!);
     for (const m of text.matchAll(/, code: '([a-z][a-z0-9_]+)' \}/g)) codes.add(m[1]!);
+    for (const m of text.matchAll(/\bcode: '([a-z]+_[a-z0-9_]+)', details/g)) codes.add(m[1]!);
   }
 
   it('finds the codes', () => {
@@ -49,6 +50,7 @@ describe('API refusal codes', () => {
     expect(codes.has('journal_unbalanced')).toBe(true);
     expect(codes.has('line_account_blocked')).toBe(true);
     expect(codes.has('endpoint_private')).toBe(true);
+    expect(codes.has('stock_insufficient')).toBe(true);
   });
 
   it('has English and Arabic words for each', () => {

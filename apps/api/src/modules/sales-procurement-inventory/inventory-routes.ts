@@ -7,6 +7,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
+import { refusal } from '../../utils/refusal.js';
 
 /**
  * Stock movements at moving weighted average cost, the accounts they post to,
@@ -164,12 +165,13 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
        FROM item WHERE id = $1 AND legal_entity_id = $2`,
       [body.itemId, entityId]
     )).rows[0];
-    if (!item) throw new Refusal(404, { error: 'Item not found' });
-    if (!item.is_active) throw new Refusal(400, { error: `Item ${item.code} is not active` });
-    if (item.item_type !== 'STOCK') throw new Refusal(400, { error: `Item ${item.code} is not a stock item: it has no stock to move` });
+    if (!item) throw new Refusal(404, refusal('item_not_found', 'Item not found'));
+    if (!item.is_active) throw new Refusal(400, refusal('item_inactive', `Item ${item.code} is not active`, { item: item.code }));
+    if (item.item_type !== 'STOCK') throw new Refusal(400, refusal('item_not_stock', `Item ${item.code} is not a stock item: it has no stock to move`, { item: item.code }));
     if (item.valuation_method !== 'WEIGHTED_AVERAGE') {
       throw new Refusal(422, {
-        error: `Item ${item.code} is costed by ${item.valuation_method}: only weighted average costing is available so far`,
+        ...refusal('item_valuation_unsupported', `Item ${item.code} is costed by ${item.valuation_method}: only weighted average costing is available so far`,
+          { item: item.code, method: item.valuation_method }),
         unsupportedValuationMethod: item.valuation_method,
       });
     }
@@ -181,8 +183,8 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     )).rows as Array<{ id: string; code: string; is_active: boolean }>;
     for (const id of warehouseIds) {
       const warehouse = warehouses.find((w) => w.id === id);
-      if (!warehouse) throw new Refusal(404, { error: 'Warehouse not found' });
-      if (!warehouse.is_active) throw new Refusal(400, { error: `Warehouse ${warehouse.code} is not active` });
+      if (!warehouse) throw new Refusal(404, refusal('warehouse_not_found', 'Warehouse not found'));
+      if (!warehouse.is_active) throw new Refusal(400, refusal('warehouse_inactive', `Warehouse ${warehouse.code} is not active`, { warehouse: warehouse.code }));
     }
 
     // A transfer posts no journal, so the period is checked here for every movement alike.
@@ -192,9 +194,10 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
        ORDER BY p.start_date DESC LIMIT 1`,
       [entityId, body.movementDate]
     )).rows[0];
-    if (!period) throw new Refusal(422, { error: `No fiscal period covers ${body.movementDate}` });
+    if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.movementDate}`, { day: body.movementDate }));
     if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) {
-      throw new Refusal(409, { error: `The period covering ${body.movementDate} is ${period.state}: nothing can be posted to it` });
+      throw new Refusal(409, refusal('period_not_open_on', `The period covering ${body.movementDate} is ${period.state}: nothing can be posted to it`,
+        { day: body.movementDate, state: period.state }));
     }
 
     // The average is a running one: a movement dated before a later one would change what that one cost.
@@ -204,12 +207,12 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       [body.itemId, warehouseIds]
     )).rows[0]?.day as string | null;
     if (latest && latest > body.movementDate) {
-      throw new Refusal(409, { error: `This item already has a movement dated ${latest} here: record movements in date order` });
+      throw new Refusal(409, refusal('movement_out_of_order', `This item already has a movement dated ${latest} here: record movements in date order`, { day: latest }));
     }
 
     const source = await lockStock(body.warehouseId, body.itemId);
     const valuation = valueMovement(source, valuationInput(body));
-    if ('refusal' in valuation) throw new Refusal(valuation.status, { error: valuation.refusal });
+    if ('refusal' in valuation) throw new Refusal(valuation.status, refusal(valuation.code, valuation.refusal, valuation.details));
 
     // The accounts the journal needs, all checked before anything is written.
     const value = Money.fromString(valuation.valueChange);
@@ -217,17 +220,17 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     if (body.movementType !== 'TRANSFER' && !Money.isZero(value)) {
       const setup = await readInventoryAccounts(fastify.pg, entityId);
       if (!item.inventory_account_id) {
-        throw new Refusal(422, { error: `Item ${item.code} has no inventory account`, missingItemAccount: 'inventory' });
+        throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
       }
       let offset: string | null;
       if (body.movementType === 'ISSUE') {
         offset = item.cogs_account_id;
-        if (!offset) throw new Refusal(422, { error: `Item ${item.code} has no cost of sales account`, missingItemAccount: 'cogs' });
+        if (!offset) throw new Refusal(422, { ...refusal('item_no_cogs_account', `Item ${item.code} has no cost of sales account`, { item: item.code }), missingItemAccount: 'cogs' });
       } else {
         offset = body.movementType === 'RECEIPT' ? setup?.grniAccountId ?? null : setup?.adjustmentAccountId ?? null;
         if (!offset) {
           throw new Refusal(422, {
-            error: 'Set the company\'s goods received not invoiced and stock adjustment accounts first',
+            ...refusal('inventory_accounts_missing', 'Set the company\'s goods received not invoiced and stock adjustment accounts first'),
             missingInventoryAccounts: true,
           });
         }
@@ -310,7 +313,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
           if (error instanceof Refusal) return reply.code(error.status).send(error.body);
           const failed = error as { code?: string; constraint?: string };
           if (failed.code === '23505' && String(failed.constraint ?? '').includes('movement_number')) {
-            return reply.code(409).send({ error: 'That movement number is already used' });
+            return reply.code(409).send(refusal('movement_number_used', 'That movement number is already used'));
           }
           throw error;
         }
@@ -354,16 +357,17 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       const rows = found.rows as Array<{ id: string; code: string; account_type: string; is_active: boolean }>;
       const accounts = new Map(rows.map((a) => [a.id, a]));
       const checks = [
-        { field: 'goods received not invoiced', id: body.grniAccountId, types: ['LIABILITY'], kind: 'a liability account' },
-        { field: 'stock adjustment', id: body.adjustmentAccountId, types: ['EXPENSE', 'REVENUE'], kind: 'an expense or revenue account' },
-        ...(body.priceVarianceAccountId ? [{ field: 'purchase price variance', id: body.priceVarianceAccountId, types: ['EXPENSE'], kind: 'an expense account' }] : []),
+        { field: 'goods received not invoiced', key: 'grni', id: body.grniAccountId, types: ['LIABILITY'], kind: 'a liability account', needed: 'liability' },
+        { field: 'stock adjustment', key: 'adjustment', id: body.adjustmentAccountId, types: ['EXPENSE', 'REVENUE'], kind: 'an expense or revenue account', needed: 'expense_or_revenue' },
+        ...(body.priceVarianceAccountId ? [{ field: 'purchase price variance', key: 'price_variance', id: body.priceVarianceAccountId, types: ['EXPENSE'], kind: 'an expense account', needed: 'expense' }] : []),
       ];
       for (const check of checks) {
         const account = accounts.get(check.id);
-        if (!account) return reply.code(400).send({ error: `The ${check.field} account is not an account of this entity` });
-        if (!account.is_active) return reply.code(400).send({ error: `The ${check.field} account ${account.code} is not active` });
+        if (!account) return reply.code(400).send(refusal('setup_account_other', `The ${check.field} account is not an account of this entity`, { setupAccount: check.key }));
+        if (!account.is_active) return reply.code(400).send(refusal('setup_account_inactive', `The ${check.field} account ${account.code} is not active`, { setupAccount: check.key, account: account.code }));
         if (!check.types.includes(account.account_type)) {
-          return reply.code(400).send({ error: `The ${check.field} account ${account.code} must be ${check.kind}` });
+          return reply.code(400).send(refusal('setup_account_type', `The ${check.field} account ${account.code} must be ${check.kind}`,
+            { setupAccount: check.key, account: account.code, needed: check.needed }));
         }
       }
       await fastify.pg.query(
@@ -396,9 +400,9 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
            FROM item WHERE id = $1 AND legal_entity_id = $2`,
           [itemId, entityId]
         )).rows[0] as { id: string; code: string; inventory_account_id: string | null; has_movements: boolean } | undefined;
-        if (!item) return reply.code(404).send({ error: 'Item not found' });
+        if (!item) return reply.code(404).send(refusal('item_not_found', 'Item not found'));
         if (body.inventoryAccountId !== undefined && body.inventoryAccountId !== item.inventory_account_id && item.has_movements) {
-          return reply.code(409).send({ error: `Item ${item.code} has stock movements: its inventory account can no longer change` });
+          return reply.code(409).send(refusal('item_account_locked', `Item ${item.code} has stock movements: its inventory account can no longer change`, { item: item.code }));
         }
         const problem = await itemAccountsProblem(fastify.pg, entityId, body);
         if (problem) return reply.code(400).send({ error: problem });
