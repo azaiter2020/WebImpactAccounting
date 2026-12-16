@@ -1,7 +1,7 @@
 import { refusal, type Refusal, type RefusalDetails } from './refusal.js';
 
 /**
- * Refusals the database raises itself (trigger SQLSTATEs SOD01, JST01, JPC01, JDI01,
+ * Refusals the database raises itself (trigger SQLSTATEs SOD01, SOD02, JST01, JPC01, JDI01,
  * JEI01, JAP01, JLC01), as a code and the values in the message, so the web app can
  * say them in the user's language. The triggers word their messages in a fixed way
  * (see the migrations named beside each pattern); a message that matches none of
@@ -46,6 +46,10 @@ const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: R
   { sqlState: 'JST01', pattern: /^A journal cannot go from (\S+) to (\S+)$/, code: 'journal_transition', details: (m) => ({ fromStatus: m[1]!, toStatus: m[2]! }) },
   // 20261207130000_prevent_self_approval, 20261207160000_journal_edit, 20261208235000_invoice_draft_edit, 20261208140000_period_reopen_approval
   { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal approval must name the approver$/, code: 'sod_approver_missing' },
+  {
+    sqlState: 'SOD02', pattern: /^Segregation of duties rule "(.+)": one (person|role) cannot hold all of (.+)$/,
+    code: (m) => (m[2] === 'role' ? 'sod_rule_role' : 'sod_rule_user'), details: (m) => ({ rule: m[1]!, permissions: m[3]! }),
+  },
   { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by the user who created or submitted it$/, code: 'sod_own_journal' },
   { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by the user who last edited it$/, code: 'sod_edited_journal' },
   { sqlState: 'SOD01', pattern: /^Segregation of duties: an invoice cannot be approved by the user who created it$/, code: 'sod_own_invoice' },

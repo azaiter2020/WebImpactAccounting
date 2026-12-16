@@ -1016,3 +1016,16 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .recovery-panel .setup-key code { word-break: break-all; font-size: 14px; letter-spacing: 0; }
 fieldset.field { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+
+/* Settings › Duty separation */
+.sod-list .tag-row { margin-top: 4px; }
+.sod-choice { margin-inline-end: 18px; }
+.sod-chosen { gap: 4px; border: 0; cursor: pointer; font-family: var(--font-mono, ui-monospace, monospace); }
+.sod-chosen:hover { background: var(--gray-200); }
+.sod-picker { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+.sod-group { display: grid; gap: 4px; padding: 6px 0; }
+.sod-group + .sod-group { border-top: 1px solid var(--border); }
+.sod-group > strong { font-size: 13px; color: var(--text-primary); }
+.sod-permission { white-space: normal; align-items: baseline; flex-wrap: wrap; }
+.sod-permission code { font-size: 12.5px; }
+.sod-permission .muted { font-size: 12.5px; }

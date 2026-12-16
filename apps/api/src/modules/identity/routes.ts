@@ -16,6 +16,7 @@ import {
   hashRecoveryCode,
 } from '../../utils/totp.js';
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
+import { sodRuleRoutes } from './sod-rules.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
@@ -1699,6 +1700,7 @@ export async function identityRoutes(fastify: any) {
     // ==================== Roles & permissions ====================
 
     await externalAuditorRoutes(fastify);
+    await sodRuleRoutes(fastify);
 
     fastify.get('/roles', {
       schema: {

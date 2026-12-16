@@ -40,7 +40,7 @@ export interface BuildAppOptions {
 }
 
 /** Database refusals (trigger SQLSTATEs) and the HTTP status each is answered with. */
-const DATABASE_REFUSALS: Record<string, number> = { SOD01: 403, JST01: 409, JPC01: 409, JDI01: 409, JEI01: 409, JAP01: 409, JLC01: 400 };
+const DATABASE_REFUSALS: Record<string, number> = { SOD01: 403, SOD02: 409, JST01: 409, JPC01: 409, JDI01: 409, JEI01: 409, JAP01: 409, JLC01: 400 };
 
 /** Builds the API with all plugins and routes registered, without listening. */
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
