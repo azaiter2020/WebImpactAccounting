@@ -47,6 +47,9 @@ const LABELLED_DETAILS: Record<string, string> = {
   role: 'acctrole.', capacity: 'cap.', reopenStatus: 'reostatus.', side: 'fxside.',
 };
 
+/** Details that are a comma-separated list of names, each shown with its own label (a permission by what it allows). */
+const LISTED_DETAILS: Record<string, string> = { permissions: 'perm.' };
+
 /** What to show for an error caught on a screen. */
 export function errorText(e: unknown, t: Translate, fallback: string): string {
   if (e instanceof ApiError && e.code) {
@@ -56,6 +59,11 @@ export function errorText(e: unknown, t: Translate, fallback: string): string {
       for (const [name, prefix] of Object.entries(LABELLED_DETAILS)) {
         const label = `${prefix}${vars[name]}`;
         if (vars[name] !== undefined && hasMessage(label)) vars[name] = t(label);
+      }
+      for (const [name, prefix] of Object.entries(LISTED_DETAILS)) {
+        if (typeof vars[name] !== 'string') continue;
+        vars[name] = String(vars[name]).split(/,\s*/)
+          .map((item) => { const label = prefix + item; return hasMessage(label) ? t(label) : item; }).join(t('per.sep'));
       }
       return t(key, vars);
     }

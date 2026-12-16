@@ -28,6 +28,13 @@ describe('API errors', () => {
     expect(errorText(own, ar, 'f')).toBe('Say why the step does not apply');
   });
 
+  it('names each permission of a duty separation refusal by what it allows', () => {
+    const e = new ApiError('Segregation of duties rule "Pay": one person cannot hold all of ap.invoice.create, ap.payment.release',
+      'sod_rule_user', { rule: 'Pay', permissions: 'ap.invoice.create, ap.payment.release, ap.new.thing' });
+    expect(errorText(e, en, 'x')).toBe('Duty separation rule Pay: one person cannot hold all of these: Create supplier invoices, Release payments, ap.new.thing');
+    expect(errorText(e, ar, 'x')).toBe('قاعدة فصل المهام Pay: لا يجوز لشخص واحد أن يملك كل هذه الصلاحيات: إنشاء فواتير الموردين، صرف الدفعات، ap.new.thing');
+  });
+
   it('shows a known code in the user language, with its details', () => {
     const e = new ApiError('A company can have at most 20 webhooks', 'webhook_limit', { limit: 20 });
     expect(errorText(e, en, 'fallback')).toBe('A company can have at most 20 webhooks');
