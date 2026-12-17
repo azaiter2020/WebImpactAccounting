@@ -54,22 +54,22 @@ describe.skipIf(!integrationEnabled)('background jobs', () => {
     throw new Error(`${table} ${id} was never picked up`);
   }
 
-  it('runs a queued data import', async () => {
+  it('fails a queued data import saying no importer is built, rather than claiming it ran', async () => {
     const res = await call(app, 'POST', '/integrations/imports', {
       token, body: { type: 'JOURNALS', format: 'CSV', legalEntityId: T.entityId, idempotencyKey: randomUUID() },
     });
     expect(res.status).toBe(202);
     expect(res.body.status).toBe('QUEUED');
     const row = await completed('data_import', res.body.id);
-    expect(row).toMatchObject({ status: 'COMPLETED', summary: { queued: true } });
+    expect(row).toMatchObject({ status: 'FAILED', summary: {}, error_details: [{ code: 'no_engine', message: 'No importer is built for JOURNALS from CSV' }] });
   });
 
-  it('runs a queued data export', async () => {
+  it('fails a queued data export saying no exporter is built', async () => {
     const res = await call(app, 'POST', '/integrations/exports', {
       token, body: { type: 'TRIAL_BALANCE', format: 'JSON', legalEntityId: T.entityId, idempotencyKey: randomUUID() },
     });
     expect(res.status).toBe(202);
     expect(res.body.status).toBe('QUEUED');
-    expect((await completed('data_export', res.body.id)).status).toBe('COMPLETED');
+    expect(await completed('data_export', res.body.id)).toMatchObject({ status: 'FAILED', error_message: 'No exporter is built for TRIAL_BALANCE to JSON' });
   });
 });

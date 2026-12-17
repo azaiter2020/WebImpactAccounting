@@ -42,7 +42,6 @@ async function queuePlugin(fastify: FastifyInstance) {
     'depreciation_run',
     'fx_revaluation',
     'exchange_rate_feed',
-    'payroll_accrual',
     'period_close_reminder',
     'email_delivery',
     'report_run',
@@ -89,12 +88,6 @@ async function queuePlugin(fastify: FastifyInstance) {
     log({ provider: run.provider, rateDate, status: run.status, created: run.rates_created, error: run.error }, 'Exchange-rate feed done');
   }));
 
-  boss.work('payroll_accrual', { localConcurrency: 2 }, eachJob(async (data: any) => {
-    const { legalEntityId, periodId } = data;
-    fastify.log.info({ legalEntityId, periodId }, 'Running payroll accrual');
-    // TODO: payrollAccrualService
-  }));
-
   // Weekdays: reminds whoever can close periods about ended periods still open.
   boss.work('period_close_reminder', eachJob(async (data: { today?: string }) => {
     const today = data?.today ?? new Date().toISOString().slice(0, 10);
@@ -138,18 +131,24 @@ async function queuePlugin(fastify: FastifyInstance) {
     }
   }));
 
-  boss.work('data_import', { localConcurrency: 2 }, eachJob(async (data: any) => {
+  // No importer or exporter is built yet (the chart of accounts has its own
+  // import/export, reports go out through report runs). A queued job fails
+  // saying so, rather than claiming to have done work it did not do.
+  boss.work('data_import', { localConcurrency: 2 }, eachJob(async (data: { importId: string; tenantId: string }) => {
     await fastify.pg.system.query(
-      `UPDATE data_import SET status = 'COMPLETED', summary = '{"queued":true}', updated_at = NOW()
-       WHERE id = $1 AND tenant_id = $2`,
+      `UPDATE data_import SET status = 'FAILED', updated_at = NOW(),
+         error_details = jsonb_build_array(jsonb_build_object('code', 'no_engine',
+           'message', 'No importer is built for ' || import_type || ' from ' || source_format))
+       WHERE id = $1 AND tenant_id = $2 AND status = 'QUEUED'`,
       [data.importId, data.tenantId]
     );
   }));
 
-  boss.work('data_export', { localConcurrency: 2 }, eachJob(async (data: any) => {
+  boss.work('data_export', { localConcurrency: 2 }, eachJob(async (data: { exportId: string; tenantId: string }) => {
     await fastify.pg.system.query(
-      `UPDATE data_export SET status = 'COMPLETED'
-       WHERE id = $1 AND tenant_id = $2`,
+      `UPDATE data_export SET status = 'FAILED',
+         error_message = 'No exporter is built for ' || export_type || ' to ' || destination_format
+       WHERE id = $1 AND tenant_id = $2 AND status = 'QUEUED'`,
       [data.exportId, data.tenantId]
     );
   }));
@@ -158,7 +157,8 @@ async function queuePlugin(fastify: FastifyInstance) {
   await boss.schedule('depreciation_run', '0 2 * * *', {});
   await boss.schedule('fx_revaluation', '0 3 * * *', {});
   await boss.schedule('exchange_rate_feed', RATE_FEED_SCHEDULE, {});
-  await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
+  // A payroll run posts its own accrual (payroll.ts); the old nightly accrual job did nothing.
+  await boss.unschedule('payroll_accrual').catch(() => undefined);
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});
   await boss.schedule('report_schedule_tick', '* * * * *', {});
