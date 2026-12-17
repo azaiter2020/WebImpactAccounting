@@ -15,13 +15,14 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToReceive, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
-  type StockRow, type Warehouse as WarehouseRecord,
+  type OrderLineToReceive, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
+import { listEntities } from '../../lib/session';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
@@ -44,6 +45,8 @@ export default function InventoryPage() {
   const [warehouses, setWarehouses] = useState<WarehouseRecord[] | null>(null);
   const [movements, setMovements] = useState<Movement[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
+  const [orderLines, setOrderLines] = useState<OrderLineToReceive[]>([]);
+  const [baseCurrency, setBaseCurrency] = useState('');
   const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const { token, entityId, access } = useSession();
@@ -52,6 +55,7 @@ export default function InventoryPage() {
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
   const mayRecord = can(access, 'recordMovement');
   const mayManageWarehouses = can(access, 'manageWarehouses');
+  const mayReadOrders = can(access, 'readPurchaseOrders');
   const notify = (text: string, ok: boolean) => setMessage(text ? { text, ok } : null);
   const typeLabel = (type: string) => (ITEM_TYPES as readonly string[]).includes(type) ? t(`stk.type.${type as (typeof ITEM_TYPES)[number]}`) : type;
   const valuationLabel = (method: string) => (VALUATIONS as readonly string[]).includes(method) ? t(`stk.val.${method as (typeof VALUATIONS)[number]}`) : method;
@@ -65,15 +69,24 @@ export default function InventoryPage() {
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
-    const [w, m, st] = await Promise.all([
+    const [w, m, st, lines] = await Promise.all([
       listWarehouses(token, entityId).catch(() => []),
       listMovements(token, entityId).catch(() => []),
       listStock(token, entityId).catch(() => []),
+      mayReadOrders ? listLinesToReceive(token, entityId).catch(() => []) : Promise.resolve([]),
     ]);
     setWarehouses(w);
     setMovements(m);
     setStock(st);
-  }, [entityId, token]);
+    setOrderLines(lines);
+  }, [entityId, token, mayReadOrders]);
+
+  useEffect(() => {
+    if (!token || !entityId) return;
+    let current = true;
+    listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
+    return () => { current = false; };
+  }, [token, entityId]);
 
   const loadReconciliation = useCallback(async (): Promise<InventoryReconciliation | null> => {
     if (!entityId || !asOf) return null;
@@ -241,7 +254,7 @@ export default function InventoryPage() {
 
         {entityId && (
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
-            canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
+            orderLines={orderLines} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         <StockPanel stock={stock} />
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}

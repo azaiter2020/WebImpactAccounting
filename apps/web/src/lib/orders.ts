@@ -37,6 +37,8 @@ export type OrderLine = {
   discount_amount: string;
   tax_amount: string;
   line_total: string;
+  /** Purchase orders: how much has been received against the line so far. */
+  received_quantity?: string;
 };
 
 export type OrderDetail = Order & { lines: OrderLine[] };

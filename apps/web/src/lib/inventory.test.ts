@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
-  type InventoryReconciliation, type Item, type MovementForm,
+  type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine,
 } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
@@ -46,7 +46,30 @@ describe('inventory reconciliation', () => {
 describe('recording a movement', () => {
   const form = (over: Partial<MovementForm> = {}): MovementForm => ({
     movementType: 'RECEIPT', movementNumber: ' GRN-1 ', movementDate: '2026-12-14', itemId: 'i', warehouseId: 'w',
-    toWarehouseId: '', direction: 'INCREASE', quantity: '10', unitCost: '2.5', ...over,
+    toWarehouseId: '', direction: 'INCREASE', quantity: '10', unitCost: '2.5', orderLineId: '', ...over,
+  });
+
+  const line: OrderLineToReceive = {
+    id: 'l1', order_id: 'o1', order_number: 'PO-7', order_date: '2026-12-01', currency: 'USD', supplier_name: 'Olive Supply',
+    line_number: 2, item_id: 'i9', item_code: 'BOX', item_name: 'Box', warehouse_id: 'w9',
+    quantity: '5.000000', received_quantity: '1.500000', remaining: '3.500000', unit_price: '12.5000',
+  };
+
+  it('fills a receipt from a purchase order line, and names the line', () => {
+    const filled = receiveOrderLine(form({ quantity: '', unitCost: '' }), line, 'USD');
+    expect(filled).toMatchObject({ orderLineId: 'l1', itemId: 'i9', warehouseId: 'w9', quantity: '3.5', unitCost: '12.5' });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { itemId: 'i9', quantity: 3.5, unitCost: 12.5, referenceType: 'purchase_order_line', referenceId: 'l1' } });
+    expect(receiveOrderLine(filled, null, 'USD').orderLineId).toBe('');
+  });
+
+  it('leaves the cost to the user when the order is in another currency, and keeps the warehouse when the line names none', () => {
+    const filled = receiveOrderLine(form({ unitCost: '9' }), { ...line, currency: 'LBP', warehouse_id: null }, 'USD');
+    expect(filled).toMatchObject({ unitCost: '', warehouseId: 'w' });
+  });
+
+  it('sends no order reference on anything but a receipt', () => {
+    const body = movementRequest(form({ movementType: 'ISSUE', orderLineId: 'l1' }), 'k');
+    expect(body).not.toHaveProperty('body.referenceId');
   });
 
   it('sends a receipt with its cost and a key that makes a retry safe', () => {

@@ -172,6 +172,9 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     const res = await move({ itemId: fifo.body.id, movementType: 'RECEIPT', movementDate: '2026-12-06', quantity: 1, unitCost: 1 });
     expect(res.status).toBe(422);
     expect(res.body.unsupportedValuationMethod).toBe('FIFO');
+    const again = await call(app, 'POST', `/entities/${T.entityId}/items`, { token, body: { code: 'NUT', name: 'Another nut', baseUomCode: 'EA' } });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'item_code_taken', details: { code: 'NUT' } });
   });
 
   it('reconciles the stock value to the ledger, as of a date, and lists entries no movement made', async () => {
@@ -249,6 +252,53 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
       expect.objectContaining({ item_code: 'BOLT', warehouse_code: 'BRANCH', quantity: '3.000000', value: '36.0000', average_cost: '12.0000' }),
       expect.objectContaining({ item_code: 'BOLT', warehouse_code: 'MAIN', quantity: '19.000000', value: '228.0000', average_cost: '12.0000' }),
     ]);
+  });
+
+  it('receives against a purchase order line: its own item, never more than ordered', async () => {
+    const supplier = await call(app, 'POST', `/entities/${T.entityId}/suppliers`, { token, body: { code: 'S-PO', name: 'Nut Supply', currency: 'USD', paymentTermDays: 30 } });
+    const nut = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'WIDGET', name: 'Widget', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
+    });
+    expect(nut.status, JSON.stringify(nut.body)).toBe(201);
+    expect(supplier.status, JSON.stringify(supplier.body)).toBe(201);
+    const order = await call(app, 'POST', `/entities/${T.entityId}/purchase-orders`, {
+      token, body: { supplierId: supplier.body.id, orderNumber: 'PO-NUT', orderDate: '2026-12-09', currency: 'USD', idempotencyKey: randomUUID(),
+        lines: [{ itemId: nut.body.id, warehouseId: main, quantity: 5, unitPrice: 2 }, { itemId, quantity: 1, unitPrice: 1 }] },
+    });
+    expect(order.status, JSON.stringify(order.body)).toBe(201);
+    const toReceive = async () => (await call(app, 'GET', `/entities/${T.entityId}/purchase-order-lines/to-receive`, { token })).body.lines as Array<Record<string, unknown>>;
+    const open = await toReceive();
+    expect(open.map((l) => [l['order_number'], l['line_number'], l['item_code'], l['remaining']])).toEqual([
+      ['PO-NUT', 1, 'WIDGET', '5.000000'], ['PO-NUT', 2, 'BOLT', '1.000000'],
+    ]);
+    const lineId = open[0]!['id'] as string;
+    const receive = (body: Record<string, unknown>) => move({
+      movementType: 'RECEIPT', movementDate: '2026-12-10', itemId: nut.body.id, unitCost: 2, referenceType: 'purchase_order_line', referenceId: lineId, ...body,
+    });
+
+    const otherItem = await receive({ itemId, quantity: 1 });
+    expect(otherItem.status).toBe(400);
+    expect(otherItem.body).toMatchObject({ code: 'order_line_other_item', details: { order: 'PO-NUT', line: 1 } });
+    const tooMany = await receive({ quantity: 6 });
+    expect(tooMany.status).toBe(409);
+    expect(tooMany.body).toMatchObject({ code: 'order_line_over_received', details: { remaining: '5' } });
+    expect((await receive({ quantity: 1, referenceId: randomUUID() })).body.code).toBe('order_line_not_found');
+    expect((await receive({ quantity: 1, referenceType: 'invoice' })).status).toBe(400);
+    expect((await receive({ quantity: 1, referenceId: undefined })).status).toBe(400);
+    expect((await move({ movementType: 'ISSUE', movementDate: '2026-12-10', quantity: 1, referenceType: 'purchase_order_line', referenceId: lineId })).status).toBe(400);
+    expect(await stock(main)).toMatchObject({ quantity: '19.000000' });
+
+    const first = await receive({ quantity: 3 });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect((await toReceive())[0]).toMatchObject({ id: lineId, received_quantity: '3.000000', remaining: '2.000000' });
+    expect((await receive({ quantity: 2.5 })).body).toMatchObject({ code: 'order_line_over_received', details: { remaining: '2' } });
+    expect((await receive({ quantity: 2 })).status).toBe(201);
+    expect((await toReceive()).map((l) => l['item_code'])).toEqual(['BOLT']);
+
+    const detail = await call(app, 'GET', `/entities/${T.entityId}/purchase-orders/${order.body.id}`, { token });
+    expect(detail.body.lines.map((l: Record<string, unknown>) => l['received_quantity'])).toEqual(['5.000000', '0.000000']);
+    const movements = (await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${nut.body.id}`, { token })).body.movements;
+    expect(movements.map((m: Record<string, unknown>) => m['order_number'])).toEqual(['PO-NUT', 'PO-NUT']);
   });
 });
 

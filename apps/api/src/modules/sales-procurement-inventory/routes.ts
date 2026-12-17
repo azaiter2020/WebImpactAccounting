@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { refusal } from '../../utils/refusal.js';
 import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
 import { orderRoutes } from './orders.js';
 
@@ -60,6 +61,9 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
         );
         uomId = created.rows[0].id;
       }
+      const taken = () => reply.code(409).send(refusal('item_code_taken', `An item with code ${body.code} already exists`, { code: body.code }));
+      const existing = await fastify.pg.query('SELECT 1 FROM item WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code]);
+      if (existing.rows.length > 0) return taken();
       const result = await fastify.pg.query(
         `INSERT INTO item (
           tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
@@ -73,7 +77,12 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
           uomId, body.salesAccountId || null, body.cogsAccountId || null,
           body.inventoryAccountId || null, body.standardCost,
         ]
-      );
+      ).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint.
+        if (error.code === '23505' && error.constraint === 'item_legal_entity_id_code_key') return null;
+        throw error;
+      });
+      if (!result) return taken();
       reply.code(201).send(result.rows[0]);
     }
   );

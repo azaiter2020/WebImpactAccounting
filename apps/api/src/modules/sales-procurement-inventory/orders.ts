@@ -186,6 +186,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const lines = await fastify.pg.query(
         `SELECT l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id, l.quantity, l.unit_price,
                 ${k.hasDiscount ? 'l.discount_amount' : '0::numeric AS discount_amount'}, l.tax_amount, l.line_total
+                ${kind === 'purchase' ? ', l.id, l.received_quantity' : ''}
            FROM ${k.lineTable} l JOIN item i ON i.id = l.item_id
           WHERE l.order_id = $1 ORDER BY l.line_number`,
         [orderId]
@@ -193,4 +194,26 @@ export async function orderRoutes(fastify: FastifyInstance) {
       return { ...header.rows[0], lines: lines.rows };
     });
   }
+
+  // Purchase order lines with goods still to come: what a receipt can be recorded against.
+  fastify.get('/entities/:entityId/purchase-order-lines/to-receive', {
+    preHandler: [requireEntityContext, requirePermission('purchase.order.read')],
+  }, async (request: FastifyRequest) => {
+    const { entityId } = parseRequest(Params, request.params, 'params');
+    const result = await fastify.pg.query(
+      `SELECT l.id, o.id AS order_id, o.order_number, o.order_date::text AS order_date, o.currency, s.name AS supplier_name,
+              l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id,
+              l.quantity::text AS quantity, l.received_quantity::text AS received_quantity,
+              (l.quantity - l.received_quantity)::text AS remaining, l.unit_price::text AS unit_price
+         FROM purchase_order_line l
+         JOIN purchase_order o ON o.id = l.order_id
+         JOIN supplier s ON s.id = o.supplier_id
+         JOIN item i ON i.id = l.item_id
+        WHERE o.legal_entity_id = $1 AND l.received_quantity < l.quantity
+        ORDER BY o.order_date, o.order_number, l.line_number
+        LIMIT 500`,
+      [entityId]
+    );
+    return { lines: result.rows };
+  });
 }

@@ -3871,6 +3871,18 @@ const en = {
   'ord.problem.date': 'Give the order date.',
   'ord.problem.item': 'Line {n}: choose the item.',
   'ord.problem.discount': 'Line {n}: the discount is a number with at most 4 decimals.',
+  'stk.mv.against': 'Against purchase order',
+  'stk.mv.noOrder': 'Not against an order',
+  'stk.mv.orderLine': '{order} line {line}: {item}, {left} to come ({supplier})',
+  'stk.mv.orderCurrency': 'The order price is {price} {currency}. Give the cost in {base}: no exchange rate is applied for you.',
+  'stk.mv.forOrder': 'order {order}',
+  'ord.received': 'Received',
+  'ord.ap.receiveHint': 'Goods are received against the order on the inventory screen.',
+  'ord.ap.receiveLink': 'Record a receipt',
+  'err.item_code_taken': 'An item with code {code} already exists.',
+  'err.order_line_not_found': 'Purchase order line not found.',
+  'err.order_line_other_item': 'Order {order} line {line} is for another item.',
+  'err.order_line_over_received': 'Order {order} line {line} has only {remaining} left to receive.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7699,6 +7711,18 @@ const ar: Record<MessageKey, string> = {
   'ord.problem.date': 'أدخل تاريخ الأمر.',
   'ord.problem.item': 'السطر {n}: اختر الصنف.',
   'ord.problem.discount': 'السطر {n}: الخصم رقم بأربع منازل عشرية على الأكثر.',
+  'stk.mv.against': 'مقابل أمر شراء',
+  'stk.mv.noOrder': 'ليس مقابل أمر',
+  'stk.mv.orderLine': '{order} السطر {line}: {item}، المتبقي {left} ({supplier})',
+  'stk.mv.orderCurrency': 'سعر الأمر {price} {currency}. أدخل التكلفة بعملة {base}: لا يُطبَّق أي سعر صرف تلقائيًا.',
+  'stk.mv.forOrder': 'الأمر {order}',
+  'ord.received': 'المستلم',
+  'ord.ap.receiveHint': 'تُستلم البضاعة مقابل الأمر من شاشة المخزون.',
+  'ord.ap.receiveLink': 'تسجيل استلام',
+  'err.item_code_taken': 'يوجد صنف بالرمز {code} مسبقًا.',
+  'err.order_line_not_found': 'لم يُعثر على سطر أمر الشراء.',
+  'err.order_line_other_item': 'السطر {line} من الأمر {order} لصنف آخر.',
+  'err.order_line_over_received': 'المتبقي للاستلام في السطر {line} من الأمر {order} هو {remaining} فقط.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

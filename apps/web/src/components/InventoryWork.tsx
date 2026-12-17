@@ -6,8 +6,8 @@ import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, movableItems, movementRequest, recordMovement, unitCostField, updateItemAccounts,
-  type Item, type ItemAccountsInput, type Movement, type MovementForm, type StockRow, type Warehouse,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, movableItems, movementRequest, receiveOrderLine, recordMovement, unitCostField, updateItemAccounts,
+  type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToReceive, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
@@ -73,11 +73,13 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
 
 const blankMovement = (): MovementForm => ({
   movementType: 'RECEIPT', movementNumber: '', movementDate: today(), itemId: '', warehouseId: '', toWarehouseId: '',
-  direction: 'INCREASE', quantity: '', unitCost: '',
+  direction: 'INCREASE', quantity: '', unitCost: '', orderLineId: '',
 });
 
-export function MovementsPanel({ token, entityId, items, warehouses, movements, canRecord, onRecorded, notify }: {
+export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, baseCurrency, canRecord, onRecorded, notify }: {
   token: string | null; entityId: string; items: Item[] | null; warehouses: Warehouse[] | null; movements: Movement[] | null;
+  /** Purchase order lines still to receive (empty when the user cannot read orders). */
+  orderLines: OrderLineToReceive[]; baseCurrency: string;
   canRecord: boolean; onRecorded: () => Promise<void>; notify: Notify;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,6 +93,11 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const activeWarehouses = (warehouses ?? []).filter((w) => w.is_active);
   const cost = unitCostField(form);
   const set = (change: Partial<MovementForm>) => setForm((f) => ({ ...f, ...change }));
+  const receiving = form.movementType === 'RECEIPT' && orderLines.length > 0;
+  const orderLine = form.movementType === 'RECEIPT' ? orderLines.find((l) => l.id === form.orderLineId) ?? null : null;
+  const lineLabel = (l: OrderLineToReceive) => t('stk.mv.orderLine', {
+    order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.remaining, 0), supplier: l.supplier_name,
+  });
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,11 +140,21 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               {MOVEMENT_TYPES.map((type) => <option key={type} value={type}>{t(`stk.mv.type.${type}`)}</option>)}
             </select>
           </div>
+          {receiving && (
+            <div className="field">
+              <label htmlFor="mv-order">{t('stk.mv.against')}</label>
+              <select id="mv-order" value={form.orderLineId} onChange={(e) => setForm((f) => receiveOrderLine(f, orderLines.find((l) => l.id === e.target.value) ?? null, baseCurrency))}>
+                <option value="">{t('stk.mv.noOrder')}</option>
+                {orderLines.map((l) => <option key={l.id} value={l.id}>{lineLabel(l)}</option>)}
+              </select>
+            </div>
+          )}
           <div className="field">
             <label htmlFor="mv-item">{t('stk.mv.item')}</label>
-            <select id="mv-item" value={form.itemId} onChange={(e) => set({ itemId: e.target.value })}>
+            <select id="mv-item" value={form.itemId} disabled={!!orderLine} onChange={(e) => set({ itemId: e.target.value })}>
               <option value="">{t('stk.mv.chooseItem')}</option>
               {movable.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
+              {orderLine && !movable.some((i) => i.id === orderLine.item_id) && <option value={orderLine.item_id}>{orderLine.item_code} · {orderLine.item_name}</option>}
             </select>
             {items && movable.length === 0 && <p className="error">{t('stk.mv.noItems')}</p>}
           </div>
@@ -179,6 +196,9 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
             </div>
           )}
+          {orderLine && orderLine.currency !== baseCurrency && (
+            <p className="muted full-line">{t('stk.mv.orderCurrency', { currency: orderLine.currency, price: formatAmount(orderLine.unit_price), base: baseCurrency })}</p>
+          )}
           {problem && <p className="error full-line" role="alert">{problem}</p>}
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('stk.mv.save')}</button>
@@ -200,7 +220,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
             <tbody>
               {movements.map((m) => (
                 <tr key={m.id}>
-                  <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}</td>
+                  <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}{m.order_number && <span className="muted"> · {t('stk.mv.forOrder', { order: m.order_number })}</span>}</td>
                   <td>{(MOVEMENT_TYPES as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type}`) : m.movement_type}</td>
                   <td><span className="account-code">{m.item_code}</span> {m.item_name}</td>
                   <td>{where(m)}</td>

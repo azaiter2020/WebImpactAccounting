@@ -140,6 +140,8 @@ export type Movement = {
   value_change: string;
   journal_id: string | null;
   journal_number: string | null;
+  /** The purchase order a receipt was recorded against. */
+  order_number?: string | null;
 };
 
 export type StockRow = {
@@ -198,6 +200,8 @@ export type MovementForm = {
   direction: 'INCREASE' | 'DECREASE';
   quantity: string;
   unitCost: string;
+  /** A receipt against a purchase order line: its id, or blank. */
+  orderLineId: string;
 };
 
 /** Whether the form asks for a unit cost, and whether it must be given. */
@@ -238,8 +242,41 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
       ...(form.movementType === 'ADJUSTMENT' ? { direction: form.direction } : {}),
       quantity: Number(form.quantity),
       ...(cost !== 'none' && costGiven ? { unitCost: Number(form.unitCost) } : {}),
+      ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
       idempotencyKey,
     },
+  };
+}
+
+/** A purchase order line with goods still to come. */
+export type OrderLineToReceive = {
+  id: string; order_id: string; order_number: string; order_date: string; currency: string; supplier_name: string;
+  line_number: number; item_id: string; item_code: string; item_name: string; warehouse_id: string | null;
+  quantity: string; received_quantity: string; remaining: string; unit_price: string;
+};
+
+export async function listLinesToReceive(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToReceive[]> {
+  return (await read<{ lines: OrderLineToReceive[] }>(fetcher, `${base(entityId)}/purchase-order-lines/to-receive`, token, 'Unable to load the purchase orders')).lines;
+}
+
+/** A stored decimal as typed text: '5.000000' -> '5', '2.5000' -> '2.5'. */
+const plain = (value: string) => (value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value);
+
+/**
+ * The receipt form filled from an order line: its item, its warehouse (if it
+ * names one), what is still to come and, when the order is in the company's
+ * currency, its price as the cost. An order in another currency leaves the cost
+ * for the user to give in the company's currency: no rate is chosen for them.
+ */
+export function receiveOrderLine(form: MovementForm, line: OrderLineToReceive | null, baseCurrency: string): MovementForm {
+  if (!line) return { ...form, orderLineId: '' };
+  return {
+    ...form,
+    orderLineId: line.id,
+    itemId: line.item_id,
+    warehouseId: line.warehouse_id ?? form.warehouseId,
+    quantity: plain(line.remaining),
+    unitCost: line.currency === baseCurrency ? plain(line.unit_price) : '',
   };
 }
 

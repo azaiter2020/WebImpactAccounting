@@ -258,6 +258,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                     <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>
                     {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
                     <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
+                    {kind === 'ap' && <th className="number">{tr('ord.received')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -268,11 +269,13 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                       <td className="number">{formatAmount(l.quantity, 4)}</td><td className="number">{formatAmount(l.unit_price)}</td>
                       {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
                       <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
+                      {kind === 'ap' && <td className="number">{formatAmount(l.received_quantity ?? '0', 4)}</td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {kind === 'ap' && <p className="muted">{tr('ord.ap.receiveHint')} <Link href="/inventory">{tr('ord.ap.receiveLink')}</Link>.</p>}
             <RecordHistory token={token} subjectType={kind === 'ar' ? 'sales_order' : 'purchase_order'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>
         )}
