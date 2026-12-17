@@ -1,6 +1,6 @@
 'use client';
 
-import { Building, CircleDollarSign, FolderKanban, Package, Plus, Receipt, Users } from 'lucide-react';
+import { Building, CircleDollarSign, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
@@ -8,6 +8,7 @@ import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { EmptyState } from '../../components/EmptyState';
+import { ProjectsPanel } from '../../components/ProjectWork';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -23,6 +24,7 @@ import {
   listEmployees, listRuns, loadPayrollAccounts, loadPayrollReconciliation,
   type Employee, type PayrollAccounts, type PayrollReconciliation, type PayrollRun,
 } from '../../lib/payroll';
+import { projectName, type Project } from '../../lib/projects';
 import { today } from '../../lib/reconciliation';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
@@ -40,7 +42,7 @@ export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
-  const [projects, setProjects] = useState<SummaryItem[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [disposing, setDisposing] = useState<string | null>(null);
@@ -153,6 +155,7 @@ export default function PhaseFourPage() {
     return send(event, 'projects', {
       code: form.get('code'),
       name: form.get('name'),
+      nameAr: form.get('nameAr') || undefined,
       startDate: form.get('startDate') || undefined,
       endDate: form.get('endDate') || undefined,
       budgetAmount: Number(form.get('budgetAmount') || 0),
@@ -397,6 +400,7 @@ export default function PhaseFourPage() {
                 <form className="form" onSubmit={(e) => void submitProject(e)}>
                   <div className="field"><label htmlFor="code">{t('p4.projectCode')}</label><input id="code" name="code" required /></div>
                   <div className="field"><label htmlFor="name">{t('p4.name')}</label><input id="name" name="name" required /></div>
+                  <div className="field"><label htmlFor="nameAr">{t('prj.nameAr')}</label><input id="nameAr" name="nameAr" dir="rtl" /></div>
                   <div className="field"><label htmlFor="startDate">{t('p4.startDate')}</label><input id="startDate" name="startDate" type="date" /></div>
                   <div className="field"><label htmlFor="endDate">{t('p4.endDate')}</label><input id="endDate" name="endDate" type="date" /></div>
                   <div className="field"><label htmlFor="budgetAmount">{t('p4.budget')}</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
@@ -407,33 +411,10 @@ export default function PhaseFourPage() {
                 </form>
               </section>
             )}
-            <section className="panel">
-              <h2>{t('p4.profitability')}</h2>
-              {projects.length === 0 ? (
-                <EmptyState icon={FolderKanban} title={t('p4.noProjects')} action={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}>
-                  {t('p4.noProjectsBody')}
-                </EmptyState>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>{t('p4.col.code')}</th><th>{t('p4.name')}</th><th className="number">{t('p4.budget')}</th><th className="number">{t('p4.col.actual')}</th><th className="number">{t('p4.col.remaining')}</th></tr></thead>
-                    <tbody>{projects.map((project) => {
-                      const remaining = Number(project['budget_amount'] || 0) - Number(project['actual_cost'] || 0);
-                      return (
-                        <tr key={String(project.id)}>
-                          <td><span className="account-code">{text(project['code'])}</span></td>
-                          <td><strong className="cell-title">{text(project['name'])}</strong></td>
-                          <td className="number">{amount(project['budget_amount'])}</td>
-                          <td className="number">{amount(project['actual_cost'])}</td>
-                          <td className={remaining < 0 ? 'number variance bad' : 'number'}>{formatAmount(remaining)}</td>
-                        </tr>
-                      );
-                    })}</tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-            {mayManageProjects && projects.length > 0 && (
+            <ProjectsPanel projects={projects} token={token} entityId={entityId ?? ''} manage={mayManageProjects}
+              addAction={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}
+              onChanged={loadData} notify={notify} />
+            {mayManageProjects && projects.some((p) => p.status === 'ACTIVE') && (
               <section className="panel">
                 <h2>{t('p4.recordCost')}</h2>
                 <form className="form" onSubmit={(e) => void submitProjectCost(e)}>
@@ -441,7 +422,7 @@ export default function PhaseFourPage() {
                     <label htmlFor="projectId">{t('p4.project')}</label>
                     <select id="projectId" name="projectId" required>
                       <option value="">{t('p4.chooseProject')}</option>
-                      {projects.map((p) => <option key={String(p.id)} value={String(p.id)}>{text(p['code'])} {text(p['name'])}</option>)}
+                      {projects.filter((p) => p.status === 'ACTIVE').map((p) => <option key={p.id} value={p.id}>{p.code} {projectName(p, locale)}</option>)}
                     </select>
                   </div>
                   <div className="field"><label htmlFor="costDate">{t('p4.costDate')}</label><input id="costDate" name="costDate" type="date" required /></div>

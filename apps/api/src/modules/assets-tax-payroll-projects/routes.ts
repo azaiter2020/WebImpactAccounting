@@ -12,6 +12,7 @@ import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
+import { projectRoutes } from './projects.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -120,24 +121,6 @@ const TaxTransactionSchema = z.object({
   taxAmount: z.number().min(0),
   direction: z.enum(['OUTPUT', 'INPUT', 'WHT']),
   idempotencyKey: z.string().min(1).max(255),
-});
-
-const ProjectSchema = z.object({
-  code: z.string().min(1).max(50),
-  name: z.string().min(1).max(255),
-  customerId: z.string().uuid().optional(),
-  startDate: dateSchema.optional(),
-  endDate: dateSchema.optional(),
-  budgetAmount: z.number().min(0).default(0),
-});
-
-const ProjectCostSchema = z.object({
-  projectId: z.string().uuid(),
-  taskId: z.string().uuid().optional(),
-  costDate: dateSchema,
-  costType: z.enum(['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER']),
-  amount: z.number().min(0),
-  documentReference: z.string().max(255).optional(),
 });
 
 export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
@@ -465,78 +448,5 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await payrollRoutes(fastify);
   await assetDisposalRoutes(fastify);
   await budgetRoutes(fastify);
-
-  fastify.post(
-    '/entities/:entityId/projects',
-    { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(ProjectSchema, request.body);
-      const result = await fastify.pg.query(
-        `INSERT INTO project (
-          legal_entity_id, code, name, start_date, end_date, budget_amount, status
-        ) VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')
-        RETURNING id, code, name, budget_amount, status`,
-        [
-          request.params.entityId, body.code, body.name,
-          body.startDate || null, body.endDate || null,
-          body.budgetAmount,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
-    }
-  );
-
-  fastify.get(
-    '/entities/:entityId/project-costs',
-    { preHandler: [requireEntityContext, requirePermission('projects.project.read')] },
-    async (request: any) => {
-      const result = await fastify.pg.query(
-        `SELECT p.id, p.code, p.name, p.budget_amount,
-                COALESCE(SUM(pc.amount),0) AS actual_cost
-         FROM project p LEFT JOIN project_cost pc ON pc.project_id = p.id
-         WHERE p.legal_entity_id = $1
-         GROUP BY p.id, p.code, p.name, p.budget_amount
-         ORDER BY p.code`,
-        [request.params.entityId]
-      );
-      return { projects: result.rows };
-    }
-  );
-
-  fastify.post(
-    '/entities/:entityId/project-costs',
-    { preHandler: [requireEntityContext, requirePermission('projects.project.manage')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(ProjectCostSchema, request.body);
-      const project = await fastify.pg.query(
-        'SELECT id FROM project WHERE id = $1 AND legal_entity_id = $2',
-        [body.projectId, request.params.entityId]
-      );
-      if (project.rows.length === 0) {
-        return reply.code(404).send(refusal('project_not_found', 'Project not found'));
-      }
-      if (body.taskId) {
-        const task = await fastify.pg.query(
-          'SELECT id FROM project_task WHERE id = $1 AND project_id = $2',
-          [body.taskId, body.projectId]
-        );
-        if (task.rows.length === 0) {
-          return reply.code(404).send(refusal('project_task_not_found', 'Project task not found'));
-        }
-      }
-      const result = await fastify.pg.query(
-        `INSERT INTO project_cost (
-          tenant_id, project_id, task_id, cost_date, cost_type,
-          amount, document_reference, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-        RETURNING id, project_id, cost_type, amount, cost_date`,
-        [
-          request.tenantContext.tenantId, body.projectId, body.taskId || null,
-          body.costDate, body.costType, body.amount,
-          body.documentReference || null, request.tenantContext.userId,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
-    }
-  );
+  await projectRoutes(fastify);
 }

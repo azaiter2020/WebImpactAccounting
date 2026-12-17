@@ -250,7 +250,7 @@ These modules exist in code but have no Phase 1 tasks. They are covered only by 
 
 - **AR/AP/cash**: customers, suppliers, cash accounts, invoices, receipts, payments, reconciliation
 - **Sales/procurement/inventory**: items, warehouses, movements, sales and purchase orders, reconciliation
-- **Assets/tax/payroll/projects**: asset categories, assets, depreciation, tax transactions, payroll, projects, budgets
+- **Assets/tax/payroll/projects**: asset categories, assets, depreciation, tax transactions, payroll, projects, budgets. Projects tested and fixed 2026-12-17 (`projects.ts`, `projects.test.ts`, migration `20261217100000`): a code once per company, end not before start, budget in the company currency, costs above zero and only on an active project; close/reopen and re-budget (`PATCH …/projects/:projectId`), a project's costs listed (`GET …/projects/:projectId/costs`); web: status, budget used, costs under each project, close/reopen, Arabic name (`components/ProjectWork.tsx`, `lib/projects.ts`). Costs remain a management record and do not post to the ledger
 - **Consolidation/reporting/integrations**: groups, members, runs, intercompany, eliminations, report definitions and schedules, webhooks, imports and exports
 - **Web pages**: AR, AP, cash, inventory and phase 4/5 screens
 
