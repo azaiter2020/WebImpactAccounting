@@ -42,6 +42,7 @@ export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
+  const [taxByCode, setTaxByCode] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -69,7 +70,11 @@ export default function PhaseFourPage() {
       fetch(`/api/v1/entities/${entityId}/project-costs`, { headers, cache: 'no-store' }),
     ]);
     if (assetsResponse.ok) setAssets((await assetsResponse.json()).assets || []);
-    if (taxResponse.ok) setTax((await taxResponse.json()).summary || []);
+    if (taxResponse.ok) {
+      const taxBody = await taxResponse.json();
+      setTax(taxBody.summary || []);
+      setTaxByCode(taxBody.byCode || []);
+    }
     if (projectsResponse.ok) setProjects((await projectsResponse.json()).projects || []);
   }, [entityId, token]);
 
@@ -356,6 +361,27 @@ export default function PhaseFourPage() {
                   ))}</tbody>
                 </table>
               </div>
+            )}
+            {taxByCode.length > 0 && (
+              <>
+                <h3 className="editor-subhead">{t('tax.byCode')}</h3>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>{t('p4.col.direction')}</th><th>{t('tax.col.code')}</th><th className="number">{t('tax.col.rate')}</th><th>{t('tax.col.box')}</th><th className="number">{t('tax.col.count')}</th><th className="number">{t('p4.col.taxable')}</th><th className="number">{t('p4.col.tax')}</th></tr></thead>
+                    <tbody>{taxByCode.map((row) => (
+                      <tr key={`${text(row['direction'])}-${text(row['tax_code_id'])}`}>
+                        <td>{(TAX_DIRECTIONS as readonly string[]).includes(text(row['direction'])) ? t(`p4.dir.${text(row['direction']) as (typeof TAX_DIRECTIONS)[number]}`) : words(row['direction'])}</td>
+                        <td><span className="account-code">{text(row['tax_code'])}</span> {locale === 'ar' && row['name_ar'] ? text(row['name_ar']) : text(row['name_en'])}</td>
+                        <td className="number">{Number(row['rate'])}%</td>
+                        <td>{text(row['reporting_box'])}</td>
+                        <td className="number">{Number(row['transactions'])}</td>
+                        <td className="number">{amount(row['taxable_amount'])}</td>
+                        <td className="number">{amount(row['tax_amount'])}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         )}

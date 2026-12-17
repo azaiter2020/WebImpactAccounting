@@ -13,6 +13,7 @@ import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
+import { taxRoutes } from './tax.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -108,18 +109,6 @@ const AssetUsageSchema = z.object({
 const DepreciationRunSchema = z.object({
   runDate: dateSchema,
   periodId: z.string().uuid().optional(),
-  idempotencyKey: z.string().min(1).max(255),
-});
-
-const TaxTransactionSchema = z.object({
-  taxCodeId: z.string().uuid(),
-  transactionDate: dateSchema,
-  documentType: z.enum(['SALE', 'PURCHASE', 'PAYMENT', 'ADJUSTMENT']),
-  documentId: z.string().uuid().optional(),
-  documentNumber: z.string().max(100).optional(),
-  taxableAmount: z.number(),
-  taxAmount: z.number().min(0),
-  direction: z.enum(['OUTPUT', 'INPUT', 'WHT']),
   idempotencyKey: z.string().min(1).max(255),
 });
 
@@ -393,58 +382,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     }
   );
 
-  fastify.post(
-    '/entities/:entityId/tax-transactions',
-    { preHandler: [requireEntityContext, requirePermission('tax.transaction.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(TaxTransactionSchema, request.body);
-      // The same request arriving twice at once: the second waits, then finds the first's record.
-      return withIdempotencyLock(fastify.pg, 'tax_transaction', request.params.entityId, body.idempotencyKey, async () => {
-        const existing = await fastify.pg.query(
-          'SELECT id FROM tax_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2',
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
-        const result = await fastify.pg.query(
-          `INSERT INTO tax_transaction (
-            tenant_id, legal_entity_id, tax_code_id, transaction_date, document_type,
-            document_id, document_number, taxable_amount, tax_amount, direction,
-            status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'RECORDED',$11,$12)
-          RETURNING id, document_type, taxable_amount, tax_amount, direction, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.taxCodeId,
-            body.transactionDate, body.documentType, body.documentId || null,
-            body.documentNumber || null, body.taxableAmount, body.taxAmount,
-            body.direction, body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        reply.code(201).send(result.rows[0]);
-      });
-    }
-  );
-
-  fastify.get(
-    '/entities/:entityId/tax-summary',
-    { preHandler: [requireEntityContext, requirePermission('tax.report.read')] },
-    async (request: any) => {
-      const dateFrom = typeof request.query?.dateFrom === 'string' ? request.query.dateFrom : null;
-      const dateTo = typeof request.query?.dateTo === 'string' ? request.query.dateTo : null;
-      const result = await fastify.pg.query(
-        `SELECT direction,
-                COALESCE(SUM(taxable_amount),0) AS taxable_amount,
-                COALESCE(SUM(tax_amount),0) AS tax_amount
-         FROM tax_transaction
-         WHERE legal_entity_id = $1
-           AND ($2::date IS NULL OR transaction_date >= $2::date)
-           AND ($3::date IS NULL OR transaction_date <= $3::date)
-         GROUP BY direction`,
-        [request.params.entityId, dateFrom, dateTo]
-      );
-      return { summary: result.rows };
-    }
-  );
-
+  await taxRoutes(fastify);
   await payrollRoutes(fastify);
   await assetDisposalRoutes(fastify);
   await budgetRoutes(fastify);

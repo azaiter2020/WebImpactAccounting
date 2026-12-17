@@ -3837,6 +3837,8 @@ const en = {
   'err.order_discount_exceeds_line': 'Line {line}: the discount is more than the line amount.',
   'err.purchase_order_discount': 'Line {line}: a purchase order takes the net price, not a discount.',
   'err.order_not_found': 'Order not found.',
+  'tax.byCode': 'By tax code',
+  'tax.col.count': 'Transactions',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7631,6 +7633,8 @@ const ar: Record<MessageKey, string> = {
   'err.order_discount_exceeds_line': 'البند {line}: الخصم أكبر من مبلغ البند.',
   'err.purchase_order_discount': 'البند {line}: يأخذ أمر الشراء السعر الصافي، لا خصمًا.',
   'err.order_not_found': 'لم يُعثر على الأمر.',
+  'tax.byCode': 'حسب رمز الضريبة',
+  'tax.col.count': 'المعاملات',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
