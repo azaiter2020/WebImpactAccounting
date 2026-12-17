@@ -2,24 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
-import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
+import { orderRoutes } from './orders.js';
 
-/** Order totals in exact decimals; each line is rounded to storage precision first. */
-function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
-  const lineAmounts = lines.map((line) => {
-    const net = Money.round(Money.sub(Money.mul(line.quantity, line.unitPrice), line.discountAmount));
-    const tax = Money.round(line.taxAmount);
-    return { net, tax, total: Money.add(net, tax) };
-  });
-  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
-  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
-  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
-}
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const ItemSchema = z.object({
   code: z.string().min(1).max(50),
@@ -41,33 +28,6 @@ const WarehouseSchema = z.object({
   nameAr: z.string().max(255).optional(),
   branchId: z.string().uuid().optional(),
   allowNegativeStock: z.boolean().default(false),
-});
-
-const OrderLineSchema = z.object({
-  itemId: z.string().uuid(),
-  warehouseId: z.string().uuid().optional(),
-  quantity: z.number().positive(),
-  unitPrice: z.number().min(0),
-  taxAmount: z.number().min(0).default(0),
-  discountAmount: z.number().min(0).default(0),
-});
-
-const SalesOrderSchema = z.object({
-  customerId: z.string().uuid(),
-  orderNumber: z.string().min(1).max(100),
-  orderDate: dateSchema,
-  currency: z.string().length(3),
-  lines: z.array(OrderLineSchema).min(1),
-  idempotencyKey: z.string().min(1).max(255),
-});
-
-const PurchaseOrderSchema = z.object({
-  supplierId: z.string().uuid(),
-  orderNumber: z.string().min(1).max(100),
-  orderDate: dateSchema,
-  currency: z.string().length(3),
-  lines: z.array(OrderLineSchema).min(1),
-  idempotencyKey: z.string().min(1).max(255),
 });
 
 export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) {
@@ -168,95 +128,6 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     }
   );
 
-  fastify.post(
-    '/entities/:entityId/sales-orders',
-    { preHandler: [requireEntityContext, requirePermission('sales.order.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(SalesOrderSchema, request.body);
-      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
-      const order = await fastify.pg.transaction(async (client: any) => {
-        await lockIdempotencyKey(client, 'sales_order', request.params.entityId, body.idempotencyKey);
-        const existing = await client.query(
-          'SELECT id, order_number, status FROM sales_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) return existing.rows[0];
-        const header = await client.query(
-          `INSERT INTO sales_order (
-            tenant_id, legal_entity_id, customer_id, order_number, order_date,
-            currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11)
-          RETURNING id, order_number, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.customerId,
-            body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
-            Money.toString(total), body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        for (let index = 0; index < body.lines.length; index++) {
-          const line = body.lines[index]!;
-          await client.query(
-            `INSERT INTO sales_order_line (
-              order_id, line_number, item_id, warehouse_id, quantity, unit_price,
-              discount_amount, tax_amount, line_total
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-            [
-              header.rows[0].id, index + 1, line.itemId, line.warehouseId || null,
-              line.quantity, line.unitPrice, line.discountAmount, Money.toString(lineAmounts[index]!.tax),
-              Money.toString(lineAmounts[index]!.total),
-            ]
-          );
-        }
-        return header.rows[0];
-      });
-      reply.code(201).send(order);
-    }
-  );
-
-  fastify.post(
-    '/entities/:entityId/purchase-orders',
-    { preHandler: [requireEntityContext, requirePermission('purchase.order.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(PurchaseOrderSchema, request.body);
-      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
-      const order = await fastify.pg.transaction(async (client: any) => {
-        await lockIdempotencyKey(client, 'purchase_order', request.params.entityId, body.idempotencyKey);
-        const existing = await client.query(
-          'SELECT id, order_number, status FROM purchase_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) return existing.rows[0];
-        const header = await client.query(
-          `INSERT INTO purchase_order (
-            tenant_id, legal_entity_id, supplier_id, order_number, order_date,
-            currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11)
-          RETURNING id, order_number, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.supplierId,
-            body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
-            Money.toString(total), body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        for (let index = 0; index < body.lines.length; index++) {
-          const line = body.lines[index]!;
-          await client.query(
-            `INSERT INTO purchase_order_line (
-              order_id, line_number, item_id, warehouse_id, quantity, unit_price,
-              tax_amount, line_total
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [
-              header.rows[0].id, index + 1, line.itemId, line.warehouseId || null,
-              line.quantity, line.unitPrice, Money.toString(lineAmounts[index]!.tax),
-              Money.toString(lineAmounts[index]!.total),
-            ]
-          );
-        }
-        return header.rows[0];
-      });
-      reply.code(201).send(order);
-    }
-  );
-
+  await orderRoutes(fastify);
   await inventoryRoutes(fastify);
 }

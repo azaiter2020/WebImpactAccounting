@@ -3831,6 +3831,12 @@ const en = {
   'err.project_code_taken': 'A project with code {code} already exists.',
   'err.project_dates': 'A project cannot end before it starts.',
   'err.project_closed': 'Project {code} is closed. Reopen it to record costs.',
+  'perm.sales.order.read': 'See sales orders',
+  'perm.purchase.order.read': 'See purchase orders',
+  'err.order_number_taken': 'Order {number} already exists.',
+  'err.order_discount_exceeds_line': 'Line {line}: the discount is more than the line amount.',
+  'err.purchase_order_discount': 'Line {line}: a purchase order takes the net price, not a discount.',
+  'err.order_not_found': 'Order not found.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7619,6 +7625,12 @@ const ar: Record<MessageKey, string> = {
   'err.project_code_taken': 'يوجد مشروع بالرمز {code} مسبقًا.',
   'err.project_dates': 'لا يمكن أن ينتهي المشروع قبل أن يبدأ.',
   'err.project_closed': 'المشروع {code} مغلق. أعد فتحه لتسجيل التكاليف.',
+  'perm.sales.order.read': 'عرض أوامر البيع',
+  'perm.purchase.order.read': 'عرض أوامر الشراء',
+  'err.order_number_taken': 'الأمر {number} موجود مسبقًا.',
+  'err.order_discount_exceeds_line': 'البند {line}: الخصم أكبر من مبلغ البند.',
+  'err.purchase_order_discount': 'البند {line}: يأخذ أمر الشراء السعر الصافي، لا خصمًا.',
+  'err.order_not_found': 'لم يُعثر على الأمر.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

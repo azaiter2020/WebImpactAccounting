@@ -201,6 +201,9 @@ export class TestData {
         await this.owner.query('DELETE FROM ap_payment WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // payroll_line -> payroll_employee does not cascade: clear the runs (and their lines) first.
         await this.owner.query('DELETE FROM payroll_run WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        // Order lines -> items do not cascade: clear the orders (and their lines) first.
+        await this.owner.query('DELETE FROM sales_order WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        await this.owner.query('DELETE FROM purchase_order WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
         await this.purgeAudit();
       }

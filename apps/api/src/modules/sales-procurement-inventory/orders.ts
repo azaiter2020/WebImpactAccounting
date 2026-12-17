@@ -1,0 +1,196 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { Money, type MoneyInput } from '@impact-erp/domain';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { refusal } from '../../utils/refusal.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
+import { Refusal } from '../ar-ap-cash/document-posting.js';
+
+/**
+ * Sales and purchase orders: drafts recording what was ordered, from or for
+ * whom, at what price. They post nothing. An order names a customer or
+ * supplier, items and warehouses of its own company, in a currency the
+ * company uses, and its number is the company's once.
+ */
+
+/** Order totals in exact decimals; each line is rounded to storage precision first. */
+export function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
+  const lineAmounts = lines.map((line) => {
+    const gross = Money.round(Money.mul(line.quantity, line.unitPrice));
+    const net = Money.round(Money.sub(gross, line.discountAmount));
+    const tax = Money.round(line.taxAmount);
+    return { gross, net, tax, total: Money.add(net, tax) };
+  });
+  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
+  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
+  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
+}
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const amount = z.number().finite().max(1e15);
+const OrderLineSchema = z.object({
+  itemId: z.string().uuid(),
+  warehouseId: z.string().uuid().optional(),
+  quantity: amount.positive(),
+  unitPrice: amount.min(0),
+  taxAmount: amount.min(0).default(0),
+  discountAmount: amount.min(0).default(0),
+});
+const orderFields = {
+  orderNumber: z.string().trim().min(1).max(100),
+  orderDate: dateSchema,
+  currency: z.string().length(3).transform((c) => c.toUpperCase()),
+  lines: z.array(OrderLineSchema).min(1).max(500),
+  idempotencyKey: z.string().min(1).max(255),
+};
+const SalesOrderSchema = z.object({ customerId: z.string().uuid(), ...orderFields });
+const PurchaseOrderSchema = z.object({ supplierId: z.string().uuid(), ...orderFields });
+
+type Kind = 'sales' | 'purchase';
+const KIND = {
+  sales: { table: 'sales_order', lineTable: 'sales_order_line', party: 'customer', partyColumn: 'customer_id', path: 'sales-orders', create: 'sales.order.create', read: 'sales.order.read', hasDiscount: true },
+  purchase: { table: 'purchase_order', lineTable: 'purchase_order_line', party: 'supplier', partyColumn: 'supplier_id', path: 'purchase-orders', create: 'purchase.order.create', read: 'purchase.order.read', hasDiscount: false },
+} as const;
+
+const Params = z.object({ entityId: z.string().uuid() });
+const OrderParams = z.object({ entityId: z.string().uuid(), orderId: z.string().uuid() });
+
+/** What is wrong with the order's references, or null: party, items, warehouses and currency must be the company's own and usable. */
+async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, entityId: string, kind: Kind, partyId: string,
+  currency: string, lines: Array<{ itemId: string; warehouseId?: string | undefined }>): Promise<Refusal | null> {
+  const k = KIND[kind];
+  const notInUse = await currenciesNotInUse(db, tenantId, [currency]);
+  if (notInUse.length > 0) {
+    return new Refusal(400, refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
+  }
+  const party = (await db.query(`SELECT name, is_active FROM ${k.party} WHERE id = $1 AND legal_entity_id = $2`, [partyId, entityId])).rows[0];
+  if (!party) return new Refusal(404, refusal(`${k.party}_not_found`, kind === 'sales' ? 'Customer not found' : 'Supplier not found'));
+  if (!party.is_active) return new Refusal(400, refusal('party_inactive', `${party.name} is inactive`, { name: party.name }));
+
+  const itemIds = [...new Set(lines.map((l) => l.itemId))];
+  const items = new Map((await db.query('SELECT id, code, is_active FROM item WHERE id = ANY($1::uuid[]) AND legal_entity_id = $2', [itemIds, entityId]))
+    .rows.map((r: { id: string; code: string; is_active: boolean }) => [r.id, r]));
+  for (const id of itemIds) {
+    const item = items.get(id);
+    if (!item) return new Refusal(404, refusal('item_not_found', 'Item not found'));
+    if (!item.is_active) return new Refusal(400, refusal('item_inactive', `Item ${item.code} is not active`, { item: item.code }));
+  }
+  const warehouseIds = [...new Set(lines.map((l) => l.warehouseId).filter((w): w is string => Boolean(w)))];
+  if (warehouseIds.length > 0) {
+    const found = (await db.query('SELECT id FROM warehouse WHERE id = ANY($1::uuid[]) AND legal_entity_id = $2', [warehouseIds, entityId])).rows.length;
+    if (found !== warehouseIds.length) return new Refusal(404, refusal('warehouse_not_found', 'Warehouse not found'));
+  }
+  return null;
+}
+
+export async function orderRoutes(fastify: FastifyInstance) {
+  for (const kind of ['sales', 'purchase'] as const) {
+    const k = KIND[kind];
+    const schema = kind === 'sales' ? SalesOrderSchema : PurchaseOrderSchema;
+
+    fastify.post(`/entities/:entityId/${k.path}`, {
+      preHandler: [requireEntityContext, requirePermission(k.create)],
+    }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId } = parseRequest(Params, request.params, 'params');
+      const body = parseRequest(schema, request.body) as z.infer<typeof SalesOrderSchema> & z.infer<typeof PurchaseOrderSchema>;
+      const partyId = kind === 'sales' ? body.customerId : body.supplierId;
+      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
+      // A purchase order line has nowhere to keep a discount: the price is the net price.
+      const discounted = body.lines.findIndex((l) => l.discountAmount > 0);
+      if (!k.hasDiscount && discounted >= 0) {
+        return reply.code(400).send(refusal('purchase_order_discount', `Line ${discounted + 1}: a purchase order takes the net price, not a discount`,
+          { line: discounted + 1 }));
+      }
+      for (const [index, line] of lineAmounts.entries()) {
+        if (Money.lt(line.net, 0)) {
+          return reply.code(400).send(refusal('order_discount_exceeds_line', `Line ${index + 1}: the discount is more than the line's amount`,
+            { line: index + 1 }));
+        }
+      }
+      const tenantId = request.tenantContext!.tenantId;
+      const problem = await referenceProblem(fastify.pg, tenantId, entityId, kind, partyId, body.currency, body.lines);
+      if (problem) return reply.code(problem.status).send(problem.body);
+
+      try {
+        const order = await fastify.pg.transaction(async (client: any) => {
+          await lockIdempotencyKey(client, k.table, entityId, body.idempotencyKey);
+          const existing = await client.query(`SELECT id, order_number, status FROM ${k.table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
+            [entityId, body.idempotencyKey]);
+          if (existing.rows.length > 0) return existing.rows[0];
+          const header = await client.query(
+            `INSERT INTO ${k.table} (tenant_id, legal_entity_id, ${k.partyColumn}, order_number, order_date,
+               currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11)
+             RETURNING id, order_number, status`,
+            [tenantId, entityId, partyId, body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal),
+              Money.toString(taxAmount), Money.toString(total), body.idempotencyKey, request.tenantContext!.userId]
+          );
+          for (const [index, line] of body.lines.entries()) {
+            const amounts = lineAmounts[index]!;
+            const values = [header.rows[0].id, index + 1, line.itemId, line.warehouseId ?? null, line.quantity, line.unitPrice,
+              Money.toString(amounts.tax), Money.toString(amounts.total)];
+            await client.query(
+              k.hasDiscount
+                ? `INSERT INTO ${k.lineTable} (order_id, line_number, item_id, warehouse_id, quantity, unit_price, tax_amount, line_total, discount_amount)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+                : `INSERT INTO ${k.lineTable} (order_id, line_number, item_id, warehouse_id, quantity, unit_price, tax_amount, line_total)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+              k.hasDiscount ? [...values, line.discountAmount] : values
+            );
+          }
+          return header.rows[0];
+        });
+        return reply.code(201).send(order);
+      } catch (error) {
+        const e = error as { code?: string; constraint?: string };
+        if (e.code === '23505' && e.constraint === `${k.table}_legal_entity_id_order_number_key`) {
+          return reply.code(409).send(refusal('order_number_taken', `Order ${body.orderNumber} already exists`, { number: body.orderNumber }));
+        }
+        throw error;
+      }
+    });
+
+    // The company's orders, newest first.
+    fastify.get(`/entities/:entityId/${k.path}`, {
+      preHandler: [requireEntityContext, requirePermission(k.read)],
+    }, async (request: FastifyRequest) => {
+      const { entityId } = parseRequest(Params, request.params, 'params');
+      const result = await fastify.pg.query(
+        `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.currency, o.subtotal, o.tax_amount, o.total_amount, o.status,
+                o.${k.partyColumn} AS party_id, p.name AS party_name
+           FROM ${k.table} o JOIN ${k.party} p ON p.id = o.${k.partyColumn}
+          WHERE o.legal_entity_id = $1
+          ORDER BY o.order_date DESC, o.created_at DESC
+          LIMIT 500`,
+        [entityId]
+      );
+      return { orders: result.rows };
+    });
+
+    // One order with its lines.
+    fastify.get(`/entities/:entityId/${k.path}/:orderId`, {
+      preHandler: [requireEntityContext, requirePermission(k.read)],
+    }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
+      const header = await fastify.pg.query(
+        `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.currency, o.subtotal, o.tax_amount, o.total_amount, o.status,
+                o.${k.partyColumn} AS party_id, p.name AS party_name
+           FROM ${k.table} o JOIN ${k.party} p ON p.id = o.${k.partyColumn}
+          WHERE o.id = $1 AND o.legal_entity_id = $2`,
+        [orderId, entityId]
+      );
+      if (header.rows.length === 0) return reply.code(404).send(refusal('order_not_found', 'Order not found'));
+      const lines = await fastify.pg.query(
+        `SELECT l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id, l.quantity, l.unit_price,
+                ${k.hasDiscount ? 'l.discount_amount' : '0::numeric AS discount_amount'}, l.tax_amount, l.line_total
+           FROM ${k.lineTable} l JOIN item i ON i.id = l.item_id
+          WHERE l.order_id = $1 ORDER BY l.line_number`,
+        [orderId]
+      );
+      return { ...header.rows[0], lines: lines.rows };
+    });
+  }
+}
