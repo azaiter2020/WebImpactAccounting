@@ -3883,6 +3883,8 @@ const en = {
   'err.order_line_not_found': 'Purchase order line not found.',
   'err.order_line_other_item': 'Order {order} line {line} is for another item.',
   'err.order_line_over_received': 'Order {order} line {line} has only {remaining} left to receive.',
+  'inv.receiptOrder': 'order {order}',
+  'err.goods_receipt_other_supplier': 'Line {line}: goods receipt {movement} was received on order {order} from {supplier}.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7723,6 +7725,8 @@ const ar: Record<MessageKey, string> = {
   'err.order_line_not_found': 'لم يُعثر على سطر أمر الشراء.',
   'err.order_line_other_item': 'السطر {line} من الأمر {order} لصنف آخر.',
   'err.order_line_over_received': 'المتبقي للاستلام في السطر {line} من الأمر {order} هو {remaining} فقط.',
+  'inv.receiptOrder': 'الأمر {order}',
+  'err.goods_receipt_other_supplier': 'السطر {line}: استُلم سند الاستلام {movement} على الأمر {order} من {supplier}.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

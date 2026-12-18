@@ -211,4 +211,32 @@ describe.skipIf(!integrationEnabled)('matching supplier invoices to goods receip
     expect(manual).toMatchObject({ ledgerBalance: '15.0000', difference: '-5.0000', otherEntriesTotal: '-5.0000', unexplained: '0.0000' });
     expect(manual.otherEntries).toEqual([expect.objectContaining({ journalNumber: 'JE-GRNI', accountCode: '2150', amount: '-5.0000' })]);
   });
+
+  it('lets only the order\'s supplier invoice a receipt made against a purchase order', async () => {
+    const other = (await data.owner.query(
+      `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'S-2', 'Other Supplier', $3) RETURNING id`,
+      [T.tenantId, T.entityId, acc.payable]
+    )).rows[0].id;
+    const order = await call(app, 'POST', path('purchase-orders'), {
+      token: preparer,
+      body: { supplierId, orderNumber: 'PO-1', orderDate: '2026-12-20', currency: 'USD', idempotencyKey: randomUUID(), lines: [{ itemId, warehouseId, quantity: 3, unitPrice: 7 }] },
+    });
+    expect(order.status, JSON.stringify(order.body)).toBe(201);
+    const lineId = (await call(app, 'GET', path('purchase-order-lines/to-receive'), { token: preparer })).body.lines[0].id;
+    const receipt = await call(app, 'POST', path('inventory-movements'), {
+      token: preparer,
+      body: { movementNumber: 'GRN-PO', movementDate: '2026-12-21', movementType: 'RECEIPT', warehouseId, itemId, quantity: 3, unitCost: 7,
+        referenceType: 'purchase_order_line', referenceId: lineId, idempotencyKey: randomUUID() },
+    });
+    expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+
+    const listed = (await call(app, 'GET', path('goods-receipts/unmatched'), { token: preparer })).body.receipts;
+    expect(listed.find((r: { movement_number: string }) => r.movement_number === 'GRN-PO')).toMatchObject({ order_number: 'PO-1', order_supplier_id: supplierId });
+
+    const line = { quantity: 3, unitPrice: 7, accountId: acc.grni, goodsReceiptId: receipt.body.id };
+    const wrong = await draft([line], { supplierId: other, invoiceDate: '2026-12-22' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body).toMatchObject({ code: 'goods_receipt_other_supplier', details: { line: 1, movement: 'GRN-PO', order: 'PO-1', supplier: 'Supplier' } });
+    expect((await draft([line], { invoiceDate: '2026-12-22' })).status).toBe(201);
+  });
 });

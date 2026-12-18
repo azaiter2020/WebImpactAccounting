@@ -178,7 +178,18 @@ export type StatedRate = { exchangeRate?: number; exchangeRateId?: string };
 export type UnmatchedReceipt = {
   id: string; movement_number: string; movement_date: string; item_code: string; item_name: string;
   quantity: string; unit_cost: string; value: string;
+  /** The purchase order it was received against, and that order's supplier (null: received without an order). */
+  order_number?: string | null; order_supplier_id?: string | null;
 };
+
+/**
+ * The receipts a line of this supplier's invoice can name: those received on
+ * the supplier's own orders, and those received without an order. The API
+ * refuses a receipt made against another supplier's order.
+ */
+export function receiptsForSupplier(receipts: UnmatchedReceipt[], supplierId: string): UnmatchedReceipt[] {
+  return receipts.filter((r) => !r.order_supplier_id || !supplierId || r.order_supplier_id === supplierId);
+}
 
 /**
  * Receipts not yet on any invoice line (plus those on the draft being edited), and the

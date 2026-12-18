@@ -22,7 +22,11 @@ import { Refusal, type PostingLine } from './document-posting.js';
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 export type MatchLine = { accountId: string; quantity: number; goodsReceiptId?: string | undefined };
 
-type Receipt = { id: string; movement_number: string; movement_type: string; quantity: string; value_change: string; item_code: string };
+type Receipt = {
+  id: string; movement_number: string; movement_type: string; quantity: string; value_change: string; item_code: string;
+  /** The purchase order it was received against, if any, and that order's supplier. */
+  order_number: string | null; order_supplier_id: string | null; order_supplier: string | null;
+};
 
 async function grniAccount(pg: Queryable, entityId: string) {
   return (await pg.query(
@@ -32,8 +36,11 @@ async function grniAccount(pg: Queryable, entityId: string) {
   )).rows[0] as { grni_account_id: string; price_variance_account_id: string | null; grni_code: string } | undefined;
 }
 
-/** Why the lines' receipts cannot be matched as given, or null. Checks what is known before the invoice is saved. */
-export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines: MatchLine[]): Promise<Refused | null> {
+/**
+ * Why the lines' receipts cannot be matched as given, or null. Checks what is known before the invoice is saved.
+ * A receipt recorded against a purchase order is invoiced by that order's supplier only.
+ */
+export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines: MatchLine[], supplierId?: string): Promise<Refused | null> {
   const setup = await grniAccount(pg, entityId);
   const matched = lines.filter((l) => l.goodsReceiptId);
   const ids = matched.map((l) => l.goodsReceiptId!);
@@ -47,8 +54,13 @@ export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines
   }
   if (matched.length === 0) return null;
   const receipts = new Map(((await pg.query(
-    `SELECT m.id, m.movement_number, m.movement_type, m.quantity::text AS quantity, m.value_change::text AS value_change, i.code AS item_code
-     FROM inventory_movement m JOIN item i ON i.id = m.item_id WHERE m.legal_entity_id = $1 AND m.id = ANY($2::uuid[])`,
+    `SELECT m.id, m.movement_number, m.movement_type, m.quantity::text AS quantity, m.value_change::text AS value_change, i.code AS item_code,
+            po.order_number, po.supplier_id AS order_supplier_id, s.name AS order_supplier
+     FROM inventory_movement m JOIN item i ON i.id = m.item_id
+     LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
+     LEFT JOIN purchase_order po ON po.id = pl.order_id
+     LEFT JOIN supplier s ON s.id = po.supplier_id
+     WHERE m.legal_entity_id = $1 AND m.id = ANY($2::uuid[])`,
     [entityId, ids]
   )).rows as Receipt[]).map((r) => [r.id, r]));
   for (const [index, line] of lines.entries()) {
@@ -57,6 +69,11 @@ export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines
     if (!receipt) return refusal('goods_receipt_other_company', `Line ${index + 1}: the goods receipt is not one of this company's`, { line: index + 1 });
     if (receipt.movement_type !== 'RECEIPT') {
       return refusal('goods_receipt_not_receipt', `Line ${index + 1}: ${receipt.movement_number} is not a goods receipt`, { line: index + 1, movement: receipt.movement_number });
+    }
+    if (supplierId && receipt.order_supplier_id && receipt.order_supplier_id !== supplierId) {
+      return refusal('goods_receipt_other_supplier',
+        `Line ${index + 1}: goods receipt ${receipt.movement_number} was received on order ${receipt.order_number} from ${receipt.order_supplier}`,
+        { line: index + 1, movement: receipt.movement_number, order: receipt.order_number ?? '', supplier: receipt.order_supplier ?? '' });
     }
     if (line.accountId !== setup!.grni_account_id) {
       return refusal('goods_receipt_wrong_account',
@@ -221,8 +238,11 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
       const setup = await grniAccount(pg, request.params.entityId);
       const rows = (await pg.query(
         `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, i.code AS item_code, i.name AS item_name,
-                m.quantity::text AS quantity, m.unit_cost::text AS unit_cost, m.value_change::text AS value
+                m.quantity::text AS quantity, m.unit_cost::text AS unit_cost, m.value_change::text AS value,
+                po.order_number, po.supplier_id AS order_supplier_id
          FROM inventory_movement m JOIN item i ON i.id = m.item_id
+         LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
+         LEFT JOIN purchase_order po ON po.id = pl.order_id
          WHERE m.legal_entity_id = $1 AND m.movement_type = 'RECEIPT'
            AND NOT EXISTS (SELECT 1 FROM ap_invoice_line l WHERE l.goods_receipt_id = m.id AND l.invoice_id IS DISTINCT FROM $2::uuid)
          ORDER BY m.movement_date, m.movement_number`,

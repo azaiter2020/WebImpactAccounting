@@ -239,10 +239,10 @@ export async function arApCashRoutes(fastify: any) {
   }
 
   /** Replies 400 and returns true when a line names a goods receipt it cannot invoice (see goods-receipt-matching.ts). */
-  async function refuseGoodsReceipts(kind: 'ar' | 'ap', entityId: string, reply: FastifyReply, lines: Array<z.infer<typeof InvoiceLineSchema>>): Promise<boolean> {
+  async function refuseGoodsReceipts(kind: 'ar' | 'ap', entityId: string, reply: FastifyReply, lines: Array<z.infer<typeof InvoiceLineSchema>>, supplierId: string | undefined): Promise<boolean> {
     const problem = kind === 'ar'
       ? (lines.some((l) => l.goodsReceiptId) ? refusal('goods_receipt_supplier_only', 'Only a supplier invoice line can name a goods receipt') : null)
-      : await goodsReceiptProblem(fastify.pg, entityId, lines);
+      : await goodsReceiptProblem(fastify.pg, entityId, lines, supplierId);
     if (!problem) return false;
     reply.code(400).send(problem);
     return true;
@@ -291,7 +291,7 @@ export async function arApCashRoutes(fastify: any) {
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
     if (await refuseInvoiceRecords(kind, request, reply, body)) return;
-    if (await refuseGoodsReceipts(kind, request.params.entityId, reply, body.lines)) return;
+    if (await refuseGoodsReceipts(kind, request.params.entityId, reply, body.lines, body.supplierId)) return;
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
@@ -351,7 +351,7 @@ export async function arApCashRoutes(fastify: any) {
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
     if (await refuseInvoiceRecords(kind, request, reply, body)) return;
-    if (await refuseGoodsReceipts(kind, request.params.entityId, reply, body.lines)) return;
+    if (await refuseGoodsReceipts(kind, request.params.entityId, reply, body.lines, body.supplierId)) return;
     return refusing(reply, async () => {
       const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);

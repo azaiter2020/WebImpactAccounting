@@ -5,6 +5,7 @@ import {
   invoiceRequest, invoiceTotals, listInvoices, listOpenInvoices, listSettlements, newInvoiceForm, newSettlementForm, noRate, postInvoice,
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
   type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
+  receiptsForSupplier,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -167,6 +168,22 @@ describe('matching supplier invoice lines to goods receipts', () => {
       { lineNumber: 1, description: null, quantity: '10.000000', unitPrice: '5.0000', taxAmount: '0.0000', lineTotal: '50.0000', accountId: 'grni', goodsReceiptId: 'grn-1', goodsReceiptNumber: 'GRN-1' },
     ] });
     expect(matched.lines[0]?.goodsReceiptId).toBe('grn-1');
+  });
+});
+
+describe('receipts a supplier can invoice', () => {
+  const receipt = (id: string, supplier: string | null): UnmatchedReceipt => ({
+    id, movement_number: id, movement_date: '2026-12-01', item_code: 'B', item_name: 'Box', quantity: '1', unit_cost: '1', value: '1',
+    order_number: supplier ? 'PO-' + id : null, order_supplier_id: supplier,
+  });
+  const all = [receipt('a', 's1'), receipt('b', 's2'), receipt('c', null)];
+
+  it('offers the supplier its own orders\' receipts and those received without an order', () => {
+    expect(receiptsForSupplier(all, 's1').map((r) => r.id)).toEqual(['a', 'c']);
+  });
+
+  it('offers every receipt until a supplier is chosen', () => {
+    expect(receiptsForSupplier(all, '')).toHaveLength(3);
   });
 });
 

@@ -14,7 +14,7 @@ import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
-  postInvoice, rateProblem, statedRate, updateInvoice,
+  postInvoice, rateProblem, receiptsForSupplier, statedRate, updateInvoice,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
@@ -235,7 +235,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const grniAccount = accounts.find((a) => a.id === grniAccountId);
   const receiptLabel = (r: UnmatchedReceipt) => tr('inv.receiptOption', {
     number: r.movement_number, date: r.movement_date, item: r.item_name, quantity: formatAmount(r.quantity, 4), cost: formatAmount(r.unit_cost),
-  });
+  }) + (r.order_number ? ` · ${tr('inv.receiptOrder', { order: r.order_number })}` : '');
+  const supplierReceipts = form ? receiptsForSupplier(receipts, form.partyId) : receipts;
   const detailReceipts = !!selected?.lines.some((l) => l.goodsReceiptNumber);
 
   return (
@@ -314,7 +315,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                             <td>
                               <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.receipt') })} value={line.goodsReceiptId} onChange={(e) => chooseReceipt(index, e.target.value)}>
                                 <option value="">{tr('inv.noReceipt')}</option>
-                                {receipts.map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
+                                {receipts.filter((r) => r.id === line.goodsReceiptId || supplierReceipts.includes(r)).map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
                               </select>
                             </td>
                           )}
