@@ -263,6 +263,26 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
     await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
   });
 
+  it('answers a test sent through the API with what happened, for its own company only', async () => {
+    const hook = await subscribe('Route test');
+    const send = (id: string, token = admin) => call(app, 'POST', `/integrations/webhooks/${id}/test`, { token, body: {} });
+    // The API's own transport refuses the local receiver (plain http on a private address). It says why, and records the attempt.
+    const sent = await send(hook.id);
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ delivered: false });
+    expect(String(sent.body.error)).toMatch(/https/);
+    const deliveries = (await call(app, 'GET', `/integrations/webhooks/${hook.id}/deliveries`, { token: admin })).body.deliveries;
+    expect(deliveries[0]).toMatchObject({ test: true, status: 'FAILED', attempts: 1 });
+
+    expect((await send(hook.id, otherAdmin)).status).toBe(404);
+    expect((await send(randomUUID())).body.code).toBe('webhook_not_found');
+    await data.owner.query('UPDATE webhook_subscription SET is_active = false, signing_secret = NULL WHERE id = $1', [hook.id]);
+    const unsigned = await send(hook.id);
+    expect(unsigned.status).toBe(409);
+    expect(unsigned.body.code).toBe('webhook_no_secret');
+    await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
+  });
+
   it('is for those who manage integrations only', async () => {
     const clerk = (await login(app, (await data.user('hooks-clerk', { tenant: T, role: 'ar_clerk' })).email)).accessToken;
     expect((await call(app, 'GET', '/integrations/webhooks', { token: clerk })).status).toBe(403);

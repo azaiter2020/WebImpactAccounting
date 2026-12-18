@@ -144,6 +144,10 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
   });
 
   it('runs no payroll until the company has its payroll accounts, of the right types', async () => {
+    const read = () => call(app, 'GET', path('payroll-accounts'), { token: auditorToken });
+    const unset = await read();
+    expect(unset.status).toBe(404);
+    expect(unset.body.code).toBe('payroll_accounts_not_set');
     const none = await run({});
     expect(none.status).toBe(422);
     expect(none.body.missingPayrollAccounts).toBe(true);
@@ -158,6 +162,8 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     const ok = await setAccounts();
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ wagesExpenseAccountId: acc.wages, netPayAccountId: acc.netPay });
+    // Whoever reads payroll sees the accounts it posts to.
+    expect((await read()).body).toMatchObject({ wagesExpenseAccountId: acc.wages, netPayAccountId: acc.netPay });
   });
 
   it('refuses another company\'s employee, an employee twice, deductions above gross, and other accounts', async () => {
