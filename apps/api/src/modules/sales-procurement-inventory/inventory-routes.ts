@@ -202,14 +202,18 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     // A receipt against a purchase order line: the company's line, for this item, with that much still to come.
     if (body.referenceType === 'purchase_order_line') {
       const line = (await fastify.pg.query(
-        `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.received_quantity::text AS received, o.order_number
+        `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.received_quantity::text AS received, o.order_number, o.status
            FROM purchase_order_line l JOIN purchase_order o ON o.id = l.order_id
           WHERE l.id = $1 AND o.legal_entity_id = $2
-          FOR UPDATE OF l`,
+          FOR UPDATE OF l, o`,
         [body.referenceId, entityId]
       )).rows[0];
       if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Purchase order line not found'));
       const where = { order: line.order_number, line: line.line_number };
+      if (line.status !== 'DRAFT') {
+        throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is received on it`,
+          { number: line.order_number, status: line.status }));
+      }
       if (line.item_id !== body.itemId) {
         throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
       }

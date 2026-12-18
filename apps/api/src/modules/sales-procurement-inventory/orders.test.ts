@@ -122,6 +122,30 @@ describe.skipIf(!integrationEnabled)('sales and purchase orders', () => {
       .toBe('supplier_not_found');
   });
 
+  it('cancels a standing order once; a purchase order with nothing received cannot be closed', async () => {
+    const order = await salesOrder({});
+    const cancel = (path: string, token = sales) => call(app, 'POST', `/entities/${T.entityId}/${path}`, { token, body: {} });
+    expect((await cancel(`sales-orders/${order.body.id}/cancel`, auditor)).status).toBe(403);
+    const done = await cancel(`sales-orders/${order.body.id}/cancel`);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ status: 'CANCELLED' });
+    const again = await cancel(`sales-orders/${order.body.id}/cancel`);
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'order_not_open', details: { status: 'CANCELLED' } });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${order.body.id}/close`, { token: sales, body: {} })).status).toBe(404);
+    expect((await cancel(`sales-orders/${randomUUID()}/cancel`)).body.code).toBe('order_not_found');
+
+    const po = await call(app, 'POST', `/entities/${T.entityId}/purchase-orders`, {
+      token: admin, body: { supplierId: supplier, orderNumber: 'PO-C', orderDate: '2026-12-11', currency: 'USD', idempotencyKey: randomUUID(), lines: [{ itemId: item, quantity: 1, unitPrice: 1 }] },
+    });
+    const close = await cancel(`purchase-orders/${po.body.id}/close`, admin);
+    expect(close.status).toBe(409);
+    expect(close.body).toMatchObject({ code: 'order_nothing_received', details: { number: 'PO-C' } });
+    expect((await cancel(`purchase-orders/${po.body.id}/cancel`, admin)).body.status).toBe('CANCELLED');
+    const lines = (await call(app, 'GET', `/entities/${T.entityId}/purchase-order-lines/to-receive`, { token: admin })).body.lines;
+    expect(lines.some((l: { order_number: string }) => l.order_number === 'PO-C')).toBe(false);
+  });
+
   it('lets only those allowed raise or read orders, and only in their own company', async () => {
     expect((await salesOrder({}, auditor)).status).toBe(403);
     expect((await call(app, 'GET', `/entities/${T.entityId}/purchase-orders`, { token: sales })).status).toBe(403);

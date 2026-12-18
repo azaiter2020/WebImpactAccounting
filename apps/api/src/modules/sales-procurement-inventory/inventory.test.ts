@@ -300,5 +300,18 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     const movements = (await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${nut.body.id}`, { token })).body.movements;
     expect(movements.map((m: Record<string, unknown>) => m['order_number'])).toEqual(['PO-NUT', 'PO-NUT']);
   });
+
+  it('closes a partly received purchase order, after which nothing more is received on it', async () => {
+    const order = (await data.owner.query("SELECT id FROM purchase_order WHERE order_number = 'PO-NUT'")).rows[0].id;
+    const boltLine = (await data.owner.query('SELECT id FROM purchase_order_line WHERE order_id = $1 AND line_number = 2', [order])).rows[0].id;
+    const cancel = await call(app, 'POST', `/entities/${T.entityId}/purchase-orders/${order}/cancel`, { token, body: {} });
+    expect(cancel.status).toBe(409);
+    expect(cancel.body).toMatchObject({ code: 'order_partly_received', details: { number: 'PO-NUT' } });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/purchase-orders/${order}/close`, { token, body: {} })).body.status).toBe('CLOSED');
+    expect((await call(app, 'GET', `/entities/${T.entityId}/purchase-order-lines/to-receive`, { token })).body.lines).toEqual([]);
+    const late = await move({ movementType: 'RECEIPT', movementDate: '2026-12-10', quantity: 1, unitCost: 1, referenceType: 'purchase_order_line', referenceId: boltLine });
+    expect(late.status).toBe(409);
+    expect(late.body).toMatchObject({ code: 'order_not_open', details: { number: 'PO-NUT', status: 'CLOSED' } });
+  });
 });
 

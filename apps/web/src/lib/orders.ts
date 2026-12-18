@@ -73,6 +73,19 @@ export async function createOrder(token: string | null, entityId: string, kind: 
   return response.json();
 }
 
+/** Stop a standing order: 'cancel' (nothing received) or, for a purchase order partly received, 'close'. */
+export async function endOrder(token: string | null, entityId: string, kind: Kind, id: string, action: 'cancel' | 'close', fetcher: Fetch = fetch): Promise<{ status: string }> {
+  const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}/${action}`, { method: 'POST', headers: headers(token, true), body: '{}' });
+  if (!response.ok) throw await readApiError(response, action === 'cancel' ? 'Unable to cancel the order' : 'Unable to close the order');
+  return response.json();
+}
+
+/** How a standing order can be stopped: a purchase order with goods received is closed, any other is cancelled. Null once stopped. */
+export function endAction(order: OrderDetail, kind: Kind): 'cancel' | 'close' | null {
+  if (order.status !== 'DRAFT') return null;
+  return kind === 'ap' && order.lines.some((l) => Number(l.received_quantity ?? 0) > 0) ? 'close' : 'cancel';
+}
+
 /** The company's items, active first by code (inactive ones stay for reading old orders). */
 export async function listOrderItems(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderItem[]> {
   const items = (await read<{ items: OrderItem[] }>(`${base(entityId)}/items`, token, 'Unable to load the items', fetcher)).items ?? [];

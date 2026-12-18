@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOrder, getOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderForm } from './orders';
+import { createOrder, endAction, endOrder, getOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
 
 const filled = (change: Partial<OrderForm> = {}): OrderForm => ({
   ...newOrderForm('2026-12-17', 'USD'),
@@ -79,5 +79,27 @@ describe('order API calls', () => {
   it('carries the refusal code of a failed save', async () => {
     const fetcher = vi.fn(async () => json({ error: 'Order SO-1 already exists', code: 'order_number_taken', details: { number: 'SO-1' } }, 409));
     await expect(createOrder('t', 'e1', 'ar', {}, fetcher as unknown as typeof fetch)).rejects.toMatchObject({ code: 'order_number_taken' });
+  });
+});
+
+describe('stopping an order', () => {
+  const order = (status: string, received: string[]): OrderDetail => ({
+    id: 'o1', order_number: 'PO-1', order_date: '2026-12-01', currency: 'USD', subtotal: '0', tax_amount: '0', total_amount: '0', status,
+    party_id: 'p', party_name: 'P',
+    lines: received.map((r, i) => ({ line_number: i + 1, item_id: 'i', item_code: 'I', item_name: 'I', warehouse_id: null, quantity: '2', unit_price: '1',
+      discount_amount: '0', tax_amount: '0', line_total: '2', received_quantity: r })),
+  });
+
+  it('cancels an order with nothing received and closes a purchase order partly received', () => {
+    expect(endAction(order('DRAFT', ['0.000000']), 'ap')).toBe('cancel');
+    expect(endAction(order('DRAFT', ['0.000000', '1.000000']), 'ap')).toBe('close');
+    expect(endAction(order('DRAFT', []), 'ar')).toBe('cancel');
+    expect(endAction(order('CLOSED', ['1']), 'ap')).toBeNull();
+  });
+
+  it('posts to the order\'s cancel or close address', async () => {
+    const fetcher = vi.fn(async () => new globalThis.Response(JSON.stringify({ status: 'CLOSED' }), { status: 200 }));
+    expect(await endOrder('t', 'e1', 'ap', 'o1', 'close', fetcher as unknown as typeof fetch)).toEqual({ status: 'CLOSED' });
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/purchase-orders/o1/close', expect.objectContaining({ method: 'POST' }));
   });
 });

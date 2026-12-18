@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
@@ -193,6 +194,40 @@ export async function orderRoutes(fastify: FastifyInstance) {
       );
       return { ...header.rows[0], lines: lines.rows };
     });
+
+    // Cancel a standing order no longer wanted (a purchase order only while nothing has been received against it);
+    // close a purchase order partly received that expects nothing more. The reply goes out after the transaction.
+    for (const action of kind === 'purchase' ? (['cancel', 'close'] as const) : (['cancel'] as const)) {
+      fastify.post(`/entities/:entityId/${k.path}/:orderId/${action}`, {
+        preHandler: [requireEntityContext, requirePermission(k.create)],
+      }, async (request: FastifyRequest, reply: FastifyReply) => {
+        const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
+        const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+          const order = (await client.query(`SELECT id, order_number, status FROM ${k.table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
+            [orderId, entityId])).rows[0] as { id: string; order_number: string; status: string } | undefined;
+          if (!order) return { status: 404, body: refusal('order_not_found', 'Order not found') };
+          const number = order.order_number;
+          if (order.status !== 'DRAFT') {
+            return { status: 409, body: refusal('order_not_open', `Order ${number} is ${order.status.toLowerCase()} already`, { number, status: order.status }) };
+          }
+          if (kind === 'purchase') {
+            const received = (await client.query(
+              'SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1', [orderId]
+            )).rows[0].any as boolean;
+            if (action === 'cancel' && received) {
+              return { status: 409, body: refusal('order_partly_received', `Goods were received on order ${number}: close it instead of cancelling`, { number }) };
+            }
+            if (action === 'close' && !received) {
+              return { status: 409, body: refusal('order_nothing_received', `Nothing was received on order ${number}: cancel it instead of closing`, { number }) };
+            }
+          }
+          const status = action === 'cancel' ? 'CANCELLED' : 'CLOSED';
+          await client.query(`UPDATE ${k.table} SET status = $2, updated_at = now() WHERE id = $1`, [orderId, status]);
+          return { status: 200, body: { id: orderId, order_number: number, status } };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      });
+    }
   }
 
   // Purchase order lines with goods still to come: what a receipt can be recorded against.
@@ -209,7 +244,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
          JOIN purchase_order o ON o.id = l.order_id
          JOIN supplier s ON s.id = o.supplier_id
          JOIN item i ON i.id = l.item_id
-        WHERE o.legal_entity_id = $1 AND l.received_quantity < l.quantity
+        WHERE o.legal_entity_id = $1 AND o.status = 'DRAFT' AND l.received_quantity < l.quantity
         ORDER BY o.order_date, o.order_number, l.line_number
         LIMIT 500`,
       [entityId]

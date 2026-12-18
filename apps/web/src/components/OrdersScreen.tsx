@@ -17,7 +17,7 @@ import { listParties, type Kind, type Party } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import {
-  createOrder, emptyOrderLine, getOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
+  createOrder, emptyOrderLine, endAction, endOrder, getOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
   type Order, type OrderDetail, type OrderForm, type OrderItem, type OrderLineForm,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
@@ -43,6 +43,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<OrderDetail | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -61,6 +62,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
 
   async function open(id: string) {
     setError('');
+    setConfirmEnd(false);
     try {
       setSelected(await getOrder(token, entityId, kind, id));
     } catch (e) {
@@ -111,6 +113,25 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     }
   }
 
+  async function stop(order: OrderDetail, action: 'cancel' | 'close') {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await endOrder(token, entityId, kind, order.id, action);
+      setNotice(tr(action === 'cancel' ? 'ord.cancelled' : 'ord.closed', { number: order.order_number }));
+      setOrders(await listOrders(token, entityId, kind));
+      await open(order.id);
+    } catch (e) {
+      setError(errorText(e, tr, action === 'cancel' ? 'Unable to cancel the order' : 'Unable to close the order'));
+    } finally {
+      setBusy(false);
+      setConfirmEnd(false);
+    }
+  }
+
+  const statusTone = (status: string) => (status === 'CANCELLED' ? 'tone-danger' : status === 'CLOSED' ? 'tone-success' : 'tone-info');
+  const ending = selected && canCreate ? endAction(selected, kind) : null;
   const statusLabel = (status: string) => (hasMessage(`ord.status.${status}`) ? tr(`ord.status.${status}` as Parameters<typeof tr>[0]) : status);
   const warehouseName = (id: string | null) => {
     const w = warehouses.find((x) => x.id === id);
@@ -276,6 +297,21 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               </table>
             </div>
             {kind === 'ap' && <p className="muted">{tr('ord.ap.receiveHint')} <Link href="/inventory">{tr('ord.ap.receiveLink')}</Link>.</p>}
+            {ending && (
+              <div className="actions">
+                {confirmEnd ? (
+                  <>
+                    <span className="warning-text">{tr(ending === 'cancel' ? 'ord.confirmCancel' : 'ord.confirmClose', { number: selected.order_number })}</span>
+                    <button className={ending === 'cancel' ? 'button danger' : 'button'} type="button" disabled={busy} onClick={() => void stop(selected, ending)}>
+                      {tr(ending === 'cancel' ? 'ord.cancelIt' : 'ord.closeIt')}
+                    </button>
+                    <button className="button secondary" type="button" onClick={() => setConfirmEnd(false)}>{tr('ord.keepIt')}</button>
+                  </>
+                ) : (
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmEnd(true)}>{tr(ending === 'cancel' ? 'ord.cancel' : 'ord.close')}</button>
+                )}
+              </div>
+            )}
             <RecordHistory token={token} subjectType={kind === 'ar' ? 'sales_order' : 'purchase_order'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>
         )}
@@ -315,7 +351,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                       <td><strong className="cell-title">{o.order_number}</strong></td>
                       <td>{o.party_name}</td>
                       <td className="number">{formatAmount(o.total_amount)} {o.currency}</td>
-                      <td><span className="state tone-neutral">{statusLabel(o.status)}</span></td>
+                      <td><span className={`state ${statusTone(o.status)}`}>{statusLabel(o.status)}</span></td>
                       <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(o.id)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
