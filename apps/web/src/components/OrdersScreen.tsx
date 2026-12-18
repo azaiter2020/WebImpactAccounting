@@ -17,7 +17,7 @@ import { listParties, type Kind, type Party } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import {
-  createOrder, emptyOrderLine, endAction, endOrder, getOrder, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
+  createOrder, emptyOrderLine, endAction, endOrder, getOrder, leftToInvoice, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
   type Order, type OrderDetail, type OrderForm, type OrderItem, type OrderLineForm,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
@@ -295,6 +295,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                     {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
                     <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
                     {kind === 'ap' && <th className="number">{tr('ord.received')}</th>}
+                    {kind === 'ar' && <th className="number">{tr('ord.invoiced')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -306,12 +307,18 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                       {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
                       <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
                       {kind === 'ap' && <td className="number">{formatAmount(l.received_quantity ?? '0', 4)}</td>}
+                      {kind === 'ar' && <td className="number">{formatAmount(l.invoiced_quantity ?? '0', 4)}</td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             {kind === 'ap' && <p className="muted">{tr('ord.ap.receiveHint')} <Link href="/inventory">{tr('ord.ap.receiveLink')}</Link>.</p>}
+            {kind === 'ar' && selected.status === 'DRAFT' && can(access, 'createArInvoice') && selected.lines.some((l) => leftToInvoice(l) > BigInt(0)) && (
+              <div className="actions">
+                <Link className="button" href={`/ar/invoices?fromOrder=${encodeURIComponent(selected.id)}`}>{tr('ord.invoiceIt')}</Link>
+              </div>
+            )}
             {ending && (
               <div className="actions">
                 {ending === 'cancel' && !confirmEnd && !form && (

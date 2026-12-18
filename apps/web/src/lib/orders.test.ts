@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOrder, endAction, endOrder, getOrder, orderEditForm, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
+import { createOrder, endAction, endOrder, getOrder, invoiceFromOrder, leftToInvoice, orderEditForm, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
+import { invoiceRequest } from './ar-ap';
 
 const filled = (change: Partial<OrderForm> = {}): OrderForm => ({
   ...newOrderForm('2026-12-17', 'USD'),
@@ -121,5 +122,40 @@ describe('changing an order', () => {
     const fetcher = vi.fn(async () => new globalThis.Response(JSON.stringify({ id: 'o1', order_number: 'SO-9' }), { status: 200 }));
     await updateOrder('t', 'e1', 'ar', 'o1', { orderNumber: 'SO-9' }, fetcher as unknown as typeof fetch);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/sales-orders/o1', expect.objectContaining({ method: 'PUT' }));
+  });
+});
+
+describe('invoicing a sales order', () => {
+  const order = (lines: Array<Partial<OrderDetail['lines'][number]>>): OrderDetail => ({
+    id: 'o1', order_number: 'SO-1', order_date: '2026-12-01', currency: 'USD', subtotal: '0', tax_amount: '0', total_amount: '0', status: 'DRAFT',
+    party_id: 'c1', party_name: 'C',
+    lines: lines.map((l, i) => ({ line_number: i + 1, item_id: 'i', item_code: 'BOX', item_name: 'Box', warehouse_id: null, quantity: '5.000000', unit_price: '10.0000',
+      discount_amount: '0.0000', tax_amount: '0.0000', line_total: '50.0000', invoiced_quantity: '0.000000', sales_account_id: 'rev', id: `l${i + 1}`, ...l })),
+  });
+
+  it('bills what is left of each line at its net price, with its share of the tax', () => {
+    // 5 at 10 less 5 discount = 45 net, tax 2; 3 of 5 already invoiced.
+    const { form, inexact } = invoiceFromOrder(order([
+      { discount_amount: '5.0000', tax_amount: '2.0000', line_total: '47.0000', invoiced_quantity: '3.000000' },
+      { invoiced_quantity: '5.000000' },
+    ]), '2026-12-18');
+    expect(inexact).toBe(false);
+    expect(form).toMatchObject({ partyId: 'c1', currency: 'USD', invoiceDate: '2026-12-18' });
+    expect(form.lines).toEqual([
+      { description: 'BOX Box', quantity: '2', unitPrice: '9', taxAmount: '0.8', accountId: 'rev', goodsReceiptId: '', salesOrderLineId: 'l1' },
+    ]);
+    expect(invoiceRequest({ ...form, invoiceNumber: 'I-1' }, 'ar', [{ id: 'c1', code: 'C', name: 'C', currency: 'USD', account_id: 'ar', is_active: true }], 'USD', 'k').lines[0])
+      .toMatchObject({ quantity: 2, unitPrice: 9, salesOrderLineId: 'l1' });
+  });
+
+  it('says when a discounted price had to be rounded', () => {
+    const { form, inexact } = invoiceFromOrder(order([{ quantity: '3.000000', line_total: '10.0000' }]), '2026-12-18');
+    expect(inexact).toBe(true);
+    expect(form.lines[0]!.unitPrice).toBe('3.3333');
+  });
+
+  it('knows what is left to invoice', () => {
+    expect(leftToInvoice(order([{ invoiced_quantity: '1.5' }]).lines[0]!)).toBe(BigInt(3_500_000));
+    expect(leftToInvoice(order([{ invoiced_quantity: '9' }]).lines[0]!)).toBe(BigInt(0));
   });
 });

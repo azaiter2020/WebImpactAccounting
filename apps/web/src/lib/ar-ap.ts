@@ -59,7 +59,9 @@ export type Invoice = {
 export type InvoiceDetail = Invoice & {
   lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string;
     /** A supplier invoice line matched to a goods receipt. */
-    goodsReceiptId?: string; goodsReceiptNumber?: string | null }>;
+    goodsReceiptId?: string; goodsReceiptNumber?: string | null;
+    /** A customer invoice line billing a sales order line. */
+    salesOrderLineId?: string; salesOrderNumber?: string | null }>;
   settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string }>;
 };
 
@@ -260,8 +262,13 @@ export function rateProblem(field: RateField, currency: string, baseCurrency: st
 
 // ---------- Invoice form ----------
 
-/** goodsReceiptId: '' for a line not matched to a goods receipt (supplier invoices only). */
-export type InvoiceLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string };
+/**
+ * goodsReceiptId: '' for a line not matched to a goods receipt (supplier invoices only).
+ * salesOrderLineId: the sales order line a customer invoice line bills, if any.
+ */
+export type InvoiceLineForm = {
+  description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string; salesOrderLineId?: string;
+};
 export type InvoiceForm = {
   partyId: string;
   invoiceNumber: string;
@@ -386,6 +393,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       taxAmount: Number(l.taxAmount) === 0 ? '' : plainDecimal(l.taxAmount),
       accountId: l.accountId,
       goodsReceiptId: l.goodsReceiptId ?? '',
+      ...(l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
     })),
   };
 }
@@ -415,6 +423,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       taxAmount: Number(amountString(parseAmount(l.taxAmount)!)),
       accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
+      ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
     })),
     ...statedRate(form.rate, form.currency, baseCurrency),
   };

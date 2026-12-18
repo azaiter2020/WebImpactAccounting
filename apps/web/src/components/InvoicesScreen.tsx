@@ -18,6 +18,7 @@ import {
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
+import { getOrder, invoiceFromOrder } from '../lib/orders';
 import { invoicePrintHref } from '../lib/invoice-print';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
@@ -63,6 +64,26 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   /** Supplier invoices: goods receipts a line can be matched to, and the GRNI account it is then coded to. */
   const [receipts, setReceipts] = useState<UnmatchedReceipt[]>([]);
   const [grniAccountId, setGrniAccountId] = useState<string | null>(null);
+  /** Customer invoices: the sales order the form bills, when opened from one. */
+  const [billing, setBilling] = useState<{ number: string; inexact: boolean } | null>(null);
+
+  // Opened from a sales order (/ar/invoices?fromOrder=<id>): the form starts with what is left to invoice on it.
+  useEffect(() => {
+    if (kind !== 'ar' || !token || !entityId || !allowed.create) return;
+    const orderId = new globalThis.URLSearchParams(globalThis.location.search).get('fromOrder');
+    if (!orderId) return;
+    let current = true;
+    getOrder(token, entityId, 'ar', orderId).then((order) => {
+      if (!current) return;
+      const { form: filled, inexact } = invoiceFromOrder(order, localToday(new Date()));
+      setForm(filled);
+      setEditingId(null);
+      setSubmitted(false);
+      setBilling({ number: order.order_number, inexact });
+      globalThis.history.replaceState(null, '', globalThis.location.pathname);
+    }, (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the order')); });
+    return () => { current = false; };
+  }, [kind, token, entityId, allowed.create, tr]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -160,6 +181,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         : tr('inv.savedNew', { number: saved.invoice_number, who: tr(allowed.post ? 'inv.anotherUser' : 'inv.anApprover') }));
       setForm(null);
       setEditingId(null);
+      setBilling(null);
       setSubmitted(false);
       setFormKey(newKey());
       await reload();
@@ -184,6 +206,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   function closeForm() {
     setForm(null);
     setEditingId(null);
+    setBilling(null);
   }
 
   async function remove(invoice: InvoiceDetail) {
@@ -238,6 +261,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   }) + (r.order_number ? ` · ${tr('inv.receiptOrder', { order: r.order_number })}` : '');
   const supplierReceipts = form ? receiptsForSupplier(receipts, form.partyId) : receipts;
   const detailReceipts = !!selected?.lines.some((l) => l.goodsReceiptNumber);
+  const detailOrders = !!selected?.lines.some((l) => l.salesOrderNumber);
 
   return (
     <div className="shell">
@@ -261,6 +285,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         {form && totals && (
           <section className="panel">
             <h2>{editingId ? tr('inv.editTitle', { number: form.invoiceNumber }) : tr(`inv.${kind}.newTitle`)}</h2>
+            {billing && !editingId && (
+              <p className="muted">
+                {tr('inv.fromOrder', { order: billing.number })}{billing.inexact ? ` ${tr('inv.fromOrderRounded')}` : ''}
+              </p>
+            )}
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="inv-party">{tr(`inv.${kind}.party`)}</label>
@@ -407,13 +436,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailReceipts && <th>{tr('inv.receipt')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
                       <td>{l.lineNumber}</td><td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
                       <td className="number">{formatAmount(l.unitPrice)}</td><td className="number">{formatAmount(l.taxAmount)}</td>
-                      <td>{accountName(l.accountId)}</td>{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
+                      <td>{accountName(l.accountId)}</td>{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                     </tr>
                   ))}
                 </tbody>

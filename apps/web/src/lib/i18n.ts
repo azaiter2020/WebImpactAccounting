@@ -3918,6 +3918,19 @@ const en = {
   'err.warehouse_code_taken': 'A warehouse with code {code} already exists.',
   'err.warehouse_has_stock': 'Warehouse {warehouse} still holds stock of {count} item(s): move or count it out first.',
   'err.negative_stock_unsupported': 'Stock cannot go below zero in any warehouse: issues are costed at the average of what is on hand.',
+  'inv.fromOrder': 'Billing order {order}: what is still to invoice on it, at its net prices. Each line stays tied to its order line.',
+  'inv.fromOrderRounded': 'A discounted price did not divide exactly, so it was rounded to 4 decimals: check the total.',
+  'inv.order': 'Order',
+  'ord.invoiced': 'Invoiced',
+  'ord.invoiceIt': 'Invoice this order',
+  'err.sales_order_over_invoiced': 'Line {line}: order {order} line {orderLine} has only {remaining} left to invoice.',
+  'err.sales_order_other_customer': 'Line {line}: order {order} is another customer’s.',
+  'err.sales_order_other_currency': 'Line {line}: order {order} is in {currency}.',
+  'err.sales_order_line_repeated': 'Line {line} bills an order line another line of this invoice already bills.',
+  'err.sales_order_customer_only': 'Only a customer invoice line can bill a sales order line.',
+  'err.order_partly_invoiced': 'Order {number} is invoiced: close it instead of cancelling.',
+  'err.order_nothing_invoiced': 'Nothing is invoiced on order {number}: cancel it instead of closing.',
+  'err.order_invoiced_fixed': 'Order {number} is invoiced: it can no longer change.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7793,6 +7806,19 @@ const ar: Record<MessageKey, string> = {
   'err.warehouse_code_taken': 'يوجد مخزن بالرمز {code} مسبقًا.',
   'err.warehouse_has_stock': 'لا يزال المخزن {warehouse} يحتوي على مخزون من {count} صنف: انقله أو اجرده أولًا.',
   'err.negative_stock_unsupported': 'لا يمكن أن يقل المخزون عن الصفر في أي مخزن: يُحتسب الصرف بمتوسط تكلفة الموجود.',
+  'inv.fromOrder': 'فوترة الأمر {order}: ما بقي منه دون فوترة، بأسعاره الصافية. يبقى كل سطر مرتبطًا بسطر الأمر.',
+  'inv.fromOrderRounded': 'لم يُقسم سعر بعد الخصم بدقة فقُرّب إلى 4 منازل عشرية: تحقق من المجموع.',
+  'inv.order': 'الأمر',
+  'ord.invoiced': 'المفوتر',
+  'ord.invoiceIt': 'فوترة هذا الأمر',
+  'err.sales_order_over_invoiced': 'السطر {line}: المتبقي للفوترة في السطر {orderLine} من الأمر {order} هو {remaining} فقط.',
+  'err.sales_order_other_customer': 'السطر {line}: الأمر {order} لعميل آخر.',
+  'err.sales_order_other_currency': 'السطر {line}: الأمر {order} بعملة {currency}.',
+  'err.sales_order_line_repeated': 'السطر {line} يفوتر سطر أمر يفوتره سطر آخر في هذه الفاتورة.',
+  'err.sales_order_customer_only': 'لا يفوتر سطر أمر البيع إلا سطر فاتورة عميل.',
+  'err.order_partly_invoiced': 'الأمر {number} مفوتر: أغلقه بدل إلغائه.',
+  'err.order_nothing_invoiced': 'لم يُفوتر شيء من الأمر {number}: ألغه بدل إغلاقه.',
+  'err.order_invoiced_fixed': 'الأمر {number} مفوتر: لم يعد بالإمكان تعديله.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

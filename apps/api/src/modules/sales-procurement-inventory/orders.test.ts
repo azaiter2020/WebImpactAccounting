@@ -153,7 +153,7 @@ describe.skipIf(!integrationEnabled)('sales and purchase orders', () => {
     const again = await cancel(`sales-orders/${order.body.id}/cancel`);
     expect(again.status).toBe(409);
     expect(again.body).toMatchObject({ code: 'order_not_open', details: { status: 'CANCELLED' } });
-    expect((await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${order.body.id}/close`, { token: sales, body: {} })).status).toBe(404);
+    expect((await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${order.body.id}/close`, { token: sales, body: {} })).body.code).toBe('order_not_open');
     expect((await cancel(`sales-orders/${randomUUID()}/cancel`)).body.code).toBe('order_not_found');
 
     const po = await call(app, 'POST', `/entities/${T.entityId}/purchase-orders`, {

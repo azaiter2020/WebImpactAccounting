@@ -9,7 +9,7 @@
 import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
-import type { Kind } from './ar-ap';
+import { newInvoiceForm, type InvoiceForm, type Kind } from './ar-ap';
 
 type Fetch = typeof fetch;
 
@@ -39,6 +39,10 @@ export type OrderLine = {
   line_total: string;
   /** Purchase orders: how much has been received against the line so far. */
   received_quantity?: string;
+  /** The line's id (both kinds); sales orders: what invoices (drafts included) bill of it, and the item's sales account. */
+  id?: string;
+  invoiced_quantity?: string;
+  sales_account_id?: string | null;
 };
 
 export type OrderDetail = Order & { lines: OrderLine[] };
@@ -105,6 +109,66 @@ export function orderEditForm(order: OrderDetail): OrderForm {
   };
 }
 
+const Q = BigInt(1_000_000);
+/** A stored quantity (up to 6 decimals) in millionths; anything else is null. */
+function millionths(text: string | null | undefined): bigint | null {
+  const match = /^(\d+)(?:\.(\d{0,6}))?$/.exec(String(text ?? '0').trim());
+  return match ? BigInt(match[1]!) * Q + BigInt((match[2] ?? '').padEnd(6, '0') || '0') : null;
+}
+const quantityText = (m: bigint) => {
+  const fraction = (m % Q).toString().padStart(6, '0').replace(/0+$/, '');
+  return `${m / Q}${fraction ? `.${fraction}` : ''}`;
+};
+
+/** What of a sales order line is still to invoice, in millionths. */
+export function leftToInvoice(line: OrderLine): bigint {
+  const left = (millionths(line.quantity) ?? BigInt(0)) - (millionths(line.invoiced_quantity) ?? BigInt(0));
+  return left > BigInt(0) ? left : BigInt(0);
+}
+
+/**
+ * A customer invoice form billing what is left of a sales order: each line's
+ * remaining quantity at its net unit price (the discount spread over the
+ * quantity) and its share of the tax, coded to the item's sales account.
+ * inexact: a net price that does not divide to 4 decimals was rounded, so the
+ * invoice can differ from the order by a fraction.
+ */
+export function invoiceFromOrder(order: OrderDetail, today: string): { form: InvoiceForm; inexact: boolean } {
+  let inexact = false;
+  const lines = order.lines.flatMap((l) => {
+    const left = leftToInvoice(l);
+    const ordered = millionths(l.quantity);
+    const net = parseAmount(subtract(l.line_total, l.tax_amount));
+    const tax = parseAmount(trim4(l.tax_amount));
+    if (left === BigInt(0) || !ordered || net === null || tax === null || !l.id) return [];
+    // net and tax are ten-thousandths; quantities millionths. price = net / ordered; tax share = tax x left / ordered.
+    const half = ordered / BigInt(2);
+    if ((net * Q) % ordered !== BigInt(0)) inexact = true;
+    const price = (net * Q + half) / ordered;
+    const share = (tax * left + half) / ordered;
+    return [{
+      description: `${l.item_code} ${l.item_name}`,
+      quantity: quantityText(left),
+      unitPrice: amountString(price),
+      taxAmount: share === BigInt(0) ? '' : amountString(share),
+      accountId: l.sales_account_id ?? '',
+      goodsReceiptId: '',
+      salesOrderLineId: l.id,
+    }];
+  });
+  return { form: { ...newInvoiceForm(today, order.currency.trim()), partyId: order.party_id, lines }, inexact };
+}
+
+/** A stored amount cut to the 4 decimals parseAmount reads ('12.3400' stays; NUMERIC(19,4) never has more). */
+function trim4(value: string): string {
+  const [whole, fraction = ''] = String(value).split('.');
+  return fraction ? `${whole}.${fraction.slice(0, 4)}` : String(whole);
+}
+/** a - b for stored 4-decimal amounts, exactly. */
+function subtract(a: string, b: string): string {
+  return amountString((parseAmount(trim4(a)) ?? BigInt(0)) - (parseAmount(trim4(b)) ?? BigInt(0)));
+}
+
 /** Stop a standing order: 'cancel' (nothing received) or, for a purchase order partly received, 'close'. */
 export async function endOrder(token: string | null, entityId: string, kind: Kind, id: string, action: 'cancel' | 'close', fetcher: Fetch = fetch): Promise<{ status: string }> {
   const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}/${action}`, { method: 'POST', headers: headers(token, true), body: '{}' });
@@ -115,7 +179,10 @@ export async function endOrder(token: string | null, entityId: string, kind: Kin
 /** How a standing order can be stopped: a purchase order with goods received is closed, any other is cancelled. Null once stopped. */
 export function endAction(order: OrderDetail, kind: Kind): 'cancel' | 'close' | null {
   if (order.status !== 'DRAFT') return null;
-  return kind === 'ap' && order.lines.some((l) => Number(l.received_quantity ?? 0) > 0) ? 'close' : 'cancel';
+  const started = kind === 'ap'
+    ? order.lines.some((l) => Number(l.received_quantity ?? 0) > 0)
+    : order.lines.some((l) => Number(l.invoiced_quantity ?? 0) > 0);
+  return started ? 'close' : 'cancel';
 }
 
 /** The company's items, active first by code (inactive ones stay for reading old orders). */

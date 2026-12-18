@@ -154,7 +154,8 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
           `SELECT line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount} AS account_id,
                   ${kind === 'ap'
                     ? 'goods_receipt_id, (SELECT movement_number FROM inventory_movement m WHERE m.id = goods_receipt_id) AS goods_receipt_number'
-                    : 'NULL::uuid AS goods_receipt_id, NULL::text AS goods_receipt_number'}
+                    : `NULL::uuid AS goods_receipt_id, NULL::text AS goods_receipt_number, sales_order_line_id,
+                       (SELECT o.order_number FROM sales_order_line sl JOIN sales_order o ON o.id = sl.order_id WHERE sl.id = sales_order_line_id) AS sales_order_number`}
            FROM ${s.invoice}_line WHERE invoice_id = $1 ORDER BY line_number`,
           [id]
         )).rows;
@@ -170,6 +171,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),
             taxAmount: text(l.tax_amount), lineTotal: text(l.line_total), accountId: l.account_id,
             ...(l.goods_receipt_id ? { goodsReceiptId: l.goods_receipt_id, goodsReceiptNumber: l.goods_receipt_number } : {}),
+            ...(l.sales_order_line_id ? { salesOrderLineId: l.sales_order_line_id, salesOrderNumber: l.sales_order_number } : {}),
           })),
           settlements: settlements.map((d: any) => ({
             id: d.id, number: d.number, date: day(d.date), amount: text(d.amount), settledFunc: text(d.settled_func), realizedFx: text(d.realized_fx),

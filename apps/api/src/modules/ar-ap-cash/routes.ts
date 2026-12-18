@@ -14,6 +14,7 @@ import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type Po
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
 import { goodsReceiptProblem, goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
+import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
 import { refusal } from '../../utils/refusal.js';
@@ -46,6 +47,8 @@ const InvoiceLineSchema = z.object({
   accountId: z.string().uuid(),
   /** A supplier invoice line: the goods receipt it invoices, in full (its account is then goods received not invoiced). */
   goodsReceiptId: z.string().uuid().optional(),
+  /** A customer invoice line: the sales order line it bills (see sales-order-invoicing.ts). */
+  salesOrderLineId: z.string().uuid().optional(),
 });
 
 const ArInvoiceSchema = z.object({
@@ -242,7 +245,9 @@ export async function arApCashRoutes(fastify: any) {
   async function refuseGoodsReceipts(kind: 'ar' | 'ap', entityId: string, reply: FastifyReply, lines: Array<z.infer<typeof InvoiceLineSchema>>, supplierId: string | undefined): Promise<boolean> {
     const problem = kind === 'ar'
       ? (lines.some((l) => l.goodsReceiptId) ? refusal('goods_receipt_supplier_only', 'Only a supplier invoice line can name a goods receipt') : null)
-      : await goodsReceiptProblem(fastify.pg, entityId, lines, supplierId);
+      : lines.some((l) => l.salesOrderLineId)
+        ? refusal('sales_order_customer_only', 'Only a customer invoice line can name a sales order line')
+        : await goodsReceiptProblem(fastify.pg, entityId, lines, supplierId);
     if (!problem) return false;
     reply.code(400).send(problem);
     return true;
@@ -259,13 +264,13 @@ export async function arApCashRoutes(fastify: any) {
       await client.query(
         `INSERT INTO ${table}_line (
           invoice_id, line_number, description, quantity, unit_price,
-          tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id' : 'expense_account_id, goods_receipt_id'}
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${kind === 'ar' ? '' : ',$10'})`,
+          tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
           invoiceId, index + 1, line.description || null, line.quantity,
           line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
           Money.toString(lineAmounts[index]!.total), line.accountId,
-          ...(kind === 'ar' ? [] : [line.goodsReceiptId ?? null]),
+          kind === 'ar' ? line.salesOrderLineId ?? null : line.goodsReceiptId ?? null,
         ]
       );
     }
@@ -304,6 +309,7 @@ export async function arApCashRoutes(fastify: any) {
         );
         if (existing.rows.length > 0) return existing.rows[0];
         await lockReceipts(client, request.params.entityId, null, receiptIds(body.lines));
+        if (kind === 'ar') await lockSalesOrderLines(client, request.params.entityId, null, body.customerId, body.currency, body.lines);
         const header = kind === 'ar'
           ? await client.query(
             `INSERT INTO ar_invoice (
@@ -359,6 +365,7 @@ export async function arApCashRoutes(fastify: any) {
       await fastify.pg.transaction(async (client: any) => {
         await lockDraftInvoice(client, kind, request);
         await lockReceipts(client, request.params.entityId, request.params.id, receiptIds(body.lines));
+        if (kind === 'ar') await lockSalesOrderLines(client, request.params.entityId, request.params.id, body.customerId, body.currency, body.lines);
         await client.query(
           `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = $3, invoice_date = $4, due_date = $5,
              currency = $6, subtotal = $7, tax_amount = $8, total_amount = $9, tax_account_id = $10,

@@ -9,6 +9,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { salesOrderInvoiced } from '../ar-ap-cash/sales-order-invoicing.js';
 
 /**
  * Sales and purchase orders: drafts recording what was ordered, from or for
@@ -88,9 +89,15 @@ async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, ent
 }
 
 export async function orderRoutes(fastify: FastifyInstance) {
+  /** Whether the order has started: goods received on a purchase order, any line of a sales order invoiced. */
+  const progressedFor = (kind: Kind) => async (client: PoolClient, orderId: string): Promise<boolean> => (kind === 'purchase'
+    ? Boolean((await client.query('SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1', [orderId])).rows[0].any)
+    : salesOrderInvoiced(client, orderId));
+
   for (const kind of ['sales', 'purchase'] as const) {
     const k = KIND[kind];
     const schema = kind === 'sales' ? SalesOrderSchema : PurchaseOrderSchema;
+    const progressed = progressedFor(kind);
 
     type Body = Omit<z.infer<typeof SalesOrderSchema> & z.infer<typeof PurchaseOrderSchema>, 'idempotencyKey'>;
 
@@ -155,13 +162,10 @@ export async function orderRoutes(fastify: FastifyInstance) {
             return { status: 409, body: refusal('order_not_open', `Order ${order.order_number} is ${order.status.toLowerCase()} already`,
               { number: order.order_number, status: order.status }) };
           }
-          if (kind === 'purchase') {
-            const received = (await client.query('SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1',
-              [orderId])).rows[0].any as boolean;
-            if (received) {
-              return { status: 409, body: refusal('order_received_fixed', `Goods were received on order ${order.order_number}: it can no longer change`,
-                { number: order.order_number }) };
-            }
+          if (await progressed(client, orderId)) {
+            return { status: 409, body: kind === 'purchase'
+              ? refusal('order_received_fixed', `Goods were received on order ${order.order_number}: it can no longer change`, { number: order.order_number })
+              : refusal('order_invoiced_fixed', `Order ${order.order_number} is invoiced: it can no longer change`, { number: order.order_number }) };
           }
           await client.query(
             `UPDATE ${k.table} SET ${k.partyColumn} = $2, order_number = $3, order_date = $4, currency = $5,
@@ -249,7 +253,8 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const lines = await fastify.pg.query(
         `SELECT l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id, l.quantity, l.unit_price,
                 ${k.hasDiscount ? 'l.discount_amount' : '0::numeric AS discount_amount'}, l.tax_amount, l.line_total
-                ${kind === 'purchase' ? ', l.id, l.received_quantity' : ''}
+                ${kind === 'purchase' ? ', l.id, l.received_quantity' : `, l.id, i.sales_account_id,
+                  COALESCE((SELECT SUM(b.quantity) FROM ar_invoice_line b WHERE b.sales_order_line_id = l.id), 0)::numeric(19,6) AS invoiced_quantity`}
            FROM ${k.lineTable} l JOIN item i ON i.id = l.item_id
           WHERE l.order_id = $1 ORDER BY l.line_number`,
         [orderId]
@@ -259,7 +264,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
     // Cancel a standing order no longer wanted (a purchase order only while nothing has been received against it);
     // close a purchase order partly received that expects nothing more. The reply goes out after the transaction.
-    for (const action of kind === 'purchase' ? (['cancel', 'close'] as const) : (['cancel'] as const)) {
+    for (const action of ['cancel', 'close'] as const) {
       fastify.post(`/entities/:entityId/${k.path}/:orderId/${action}`, {
         preHandler: [requireEntityContext, requirePermission(k.create)],
       }, async (request: FastifyRequest, reply: FastifyReply) => {
@@ -272,16 +277,16 @@ export async function orderRoutes(fastify: FastifyInstance) {
           if (order.status !== 'DRAFT') {
             return { status: 409, body: refusal('order_not_open', `Order ${number} is ${order.status.toLowerCase()} already`, { number, status: order.status }) };
           }
-          if (kind === 'purchase') {
-            const received = (await client.query(
-              'SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1', [orderId]
-            )).rows[0].any as boolean;
-            if (action === 'cancel' && received) {
-              return { status: 409, body: refusal('order_partly_received', `Goods were received on order ${number}: close it instead of cancelling`, { number }) };
-            }
-            if (action === 'close' && !received) {
-              return { status: 409, body: refusal('order_nothing_received', `Nothing was received on order ${number}: cancel it instead of closing`, { number }) };
-            }
+          const started = await progressed(client, orderId);
+          if (action === 'cancel' && started) {
+            return { status: 409, body: kind === 'purchase'
+              ? refusal('order_partly_received', `Goods were received on order ${number}: close it instead of cancelling`, { number })
+              : refusal('order_partly_invoiced', `Order ${number} is invoiced: close it instead of cancelling`, { number }) };
+          }
+          if (action === 'close' && !started) {
+            return { status: 409, body: kind === 'purchase'
+              ? refusal('order_nothing_received', `Nothing was received on order ${number}: cancel it instead of closing`, { number })
+              : refusal('order_nothing_invoiced', `Nothing is invoiced on order ${number}: cancel it instead of closing`, { number }) };
           }
           const status = action === 'cancel' ? 'CANCELLED' : 'CLOSED';
           await client.query(`UPDATE ${k.table} SET status = $2, updated_at = now() WHERE id = $1`, [orderId, status]);
