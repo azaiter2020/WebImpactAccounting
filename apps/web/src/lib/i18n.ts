@@ -3931,6 +3931,12 @@ const en = {
   'err.order_partly_invoiced': 'Order {number} is invoiced: close it instead of cancelling.',
   'err.order_nothing_invoiced': 'Nothing is invoiced on order {number}: cancel it instead of closing.',
   'err.order_invoiced_fixed': 'Order {number} is invoiced: it can no longer change.',
+  'stk.item.renamed': 'Item {code} renamed.',
+  'stk.item.retired': 'Item {code} retired: it is no longer offered on orders or movements.',
+  'stk.item.restored': 'Item {code} is active again.',
+  'stk.item.changeFailed': 'Unable to change the item.',
+  'err.item_has_stock': 'Item {item} is still in stock in {count} warehouse(s): issue or count it out first.',
+  'err.item_on_open_order': 'Item {item} is on open order {order}: close or cancel it first.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7819,6 +7825,12 @@ const ar: Record<MessageKey, string> = {
   'err.order_partly_invoiced': 'الأمر {number} مفوتر: أغلقه بدل إلغائه.',
   'err.order_nothing_invoiced': 'لم يُفوتر شيء من الأمر {number}: ألغه بدل إغلاقه.',
   'err.order_invoiced_fixed': 'الأمر {number} مفوتر: لم يعد بالإمكان تعديله.',
+  'stk.item.renamed': 'تمت إعادة تسمية الصنف {code}.',
+  'stk.item.retired': 'تم إيقاف الصنف {code}: لم يعد يُعرض في الأوامر أو الحركات.',
+  'stk.item.restored': 'عاد الصنف {code} نشطًا.',
+  'stk.item.changeFailed': 'تعذّر تعديل الصنف.',
+  'err.item_has_stock': 'لا يزال الصنف {item} في المخزون في {count} مخزن: اصرفه أو اجرده أولًا.',
+  'err.item_on_open_order': 'الصنف {item} في الأمر المفتوح {order}: أغلقه أو ألغه أولًا.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

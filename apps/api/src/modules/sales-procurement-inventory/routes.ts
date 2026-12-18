@@ -34,6 +34,14 @@ const WarehouseSchema = z.object({
   allowNegativeStock: z.boolean().default(false),
 });
 
+const ItemChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().trim().max(255).nullable().optional(),
+  barcode: z.string().trim().max(100).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+const ItemParams = z.object({ entityId: z.string().uuid(), itemId: z.string().uuid() });
+
 const WarehouseParams = z.object({ entityId: z.string().uuid(), warehouseId: z.string().uuid() });
 
 const WarehouseChangeSchema = z.object({
@@ -147,6 +155,57 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
       });
       if (!result) return taken();
       reply.code(201).send(result.rows[0]);
+    }
+  );
+
+  // Rename an item, change its barcode, or retire it. Its code, type, unit and costing stay: its movements depend on them.
+  // An item is not retired while it is in stock or an open order still expects it: nothing could then move or bill it.
+  fastify.patch(
+    '/entities/:entityId/items/:itemId',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, itemId } = parseRequest(ItemParams, request.params, 'params');
+      const body = parseRequest(ItemChangeSchema, request.body);
+      // The answer is sent after the transaction ends.
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const item = (await client.query('SELECT code FROM item WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [itemId, entityId])).rows[0];
+        if (!item) return { status: 404, body: refusal('item_not_found', 'Item not found') };
+        if (body.isActive === false) {
+          const stocked = (await client.query(
+            'SELECT COUNT(*)::int AS places FROM inventory_stock WHERE item_id = $1 AND (on_hand_quantity <> 0 OR stock_value <> 0)', [itemId]
+          )).rows[0].places as number;
+          if (stocked > 0) {
+            return { status: 409, body: refusal('item_has_stock', `Item ${item.code} is still in stock in ${stocked} warehouse(s): issue or count it out first`,
+              { item: item.code, count: stocked }) };
+          }
+          const open = (await client.query(
+            `SELECT o.order_number FROM purchase_order_line l JOIN purchase_order o ON o.id = l.order_id
+              WHERE l.item_id = $1 AND o.status = 'DRAFT' AND l.received_quantity < l.quantity
+             UNION ALL
+             SELECT o.order_number FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
+              WHERE l.item_id = $1 AND o.status = 'DRAFT'
+             LIMIT 1`, [itemId]
+          )).rows[0];
+          if (open) {
+            return { status: 409, body: refusal('item_on_open_order', `Item ${item.code} is on open order ${open.order_number}: close or cancel it first`,
+              { item: item.code, order: open.order_number }) };
+          }
+        }
+        const sets: string[] = [];
+        const values: unknown[] = [];
+        const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+        if (body.name !== undefined) set('name', body.name);
+        if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+        if (body.barcode !== undefined) set('barcode', body.barcode || null);
+        if (body.isActive !== undefined) set('is_active', body.isActive);
+        values.push(itemId);
+        const updated = await client.query(
+          `UPDATE item SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length}
+           RETURNING id, code, name, name_ar, barcode, is_active`, values
+        );
+        return { status: 200, body: updated.rows[0] };
+      });
+      return reply.code(outcome.status).send(outcome.body);
     }
   );
 

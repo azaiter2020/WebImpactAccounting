@@ -176,6 +176,13 @@ export async function createWarehouse(token: string | null, entityId: string, in
   return send(fetcher, `${base(entityId)}/warehouses`, 'POST', token, input, 'Unable to add the warehouse');
 }
 
+/** Rename an item or retire it (the API refuses while it is in stock or on an open order) or bring it back. */
+export async function updateItem(
+  token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean }, fetcher: Fetch = fetch,
+): Promise<Item> {
+  return send(fetcher, `${base(entityId)}/items/${encodeURIComponent(id)}`, 'PATCH', token, change, 'Unable to change the item');
+}
+
 /** Rename a warehouse or retire it (the API refuses to retire one holding stock) or bring it back. */
 export async function updateWarehouse(
   token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean }, fetcher: Fetch = fetch,

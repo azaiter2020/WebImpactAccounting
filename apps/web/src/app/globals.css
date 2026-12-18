@@ -376,6 +376,9 @@ td.row-actions > * { vertical-align: middle; }
 td.date-range { white-space: nowrap; }
 td.row-actions > * + * { margin-inline-start: 6px; }
 .accounts-table td.row-actions > * + * { margin-inline-start: 2px; }
+/* The items table: the icon buttons wrap under the Accounts button, so the column stays one button wide. */
+td.row-actions.item-actions { white-space: normal; width: 1%; }
+td.row-actions.item-actions .nowrap { display: inline-block; white-space: nowrap; margin-top: 4px; }
 .row-actions .button, .step-actions .button { padding: 5px 10px; min-height: 32px; font-size: 13px; }
 
 /* ── Tabs ──────────────────────────────────────────────────── */

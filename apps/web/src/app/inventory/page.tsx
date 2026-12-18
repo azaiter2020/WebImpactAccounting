@@ -1,6 +1,6 @@
 'use client';
 
-import { Boxes, Hash, Package, Plus, RefreshCw, Search, Warehouse } from 'lucide-react';
+import { Archive, ArchiveRestore, Boxes, Hash, Package, Pencil, Plus, RefreshCw, Search, Warehouse } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
@@ -15,7 +15,7 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToReceive, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToReceive, updateItem, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
   type OrderLineToReceive, type StockRow, type Warehouse as WarehouseRecord,
@@ -49,6 +49,8 @@ export default function InventoryPage() {
   const [baseCurrency, setBaseCurrency] = useState('');
   const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+  /** The item being renamed, and the name typed so far. */
+  const [renamingItem, setRenamingItem] = useState<{ id: string; name: string } | null>(null);
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
   const mayCreate = can(access, 'createItem');
@@ -59,6 +61,20 @@ export default function InventoryPage() {
   const notify = (text: string, ok: boolean) => setMessage(text ? { text, ok } : null);
   const typeLabel = (type: string) => (ITEM_TYPES as readonly string[]).includes(type) ? t(`stk.type.${type as (typeof ITEM_TYPES)[number]}`) : type;
   const valuationLabel = (method: string) => (VALUATIONS as readonly string[]).includes(method) ? t(`stk.val.${method as (typeof VALUATIONS)[number]}`) : method;
+
+  async function changeItem(item: Item, patch: { name?: string; isActive?: boolean }, done: 'stk.item.renamed' | 'stk.item.retired' | 'stk.item.restored') {
+    setBusy(true);
+    try {
+      await updateItem(token, entityId, item.id, patch);
+      setRenamingItem(null);
+      setMessage({ text: t(done, { code: item.code }), ok: true });
+      await loadInventory();
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('stk.item.changeFailed')), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const loadInventory = useCallback(async () => {
     if (!entityId) return;
@@ -230,7 +246,12 @@ export default function InventoryPage() {
                   {shown.map((item) => (
                     <tr key={item.id}>
                       <td><span className="account-code">{item.code}</span></td>
-                      <td><strong className="cell-title">{item.name}</strong></td>
+                      <td>
+                        {renamingItem?.id === item.id ? (
+                          <input aria-label={t('stk.name')} value={renamingItem.name} maxLength={255} autoFocus
+                            onChange={(e) => setRenamingItem({ id: item.id, name: e.target.value })} />
+                        ) : <strong className="cell-title">{item.name}</strong>}
+                      </td>
                       <td>{typeLabel(item.item_type)}</td>
                       <td>{item.base_uom}</td>
                       <td>{valuationLabel(item.valuation_method)}</td>
@@ -240,8 +261,25 @@ export default function InventoryPage() {
                         : <span className="state tone-warning">{t('stk.ia.notSet')}</span>}</td>
                       <td><span className={`state ${item.is_active ? 'tone-success' : 'tone-neutral'}`}>{item.is_active ? t('stk.active') : t('stk.inactive')}</span></td>
                       {mayCreate && (
-                        <td className="row-actions">
-                          <button className="button secondary" type="button" onClick={() => { setEditingItem(item); setMessage(null); }}>{t('stk.ia.edit')}</button>
+                        <td className="row-actions item-actions">
+                          {renamingItem?.id === item.id ? (
+                            <>
+                              <button className="button" type="button" disabled={busy || !renamingItem.name.trim()}
+                                onClick={() => void changeItem(item, { name: renamingItem.name.trim() }, 'stk.item.renamed')}>{t('stk.wh.saveName')}</button>
+                              <button className="button secondary" type="button" onClick={() => setRenamingItem(null)}>{t('stk.cancel')}</button>
+                            </>
+                          ) : (
+                            <>
+                              <button className="button secondary" type="button" onClick={() => { setEditingItem(item); setMessage(null); }}>{t('stk.ia.edit')}</button>
+                              <span className="nowrap"><button className="icon-button" type="button" disabled={busy} title={t('stk.wh.rename')} aria-label={`${t('stk.wh.rename')} ${item.code}`}
+                                onClick={() => setRenamingItem({ id: item.id, name: item.name })}><Pencil size={16} aria-hidden="true" /></button>
+                              <button className="icon-button" type="button" disabled={busy}
+                                title={t(item.is_active ? 'stk.wh.retire' : 'stk.wh.restore')} aria-label={`${t(item.is_active ? 'stk.wh.retire' : 'stk.wh.restore')} ${item.code}`}
+                                onClick={() => void changeItem(item, { isActive: !item.is_active }, item.is_active ? 'stk.item.retired' : 'stk.item.restored')}>
+                                {item.is_active ? <Archive size={16} aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />}
+                              </button></span>
+                            </>
+                          )}
                         </td>
                       )}
                     </tr>

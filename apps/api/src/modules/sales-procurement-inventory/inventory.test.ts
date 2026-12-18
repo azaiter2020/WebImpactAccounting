@@ -344,5 +344,27 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await change(empty, { isActive: true })).body.is_active).toBe(true);
     expect((await change(randomUUID(), { name: 'x' })).status).toBe(404);
   });
+
+  it('renames an item, and retires it only when nothing holds or expects it', async () => {
+    const change = (id: string, body: Record<string, unknown>) => call(app, 'PATCH', `/entities/${T.entityId}/items/${id}`, { token, body });
+    const stocked = await change(itemId, { isActive: false });
+    expect(stocked.status).toBe(409);
+    expect(stocked.body).toMatchObject({ code: 'item_has_stock', details: { item: 'BOLT' } });
+
+    const spare = (await call(app, 'POST', `/entities/${T.entityId}/items`, { token, body: { code: 'SPARE-I', name: 'Spare', baseUomCode: 'EA' } })).body.id;
+    expect((await change(spare, { name: 'Spare part', nameAr: 'قطعة غيار', barcode: '123' })).body)
+      .toMatchObject({ code: 'SPARE-I', name: 'Spare part', name_ar: 'قطعة غيار', barcode: '123' });
+    const supplierId = (await data.owner.query("SELECT id FROM supplier WHERE code = 'S-PO' AND legal_entity_id = $1", [T.entityId])).rows[0].id;
+    const order = await call(app, 'POST', `/entities/${T.entityId}/purchase-orders`, {
+      token, body: { supplierId, orderNumber: 'PO-SPARE', orderDate: '2026-12-10', currency: 'USD', idempotencyKey: randomUUID(), lines: [{ itemId: spare, quantity: 1, unitPrice: 1 }] },
+    });
+    const expected = await change(spare, { isActive: false });
+    expect(expected.status).toBe(409);
+    expect(expected.body).toMatchObject({ code: 'item_on_open_order', details: { item: 'SPARE-I', order: 'PO-SPARE' } });
+    await call(app, 'POST', `/entities/${T.entityId}/purchase-orders/${order.body.id}/cancel`, { token, body: {} });
+    expect((await change(spare, { isActive: false })).body.is_active).toBe(false);
+    expect((await change(spare, { isActive: true })).body.is_active).toBe(true);
+    expect((await change(randomUUID(), { name: 'x' })).status).toBe(404);
+  });
 });
 
