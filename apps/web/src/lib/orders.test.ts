@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOrder, endAction, endOrder, getOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
+import { createOrder, endAction, endOrder, getOrder, orderEditForm, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
 
 const filled = (change: Partial<OrderForm> = {}): OrderForm => ({
   ...newOrderForm('2026-12-17', 'USD'),
@@ -101,5 +101,25 @@ describe('stopping an order', () => {
     const fetcher = vi.fn(async () => new globalThis.Response(JSON.stringify({ status: 'CLOSED' }), { status: 200 }));
     expect(await endOrder('t', 'e1', 'ap', 'o1', 'close', fetcher as unknown as typeof fetch)).toEqual({ status: 'CLOSED' });
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/purchase-orders/o1/close', expect.objectContaining({ method: 'POST' }));
+  });
+});
+
+describe('changing an order', () => {
+  it('fills the form from the order, as typed text', () => {
+    const form = orderEditForm({
+      id: 'o1', order_number: 'SO-9', order_date: '2026-12-05', currency: 'USD', subtotal: '0', tax_amount: '0', total_amount: '0', status: 'DRAFT',
+      party_id: 'c1', party_name: 'C',
+      lines: [{ line_number: 1, item_id: 'i1', item_code: 'I', item_name: 'I', warehouse_id: null, quantity: '2.500000', unit_price: '10.0000',
+        discount_amount: '0.0000', tax_amount: '1.2500', line_total: '0' }],
+    });
+    expect(form).toEqual({ partyId: 'c1', orderNumber: 'SO-9', orderDate: '2026-12-05', currency: 'USD',
+      lines: [{ itemId: 'i1', warehouseId: '', quantity: '2.5', unitPrice: '10', discountAmount: '', taxAmount: '1.25' }] });
+    expect(orderRequest(form, 'ar', null)).not.toHaveProperty('idempotencyKey');
+  });
+
+  it('puts the change to the order', async () => {
+    const fetcher = vi.fn(async () => new globalThis.Response(JSON.stringify({ id: 'o1', order_number: 'SO-9' }), { status: 200 }));
+    await updateOrder('t', 'e1', 'ar', 'o1', { orderNumber: 'SO-9' }, fetcher as unknown as typeof fetch);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/sales-orders/o1', expect.objectContaining({ method: 'PUT' }));
   });
 });

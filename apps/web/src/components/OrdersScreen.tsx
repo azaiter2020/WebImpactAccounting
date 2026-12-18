@@ -17,7 +17,7 @@ import { listParties, type Kind, type Party } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import {
-  createOrder, emptyOrderLine, endAction, endOrder, getOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
+  createOrder, emptyOrderLine, endAction, endOrder, getOrder, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
   type Order, type OrderDetail, type OrderForm, type OrderItem, type OrderLineForm,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
@@ -40,6 +40,8 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const [partyFilter, setPartyFilter] = useState('');
   const [form, setForm] = useState<OrderForm | null>(null);
   const [formKey, setFormKey] = useState(newKey);
+  /** The order the form changes, or null for a new one. */
+  const [editing, setEditing] = useState<OrderDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<OrderDetail | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,6 +86,16 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
 
   function startNew() {
     setForm(newOrderForm(localToday(new Date()), baseCurrency));
+    setEditing(null);
+    setSubmitted(false);
+    setSelected(null);
+    setError('');
+    setNotice('');
+  }
+
+  function startEdit(order: OrderDetail) {
+    setForm(orderEditForm(order));
+    setEditing(order);
     setSubmitted(false);
     setSelected(null);
     setError('');
@@ -99,9 +111,12 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     setError('');
     setNotice('');
     try {
-      const saved = await createOrder(token, entityId, kind, orderRequest(form, kind, formKey));
-      setNotice(tr('ord.saved', { number: saved.order_number }));
+      const saved = editing
+        ? { ...(await updateOrder(token, entityId, kind, editing.id, orderRequest(form, kind, null))), id: editing.id }
+        : await createOrder(token, entityId, kind, orderRequest(form, kind, formKey));
+      setNotice(tr(editing ? 'ord.savedEdit' : 'ord.saved', { number: saved.order_number }));
       setForm(null);
+      setEditing(null);
       setSubmitted(false);
       setFormKey(newKey());
       setOrders(await listOrders(token, entityId, kind));
@@ -166,7 +181,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
 
         {form && totals && (
           <section className="panel">
-            <h2>{tr(`ord.${kind}.newTitle`)}</h2>
+            <h2>{editing ? tr('ord.editTitle', { number: editing.order_number }) : tr(`ord.${kind}.newTitle`)}</h2>
             <p className="muted">{tr(kind === 'ar' ? 'ord.ar.note' : 'ord.ap.note')}</p>
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
@@ -249,7 +264,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('ord.save')}</button>
-                <button className="button secondary" type="button" onClick={() => setForm(null)}>{tr('inv.cancel')}</button>
+                <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
               </div>
             </form>
           </section>
@@ -299,6 +314,9 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
             {kind === 'ap' && <p className="muted">{tr('ord.ap.receiveHint')} <Link href="/inventory">{tr('ord.ap.receiveLink')}</Link>.</p>}
             {ending && (
               <div className="actions">
+                {ending === 'cancel' && !confirmEnd && !form && (
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('ord.edit')}</button>
+                )}
                 {confirmEnd ? (
                   <>
                     <span className="warning-text">{tr(ending === 'cancel' ? 'ord.confirmCancel' : 'ord.confirmClose', { number: selected.order_number })}</span>

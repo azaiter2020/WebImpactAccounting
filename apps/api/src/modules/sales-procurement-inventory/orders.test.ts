@@ -122,6 +122,27 @@ describe.skipIf(!integrationEnabled)('sales and purchase orders', () => {
       .toBe('supplier_not_found');
   });
 
+  it('changes an open order as a whole, with the same checks as a new one', async () => {
+    const made = await salesOrder({ orderNumber: 'SO-E' });
+    const put = (body: Record<string, unknown>, token = sales, id = made.body.id) => call(app, 'PUT', `/entities/${T.entityId}/sales-orders/${id}`, {
+      token, body: { customerId: customer, orderNumber: 'SO-E2', orderDate: '2026-12-12', currency: 'USD', lines: [{ itemId: item, quantity: 5, unitPrice: 3 }], ...body },
+    });
+    const changed = await put({});
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    const one = await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${made.body.id}`, { token: auditor });
+    expect(one.body).toMatchObject({ order_number: 'SO-E2', order_date: '2026-12-12', total_amount: '15.0000' });
+    expect(one.body.lines).toEqual([expect.objectContaining({ line_number: 1, quantity: '5.000000', warehouse_id: null })]);
+
+    expect((await put({ orderNumber: 'SO-1' })).body).toMatchObject({ code: 'order_number_taken' });
+    expect((await put({ lines: [{ itemId: item, quantity: 1, unitPrice: 1, discountAmount: 2 }] })).body.code).toBe('order_discount_exceeds_line');
+    expect((await put({}, auditor)).status).toBe(403);
+    expect((await put({}, sales, randomUUID())).status).toBe(404);
+    await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${made.body.id}/cancel`, { token: sales, body: {} });
+    const stopped = await put({});
+    expect(stopped.status).toBe(409);
+    expect(stopped.body).toMatchObject({ code: 'order_not_open', details: { status: 'CANCELLED' } });
+  });
+
   it('cancels a standing order once; a purchase order with nothing received cannot be closed', async () => {
     const order = await salesOrder({});
     const cancel = (path: string, token = sales) => call(app, 'POST', `/entities/${T.entityId}/${path}`, { token, body: {} });

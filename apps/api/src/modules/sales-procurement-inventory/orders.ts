@@ -92,28 +92,104 @@ export async function orderRoutes(fastify: FastifyInstance) {
     const k = KIND[kind];
     const schema = kind === 'sales' ? SalesOrderSchema : PurchaseOrderSchema;
 
+    type Body = Omit<z.infer<typeof SalesOrderSchema> & z.infer<typeof PurchaseOrderSchema>, 'idempotencyKey'>;
+
+    /** The order's totals, or why it cannot be taken: what create and edit both check before writing. */
+    async function checkOrder(request: FastifyRequest, entityId: string, body: Body) {
+      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
+      // A purchase order line has nowhere to keep a discount: the price is the net price.
+      const discounted = body.lines.findIndex((l) => l.discountAmount > 0);
+      if (!k.hasDiscount && discounted >= 0) {
+        return { refused: new Refusal(400, refusal('purchase_order_discount', `Line ${discounted + 1}: a purchase order takes the net price, not a discount`,
+          { line: discounted + 1 })) };
+      }
+      for (const [index, line] of lineAmounts.entries()) {
+        if (Money.lt(line.net, 0)) {
+          return { refused: new Refusal(400, refusal('order_discount_exceeds_line', `Line ${index + 1}: the discount is more than the line's amount`,
+            { line: index + 1 })) };
+        }
+      }
+      const partyId = kind === 'sales' ? body.customerId : body.supplierId;
+      const problem = await referenceProblem(fastify.pg, request.tenantContext!.tenantId, entityId, kind, partyId, body.currency, body.lines);
+      if (problem) return { refused: problem };
+      return { partyId, lineAmounts, subtotal, taxAmount, total };
+    }
+
+    async function insertLines(client: PoolClient, orderId: string, body: Body, lineAmounts: ReturnType<typeof orderTotals>['lineAmounts']) {
+      for (const [index, line] of body.lines.entries()) {
+        const amounts = lineAmounts[index]!;
+        const values = [orderId, index + 1, line.itemId, line.warehouseId ?? null, line.quantity, line.unitPrice,
+          Money.toString(amounts.tax), Money.toString(amounts.total)];
+        await client.query(
+          k.hasDiscount
+            ? `INSERT INTO ${k.lineTable} (order_id, line_number, item_id, warehouse_id, quantity, unit_price, tax_amount, line_total, discount_amount)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+            : `INSERT INTO ${k.lineTable} (order_id, line_number, item_id, warehouse_id, quantity, unit_price, tax_amount, line_total)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          k.hasDiscount ? [...values, line.discountAmount] : values
+        );
+      }
+    }
+
+    const numberTaken = (error: unknown, number: string) => {
+      const e = error as { code?: string; constraint?: string };
+      return e.code === '23505' && e.constraint === `${k.table}_legal_entity_id_order_number_key`
+        ? refusal('order_number_taken', `Order ${number} already exists`, { number }) : null;
+    };
+
+    // Change an open order: a sales order while it stands, a purchase order while nothing has been received
+    // against it (a receipt locks the order, so the two cannot cross). Lines are replaced as a whole.
+    fastify.put(`/entities/:entityId/${k.path}/:orderId`, {
+      preHandler: [requireEntityContext, requirePermission(k.create)],
+    }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
+      const body = parseRequest(kind === 'sales' ? SalesOrderSchema.omit({ idempotencyKey: true }) : PurchaseOrderSchema.omit({ idempotencyKey: true }), request.body) as Body;
+      const checked = await checkOrder(request, entityId, body);
+      if ('refused' in checked) return reply.code(checked.refused!.status).send(checked.refused!.body);
+      try {
+        const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+          const order = (await client.query(`SELECT order_number, status FROM ${k.table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
+            [orderId, entityId])).rows[0] as { order_number: string; status: string } | undefined;
+          if (!order) return { status: 404, body: refusal('order_not_found', 'Order not found') };
+          if (order.status !== 'DRAFT') {
+            return { status: 409, body: refusal('order_not_open', `Order ${order.order_number} is ${order.status.toLowerCase()} already`,
+              { number: order.order_number, status: order.status }) };
+          }
+          if (kind === 'purchase') {
+            const received = (await client.query('SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1',
+              [orderId])).rows[0].any as boolean;
+            if (received) {
+              return { status: 409, body: refusal('order_received_fixed', `Goods were received on order ${order.order_number}: it can no longer change`,
+                { number: order.order_number }) };
+            }
+          }
+          await client.query(
+            `UPDATE ${k.table} SET ${k.partyColumn} = $2, order_number = $3, order_date = $4, currency = $5,
+               subtotal = $6, tax_amount = $7, total_amount = $8, updated_at = now() WHERE id = $1`,
+            [orderId, checked.partyId, body.orderNumber, body.orderDate, body.currency,
+              Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total)]
+          );
+          await client.query(`DELETE FROM ${k.lineTable} WHERE order_id = $1`, [orderId]);
+          await insertLines(client, orderId, body, checked.lineAmounts);
+          return { status: 200, body: { id: orderId, order_number: body.orderNumber, status: order.status } };
+        });
+        return reply.code(outcome.status).send(outcome.body);
+      } catch (error) {
+        const taken = numberTaken(error, body.orderNumber);
+        if (taken) return reply.code(409).send(taken);
+        throw error;
+      }
+    });
+
     fastify.post(`/entities/:entityId/${k.path}`, {
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
       const body = parseRequest(schema, request.body) as z.infer<typeof SalesOrderSchema> & z.infer<typeof PurchaseOrderSchema>;
-      const partyId = kind === 'sales' ? body.customerId : body.supplierId;
-      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
-      // A purchase order line has nowhere to keep a discount: the price is the net price.
-      const discounted = body.lines.findIndex((l) => l.discountAmount > 0);
-      if (!k.hasDiscount && discounted >= 0) {
-        return reply.code(400).send(refusal('purchase_order_discount', `Line ${discounted + 1}: a purchase order takes the net price, not a discount`,
-          { line: discounted + 1 }));
-      }
-      for (const [index, line] of lineAmounts.entries()) {
-        if (Money.lt(line.net, 0)) {
-          return reply.code(400).send(refusal('order_discount_exceeds_line', `Line ${index + 1}: the discount is more than the line's amount`,
-            { line: index + 1 }));
-        }
-      }
+      const checked = await checkOrder(request, entityId, body);
+      if ('refused' in checked) return reply.code(checked.refused!.status).send(checked.refused!.body);
+      const { partyId, lineAmounts, subtotal, taxAmount, total } = checked;
       const tenantId = request.tenantContext!.tenantId;
-      const problem = await referenceProblem(fastify.pg, tenantId, entityId, kind, partyId, body.currency, body.lines);
-      if (problem) return reply.code(problem.status).send(problem.body);
 
       try {
         const order = await fastify.pg.transaction(async (client: any) => {
@@ -129,27 +205,13 @@ export async function orderRoutes(fastify: FastifyInstance) {
             [tenantId, entityId, partyId, body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal),
               Money.toString(taxAmount), Money.toString(total), body.idempotencyKey, request.tenantContext!.userId]
           );
-          for (const [index, line] of body.lines.entries()) {
-            const amounts = lineAmounts[index]!;
-            const values = [header.rows[0].id, index + 1, line.itemId, line.warehouseId ?? null, line.quantity, line.unitPrice,
-              Money.toString(amounts.tax), Money.toString(amounts.total)];
-            await client.query(
-              k.hasDiscount
-                ? `INSERT INTO ${k.lineTable} (order_id, line_number, item_id, warehouse_id, quantity, unit_price, tax_amount, line_total, discount_amount)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
-                : `INSERT INTO ${k.lineTable} (order_id, line_number, item_id, warehouse_id, quantity, unit_price, tax_amount, line_total)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-              k.hasDiscount ? [...values, line.discountAmount] : values
-            );
-          }
+          await insertLines(client, header.rows[0].id, body, lineAmounts);
           return header.rows[0];
         });
         return reply.code(201).send(order);
       } catch (error) {
-        const e = error as { code?: string; constraint?: string };
-        if (e.code === '23505' && e.constraint === `${k.table}_legal_entity_id_order_number_key`) {
-          return reply.code(409).send(refusal('order_number_taken', `Order ${body.orderNumber} already exists`, { number: body.orderNumber }));
-        }
+        const taken = numberTaken(error, body.orderNumber);
+        if (taken) return reply.code(409).send(taken);
         throw error;
       }
     });

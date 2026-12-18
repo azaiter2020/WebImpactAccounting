@@ -304,6 +304,12 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
   it('closes a partly received purchase order, after which nothing more is received on it', async () => {
     const order = (await data.owner.query("SELECT id FROM purchase_order WHERE order_number = 'PO-NUT'")).rows[0].id;
     const boltLine = (await data.owner.query('SELECT id FROM purchase_order_line WHERE order_id = $1 AND line_number = 2', [order])).rows[0].id;
+    const supplierId = (await data.owner.query('SELECT supplier_id FROM purchase_order WHERE id = $1', [order])).rows[0].supplier_id;
+    const edit = await call(app, 'PUT', `/entities/${T.entityId}/purchase-orders/${order}`, {
+      token, body: { supplierId, orderNumber: 'PO-NUT', orderDate: '2026-12-09', currency: 'USD', lines: [{ itemId, quantity: 9, unitPrice: 1 }] },
+    });
+    expect(edit.status).toBe(409);
+    expect(edit.body).toMatchObject({ code: 'order_received_fixed', details: { number: 'PO-NUT' } });
     const cancel = await call(app, 'POST', `/entities/${T.entityId}/purchase-orders/${order}/cancel`, { token, body: {} });
     expect(cancel.status).toBe(409);
     expect(cancel.body).toMatchObject({ code: 'order_partly_received', details: { number: 'PO-NUT' } });

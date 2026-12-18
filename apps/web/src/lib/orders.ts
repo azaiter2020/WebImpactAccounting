@@ -73,6 +73,38 @@ export async function createOrder(token: string | null, entityId: string, kind: 
   return response.json();
 }
 
+/** Replace an open order's header and lines (PUT): the body of orderRequest without its key. */
+export async function updateOrder(token: string | null, entityId: string, kind: Kind, id: string, body: unknown, fetcher: Fetch = fetch): Promise<{ id: string; order_number: string }> {
+  const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}`, { method: 'PUT', headers: headers(token, true), body: JSON.stringify(body) });
+  if (!response.ok) throw await readApiError(response, 'Unable to save the order');
+  return response.json();
+}
+
+/** A stored decimal as typed text, blank for zero: '5.000000' -> '5', '0.0000' -> ''. */
+function typed(value: string | null | undefined, blankZero: boolean): string {
+  const text = String(value ?? '');
+  const plain = text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
+  return blankZero && Number(plain) === 0 ? '' : plain;
+}
+
+/** The form for changing an open order, filled from it. */
+export function orderEditForm(order: OrderDetail): OrderForm {
+  return {
+    partyId: order.party_id,
+    orderNumber: order.order_number,
+    orderDate: order.order_date,
+    currency: order.currency.trim(),
+    lines: order.lines.map((l) => ({
+      itemId: l.item_id,
+      warehouseId: l.warehouse_id ?? '',
+      quantity: typed(l.quantity, false),
+      unitPrice: typed(l.unit_price, false),
+      discountAmount: typed(l.discount_amount, true),
+      taxAmount: typed(l.tax_amount, true),
+    })),
+  };
+}
+
 /** Stop a standing order: 'cancel' (nothing received) or, for a purchase order partly received, 'close'. */
 export async function endOrder(token: string | null, entityId: string, kind: Kind, id: string, action: 'cancel' | 'close', fetcher: Fetch = fetch): Promise<{ status: string }> {
   const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}/${action}`, { method: 'POST', headers: headers(token, true), body: '{}' });
@@ -148,15 +180,15 @@ export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = '
   return null;
 }
 
-/** The body of POST /sales-orders or /purchase-orders. */
-export function orderRequest(form: OrderForm, kind: Kind, idempotencyKey: string) {
+/** The body of POST /sales-orders or /purchase-orders (with its key), or of PUT to change one (key null). */
+export function orderRequest(form: OrderForm, kind: Kind, idempotencyKey: string | null) {
   const number = (text: string) => Number(amountString(parseAmount(text)!));
   return {
     ...(kind === 'ar' ? { customerId: form.partyId } : { supplierId: form.partyId }),
     orderNumber: form.orderNumber.trim(),
     orderDate: form.orderDate,
     currency: form.currency,
-    idempotencyKey,
+    ...(idempotencyKey !== null ? { idempotencyKey } : {}),
     lines: form.lines.map((l) => ({
       itemId: l.itemId,
       ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}),

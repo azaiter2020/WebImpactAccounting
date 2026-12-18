@@ -3899,6 +3899,10 @@ const en = {
   'err.order_not_open': 'Order {number} is no longer open.',
   'err.order_partly_received': 'Goods were received on order {number}: close it instead of cancelling.',
   'err.order_nothing_received': 'Nothing was received on order {number}: cancel it instead of closing.',
+  'ord.edit': 'Change the order',
+  'ord.editTitle': 'Change order {number}',
+  'ord.savedEdit': 'Order {number} changed.',
+  'err.order_received_fixed': 'Goods were received on order {number}: it can no longer change.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7755,6 +7759,10 @@ const ar: Record<MessageKey, string> = {
   'err.order_not_open': 'لم يعد الأمر {number} مفتوحًا.',
   'err.order_partly_received': 'استُلمت بضاعة على الأمر {number}: أغلقه بدل إلغائه.',
   'err.order_nothing_received': 'لم يُستلم شيء على الأمر {number}: ألغه بدل إغلاقه.',
+  'ord.edit': 'تعديل الأمر',
+  'ord.editTitle': 'تعديل الأمر {number}',
+  'ord.savedEdit': 'تم تعديل الأمر {number}.',
+  'err.order_received_fixed': 'استُلمت بضاعة على الأمر {number}: لم يعد بالإمكان تعديله.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
