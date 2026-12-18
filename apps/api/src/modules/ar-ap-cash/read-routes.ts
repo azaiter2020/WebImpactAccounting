@@ -97,14 +97,14 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'ar.receipt.create', 'ap.payment.create', 'accounting.reconcile')] },
     async (request: any) => {
       const rows = (await fastify.pg.query(
-        `SELECT id, code, name, account_type, currency, gl_account_id, bank_name, is_active
+        `SELECT id, code, name, account_type, currency, gl_account_id, bank_name, iban, is_active
          FROM cash_account WHERE legal_entity_id = $1 ORDER BY code`,
         [request.params.entityId]
       )).rows;
       return {
         cashAccounts: rows.map((r: any) => ({
           id: r.id, code: r.code, name: r.name, accountType: r.account_type, currency: String(r.currency).trim(),
-          glAccountId: r.gl_account_id, bankName: r.bank_name, isActive: r.is_active,
+          glAccountId: r.gl_account_id, bankName: r.bank_name, iban: r.iban, isActive: r.is_active,
         })),
       };
     }

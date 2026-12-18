@@ -1,4 +1,4 @@
-import { FastifyInstance, type FastifyReply } from 'fastify';
+import { FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -23,14 +23,43 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = z.number().positive();
 
 const CashAccountSchema = z.object({
-  code: z.string().min(1).max(50),
-  name: z.string().min(1).max(255),
+  code: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(255),
   accountType: z.enum(['CASH', 'BANK']),
   currency: z.string().length(3).toUpperCase(),
   glAccountId: z.string().uuid(),
-  bankName: z.string().max(255).optional(),
-  iban: z.string().max(100).optional(),
+  bankName: z.string().trim().max(255).optional(),
+  iban: z.string().trim().max(100).optional(),
 });
+
+/** A cash account's name and bank details change, and it is retired or brought back. Its code, type, currency and ledger account stay. */
+const CashAccountChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  bankName: z.string().trim().max(255).nullable().optional(),
+  iban: z.string().trim().max(100).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+/**
+ * Why the ledger account cannot hold a cash account's money, or null: the
+ * company's own (checked before), an active asset account, and, when it is
+ * limited to one currency, the cash account's.
+ */
+async function cashLedgerProblem(db: { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> }, accountId: string, currency: string) {
+  const account = (await db.query('SELECT code, account_type, is_active, currency_restriction FROM account WHERE id = $1', [accountId])).rows[0] as
+    { code: string; account_type: string; is_active: boolean; currency_restriction: string | null } | undefined;
+  if (!account) return null;
+  if (account.account_type !== 'ASSET') {
+    return refusal('cash_account_ledger_type', `Account ${account.code} is not an asset account: cash and bank balances are assets`, { account: account.code });
+  }
+  if (!account.is_active) return refusal('cash_account_ledger_inactive', `Account ${account.code} is inactive`, { account: account.code });
+  const restricted = account.currency_restriction ? String(account.currency_restriction).trim() : '';
+  if (restricted && restricted !== currency) {
+    return refusal('cash_account_ledger_currency', `Account ${account.code} is kept in ${restricted} only, not ${currency}`,
+      { account: account.code, accountCurrency: restricted, currency });
+  }
+  return null;
+}
 
 /** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
 const RateFields = {
@@ -166,6 +195,12 @@ export async function arApCashRoutes(fastify: any) {
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const foreign = await foreignRecordProblem(fastify.pg, request.params.entityId, [['account', body.glAccountId]]);
       if (foreign) return reply.code(400).send(foreign);
+      const ledger = await cashLedgerProblem(fastify.pg, body.glAccountId, body.currency);
+      if (ledger) return reply.code(400).send(ledger);
+      const taken = () => reply.code(409).send(refusal('cash_account_code_taken', `A cash account with code ${body.code} already exists`, { code: body.code }));
+      if ((await fastify.pg.query('SELECT 1 FROM cash_account WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code])).rows.length > 0) {
+        return taken();
+      }
       const result = await fastify.pg.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
@@ -176,8 +211,37 @@ export async function arApCashRoutes(fastify: any) {
           request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
           body.accountType, body.currency, body.glAccountId, body.bankName || null, body.iban || null,
         ]
-      );
+      ).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint.
+        if (error.code === '23505' && error.constraint === 'cash_account_legal_entity_id_code_key') return null;
+        throw error;
+      });
+      if (!result) return taken();
       reply.code(201).send(result.rows[0]);
+    }
+  );
+
+  // Rename a cash account, change its bank details, or retire it (no new receipts or payments) or bring it back.
+  fastify.patch(
+    '/entities/:entityId/cash-accounts/:cashAccountId',
+    { preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
+      const body = parseRequest(CashAccountChangeSchema, request.body);
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+      if (body.name !== undefined) set('name', body.name);
+      if (body.bankName !== undefined) set('bank_name', body.bankName || null);
+      if (body.iban !== undefined) set('iban', body.iban || null);
+      if (body.isActive !== undefined) set('is_active', body.isActive);
+      values.push(cashAccountId, entityId);
+      const updated = await fastify.pg.query(
+        `UPDATE cash_account SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length - 1} AND legal_entity_id = $${values.length}
+         RETURNING id, code, name, account_type, currency, gl_account_id, bank_name, iban, is_active`, values
+      );
+      if (updated.rows.length === 0) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
+      return updated.rows[0];
     }
   );
 
@@ -584,10 +648,13 @@ export async function arApCashRoutes(fastify: any) {
     const partyAccount: string = party.rows[0].account_id;
 
     const cashAccount = await fastify.pg.query(
-      'SELECT code, gl_account_id, currency FROM cash_account WHERE id = $1 AND legal_entity_id = $2',
+      'SELECT code, gl_account_id, currency, is_active FROM cash_account WHERE id = $1 AND legal_entity_id = $2',
       [body.cashAccountId, request.params.entityId]
     );
     if (cashAccount.rows.length === 0) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
+    if (!cashAccount.rows[0].is_active) {
+      return reply.code(400).send(refusal('cash_account_inactive', `Cash account ${cashAccount.rows[0].code} is retired`, { account: cashAccount.rows[0].code }));
+    }
     const cashCurrency = String(cashAccount.rows[0].currency).trim();
     if (cashCurrency !== body.currency) {
       return reply.code(400).send(refusal('cash_account_currency', `Cash account ${cashAccount.rows[0].code} is in ${cashCurrency}, not ${body.currency}`,

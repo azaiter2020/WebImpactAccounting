@@ -27,7 +27,12 @@ export const KIND_TEXT = {
 } as const;
 
 export type Party = { id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean };
-export type CashAccount = { id: string; code: string; name: string; accountType: string; currency: string; isActive: boolean };
+export type CashAccount = {
+  id: string; code: string; name: string; accountType: string; currency: string; isActive: boolean;
+  /** The ledger (asset) account it posts to, and its bank details (older APIs leave them out). */
+  glAccountId?: string; bankName?: string | null; iban?: string | null;
+};
+export type CashAccountForm = { code: string; name: string; accountType: 'CASH' | 'BANK'; currency: string; glAccountId: string; bankName: string; iban: string };
 
 export type Invoice = {
   id: string;
@@ -132,6 +137,31 @@ export async function listParties(token: string, entityId: string, kind: Kind, f
   const path = KIND_TEXT[kind].partyPath;
   const body = await getJson<Record<string, Party[]>>(`${base(entityId)}/${path}`, token, `Unable to load the ${path}`, fetcher);
   return body[path] ?? [];
+}
+
+/** What is missing from a new cash account, or null. The API checks the rest (asset account, its currency, code once). */
+export function cashAccountProblem(form: CashAccountForm): 'code' | 'name' | 'currency' | 'ledger' | null {
+  if (!form.code.trim()) return 'code';
+  if (!form.name.trim()) return 'name';
+  if (!form.currency) return 'currency';
+  if (!form.glAccountId) return 'ledger';
+  return null;
+}
+
+export function createCashAccount(token: string, entityId: string, form: CashAccountForm, fetcher: Fetch = fetch): Promise<{ id: string; code: string }> {
+  return postJson(`${base(entityId)}/cash-accounts`, token, {
+    code: form.code.trim(), name: form.name.trim(), accountType: form.accountType, currency: form.currency, glAccountId: form.glAccountId,
+    ...(form.bankName.trim() ? { bankName: form.bankName.trim() } : {}), ...(form.iban.trim() ? { iban: form.iban.trim() } : {}),
+  }, 'Unable to add the cash account', fetcher);
+}
+
+/** Rename a cash account, change its bank details, or retire it or bring it back. */
+export async function updateCashAccount(
+  token: string, entityId: string, id: string, change: { name?: string; bankName?: string | null; iban?: string | null; isActive?: boolean }, fetcher: Fetch = fetch,
+): Promise<unknown> {
+  const response = await fetcher(`${base(entityId)}/cash-accounts/${encodeURIComponent(id)}`, { method: 'PATCH', headers: headers(token, true), body: JSON.stringify(change) });
+  if (!response.ok) throw await failure(response, 'Unable to change the cash account');
+  return response.json();
 }
 
 export async function listCashAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<CashAccount[]> {

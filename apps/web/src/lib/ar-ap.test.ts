@@ -5,7 +5,7 @@ import {
   invoiceRequest, invoiceTotals, listInvoices, listOpenInvoices, listSettlements, newInvoiceForm, newSettlementForm, noRate, postInvoice,
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
   type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
-  receiptsForSupplier,
+  receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -247,5 +247,23 @@ describe('in Arabic', () => {
     expect(lib.invoiceStatusLabel('PAID', 'ar')).toBe('مدفوعة');
     expect(lib.paymentMethodLabel('CHEQUE', 'ar')).toBe('شيك');
     expect(lib.paymentMethodLabel('BARTER', 'ar')).toBe('BARTER');
+  });
+});
+
+describe('cash and bank accounts', () => {
+  const form = (over: Partial<CashAccountForm> = {}): CashAccountForm =>
+    ({ code: ' BANK-2 ', name: ' Second bank ', accountType: 'BANK', currency: 'USD', glAccountId: 'g1', bankName: ' Byblos ', iban: '', ...over });
+
+  it('asks for the code, name, currency and ledger account', () => {
+    expect(cashAccountProblem(form())).toBeNull();
+    expect(cashAccountProblem(form({ code: ' ' }))).toBe('code');
+    expect(cashAccountProblem(form({ glAccountId: '' }))).toBe('ledger');
+  });
+
+  it('sends the account trimmed, without blank bank details', async () => {
+    const fetcher = vi.fn(async () => new globalThis.Response(JSON.stringify({ id: 'c1', code: 'BANK-2' }), { status: 201 }));
+    await createCashAccount('t', 'e1', form(), fetcher as unknown as typeof fetch);
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, { body?: unknown }];
+    expect(JSON.parse(String(init.body))).toEqual({ code: 'BANK-2', name: 'Second bank', accountType: 'BANK', currency: 'USD', glAccountId: 'g1', bankName: 'Byblos' });
   });
 });

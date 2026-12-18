@@ -9,6 +9,7 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
+import { CashAccountsPanel } from '../../components/CashAccountsPanel';
 import { formatAmount } from '../../lib/amounts';
 import { describeSource } from '../../lib/journals';
 import { loadReconciliation, reconciliationState, today, type Reconciliation, type ReconciliationSide } from '../../lib/reconciliation';
@@ -73,6 +74,7 @@ export default function CashPage() {
         </section>
         {r && <SideReport title={t('cash.ar')} side={r.ar} />}
         {r && <SideReport title={t('cash.ap')} side={r.ap} />}
+        {entityId && <CashAccountsPanel />}
       </main>
     </div>
   );
