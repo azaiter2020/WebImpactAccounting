@@ -1,9 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { foreignRecordProblem } from '../../services/company-records.js';
 import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
 import { orderRoutes } from './orders.js';
 
@@ -24,11 +26,21 @@ const ItemSchema = z.object({
 });
 
 const WarehouseSchema = z.object({
-  code: z.string().min(1).max(50),
-  name: z.string().min(1).max(255),
-  nameAr: z.string().max(255).optional(),
+  code: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(255),
+  nameAr: z.string().trim().max(255).optional(),
   branchId: z.string().uuid().optional(),
+  /** Stock never goes below zero (weighted average needs it): only false is taken. */
   allowNegativeStock: z.boolean().default(false),
+});
+
+const WarehouseParams = z.object({ entityId: z.string().uuid(), warehouseId: z.string().uuid() });
+
+const WarehouseChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().trim().max(255).nullable().optional(),
+  branchId: z.string().uuid().nullable().optional(),
+  isActive: z.boolean().optional(),
 });
 
 export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) {
@@ -109,18 +121,73 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request: any, reply: any) => {
       const body = parseRequest(WarehouseSchema, request.body);
+      if (body.allowNegativeStock) {
+        return reply.code(400).send(refusal('negative_stock_unsupported', 'Stock cannot go below zero in any warehouse: issues are costed at the average of what is on hand'));
+      }
+      const foreign = await foreignRecordProblem(fastify.pg, request.params.entityId, [['branch', body.branchId]]);
+      if (foreign) return reply.code(400).send(foreign);
+      const taken = () => reply.code(409).send(refusal('warehouse_code_taken', `A warehouse with code ${body.code} already exists`, { code: body.code }));
+      if ((await fastify.pg.query('SELECT 1 FROM warehouse WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code])).rows.length > 0) {
+        return taken();
+      }
       const result = await fastify.pg.query(
         `INSERT INTO warehouse (
           tenant_id, legal_entity_id, code, name, name_ar, branch_id,
           allow_negative_stock, is_active
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,true)
-        RETURNING id, code, name, allow_negative_stock, is_active, created_at`,
+        RETURNING id, code, name, name_ar, branch_id, allow_negative_stock, is_active, created_at`,
         [
           request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
           body.nameAr || null, body.branchId || null, body.allowNegativeStock,
         ]
-      );
+      ).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint.
+        if (error.code === '23505' && error.constraint === 'warehouse_legal_entity_id_code_key') return null;
+        throw error;
+      });
+      if (!result) return taken();
       reply.code(201).send(result.rows[0]);
+    }
+  );
+
+  // Rename a warehouse, move it to another branch, or retire it. Its code stays: movements show it.
+  // A warehouse holding stock stays active, so what is on hand is never stranded where nothing can move it.
+  fastify.patch(
+    '/entities/:entityId/warehouses/:warehouseId',
+    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, warehouseId } = parseRequest(WarehouseParams, request.params, 'params');
+      const body = parseRequest(WarehouseChangeSchema, request.body);
+      const foreign = await foreignRecordProblem(fastify.pg, entityId, [['branch', body.branchId ?? undefined]]);
+      if (foreign) return reply.code(400).send(foreign);
+      // The answer is sent after the transaction ends.
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const warehouse = (await client.query('SELECT code FROM warehouse WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [warehouseId, entityId])).rows[0];
+        if (!warehouse) return { status: 404, body: refusal('warehouse_not_found', 'Warehouse not found') };
+        if (body.isActive === false) {
+          const held = (await client.query(
+            'SELECT COUNT(*)::int AS items FROM inventory_stock WHERE warehouse_id = $1 AND (on_hand_quantity <> 0 OR stock_value <> 0)', [warehouseId]
+          )).rows[0].items as number;
+          if (held > 0) {
+            return { status: 409, body: refusal('warehouse_has_stock', `Warehouse ${warehouse.code} still holds stock of ${held} item(s): move or count it out first`,
+              { warehouse: warehouse.code, count: held }) };
+          }
+        }
+        const sets: string[] = [];
+        const values: unknown[] = [];
+        const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+        if (body.name !== undefined) set('name', body.name);
+        if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+        if (body.branchId !== undefined) set('branch_id', body.branchId);
+        if (body.isActive !== undefined) set('is_active', body.isActive);
+        values.push(warehouseId);
+        const updated = await client.query(
+          `UPDATE warehouse SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length}
+           RETURNING id, code, name, name_ar, branch_id, allow_negative_stock, is_active`, values
+        );
+        return { status: 200, body: updated.rows[0] };
+      });
+      return reply.code(outcome.status).send(outcome.body);
     }
   );
 
@@ -130,7 +197,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     async (request: any) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, name_ar, branch_id, allow_negative_stock, is_active
-         FROM warehouse WHERE legal_entity_id = $1 ORDER BY name`,
+         FROM warehouse WHERE legal_entity_id = $1 ORDER BY is_active DESC, code`,
         [request.params.entityId]
       );
       return { warehouses: result.rows };

@@ -319,5 +319,30 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(late.status).toBe(409);
     expect(late.body).toMatchObject({ code: 'order_not_open', details: { number: 'PO-NUT', status: 'CLOSED' } });
   });
+
+  it('keeps warehouse codes once, refuses negative stock, and retires only an empty warehouse', async () => {
+    const add = (body: Record<string, unknown>) => call(app, 'POST', `/entities/${T.entityId}/warehouses`, { token, body: { code: 'X', name: 'X', ...body } });
+    const change = (id: string, body: Record<string, unknown>) => call(app, 'PATCH', `/entities/${T.entityId}/warehouses/${id}`, { token, body });
+
+    const again = await add({ code: 'MAIN' });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'warehouse_code_taken', details: { code: 'MAIN' } });
+    expect((await add({ code: 'NEG', allowNegativeStock: true })).body.code).toBe('negative_stock_unsupported');
+    expect((await add({ code: 'FAR', branchId: randomUUID() })).body.code).toBe('record_other_company');
+
+    expect((await change(branch, { name: 'Branch store', nameAr: 'مخزن الفرع' })).body).toMatchObject({ code: 'BRANCH', name: 'Branch store', name_ar: 'مخزن الفرع' });
+    const full = await change(main, { isActive: false });
+    expect(full.status).toBe(409);
+    expect(full.body).toMatchObject({ code: 'warehouse_has_stock', details: { warehouse: 'MAIN' } });
+
+    const empty = (await add({ code: 'SPARE', name: 'Spare' })).body.id;
+    expect((await change(empty, { isActive: false })).body.is_active).toBe(false);
+    const into = await move({ movementType: 'RECEIPT', movementDate: '2026-12-10', warehouseId: empty, quantity: 1, unitCost: 1 });
+    expect(into.body.code).toBe('warehouse_inactive');
+    const list = (await call(app, 'GET', `/entities/${T.entityId}/warehouses`, { token })).body.warehouses as Array<{ code: string; is_active: boolean }>;
+    expect(list.map((w) => [w.code, w.is_active])).toEqual([['BRANCH', true], ['MAIN', true], ['SPARE', false]]);
+    expect((await change(empty, { isActive: true })).body.is_active).toBe(true);
+    expect((await change(randomUUID(), { name: 'x' })).status).toBe(404);
+  });
 });
 

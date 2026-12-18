@@ -3903,6 +3903,21 @@ const en = {
   'ord.editTitle': 'Change order {number}',
   'ord.savedEdit': 'Order {number} changed.',
   'err.order_received_fixed': 'Goods were received on order {number}: it can no longer change.',
+  'stk.wh.status': 'Status',
+  'stk.wh.actions': 'Actions',
+  'stk.wh.active': 'Active',
+  'stk.wh.retired': 'Retired',
+  'stk.wh.rename': 'Rename',
+  'stk.wh.saveName': 'Save name',
+  'stk.wh.retire': 'Retire',
+  'stk.wh.restore': 'Bring back',
+  'stk.wh.renamed': 'Warehouse {code} renamed.',
+  'stk.wh.retiredDone': 'Warehouse {code} retired: nothing more moves in or out of it.',
+  'stk.wh.restored': 'Warehouse {code} is active again.',
+  'stk.wh.changeFailed': 'Unable to change the warehouse.',
+  'err.warehouse_code_taken': 'A warehouse with code {code} already exists.',
+  'err.warehouse_has_stock': 'Warehouse {warehouse} still holds stock of {count} item(s): move or count it out first.',
+  'err.negative_stock_unsupported': 'Stock cannot go below zero in any warehouse: issues are costed at the average of what is on hand.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7763,6 +7778,21 @@ const ar: Record<MessageKey, string> = {
   'ord.editTitle': 'تعديل الأمر {number}',
   'ord.savedEdit': 'تم تعديل الأمر {number}.',
   'err.order_received_fixed': 'استُلمت بضاعة على الأمر {number}: لم يعد بالإمكان تعديله.',
+  'stk.wh.status': 'الحالة',
+  'stk.wh.actions': 'الإجراءات',
+  'stk.wh.active': 'نشط',
+  'stk.wh.retired': 'متوقف',
+  'stk.wh.rename': 'إعادة تسمية',
+  'stk.wh.saveName': 'حفظ الاسم',
+  'stk.wh.retire': 'إيقاف',
+  'stk.wh.restore': 'إعادة تفعيل',
+  'stk.wh.renamed': 'تمت إعادة تسمية المخزن {code}.',
+  'stk.wh.retiredDone': 'تم إيقاف المخزن {code}: لا تُسجَّل عليه حركات بعد الآن.',
+  'stk.wh.restored': 'عاد المخزن {code} نشطًا.',
+  'stk.wh.changeFailed': 'تعذّر تعديل المخزن.',
+  'err.warehouse_code_taken': 'يوجد مخزن بالرمز {code} مسبقًا.',
+  'err.warehouse_has_stock': 'لا يزال المخزن {warehouse} يحتوي على مخزون من {count} صنف: انقله أو اجرده أولًا.',
+  'err.negative_stock_unsupported': 'لا يمكن أن يقل المخزون عن الصفر في أي مخزن: يُحتسب الصرف بمتوسط تكلفة الموجود.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

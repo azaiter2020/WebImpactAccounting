@@ -6,7 +6,7 @@ import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, movableItems, movementRequest, receiveOrderLine, recordMovement, unitCostField, updateItemAccounts,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, updateWarehouse, movableItems, movementRequest, receiveOrderLine, recordMovement, unitCostField, updateItemAccounts,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToReceive, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
@@ -26,7 +26,23 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
 }) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The warehouse being renamed, and the name typed so far. */
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const { t } = useLocale();
+
+  async function change(w: Warehouse, patch: { name?: string; isActive?: boolean }, done: 'stk.wh.renamed' | 'stk.wh.retiredDone' | 'stk.wh.restored') {
+    setBusy(true);
+    try {
+      await updateWarehouse(token, entityId, w.id, patch);
+      setRenaming(null);
+      notify(t(done, { code: w.code }), true);
+      await onChanged();
+    } catch (e) {
+      notify(errorText(e, t, t('stk.wh.changeFailed')), false);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,7 +71,45 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
       </div>
       {warehouses && warehouses.length === 0 && !adding && <p className="empty">{t('stk.wh.none')}</p>}
       {warehouses && warehouses.length > 0 && (
-        <p>{warehouses.map((w) => <span key={w.id} className="state tone-neutral" style={{ marginInlineEnd: 8 }}>{w.code} · {w.name}</span>)}</p>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>{t('stk.wh.code')}</th><th>{t('stk.wh.name')}</th><th>{t('stk.wh.status')}</th>{canManage && <th aria-label={t('stk.wh.actions')} />}</tr>
+            </thead>
+            <tbody>
+              {warehouses.map((w) => (
+                <tr key={w.id}>
+                  <td className="nowrap"><span className="account-code">{w.code}</span></td>
+                  <td>
+                    {renaming?.id === w.id ? (
+                      <input aria-label={t('stk.wh.name')} value={renaming.name} maxLength={255} autoFocus
+                        onChange={(e) => setRenaming({ id: w.id, name: e.target.value })} />
+                    ) : w.name}
+                  </td>
+                  <td><span className={`state ${w.is_active ? 'tone-success' : 'tone-neutral'}`}>{t(w.is_active ? 'stk.wh.active' : 'stk.wh.retired')}</span></td>
+                  {canManage && (
+                    <td className="row-actions">
+                      {renaming?.id === w.id ? (
+                        <>
+                          <button className="button" type="button" disabled={busy || !renaming.name.trim()} onClick={() => void change(w, { name: renaming.name.trim() }, 'stk.wh.renamed')}>{t('stk.wh.saveName')}</button>
+                          <button className="button secondary" type="button" onClick={() => setRenaming(null)}>{t('stk.cancel')}</button>
+                        </>
+                      ) : (
+                        <>
+                          <button className="button secondary" type="button" disabled={busy} onClick={() => setRenaming({ id: w.id, name: w.name })}>{t('stk.wh.rename')}</button>
+                          <button className="button secondary" type="button" disabled={busy}
+                            onClick={() => void change(w, { isActive: !w.is_active }, w.is_active ? 'stk.wh.retiredDone' : 'stk.wh.restored')}>
+                            {t(w.is_active ? 'stk.wh.retire' : 'stk.wh.restore')}
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {adding && (
         <form className="form" onSubmit={(e) => void add(e)}>

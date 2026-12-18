@@ -123,7 +123,7 @@ export type Item = {
 
 export type ItemAccountsInput = { inventoryAccountId: string | null; cogsAccountId: string | null; salesAccountId: string | null };
 
-export type Warehouse = { id: string; code: string; name: string; is_active: boolean };
+export type Warehouse = { id: string; code: string; name: string; name_ar?: string | null; is_active: boolean };
 
 export type Movement = {
   id: string;
@@ -174,6 +174,13 @@ export async function listWarehouses(token: string | null, entityId: string, fet
 
 export async function createWarehouse(token: string | null, entityId: string, input: { code: string; name: string }, fetcher: Fetch = fetch): Promise<Warehouse> {
   return send(fetcher, `${base(entityId)}/warehouses`, 'POST', token, input, 'Unable to add the warehouse');
+}
+
+/** Rename a warehouse or retire it (the API refuses to retire one holding stock) or bring it back. */
+export async function updateWarehouse(
+  token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean }, fetcher: Fetch = fetch,
+): Promise<Warehouse> {
+  return send(fetcher, `${base(entityId)}/warehouses/${encodeURIComponent(id)}`, 'PATCH', token, change, 'Unable to change the warehouse');
 }
 
 export async function listMovements(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<Movement[]> {
