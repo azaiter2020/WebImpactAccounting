@@ -3966,6 +3966,10 @@ const en = {
   'err.cash_account_ledger_inactive': 'Account {account} is inactive.',
   'err.cash_account_ledger_currency': 'Account {account} is kept in {accountCurrency} only, not {currency}.',
   'err.cash_account_inactive': 'Cash account {account} is retired.',
+  'rcpt.into': 'Received into',
+  'pay.from': 'Paid from',
+  'set.ar.cashAccount': 'Received into',
+  'set.ap.cashAccount': 'Paid from',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7889,6 +7893,10 @@ const ar: Record<MessageKey, string> = {
   'err.cash_account_ledger_inactive': 'الحساب {account} غير نشط.',
   'err.cash_account_ledger_currency': 'الحساب {account} يُمسك بعملة {accountCurrency} فقط، لا {currency}.',
   'err.cash_account_inactive': 'الحساب النقدي {account} متوقف.',
+  'rcpt.into': 'قُبض في',
+  'pay.from': 'دُفع من',
+  'set.ar.cashAccount': 'قُبض في',
+  'set.ap.cashAccount': 'دُفع من',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

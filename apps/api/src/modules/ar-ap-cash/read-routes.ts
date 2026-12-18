@@ -79,6 +79,10 @@ function settlementOut(row: any) {
     unapplied: text(row.unapplied_amount),
     paymentMethod: row.payment_method,
     reference: row.reference,
+    /** The cash or bank account it went through (null: recorded before accounts were named, and not traceable to one). */
+    cashAccount: row.cash_account_id
+      ? { id: row.cash_account_id, code: row.cash_account_code, name: row.cash_account_name, bankName: row.cash_account_bank ?? null }
+      : null,
     exchangeRate: text(row.exchange_rate),
     realizedFx: text(row.realized_fx),
     journalId: row.journal_id,
@@ -182,11 +186,13 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
 
     const settlementSelect = `
       SELECT d.*, d.${s.number} AS number, d.${s.date} AS date, d.${s.partyColumn} AS party_id, p.name AS party_name,
+             c.code AS cash_account_code, c.name AS cash_account_name, c.bank_name AS cash_account_bank,
              COALESCE((SELECT SUM(a.realized_fx) FROM ${s.allocation} a WHERE a.${s.settlementColumn} = d.id), 0) AS realized_fx,
              (SELECT json_agg(json_build_object('invoiceId', i.id, 'invoiceNumber', i.invoice_number, 'amount', a.amount::text, 'realizedFx', a.realized_fx::text)
                      ORDER BY i.invoice_number)
               FROM ${s.allocation} a JOIN ${s.invoice} i ON i.id = a.invoice_id WHERE a.${s.settlementColumn} = d.id) AS allocations
-      FROM ${s.settlement} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}`;
+      FROM ${s.settlement} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
+      LEFT JOIN cash_account c ON c.id = d.cash_account_id`;
 
     // One receipt (ar) or payment (ap) with its allocations: for its printed voucher.
     fastify.get(

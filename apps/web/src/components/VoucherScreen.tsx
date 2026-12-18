@@ -90,6 +90,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
             <dd><strong>{doc.party.name}</strong>{doc.party.details.map((line) => <div key={line} className="invoice-muted">{line}</div>)}</dd>
             <dt>{t(words.method)}</dt><dd>{doc.method}</dd>
             {doc.reference && (<><dt>{t('rcpt.reference')}</dt><dd><bdi>{doc.reference}</bdi></dd></>)}
+            {doc.account && (<><dt>{t(kind === 'ar' ? 'rcpt.into' : 'pay.from')}</dt><dd><bdi>{doc.account}</bdi></dd></>)}
             <dt>{t('rcpt.for')}</dt>
             <dd>
               {doc.settles.length === 0 && !doc.onAccount && t(words.nothingApplied)}

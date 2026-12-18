@@ -79,6 +79,17 @@ describe.skipIf(!integrationEnabled)('cash and bank accounts', () => {
     expect(receipt.status).toBe(400);
     expect(receipt.body).toMatchObject({ code: 'cash_account_inactive', details: { account: 'PETTY' } });
     expect((await change(id, { isActive: true })).body.is_active).toBe(true);
+
+    // The receipt names the account it went into.
+    const taken = await call(app, 'POST', path('ar-receipts'), {
+      token, body: { customerId: customer, cashAccountId: id, receiptNumber: 'R-2', receiptDate: '2026-12-10', amount: 5, currency: 'USD',
+        paymentMethod: 'CASH', idempotencyKey: randomUUID(), allocations: [] },
+    });
+    expect(taken.status, JSON.stringify(taken.body)).toBe(201);
+    const read = await call(app, 'GET', path(`ar-receipts/${taken.body.id}`), { token });
+    expect(read.body.cashAccount).toEqual({ id, code: 'PETTY', name: 'Petty cash', bankName: 'Own safe' });
+    const listed = (await call(app, 'GET', path('ar-receipts'), { token })).body.receipts;
+    expect(listed.find((r: { id: string }) => r.id === taken.body.id).cashAccount.code).toBe('PETTY');
     expect((await change(randomUUID(), { name: 'x' })).status).toBe(404);
     expect((await change(id, { name: 'x' }, clerk)).status).toBe(403);
   });

@@ -81,6 +81,8 @@ export type Settlement = {
   unapplied: string;
   paymentMethod: string;
   reference: string | null;
+  /** The cash or bank account it went through; null for an old one not traceable to a single account (older APIs leave it out). */
+  cashAccount?: { id: string; code: string; name: string; bankName: string | null } | null;
   exchangeRate: string | null;
   realizedFx: string;
   journalId: string | null;

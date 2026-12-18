@@ -281,6 +281,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               {selected.currency !== baseCurrency && selected.exchangeRate && (<><dt>{tr('set.rate')}</dt><dd>{selected.exchangeRate}</dd></>)}
               <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
               {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
+              {selected.cashAccount && (<><dt>{tr(`set.${kind}.cashAccount`)}</dt><dd><span className="account-code">{selected.cashAccount.code}</span> {selected.cashAccount.name}</dd></>)}
               <dt>{tr('set.onAccount')}</dt><dd>{formatAmount(selected.unapplied)} {selected.currency}</dd>
               {Number(selected.realizedFx) !== 0 && (<><dt>{tr('set.realized')}</dt><dd>{gainOrLoss(selected.realizedFx, baseCurrency, tr)}</dd></>)}
               <dt>{tr('set.settles')}</dt>

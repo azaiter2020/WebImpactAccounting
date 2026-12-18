@@ -21,6 +21,8 @@ export type ReceiptDocument = {
   inWords: string | null;
   method: string;
   reference: string | null;
+  /** The cash or bank account the money went into or came out of, as "name (bank)"; null when not known. */
+  account: string | null;
   seller: { name: string; details: string[] };
   party: { name: string; details: string[] };
   /** The invoices it paid, and how much of each. */
@@ -42,6 +44,10 @@ export function receiptDocument(receipt: Settlement, seller: PrintSeller, party:
     inWords: amountInWords(receipt.amount, receipt.currency, locale),
     method: paymentMethodLabel(receipt.paymentMethod, locale),
     reference: present(receipt.reference) ? receipt.reference : null,
+    account: receipt.cashAccount
+      ? (present(receipt.cashAccount.bankName) && receipt.cashAccount.bankName !== receipt.cashAccount.name
+        ? `${receipt.cashAccount.name} (${receipt.cashAccount.bankName})` : receipt.cashAccount.name)
+      : null,
     seller: {
       name: seller.legalName || seller.name,
       details: [
