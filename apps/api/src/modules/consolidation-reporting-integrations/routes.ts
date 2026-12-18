@@ -397,11 +397,13 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         if (Number(members.rows[0].count) === 0) {
           return reply.code(400).send(refusal('consolidation_no_members', 'Consolidation group has no active members'));
         }
+        // A run is where eliminations are recorded. It computes no consolidated figures yet (register G-28):
+        // that waits on how members are translated, mapped across charts and owned. So it stays DRAFT, not COMPLETED.
         const result = await fastify.pg.query(
           `INSERT INTO consolidation_run (
             tenant_id, group_id, run_number, consolidation_date, status,
             idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,'COMPLETED',$5,$6)
+          ) VALUES ($1,$2,$3,$4,'DRAFT',$5,$6)
           RETURNING id, run_number, consolidation_date, status,
                     source_journal_count, elimination_journal_count`,
           [
