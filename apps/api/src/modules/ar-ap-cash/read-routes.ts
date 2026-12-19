@@ -156,7 +156,13 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
         SELECT 'transfer_in', t.id, t.transaction_number, t.transaction_date, t.amount, t.amount,
                t.reference, 'TRANSFER', c.code || ' ' || c.name, t.created_at, t.journal_id
         FROM cash_transaction t JOIN cash_account c ON c.id = t.cash_account_id
-        WHERE t.counter_cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'TRANSFER'`;
+        WHERE t.counter_cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'TRANSFER'
+        UNION ALL
+        SELECT CASE WHEN t.direction = 'IN' THEN 'bank_in' ELSE 'bank_out' END, t.id, t.transaction_number, t.transaction_date, t.amount,
+               CASE WHEN t.direction = 'IN' THEN t.amount ELSE -t.amount END,
+               t.reference, 'BANK', a.code || ' ' || a.name_en, t.created_at, t.journal_id
+        FROM cash_transaction t JOIN account a ON a.id = t.offset_account_id
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BANK_ENTRY'`;
       const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
       const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
       const totals = (await fastify.pg.query(

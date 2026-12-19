@@ -10,8 +10,8 @@ import { cashAccountActivity, paymentMethodLabel, type CashAccount, type CashAcc
 import { formatAmount } from '../lib/amounts';
 import { receiptPrintHref } from '../lib/receipt-print';
 
-const incoming = (e: CashMovement) => e.kind === 'receipt' || e.kind === 'transfer_in';
-/** A receipt or payment opens its voucher; a transfer, its journal. */
+const incoming = (e: CashMovement) => e.kind === 'receipt' || e.kind === 'transfer_in' || e.kind === 'bank_in';
+/** A receipt or payment opens its voucher; a transfer or bank entry, its journal. */
 const movementHref = (e: CashMovement) => (e.kind === 'receipt' || e.kind === 'payment'
   ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap')
   : `/journals?id=${encodeURIComponent(e.journalId ?? '')}`);
@@ -83,7 +83,7 @@ export function CashAccountActivity({ account, onClose }: { account: CashAccount
                       <td className="nowrap">{e.date}</td>
                       <td className="nowrap"><Link href={movementHref(e)}>{e.number}</Link></td>
                       <td>{e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName }) : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}</td>
-                      <td>{e.paymentMethod === 'TRANSFER' ? t('cashact.transfer') : paymentMethodLabel(e.paymentMethod, locale)}</td>
+                      <td>{e.paymentMethod === 'TRANSFER' ? t('cashact.transfer') : e.paymentMethod === 'BANK' ? t('cashact.bankEntry') : paymentMethodLabel(e.paymentMethod, locale)}</td>
                       <td>{e.reference ?? ''}</td>
                       <td className="number">{incoming(e) ? formatAmount(e.amount) : ''}</td>
                       <td className="number">{incoming(e) ? '' : formatAmount(e.amount)}</td>

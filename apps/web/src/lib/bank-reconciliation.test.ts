@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createStatement, expectedClosing, matchKind, matchLine, matchesFor, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
+  bookLine, bookedFromLine, createStatement, expectedClosing, matchKind, matchLine, matchesFor, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
   statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
@@ -84,6 +84,9 @@ describe('matching', () => {
     expect(matchesFor(line, book).map((e) => e.id)).toEqual(['p1', 't1']);
     expect(matchKind(book[2]!)).toBe('transfer');
     expect(matchKind(book[0]!)).toBe('payment');
+    expect(matchKind(entry('bank_out', 'b1', '-5'))).toBe('bank');
+    expect(bookedFromLine(entry('bank_in', 'b2', '5'))).toBe(true);
+    expect(bookedFromLine(book[2]!)).toBe(false);
   });
 
   it('calls the statement and match routes', async () => {
@@ -97,5 +100,14 @@ describe('matching', () => {
     expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ kind: 'transfer', id: 't9' });
     await expect(unmatchLine('t', 'e1', 'l1', fetcher)).rejects.toMatchObject({ code: 'match_amount_differs' });
     expect(fetcher.mock.calls[2]![1].method).toBe('DELETE');
+  });
+});
+
+describe('booking a line', () => {
+  it('posts the account, and the rate only when one was stated', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'x', number: 'BNK-1', journalId: 'j' }), { status: 201 }));
+    expect((await bookLine('t', 'e1', 'l 1', { accountId: 'a6100', description: 'Charges' }, fetcher)).number).toBe('BNK-1');
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/bank-statement-lines/l%201/book');
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({ accountId: 'a6100', description: 'Charges' });
   });
 });

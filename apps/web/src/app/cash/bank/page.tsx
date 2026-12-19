@@ -1,19 +1,23 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FileWarning, Landmark, Plus, Trash2, Undo2, X } from 'lucide-react';
+import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Trash2, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { useSession } from '../../../components/SessionProvider';
 import { Sidebar } from '../../../components/Sidebar';
 import { StatTile } from '../../../components/StatTile';
+import { RateField } from '../../../components/RateField';
+import { can } from '../../../lib/access';
+import { accountLabel, listAccounts, postableAccounts, profitAndLossAccounts, type Account } from '../../../lib/fx-revaluation';
+import { listEntities } from '../../../lib/session';
 import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
-import { listCashAccounts, type CashAccount } from '../../../lib/ar-ap';
+import { listCashAccounts, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchesFor, newStatementForm,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchesFor, newStatementForm,
   parsePastedLines, parseSigned, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
@@ -25,14 +29,21 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `stmt-${Date.now()}-${
 /** Where a book entry opens: a receipt or payment its voucher, a transfer the cash screen. */
 const entryHref = (e: BookEntry) => (e.kind === 'receipt' || e.kind === 'payment' ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap') : '/cash');
 
+/** A statement line being booked: against which account, described how, at what rate. */
+type Booking = { lineId: string; accountId: string; description: string; rate: Rate };
+
 /**
  * Bank statements for one cash or bank account, each line matched to the
  * receipt, payment or transfer it shows. What stays unmatched on either side
  * is what the bank and the books disagree on.
  */
 export default function BankReconciliationPage() {
-  const { token, entityId } = useSession();
-  const { t } = useLocale();
+  const { token, entityId, access } = useSession();
+  const { t, locale } = useLocale();
+  const mayBook = can(access, 'bookBankEntries');
+  const [ledger, setLedger] = useState<Account[]>([]);
+  const [baseCurrency, setBaseCurrency] = useState('');
+  const [booking, setBooking] = useState<Booking | null>(null);
   const [accounts, setAccounts] = useState<CashAccount[] | null>(null);
   const [accountId, setAccountId] = useState('');
   const [statements, setStatements] = useState<StatementSummary[] | null>(null);
@@ -57,6 +68,29 @@ export default function BankReconciliationPage() {
   }, [token, entityId]);
 
   const account = accounts?.find((a) => a.id === accountId) ?? null;
+
+  useEffect(() => {
+    if (!token || !entityId || !mayBook) return;
+    let current = true;
+    listAccounts(token, entityId).then((list) => { if (current) setLedger(list); }, () => {});
+    listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
+    return () => { current = false; };
+  }, [token, entityId, mayBook]);
+  const incomeAndExpense = postableAccounts(profitAndLossAccounts(ledger));
+
+  async function book() {
+    if (!booking || !selected) return;
+    if (!booking.accountId) { setMessage({ text: t('bank.book.chooseAccount'), ok: false }); return; }
+    const rate = statedRate(booking.rate, selected.cashAccount.currency, baseCurrency);
+    if (selected.cashAccount.currency !== baseCurrency && !rate.exchangeRate) { setMessage({ text: t('bank.book.rateNeeded'), ok: false }); return; }
+    const description = booking.description.trim();
+    const line = selected.lines.find((l) => l.id === booking.lineId);
+    await act(async () => {
+      const made = await bookLine(token, entityId, booking.lineId, { accountId: booking.accountId, ...(description ? { description } : {}), ...rate });
+      setBooking(null);
+      return made;
+    }, t('bank.booked', { line: line?.lineNumber ?? '', }));
+  }
 
   const loadStatements = useCallback(async () => {
     if (!token || !entityId || !accountId) { setStatements(null); return; }
@@ -273,10 +307,41 @@ export default function BankReconciliationPage() {
                 </thead>
                 <tbody>
                   {selected.lines.map((line) => (
-                    <LineRow key={line.id} line={line} book={selected.unmatchedBook} busy={busy} choice={choice[line.id] ?? ''}
-                      onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
-                      onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
-                      onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))} />
+                    <Fragment key={line.id}>
+                      <LineRow line={line} book={selected.unmatchedBook} busy={busy} choice={choice[line.id] ?? ''}
+                        onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
+                        onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
+                        onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))}
+                        onBook={mayBook && booking?.lineId !== line.id
+                          ? () => { setMessage(null); setBooking({ lineId: line.id, accountId: '', description: line.description ?? '', rate: noRate() }); }
+                          : null} />
+                      {booking?.lineId === line.id && (
+                        <tr className="booking-row">
+                          <td colSpan={5}>
+                            <div className="form">
+                              <div className="field">
+                                <label htmlFor="book-account">{t(Number(line.amount) < 0 ? 'bank.book.expense' : 'bank.book.income')}</label>
+                                <select id="book-account" value={booking.accountId} onChange={(e) => setBooking({ ...booking, accountId: e.target.value })}>
+                                  <option value="">{t('bank.book.choose')}</option>
+                                  {incomeAndExpense.filter((a) => a.accountType === (Number(line.amount) < 0 ? 'EXPENSE' : 'REVENUE'))
+                                    .map((a) => <option key={a.id} value={a.id}>{accountLabel(ledger, a.id, locale)}</option>)}
+                                </select>
+                              </div>
+                              <div className="field">
+                                <label htmlFor="book-description">{t('bank.book.description')}</label>
+                                <input id="book-description" maxLength={1000} value={booking.description} onChange={(e) => setBooking({ ...booking, description: e.target.value })} />
+                              </div>
+                              <RateField id="book-rate" token={token} currency={selected.cashAccount.currency} baseCurrency={baseCurrency} date={line.date}
+                                value={booking.rate} onChange={(rate) => setBooking({ ...booking, rate })} required />
+                              <div className="actions">
+                                <button className="button" type="button" disabled={busy} onClick={() => void book()}>{t('bank.book.save', { amount: formatAmount(line.amount) })}</button>
+                                <button className="button secondary" type="button" onClick={() => setBooking(null)}>{t('stk.cancel')}</button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -308,9 +373,11 @@ export default function BankReconciliationPage() {
   );
 }
 
-function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, label }: {
+function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, label }: {
   line: StatementLine; book: BookEntry[]; busy: boolean; choice: string; label: (e: BookEntry) => string;
   onChoose: (id: string) => void; onMatch: (entry: BookEntry) => void; onUndo: () => void;
+  /** Book the line against an income or expense account (null: not offered). */
+  onBook: (() => void) | null;
 }) {
   const { t } = useLocale();
   const options = matchesFor(line, book);
@@ -325,10 +392,15 @@ function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, label }:
         {line.match ? (
           <span className="match-cell">
             <span className="state tone-success"><Check size={14} aria-hidden="true" /> {label(line.match)}</span>
-            <button className="icon-button" type="button" disabled={busy} title={t('bank.undo')} aria-label={`${t('bank.undo')} ${line.lineNumber}`} onClick={onUndo}><Undo2 size={16} aria-hidden="true" /></button>
+            {!bookedFromLine(line.match) && (
+              <button className="icon-button" type="button" disabled={busy} title={t('bank.undo')} aria-label={`${t('bank.undo')} ${line.lineNumber}`} onClick={onUndo}><Undo2 size={16} aria-hidden="true" /></button>
+            )}
           </span>
         ) : options.length === 0 ? (
-          <span className="muted">{t('bank.noCandidate')}</span>
+          <span className="match-cell">
+            <span className="muted">{t('bank.noCandidate')}</span>
+            {onBook && <button className="button secondary" type="button" disabled={busy} onClick={onBook}><FilePlus2 size={16} aria-hidden="true" /> {t('bank.book.open')}</button>}
+          </span>
         ) : (
           <span className="match-cell">
             <select aria-label={`${t('bank.col.match')} ${line.lineNumber}`} value={chosen ? `${chosen.kind}:${chosen.id}` : ''} onChange={(e) => onChoose(e.target.value)}>

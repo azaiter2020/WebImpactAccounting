@@ -7,7 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
-import { Refusal } from './document-posting.js';
+import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
 
 /**
  * Bank statements, entered for one cash or bank account, and each statement
@@ -35,7 +35,14 @@ const StatementSchema = z.object({
   importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
 });
-const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer']), id: z.string().uuid() });
+const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank']), id: z.string().uuid() });
+/** Booking a statement line the books did not have: against which income or expense account, at what rate (foreign currency). */
+const BookSchema = z.object({
+  accountId: z.string().uuid(),
+  description: z.string().trim().max(1000).optional(),
+  exchangeRate: z.number().positive().optional(),
+  exchangeRateId: z.string().uuid().optional(),
+});
 const EntityParams = z.object({ entityId: z.string().uuid() });
 const StatementParams = z.object({ entityId: z.string().uuid(), statementId: z.string().uuid() });
 const LineParams = z.object({ entityId: z.string().uuid(), lineId: z.string().uuid() });
@@ -46,7 +53,7 @@ const amount = (v: unknown) => Money.toString(Money.round(String(v)));
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 type BookRow = { kind: BookMovement['kind']; id: string; number: string; date: unknown; signed: string; party: string; reference: string | null; line_id: string | null };
 type BookMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null; matchedLineId: string | null;
 };
 
@@ -73,6 +80,12 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
        FROM cash_transaction t
        JOIN cash_account c ON c.id = CASE WHEN t.cash_account_id = $1 THEN t.counter_cash_account_id ELSE t.cash_account_id END
        WHERE (t.cash_account_id = $1 OR t.counter_cash_account_id = $1) AND t.legal_entity_id = $2 AND t.transaction_type = 'TRANSFER'
+       UNION ALL
+       SELECT CASE WHEN t.direction = 'IN' THEN 'bank_in' ELSE 'bank_out' END, t.id, t.transaction_number, t.transaction_date,
+              CASE WHEN t.direction = 'IN' THEN t.amount ELSE -t.amount END, a.code || ' ' || a.name_en, t.reference,
+              (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
+       FROM cash_transaction t JOIN account a ON a.id = t.offset_account_id
+       WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BANK_ENTRY'
      ) m
      WHERE $3::date IS NULL OR date <= $3::date
      ORDER BY date, number`,
@@ -247,7 +260,8 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         if (!line) throw new Refusal(404, refusal('statement_line_not_found', 'Statement line not found'));
         if (line.status === 'MATCHED') throw new Refusal(409, refusal('statement_line_matched', `Line ${line.line_number} is already matched`, { line: line.line_number }));
         const book = await bookMovements(client, entityId, line.cash_account_id, null);
-        const movement = book.find((m) => m.id === body.id && (body.kind === 'transfer' ? m.kind.startsWith('transfer') : m.kind === body.kind));
+        const movement = book.find((m) => m.id === body.id
+          && (body.kind === 'transfer' || body.kind === 'bank' ? m.kind.startsWith(body.kind) : m.kind === body.kind));
         if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such receipt, payment or transfer on this account'));
         if (movement.matchedLineId) throw new Refusal(409, refusal('book_entry_matched', `${movement.number} is already matched to a statement line`, { number: movement.number }));
         if (!Money.eq(movement.amount, line.amount)) {
@@ -271,9 +285,96 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     }
   });
 
+  // Book a line the books did not have (bank charges, interest): money in or out of the
+  // account against an income or expense account, posted at once and matched to the line.
+  fastify.post('/entities/:entityId/bank-statement-lines/:lineId/book', {
+    preHandler: [requireEntityContext, requirePermission('accounting.reconcile'), requirePermission('cash.entry.create')],
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
+    const body = parseRequest(BookSchema, request.body);
+    try {
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const line = (await client.query(
+          `SELECT l.id, l.line_number, l.transaction_date, l.description, l.reference, l.amount, l.status, l.cash_account_id,
+                  c.code AS cash_code, c.currency, c.gl_account_id, c.is_active
+           FROM bank_statement_line l JOIN bank_statement s ON s.id = l.statement_id JOIN cash_account c ON c.id = l.cash_account_id
+           WHERE l.id = $1 AND s.legal_entity_id = $2 FOR UPDATE OF l`,
+          [lineId, entityId]
+        )).rows[0];
+        if (!line) throw new Refusal(404, refusal('statement_line_not_found', 'Statement line not found'));
+        if (line.status === 'MATCHED') throw new Refusal(409, refusal('statement_line_matched', `Line ${line.line_number} is already matched`, { line: line.line_number }));
+        if (!line.is_active) throw new Refusal(400, refusal('cash_account_inactive', `Cash account ${line.cash_code} is retired`, { account: line.cash_code }));
+        const offset = (await client.query(
+          `SELECT a.id, a.code, a.account_type, a.is_active, a.blocked_for_posting FROM account a
+           JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE a.id = $1 AND c.legal_entity_id = $2`,
+          [body.accountId, entityId]
+        )).rows[0];
+        if (!offset) throw new Refusal(404, refusal('bank_entry_account_not_found', 'No such account in this company'));
+        if (!['EXPENSE', 'REVENUE'].includes(offset.account_type)) {
+          throw new Refusal(400, refusal('bank_entry_account_type', `Account ${offset.code} is not an income or expense account: bank charges and interest go to one`,
+            { account: offset.code }));
+        }
+        if (!offset.is_active || offset.blocked_for_posting) {
+          throw new Refusal(400, refusal('bank_entry_account_closed', `Account ${offset.code} takes no postings`, { account: offset.code }));
+        }
+        const date = dayOf(line.transaction_date);
+        const currency = String(line.currency).trim();
+        const rate = await documentRate(fastify, entityId, currency, date, body, true);
+        const signedAmount = Money.round(String(line.amount));
+        const incoming = Money.isPositive(signedAmount);
+        const value = Money.toString(Money.abs(signedAmount));
+        const func = Money.toString(Money.round(Money.mul(value, rate.rate!)));
+        const number = `BNK-${String(lineId).slice(0, 8).toUpperCase()}`;
+        const description = body.description || line.description || null;
+        const entry = (await client.query(
+          `INSERT INTO cash_transaction (
+             tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
+             amount, currency, exchange_rate, exchange_rate_id, description, reference, status, idempotency_key, created_by
+           ) VALUES ($1,$2,$3,$4,$5,'BANK_ENTRY',$6,$7,$8,$9,$10,$11,$12,$13,'POSTED',$14,$15) RETURNING id`,
+          [request.tenantContext!.tenantId, entityId, line.cash_account_id, number, date, incoming ? 'IN' : 'OUT', offset.id,
+            value, currency, rate.rate, rate.rateId, description, line.reference ?? null, `bank-line:${lineId}`, request.tenantContext!.userId]
+        )).rows[0];
+        const journal = await createPostedJournal(fastify, request, {
+          entityId,
+          accountingDate: date,
+          transactionCurrency: currency,
+          exchangeRate: rate.rate!,
+          description: `Bank ${incoming ? 'receipt' : 'charge'} ${number}${description ? `: ${description}` : ''}`,
+          idempotencyKey: `bank-entry-post:${entry.id}`,
+          source: 'BANK_ENTRY',
+          documentReference: { bankEntryId: entry.id, transactionNumber: number, statementLineId: lineId },
+          lines: [
+            { accountId: incoming ? line.gl_account_id : offset.id, side: 'debit', txn: value, func },
+            { accountId: incoming ? offset.id : line.gl_account_id, side: 'credit', txn: value, func },
+          ],
+        });
+        await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, entry.id]);
+        await client.query(
+          `UPDATE bank_statement_line SET matched_cash_transaction_id = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
+          [lineId, entry.id, request.tenantContext!.userId]
+        );
+        return { id: entry.id, number, journalId: journal.id, exchangeRate: rate.rate };
+      });
+      return reply.code(201).send(outcome);
+    } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      throw error;
+    }
+  });
+
   // Undo a match.
   fastify.delete('/entities/:entityId/bank-statement-lines/:lineId/match', guard, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
+    const booked = (await fastify.pg.query(
+      `SELECT t.transaction_number FROM bank_statement_line l JOIN cash_transaction t ON t.id = l.matched_cash_transaction_id
+       JOIN bank_statement s ON s.id = l.statement_id
+       WHERE l.id = $1 AND s.legal_entity_id = $2 AND t.transaction_type = 'BANK_ENTRY' AND t.idempotency_key = 'bank-line:' || l.id::text`,
+      [lineId, entityId]
+    )).rows[0];
+    if (booked) {
+      return reply.code(409).send(refusal('bank_entry_from_line', `${booked.transaction_number} was booked from this line: it stays matched to it`,
+        { number: booked.transaction_number }));
+    }
     const updated = (await fastify.pg.query(
       `UPDATE bank_statement_line l SET matched_receipt_id = NULL, matched_payment_id = NULL, matched_cash_transaction_id = NULL,
               status = 'UNMATCHED', matched_by = NULL, matched_at = NULL

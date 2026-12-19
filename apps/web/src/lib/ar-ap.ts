@@ -172,8 +172,8 @@ export async function listCashAccounts(token: string, entityId: string, fetcher:
 
 /** A receipt taken into, a payment made from, or a transfer to or from one cash or bank account. */
 export type CashMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out'; id: string; number: string; date: string;
-  /** The customer or supplier; for a transfer, the other account ("CODE name"). */
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out'; id: string; number: string; date: string;
+  /** The customer or supplier; for a transfer, the other account; for a bank entry, the income or expense account ("CODE name"). */
   partyName: string;
   amount: string; reference: string | null; paymentMethod: string; journalId: string | null;
 };

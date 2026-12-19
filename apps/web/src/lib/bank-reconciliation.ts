@@ -9,7 +9,7 @@ import { amountString, parseAmount } from './amounts';
 type Fetch = typeof fetch;
 
 export type BookEntry = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null;
 };
 
@@ -136,8 +136,12 @@ export function statementRequest(form: StatementForm, cashAccountId: string, ide
 export const matchesFor = (line: StatementLine, book: BookEntry[]) =>
   book.filter((m) => parseSigned(m.amount) === parseSigned(line.amount));
 
-/** What a match request names: transfers in and out are both "transfer". */
-export const matchKind = (entry: BookEntry) => (entry.kind === 'transfer_in' || entry.kind === 'transfer_out' ? 'transfer' : entry.kind);
+/** What a match request names: transfers in and out are both "transfer", bank entries "bank". */
+export const matchKind = (entry: BookEntry) => (entry.kind === 'transfer_in' || entry.kind === 'transfer_out' ? 'transfer'
+  : entry.kind === 'bank_in' || entry.kind === 'bank_out' ? 'bank' : entry.kind);
+
+/** A bank charge or interest booked from its statement line: it stays matched to that line. */
+export const bookedFromLine = (entry: BookEntry) => entry.kind === 'bank_in' || entry.kind === 'bank_out';
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
 const headers = (token: string, json = false): Record<string, string> =>
@@ -168,6 +172,13 @@ export const deleteStatement = (token: string, entityId: string, id: string, fet
 export const matchLine = (token: string, entityId: string, lineId: string, entry: BookEntry, fetcher: Fetch = fetch) =>
   call<{ id: string; status: string }>(fetcher, `${base(entityId)}/bank-statement-lines/${encodeURIComponent(lineId)}/match`, token, 'Unable to match the line',
     { method: 'POST', body: { kind: matchKind(entry), id: entry.id } });
+
+/** Book a line the books did not have (bank charges, interest) against an income or expense account. */
+export const bookLine = (
+  token: string, entityId: string, lineId: string, body: { accountId: string; description?: string; exchangeRate?: number; exchangeRateId?: string },
+  fetcher: Fetch = fetch,
+) => call<{ id: string; number: string; journalId: string }>(fetcher, `${base(entityId)}/bank-statement-lines/${encodeURIComponent(lineId)}/book`, token,
+  'Unable to book the line', { method: 'POST', body });
 
 export const unmatchLine = (token: string, entityId: string, lineId: string, fetcher: Fetch = fetch) =>
   call<{ id: string; status: string }>(fetcher, `${base(entityId)}/bank-statement-lines/${encodeURIComponent(lineId)}/match`, token, 'Unable to undo the match',

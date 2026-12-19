@@ -59,6 +59,7 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Rec') RETURNING id`, [T.entityId])).rows[0].id;
     for (const [key, code, type, normal] of [
       ['till', '1110', 'ASSET', 'DEBIT'], ['bank', '1120', 'ASSET', 'DEBIT'], ['receivable', '1200', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'],
+      ['charges', '6100', 'EXPENSE', 'DEBIT'], ['interest', '4200', 'REVENUE', 'CREDIT'],
     ] as const) {
       gl[key] = (await data.owner.query(
         `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
@@ -168,5 +169,41 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     expect((await read(made.body.id)).lines[0].suggestion.number).toBe('R-1');
     expect((await call(app, 'DELETE', path(`bank-statements/${second.body.id}`), { token: accountant })).status).toBe(204);
     expect((await call(app, 'GET', path(`bank-statements/${second.body.id}`), { token: accountant })).status).toBe(404);
+  });
+
+  it('books a line the books did not have, against an income or expense account, and matches it to the line', async () => {
+    const statement = (await call(app, 'GET', path(`bank-statements?cashAccountId=${cash.bank}`), { token: accountant })).body.statements
+      .find((x: { statementDate: string }) => x.statementDate === '2026-12-15');
+    const charges = (await read(statement.id)).lines[3];
+    expect(charges).toMatchObject({ amount: '-15.0000', status: 'UNMATCHED', suggestion: null });
+    const book = (body: Record<string, unknown>, as = accountant) => call(app, 'POST', path(`bank-statement-lines/${charges.id}/book`), { token: as, body });
+
+    expect((await book({ accountId: gl.payable })).body).toMatchObject({ code: 'bank_entry_account_type', details: { account: '2100' } });
+    expect((await book({ accountId: randomUUID() })).status).toBe(404);
+    expect((await book({ accountId: gl.charges }, clerk)).status).toBe(403);
+    const booked = await book({ accountId: gl.charges, description: 'December charges' });
+    expect(booked.status, JSON.stringify(booked.body)).toBe(201);
+    const lines = (await data.owner.query(
+      `SELECT a.code, l.debit_func::text AS debit, l.credit_func::text AS credit FROM journal_line l JOIN account a ON a.id = l.account_id
+       WHERE l.journal_id = $1 ORDER BY l.line_number`, [booked.body.journalId])).rows;
+    expect(lines).toEqual([{ code: '6100', debit: '15.0000', credit: '0.0000' }, { code: '1120', debit: '0.0000', credit: '15.0000' }]);
+    expect((await data.owner.query('SELECT source FROM journal_header WHERE id = $1', [booked.body.journalId])).rows[0].source).toBe('BANK_ENTRY');
+
+    const after = (await read(statement.id)).lines[3];
+    expect(after).toMatchObject({ status: 'MATCHED', match: { kind: 'bank_out', number: booked.body.number, amount: '-15.0000', partyName: '6100 6100' } });
+    expect((await book({ accountId: gl.charges })).body.code).toBe('statement_line_matched');
+    expect((await call(app, 'DELETE', path(`bank-statement-lines/${charges.id}/match`), { token: accountant })).body)
+      .toMatchObject({ code: 'bank_entry_from_line', details: { number: booked.body.number } });
+
+    const activity = (await call(app, 'GET', path(`cash-accounts/${cash.bank}/activity`), { token: accountant })).body;
+    expect(activity.entries.find((e: { number: string }) => e.number === booked.body.number))
+      .toMatchObject({ kind: 'bank_out', amount: '15.0000', paymentMethod: 'BANK', partyName: '6100 6100', journalId: booked.body.journalId });
+
+    // Interest the bank paid: money in, to an income account.
+    const interest = await enter({ statementDate: '2026-12-31', openingBalance: 0, closingBalance: 2.5, lines: [{ date: '2026-12-31', description: 'Interest', amount: 2.5 }] });
+    const line = (await read(interest.body.id)).lines[0];
+    const credited = await call(app, 'POST', path(`bank-statement-lines/${line.id}/book`), { token: accountant, body: { accountId: gl.interest } });
+    expect(credited.status, JSON.stringify(credited.body)).toBe(201);
+    expect((await read(interest.body.id)).lines[0].match).toMatchObject({ kind: 'bank_in', amount: '2.5000' });
   });
 });
