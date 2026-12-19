@@ -4168,6 +4168,18 @@ const en = {
   'chk.bank.off': 'difference {amount} on the statement of',
   'chk.bank.open': 'Open bank reconciliation',
   'err.bank_not_reconciled': 'Not reconciled for this period: {accounts}. Reconcile a statement of each in the period, or mark the step not applicable with the reason.',
+  'chk.sub.ar': 'Receivables',
+  'chk.sub.ap': 'Payables',
+  'chk.sub.inventory': 'Inventory',
+  'chk.sub.grni': 'Goods received not invoiced',
+  'chk.sub.asset_cost': 'Fixed assets at cost',
+  'chk.sub.asset_depreciation': 'Accumulated depreciation',
+  'chk.sub.payroll': 'Payroll liabilities',
+  'chk.sub.agrees': 'agrees with the ledger',
+  'chk.sub.explained': 'differs by {amount}, explained by entries posted straight to the ledger',
+  'chk.sub.off': '{amount} not explained',
+  'chk.sub.open': 'See the reconciliation',
+  'err.subledger_not_reconciled': 'A subledger disagrees with its journals at the period end; the checklist shows which.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8293,6 +8305,18 @@ const ar: Record<MessageKey, string> = {
   'chk.bank.off': 'فرق {amount} في كشف',
   'chk.bank.open': 'فتح التسوية المصرفية',
   'err.bank_not_reconciled': 'حسابات غير مسوّاة لهذه الفترة: {accounts}. سوِّ كشفاً لكل منها ضمن الفترة، أو اجعل الخطوة غير منطبقة مع ذكر السبب.',
+  'chk.sub.ar': 'الذمم المدينة',
+  'chk.sub.ap': 'الذمم الدائنة',
+  'chk.sub.inventory': 'المخزون',
+  'chk.sub.grni': 'بضائع مستلمة غير مفوترة',
+  'chk.sub.asset_cost': 'الأصول الثابتة بالتكلفة',
+  'chk.sub.asset_depreciation': 'مجمع الاستهلاك',
+  'chk.sub.payroll': 'التزامات الرواتب',
+  'chk.sub.agrees': 'يطابق دفتر الأستاذ',
+  'chk.sub.explained': 'يختلف بمبلغ {amount}، تفسّره قيود مرحّلة مباشرة إلى دفتر الأستاذ',
+  'chk.sub.off': '{amount} غير مفسَّر',
+  'chk.sub.open': 'عرض المطابقة',
+  'err.subledger_not_reconciled': 'أحد الدفاتر المساعدة لا يطابق قيوده في نهاية الفترة؛ قائمة الإقفال تبيّن أيّها.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

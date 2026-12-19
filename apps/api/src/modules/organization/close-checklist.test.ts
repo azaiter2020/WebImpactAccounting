@@ -151,6 +151,37 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     await data.owner.query('UPDATE cash_account SET is_active = false WHERE legal_entity_id = $1', [T.entityId]);
   });
 
+  it('signs subledger reconciliation off only when every subledger agrees with its journals', async () => {
+    const step = async () => (await checklist()).body.steps[0];
+    expect((await step()).subledgers.map((x: { key: string }) => x.key)).toEqual(['ar', 'ap', 'inventory', 'grni', 'asset_cost', 'asset_depreciation', 'payroll']);
+    expect((await step()).subledgers.every((x: { agrees: boolean }) => x.agrees)).toBe(true);
+
+    // A journal that says it is a customer invoice, on the customers' control account, with no invoice behind it.
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'SL') RETURNING id`, [T.entityId])).rows[0].id;
+    const [receivable, sales] = await Promise.all([['1200', 'ASSET', 'DEBIT'], ['4000', 'REVENUE', 'CREDIT']].map(async ([code, type, normal]) => (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal])).rows[0].id));
+    await data.owner.query(`INSERT INTO customer (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'SL-C', 'Subledger shop', $3)`, [T.tenantId, T.entityId, receivable]);
+    const journal = await data.journal(T, author, 'POSTED');
+    await data.owner.query(`UPDATE journal_header SET source = 'AR_INVOICE', posted_at = now() WHERE id = $1`, [journal]);
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 1, $2, 100, 0, 'USD', 1), ($1, 2, $3, 0, 100, 'USD', 1)`, [journal, receivable, sales]);
+
+    expect((await step()).subledgers[0]).toEqual({
+      key: 'ar', subledger: '0.0000', ledger: '100.0000', difference: '100.0000', otherEntries: '0.0000', unexplained: '100.0000', agrees: false,
+    });
+    const refused = await sign('SUBLEDGER_RECONCILIATION', { status: 'DONE' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'subledger_not_reconciled', details: { subledgers: 'ar' } });
+
+    // Posted by hand instead, it is an entry the reviewer sees, and explains the difference.
+    await data.owner.query(`UPDATE journal_header SET source = 'MANUAL' WHERE id = $1`, [journal]);
+    expect((await step()).subledgers[0]).toMatchObject({ difference: '100.0000', otherEntries: '100.0000', unexplained: '0.0000', agrees: true });
+    expect((await sign('SUBLEDGER_RECONCILIATION', { status: 'DONE' })).body.steps[0]).toMatchObject({ status: 'DONE' });
+    expect((await sign('SUBLEDGER_RECONCILIATION', { status: 'PENDING' })).status).toBe(200);
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,

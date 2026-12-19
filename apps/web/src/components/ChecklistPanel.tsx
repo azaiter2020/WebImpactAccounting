@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import {
-  checklistProgress, fetchChecklist, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
+  SUBLEDGER_SCREEN, checklistProgress, fetchChecklist, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
 } from '../lib/periods';
 import { can } from '../lib/access';
 import { useLocale } from './LocaleProvider';
@@ -68,6 +68,21 @@ export function ChecklistPanel({ token, periodId, onChange }: {
               <div>
                 <div className="step-title">{step.number}. {text.title}{step.kind === 'AUTOMATIC' && <span className="muted">{t('chk.auto')}</span>}</div>
                 <div className="step-description">{text.description}</div>
+                {step.subledgers && (
+                  <ul className="step-facts">
+                    {step.subledgers.map((x) => {
+                      const explained = x.agrees && Number(x.difference) !== 0;
+                      return (
+                        <li key={x.key} className={x.agrees ? 'fact-ok' : 'fact-open'}>
+                          {t(`chk.sub.${x.key}`)}{': '}
+                          {!x.agrees ? t('chk.sub.off', { amount: formatAmount(x.unexplained) })
+                            : explained ? t('chk.sub.explained', { amount: formatAmount(x.difference) }) : t('chk.sub.agrees')}
+                          {!x.agrees && <>{' '}<Link href={SUBLEDGER_SCREEN[x.key]}>{t('chk.sub.open')}</Link></>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

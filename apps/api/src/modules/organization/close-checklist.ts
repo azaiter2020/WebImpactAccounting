@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { refusal, refusalOf } from '../../utils/refusal.js';
 import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap-cash/bank-reconciliation.js';
+import { SUBLEDGER_KEYS, subledgersReconciled, type SubledgerAgreement } from './close-subledgers.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -16,7 +17,9 @@ import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap
  * SOFT_CLOSE, and reopening a period clears them. Bank reconciliation shows
  * each active bank account's latest statement in the period and whether it
  * reconciles to the ledger; it can be signed DONE only when every one does
- * (NOT_APPLICABLE, with the reason, stays open to the user).
+ * (NOT_APPLICABLE, with the reason, stays open to the user). Subledger
+ * reconciliation shows every subledger against its control accounts at the
+ * period's end, and can be signed DONE only when none has anything unexplained.
  */
 
 export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
@@ -61,6 +64,11 @@ const StepSchema = z.object({
     code: z.string(), name: z.string(), statementId: z.string().nullable(), statementDate: z.string().nullable(),
     unmatchedLines: z.number(), difference: z.string().nullable(), reconciled: z.boolean(),
   })).optional(),
+  /** Subledger reconciliation only: each subledger against its control accounts at the period's end. */
+  subledgers: z.array(z.object({
+    key: z.enum(SUBLEDGER_KEYS), subledger: z.string(), ledger: z.string(), difference: z.string(),
+    otherEntries: z.string(), unexplained: z.string(), agrees: z.boolean(),
+  })).optional(),
 });
 
 export const ChecklistSchema = z.object({
@@ -94,13 +102,15 @@ export function buildChecklist(
   period: { id: string; state: string },
   signOffs: SignOff[],
   depreciation: DepreciationFacts,
-  bankAccounts: BankAccountReconciliation[] = []
+  bankAccounts: BankAccountReconciliation[] = [],
+  subledgers: SubledgerAgreement[] = []
 ): Checklist {
   const byCode = new Map(signOffs.map((s) => [s.step_code, s]));
   const steps = CHECKLIST_STEPS.map((step, i) => {
     const base = {
       number: i + 1, code: step.code, kind: step.kind, title: step.title, description: step.description,
       ...(step.code === 'BANK_RECONCILIATION' ? { bankAccounts } : {}),
+      ...(step.code === 'SUBLEDGER_RECONCILIATION' ? { subledgers } : {}),
     };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {
@@ -145,7 +155,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
   );
   if (period.rows.length === 0) return null;
   const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
-  const [signOffs, depreciation, bank] = await Promise.all([
+  const [signOffs, depreciation, bank, subledgers] = await Promise.all([
     db.query(
       `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
@@ -158,13 +168,14 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
       [entityId, periodId, endDate]
     ),
     bankAccountsReconciled(db, entityId, startDate, endDate),
+    subledgersReconciled(db, entityId, endDate),
   ]);
   const facts = depreciation.rows[0];
   return buildChecklist({ id, state }, signOffs.rows, {
     hasRun: facts.run_at !== null,
     runAt: facts.run_at === null ? null : new Date(facts.run_at).toISOString(),
     assetsInService: facts.assets,
-  }, bank);
+  }, bank, subledgers);
 }
 
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });
@@ -208,6 +219,14 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
       if (period.rows.length === 0) return { status: 404, error: 'Period not found', code: 'period_not_found' };
       const { state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
       if (!EDITABLE_STATES.includes(state)) return { status: 409, ...refusal('checklist_period_fixed', `The checklist of a ${state} period cannot change`, { state }) };
+      if (step === 'SUBLEDGER_RECONCILIATION' && status === 'DONE') {
+        const off = (await subledgersReconciled(client, entityId, endDate)).filter((x) => !x.agrees);
+        if (off.length > 0) {
+          const subledgers = off.map((x) => x.key).join(', ');
+          return { status: 409, ...refusal('subledger_not_reconciled',
+            `Documents and their journals disagree at the period end in: ${subledgers}. See each subledger's reconciliation`, { subledgers }) };
+        }
+      }
       if (step === 'BANK_RECONCILIATION' && status === 'DONE') {
         const open = (await bankAccountsReconciled(client, entityId, startDate, endDate)).filter((a) => !a.reconciled);
         if (open.length > 0) {

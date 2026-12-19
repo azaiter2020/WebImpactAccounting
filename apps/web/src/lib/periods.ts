@@ -226,6 +226,17 @@ export type ChecklistStep = {
     code: string; name: string; statementId: string | null; statementDate: string | null;
     unmatchedLines: number; difference: string | null; reconciled: boolean;
   }>;
+  /** Subledger reconciliation only: each subledger against its control accounts at the period end. */
+  subledgers?: Array<{
+    key: SubledgerKey; subledger: string; ledger: string; difference: string; otherEntries: string; unexplained: string; agrees: boolean;
+  }>;
+};
+
+export type SubledgerKey = 'ar' | 'ap' | 'inventory' | 'grni' | 'asset_cost' | 'asset_depreciation' | 'payroll';
+
+/** Where each subledger's own reconciliation is shown. */
+export const SUBLEDGER_SCREEN: Record<SubledgerKey, string> = {
+  ar: '/cash', ap: '/cash', inventory: '/inventory', grni: '/inventory', asset_cost: '/phase4', asset_depreciation: '/phase4', payroll: '/phase4',
 };
 
 export type Checklist = {
