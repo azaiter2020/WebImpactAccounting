@@ -364,6 +364,9 @@ fieldset.choice label { display: flex; align-items: center; gap: 8px; font-size:
 .button:disabled, .button:disabled:hover { opacity: 0.5; cursor: not-allowed; }
 .button.small { min-height: 30px; padding: 4px 10px; font-size: 13px; gap: 6px; }
 .credit-notes td .button + .button, .credit-notes td .button + span { margin-inline-start: 6px; }
+.refunds { margin-top: 16px; }
+.refunds h3 { font-size: 14px; margin: 0 0 8px; }
+.refunds .actions { margin-top: 8px; }
 a.button { text-decoration: none; }
 .link-button { margin-top: 8px; border: 0; padding: 0; background: none; color: var(--brand-600); cursor: pointer; font-size: 13px; font-weight: 500; }
 .link-button:hover { text-decoration: underline; }

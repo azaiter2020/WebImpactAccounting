@@ -8,6 +8,7 @@ import { useSession } from '../../../../components/SessionProvider';
 import { errorText } from '../../../../lib/api-error';
 import { formatAmount } from '../../../../lib/amounts';
 import { getStatement, reconciliationRows, type StatementDetail } from '../../../../lib/bank-reconciliation';
+import { movementParty } from '../../../../lib/ar-ap';
 import { listAccounts, accountLabel, type Account } from '../../../../lib/fx-revaluation';
 import { loadSeller, type PrintSeller } from '../../../../lib/invoice-print';
 
@@ -135,7 +136,7 @@ export default function PrintBankReconciliationPage() {
                 {statement.unmatchedBook.map((e) => (
                   <tr key={`${e.kind}-${e.id}`}>
                     <td className="nowrap"><bdi>{e.date}</bdi></td><td><bdi>{e.number}</bdi></td>
-                    <td>{e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName }) : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}</td>
+                    <td>{movementParty(e, t)}</td>
                     <td><bdi>{e.reference ?? ''}</bdi></td>
                     <td className="number"><bdi dir="ltr">{formatAmount(e.amount)}</bdi></td>
                   </tr>

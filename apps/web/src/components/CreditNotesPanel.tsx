@@ -4,6 +4,7 @@ import { Plus, Printer, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
+import { RefundPanel } from './RefundPanel';
 import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import type { InvoiceDetail, Kind } from '../lib/ar-ap';
@@ -21,7 +22,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Ma
  * against a posted invoice with something open, posted by someone other than
  * the writer, and (customer notes) printed.
  */
-export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, onChanged }: {
+export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, canRefund = false, baseCurrency = '', onChanged }: {
   kind: Kind;
   token: string;
   entityId: string;
@@ -31,6 +32,9 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   userId: string | null;
   canCreate: boolean;
   canPost: boolean;
+  /** May pay back (take back) a posted note's credit left on the account: records receipts (payments). */
+  canRefund?: boolean;
+  baseCurrency?: string;
   /** After posting: the invoice's open amount has changed. */
   onChanged: () => Promise<void> | void;
 }) {
@@ -153,6 +157,13 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
           </table>
         </div>
       )}
+
+      {notes?.filter((n) => n.status === 'POSTED' && (Number(n.leftOnAccount ?? 0) > 0 || Number(n.refunded ?? 0) > 0)).map((n) => (
+        <RefundPanel key={`refund-${n.id}`} kind={kind} token={token} entityId={entityId} baseCurrency={baseCurrency} canRefund={canRefund}
+          source={{ type: 'CREDIT_NOTE', id: n.id, number: n.creditNumber, date: n.creditDate, currency: n.currency, available: n.leftOnAccount ?? '0' }}
+          label={t('apl.creditNote', { number: n.creditNumber })}
+          onRefunded={async () => { setReloads((k) => k + 1); await onChanged(); }} />
+      ))}
 
       {canCreate && creditable && !form && (
         <div className="actions">

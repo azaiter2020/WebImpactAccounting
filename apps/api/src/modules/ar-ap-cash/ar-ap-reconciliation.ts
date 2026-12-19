@@ -48,13 +48,13 @@ export type Reconciliation = { asOfDate: string; currency: string; ar: Reconcili
 const SIDES = {
   ar: {
     party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', document: 'ar_receipt', documentDate: 'receipt_date',
-    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_APPLICATION'],
+    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_APPLICATION', 'AR_REFUND'],
     // A receipt relieves the account by its cash less its realized gain; balances are debits.
     relief: '-', sign: 1,
   },
   ap: {
     party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', document: 'ap_payment', documentDate: 'payment_date',
-    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE', 'AP_APPLICATION'],
+    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE', 'AP_APPLICATION', 'AP_REFUND'],
     relief: '+', sign: -1,
   },
 } as const;
@@ -89,6 +89,11 @@ async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 
                 ${s.relief} COALESCE((SELECT SUM(a.realized_fx) FROM ${s.creditAllocation} a WHERE a.credit_note_id = c.id AND a.applied_on <= $2::date), 0))
        FROM ${s.credit} c
        WHERE c.legal_entity_id = $1 AND c.status = 'POSTED' AND c.credit_date <= $2::date
+       UNION ALL
+       -- A refund puts the credit it pays back (at the rate it was left on the account at) back on the account.
+       SELECT r.${s.partyColumn}, r.credit_func
+       FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
+       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date
      ) x JOIN ${s.party} p ON p.id = x.party_id
      WHERE p.account_id IS NOT NULL
      GROUP BY p.account_id`,

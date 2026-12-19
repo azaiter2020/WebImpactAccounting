@@ -164,7 +164,14 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
                CASE WHEN t.direction = 'IN' THEN t.amount ELSE -t.amount END,
                t.reference, 'BANK', a.code || ' ' || a.name_en, t.created_at, t.journal_id
         FROM cash_transaction t JOIN account a ON a.id = t.offset_account_id
-        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BANK_ENTRY'`;
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BANK_ENTRY'
+        UNION ALL
+        SELECT CASE WHEN t.direction = 'IN' THEN 'refund_in' ELSE 'refund_out' END, t.id, t.transaction_number, t.transaction_date, t.amount,
+               CASE WHEN t.direction = 'IN' THEN t.amount ELSE -t.amount END,
+               t.reference, 'REFUND', COALESCE((SELECT c.name FROM party_refund r JOIN customer c ON c.id = r.customer_id WHERE r.cash_transaction_id = t.id),
+                       (SELECT s.name FROM party_refund r JOIN supplier s ON s.id = r.supplier_id WHERE r.cash_transaction_id = t.id)), t.created_at, t.journal_id
+        FROM cash_transaction t
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'REFUND'`;
       const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
       const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
       const totals = (await fastify.pg.query(

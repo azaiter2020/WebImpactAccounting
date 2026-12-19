@@ -173,8 +173,8 @@ export async function listCashAccounts(token: string, entityId: string, fetcher:
 
 /** A receipt taken into, a payment made from, or a transfer to or from one cash or bank account. */
 export type CashMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out'; id: string; number: string; date: string;
-  /** The customer or supplier; for a transfer, the other account; for a bank entry, the income or expense account ("CODE name"). */
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out'; id: string; number: string; date: string;
+  /** The customer or supplier (also for a refund); for a transfer, the other account; for a bank entry, the income or expense account ("CODE name"). */
   partyName: string;
   amount: string; reference: string | null; paymentMethod: string; journalId: string | null;
 };
@@ -186,6 +186,18 @@ export type CashAccountActivity = {
   broughtForward: string; totalIn: string; totalOut: string; closing: string;
   count: number; entries: CashMovement[]; more: boolean;
 };
+
+/** Money into the account: receipts, transfers in, bank interest, refunds from suppliers. */
+export const movementIn = (kind: CashMovement['kind']) => kind === 'receipt' || kind.endsWith('_in');
+
+/** Who a movement was with, as a line of the account's activity or its bank reconciliation. */
+export function movementParty(e: { kind: CashMovement['kind']; partyName: string }, t: (key: MessageKey, vars?: Record<string, string | number>) => string): string {
+  if (e.kind === 'transfer_in') return t('cashact.transferFrom', { account: e.partyName });
+  if (e.kind === 'transfer_out') return t('cashact.transferTo', { account: e.partyName });
+  if (e.kind === 'refund_in') return t('cashact.refundFrom', { party: e.partyName });
+  if (e.kind === 'refund_out') return t('cashact.refundTo', { party: e.partyName });
+  return e.partyName;
+}
 
 export async function cashAccountActivity(
   token: string, entityId: string, id: string, range: { from?: string | undefined; to?: string | undefined } = {}, fetcher: Fetch = fetch,

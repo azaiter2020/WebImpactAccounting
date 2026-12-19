@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { RecordHistory } from './RecordHistory';
+import { RefundPanel } from './RefundPanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -299,6 +300,18 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               </dd>
               {selected.journalId && (<><dt>{tr('set.journal')}</dt><dd><Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('set.openJournal')}</Link></dd></>)}
             </dl>
+            {entityId && (
+              <RefundPanel kind={kind} token={token} entityId={entityId} baseCurrency={baseCurrency} canRefund={allowCreate}
+                source={{ type: 'SETTLEMENT', id: selected.id, number: selected.number, date: selected.date, currency: selected.currency, available: selected.unapplied }}
+                label={tr(kind === 'ar' ? 'apl.receipt' : 'apl.payment', { number: selected.number })}
+                onRefunded={async () => {
+                  const page = await listSettlements(token, entityId, kind);
+                  setSettlements(page.settlements);
+                  setNextCursor(page.nextCursor);
+                  const fresh = page.settlements.find((s) => s.id === selected.id);
+                  if (fresh) setSelected(fresh);
+                }} />
+            )}
             {entityId && (
               <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} status="POSTED"
                 canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />

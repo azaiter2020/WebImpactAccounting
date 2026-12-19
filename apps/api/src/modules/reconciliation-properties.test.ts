@@ -90,6 +90,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     | { op: 'settle'; kind: 'ar' | 'ap'; day: number; pick: number; share: number; extraCents: number; rate: number }
     | { op: 'credit'; kind: 'ar' | 'ap'; day: number; pick: number; share: number }
     | { op: 'apply'; kind: 'ar' | 'ap'; day: number; pick: number; target: number; share: number }
+    | { op: 'refund'; kind: 'ar' | 'ap'; day: number; pick: number; share: number; rate: number }
     | { op: 'stock'; type: 'RECEIPT' | 'ISSUE' | 'ADJUSTMENT' | 'COUNT'; direction: 'INCREASE' | 'DECREASE'; quantity: number; unitCents: number };
 
   const day = fc.integer({ min: 1, max: 28 });
@@ -106,6 +107,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     // Twice: an application needs a credit and an open invoice already there.
     fc.record({ op: fc.constant('apply' as const), kind, day, pick: fc.nat(), target: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })) }),
     fc.record({ op: fc.constant('apply' as const), kind, day, pick: fc.nat(), target: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })) }),
+    fc.record({ op: fc.constant('refund' as const), kind, day, pick: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })), rate }),
     fc.record({
       op: fc.constant('stock' as const), type: fc.constantFrom('RECEIPT' as const, 'ISSUE' as const, 'ADJUSTMENT' as const, 'COUNT' as const),
       direction: fc.constantFrom('INCREASE' as const, 'DECREASE' as const), quantity: fc.integer({ min: 0, max: 30 }), unitCents: fc.integer({ min: 1, max: 100_000 }),
@@ -213,6 +215,27 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     return d;
   }
 
+  /** Pays back (takes back) a share of what one credit has left, in cash, on or after its day; EUR at the op's rate. */
+  async function refund(o: Extract<Op, { op: 'refund' }>, left: Left[]): Promise<number | null> {
+    const credits = left.filter((c) => c.kind === o.kind && c.cents > 0);
+    if (credits.length === 0) return null;
+    const source = credits[o.pick % credits.length]!;
+    const cents = Math.max(1, Math.floor((source.cents * o.share) / 100));
+    const d = Math.max(o.day, source.day);
+    const res = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-refunds`, {
+      token: preparer,
+      body: {
+        sourceType: source.type, sourceId: source.id, cashAccountId: banks[source.currency], refundNumber: `RF-${randomUUID().slice(0, 8)}`,
+        date: date(d), amount: cents / 100, ...(source.currency === 'EUR' ? { exchangeRate: o.rate } : {}), idempotencyKey: randomUUID(),
+      },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    source.cents -= cents;
+    count(`${o.kind} refunded`);
+    if (!/^-?0\.0+$/.test(res.body.realizedFx)) count(`${o.kind} refunded with FX`);
+    return d;
+  }
+
   /** A stock movement on the run's own item, on the next day; issues and decreases beyond the stock are refused. */
   async function stock(o: Extract<Op, { op: 'stock' }>, itemId: string, d: number) {
     const quantity = o.type === 'COUNT' ? o.quantity : Math.max(1, o.quantity);
@@ -262,6 +285,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
         if (o.op === 'settle') { await settle(o, open, left); days.add(o.day); }
         if (o.op === 'credit') { await credit(o, open, left); days.add(o.day); }
         if (o.op === 'apply') { const d = await apply(o, open, left); if (d) days.add(d); }
+        if (o.op === 'refund') { const d = await refund(o, left); if (d) days.add(d); }
         // Movements of one item go forward in time: one day each, from the 1st.
         if (o.op === 'stock' && stockDay < 28) { stockDay += 1; await stock(o, item.body.id, stockDay); days.add(stockDay); }
       }
@@ -269,6 +293,11 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
       for (const k of ['ar', 'ap'] as const) {
         for (const pick of left.keys()) {
           const d = await apply({ op: 'apply', kind: k, day: 28, pick, target: pick, share: 100 }, open, left);
+          if (d) days.add(d);
+        }
+        // Then pays back half of whatever still is, on the 28th.
+        for (const pick of left.keys()) {
+          const d = await refund({ op: 'refund', kind: k, day: 28, pick, share: 50, rate: 1.3579 }, left);
           if (d) days.add(d);
         }
       }
@@ -290,6 +319,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
       ['ar credited in part', 'ap credited in part'], ['ar credited in full', 'ap credited in full'], ['ar credit left on account', 'ap credit left on account'],
       ['ar applied later', 'ap applied later'],
       ['ar applied later with FX', 'ap applied later with FX', 'ar applied later from a credit note with FX', 'ap applied later from a credit note with FX'],
+      ['ar refunded'], ['ap refunded'], ['ar refunded with FX', 'ap refunded with FX'],
       ['stock RECEIPT'], ['stock ISSUE'], ['stock at four decimals'],
     ];
     for (const group of groups) {

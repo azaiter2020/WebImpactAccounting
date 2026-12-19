@@ -10,6 +10,13 @@ import type { MessageKey } from './i18n';
 
 type Fetch = typeof fetch;
 
+/** The invoiced column's total: invoices, and refunds of credit left on the account. */
+export function addedTotal(totals: { invoiced: string; refunded?: string }): string {
+  const invoiced = parseAmount(totals.invoiced);
+  const refunded = totals.refunded ? parseAmount(totals.refunded) : BigInt(0);
+  return invoiced === null || refunded === null ? totals.invoiced : amountString(invoiced + refunded);
+}
+
 /** The paid column's total: receipts or payments, and credit notes. */
 export function takenOffTotal(totals: { paid: string; credited?: string }): string {
   const paid = parseAmount(totals.paid);
@@ -18,7 +25,7 @@ export function takenOffTotal(totals: { paid: string; credited?: string }): stri
 }
 
 export type StatementEntry = {
-  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE';
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' | 'REFUND';
   id: string;
   number: string;
   date: string;
@@ -40,7 +47,7 @@ export type PartyStatement = {
   openingBalance: string;
   entries: StatementEntry[];
   /** `credited`: posted credit notes in the range (older APIs leave it out); they sit in the paid column. */
-  totals: { invoiced: string; paid: string; credited?: string };
+  totals: { invoiced: string; paid: string; credited?: string; refunded?: string };
   closingBalance: string;
   ageing: Record<AgeBucket, string> & { unapplied: string; total: string };
 };

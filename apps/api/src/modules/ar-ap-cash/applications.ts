@@ -54,6 +54,10 @@ const SHAPE = {
 const usedFuncSql = (kind: Kind, table: string, column: string, id: string) =>
   `COALESCE((SELECT SUM(a.settled_func ${kind === 'ar' ? '+' : '-'} a.realized_fx) FROM ${table} a WHERE a.${column} = ${id}), 0)`;
 
+/** SQL: what has been refunded from a receipt, payment or credit note: its `column` (amount or credit_func) summed. */
+export const refundedSql = (column: 'amount' | 'credit_func', source: string, id: string) =>
+  `COALESCE((SELECT SUM(r.${column}) FROM party_refund r WHERE r.${source} = ${id}), 0)`;
+
 /**
  * An application in the company's currency: the credit's portion at its own rate (the last of
  * the credit takes what is left of it), the invoice's portion at the invoice's rate (the closing
@@ -79,13 +83,13 @@ const ApplySchema = z.object({
 const EntityParams = z.object({ entityId: z.string().uuid() });
 const AvailableQuery = z.object({ invoiceId: z.string().uuid() });
 
-type Credit = { id: string; number: string; date: string; partyId: string; currency: string; rate: string; available: string; availableFunc: string };
+export type Credit = { id: string; number: string; date: string; partyId: string; currency: string; rate: string; available: string; availableFunc: string };
 const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** What a receipt (payment) or credit note still has on the account, `lock` to hold it for the application. */
-async function creditsOf(db: Db, kind: Kind, entityId: string, where: { id?: string; type?: 'SETTLEMENT' | 'CREDIT_NOTE'; partyId?: string; currency?: string }, lock = false) {
+export async function creditsOf(db: Db, kind: Kind, entityId: string, where: { id?: string; type?: 'SETTLEMENT' | 'CREDIT_NOTE'; partyId?: string; currency?: string }, lock = false) {
   const s = SHAPE[kind];
   const out: Array<Credit & { type: 'SETTLEMENT' | 'CREDIT_NOTE' }> = [];
   const filter = (alias: string, params: unknown[]) => {
@@ -100,7 +104,8 @@ async function creditsOf(db: Db, kind: Kind, entityId: string, where: { id?: str
     const rows = (await db.query(
       `SELECT d.id, d.${s.number} AS number, d.${s.date} AS date, d.${s.partyColumn} AS party_id, trim(d.currency) AS currency,
               COALESCE(d.exchange_rate, 1)::text AS rate, d.unapplied_amount::text AS available,
-              (ROUND(d.amount * COALESCE(d.exchange_rate, 1), 4) - ${usedFuncSql(kind, s.allocation, s.settlementColumn, 'd.id')})::text AS available_func
+              (ROUND(d.amount * COALESCE(d.exchange_rate, 1), 4) - ${usedFuncSql(kind, s.allocation, s.settlementColumn, 'd.id')}
+                - ${refundedSql('credit_func', s.settlementColumn, 'd.id')})::text AS available_func
        FROM ${s.settlement} d
        WHERE d.legal_entity_id = $1 AND d.journal_id IS NOT NULL AND d.unapplied_amount > 0${filter('d', params)}
        ORDER BY d.${s.date}, d.created_at${lock ? ' FOR UPDATE OF d' : ''}`,
@@ -114,8 +119,10 @@ async function creditsOf(db: Db, kind: Kind, entityId: string, where: { id?: str
       `SELECT * FROM (
          SELECT c.id, c.credit_number AS number, c.credit_date AS date, c.${s.partyColumn} AS party_id, trim(c.currency) AS currency,
                 COALESCE(c.exchange_rate, 1)::text AS rate,
-                (c.total_amount - c.applied_amount - COALESCE((SELECT SUM(a.amount) FROM ${s.creditAllocation} a WHERE a.credit_note_id = c.id), 0))::text AS available,
-                (c.total_func - c.applied_func - ${usedFuncSql(kind, s.creditAllocation, 'credit_note_id', 'c.id')})::text AS available_func,
+                (c.total_amount - c.applied_amount - COALESCE((SELECT SUM(a.amount) FROM ${s.creditAllocation} a WHERE a.credit_note_id = c.id), 0)
+                 - ${refundedSql('amount', `${kind}_credit_note_id`, 'c.id')})::text AS available,
+                (c.total_func - c.applied_func - ${usedFuncSql(kind, s.creditAllocation, 'credit_note_id', 'c.id')}
+                 - ${refundedSql('credit_func', `${kind}_credit_note_id`, 'c.id')})::text AS available_func,
                 c.created_at
          FROM ${s.credit} c
          WHERE c.legal_entity_id = $1 AND c.status = 'POSTED'${filter('c', params)}

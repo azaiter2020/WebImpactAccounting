@@ -133,9 +133,11 @@ function creditOut(row: any) {
     /** Posted: the part taken off the invoice, and the credit left on the account. */
     applied: row.applied_amount === null || row.applied_amount === undefined ? null : String(row.applied_amount),
     leftOnAccount: row.applied_amount === null || row.applied_amount === undefined ? null
-      : Money.toString(Money.sub(Money.sub(row.total_amount, row.applied_amount), row.used_later ?? 0)),
+      : Money.toString(Money.sub(Money.sub(Money.sub(row.total_amount, row.applied_amount), row.used_later ?? 0), row.refunded ?? 0)),
     /** Of what was left on the account, used on other invoices since. */
     usedLater: row.used_later === undefined ? null : Money.toString(Money.fromString(String(row.used_later))),
+    /** Of what was left on the account, paid back (refunded) since. */
+    refunded: row.refunded === undefined ? null : Money.toString(Money.fromString(String(row.refunded))),
     status: row.status,
     journalId: row.journal_id,
     createdBy: row.created_by,
@@ -162,7 +164,8 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     const s = CREDIT_SHAPE[kind];
     const header = (await fastify.pg.query(
       `SELECT c.*, i.invoice_number, p.name AS party_name,
-              (SELECT COALESCE(SUM(a.amount), 0) FROM ${s.table}_allocation a WHERE a.credit_note_id = c.id)::text AS used_later
+              (SELECT COALESCE(SUM(a.amount), 0) FROM ${s.table}_allocation a WHERE a.credit_note_id = c.id)::text AS used_later,
+              (SELECT COALESCE(SUM(r.amount), 0) FROM party_refund r WHERE r.${s.table}_id = c.id)::text AS refunded
        FROM ${s.table} c
        JOIN ${s.invoice} i ON i.id = c.invoice_id JOIN ${s.party} p ON p.id = c.${s.partyColumn}
        WHERE c.id = $1 AND c.legal_entity_id = $2`,
@@ -355,7 +358,8 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       if (query.partyId) { params.push(query.partyId); where.push(`c.${s.partyColumn} = $${params.length}`); }
       const rows = (await fastify.pg.query(
         `SELECT c.*, i.invoice_number, p.name AS party_name,
-              (SELECT COALESCE(SUM(a.amount), 0) FROM ${s.table}_allocation a WHERE a.credit_note_id = c.id)::text AS used_later
+              (SELECT COALESCE(SUM(a.amount), 0) FROM ${s.table}_allocation a WHERE a.credit_note_id = c.id)::text AS used_later,
+              (SELECT COALESCE(SUM(r.amount), 0) FROM party_refund r WHERE r.${s.table}_id = c.id)::text AS refunded
        FROM ${s.table} c
          JOIN ${s.invoice} i ON i.id = c.invoice_id JOIN ${s.party} p ON p.id = c.${s.partyColumn}
          WHERE ${where.join(' AND ')} ORDER BY c.credit_date DESC, c.created_at DESC LIMIT 500`,

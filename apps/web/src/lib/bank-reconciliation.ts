@@ -9,7 +9,7 @@ import { amountString, parseAmount } from './amounts';
 type Fetch = typeof fetch;
 
 export type BookEntry = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null;
 };
 
@@ -238,9 +238,10 @@ export function statementRequest(form: StatementForm, cashAccountId: string, ide
 export const matchesFor = (line: StatementLine, book: BookEntry[]) =>
   book.filter((m) => parseSigned(m.amount) === parseSigned(line.amount));
 
-/** What a match request names: transfers in and out are both "transfer", bank entries "bank". */
+/** What a match request names: transfers in and out are both "transfer", bank entries "bank", refunds "refund". */
 export const matchKind = (entry: BookEntry) => (entry.kind === 'transfer_in' || entry.kind === 'transfer_out' ? 'transfer'
-  : entry.kind === 'bank_in' || entry.kind === 'bank_out' ? 'bank' : entry.kind);
+  : entry.kind === 'bank_in' || entry.kind === 'bank_out' ? 'bank'
+  : entry.kind === 'refund_in' || entry.kind === 'refund_out' ? 'refund' : entry.kind);
 
 /** A bank charge or interest booked from its statement line: it stays matched to that line. */
 export const bookedFromLine = (entry: BookEntry) => entry.kind === 'bank_in' || entry.kind === 'bank_out';

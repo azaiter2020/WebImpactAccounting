@@ -15,7 +15,7 @@ import { accountLabel, listAccounts, postableAccounts, profitAndLossAccounts, ty
 import { listEntities } from '../../../lib/session';
 import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
-import { listCashAccounts, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
+import { listCashAccounts, movementParty, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
   blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
@@ -190,8 +190,7 @@ export default function BankReconciliationPage() {
   const expected = form ? expectedClosing(form) : null;
   const currency = account?.currency ?? '';
   const money = (value: string) => `${formatAmount(value)} ${currency}`;
-  const entryLabel = (e: BookEntry) => `${e.number} · ${e.date} · ${e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName })
-    : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}`;
+  const entryLabel = (e: BookEntry) => `${e.number} · ${e.date} · ${movementParty(e, t)}`;
 
   return (
     <div className="shell">
@@ -428,7 +427,7 @@ export default function BankReconciliationPage() {
                       <tr key={`${e.kind}-${e.id}`}>
                         <td className="nowrap">{e.date}</td>
                         <td className="nowrap"><Link href={entryHref(e)}>{e.number}</Link></td>
-                        <td>{e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName }) : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}</td>
+                        <td>{movementParty(e, t)}</td>
                         <td>{e.reference ?? ''}</td>
                         <td className="number">{formatAmount(e.amount)}</td>
                       </tr>

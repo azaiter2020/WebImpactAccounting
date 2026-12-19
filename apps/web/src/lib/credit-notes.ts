@@ -34,6 +34,8 @@ export type CreditNote = {
   /** Posted: the part taken off the invoice and the credit left on the account (null for a draft). */
   applied?: string | null;
   leftOnAccount?: string | null;
+  /** Of what was left on the account, paid back since (older APIs leave it out). */
+  refunded?: string | null;
   status: 'DRAFT' | 'POSTED';
   journalId: string | null;
   createdBy: string;

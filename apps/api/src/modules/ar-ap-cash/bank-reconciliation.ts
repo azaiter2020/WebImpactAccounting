@@ -35,7 +35,7 @@ const StatementSchema = z.object({
   importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
 });
-const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank']), id: z.string().uuid() });
+const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund']), id: z.string().uuid() });
 /** Booking a statement line the books did not have: against which income or expense account, at what rate (foreign currency). */
 const BookSchema = z.object({
   accountId: z.string().uuid(),
@@ -53,7 +53,7 @@ const amount = (v: unknown) => Money.toString(Money.round(String(v)));
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 type BookRow = { kind: BookMovement['kind']; id: string; number: string; date: unknown; signed: string; party: string; reference: string | null; line_id: string | null };
 type BookMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null; matchedLineId: string | null;
 };
 
@@ -86,6 +86,14 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
               (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
        FROM cash_transaction t JOIN account a ON a.id = t.offset_account_id
        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BANK_ENTRY'
+       UNION ALL
+       SELECT CASE WHEN t.direction = 'IN' THEN 'refund_in' ELSE 'refund_out' END, t.id, t.transaction_number, t.transaction_date,
+              CASE WHEN t.direction = 'IN' THEN t.amount ELSE -t.amount END,
+              COALESCE((SELECT c.name FROM party_refund r JOIN customer c ON c.id = r.customer_id WHERE r.cash_transaction_id = t.id),
+                       (SELECT s.name FROM party_refund r JOIN supplier s ON s.id = r.supplier_id WHERE r.cash_transaction_id = t.id)), t.reference,
+              (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
+       FROM cash_transaction t
+       WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'REFUND'
      ) m
      WHERE $3::date IS NULL OR date <= $3::date
      ORDER BY date, number`,
@@ -362,8 +370,8 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         if (line.status === 'MATCHED') throw new Refusal(409, refusal('statement_line_matched', `Line ${line.line_number} is already matched`, { line: line.line_number }));
         const book = await bookMovements(client, entityId, line.cash_account_id, null);
         const movement = book.find((m) => m.id === body.id
-          && (body.kind === 'transfer' || body.kind === 'bank' ? m.kind.startsWith(body.kind) : m.kind === body.kind));
-        if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such receipt, payment or transfer on this account'));
+          && (body.kind === 'transfer' || body.kind === 'bank' || body.kind === 'refund' ? m.kind.startsWith(body.kind) : m.kind === body.kind));
+        if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such receipt, payment, transfer or refund on this account'));
         if (movement.matchedLineId) throw new Refusal(409, refusal('book_entry_matched', `${movement.number} is already matched to a statement line`, { number: movement.number }));
         if (!Money.eq(movement.amount, line.amount)) {
           throw new Refusal(400, refusal('match_amount_differs', `Line ${line.line_number} is ${amount(line.amount)} and ${movement.number} is ${movement.amount}`,

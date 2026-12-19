@@ -77,6 +77,9 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
              UNION ALL
              SELECT ${s.partyColumn}, currency, -total_amount FROM ${s.credit}
              WHERE legal_entity_id = $1 AND status = 'POSTED' AND credit_date <= $2::date ${currencyFilter('currency')}
+             UNION ALL
+             SELECT r.${s.partyColumn}, t.currency, r.amount FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
+             WHERE r.legal_entity_id = $1 AND r.${s.partyColumn} IS NOT NULL AND t.transaction_date <= $2::date ${currencyFilter('t.currency')}
            ) movements GROUP BY party_id, currency`,
           params
         )).rows;
