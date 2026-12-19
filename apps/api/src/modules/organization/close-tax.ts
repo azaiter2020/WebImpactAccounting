@@ -1,7 +1,7 @@
 /**
  * For the period close: what a tax reviewer starts from. The tax carried by
  * customer and supplier invoices posted in the period (in the functional
- * currency), the tax accounts those invoices post to with their movement in
+ * currency) less the tax given back by credit notes posted in it, the tax accounts those invoices post to with their movement in
  * the period and balance at its end, and the tax transactions recorded for the
  * period by direction. Nothing here works out a rate or a liability: that is
  * the tax reviewer's (PD-007). Nothing is refused.
@@ -10,7 +10,7 @@
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 
 export type TaxFacts = {
-  /** Tax on customer invoices (output) and supplier invoices (input) posted in the period. */
+  /** Tax on customer invoices (output) and supplier invoices (input) posted in the period, less their credit notes' tax. */
   outputTax: string;
   inputTax: string;
   /** Output less input. */
@@ -28,13 +28,19 @@ export async function taxFacts(db: Queryable, entityId: string, startDate: strin
       `SELECT COALESCE(SUM(tax) FILTER (WHERE kind = 'ar'), 0)::numeric(19,4)::text AS output_tax,
          COALESCE(SUM(tax) FILTER (WHERE kind = 'ap'), 0)::numeric(19,4)::text AS input_tax,
          (COALESCE(SUM(tax) FILTER (WHERE kind = 'ar'), 0) - COALESCE(SUM(tax) FILTER (WHERE kind = 'ap'), 0))::numeric(19,4)::text AS net,
-         count(*) FILTER (WHERE tax <> 0)::int AS invoices
+         count(*) FILTER (WHERE tax <> 0 AND invoice)::int AS invoices
        FROM (
-         SELECT 'ar' AS kind, ROUND(tax_amount * COALESCE(exchange_rate, 1), 4) AS tax FROM ar_invoice
+         SELECT 'ar' AS kind, ROUND(tax_amount * COALESCE(exchange_rate, 1), 4) AS tax, true AS invoice FROM ar_invoice
          WHERE legal_entity_id = $1 AND status IN ('POSTED', 'PAID') AND invoice_date BETWEEN $2::date AND $3::date
          UNION ALL
-         SELECT 'ap', ROUND(tax_amount * COALESCE(exchange_rate, 1), 4) FROM ap_invoice
+         SELECT 'ap', ROUND(tax_amount * COALESCE(exchange_rate, 1), 4), true FROM ap_invoice
          WHERE legal_entity_id = $1 AND status IN ('POSTED', 'PAID') AND invoice_date BETWEEN $2::date AND $3::date
+         UNION ALL
+         SELECT 'ar', -ROUND(tax_amount * COALESCE(exchange_rate, 1), 4), false FROM ar_credit_note
+         WHERE legal_entity_id = $1 AND status = 'POSTED' AND credit_date BETWEEN $2::date AND $3::date
+         UNION ALL
+         SELECT 'ap', -ROUND(tax_amount * COALESCE(exchange_rate, 1), 4), false FROM ap_credit_note
+         WHERE legal_entity_id = $1 AND status = 'POSTED' AND credit_date BETWEEN $2::date AND $3::date
        ) t`,
       [entityId, startDate, endDate]
     ),

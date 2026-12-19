@@ -1,0 +1,345 @@
+/**
+ * Customer and supplier credit notes (tables ar_credit_note, ap_credit_note).
+ *
+ * A credit note names one posted invoice and credits part of it: its own lines
+ * (account, quantity, price, tax) for a stated reason, in the invoice's currency
+ * and at the invoice's rate, so no exchange difference arises. It is written as a
+ * DRAFT and posted by someone else (segregation of duties, also a trigger).
+ * Posting reverses the lines in the ledger (customer: revenue and tax debited,
+ * receivable credited; supplier: payable debited, expense and tax credited) and
+ * takes the amount off what the invoice has open, as a receipt (payment)
+ * allocation does: paid_amount grows, and the invoice is PAID when nothing is
+ * left. The credit closing an invoice takes what is left of its functional amount,
+ * so a fully credited invoice leaves no rounding behind.
+ *
+ * Only up to the invoice's open amount: crediting what was already paid (a refund
+ * or a credit left on the account) is not covered yet.
+ */
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { Money } from '@impact-erp/domain';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { foreignRecordProblem } from '../../services/company-records.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import { refusal } from '../../utils/refusal.js';
+import { invoiceFunctional } from './document-fx.js';
+import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
+
+type Kind = 'ar' | 'ap';
+
+export const CREDIT_SHAPE = {
+  ar: {
+    table: 'ar_credit_note', invoice: 'ar_invoice', party: 'customer', partyColumn: 'customer_id', lineAccount: 'revenue_account_id',
+    allocation: 'ar_receipt_allocation', source: 'AR_CREDIT_NOTE', create: 'ar.invoice.create', post: 'ar.invoice.approve', read: 'ar.invoice.read',
+    path: 'ar-credit-notes', who: 'Customer',
+  },
+  ap: {
+    table: 'ap_credit_note', invoice: 'ap_invoice', party: 'supplier', partyColumn: 'supplier_id', lineAccount: 'expense_account_id',
+    allocation: 'ap_payment_allocation', source: 'AP_CREDIT_NOTE', create: 'ap.invoice.create', post: 'ap.invoice.approve', read: 'ap.invoice.read',
+    path: 'ap-credit-notes', who: 'Supplier',
+  },
+} as const;
+
+/** SQL: the functional amount already taken off invoice `i` by allocations and posted credit notes. */
+export function settledFuncSql(kind: Kind, invoice = 'i'): string {
+  const s = CREDIT_SHAPE[kind];
+  return `(COALESCE((SELECT SUM(a.settled_func) FROM ${s.allocation} a WHERE a.invoice_id = ${invoice}.id), 0)
+    + COALESCE((SELECT SUM(c.total_func) FROM ${s.table} c WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED'), 0))`;
+}
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+
+const CreditLineSchema = z.object({
+  description: z.string().max(500).optional(),
+  quantity: z.number().positive().default(1),
+  unitPrice: z.number().min(0),
+  taxAmount: z.number().min(0).default(0),
+  accountId: z.string().uuid(),
+});
+
+const CreditNoteSchema = z.object({
+  invoiceId: z.string().uuid(),
+  creditNumber: z.string().trim().min(1).max(100),
+  creditDate: dateSchema,
+  reason: z.string().trim().min(1, 'A reason is required').max(2000),
+  supplierReference: z.string().max(255).optional(),
+  lines: z.array(CreditLineSchema).min(1).max(200),
+  idempotencyKey: z.string().min(1).max(255),
+});
+
+const Params = z.object({ entityId: z.string().uuid(), id: z.string().uuid() });
+const EntityParams = z.object({ entityId: z.string().uuid() });
+const ListQuery = z.object({ invoiceId: z.string().uuid().optional(), partyId: z.string().uuid().optional() });
+
+/** Each line's net and tax rounded first, so the header equals the sum of the stored lines. */
+export function creditTotals(lines: Array<{ quantity: number | string; unitPrice: number | string; taxAmount: number | string }>) {
+  const amounts = lines.map((l) => {
+    const net = Money.round(Money.mul(l.quantity, l.unitPrice));
+    const tax = Money.round(l.taxAmount);
+    return { net, tax, total: Money.add(net, tax) };
+  });
+  const subtotal = Money.sum(amounts.map((a) => a.net));
+  const taxAmount = Money.sum(amounts.map((a) => a.tax));
+  return { amounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
+}
+
+/**
+ * The posting of a credit note in the company's currency: each line's net, the tax,
+ * and the total. `closingFunc`, when the credit closes the invoice, is what is left
+ * of the invoice there: the rounding difference goes to the last line.
+ */
+export function creditFunctional(
+  amounts: Array<{ accountId: string; txn: string }>, rate: string, closingFunc: string | null,
+): { lines: string[]; total: string } {
+  const valued = invoiceFunctional(amounts, rate);
+  if (closingFunc === null || amounts.length === 0) return valued;
+  const difference = Money.sub(closingFunc, valued.total);
+  const lines = [...valued.lines];
+  lines[lines.length - 1] = Money.toString(Money.add(lines[lines.length - 1]!, difference));
+  return { lines, total: Money.toString(Money.fromString(closingFunc)) };
+}
+
+function creditOut(row: any) {
+  return {
+    id: row.id,
+    creditNumber: row.credit_number,
+    invoiceId: row.invoice_id,
+    invoiceNumber: row.invoice_number ?? null,
+    partyId: row.customer_id ?? row.supplier_id,
+    partyName: row.party_name ?? null,
+    supplierReference: row.supplier_reference ?? null,
+    creditDate: String(row.credit_date instanceof Date ? row.credit_date.toISOString() : row.credit_date).slice(0, 10),
+    reason: row.reason,
+    currency: String(row.currency).trim(),
+    exchangeRate: row.exchange_rate === null ? null : String(row.exchange_rate),
+    subtotal: String(row.subtotal),
+    taxAmount: String(row.tax_amount),
+    total: String(row.total_amount),
+    totalFunc: row.total_func === null ? null : String(row.total_func),
+    status: row.status,
+    journalId: row.journal_id,
+    createdBy: row.created_by,
+    postedBy: row.posted_by,
+    postedAt: row.posted_at ? new Date(row.posted_at).toISOString() : null,
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> {
+  async function refusing(reply: FastifyReply, work: () => Promise<unknown>) {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      if ((error as any)?.code === '23505' && String((error as any)?.constraint ?? '').includes('credit_number')) {
+        return reply.code(409).send(refusal('credit_number_used', 'That credit note number is already used'));
+      }
+      throw error;
+    }
+  }
+
+  const readOne = async (kind: Kind, entityId: string, id: string) => {
+    const s = CREDIT_SHAPE[kind];
+    const header = (await fastify.pg.query(
+      `SELECT c.*, i.invoice_number, p.name AS party_name FROM ${s.table} c
+       JOIN ${s.invoice} i ON i.id = c.invoice_id JOIN ${s.party} p ON p.id = c.${s.partyColumn}
+       WHERE c.id = $1 AND c.legal_entity_id = $2`,
+      [id, entityId]
+    )).rows[0];
+    if (!header) return null;
+    const lines = (await fastify.pg.query(
+      `SELECT line_number, description, quantity::text AS quantity, unit_price::text AS unit_price, tax_amount::text AS tax_amount,
+              line_total::text AS line_total, ${s.lineAccount} AS account_id
+       FROM ${s.table}_line WHERE credit_note_id = $1 ORDER BY line_number`,
+      [id]
+    )).rows;
+    return {
+      ...creditOut(header),
+      lines: lines.map((l) => ({
+        lineNumber: l.line_number, description: l.description, quantity: l.quantity, unitPrice: l.unit_price,
+        taxAmount: l.tax_amount, lineTotal: l.line_total, accountId: l.account_id,
+      })),
+    };
+  };
+
+  for (const kind of ['ar', 'ap'] as const) {
+    const s = CREDIT_SHAPE[kind];
+
+    // Write a draft credit note against a posted invoice.
+    fastify.post(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId } = parseRequest(EntityParams, request.params, 'params');
+      const body = parseRequest(CreditNoteSchema, request.body);
+      const problem = await foreignRecordProblem(fastify.pg, entityId, body.lines.map((l) => ['account', l.accountId] as const));
+      if (problem) return reply.code(400).send(problem);
+      const { amounts, subtotal, taxAmount, total } = creditTotals(body.lines);
+      if (!Money.isPositive(total)) return reply.code(400).send(refusal('credit_note_empty', 'A credit note must credit something: its total is zero'));
+
+      return refusing(reply, async () => {
+        const created = await fastify.pg.transaction(async (client) => {
+          await lockIdempotencyKey(client, s.table, entityId, body.idempotencyKey);
+          const existing = (await client.query(
+            `SELECT id, credit_number, status FROM ${s.table} WHERE legal_entity_id = $1 AND idempotency_key = $2`, [entityId, body.idempotencyKey]
+          )).rows[0];
+          if (existing) return existing;
+          const invoice = (await client.query(
+            `SELECT id, invoice_number, status, ${s.partyColumn} AS party_id, currency, exchange_rate::text AS rate, invoice_date::text AS invoice_date,
+                    (total_amount - paid_amount)::text AS open
+             FROM ${s.invoice} WHERE id = $1 AND legal_entity_id = $2 FOR SHARE`,
+            [body.invoiceId, entityId]
+          )).rows[0];
+          if (!invoice) throw new Refusal(404, refusal('invoice_not_found', 'Invoice not found'));
+          if (invoice.status !== 'POSTED' && invoice.status !== 'PAID') {
+            throw new Refusal(409, refusal('credit_invoice_not_posted', `Invoice ${invoice.invoice_number} is ${String(invoice.status).toLowerCase()}: only a posted invoice can be credited`,
+              { invoice: invoice.invoice_number, documentStatus: String(invoice.status) }));
+          }
+          if (body.creditDate < String(invoice.invoice_date).slice(0, 10)) {
+            throw new Refusal(400, refusal('credit_before_invoice', `A credit note cannot be dated before its invoice (${String(invoice.invoice_date).slice(0, 10)})`,
+              { date: String(invoice.invoice_date).slice(0, 10) }));
+          }
+          if (Money.gt(total, invoice.open)) {
+            throw new Refusal(400, refusal('credit_exceeds_open', `Invoice ${invoice.invoice_number} has ${Money.toString(Money.fromString(invoice.open))} open: a credit note takes off no more than that`,
+              { invoice: invoice.invoice_number, open: Money.toString(Money.fromString(invoice.open)) }));
+          }
+          const header = (await client.query(
+            `INSERT INTO ${s.table} (tenant_id, legal_entity_id, ${s.partyColumn}, invoice_id, credit_number, ${kind === 'ap' ? 'supplier_reference, ' : ''}
+               credit_date, reason, currency, exchange_rate, subtotal, tax_amount, total_amount, idempotency_key, created_by)
+             VALUES ($1,$2,$3,$4,$5,${kind === 'ap' ? '$14,' : ''}$6,$7,$8,$9,$10,$11,$12,$13,${kind === 'ap' ? '$15' : '$14'})
+             RETURNING id, credit_number, status`,
+            [
+              request.tenantContext!.tenantId, entityId, invoice.party_id, invoice.id, body.creditNumber, body.creditDate, body.reason,
+              String(invoice.currency).trim(), invoice.rate, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total),
+              body.idempotencyKey, ...(kind === 'ap' ? [body.supplierReference ?? null] : []), request.tenantContext!.userId,
+            ]
+          )).rows[0];
+          for (let index = 0; index < body.lines.length; index++) {
+            const line = body.lines[index]!;
+            await client.query(
+              `INSERT INTO ${s.table}_line (credit_note_id, line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount})
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+              [header.id, index + 1, line.description ?? null, line.quantity, line.unitPrice,
+                Money.toString(amounts[index]!.tax), Money.toString(amounts[index]!.total), line.accountId]
+            );
+          }
+          return header;
+        });
+        reply.code(201).send({ id: created.id, creditNumber: created.credit_number, status: created.status });
+      });
+    });
+
+    // Post it: reverse its lines and take it off the invoice.
+    fastify.post(`/entities/:entityId/${s.path}/:id/post`, { preHandler: [requireEntityContext, requirePermission(s.post)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, id } = parseRequest(Params, request.params, 'params');
+      return refusing(reply, async () => {
+        const result = await fastify.pg.transaction(async (client) => {
+          const credit = (await client.query(
+            `SELECT c.*, c.exchange_rate::text AS rate_text, p.account_id AS party_account_id
+             FROM ${s.table} c JOIN ${s.party} p ON p.id = c.${s.partyColumn}
+             WHERE c.id = $1 AND c.legal_entity_id = $2 FOR UPDATE OF c`,
+            [id, entityId]
+          )).rows[0];
+          if (!credit) throw new Refusal(404, refusal('credit_note_not_found', 'Credit note not found'));
+          if (credit.status === 'POSTED') return { id: credit.id, status: 'POSTED', journalId: credit.journal_id };
+          if (credit.created_by === request.user!.userId) {
+            throw new Refusal(403, refusal('sod_own_credit_note', 'Segregation of duties: you cannot post a credit note you wrote'));
+          }
+          if (!credit.party_account_id) {
+            throw new Refusal(400, refusal('party_no_account', `The ${s.party} of this credit note has no ${kind === 'ar' ? 'receivable' : 'payable'} account`));
+          }
+          const invoice = (await client.query(
+            `SELECT i.id, i.invoice_number, i.status, i.tax_account_id, i.total_amount::text AS total, i.paid_amount::text AS paid,
+                    i.total_func::text AS total_func, ${settledFuncSql(kind)}::text AS settled_func
+             FROM ${s.invoice} i WHERE i.id = $1 FOR UPDATE`,
+            [credit.invoice_id]
+          )).rows[0];
+          const open = Money.sub(invoice.total, invoice.paid);
+          if (invoice.status !== 'POSTED' || Money.gt(credit.total_amount, open)) {
+            throw new Refusal(409, refusal('credit_exceeds_open', `Invoice ${invoice.invoice_number} has ${Money.toString(open)} open: a credit note takes off no more than that`,
+              { invoice: invoice.invoice_number, open: Money.toString(open) }));
+          }
+
+          const lines = (await client.query(
+            `SELECT ${s.lineAccount} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount
+             FROM ${s.table}_line WHERE credit_note_id = $1 ORDER BY line_number`,
+            [credit.id]
+          )).rows as Array<{ account_id: string; line_total: string; tax_amount: string }>;
+          const amounts = lines.map((l) => ({ accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)) }));
+          if (Money.isPositive(credit.tax_amount)) {
+            amounts.push({ accountId: invoice.tax_account_id || lines[0]!.account_id, txn: Money.toString(credit.tax_amount) });
+          }
+          const rate = credit.rate_text ?? '1';
+          const closes = !Money.gt(invoice.total, Money.add(invoice.paid, credit.total_amount));
+          const closingFunc = closes && invoice.total_func !== null ? Money.toString(Money.sub(invoice.total_func, invoice.settled_func)) : null;
+          const valued = creditFunctional(amounts, rate, closingFunc);
+          const party = kind === 'ar' ? { customerId: credit.customer_id } : { supplierId: credit.supplier_id };
+          const control: PostingLine = {
+            accountId: credit.party_account_id, side: kind === 'ar' ? 'credit' : 'debit', txn: String(credit.total_amount), func: valued.total, ...party,
+          };
+          const others: PostingLine[] = amounts.map((a, index) => ({
+            accountId: a.accountId, side: kind === 'ar' ? 'debit' : 'credit', txn: a.txn, func: valued.lines[index]!, ...party,
+          }));
+          const journal = await createPostedJournal(fastify, request, {
+            entityId,
+            accountingDate: String(credit.credit_date instanceof Date ? credit.credit_date.toISOString() : credit.credit_date).slice(0, 10),
+            transactionCurrency: String(credit.currency).trim(),
+            exchangeRate: rate,
+            description: `${s.who} credit note ${credit.credit_number} on invoice ${invoice.invoice_number}`,
+            idempotencyKey: `${kind}-credit-note-post:${credit.id}`,
+            source: s.source,
+            documentReference: { creditNoteId: credit.id, creditNumber: credit.credit_number, invoiceId: invoice.id, invoiceNumber: invoice.invoice_number },
+            lines: kind === 'ar' ? [...others, control] : [control, ...others],
+          });
+          await client.query(
+            `UPDATE ${s.table} SET status = 'POSTED', journal_id = $2, total_func = $3, posted_by = $4, posted_at = NOW(), updated_at = NOW() WHERE id = $1`,
+            [credit.id, journal.id, valued.total, request.tenantContext!.userId]
+          );
+          await client.query(
+            `UPDATE ${s.invoice} SET paid_amount = paid_amount + $1,
+               status = CASE WHEN paid_amount + $1 >= total_amount THEN 'PAID' ELSE 'POSTED' END, updated_at = NOW() WHERE id = $2`,
+            [credit.total_amount, invoice.id]
+          );
+          return { id: credit.id, status: 'POSTED', journalId: journal.id };
+        });
+        reply.send(result);
+      });
+    });
+
+    // Delete a draft (the audit trail keeps it).
+    fastify.delete(`/entities/:entityId/${s.path}/:id`, { preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, id } = parseRequest(Params, request.params, 'params');
+      const removed = await fastify.pg.query(
+        `DELETE FROM ${s.table} WHERE id = $1 AND legal_entity_id = $2 AND status = 'DRAFT' RETURNING id`, [id, entityId]
+      );
+      if (removed.rowCount === 1) return reply.code(204).send();
+      const found = (await fastify.pg.query(`SELECT credit_number FROM ${s.table} WHERE id = $1 AND legal_entity_id = $2`, [id, entityId])).rows[0];
+      if (!found) return reply.code(404).send(refusal('credit_note_not_found', 'Credit note not found'));
+      return reply.code(409).send(refusal('credit_note_posted', `Credit note ${found.credit_number} is posted: only a draft can be deleted`, { credit: found.credit_number }));
+    });
+
+    // List: newest first, for an invoice or a party.
+    fastify.get(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
+      const { entityId } = parseRequest(EntityParams, request.params, 'params');
+      const query = parseRequest(ListQuery, request.query ?? {}, 'query');
+      const where = ['c.legal_entity_id = $1'];
+      const params: unknown[] = [entityId];
+      if (query.invoiceId) { params.push(query.invoiceId); where.push(`c.invoice_id = $${params.length}`); }
+      if (query.partyId) { params.push(query.partyId); where.push(`c.${s.partyColumn} = $${params.length}`); }
+      const rows = (await fastify.pg.query(
+        `SELECT c.*, i.invoice_number, p.name AS party_name FROM ${s.table} c
+         JOIN ${s.invoice} i ON i.id = c.invoice_id JOIN ${s.party} p ON p.id = c.${s.partyColumn}
+         WHERE ${where.join(' AND ')} ORDER BY c.credit_date DESC, c.created_at DESC LIMIT 500`,
+        params
+      )).rows;
+      return { creditNotes: rows.map(creditOut) };
+    });
+
+    fastify.get(`/entities/:entityId/${s.path}/:id`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, id } = parseRequest(Params, request.params, 'params');
+      const found = await readOne(kind, entityId, id);
+      if (!found) return reply.code(404).send(refusal('credit_note_not_found', 'Credit note not found'));
+      return found;
+    });
+  }
+}
+

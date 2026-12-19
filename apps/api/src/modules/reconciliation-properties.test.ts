@@ -88,6 +88,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
   type Op =
     | { op: 'invoice'; kind: 'ar' | 'ap'; day: number; currency: Currency; cents: number; rate: number }
     | { op: 'settle'; kind: 'ar' | 'ap'; day: number; pick: number; share: number; extraCents: number; rate: number }
+    | { op: 'credit'; kind: 'ar' | 'ap'; day: number; pick: number; share: number }
     | { op: 'stock'; type: 'RECEIPT' | 'ISSUE' | 'ADJUSTMENT' | 'COUNT'; direction: 'INCREASE' | 'DECREASE'; quantity: number; unitCents: number };
 
   const day = fc.integer({ min: 1, max: 28 });
@@ -100,6 +101,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
       op: fc.constant('settle' as const), kind, day, pick: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })),
       extraCents: fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 100_000 })), rate,
     }),
+    fc.record({ op: fc.constant('credit' as const), kind, day, pick: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })) }),
     fc.record({
       op: fc.constant('stock' as const), type: fc.constantFrom('RECEIPT' as const, 'ISSUE' as const, 'ADJUSTMENT' as const, 'COUNT' as const),
       direction: fc.constantFrom('INCREASE' as const, 'DECREASE' as const), quantity: fc.integer({ min: 0, max: 30 }), unitCents: fc.integer({ min: 1, max: 100_000 }),
@@ -153,6 +155,26 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     if (o.extraCents > 0) count(`${o.kind} unapplied`);
   }
 
+  /** Credits a share of one open invoice of that kind with a credit note, posted by the approver, on or after its date. */
+  async function credit(o: Extract<Op, { op: 'credit' }>, open: Open[]) {
+    const candidates = open.filter((i) => i.kind === o.kind && i.openCents > 0);
+    if (candidates.length === 0) return;
+    const target = candidates[o.pick % candidates.length]!;
+    const credited = Math.max(1, Math.floor((target.openCents * o.share) / 100));
+    const created = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-credit-notes`, {
+      token: preparer,
+      body: {
+        invoiceId: target.id, creditNumber: `CN-${randomUUID().slice(0, 8)}`, creditDate: date(Math.max(o.day, target.day)), reason: 'Returned',
+        idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: credited / 100, accountId: o.kind === 'ar' ? acc.revenue : acc.expense }],
+      },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const posted = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-credit-notes/${created.body.id}/post`, { token: approver, body: {} });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+    target.openCents -= credited;
+    count(target.openCents === 0 ? `${o.kind} credited in full` : `${o.kind} credited in part`);
+  }
+
   /** A stock movement on the run's own item, on the next day; issues and decreases beyond the stock are refused. */
   async function stock(o: Extract<Op, { op: 'stock' }>, itemId: string, d: number) {
     const quantity = o.type === 'COUNT' ? o.quantity : Math.max(1, o.quantity);
@@ -199,6 +221,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
       for (const o of ops) {
         if (o.op === 'invoice') { open.push(await invoice(o)); days.add(o.day); }
         if (o.op === 'settle') { await settle(o, open); days.add(o.day); }
+        if (o.op === 'credit') { await credit(o, open); days.add(o.day); }
         // Movements of one item go forward in time: one day each, from the 1st.
         if (o.op === 'stock' && stockDay < 28) { stockDay += 1; await stock(o, item.body.id, stockDay); days.add(stockDay); }
       }
@@ -214,7 +237,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
         expect(inventory.stockValue).toBe(inventory.ledgerBalance);
       }
     }), { numRuns: 20 });
-    for (const what of ['ar invoice USD', 'ar invoice EUR', 'ap invoice EUR', 'ar settled in part', 'stock RECEIPT', 'stock ISSUE', 'stock at four decimals']) {
+    for (const what of ['ar invoice USD', 'ar invoice EUR', 'ap invoice EUR', 'ar settled in part', 'ar credited in part', 'ar credited in full', 'ap credited in part', 'stock RECEIPT', 'stock ISSUE', 'stock at four decimals']) {
       expect(ran[what] ?? 0, `${what} never ran: ${JSON.stringify(ran)}`).toBeGreaterThan(0);
     }
   }, 300_000);

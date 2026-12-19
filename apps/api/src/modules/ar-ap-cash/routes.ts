@@ -11,6 +11,7 @@ import { partyAgeingRoutes } from './party-ageing.js';
 import { partyRoutes } from './parties.js';
 import { cashTransferRoutes } from './cash-transfers.js';
 import { bankReconciliationRoutes } from './bank-reconciliation.js';
+import { creditNoteRoutes, settledFuncSql } from './credit-notes.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
@@ -190,6 +191,7 @@ export async function arApCashRoutes(fastify: any) {
   await partyAgeingRoutes(fastify);
   await cashTransferRoutes(fastify);
   await bankReconciliationRoutes(fastify);
+  await creditNoteRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
@@ -701,7 +703,7 @@ export async function arApCashRoutes(fastify: any) {
           const found = await client.query(
             `SELECT i.id, i.invoice_number, i.currency, i.status, i.total_amount::text AS total, i.paid_amount::text AS paid,
                     i.exchange_rate::text AS rate, i.total_func::text AS total_func,
-                    (SELECT COALESCE(SUM(a.settled_func), 0)::text FROM ${allocationTable} a WHERE a.invoice_id = i.id) AS settled_func
+                    ${settledFuncSql(ar ? 'ar' : 'ap')}::text AS settled_func
              FROM ${invoiceTable} i WHERE i.id = $1 AND i.${partyColumn} = $2 AND i.legal_entity_id = $3 FOR UPDATE`,
             [allocation.invoiceId, partyId, request.params.entityId]
           );

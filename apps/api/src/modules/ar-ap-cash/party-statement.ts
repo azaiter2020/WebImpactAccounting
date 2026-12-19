@@ -29,25 +29,25 @@ type Side = 'customer' | 'supplier';
 const SHAPE = {
   customer: {
     path: 'customers', party: 'customer', invoice: 'ar_invoice', partyColumn: 'customer_id', read: 'ar.invoice.read',
-    settlement: 'ar_receipt', number: 'receipt_number', date: 'receipt_date', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id',
+    settlement: 'ar_receipt', number: 'receipt_number', date: 'receipt_date', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id', credit: 'ar_credit_note',
     settlementType: 'RECEIPT',
   },
   supplier: {
     path: 'suppliers', party: 'supplier', invoice: 'ap_invoice', partyColumn: 'supplier_id', read: 'ap.invoice.read',
-    settlement: 'ap_payment', number: 'payment_number', date: 'payment_date', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id',
+    settlement: 'ap_payment', number: 'payment_number', date: 'payment_date', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id', credit: 'ap_credit_note',
     settlementType: 'PAYMENT',
   },
 } as const;
 
 export type StatementDocument = {
-  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT';
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE';
   id: string;
   number: string;
   date: string;
   /** Invoices only. */
   dueDate?: string;
   reference?: string | null;
-  /** What it added to the balance (an invoice) or took off it (a receipt or payment). */
+  /** What it added to the balance (an invoice) or took off it (a receipt, payment or credit note). */
   invoiced: MoneyInput;
   paid: MoneyInput;
 };
@@ -133,7 +133,9 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
              COALESCE((SELECT SUM(total_amount) FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
                         AND status <> 'DRAFT' AND invoice_date < $4::date), 0)
            - COALESCE((SELECT SUM(amount) FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-                        AND status = 'POSTED' AND ${s.date} < $4::date), 0) AS opening`,
+                        AND status = 'POSTED' AND ${s.date} < $4::date), 0)
+           - COALESCE((SELECT SUM(total_amount) FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                        AND status = 'POSTED' AND credit_date < $4::date), 0) AS opening`,
           args.slice(0, 4)
         )).rows[0].opening;
         const invoices = (await fastify.pg.query(
@@ -148,11 +150,19 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
              AND status = 'POSTED' AND ${s.date} BETWEEN $4::date AND $5::date`,
           args
         )).rows;
+        const credits = (await fastify.pg.query(
+          `SELECT id, credit_number AS number, credit_date AS date, reason, total_amount
+           FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+             AND status = 'POSTED' AND credit_date BETWEEN $4::date AND $5::date`,
+          args
+        )).rows;
         // What each invoice still had open on the last day: allocations count from their receipt's or payment's date.
         const open = (await fastify.pg.query(
           `SELECT i.due_date, i.total_amount - COALESCE((
               SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
-              WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $4::date), 0) AS open
+              WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $4::date), 0)
+            - COALESCE((SELECT SUM(c.total_amount) FROM ${s.credit} c
+              WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $4::date), 0) AS open
            FROM ${s.invoice} i WHERE i.${s.partyColumn} = $1 AND i.legal_entity_id = $2 AND i.currency = $3
              AND i.status <> 'DRAFT' AND i.invoice_date <= $4::date`,
           [partyId, entityId, currency, to]
@@ -165,6 +175,9 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
           ...settlements.map((r): StatementDocument => ({
             type: s.settlementType, id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: 0, paid: r.amount,
           })),
+          ...credits.map((r): StatementDocument => ({
+            type: 'CREDIT_NOTE', id: r.id, number: r.number, date: day(r.date), reference: r.reason, invoiced: 0, paid: r.total_amount,
+          })),
         ]);
         return {
           party: { id: party.id, code: party.code, name: party.name, nameAr: party.name_ar, taxId: party.tax_id, email: party.email, phone: party.phone },
@@ -174,6 +187,7 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
           totals: {
             invoiced: str(Money.sum(invoices.map((r) => r.total_amount))),
             paid: str(Money.sum(settlements.map((r) => r.amount))),
+            credited: str(Money.sum(credits.map((r) => r.total_amount))),
           },
           closingBalance: closing,
           ageing: ageing(open.map((r) => ({ dueDate: day(r.due_date), open: r.open })), closing, to),

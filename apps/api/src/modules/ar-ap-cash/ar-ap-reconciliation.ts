@@ -47,13 +47,13 @@ export type Reconciliation = { asOfDate: string; currency: string; ar: Reconcili
 const SIDES = {
   ar: {
     party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', document: 'ar_receipt', documentDate: 'receipt_date',
-    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', sources: ['AR_INVOICE', 'AR_RECEIPT'],
+    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE'],
     // A receipt relieves the account by its cash less its realized gain; balances are debits.
     relief: '-', sign: 1,
   },
   ap: {
     party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', document: 'ap_payment', documentDate: 'payment_date',
-    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', sources: ['AP_INVOICE', 'AP_PAYMENT'],
+    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE'],
     relief: '+', sign: -1,
   },
 } as const;
@@ -80,6 +80,11 @@ async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 
                 ${s.relief} COALESCE((SELECT SUM(a.realized_fx) FROM ${s.allocation} a WHERE a.${s.documentColumn} = d.id), 0))
        FROM ${s.document} d
        WHERE d.legal_entity_id = $1 AND d.journal_id IS NOT NULL AND d.${s.documentDate} <= $2::date
+       UNION ALL
+       -- A posted credit note takes its functional amount off the account.
+       SELECT c.${s.partyColumn}, -c.total_func
+       FROM ${s.credit} c
+       WHERE c.legal_entity_id = $1 AND c.status = 'POSTED' AND c.credit_date <= $2::date
      ) x JOIN ${s.party} p ON p.id = x.party_id
      WHERE p.account_id IS NOT NULL
      GROUP BY p.account_id`,
@@ -110,7 +115,9 @@ async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 
      WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date <= $2::date
        AND i.total_amount > COALESCE((
          SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.document} d ON d.id = a.${s.documentColumn}
-         WHERE a.invoice_id = i.id AND d.journal_id IS NOT NULL AND d.${s.documentDate} <= $2::date), 0)`,
+         WHERE a.invoice_id = i.id AND d.journal_id IS NOT NULL AND d.${s.documentDate} <= $2::date), 0)
+         + COALESCE((SELECT SUM(c.total_amount) FROM ${s.credit} c
+             WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $2::date), 0)`,
     [entityId, asOf]
   )).rows as Array<{ n: number }>;
 

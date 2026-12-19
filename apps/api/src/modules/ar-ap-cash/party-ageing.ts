@@ -23,11 +23,11 @@ const Params = z.object({ entityId: z.string().uuid() });
 const SHAPE = {
   customers: {
     party: 'customer', invoice: 'ar_invoice', partyColumn: 'customer_id', read: 'ar.invoice.read',
-    settlement: 'ar_receipt', date: 'receipt_date', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id',
+    settlement: 'ar_receipt', date: 'receipt_date', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id', credit: 'ar_credit_note',
   },
   suppliers: {
     party: 'supplier', invoice: 'ap_invoice', partyColumn: 'supplier_id', read: 'ap.invoice.read',
-    settlement: 'ap_payment', date: 'payment_date', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id',
+    settlement: 'ap_payment', date: 'payment_date', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id', credit: 'ap_credit_note',
   },
 } as const;
 
@@ -73,6 +73,9 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
              UNION ALL
              SELECT ${s.partyColumn}, currency, -amount FROM ${s.settlement}
              WHERE legal_entity_id = $1 AND status = 'POSTED' AND ${s.date} <= $2::date ${currencyFilter('currency')}
+             UNION ALL
+             SELECT ${s.partyColumn}, currency, -total_amount FROM ${s.credit}
+             WHERE legal_entity_id = $1 AND status = 'POSTED' AND credit_date <= $2::date ${currencyFilter('currency')}
            ) movements GROUP BY party_id, currency`,
           params
         )).rows;
@@ -80,7 +83,9 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
         const open = (await fastify.pg.query(
           `SELECT i.${s.partyColumn} AS party_id, i.currency, i.due_date, i.total_amount - COALESCE((
               SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
-              WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $2::date), 0) AS open
+              WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $2::date), 0)
+            - COALESCE((SELECT SUM(c.total_amount) FROM ${s.credit} c
+              WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $2::date), 0) AS open
            FROM ${s.invoice} i
            WHERE i.legal_entity_id = $1 AND i.status <> 'DRAFT' AND i.invoice_date <= $2::date ${currencyFilter('i.currency')}`,
           params
