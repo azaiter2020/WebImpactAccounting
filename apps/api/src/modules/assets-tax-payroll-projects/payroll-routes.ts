@@ -11,10 +11,19 @@ import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import {
   PAYROLL_ACCOUNTS, payrollJournalLines, payrollLineAmounts, payrollTotals, reconcilePayroll, type PayrollAccounts,
 } from './payroll.js';
+import { calculatePay, type PayDetail } from './payroll-calc.js';
+import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
 
 /**
- * Employees, payroll runs and their journals, paying a run's net pay, the
- * company's payroll accounts and the payroll reconciliation (see payroll.ts).
+ * Employees, payroll runs and their journals, paying a run's net pay, paying
+ * deductions and contributions over to the authorities, the company's payroll
+ * accounts and the payroll reconciliation (see payroll.ts, payroll-calc.ts).
+ *
+ * A run is prepared as a DRAFT: worked out from each employee's basic salary
+ * and pay items (or, as before, typed in as three amounts per employee). While
+ * it is a draft its lines can change. Submitted, it waits for someone else to
+ * approve it (payroll.run.approve): approving posts its journal. Whoever
+ * prepared or submitted a run cannot approve it.
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -25,6 +34,8 @@ const EmployeeSchema = z.object({
   employeeNumber: z.string().trim().min(1).max(100),
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
+  nameAr: z.string().trim().max(200).optional(),
+  jobTitle: z.string().trim().max(200).optional(),
   contractStartDate: dateSchema,
   contractEndDate: dateSchema.optional(),
   grossSalary: amountSchema.default('0'),
@@ -34,6 +45,13 @@ const EmployeeSchema = z.object({
   if (e.contractEndDate && e.contractEndDate < e.contractStartDate) {
     ctx.addIssue({ code: 'custom', path: ['contractEndDate'], message: 'A contract cannot end before it starts' });
   }
+});
+
+const ManualLine = z.object({
+  employeeId: z.string().uuid(),
+  grossPay: amountSchema,
+  employeeDeductions: amountSchema.default('0'),
+  employerContributions: amountSchema.default('0'),
 });
 
 const RunSchema = z.object({
@@ -46,19 +64,31 @@ const RunSchema = z.object({
   payrollLiabilityAccountId: z.string().uuid().optional(),
   /** Older field: the net pay is paid with POST .../payroll-runs/:runId/payment. */
   payrollCashAccountId: z.string().uuid().optional(),
-  lines: z.array(z.object({
-    employeeId: z.string().uuid(),
-    grossPay: amountSchema,
-    employeeDeductions: amountSchema.default('0'),
-    employerContributions: amountSchema.default('0'),
-  })).min(1).max(5000),
+  /** Amounts typed in per employee. Leave out to work the run out from the employees' salaries and pay items. */
+  lines: z.array(ManualLine).min(1).max(5000).optional(),
+  /** With no lines: only these employees (default: everyone employed on the payroll date). */
+  employeeIds: z.array(z.string().uuid()).min(1).max(5000).optional(),
   idempotencyKey: z.string().min(1).max(255),
 });
+
+const LineChange = z.union([
+  z.object({ overrides: z.array(z.object({ elementId: z.string().uuid(), amount: amountSchema.nullable() })).max(100) }).strict(),
+  ManualLine.omit({ employeeId: true }).strict(),
+]);
 
 const PaymentSchema = z.object({
   paymentDate: dateSchema,
   /** The bank or cash account the net pay is paid from. */
   paidFromAccountId: z.string().uuid(),
+});
+
+const RemittanceSchema = z.object({
+  kind: z.enum(['DEDUCTIONS', 'CONTRIBUTIONS']),
+  paymentDate: dateSchema,
+  amount: decimal('positive'),
+  paidFromAccountId: z.string().uuid(),
+  reference: z.string().trim().max(200).optional(),
+  idempotencyKey: z.string().min(1).max(255),
 });
 
 const AccountsSchema = z.object({
@@ -71,8 +101,12 @@ const AccountsSchema = z.object({
 
 type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
 type RunRequest = FastifyRequest<{ Params: { entityId: string; runId: string } }>;
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+type LineRequest = FastifyRequest<{ Params: { entityId: string; runId: string; employeeId: string } }>;
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type AccountRow = { id: string; code: string; account_type: string; is_active: boolean };
+
+/** What a payroll line keeps of how it was worked out. */
+type LineDetails = { calculated: true; items: PayDetail[]; overrides: Record<string, string> } | { manual: true };
 
 async function companyAccounts(pg: Queryable, entityId: string, ids: string[]) {
   const rows = (await pg.query(
@@ -112,34 +146,137 @@ async function readPayrollAccounts(pg: Queryable, entityId: string): Promise<(Pa
   };
 }
 
-/** The open-or-not period covering a date (posting to a closed one is refused when the journal is written). */
+/** The period covering a date and its state. */
 async function periodCovering(pg: Queryable, entityId: string, date: string) {
   return (await pg.query(
-    `SELECT p.id FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
+    `SELECT p.id, p.state FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
      WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
      ORDER BY p.start_date DESC LIMIT 1`,
     [entityId, date]
-  )).rows[0] as { id: string } | undefined;
+  )).rows[0] as { id: string; state: string } | undefined;
+}
+
+/** The open period covering a date, or a refusal. */
+async function openPeriod(pg: Queryable, entityId: string, date: string) {
+  const period = await periodCovering(pg, entityId, date);
+  if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${date}`, { day: date }));
+  if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) {
+    throw new Refusal(409, refusal('period_not_open_on', `The period covering ${date} is ${period.state}: nothing can be posted to it`, { day: date, state: period.state }));
+  }
+  return period;
 }
 
 const RUN_COLUMNS = `r.id, r.run_number, r.payroll_date::text AS payroll_date, r.status, r.gross_total, r.deduction_total,
   r.net_total, r.employer_cost_total, r.journal_id, j.journal_number, r.paid_date::text AS paid_date,
   r.payment_journal_id, pj.journal_number AS payment_journal_number,
+  r.created_by, r.submitted_by, r.submitted_at, r.approved_by, r.approved_at, r.returned_reason,
   (SELECT count(*)::int FROM payroll_line l WHERE l.run_id = r.id) AS employee_count`;
 const RUN_FROM = `payroll_run r LEFT JOIN journal_header j ON j.id = r.journal_id LEFT JOIN journal_header pj ON pj.id = r.payment_journal_id`;
 
+const monthStart = (date: string) => `${date.slice(0, 8)}01`;
+
 export async function payrollRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
+  await payrollSetupRoutes(fastify);
 
   async function readRun(entityId: string, runId: string) {
     return (await pg.query(`SELECT ${RUN_COLUMNS} FROM ${RUN_FROM} WHERE r.id = $1 AND r.legal_entity_id = $2`, [runId, entityId])).rows[0];
   }
 
+  async function runLines(runId: string) {
+    return (await pg.query(
+      `SELECT l.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, e.job_title,
+              l.gross_pay::text AS gross_pay, l.employee_deductions::text AS employee_deductions,
+              l.employer_contributions::text AS employer_contributions, l.net_pay::text AS net_pay, l.details
+       FROM payroll_line l JOIN payroll_employee e ON e.id = l.employee_id
+       WHERE l.run_id = $1 ORDER BY e.employee_number`,
+      [runId]
+    )).rows.map((l) => ({
+      employeeId: l.employee_id, employeeNumber: l.employee_number, firstName: l.first_name, lastName: l.last_name,
+      nameAr: l.name_ar ?? null, jobTitle: l.job_title ?? null,
+      grossPay: l.gross_pay, employeeDeductions: l.employee_deductions, employerContributions: l.employer_contributions, netPay: l.net_pay,
+      calculated: Boolean(l.details?.calculated),
+      items: (l.details?.items ?? []) as PayDetail[],
+      overrides: (l.details?.overrides ?? {}) as Record<string, string>,
+    }));
+  }
+
+  /** A run, locked, that must be in one of these states. */
+  async function lockRun(entityId: string, runId: string, states: string[]) {
+    const run = (await pg.query(
+      `SELECT id, run_number, payroll_date::text AS payroll_date, status, created_by, submitted_by FROM payroll_run
+       WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [runId, entityId]
+    )).rows[0] as { id: string; run_number: string; payroll_date: string; status: string; created_by: string; submitted_by: string | null } | undefined;
+    if (!run) throw new Refusal(404, refusal('payroll_run_not_found', 'Payroll run not found'));
+    if (!states.includes(run.status)) {
+      throw new Refusal(409, refusal('payroll_run_status', `Payroll run ${run.run_number} is ${run.status}`, { run: run.run_number, status: run.status }));
+    }
+    return run;
+  }
+
+  /** The company's employees (all, or these), with what decides whether they are on a run (employedProblem). */
+  async function employeesOn(entityId: string, ids?: string[]) {
+    const rows = (await pg.query(
+      `SELECT id, employee_number, employment_status, contract_start_date::text AS start, contract_end_date::text AS end, gross_salary::text AS salary
+       FROM payroll_employee WHERE legal_entity_id = $1 ${ids ? 'AND id = ANY($2::uuid[])' : ''} ORDER BY employee_number`,
+      ids ? [entityId, ids] : [entityId]
+    )).rows as Array<{ id: string; employee_number: string; employment_status: string; start: string; end: string | null; salary: string }>;
+    return rows;
+  }
+
+  function employedProblem(e: { employee_number: string; employment_status: string; start: string; end: string | null }, date: string) {
+    if (e.start > date) return refusal('employee_not_started', `Employee ${e.employee_number}'s contract starts after ${date}`, { employee: e.employee_number, day: date });
+    if (e.end && e.end < monthStart(date)) return refusal('employee_inactive', `Employee ${e.employee_number} is not active`, { employee: e.employee_number });
+    if (e.employment_status !== 'ACTIVE' && !e.end) return refusal('employee_inactive', `Employee ${e.employee_number} is not active`, { employee: e.employee_number });
+    return null;
+  }
+
+  /** One employee's calculated line, with the run's typed amounts kept. */
+  async function calculatedLine(entityId: string, employee: { id: string; employee_number: string; salary: string }, overrides: Record<string, string>) {
+    const items = (await employeeItems(pg, entityId, [employee.id])).get(employee.id) ?? [];
+    const known = new Set(items.map((i) => i.id));
+    const kept = Object.fromEntries(Object.entries(overrides).filter(([id]) => known.has(id)));
+    const result = calculatePay(employee.salary, items, kept);
+    if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
+    return {
+      amounts: { gross: result.gross, deductions: result.deductions, contributions: result.contributions, net: result.net },
+      details: { calculated: true, items: result.details, overrides: kept } satisfies LineDetails,
+    };
+  }
+
+  async function writeLine(runId: string, employeeId: string, a: { gross: string; deductions: string; contributions: string; net: string }, details: LineDetails) {
+    await pg.query(
+      `INSERT INTO payroll_line (run_id, employee_id, gross_pay, employee_deductions, employer_contributions, net_pay, details)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (run_id, employee_id) DO UPDATE SET gross_pay = EXCLUDED.gross_pay, employee_deductions = EXCLUDED.employee_deductions,
+         employer_contributions = EXCLUDED.employer_contributions, net_pay = EXCLUDED.net_pay, details = EXCLUDED.details`,
+      [runId, employeeId, a.gross, a.deductions, a.contributions, a.net, JSON.stringify(details)]
+    );
+  }
+
+  /** The run's totals from its lines. */
+  async function retotal(runId: string) {
+    await pg.query(
+      `UPDATE payroll_run r SET gross_total = t.gross, deduction_total = t.deductions, net_total = t.net, employer_cost_total = t.contributions, updated_at = now()
+       FROM (SELECT COALESCE(SUM(gross_pay), 0) AS gross, COALESCE(SUM(employee_deductions), 0) AS deductions, COALESCE(SUM(net_pay), 0) AS net,
+                    COALESCE(SUM(employer_contributions), 0) AS contributions FROM payroll_line WHERE run_id = $1) t
+       WHERE r.id = $1`,
+      [runId]
+    );
+  }
+
+  async function checkedAccounts(entityId: string) {
+    const accounts = await readPayrollAccounts(pg, entityId);
+    if (!accounts) throw new Refusal(422, { ...refusal('payroll_accounts_missing', 'Set the payroll accounts before running payroll'), missingPayrollAccounts: true });
+    const accountProblem = await payrollAccountsProblem(pg, entityId, accounts);
+    if (accountProblem) throw new Refusal(422, { ...accountProblem, error: `${accountProblem.error}: change the payroll accounts`, missingPayrollAccounts: true });
+    return accounts;
+  }
+
   async function createRun(request: EntityRequest, body: z.infer<typeof RunSchema>) {
     const { entityId } = request.params;
     const { tenantId, userId } = request.tenantContext!;
-    const accounts = await readPayrollAccounts(pg, entityId);
-    if (!accounts) throw new Refusal(422, { ...refusal('payroll_accounts_missing', 'Set the payroll accounts before running payroll'), missingPayrollAccounts: true });
+    const accounts = await checkedAccounts(entityId);
     if (body.payrollExpenseAccountId && body.payrollExpenseAccountId !== accounts.wagesExpenseAccountId) {
       throw new Refusal(400, refusal('payroll_expense_account_fixed', 'Payroll is debited to the company\'s wages expense account; payrollExpenseAccountId is a different one'));
     }
@@ -149,31 +286,40 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     if (body.payrollCashAccountId) {
       throw new Refusal(400, refusal('payroll_pay_after_run', 'Pay the net pay after the run, with POST /payroll-runs/:runId/payment'));
     }
-    const accountProblem = await payrollAccountsProblem(pg, entityId, accounts);
-    if (accountProblem) throw new Refusal(422, { ...accountProblem, error: `${accountProblem.error}: change the payroll accounts`, missingPayrollAccounts: true });
-
-    const period = await periodCovering(pg, entityId, body.payrollDate);
-    if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.payrollDate}`, { day: body.payrollDate }));
+    const period = await openPeriod(pg, entityId, body.payrollDate);
     if (body.periodId && body.periodId !== period.id) throw new Refusal(400, refusal('period_not_covering', `periodId is not the period covering ${body.payrollDate}`, { day: body.payrollDate }));
 
-    const employeeIds = body.lines.map((l) => l.employeeId);
-    if (new Set(employeeIds).size !== employeeIds.length) throw new Refusal(400, refusal('payroll_employee_twice', 'An employee is on the run more than once'));
-    const employees = (await pg.query(
-      `SELECT id, employee_number, employment_status, contract_start_date::text AS start, contract_end_date::text AS end
-       FROM payroll_employee WHERE legal_entity_id = $1 AND id = ANY($2::uuid[])`,
-      [entityId, employeeIds]
-    )).rows as Array<{ id: string; employee_number: string; employment_status: string; start: string; end: string | null }>;
-    const employeeOf = new Map(employees.map((e) => [e.id, e]));
-    const amounts = body.lines.map((line) => {
-      const employee = employeeOf.get(line.employeeId);
-      if (!employee) throw new Refusal(400, refusal('payroll_employee_other', 'An employee on the run is not an employee of this company'));
-      if (employee.employment_status !== 'ACTIVE') throw new Refusal(400, refusal('employee_inactive', `Employee ${employee.employee_number} is not active`, { employee: employee.employee_number }));
-      if (employee.start > body.payrollDate) throw new Refusal(400, refusal('employee_not_started', `Employee ${employee.employee_number}'s contract starts after ${body.payrollDate}`, { employee: employee.employee_number, day: body.payrollDate }));
-      const result = payrollLineAmounts(line);
-      if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
-      return { employeeId: line.employeeId, ...result };
-    });
-    const totals = payrollTotals(amounts);
+    // The lines: typed in, or worked out.
+    const lines: Array<{ employeeId: string; amounts: { gross: string; deductions: string; contributions: string; net: string }; details: LineDetails }> = [];
+    if (body.lines) {
+      const employeeIds = body.lines.map((l) => l.employeeId);
+      if (new Set(employeeIds).size !== employeeIds.length) throw new Refusal(400, refusal('payroll_employee_twice', 'An employee is on the run more than once'));
+      const employeeOf = new Map((await employeesOn(entityId, employeeIds)).map((e) => [e.id, e]));
+      for (const line of body.lines) {
+        const employee = employeeOf.get(line.employeeId);
+        if (!employee) throw new Refusal(400, refusal('payroll_employee_other', 'An employee on the run is not an employee of this company'));
+        const problem = employedProblem(employee, body.payrollDate);
+        if (problem) throw new Refusal(400, problem);
+        const result = payrollLineAmounts(line);
+        if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
+        lines.push({ employeeId: line.employeeId, amounts: result, details: { manual: true } });
+      }
+    } else {
+      const asked = body.employeeIds ? [...new Set(body.employeeIds)] : undefined;
+      const employees = await employeesOn(entityId, asked);
+      if (asked && employees.length !== asked.length) throw new Refusal(400, refusal('payroll_employee_other', 'An employee on the run is not an employee of this company'));
+      for (const employee of employees) {
+        const problem = employedProblem(employee, body.payrollDate);
+        if (problem) {
+          if (asked) throw new Refusal(400, problem);
+          continue;
+        }
+        const line = await calculatedLine(entityId, employee, {});
+        lines.push({ employeeId: employee.id, ...line });
+      }
+      if (lines.length === 0) throw new Refusal(400, refusal('payroll_run_no_employees', `No employee is on the payroll on ${body.payrollDate}`, { day: body.payrollDate }));
+    }
+    const totals = payrollTotals(lines.map((l) => l.amounts));
     if (!Money.isPositive(totals.gross) && !Money.isPositive(totals.contributions)) {
       throw new Refusal(400, refusal('payroll_run_empty', 'The run pays nothing'));
     }
@@ -183,46 +329,64 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     if (taken.rows.length > 0) throw new Refusal(409, refusal('payroll_run_number_used', `Payroll run ${body.runNumber} already exists`, { run: body.runNumber }));
 
     const run = (await pg.query(
-      `INSERT INTO payroll_run (
-         tenant_id, legal_entity_id, period_id, run_number, payroll_date, status,
-         gross_total, deduction_total, net_total, employer_cost_total,
-         payroll_expense_account_id, employer_cost_expense_account_id, payroll_liability_account_id,
-         deductions_account_id, contributions_account_id, idempotency_key, created_by
-       ) VALUES ($1,$2,$3,$4,$5,'POSTED',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-       RETURNING id`,
-      [
-        tenantId, entityId, period.id, body.runNumber, body.payrollDate,
-        totals.gross, totals.deductions, totals.net, totals.contributions,
-        accounts.wagesExpenseAccountId, accounts.employerCostExpenseAccountId, accounts.netPayAccountId,
-        accounts.deductionsAccountId, accounts.contributionsAccountId, body.idempotencyKey, userId,
-      ]
+      `INSERT INTO payroll_run (tenant_id, legal_entity_id, period_id, run_number, payroll_date, status, idempotency_key, created_by)
+       VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7) RETURNING id`,
+      [tenantId, entityId, period.id, body.runNumber, body.payrollDate, body.idempotencyKey, userId]
     )).rows[0] as { id: string };
-    for (const line of amounts) {
-      await pg.query(
-        `INSERT INTO payroll_line (run_id, employee_id, gross_pay, employee_deductions, employer_contributions, net_pay)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [run.id, line.employeeId, line.gross, line.deductions, line.contributions, line.net]
-      );
+    for (const line of lines) await writeLine(run.id, line.employeeId, line.amounts, line.details);
+    await retotal(run.id);
+    return readRun(entityId, run.id);
+  }
+
+  /** Approving: the run's journal, posted with the run. */
+  async function approveRun(request: RunRequest) {
+    const { entityId, runId } = request.params;
+    const { userId } = request.tenantContext!;
+    const run = await lockRun(entityId, runId, ['SUBMITTED']);
+    if (run.created_by === userId || run.submitted_by === userId) {
+      throw new Refusal(403, refusal('payroll_approve_own', 'Segregation of duties: you cannot approve a payroll run you prepared or submitted'));
     }
+    const accounts = await checkedAccounts(entityId);
+    await openPeriod(pg, entityId, run.payroll_date);
+    const totalsRow = (await pg.query(
+      'SELECT gross_total::text AS gross, deduction_total::text AS deductions, net_total::text AS net, employer_cost_total::text AS contributions FROM payroll_run WHERE id = $1',
+      [runId]
+    )).rows[0] as { gross: string; deductions: string; net: string; contributions: string };
     const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
     const journal = await createPostedJournal(fastify, request, {
       entityId,
-      accountingDate: body.payrollDate,
+      accountingDate: run.payroll_date,
       transactionCurrency: currency,
       exchangeRate: '1',
-      description: `Payroll run ${body.runNumber}`,
+      description: `Payroll run ${run.run_number}`,
       idempotencyKey: `payroll-run-post:${run.id}`,
       source: 'PAYROLL',
-      documentReference: { payrollRunId: run.id, runNumber: body.runNumber },
-      lines: payrollJournalLines(totals, accounts),
+      documentReference: { payrollRunId: run.id, runNumber: run.run_number },
+      lines: payrollJournalLines(totalsRow, accounts),
     });
-    await pg.query('UPDATE payroll_run SET journal_id = $1 WHERE id = $2', [journal.id, run.id]);
-    return readRun(entityId, run.id);
+    await pg.query(
+      `UPDATE payroll_run SET status = 'POSTED', journal_id = $2, approved_by = $3, approved_at = now(), returned_reason = NULL,
+         payroll_expense_account_id = $4, employer_cost_expense_account_id = $5, payroll_liability_account_id = $6,
+         deductions_account_id = $7, contributions_account_id = $8, updated_at = now()
+       WHERE id = $1`,
+      [run.id, journal.id, userId, accounts.wagesExpenseAccountId, accounts.employerCostExpenseAccountId, accounts.netPayAccountId,
+        accounts.deductionsAccountId, accounts.contributionsAccountId]
+    );
   }
 
   const refused = (reply: FastifyReply, error: unknown) => {
     if (error instanceof Refusal) return reply.code(error.status).send(error.body);
     throw error;
+  };
+  /** Runs a change in one transaction and answers with the run, or the refusal. */
+  const change = async (reply: FastifyReply, entityId: string, runId: string, work: () => Promise<unknown>, status = 200) => {
+    try {
+      await fastify.pg.transaction(work);
+    } catch (error) {
+      return refused(reply, error);
+    }
+    const run = await readRun(entityId, runId);
+    return reply.code(status).send(run ? { ...run, lines: await runLines(runId) } : null);
   };
 
   fastify.get<{ Params: { entityId: string } }>(
@@ -269,12 +433,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     '/entities/:entityId/payroll-employees',
     { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
-      const result = await pg.query(
-        `SELECT id, employee_number, first_name, last_name, employment_status,
-                contract_start_date::text AS contract_start_date, contract_end_date::text AS contract_end_date, gross_salary
-         FROM payroll_employee WHERE legal_entity_id = $1 ORDER BY employee_number`,
-        [request.params.entityId]
-      );
+      const result = await pg.query(`SELECT ${EMPLOYEE_COLUMNS} FROM payroll_employee WHERE legal_entity_id = $1 ORDER BY employee_number`, [request.params.entityId]);
       return { employees: result.rows };
     }
   );
@@ -292,14 +451,13 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         if (taken.rows.length > 0) return null;
         const result = await pg.query(
           `INSERT INTO payroll_employee (
-             tenant_id, legal_entity_id, employee_number, first_name, last_name,
+             tenant_id, legal_entity_id, employee_number, first_name, last_name, name_ar, job_title,
              employment_status, contract_start_date, contract_end_date, gross_salary,
              social_security_number, bank_account_ref
-           ) VALUES ($1,$2,$3,$4,$5,'ACTIVE',$6,$7,$8,$9,$10)
-           RETURNING id, employee_number, first_name, last_name, employment_status,
-             contract_start_date::text AS contract_start_date, contract_end_date::text AS contract_end_date, gross_salary`,
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,'ACTIVE',$8,$9,$10,$11,$12)
+           RETURNING ${EMPLOYEE_COLUMNS}`,
           [
-            request.tenantContext!.tenantId, entityId, body.employeeNumber, body.firstName, body.lastName,
+            request.tenantContext!.tenantId, entityId, body.employeeNumber, body.firstName, body.lastName, body.nameAr ?? null, body.jobTitle ?? null,
             body.contractStartDate, body.contractEndDate ?? null, Money.toString(Money.round(body.grossSalary)),
             body.socialSecurityNumber ?? null, body.bankAccountRef ?? null,
           ]
@@ -336,13 +494,173 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         )).rows[0] as { id: string } | undefined;
         if (existing) return reply.code(200).send(await readRun(entityId, existing.id));
         try {
-          // The run, its lines and its journal together, or none of them.
+          // The run and its lines together, or neither.
           const run = await fastify.pg.transaction(() => createRun(request, body));
-          return reply.code(201).send(run);
+          return reply.code(201).send({ ...run, lines: await runLines(run.id) });
         } catch (error) {
           return refused(reply, error);
         }
       });
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string; runId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    async (request: RunRequest, reply) => {
+      const run = await readRun(request.params.entityId, request.params.runId);
+      if (!run) return reply.code(404).send(refusal('payroll_run_not_found', 'Payroll run not found'));
+      return { ...run, lines: await runLines(run.id) };
+    }
+  );
+
+  // Changing one employee's line on a draft: typed amounts for pay items (null puts the worked-out amount back),
+  // or, on a typed-in line, the three amounts. An employee not on the run yet is added.
+  fastify.put<{ Params: { entityId: string; runId: string; employeeId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/lines/:employeeId',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    async (request: LineRequest, reply) => {
+      const { entityId, runId, employeeId } = request.params;
+      const body = parseRequest(LineChange, request.body);
+      return change(reply, entityId, runId, async () => {
+        const run = await lockRun(entityId, runId, ['DRAFT']);
+        const employee = (await employeesOn(entityId, [employeeId]))[0];
+        if (!employee) throw new Refusal(404, refusal('payroll_employee_not_found', 'Employee not found'));
+        const problem = employedProblem(employee, run.payroll_date);
+        if (problem) throw new Refusal(400, problem);
+        const current = (await pg.query('SELECT details FROM payroll_line WHERE run_id = $1 AND employee_id = $2', [runId, employeeId])).rows[0];
+        if ('overrides' in body) {
+          if (current?.details?.manual) throw new Refusal(409, refusal('payroll_line_typed', `Employee ${employee.employee_number}'s line was typed in: change its amounts`, { employee: employee.employee_number }));
+          const overrides: Record<string, string> = { ...(current?.details?.overrides ?? {}) };
+          for (const o of body.overrides) {
+            if (o.amount === null) delete overrides[o.elementId];
+            else overrides[o.elementId] = Money.toString(Money.round(o.amount));
+          }
+          const line = await calculatedLine(entityId, employee, overrides);
+          const unknown = Object.keys(overrides).filter((id) => !(id in line.details.overrides));
+          if (unknown.length) throw new Refusal(400, refusal('payroll_element_not_on_employee', `A pay item typed is not one employee ${employee.employee_number} is paid with`, { employee: employee.employee_number }));
+          await writeLine(runId, employeeId, line.amounts, line.details);
+        } else {
+          if (current && !current.details?.manual) throw new Refusal(409, refusal('payroll_line_calculated', `Employee ${employee.employee_number}'s line is worked out from pay items: type amounts for the items`, { employee: employee.employee_number }));
+          const result = payrollLineAmounts({ employeeId, ...body });
+          if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
+          await writeLine(runId, employeeId, result, { manual: true });
+        }
+        await retotal(runId);
+      });
+    }
+  );
+
+  fastify.delete<{ Params: { entityId: string; runId: string; employeeId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/lines/:employeeId',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    async (request: LineRequest, reply) => {
+      const { entityId, runId, employeeId } = request.params;
+      return change(reply, entityId, runId, async () => {
+        await lockRun(entityId, runId, ['DRAFT']);
+        await pg.query('DELETE FROM payroll_line WHERE run_id = $1 AND employee_id = $2', [runId, employeeId]);
+        await retotal(runId);
+      });
+    }
+  );
+
+  // Working a draft out again from the employees' salaries and pay items as they are now; typed amounts are kept.
+  fastify.post<{ Params: { entityId: string; runId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/recalculate',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    async (request: RunRequest, reply) => {
+      const { entityId, runId } = request.params;
+      return change(reply, entityId, runId, async () => {
+        await lockRun(entityId, runId, ['DRAFT']);
+        const lines = (await pg.query('SELECT employee_id, details FROM payroll_line WHERE run_id = $1', [runId])).rows;
+        const employees = new Map((await employeesOn(entityId, lines.map((l) => l.employee_id))).map((e) => [e.id, e]));
+        for (const l of lines) {
+          if (l.details?.manual) continue;
+          const employee = employees.get(l.employee_id)!;
+          const line = await calculatedLine(entityId, employee, l.details?.overrides ?? {});
+          await writeLine(runId, l.employee_id, line.amounts, line.details);
+        }
+        await retotal(runId);
+      });
+    }
+  );
+
+  fastify.post<{ Params: { entityId: string; runId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/submit',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    async (request: RunRequest, reply) => {
+      const { entityId, runId } = request.params;
+      return change(reply, entityId, runId, async () => {
+        const run = await lockRun(entityId, runId, ['DRAFT']);
+        const totals = (await pg.query('SELECT gross_total, employer_cost_total, (SELECT count(*)::int FROM payroll_line WHERE run_id = $1) AS n FROM payroll_run WHERE id = $1', [runId])).rows[0];
+        if (totals.n === 0 || (!Money.isPositive(totals.gross_total) && !Money.isPositive(totals.employer_cost_total))) {
+          throw new Refusal(400, refusal('payroll_run_empty', 'The run pays nothing'));
+        }
+        await pg.query(`UPDATE payroll_run SET status = 'SUBMITTED', submitted_by = $2, submitted_at = now(), returned_reason = NULL, updated_at = now() WHERE id = $1`,
+          [run.id, request.tenantContext!.userId]);
+      });
+    }
+  );
+
+  // Sending a submitted run back to its preparer, with the reason.
+  fastify.post<{ Params: { entityId: string; runId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/return',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
+    async (request: RunRequest, reply) => {
+      const { entityId, runId } = request.params;
+      const body = parseRequest(z.object({ reason: z.string().trim().min(1).max(500) }), request.body);
+      return change(reply, entityId, runId, async () => {
+        await lockRun(entityId, runId, ['SUBMITTED']);
+        await pg.query(`UPDATE payroll_run SET status = 'DRAFT', submitted_by = NULL, submitted_at = NULL, returned_reason = $2, updated_at = now() WHERE id = $1`, [runId, body.reason]);
+      });
+    }
+  );
+
+  fastify.post<{ Params: { entityId: string; runId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/approve',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
+    async (request: RunRequest, reply) => change(reply, request.params.entityId, request.params.runId, () => approveRun(request))
+  );
+
+  fastify.delete<{ Params: { entityId: string; runId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    async (request: RunRequest, reply) => {
+      const { entityId, runId } = request.params;
+      try {
+        await fastify.pg.transaction(async () => {
+          await lockRun(entityId, runId, ['DRAFT']);
+          await pg.query('DELETE FROM payroll_run WHERE id = $1', [runId]);
+        });
+      } catch (error) {
+        return refused(reply, error);
+      }
+      return reply.code(204).send();
+    }
+  );
+
+  // One employee's payslip for a run.
+  fastify.get<{ Params: { entityId: string; runId: string; employeeId: string } }>(
+    '/entities/:entityId/payroll-runs/:runId/payslips/:employeeId',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    async (request: LineRequest, reply) => {
+      const { entityId, runId, employeeId } = request.params;
+      const run = await readRun(entityId, runId);
+      if (!run) return reply.code(404).send(refusal('payroll_run_not_found', 'Payroll run not found'));
+      const line = (await runLines(runId)).find((l) => l.employeeId === employeeId);
+      if (!line) return reply.code(404).send(refusal('payroll_line_not_found', 'This employee is not on the run'));
+      const employee = (await pg.query(`SELECT ${EMPLOYEE_COLUMNS} FROM payroll_employee WHERE id = $1`, [employeeId])).rows[0];
+      const company = (await pg.query('SELECT name, base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0];
+      return {
+        company: { name: company.name, currency: String(company.base_currency).trim() },
+        run: { id: run.id, runNumber: run.run_number, payrollDate: run.payroll_date, status: run.status },
+        employee: {
+          id: employee.id, employeeNumber: employee.employee_number, firstName: employee.first_name, lastName: employee.last_name,
+          nameAr: employee.name_ar ?? null, jobTitle: employee.job_title ?? null, socialSecurityNumber: employee.social_security_number ?? null,
+          bankAccountRef: employee.bank_account_ref ?? null,
+        },
+        line,
+      };
     }
   );
 
@@ -357,12 +675,12 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       try {
         const outcome = await fastify.pg.transaction(async () => {
           const run = (await pg.query(
-            `SELECT id, run_number, payroll_date::text AS payroll_date, net_total, journal_id, payroll_liability_account_id,
+            `SELECT id, run_number, status, payroll_date::text AS payroll_date, net_total, journal_id, payroll_liability_account_id,
                     paid_date::text AS paid_date, payroll_cash_account_id, payment_journal_id
              FROM payroll_run WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
             [runId, entityId]
           )).rows[0] as {
-            id: string; run_number: string; payroll_date: string; net_total: string; journal_id: string | null;
+            id: string; run_number: string; status: string; payroll_date: string; net_total: string; journal_id: string | null;
             payroll_liability_account_id: string | null; paid_date: string | null; payroll_cash_account_id: string | null; payment_journal_id: string | null;
           } | undefined;
           if (!run) throw new Refusal(404, refusal('payroll_run_not_found', 'Payroll run not found'));
@@ -370,15 +688,13 @@ export async function payrollRoutes(fastify: FastifyInstance) {
             if (run.paid_date === body.paymentDate && run.payroll_cash_account_id === body.paidFromAccountId) return { status: 200 };
             throw new Refusal(409, refusal('payroll_run_paid', `Payroll run ${run.run_number} was paid on ${run.paid_date}`, { run: run.run_number, day: run.paid_date ?? '' }));
           }
+          if (run.status !== 'POSTED') throw new Refusal(409, refusal('payroll_run_status', `Payroll run ${run.run_number} is ${run.status}`, { run: run.run_number, status: run.status }));
           if (!run.journal_id || !run.payroll_liability_account_id) {
             throw new Refusal(409, refusal('payroll_run_no_journal', `Payroll run ${run.run_number} has no journal: its net pay is not in the ledger to pay`, { run: run.run_number }));
           }
           if (!Money.isPositive(run.net_total)) throw new Refusal(409, refusal('payroll_run_no_net_pay', `Payroll run ${run.run_number} has no net pay to pay`, { run: run.run_number }));
           if (body.paymentDate < run.payroll_date) throw new Refusal(400, refusal('payroll_payment_before_run', `The net pay cannot be paid before the run, ${run.payroll_date}`, { day: run.payroll_date }));
-          const account = (await companyAccounts(pg, entityId, [body.paidFromAccountId])).get(body.paidFromAccountId);
-          if (!account) throw new Refusal(400, refusal('paid_from_account_other', 'The account paid from is not an account of this company'));
-          if (!account.is_active) throw new Refusal(400, refusal('paid_from_account_inactive', `The account paid from, ${account.code}, is not active`, { account: account.code }));
-          if (account.account_type !== 'ASSET') throw new Refusal(400, refusal('paid_from_account_type', `The account paid from, ${account.code}, must be a bank or cash (asset) account`, { account: account.code }));
+          await paidFromProblem(entityId, body.paidFromAccountId);
           if (!(await periodCovering(pg, entityId, body.paymentDate))) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.paymentDate}`, { day: body.paymentDate }));
 
           const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
@@ -407,6 +723,100 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       } catch (error) {
         return refused(reply, error);
       }
+    }
+  );
+
+  async function paidFromProblem(entityId: string, accountId: string) {
+    const account = (await companyAccounts(pg, entityId, [accountId])).get(accountId);
+    if (!account) throw new Refusal(400, refusal('paid_from_account_other', 'The account paid from is not an account of this company'));
+    if (!account.is_active) throw new Refusal(400, refusal('paid_from_account_inactive', `The account paid from, ${account.code}, is not active`, { account: account.code }));
+    if (account.account_type !== 'ASSET') throw new Refusal(400, refusal('paid_from_account_type', `The account paid from, ${account.code}, must be a bank or cash (asset) account`, { account: account.code }));
+  }
+
+  const REMITTANCE_COLUMNS = `m.id, m.kind, m.payment_date::text AS payment_date, m.amount::text AS amount, m.reference,
+    m.liability_account_id, m.paid_from_account_id, m.journal_id, j.journal_number, m.created_by, m.created_at`;
+
+  /** What payroll owes the authorities, by kind: posted runs (dated by asOf, when given) less what was paid over. */
+  async function outstanding(entityId: string, kind: 'DEDUCTIONS' | 'CONTRIBUTIONS', asOf: string | null) {
+    const column = kind === 'DEDUCTIONS' ? 'deduction_total' : 'employer_cost_total';
+    const row = (await pg.query(
+      `SELECT (COALESCE((SELECT SUM(${column}) FROM payroll_run WHERE legal_entity_id = $1 AND status = 'POSTED' AND journal_id IS NOT NULL AND ($3::date IS NULL OR payroll_date <= $3::date)), 0)
+             - COALESCE((SELECT SUM(amount) FROM payroll_remittance WHERE legal_entity_id = $1 AND kind = $2), 0))::text AS owed`,
+      [entityId, kind, asOf]
+    )).rows[0] as { owed: string };
+    return Money.toString(row.owed);
+  }
+
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/payroll-remittances',
+    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    async (request: EntityRequest) => {
+      const { entityId } = request.params;
+      const rows = (await pg.query(
+        `SELECT ${REMITTANCE_COLUMNS} FROM payroll_remittance m JOIN journal_header j ON j.id = m.journal_id
+         WHERE m.legal_entity_id = $1 ORDER BY m.payment_date DESC, m.created_at DESC`, [entityId]
+      )).rows;
+      return {
+        remittances: rows,
+        outstanding: { deductions: await outstanding(entityId, 'DEDUCTIONS', null), contributions: await outstanding(entityId, 'CONTRIBUTIONS', null) },
+      };
+    }
+  );
+
+  // Paying deductions or contributions over to the authority: Dr the payable, Cr the account paid from.
+  fastify.post<{ Params: { entityId: string } }>(
+    '/entities/:entityId/payroll-remittances',
+    { preHandler: [requireEntityContext, requirePermission('payroll.remittance.create')] },
+    async (request: EntityRequest, reply) => {
+      const { entityId } = request.params;
+      const body = parseRequest(RemittanceSchema, request.body);
+      return withIdempotencyLock(fastify.pg, 'payroll_remittance', entityId, body.idempotencyKey, async () => {
+        const read = async (id: string) => (await pg.query(
+          `SELECT ${REMITTANCE_COLUMNS} FROM payroll_remittance m JOIN journal_header j ON j.id = m.journal_id WHERE m.id = $1`, [id]
+        )).rows[0];
+        const existing = (await pg.query('SELECT id FROM payroll_remittance WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
+        if (existing) return reply.code(200).send(await read(existing.id));
+        try {
+          const id = await fastify.pg.transaction(async () => {
+            const accounts = await checkedAccounts(entityId);
+            await lockIdempotencyKey(fastify.pg, 'payroll-remittance-kind', entityId, body.kind);
+            const owed = await outstanding(entityId, body.kind, body.paymentDate);
+            const amount = Money.toString(Money.round(body.amount));
+            if (Money.gt(amount, owed)) {
+              throw new Refusal(400, refusal('payroll_remittance_exceeds', `Only ${Money.toString(owed)} of ${body.kind === 'DEDUCTIONS' ? 'deductions' : 'contributions'} is owed on ${body.paymentDate}`,
+                { owed: Money.toString(owed), day: body.paymentDate }));
+            }
+            await paidFromProblem(entityId, body.paidFromAccountId);
+            await openPeriod(pg, entityId, body.paymentDate);
+            const liability = body.kind === 'DEDUCTIONS' ? accounts.deductionsAccountId : accounts.contributionsAccountId;
+            const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
+            const journal = await createPostedJournal(fastify, request, {
+              entityId,
+              accountingDate: body.paymentDate,
+              transactionCurrency: currency,
+              exchangeRate: '1',
+              description: `Payroll ${body.kind === 'DEDUCTIONS' ? 'deductions' : 'contributions'} paid over${body.reference ? `: ${body.reference}` : ''}`,
+              idempotencyKey: `payroll-remittance:${body.idempotencyKey}`,
+              source: 'PAYROLL_REMITTANCE',
+              documentReference: { kind: body.kind, reference: body.reference ?? null },
+              lines: [
+                { accountId: liability, side: 'debit', txn: amount, func: amount },
+                { accountId: body.paidFromAccountId, side: 'credit', txn: amount, func: amount },
+              ],
+            });
+            return ((await pg.query(
+              `INSERT INTO payroll_remittance (tenant_id, legal_entity_id, kind, payment_date, amount, liability_account_id, paid_from_account_id,
+                 reference, journal_id, idempotency_key, created_by)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+              [request.tenantContext!.tenantId, entityId, body.kind, body.paymentDate, amount, liability, body.paidFromAccountId,
+                body.reference ?? null, journal.id, body.idempotencyKey, request.tenantContext!.userId]
+            )).rows[0] as { id: string }).id;
+          });
+          return reply.code(201).send(await read(id));
+        } catch (error) {
+          return refused(reply, error);
+        }
+      });
     }
   );
 

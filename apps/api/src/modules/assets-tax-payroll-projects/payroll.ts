@@ -94,7 +94,7 @@ export type PayrollReconciliation = {
     netPay: string; deductions: string; contributions: string;
     register: string; ledger: string; difference: string;
   }>;
-  /** Entries on those accounts that no payroll run or payment made, such as paying deductions over to the authorities. */
+  /** Entries on those accounts that no payroll run, payment or remittance made. */
   otherEntries: Array<{
     journalId: string; journalNumber: string; accountingDate: string; source: string; description: string | null;
     accountCode: string; amount: string;
@@ -106,7 +106,7 @@ export type PayrollReconciliation = {
   unexplained: string;
 };
 
-const OWN_SOURCES = ['PAYROLL', 'PAYROLL_PAYMENT'];
+const OWN_SOURCES = ['PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REMITTANCE'];
 
 /** Payroll's liabilities against the ledger, as of a date, in the company's currency. */
 export async function reconcilePayroll(db: Queryable, entityId: string, asOf: string): Promise<PayrollReconciliation> {
@@ -125,6 +125,9 @@ export async function reconcilePayroll(db: Queryable, entityId: string, asOf: st
        UNION ALL
        SELECT contributions_account_id, 'contributions', employer_cost_total
        FROM payroll_run WHERE legal_entity_id = $1 AND journal_id IS NOT NULL AND payroll_date <= $2::date AND contributions_account_id IS NOT NULL
+       UNION ALL
+       SELECT liability_account_id, CASE kind WHEN 'DEDUCTIONS' THEN 'deductions' ELSE 'contributions' END, -amount
+       FROM payroll_remittance WHERE legal_entity_id = $1 AND payment_date <= $2::date
      ) owed WHERE account_id IS NOT NULL
      GROUP BY account_id, component`,
     [entityId, asOf]
@@ -136,6 +139,7 @@ export async function reconcilePayroll(db: Queryable, entityId: string, asOf: st
        SELECT payroll_liability_account_id FROM payroll_run WHERE legal_entity_id = $1 AND journal_id IS NOT NULL
        UNION SELECT deductions_account_id FROM payroll_run WHERE legal_entity_id = $1
        UNION SELECT contributions_account_id FROM payroll_run WHERE legal_entity_id = $1
+       UNION SELECT liability_account_id FROM payroll_remittance WHERE legal_entity_id = $1
        UNION SELECT net_pay_account_id FROM payroll_accounts WHERE legal_entity_id = $1
        UNION SELECT deductions_account_id FROM payroll_accounts WHERE legal_entity_id = $1
        UNION SELECT contributions_account_id FROM payroll_accounts WHERE legal_entity_id = $1)
@@ -163,12 +167,12 @@ export async function reconcilePayroll(db: Queryable, entityId: string, asOf: st
   const runs = (await db.query(
     `SELECT count(*)::int AS n,
             COALESCE(SUM(net_total) FILTER (WHERE journal_id IS NOT NULL AND (paid_date IS NULL OR paid_date > $2::date)), 0)::text AS unpaid
-     FROM payroll_run WHERE legal_entity_id = $1 AND payroll_date <= $2::date`,
+     FROM payroll_run WHERE legal_entity_id = $1 AND status = 'POSTED' AND payroll_date <= $2::date`,
     [entityId, asOf]
   )).rows[0] as { n: number; unpaid: string };
   const unposted = (await db.query(
     `SELECT id, run_number, payroll_date::text AS payroll_date, gross_total::text AS gross, net_total::text AS net
-     FROM payroll_run WHERE legal_entity_id = $1 AND journal_id IS NULL AND payroll_date <= $2::date
+     FROM payroll_run WHERE legal_entity_id = $1 AND status = 'POSTED' AND journal_id IS NULL AND payroll_date <= $2::date
      ORDER BY payroll_date, run_number`,
     [entityId, asOf]
   )).rows as Array<{ id: string; run_number: string; payroll_date: string; gross: string; net: string }>;

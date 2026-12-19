@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+
+/**
+ * Pay items, employees' own items, runs worked out from them, changing a
+ * draft, payslips and ending a contract (migration 20261220150000). The rates
+ * here are made up for the test: the company sets its own (PD-007).
+ */
+describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let adminToken: string;
+  let officerToken: string;
+  let chiefToken: string;
+  let auditorToken: string;
+  const acc: Record<string, string> = {};
+  const item: Record<string, string> = {};
+  const emp: Record<string, string> = {};
+  let runId: string;
+
+  const path = (rest: string) => `/entities/${T.entityId}/${rest}`;
+  const addItem = (body: Record<string, unknown>, as = officerToken) => call(app, 'POST', path('payroll-elements'), { token: as, body });
+  const line = (body: { lines: Array<Record<string, unknown>> }, employeeId: string) => body.lines.find((l) => l.employeeId === employeeId) as Record<string, any>;
+  const amounts = (l: Record<string, any>) => [l.grossPay, l.employeeDeductions, l.employerContributions, l.netPay].map(Number);
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('payroll-calc');
+    adminToken = (await login(app, (await data.user('pc-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    officerToken = (await login(app, (await data.user('pc-officer', { tenant: T, role: 'payroll_officer' })).email)).accessToken;
+    chiefToken = (await login(app, (await data.user('pc-chief', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
+    auditorToken = (await login(app, (await data.user('pc-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Payroll') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [key, code, type, normal] of [
+      ['bank', '1000', 'ASSET', 'DEBIT'], ['netPay', '2200', 'LIABILITY', 'CREDIT'], ['deductions', '2210', 'LIABILITY', 'CREDIT'],
+      ['contributions', '2220', 'LIABILITY', 'CREDIT'], ['wages', '6200', 'EXPENSE', 'DEBIT'], ['employerCost', '6210', 'EXPENSE', 'DEBIT'],
+    ] as const) {
+      acc[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
+      )).rows[0].id;
+    }
+    expect((await call(app, 'PUT', path('payroll-accounts'), {
+      token: adminToken,
+      body: {
+        wagesExpenseAccountId: acc.wages, employerCostExpenseAccountId: acc.employerCost, netPayAccountId: acc.netPay,
+        deductionsAccountId: acc.deductions, contributionsAccountId: acc.contributions,
+      },
+    })).status).toBe(200);
+    for (const [n, salary, start] of [['E-1', '1000', '2026-01-01'], ['E-2', '800', '2026-01-01'], ['E-3', '900', '2027-01-01'], ['E-4', '700', '2026-01-01']] as const) {
+      const res = await call(app, 'POST', path('payroll-employees'), {
+        token: officerToken, body: { employeeNumber: n, firstName: 'Rana', lastName: n, nameAr: 'رنا', jobTitle: 'Clerk', contractStartDate: start, grossSalary: salary },
+      });
+      expect(res.status).toBe(201);
+      emp[n] = res.body.id;
+    }
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('sets up pay items, refusing what cannot work, for those allowed', async () => {
+    expect((await addItem({ code: 'X', name: 'X', kind: 'EARNING', calculation: 'FIXED' }, auditorToken)).status).toBe(403);
+    expect((await addItem({ code: 'X', name: 'X', kind: 'EARNING', calculation: 'BRACKETS', brackets: [{ upTo: null, rate: '5' }] })).body.code)
+      .toBe('payroll_element_earning_calculation');
+    expect((await addItem({ code: 'X', name: 'X', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '150' })).status).toBe(400);
+    for (const [key, body] of [
+      ['housing', { code: 'HOUSING', name: 'Housing', nameAr: 'سكن', kind: 'EARNING', calculation: 'FIXED', amount: '200', appliesToAll: true }],
+      ['bonus', { code: 'BONUS', name: 'Bonus', kind: 'EARNING', calculation: 'FIXED', amount: '0' }],
+      ['ss', { code: 'SS', name: 'Social security', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '3', preTax: true, appliesToAll: true, sortOrder: 1 }],
+      ['tax', { code: 'TAX', name: 'Income tax', kind: 'DEDUCTION', calculation: 'BRACKETS', brackets: [{ upTo: '500', rate: '0' }, { upTo: null, rate: '10' }], appliesToAll: true, sortOrder: 2 }],
+      ['employer', { code: 'EMPCON', name: 'Employer contribution', kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', rate: '8', appliesToAll: true }],
+    ] as const) {
+      const res = await addItem(body);
+      expect(res.status).toBe(201);
+      item[key] = res.body.id;
+    }
+    expect((await addItem({ code: 'housing', name: 'Again', kind: 'EARNING', calculation: 'FIXED' })).status).toBe(409);
+    const list = await call(app, 'GET', path('payroll-elements'), { token: auditorToken });
+    expect(list.body.elements.map((e: { code: string }) => e.code).sort()).toEqual(['BONUS', 'EMPCON', 'HOUSING', 'SS', 'TAX']);
+    const renamed = await call(app, 'PATCH', path(`payroll-elements/${item.housing}`), { token: officerToken, body: { name: 'Housing allowance' } });
+    expect(renamed.body).toMatchObject({ name: 'Housing allowance', amount: '200.0000', appliesToAll: true });
+  });
+
+  it('gives employees their own items, and ends a contract', async () => {
+    const give = (employee: string, element: string, body: Record<string, unknown>) =>
+      call(app, 'PUT', path(`payroll-employees/${employee}/elements/${element}`), { token: officerToken, body });
+    expect((await give(emp['E-1']!, item.bonus!, { amount: '100' })).status).toBe(200);
+    expect((await give(emp['E-1']!, item.bonus!, { rate: '5' })).body.code).toBe('payroll_element_no_rate');
+    expect((await give(emp['E-1']!, item.bonus!, { excluded: true })).body.code).toBe('payroll_element_not_for_all');
+    const one = await call(app, 'GET', path(`payroll-employees/${emp['E-1']}`), { token: auditorToken });
+    expect(one.body.items.map((i: { code: string }) => i.code)).toEqual(expect.arrayContaining(['HOUSING', 'BONUS', 'SS', 'TAX', 'EMPCON']));
+    expect(one.body.assignments).toEqual([expect.objectContaining({ code: 'BONUS', amount: '100.0000' })]);
+
+    const end = (employee: string, body: Record<string, unknown>) => call(app, 'POST', path(`payroll-employees/${employee}/terminate`), { token: officerToken, body });
+    expect((await end(emp['E-4']!, { endDate: '2025-12-31', reason: 'x' })).body.code).toBe('validation_contract_dates');
+    const ended = await end(emp['E-4']!, { endDate: '2026-10-31', reason: 'Resigned' });
+    expect(ended.body).toMatchObject({ employment_status: 'TERMINATED', contract_end_date: '2026-10-31', termination_reason: 'Resigned' });
+    expect((await end(emp['E-4']!, { endDate: '2026-10-31', reason: 'again' })).body.code).toBe('employee_terminated');
+    expect((await call(app, 'PATCH', path(`payroll-employees/${emp['E-4']}`), { token: officerToken, body: { jobTitle: 'x' } })).body.code).toBe('employee_terminated');
+  });
+
+  it('works a run out for everyone employed on its date', async () => {
+    const res = await call(app, 'POST', path('payroll-runs'), {
+      token: officerToken, body: { runNumber: 'PR-12', payrollDate: '2026-12-25', idempotencyKey: randomUUID() },
+    });
+    expect(res.status).toBe(201);
+    runId = res.body.id;
+    // E-3 has not started; E-4 left before December.
+    expect(res.body.lines.map((l: { employeeNumber: string }) => l.employeeNumber)).toEqual(['E-1', 'E-2']);
+    // E-1: 1000 + 200 + 100 = 1300; SS 3% = 39; tax on 1261: 761 at 10% = 76.10; employer 8% = 104.
+    expect(amounts(line(res.body, emp['E-1']!))).toEqual([1300, 115.1, 104, 1184.9]);
+    expect(line(res.body, emp['E-1']!).items.find((i: { code: string }) => i.code === 'TAX')).toMatchObject({ base: expect.stringMatching(/^1261/), overridden: false });
+    // E-2: 800 + 200 = 1000; SS 30; tax on 970: 47; employer 80.
+    expect(amounts(line(res.body, emp['E-2']!))).toEqual([1000, 77, 80, 923]);
+    expect(res.body).toMatchObject({ status: 'DRAFT', gross_total: '2300.0000', deduction_total: '192.1000', employer_cost_total: '184.0000', net_total: '2107.9000' });
+
+    expect((await call(app, 'POST', path('payroll-runs'), {
+      token: officerToken, body: { runNumber: 'PR-X', payrollDate: '2026-12-25', idempotencyKey: randomUUID(), employeeIds: [emp['E-3']] },
+    })).body.code).toBe('employee_not_started');
+  });
+
+  it('changes a draft: typed amounts, a changed salary worked in, an employee taken off and put back', async () => {
+    const put = (employee: string, body: Record<string, unknown>) => call(app, 'PUT', path(`payroll-runs/${runId}/lines/${employee}`), { token: officerToken, body });
+    const typed = await put(emp['E-2']!, { overrides: [{ elementId: item.housing, amount: '300' }] });
+    expect(typed.status).toBe(200);
+    expect(amounts(line(typed.body, emp['E-2']!))).toEqual([1100, 89.7, 88, 1010.3]);
+    expect(line(typed.body, emp['E-2']!).items.find((i: { code: string }) => i.code === 'HOUSING')).toMatchObject({ overridden: true });
+    expect((await put(emp['E-2']!, { overrides: [{ elementId: item.bonus, amount: '5' }] })).body.code).toBe('payroll_element_not_on_employee');
+    expect((await put(emp['E-2']!, { grossPay: '1', employeeDeductions: '0', employerContributions: '0' })).body.code).toBe('payroll_line_calculated');
+    const back = await put(emp['E-2']!, { overrides: [{ elementId: item.housing, amount: null }] });
+    expect(amounts(line(back.body, emp['E-2']!))).toEqual([1000, 77, 80, 923]);
+
+    // A raise, worked into the draft when it is recalculated.
+    expect((await call(app, 'PATCH', path(`payroll-employees/${emp['E-2']}`), { token: officerToken, body: { grossSalary: '900' } })).status).toBe(200);
+    const recalculated = await call(app, 'POST', path(`payroll-runs/${runId}/recalculate`), { token: officerToken, body: {} });
+    expect(amounts(line(recalculated.body, emp['E-2']!))).toEqual([1100, 89.7, 88, 1010.3]);
+
+    const off = await call(app, 'DELETE', path(`payroll-runs/${runId}/lines/${emp['E-2']}`), { token: officerToken });
+    expect(off.body).toMatchObject({ employee_count: 1, gross_total: '1300.0000' });
+    const on = await put(emp['E-2']!, { overrides: [] });
+    expect(on.body).toMatchObject({ employee_count: 2, gross_total: '2400.0000' });
+    // Someone who left before the run cannot be put on it.
+    expect((await put(emp['E-4']!, { overrides: [] })).body.code).toBe('employee_inactive');
+  });
+
+  it('deletes a draft, but no posted run', async () => {
+    const draft = await call(app, 'POST', path('payroll-runs'), {
+      token: officerToken, body: { runNumber: 'PR-DEL', payrollDate: '2026-12-25', idempotencyKey: randomUUID() },
+    });
+    expect((await call(app, 'DELETE', path(`payroll-runs/${draft.body.id}`), { token: auditorToken })).status).toBe(403);
+    expect((await call(app, 'DELETE', path(`payroll-runs/${draft.body.id}`), { token: officerToken })).status).toBe(204);
+    expect((await call(app, 'GET', path(`payroll-runs/${draft.body.id}`), { token: officerToken })).status).toBe(404);
+  });
+
+  it('posts the worked-out run when approved, with payslips', async () => {
+    expect((await call(app, 'POST', path(`payroll-runs/${runId}/submit`), { token: officerToken, body: {} })).body.status).toBe('SUBMITTED');
+    expect((await call(app, 'PUT', path(`payroll-runs/${runId}/lines/${emp['E-1']}`), { token: officerToken, body: { overrides: [] } })).body.code).toBe('payroll_run_status');
+    const approved = await call(app, 'POST', path(`payroll-runs/${runId}/approve`), { token: chiefToken, body: {} });
+    expect(approved.status).toBe(200);
+    expect(approved.body).toMatchObject({ status: 'POSTED', gross_total: '2400.0000', journal_number: expect.stringMatching(/^PAYROLL-/) });
+
+    const slip = await call(app, 'GET', path(`payroll-runs/${runId}/payslips/${emp['E-1']}`), { token: auditorToken });
+    expect(slip.status).toBe(200);
+    expect(slip.body).toMatchObject({
+      run: { runNumber: 'PR-12', status: 'POSTED' },
+      employee: { employeeNumber: 'E-1', nameAr: 'رنا', jobTitle: 'Clerk' },
+      line: { calculated: true },
+    });
+    expect(slip.body.line.items.map((i: { code: string }) => i.code)).toEqual(['BASIC', 'BONUS', 'HOUSING', 'EMPCON', 'SS', 'TAX']);
+    expect((await call(app, 'GET', path(`payroll-runs/${runId}/payslips/${emp['E-4']}`), { token: auditorToken })).body.code).toBe('payroll_line_not_found');
+
+    // A contract cannot end before a run it was paid in.
+    const end = await call(app, 'POST', path(`payroll-employees/${emp['E-1']}/terminate`), { token: officerToken, body: { endDate: '2026-12-20', reason: 'x' } });
+    expect(end.body).toMatchObject({ code: 'employee_paid_after_end', details: { run: 'PR-12' } });
+  });
+});
