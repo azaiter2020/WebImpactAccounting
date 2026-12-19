@@ -320,6 +320,57 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(late.body).toMatchObject({ code: 'order_not_open', details: { number: 'PO-NUT', status: 'CLOSED' } });
   });
 
+  it('delivers a sales order line from stock: its own item, never more than ordered, and the order then holds', async () => {
+    const customer = await call(app, 'POST', `/entities/${T.entityId}/customers`, { token, body: { code: 'C-SO', name: 'Bolt Buyer', currency: 'USD', paymentTermDays: 30 } });
+    expect(customer.status, JSON.stringify(customer.body)).toBe(201);
+    const order = await call(app, 'POST', `/entities/${T.entityId}/sales-orders`, {
+      token, body: { customerId: customer.body.id, orderNumber: 'SO-BOLT', orderDate: '2026-12-10', currency: 'USD', idempotencyKey: randomUUID(),
+        lines: [{ itemId, warehouseId: main, quantity: 4, unitPrice: 30 }] },
+    });
+    expect(order.status, JSON.stringify(order.body)).toBe(201);
+    const toDeliver = async () => (await call(app, 'GET', `/entities/${T.entityId}/sales-order-lines/to-deliver`, { token })).body.lines as Array<Record<string, unknown>>;
+    const open = await toDeliver();
+    expect(open.map((l) => [l['order_number'], l['line_number'], l['item_code'], l['customer_name'], l['remaining']])).toEqual([['SO-BOLT', 1, 'BOLT', 'Bolt Buyer', '4.000000']]);
+    const lineId = open[0]!['id'] as string;
+    const deliver = (body: Record<string, unknown>) => move({
+      movementType: 'ISSUE', movementDate: '2026-12-11', referenceType: 'sales_order_line', referenceId: lineId, ...body,
+    });
+
+    const widget = (await data.owner.query("SELECT id FROM item WHERE code = 'WIDGET' AND legal_entity_id = $1", [T.entityId])).rows[0].id;
+    expect((await deliver({ itemId: widget, quantity: 1 })).body).toMatchObject({ code: 'order_line_other_item', details: { order: 'SO-BOLT', line: 1 } });
+    const tooMany = await deliver({ quantity: 5 });
+    expect(tooMany.status).toBe(409);
+    expect(tooMany.body).toMatchObject({ code: 'order_line_over_delivered', details: { remaining: '4' } });
+    expect((await deliver({ quantity: 1, referenceId: randomUUID() })).body.code).toBe('order_line_not_found');
+    expect((await move({ movementType: 'RECEIPT', movementDate: '2026-12-11', quantity: 1, unitCost: 1, referenceType: 'sales_order_line', referenceId: lineId })).status).toBe(400);
+    expect(await stock(main)).toMatchObject({ quantity: '19.000000' });
+
+    // Delivered at the average cost, to cost of sales, like any issue.
+    const first = await deliver({ quantity: 3 });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(first.body).toMatchObject({ quantity_change: '-3.000000', value_change: '-36.0000' });
+    expect(await journalLines(first.body.journal_id)).toEqual([
+      { code: '5000', debit: '36.0000', credit: '0.0000', currency: 'USD' }, { code: '1300', debit: '0.0000', credit: '36.0000', currency: 'USD' },
+    ]);
+    expect((await toDeliver())[0]).toMatchObject({ id: lineId, delivered_quantity: '3.000000', remaining: '1.000000' });
+    const detail = await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${order.body.id}`, { token });
+    expect(detail.body.lines[0]).toMatchObject({ delivered_quantity: '3.000000' });
+    const listed = (await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${itemId}`, { token })).body.movements;
+    expect(listed[0]).toMatchObject({ movement_type: 'ISSUE', order_number: 'SO-BOLT' });
+
+    // Goods delivered, nothing invoiced: the order no longer changes or cancels, but closes.
+    const edit = await call(app, 'PUT', `/entities/${T.entityId}/sales-orders/${order.body.id}`, {
+      token, body: { customerId: customer.body.id, orderNumber: 'SO-BOLT', orderDate: '2026-12-10', currency: 'USD', lines: [{ itemId, quantity: 9, unitPrice: 1 }] },
+    });
+    expect(edit.body).toMatchObject({ code: 'order_delivered_fixed', details: { number: 'SO-BOLT' } });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${order.body.id}/cancel`, { token, body: {} })).body)
+      .toMatchObject({ code: 'order_partly_delivered', details: { number: 'SO-BOLT' } });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${order.body.id}/close`, { token, body: {} })).body.status).toBe('CLOSED');
+    expect(await toDeliver()).toEqual([]);
+    expect((await deliver({ quantity: 1 })).body).toMatchObject({ code: 'order_not_open', details: { number: 'SO-BOLT', status: 'CLOSED' } });
+    expect(await stock(main)).toMatchObject({ quantity: '16.000000' });
+  });
+
   it('keeps warehouse codes once, refuses negative stock, and retires only an empty warehouse', async () => {
     const add = (body: Record<string, unknown>) => call(app, 'POST', `/entities/${T.entityId}/warehouses`, { token, body: { code: 'X', name: 'X', ...body } });
     const change = (id: string, body: Record<string, unknown>) => call(app, 'PATCH', `/entities/${T.entityId}/warehouses/${id}`, { token, body });

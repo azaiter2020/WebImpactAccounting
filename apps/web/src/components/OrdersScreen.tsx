@@ -295,6 +295,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                     {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
                     <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
                     {kind === 'ap' && <th className="number">{tr('ord.received')}</th>}
+                    {kind === 'ar' && <th className="number">{tr('ord.delivered')}</th>}
                     {kind === 'ar' && <th className="number">{tr('ord.invoiced')}</th>}
                   </tr>
                 </thead>
@@ -307,6 +308,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                       {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
                       <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
                       {kind === 'ap' && <td className="number">{formatAmount(l.received_quantity ?? '0', 4)}</td>}
+                      {kind === 'ar' && <td className="number">{formatAmount(l.delivered_quantity ?? '0', 4)}</td>}
                       {kind === 'ar' && <td className="number">{formatAmount(l.invoiced_quantity ?? '0', 4)}</td>}
                     </tr>
                   ))}

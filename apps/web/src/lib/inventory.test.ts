@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
-  type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine,
+  type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver,
 } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
@@ -67,9 +67,22 @@ describe('recording a movement', () => {
     expect(filled).toMatchObject({ unitCost: '', warehouseId: 'w' });
   });
 
-  it('sends no order reference on anything but a receipt', () => {
-    const body = movementRequest(form({ movementType: 'ISSUE', orderLineId: 'l1' }), 'k');
-    expect(body).not.toHaveProperty('body.referenceId');
+  it('sends no order reference on anything but a receipt or an issue', () => {
+    for (const movementType of ['ADJUSTMENT', 'TRANSFER', 'COUNT'] as const) {
+      expect(movementRequest(form({ movementType, toWarehouseId: 'w2', orderLineId: 'l1' }), 'k')).not.toHaveProperty('body.referenceId');
+    }
+  });
+
+  it('fills an issue from a sales order line, and names the line it delivers', () => {
+    const sold: OrderLineToDeliver = {
+      id: 's1', order_id: 'o2', order_number: 'SO-3', order_date: '2026-12-02', customer_name: 'Cedar Shop', line_number: 1,
+      item_id: 'i9', item_code: 'BOX', item_name: 'Box', warehouse_id: null, quantity: '4.000000', delivered_quantity: '1.000000', remaining: '3.000000',
+    };
+    const filled = deliverOrderLine(form({ movementType: 'ISSUE', quantity: '', unitCost: '' }), sold);
+    expect(filled).toMatchObject({ orderLineId: 's1', itemId: 'i9', warehouseId: 'w', quantity: '3' });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: 3, referenceType: 'sales_order_line', referenceId: 's1' } });
+    expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
+    expect(deliverOrderLine(filled, null).orderLineId).toBe('');
   });
 
   it('sends a receipt with its cost and a key that makes a retry safe', () => {

@@ -15,10 +15,10 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToReceive, updateItem, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToDeliver, listLinesToReceive, updateItem, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
-  type OrderLineToReceive, type StockRow, type Warehouse as WarehouseRecord,
+  type OrderLineToDeliver, type OrderLineToReceive, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
@@ -46,6 +46,7 @@ export default function InventoryPage() {
   const [movements, setMovements] = useState<Movement[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
   const [orderLines, setOrderLines] = useState<OrderLineToReceive[]>([]);
+  const [deliveryLines, setDeliveryLines] = useState<OrderLineToDeliver[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
@@ -58,6 +59,7 @@ export default function InventoryPage() {
   const mayRecord = can(access, 'recordMovement');
   const mayManageWarehouses = can(access, 'manageWarehouses');
   const mayReadOrders = can(access, 'readPurchaseOrders');
+  const mayReadSalesOrders = can(access, 'readSalesOrders');
   const notify = (text: string, ok: boolean) => setMessage(text ? { text, ok } : null);
   const typeLabel = (type: string) => (ITEM_TYPES as readonly string[]).includes(type) ? t(`stk.type.${type as (typeof ITEM_TYPES)[number]}`) : type;
   const valuationLabel = (method: string) => (VALUATIONS as readonly string[]).includes(method) ? t(`stk.val.${method as (typeof VALUATIONS)[number]}`) : method;
@@ -85,17 +87,19 @@ export default function InventoryPage() {
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
-    const [w, m, st, lines] = await Promise.all([
+    const [w, m, st, lines, deliveries] = await Promise.all([
       listWarehouses(token, entityId).catch(() => []),
       listMovements(token, entityId).catch(() => []),
       listStock(token, entityId).catch(() => []),
       mayReadOrders ? listLinesToReceive(token, entityId).catch(() => []) : Promise.resolve([]),
+      mayReadSalesOrders ? listLinesToDeliver(token, entityId).catch(() => []) : Promise.resolve([]),
     ]);
     setWarehouses(w);
     setMovements(m);
     setStock(st);
     setOrderLines(lines);
-  }, [entityId, token, mayReadOrders]);
+    setDeliveryLines(deliveries);
+  }, [entityId, token, mayReadOrders, mayReadSalesOrders]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -292,7 +296,7 @@ export default function InventoryPage() {
 
         {entityId && (
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
-            orderLines={orderLines} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
+            orderLines={orderLines} deliveryLines={deliveryLines} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         <StockPanel stock={stock} />
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}

@@ -96,6 +96,9 @@ describe('stopping an order', () => {
     expect(endAction(order('DRAFT', ['0.000000', '1.000000']), 'ap')).toBe('close');
     expect(endAction(order('DRAFT', []), 'ar')).toBe('cancel');
     expect(endAction(order('CLOSED', ['1']), 'ap')).toBeNull();
+    const delivered = order('DRAFT', ['0']);
+    delivered.lines[0]!.delivered_quantity = '1.000000';
+    expect(endAction(delivered, 'ar')).toBe('close');
   });
 
   it('posts to the order\'s cancel or close address', async () => {

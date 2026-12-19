@@ -89,10 +89,19 @@ async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, ent
 }
 
 export async function orderRoutes(fastify: FastifyInstance) {
-  /** Whether the order has started: goods received on a purchase order, any line of a sales order invoiced. */
-  const progressedFor = (kind: Kind) => async (client: PoolClient, orderId: string): Promise<boolean> => (kind === 'purchase'
-    ? Boolean((await client.query('SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1', [orderId])).rows[0].any)
-    : salesOrderInvoiced(client, orderId));
+  /**
+   * How far the order has gone: goods received on a purchase order; a sales
+   * order invoiced or, if not, delivered. Null while nothing has happened on it.
+   */
+  const progressedFor = (kind: Kind) => async (client: PoolClient, orderId: string): Promise<'received' | 'invoiced' | 'delivered' | null> => {
+    if (kind === 'purchase') {
+      return (await client.query('SELECT COALESCE(SUM(received_quantity), 0) > 0 AS any FROM purchase_order_line WHERE order_id = $1', [orderId])).rows[0].any
+        ? 'received' : null;
+    }
+    if (await salesOrderInvoiced(client, orderId)) return 'invoiced';
+    return (await client.query('SELECT COALESCE(SUM(delivered_quantity), 0) > 0 AS any FROM sales_order_line WHERE order_id = $1', [orderId])).rows[0].any
+      ? 'delivered' : null;
+  };
 
   for (const kind of ['sales', 'purchase'] as const) {
     const k = KIND[kind];
@@ -162,10 +171,13 @@ export async function orderRoutes(fastify: FastifyInstance) {
             return { status: 409, body: refusal('order_not_open', `Order ${order.order_number} is ${order.status.toLowerCase()} already`,
               { number: order.order_number, status: order.status }) };
           }
-          if (await progressed(client, orderId)) {
-            return { status: 409, body: kind === 'purchase'
+          const gone = await progressed(client, orderId);
+          if (gone) {
+            return { status: 409, body: gone === 'received'
               ? refusal('order_received_fixed', `Goods were received on order ${order.order_number}: it can no longer change`, { number: order.order_number })
-              : refusal('order_invoiced_fixed', `Order ${order.order_number} is invoiced: it can no longer change`, { number: order.order_number }) };
+              : gone === 'invoiced'
+                ? refusal('order_invoiced_fixed', `Order ${order.order_number} is invoiced: it can no longer change`, { number: order.order_number })
+                : refusal('order_delivered_fixed', `Goods were delivered on order ${order.order_number}: it can no longer change`, { number: order.order_number }) };
           }
           await client.query(
             `UPDATE ${k.table} SET ${k.partyColumn} = $2, order_number = $3, order_date = $4, currency = $5,
@@ -253,7 +265,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const lines = await fastify.pg.query(
         `SELECT l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id, l.quantity, l.unit_price,
                 ${k.hasDiscount ? 'l.discount_amount' : '0::numeric AS discount_amount'}, l.tax_amount, l.line_total
-                ${kind === 'purchase' ? ', l.id, l.received_quantity' : `, l.id, i.sales_account_id,
+                ${kind === 'purchase' ? ', l.id, l.received_quantity' : `, l.id, i.sales_account_id, l.delivered_quantity,
                   COALESCE((SELECT SUM(b.quantity) FROM ar_invoice_line b WHERE b.sales_order_line_id = l.id), 0)::numeric(19,6) AS invoiced_quantity`}
            FROM ${k.lineTable} l JOIN item i ON i.id = l.item_id
           WHERE l.order_id = $1 ORDER BY l.line_number`,
@@ -279,14 +291,16 @@ export async function orderRoutes(fastify: FastifyInstance) {
           }
           const started = await progressed(client, orderId);
           if (action === 'cancel' && started) {
-            return { status: 409, body: kind === 'purchase'
+            return { status: 409, body: started === 'received'
               ? refusal('order_partly_received', `Goods were received on order ${number}: close it instead of cancelling`, { number })
-              : refusal('order_partly_invoiced', `Order ${number} is invoiced: close it instead of cancelling`, { number }) };
+              : started === 'invoiced'
+                ? refusal('order_partly_invoiced', `Order ${number} is invoiced: close it instead of cancelling`, { number })
+                : refusal('order_partly_delivered', `Goods were delivered on order ${number}: close it instead of cancelling`, { number }) };
           }
           if (action === 'close' && !started) {
             return { status: 409, body: kind === 'purchase'
               ? refusal('order_nothing_received', `Nothing was received on order ${number}: cancel it instead of closing`, { number })
-              : refusal('order_nothing_invoiced', `Nothing is invoiced on order ${number}: cancel it instead of closing`, { number }) };
+              : refusal('order_nothing_invoiced', `Nothing is invoiced or delivered on order ${number}: cancel it instead of closing`, { number }) };
           }
           const status = action === 'cancel' ? 'CANCELLED' : 'CLOSED';
           await client.query(`UPDATE ${k.table} SET status = $2, updated_at = now() WHERE id = $1`, [orderId, status]);
@@ -296,6 +310,28 @@ export async function orderRoutes(fastify: FastifyInstance) {
       });
     }
   }
+
+  // Sales order lines with goods still to deliver: what an issue can be recorded against.
+  fastify.get('/entities/:entityId/sales-order-lines/to-deliver', {
+    preHandler: [requireEntityContext, requirePermission('sales.order.read')],
+  }, async (request: FastifyRequest) => {
+    const { entityId } = parseRequest(Params, request.params, 'params');
+    const result = await fastify.pg.query(
+      `SELECT l.id, o.id AS order_id, o.order_number, o.order_date::text AS order_date, c.name AS customer_name,
+              l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id,
+              l.quantity::text AS quantity, l.delivered_quantity::text AS delivered_quantity,
+              (l.quantity - l.delivered_quantity)::text AS remaining
+         FROM sales_order_line l
+         JOIN sales_order o ON o.id = l.order_id
+         JOIN customer c ON c.id = o.customer_id
+         JOIN item i ON i.id = l.item_id
+        WHERE o.legal_entity_id = $1 AND o.status = 'DRAFT' AND l.delivered_quantity < l.quantity AND i.item_type = 'STOCK'
+        ORDER BY o.order_date, o.order_number, l.line_number
+        LIMIT 500`,
+      [entityId]
+    );
+    return { lines: result.rows };
+  });
 
   // Purchase order lines with goods still to come: what a receipt can be recorded against.
   fastify.get('/entities/:entityId/purchase-order-lines/to-receive', {

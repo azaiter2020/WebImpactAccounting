@@ -43,6 +43,8 @@ export type OrderLine = {
   id?: string;
   invoiced_quantity?: string;
   sales_account_id?: string | null;
+  /** Sales orders: how much has been delivered from stock against the line so far. */
+  delivered_quantity?: string;
 };
 
 export type OrderDetail = Order & { lines: OrderLine[] };
@@ -176,12 +178,12 @@ export async function endOrder(token: string | null, entityId: string, kind: Kin
   return response.json();
 }
 
-/** How a standing order can be stopped: a purchase order with goods received is closed, any other is cancelled. Null once stopped. */
+/** How a standing order can be stopped: one with goods received, delivered or invoiced is closed, any other is cancelled. Null once stopped. */
 export function endAction(order: OrderDetail, kind: Kind): 'cancel' | 'close' | null {
   if (order.status !== 'DRAFT') return null;
   const started = kind === 'ap'
     ? order.lines.some((l) => Number(l.received_quantity ?? 0) > 0)
-    : order.lines.some((l) => Number(l.invoiced_quantity ?? 0) > 0);
+    : order.lines.some((l) => Number(l.invoiced_quantity ?? 0) > 0 || Number(l.delivered_quantity ?? 0) > 0);
   return started ? 'close' : 'cancel';
 }
 

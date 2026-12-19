@@ -6,8 +6,8 @@ import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, updateWarehouse, movableItems, movementRequest, receiveOrderLine, recordMovement, unitCostField, updateItemAccounts,
-  type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToReceive, type StockRow, type Warehouse,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, unitCostField, updateItemAccounts,
+  type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
@@ -130,10 +130,12 @@ const blankMovement = (): MovementForm => ({
   direction: 'INCREASE', quantity: '', unitCost: '', orderLineId: '',
 });
 
-export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, baseCurrency, canRecord, onRecorded, notify }: {
+export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, deliveryLines, baseCurrency, canRecord, onRecorded, notify }: {
   token: string | null; entityId: string; items: Item[] | null; warehouses: Warehouse[] | null; movements: Movement[] | null;
   /** Purchase order lines still to receive (empty when the user cannot read orders). */
-  orderLines: OrderLineToReceive[]; baseCurrency: string;
+  orderLines: OrderLineToReceive[];
+  /** Sales order lines still to deliver (empty when the user cannot read sales orders). */
+  deliveryLines: OrderLineToDeliver[]; baseCurrency: string;
   canRecord: boolean; onRecorded: () => Promise<void>; notify: Notify;
 }) {
   const [open, setOpen] = useState(false);
@@ -148,7 +150,12 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const cost = unitCostField(form);
   const set = (change: Partial<MovementForm>) => setForm((f) => ({ ...f, ...change }));
   const receiving = form.movementType === 'RECEIPT' && orderLines.length > 0;
-  const orderLine = form.movementType === 'RECEIPT' ? orderLines.find((l) => l.id === form.orderLineId) ?? null : null;
+  const delivering = form.movementType === 'ISSUE' && deliveryLines.length > 0;
+  const orderLine = form.movementType === 'RECEIPT' ? orderLines.find((l) => l.id === form.orderLineId) ?? null
+    : form.movementType === 'ISSUE' ? deliveryLines.find((l) => l.id === form.orderLineId) ?? null : null;
+  const deliveryLabel = (l: OrderLineToDeliver) => t('stk.mv.salesLine', {
+    order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.remaining, 0), customer: l.customer_name,
+  });
   const lineLabel = (l: OrderLineToReceive) => t('stk.mv.orderLine', {
     order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.remaining, 0), supplier: l.supplier_name,
   });
@@ -190,7 +197,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
         <form className="form" onSubmit={(e) => void save(e)} noValidate>
           <div className="field">
             <label htmlFor="mv-type">{t('stk.mv.type')}</label>
-            <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'] })}>
+            <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'], orderLineId: '' })}>
               {MOVEMENT_TYPES.map((type) => <option key={type} value={type}>{t(`stk.mv.type.${type}`)}</option>)}
             </select>
           </div>
@@ -200,6 +207,15 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               <select id="mv-order" value={form.orderLineId} onChange={(e) => setForm((f) => receiveOrderLine(f, orderLines.find((l) => l.id === e.target.value) ?? null, baseCurrency))}>
                 <option value="">{t('stk.mv.noOrder')}</option>
                 {orderLines.map((l) => <option key={l.id} value={l.id}>{lineLabel(l)}</option>)}
+              </select>
+            </div>
+          )}
+          {delivering && (
+            <div className="field">
+              <label htmlFor="mv-sales-order">{t('stk.mv.delivers')}</label>
+              <select id="mv-sales-order" value={form.orderLineId} onChange={(e) => setForm((f) => deliverOrderLine(f, deliveryLines.find((l) => l.id === e.target.value) ?? null))}>
+                <option value="">{t('stk.mv.noSalesOrder')}</option>
+                {deliveryLines.map((l) => <option key={l.id} value={l.id}>{deliveryLabel(l)}</option>)}
               </select>
             </div>
           )}
@@ -250,7 +266,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
             </div>
           )}
-          {orderLine && orderLine.currency !== baseCurrency && (
+          {orderLine && 'currency' in orderLine && orderLine.currency !== baseCurrency && (
             <p className="muted full-line">{t('stk.mv.orderCurrency', { currency: orderLine.currency, price: formatAmount(orderLine.unit_price), base: baseCurrency })}</p>
           )}
           {problem && <p className="error full-line" role="alert">{problem}</p>}

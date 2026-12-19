@@ -3929,7 +3929,7 @@ const en = {
   'err.sales_order_line_repeated': 'Line {line} bills an order line another line of this invoice already bills.',
   'err.sales_order_customer_only': 'Only a customer invoice line can bill a sales order line.',
   'err.order_partly_invoiced': 'Order {number} is invoiced: close it instead of cancelling.',
-  'err.order_nothing_invoiced': 'Nothing is invoiced on order {number}: cancel it instead of closing.',
+  'err.order_nothing_invoiced': 'Nothing is invoiced or delivered on order {number}: cancel it instead of closing.',
   'err.order_invoiced_fixed': 'Order {number} is invoiced: it can no longer change.',
   'stk.item.renamed': 'Item {code} renamed.',
   'stk.item.retired': 'Item {code} retired: it is no longer offered on orders or movements.',
@@ -4022,6 +4022,13 @@ const en = {
   'err.cash_transfer_same_account': 'Money moves between two different accounts.',
   'err.cash_transfer_currency': '{from} is in {fromCurrency} and {to} in {toCurrency}: a transfer stays in one currency.',
   'err.transfer_number_used': 'Transfer number {number} is already used.',
+  'stk.mv.delivers': 'Delivers sales order',
+  'stk.mv.noSalesOrder': 'Not against an order',
+  'stk.mv.salesLine': '{order} line {line}: {item}, {left} to deliver ({customer})',
+  'ord.delivered': 'Delivered',
+  'err.order_line_over_delivered': 'Order {order} line {line} has {remaining} left to deliver.',
+  'err.order_delivered_fixed': 'Goods were delivered on order {number}: it can no longer change.',
+  'err.order_partly_delivered': 'Goods were delivered on order {number}: close it instead of cancelling.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -7908,7 +7915,7 @@ const ar: Record<MessageKey, string> = {
   'err.sales_order_line_repeated': 'السطر {line} يفوتر سطر أمر يفوتره سطر آخر في هذه الفاتورة.',
   'err.sales_order_customer_only': 'لا يفوتر سطر أمر البيع إلا سطر فاتورة عميل.',
   'err.order_partly_invoiced': 'الأمر {number} مفوتر: أغلقه بدل إلغائه.',
-  'err.order_nothing_invoiced': 'لم يُفوتر شيء من الأمر {number}: ألغه بدل إغلاقه.',
+  'err.order_nothing_invoiced': 'لم يُفوتر ولم يُسلَّم شيء من الأمر {number}: ألغه بدل إغلاقه.',
   'err.order_invoiced_fixed': 'الأمر {number} مفوتر: لم يعد بالإمكان تعديله.',
   'stk.item.renamed': 'تمت إعادة تسمية الصنف {code}.',
   'stk.item.retired': 'تم إيقاف الصنف {code}: لم يعد يُعرض في الأوامر أو الحركات.',
@@ -8001,6 +8008,13 @@ const ar: Record<MessageKey, string> = {
   'err.cash_transfer_same_account': 'تُنقل الأموال بين حسابين مختلفين.',
   'err.cash_transfer_currency': '{from} بعملة {fromCurrency} و{to} بعملة {toCurrency}: يبقى التحويل بعملة واحدة.',
   'err.transfer_number_used': 'رقم التحويل {number} مستخدم مسبقًا.',
+  'stk.mv.delivers': 'تسليم أمر بيع',
+  'stk.mv.noSalesOrder': 'ليس مقابل أمر',
+  'stk.mv.salesLine': '{order} السطر {line}: {item}، المتبقي للتسليم {left} ({customer})',
+  'ord.delivered': 'المُسلَّم',
+  'err.order_line_over_delivered': 'السطر {line} من الأمر {order} متبقٍ منه {remaining} للتسليم.',
+  'err.order_delivered_fixed': 'سُلّمت بضائع على الأمر {number}: لم يعد بالإمكان تعديله.',
+  'err.order_partly_delivered': 'سُلّمت بضائع على الأمر {number}: أغلقه بدلًا من إلغائه.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

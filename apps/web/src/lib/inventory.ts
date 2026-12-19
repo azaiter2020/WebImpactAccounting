@@ -257,6 +257,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
       quantity: Number(form.quantity),
       ...(cost !== 'none' && costGiven ? { unitCost: Number(form.unitCost) } : {}),
       ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
+      ...(form.movementType === 'ISSUE' && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
       idempotencyKey,
     },
   };
@@ -268,6 +269,23 @@ export type OrderLineToReceive = {
   line_number: number; item_id: string; item_code: string; item_name: string; warehouse_id: string | null;
   quantity: string; received_quantity: string; remaining: string; unit_price: string;
 };
+
+/** A sales order line with goods still to deliver. */
+export type OrderLineToDeliver = {
+  id: string; order_id: string; order_number: string; order_date: string; customer_name: string;
+  line_number: number; item_id: string; item_code: string; item_name: string; warehouse_id: string | null;
+  quantity: string; delivered_quantity: string; remaining: string;
+};
+
+export async function listLinesToDeliver(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToDeliver[]> {
+  return (await read<{ lines: OrderLineToDeliver[] }>(fetcher, `${base(entityId)}/sales-order-lines/to-deliver`, token, 'Unable to load the sales orders')).lines;
+}
+
+/** The issue form filled from a sales order line: its item, its warehouse (if it names one) and what is still to deliver. */
+export function deliverOrderLine(form: MovementForm, line: OrderLineToDeliver | null): MovementForm {
+  if (!line) return { ...form, orderLineId: '' };
+  return { ...form, orderLineId: line.id, itemId: line.item_id, warehouseId: line.warehouse_id ?? form.warehouseId, quantity: plain(line.remaining) };
+}
 
 export async function listLinesToReceive(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToReceive[]> {
   return (await read<{ lines: OrderLineToReceive[] }>(fetcher, `${base(entityId)}/purchase-order-lines/to-receive`, token, 'Unable to load the purchase orders')).lines;

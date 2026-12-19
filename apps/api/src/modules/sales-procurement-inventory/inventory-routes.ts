@@ -33,16 +33,22 @@ const MovementSchema = z.object({
   /** A receipt's cost; for an increase (adjustment or count), optional: the average otherwise. */
   unitCost: z.number().min(0).optional(),
   direction: z.enum(['INCREASE', 'DECREASE']).optional(),
-  /** A receipt may name the purchase order line it receives: the line's received quantity goes up by it. */
-  referenceType: z.literal('purchase_order_line').optional(),
+  /**
+   * A receipt may name the purchase order line it receives, an issue the sales
+   * order line it delivers: that line's received or delivered quantity goes up by it.
+   */
+  referenceType: z.enum(['purchase_order_line', 'sales_order_line']).optional(),
   referenceId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
 }).superRefine((m, ctx) => {
   if (Boolean(m.referenceType) !== Boolean(m.referenceId)) {
     ctx.addIssue({ code: 'custom', path: ['referenceId'], message: 'Give both the reference type and its id, or neither' });
   }
-  if (m.referenceType && m.movementType !== 'RECEIPT') {
+  if (m.referenceType === 'purchase_order_line' && m.movementType !== 'RECEIPT') {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only a receipt can name a purchase order line' });
+  }
+  if (m.referenceType === 'sales_order_line' && m.movementType !== 'ISSUE') {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only an issue can name a sales order line' });
   }
   if (m.movementType !== 'COUNT' && m.quantity <= 0) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
   if (m.movementType === 'RECEIPT' && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A receipt needs its unit cost' });
@@ -225,6 +231,32 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       }
     }
 
+    // An issue delivering a sales order line: the company's line, for this item, with that much still to deliver.
+    if (body.referenceType === 'sales_order_line') {
+      const line = (await fastify.pg.query(
+        `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.delivered_quantity::text AS delivered, o.order_number, o.status
+           FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
+          WHERE l.id = $1 AND o.legal_entity_id = $2
+          FOR UPDATE OF l, o`,
+        [body.referenceId, entityId]
+      )).rows[0];
+      if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Sales order line not found'));
+      const where = { order: line.order_number, line: line.line_number };
+      if (line.status !== 'DRAFT') {
+        throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is delivered on it`,
+          { number: line.order_number, status: line.status }));
+      }
+      if (line.item_id !== body.itemId) {
+        throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
+      }
+      const remaining = Money.sub(line.quantity, line.delivered);
+      if (Money.gt(body.quantity, remaining)) {
+        const left = Money.toString(remaining, QUANTITY_SCALE).replace(/\.?0+$/, '');
+        throw new Refusal(409, refusal('order_line_over_delivered',
+          `Order ${line.order_number} line ${line.line_number} has ${left} left to deliver`, { ...where, remaining: left }));
+      }
+    }
+
     // A transfer posts no journal, so the period is checked here for every movement alike.
     const period = (await fastify.pg.query(
       `SELECT p.state FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
@@ -311,6 +343,10 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     )).rows[0];
     if (body.referenceType === 'purchase_order_line') {
       await fastify.pg.query('UPDATE purchase_order_line SET received_quantity = received_quantity + $1 WHERE id = $2',
+        [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
+    }
+    if (body.referenceType === 'sales_order_line') {
+      await fastify.pg.query('UPDATE sales_order_line SET delivered_quantity = delivered_quantity + $1 WHERE id = $2',
         [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
     }
 
@@ -479,11 +515,13 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
                 i.code AS item_code, i.name AS item_name, fw.code AS from_warehouse, tw.code AS to_warehouse,
                 m.quantity::text AS quantity, m.unit_cost::text AS unit_cost,
                 m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
-                m.journal_id, j.journal_number, m.created_at, po.order_number
+                m.journal_id, j.journal_number, m.created_at, COALESCE(po.order_number, so.order_number) AS order_number
          FROM inventory_movement m
          JOIN item i ON i.id = m.item_id
          LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
          LEFT JOIN purchase_order po ON po.id = pl.order_id
+         LEFT JOIN sales_order_line sl ON m.reference_type = 'sales_order_line' AND sl.id = m.reference_id
+         LEFT JOIN sales_order so ON so.id = sl.order_id
          LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
          LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
          LEFT JOIN journal_header j ON j.id = m.journal_id
