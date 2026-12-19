@@ -170,6 +170,30 @@ export async function listCashAccounts(token: string, entityId: string, fetcher:
   return (await getJson<{ cashAccounts: CashAccount[] }>(`${base(entityId)}/cash-accounts`, token, 'Unable to load the cash accounts', fetcher)).cashAccounts;
 }
 
+/** A receipt taken into, or a payment made from, one cash or bank account. */
+export type CashMovement = {
+  kind: 'receipt' | 'payment'; id: string; number: string; date: string; partyName: string;
+  amount: string; reference: string | null; paymentMethod: string;
+};
+
+/** What went through one cash or bank account between two dates (either may be open), in its currency. */
+export type CashAccountActivity = {
+  cashAccount: { id: string; code: string; name: string; currency: string; bankName: string | null };
+  from: string | null; to: string | null;
+  broughtForward: string; totalIn: string; totalOut: string; closing: string;
+  count: number; entries: CashMovement[]; more: boolean;
+};
+
+export async function cashAccountActivity(
+  token: string, entityId: string, id: string, range: { from?: string | undefined; to?: string | undefined } = {}, fetcher: Fetch = fetch,
+): Promise<CashAccountActivity> {
+  const query = new globalThis.URLSearchParams();
+  if (range.from) query.set('from', range.from);
+  if (range.to) query.set('to', range.to);
+  const suffix = query.toString() ? `?${query}` : '';
+  return getJson<CashAccountActivity>(`${base(entityId)}/cash-accounts/${encodeURIComponent(id)}/activity${suffix}`, token, 'Unable to load the account activity', fetcher);
+}
+
 export async function listInvoices(
   token: string, entityId: string, kind: Kind, filter: InvoiceFilter = {}, cursor: string | null = null, fetcher: Fetch = fetch,
 ): Promise<{ invoices: Invoice[]; nextCursor: string | null }> {

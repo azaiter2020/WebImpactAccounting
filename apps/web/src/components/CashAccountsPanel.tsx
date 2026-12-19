@@ -1,9 +1,10 @@
 'use client';
 
-import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react';
+import { Archive, ArchiveRestore, List, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
+import { CashAccountActivity } from './CashAccountActivity';
 import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
 import { cashAccountProblem, createCashAccount, listCashAccounts, updateCashAccount, type CashAccount, type CashAccountForm } from '../lib/ar-ap';
@@ -27,6 +28,7 @@ export function CashAccountsPanel() {
   const [baseCurrency, setBaseCurrency] = useState('');
   const [form, setForm] = useState<CashAccountForm | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [viewing, setViewing] = useState<CashAccount | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -137,7 +139,7 @@ export function CashAccountsPanel() {
             <thead>
               <tr>
                 <th>{t('cashacc.code')}</th><th>{t('cashacc.name')}</th><th>{t('cashacc.type')}</th><th>{t('cashacc.currency')}</th>
-                <th>{t('cashacc.ledger')}</th><th>{t('cashacc.bank')}</th><th>{t('stk.wh.status')}</th>{canManage && <th aria-label={t('stk.wh.actions')} />}
+                <th>{t('cashacc.ledger')}</th><th>{t('cashacc.bank')}</th><th>{t('stk.wh.status')}</th><th aria-label={t('stk.wh.actions')} />
               </tr>
             </thead>
             <tbody>
@@ -154,9 +156,10 @@ export function CashAccountsPanel() {
                   <td>{a.glAccountId ? accountLabel(ledger, a.glAccountId, locale).replace(a.glAccountId, '') || '—' : '—'}</td>
                   <td>{[a.bankName, a.iban].filter(Boolean).join(' · ')}</td>
                   <td><span className={`state ${a.isActive ? 'tone-success' : 'tone-neutral'}`}>{t(a.isActive ? 'stk.wh.active' : 'stk.wh.retired')}</span></td>
-                  {canManage && (
-                    <td className="row-actions">
-                      {renaming?.id === a.id ? (
+                  <td className="row-actions">
+                    <button className="icon-button" type="button" title={t('cashact.open')} aria-label={`${t('cashact.open')} ${a.code}`}
+                      aria-pressed={viewing?.id === a.id} onClick={() => setViewing(viewing?.id === a.id ? null : a)}><List size={16} aria-hidden="true" /></button>
+                    {canManage && (renaming?.id === a.id ? (
                         <>
                           <button className="button" type="button" disabled={busy || !renaming.name.trim()} onClick={() => void change(a, { name: renaming.name.trim() }, 'cashacc.renamed')}>{t('stk.wh.saveName')}</button>
                           <button className="button secondary" type="button" onClick={() => setRenaming(null)}>{t('stk.cancel')}</button>
@@ -171,15 +174,15 @@ export function CashAccountsPanel() {
                             {a.isActive ? <Archive size={16} aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />}
                           </button>
                         </>
-                      )}
-                    </td>
-                  )}
+                      ))}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {viewing && <CashAccountActivity key={viewing.id} account={viewing} onClose={() => setViewing(null)} />}
     </section>
   );
 }

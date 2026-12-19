@@ -6,6 +6,7 @@ import {
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
   type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
+  cashAccountActivity,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -265,5 +266,23 @@ describe('cash and bank accounts', () => {
     await createCashAccount('t', 'e1', form(), fetcher as unknown as typeof fetch);
     const [, init] = fetcher.mock.calls[0] as unknown as [string, { body?: unknown }];
     expect(JSON.parse(String(init.body))).toEqual({ code: 'BANK-2', name: 'Second bank', accountType: 'BANK', currency: 'USD', glAccountId: 'g1', bankName: 'Byblos' });
+  });
+});
+
+describe('cash account activity', () => {
+  it('asks for one account between the dates given, leaving open ends out', async () => {
+    const body = { cashAccount: { id: 'b 1', code: 'B', name: 'Bank', currency: 'USD', bankName: null }, from: null, to: null,
+      broughtForward: '0', totalIn: '0', totalOut: '0', closing: '0', count: 0, entries: [], more: false };
+    const fetcher = vi.fn().mockImplementation(async () => reply(200, body));
+    expect((await cashAccountActivity('tok', 'e1', 'b 1', {}, fetcher)).cashAccount.code).toBe('B');
+    await cashAccountActivity('tok', 'e1', 'b 1', { from: '2026-12-01', to: undefined }, fetcher);
+    await cashAccountActivity('tok', 'e1', 'b 1', { from: '2026-12-01', to: '2026-12-31' }, fetcher);
+    expect(fetcher.mock.calls.map((c) => c[0])).toEqual([
+      '/api/v1/entities/e1/cash-accounts/b%201/activity',
+      '/api/v1/entities/e1/cash-accounts/b%201/activity?from=2026-12-01',
+      '/api/v1/entities/e1/cash-accounts/b%201/activity?from=2026-12-01&to=2026-12-31',
+    ]);
+    fetcher.mockImplementationOnce(async () => reply(400, { code: 'activity_dates_reversed', error: 'x' }));
+    await expect(cashAccountActivity('tok', 'e1', 'b 1', { from: '2026-12-31', to: '2026-12-01' }, fetcher)).rejects.toMatchObject({ code: 'activity_dates_reversed' });
   });
 });

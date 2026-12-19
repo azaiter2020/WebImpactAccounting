@@ -114,6 +114,71 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
     }
   );
 
+  // What went through one cash or bank account: the receipts taken into it and the
+  // payments made from it, in its currency, newest first. With a start date the
+  // movements before it are brought forward. Only receipts and payments: journals
+  // entered straight to its ledger account are not tied to a cash account.
+  const ActivityQuery = z.object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(200),
+  });
+  fastify.get(
+    '/entities/:entityId/cash-accounts/:cashAccountId/activity',
+    { preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'accounting.reconcile')] },
+    async (request, reply) => {
+      const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
+      const query = parseRequest(ActivityQuery, request.query ?? {});
+      if (query.from && query.to && query.from > query.to) {
+        return reply.code(400).send(refusal('activity_dates_reversed', `The start date ${query.from} is after the end date ${query.to}`, { from: query.from, to: query.to }));
+      }
+      const found = (await fastify.pg.query(
+        'SELECT id, code, name, currency, bank_name FROM cash_account WHERE id = $1 AND legal_entity_id = $2', [cashAccountId, entityId]
+      )).rows[0];
+      if (!found) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
+      const moves = `
+        SELECT 'receipt' AS kind, d.id, d.receipt_number AS number, d.receipt_date AS date, d.amount, d.amount AS signed,
+               d.reference, d.payment_method, p.name AS party_name, d.created_at
+        FROM ar_receipt d JOIN customer p ON p.id = d.customer_id
+        WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'
+        UNION ALL
+        SELECT 'payment', d.id, d.payment_number, d.payment_date, d.amount, -d.amount,
+               d.reference, d.payment_method, p.name, d.created_at
+        FROM ap_payment d JOIN supplier p ON p.id = d.supplier_id
+        WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'`;
+      const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
+      const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
+      const totals = (await fastify.pg.query(
+        `SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'receipt' AND ${inRange}), 0)::text AS total_in,
+                COALESCE(SUM(amount) FILTER (WHERE kind = 'payment' AND ${inRange}), 0)::text AS total_out,
+                COUNT(*) FILTER (WHERE ${inRange})::int AS count,
+                COALESCE(SUM(signed) FILTER (WHERE $3::date IS NOT NULL AND date < $3::date), 0)::text AS brought_forward,
+                COALESCE(SUM(signed) FILTER (WHERE $4::date IS NULL OR date <= $4::date), 0)::text AS closing
+         FROM (${moves}) m`,
+        params
+      )).rows[0];
+      const rows = (await fastify.pg.query(
+        `SELECT * FROM (${moves}) m WHERE ${inRange} ORDER BY date DESC, created_at DESC, id DESC LIMIT $5`,
+        [...params, query.limit]
+      )).rows;
+      return {
+        cashAccount: { id: found.id, code: found.code, name: found.name, currency: String(found.currency).trim(), bankName: found.bank_name ?? null },
+        from: query.from ?? null,
+        to: query.to ?? null,
+        broughtForward: totals.brought_forward,
+        totalIn: totals.total_in,
+        totalOut: totals.total_out,
+        closing: totals.closing,
+        count: totals.count,
+        entries: rows.map((r: { kind: string; id: string; number: string; date: unknown; party_name: string; amount: unknown; reference: string | null; payment_method: string }) => ({
+          kind: r.kind, id: r.id, number: r.number, date: day(r.date), partyName: r.party_name,
+          amount: text(r.amount), reference: r.reference ?? null, paymentMethod: r.payment_method,
+        })),
+        more: totals.count > rows.length,
+      };
+    }
+  );
+
   for (const kind of ['ar', 'ap'] as Kind[]) {
     const s = SHAPE[kind];
     const invoiceSelect = `

@@ -144,7 +144,9 @@ export async function createPostedJournal(
      ORDER BY p.start_date DESC LIMIT 1`,
     [params.entityId, params.accountingDate]
   );
-  if (period.rows.length === 0) throw new Error('No fiscal period covers the accounting date');
+  if (period.rows.length === 0) {
+    throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${params.accountingDate}`, { day: params.accountingDate }));
+  }
 
   // Round to storage precision first, so the checks see exactly what is stored.
   const lines = params.lines.map((line) => ({
