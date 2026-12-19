@@ -27,7 +27,36 @@ export type StatementDetail = {
   id: string; cashAccount: { id: string; code: string; name: string; currency: string }; statementDate: string;
   openingBalance: string; closingBalance: string; reference: string | null; lines: StatementLine[];
   unmatchedBook: BookEntry[]; totals: { unmatchedLines: string; unmatchedBook: string };
+  /** The cash account's ledger account at the statement date, in the account's currency. */
+  ledger: { accountCode: string; accountName: string; balance: string; sharedWith: number } | null;
+  reconciliation: { adjustedBank: string; difference: string; reconciled: boolean } | null;
 };
+
+/** A decimal string with its sign turned; zero stays zero. */
+export function negate(value: string): string {
+  if (/^-?0*(\.0*)?$/.test(value)) return value.replace(/^-/, '');
+  return value.startsWith('-') ? value.slice(1) : `-${value}`;
+}
+
+export type ReconciliationRow = { key: 'bank' | 'lines' | 'book' | 'adjusted' | 'ledger' | 'difference'; amount: string; total?: true };
+
+/**
+ * The reconciliation as the screen shows it: the bank's closing balance, then
+ * each adjustment signed as it is applied (what only the statement shows is
+ * taken out, what only the books hold is added), so the column adds up to the
+ * balance the books should show, then the ledger and the difference.
+ */
+export function reconciliationRows(detail: StatementDetail): ReconciliationRow[] {
+  if (!detail.ledger || !detail.reconciliation) return [];
+  return [
+    { key: 'bank', amount: detail.closingBalance },
+    { key: 'lines', amount: negate(detail.totals.unmatchedLines) },
+    { key: 'book', amount: detail.totals.unmatchedBook },
+    { key: 'adjusted', amount: detail.reconciliation.adjustedBank, total: true },
+    { key: 'ledger', amount: detail.ledger.balance },
+    { key: 'difference', amount: detail.reconciliation.difference, total: true },
+  ];
+}
 
 export type LineForm = { date: string; description: string; reference: string; amount: string };
 export type StatementForm = { statementDate: string; reference: string; openingBalance: string; closingBalance: string; lines: LineForm[] };

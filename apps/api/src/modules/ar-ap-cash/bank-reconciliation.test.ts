@@ -2,9 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { suggestMatches } from './bank-reconciliation.js';
+import { reconcile, suggestMatches } from './bank-reconciliation.js';
 
 describe('suggested matches', () => {
+  it('takes the bank balance to the books: less what only the bank shows, plus what only the books hold', () => {
+    expect(reconcile('565', '-15', '80', '660')).toEqual({ adjustedBank: '660.0000', difference: '0.0000', reconciled: true });
+    expect(reconcile('100', '0', '0', '90.5')).toEqual({ adjustedBank: '100.0000', difference: '-9.5000', reconciled: false });
+  });
+
   it('offers each open line the unmatched entry of the same amount closest in date, each entry once', () => {
     const offers = suggestMatches(
       [
@@ -152,6 +157,10 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     // Left over: the bank charges the books have not recorded, and R-2 the bank has not cleared yet.
     expect(after.unmatchedBook.map((m: { number: string }) => m.number)).toEqual(['R-2']);
     expect(after.totals).toEqual({ unmatchedLines: '-15.0000', unmatchedBook: '80.0000' });
+    // The ledger at the statement date: R-1 500, P-1 -120, TR-1 200, R-2 80. The bank's 565, plus the
+    // 15 of charges the books do not have yet, plus the 80 the bank has not cleared, gives the same.
+    expect(after.ledger).toEqual({ accountCode: '1120', accountName: '1120', balance: '660.0000', sharedWith: 0 });
+    expect(after.reconciliation).toEqual({ adjustedBank: '660.0000', difference: '0.0000', reconciled: true });
 
     // A second statement cannot match what the first one did.
     const second = await enter({ statementDate: '2026-12-20', openingBalance: 565, closingBalance: 1065, lines: [{ date: '2026-12-16', amount: 500 }] });
@@ -205,5 +214,16 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     const credited = await call(app, 'POST', path(`bank-statement-lines/${line.id}/book`), { token: accountant, body: { accountId: gl.interest } });
     expect(credited.status, JSON.stringify(credited.body)).toBe(201);
     expect((await read(interest.body.id)).lines[0].match).toMatchObject({ kind: 'bank_in', amount: '2.5000' });
+
+    // Once booked, the first statement agrees with the ledger: 660 less the 15 of charges.
+    expect((await read(statement.id)).reconciliation).toEqual({ adjustedBank: '645.0000', difference: '0.0000', reconciled: true });
+    // This statement says it opened at 0, while what the bank cleared before it (P-1, TR-1, the charges:
+    // 65) says otherwise: the matching cannot explain that, so it shows as a difference. Ledger 656.50 =
+    // 645 + R-LATE 9 + interest 2.50; open in the books R-1 500 (unmatched above), R-2 80, R-LATE 9.
+    expect((await read(interest.body.id))).toMatchObject({
+      ledger: { balance: '656.5000' },
+      totals: { unmatchedLines: '0.0000', unmatchedBook: '589.0000' },
+      reconciliation: { adjustedBank: '591.5000', difference: '65.0000', reconciled: false },
+    });
   });
 });

@@ -4117,6 +4117,18 @@ const en = {
   'err.bank_entry_account_closed': 'Account {account} takes no postings.',
   'err.bank_entry_account_not_found': 'No such account in this company.',
   'err.bank_entry_from_line': '{number} was booked from this line: it stays matched to it.',
+  'bank.rec.title': 'Reconciliation',
+  'bank.rec.intro': 'The bank\'s closing balance, with what only one side shows taken out or added, should be what the ledger shows.',
+  'bank.rec.bank': 'Balance per bank statement on {date}',
+  'bank.rec.lines': 'Statement lines not in the books, taken out',
+  'bank.rec.book': 'Book entries not on a statement, added',
+  'bank.rec.adjusted': 'Balance the books should show',
+  'bank.rec.ledger': 'Balance per ledger, {account}',
+  'bank.rec.difference': 'Difference',
+  'bank.rec.agrees': 'Reconciled',
+  'bank.rec.differs': 'Not reconciled',
+  'bank.rec.differsHint': 'The matching does not explain this difference. Check the statement\'s opening balance, entries posted straight to the ledger account, and amounts entered by mistake.',
+  'bank.rec.shared': 'Ledger account {code} also holds {count} other cash or bank accounts, so its balance includes their movements.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8191,6 +8203,18 @@ const ar: Record<MessageKey, string> = {
   'err.bank_entry_account_closed': 'الحساب {account} لا يقبل الترحيل.',
   'err.bank_entry_account_not_found': 'لا يوجد حساب كهذا في هذه الشركة.',
   'err.bank_entry_from_line': 'قُيد {number} من هذا السطر: يبقى مطابَقًا له.',
+  'bank.rec.title': 'التسوية',
+  'bank.rec.intro': 'رصيد البنك الختامي، بعد استبعاد أو إضافة ما يظهر في جهة واحدة فقط، يجب أن يساوي رصيد دفتر الأستاذ.',
+  'bank.rec.bank': 'الرصيد حسب كشف البنك في {date}',
+  'bank.rec.lines': 'سطور الكشف غير المسجلة في الدفاتر، مستبعدة',
+  'bank.rec.book': 'قيود الدفاتر غير الظاهرة في كشف، مضافة',
+  'bank.rec.adjusted': 'الرصيد الذي يجب أن تظهره الدفاتر',
+  'bank.rec.ledger': 'الرصيد حسب دفتر الأستاذ، {account}',
+  'bank.rec.difference': 'الفرق',
+  'bank.rec.agrees': 'متطابق',
+  'bank.rec.differs': 'غير متطابق',
+  'bank.rec.differsHint': 'المطابقة لا تفسر هذا الفرق. راجع الرصيد الافتتاحي للكشف، والقيود المرحلة مباشرة إلى حساب الأستاذ، والمبالغ المدخلة خطأ.',
+  'bank.rec.shared': 'حساب الأستاذ {code} يخص أيضاً {count} من الحسابات النقدية أو المصرفية الأخرى، لذا يشمل رصيده حركاتها.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

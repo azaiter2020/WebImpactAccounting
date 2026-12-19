@@ -98,6 +98,42 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
 }
 
 /**
+ * The balance of the cash account's ledger account at the end of a day, in the
+ * account's currency: posted journal lines in that currency (debits positive).
+ * Lines in another currency (revaluation in the base currency) do not move
+ * what the bank holds and are left out. sharedWith counts the other cash
+ * accounts on the same ledger account, whose movements are in this balance too.
+ */
+export async function ledgerBalance(db: Db, entityId: string, cashAccountId: string, through: string) {
+  const row = (await db.query(
+    `SELECT a.code, a.name_en,
+            (SELECT COUNT(*) FROM cash_account o WHERE o.gl_account_id = c.gl_account_id AND o.id <> c.id AND o.legal_entity_id = c.legal_entity_id)::int AS shared,
+            COALESCE((SELECT SUM(COALESCE(l.debit_txn, l.debit_func) - COALESCE(l.credit_txn, l.credit_func))
+                      FROM journal_line l JOIN journal_header h ON h.id = l.journal_id
+                      WHERE l.account_id = c.gl_account_id AND l.currency = c.currency AND h.legal_entity_id = c.legal_entity_id
+                        AND h.posted_at IS NOT NULL AND h.accounting_date <= $3::date), 0) AS balance
+     FROM cash_account c JOIN account a ON a.id = c.gl_account_id
+     WHERE c.id = $1 AND c.legal_entity_id = $2`,
+    [cashAccountId, entityId, through]
+  )).rows[0] as { code: string; name_en: string; shared: number; balance: string } | undefined;
+  if (!row) return null;
+  return { accountCode: row.code, accountName: row.name_en, balance: amount(row.balance), sharedWith: row.shared };
+}
+
+/**
+ * The reconciliation: the bank's closing balance, less what the bank shows and
+ * the books do not, plus what the books hold and the bank does not yet, gives
+ * the balance the books should show. Any difference from the ledger is not
+ * explained by the matching: a wrong opening balance, a posting to the ledger
+ * account outside receipts, payments and transfers, or a mistake.
+ */
+export function reconcile(closing: string, unmatchedLines: string, unmatchedBook: string, ledger: string) {
+  const adjustedBank = Money.toString(Money.add(Money.sub(Money.round(closing), Money.round(unmatchedLines)), Money.round(unmatchedBook)));
+  const difference = Money.toString(Money.sub(Money.round(ledger), Money.round(adjustedBank)));
+  return { adjustedBank, difference, reconciled: Money.eq(difference, '0') };
+}
+
+/**
  * For each unmatched line, an unmatched book movement of the same signed
  * amount, the one closest in date, each offered to one line only. Only an
  * offer: the user matches.
@@ -225,12 +261,18 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     const suggestions = suggestMatches(lines.map((l) => ({ ...l, matched: l.status === 'MATCHED' })), open);
     const describe = (m: BookMovement) => ({ kind: m.kind, id: m.id, number: m.number, date: m.date, amount: m.amount, partyName: m.partyName, reference: m.reference });
     const unmatchedLines = lines.filter((l) => l.status !== 'MATCHED');
+    const totals = {
+      unmatchedLines: Money.toString(Money.sum(unmatchedLines.map((l) => l.amount))),
+      unmatchedBook: Money.toString(Money.sum(open.map((m) => m.amount))),
+    };
+    const ledger = await ledgerBalance(fastify.pg, entityId, statement.cash_account_id, statementDate);
+    const closingBalance = amount(statement.closing_balance);
     return {
       id: statement.id,
       cashAccount: { id: statement.cash_account_id, code: statement.code, name: statement.name, currency: String(statement.currency).trim() },
       statementDate,
       openingBalance: amount(statement.opening_balance),
-      closingBalance: amount(statement.closing_balance),
+      closingBalance,
       reference: statement.source_reference ?? null,
       lines: lines.map((l) => {
         const matched = byLine.get(l.id);
@@ -239,10 +281,9 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         return { ...l, match: matched ? describe(matched) : null, suggestion: offered ? describe(offered) : null };
       }),
       unmatchedBook: open.map(describe),
-      totals: {
-        unmatchedLines: Money.toString(Money.sum(unmatchedLines.map((l) => l.amount))),
-        unmatchedBook: Money.toString(Money.sum(open.map((m) => m.amount))),
-      },
+      totals,
+      ledger,
+      reconciliation: ledger ? reconcile(closingBalance, totals.unmatchedLines, totals.unmatchedBook, ledger.balance) : null,
     };
   });
 

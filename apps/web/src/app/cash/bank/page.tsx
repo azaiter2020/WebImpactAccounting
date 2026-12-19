@@ -18,7 +18,7 @@ import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
   blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchesFor, newStatementForm,
-  parsePastedLines, parseSigned, statementProblem, statementRequest, unmatchLine,
+  parsePastedLines, parseSigned, reconciliationRows, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
 import { receiptPrintHref } from '../../../lib/receipt-print';
@@ -366,6 +366,36 @@ export default function BankReconciliationPage() {
                 </table>
               </div>
             )}
+            {selected.ledger && selected.reconciliation && (() => {
+              const book = selected.ledger;
+              const known = ledger.find((a) => a.code === book.accountCode);
+              const account = known ? accountLabel(ledger, known.id, locale) : `${book.accountCode} ${book.accountName}`;
+              const rec = selected.reconciliation;
+              return (
+                <>
+                  <div className="recon-head">
+                    <h3 id="recon-title">{t('bank.rec.title')}</h3>
+                    <span className={`state ${rec.reconciled ? 'tone-success' : 'tone-danger'}`}>{t(rec.reconciled ? 'bank.rec.agrees' : 'bank.rec.differs')}</span>
+                  </div>
+                  <p className="muted">{t('bank.rec.intro')}</p>
+                  <div className="table-wrap recon-table">
+                    <table aria-labelledby="recon-title">
+                      <tbody>
+                        {reconciliationRows(selected).map((row) => (
+                          <tr key={row.key} className={row.total ? 'recon-total' : undefined}>
+                            <th scope="row">{row.key === 'bank' ? t('bank.rec.bank', { date: selected.statementDate })
+                              : row.key === 'ledger' ? t('bank.rec.ledger', { account }) : t(`bank.rec.${row.key}`)}</th>
+                            <td className={`number${row.key === 'difference' && !rec.reconciled ? ' tone-text-danger' : ''}`}>{money(row.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!rec.reconciled && <p className="muted">{t('bank.rec.differsHint')}</p>}
+                  {book.sharedWith > 0 && <p className="muted">{t('bank.rec.shared', { code: book.accountCode, count: book.sharedWith })}</p>}
+                </>
+              );
+            })()}
           </section>
         )}
       </main>

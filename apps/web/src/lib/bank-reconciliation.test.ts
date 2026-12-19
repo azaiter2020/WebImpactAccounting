@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, matchKind, matchLine, matchesFor, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
-  statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementForm, type StatementLine,
+  bookLine, bookedFromLine, createStatement, expectedClosing, matchKind, matchLine, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
+  reconciliationRows, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
 const form = (over: Partial<StatementForm> = {}): StatementForm => ({
@@ -109,5 +109,31 @@ describe('booking a line', () => {
     expect((await bookLine('t', 'e1', 'l 1', { accountId: 'a6100', description: 'Charges' }, fetcher)).number).toBe('BNK-1');
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/bank-statement-lines/l%201/book');
     expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({ accountId: 'a6100', description: 'Charges' });
+  });
+});
+
+describe('the reconciliation', () => {
+  const detail = (over: Partial<StatementDetail> = {}): StatementDetail => ({
+    id: 's1', cashAccount: { id: 'c1', code: 'BANK', name: 'Bank', currency: 'USD' }, statementDate: '2026-12-15',
+    openingBalance: '0.0000', closingBalance: '565.0000', reference: null, lines: [], unmatchedBook: [],
+    totals: { unmatchedLines: '-15.0000', unmatchedBook: '80.0000' },
+    ledger: { accountCode: '1120', accountName: 'Bank', balance: '660.0000', sharedWith: 0 },
+    reconciliation: { adjustedBank: '660.0000', difference: '0.0000', reconciled: true },
+    ...over,
+  });
+
+  it('turns the sign of what only the statement shows, so the column adds up', () => {
+    expect(reconciliationRows(detail()).map((r) => [r.key, r.amount, r.total ?? false])).toEqual([
+      ['bank', '565.0000', false], ['lines', '15.0000', false], ['book', '80.0000', false],
+      ['adjusted', '660.0000', true], ['ledger', '660.0000', false], ['difference', '0.0000', true],
+    ]);
+    expect(reconciliationRows(detail({ ledger: null, reconciliation: null }))).toEqual([]);
+  });
+
+  it('turns signs without making a negative zero', () => {
+    expect(negate('0.0000')).toBe('0.0000');
+    expect(negate('-0.0000')).toBe('0.0000');
+    expect(negate('12.5000')).toBe('-12.5000');
+    expect(negate('-2500.0000')).toBe('2500.0000');
   });
 });

@@ -1077,3 +1077,8 @@ fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .match-cell select { max-width: 340px; }
 .statement-form > .button { justify-self: start; }
 .booking-row td { background: var(--gray-50); }
+.recon-head { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.recon-head h3 { margin: 0; }
+.recon-table { max-width: 640px; }
+.recon-table th[scope="row"] { font-weight: 400; text-align: start; color: var(--text); background: none; text-transform: none; letter-spacing: 0; font-size: inherit; }
+.recon-table .recon-total th, .recon-table .recon-total td { font-weight: 600; border-top: 2px solid var(--gray-300); }
