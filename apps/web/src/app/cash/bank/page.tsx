@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Trash2, Undo2, X } from 'lucide-react';
+import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Printer, Trash2, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -284,6 +284,7 @@ export default function BankReconciliationPage() {
             <div className="panel-head">
               <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
               <div className="actions">
+                <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
                 {selected.lines.every((l) => l.status !== 'MATCHED') && (
                   <button className="button secondary" type="button" disabled={busy}
                     onClick={() => void act(async () => { await deleteStatement(token, entityId, selected.id); setSelected(null); }, t('bank.removed'))}>

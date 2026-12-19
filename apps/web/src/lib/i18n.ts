@@ -4129,6 +4129,21 @@ const en = {
   'bank.rec.differs': 'Not reconciled',
   'bank.rec.differsHint': 'The matching does not explain this difference. Check the statement\'s opening balance, entries posted straight to the ledger account, and amounts entered by mistake.',
   'bank.rec.shared': 'Ledger account {code} also holds {count} other cash or bank accounts, so its balance includes their movements.',
+  'bankprint.title': 'Bank reconciliation',
+  'bankprint.back': 'Back to bank reconciliation',
+  'bankprint.none': 'No statement chosen. Open one from the bank reconciliation screen.',
+  'bankprint.loading': 'Loading the reconciliation…',
+  'bankprint.account': 'Account',
+  'bankprint.statementDate': 'Statement date',
+  'bankprint.reference': 'Statement reference',
+  'bankprint.opening': 'Opening balance per bank',
+  'bankprint.matched': '{matched} of {count} statement lines matched to the books.',
+  'bankprint.lines': 'Statement lines not in the books',
+  'bankprint.book': 'Book entries not on a statement',
+  'bankprint.nothing': 'None.',
+  'bankprint.preparedBy': 'Prepared by',
+  'bankprint.reviewedBy': 'Reviewed by',
+  'bankprint.open': 'Print the reconciliation',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8215,6 +8230,21 @@ const ar: Record<MessageKey, string> = {
   'bank.rec.differs': 'غير متطابق',
   'bank.rec.differsHint': 'المطابقة لا تفسر هذا الفرق. راجع الرصيد الافتتاحي للكشف، والقيود المرحلة مباشرة إلى حساب الأستاذ، والمبالغ المدخلة خطأ.',
   'bank.rec.shared': 'حساب الأستاذ {code} يخص أيضاً {count} من الحسابات النقدية أو المصرفية الأخرى، لذا يشمل رصيده حركاتها.',
+  'bankprint.title': 'تسوية مصرفية',
+  'bankprint.back': 'العودة إلى التسوية المصرفية',
+  'bankprint.none': 'لم يُختر أي كشف. افتح كشفاً من شاشة التسوية المصرفية.',
+  'bankprint.loading': 'جارٍ تحميل التسوية…',
+  'bankprint.account': 'الحساب',
+  'bankprint.statementDate': 'تاريخ الكشف',
+  'bankprint.reference': 'مرجع الكشف',
+  'bankprint.opening': 'الرصيد الافتتاحي حسب البنك',
+  'bankprint.matched': 'سطور الكشف المطابقة للدفاتر: {matched} من {count}.',
+  'bankprint.lines': 'سطور الكشف غير المسجلة في الدفاتر',
+  'bankprint.book': 'قيود الدفاتر غير الظاهرة في كشف',
+  'bankprint.nothing': 'لا يوجد.',
+  'bankprint.preparedBy': 'أعدّه',
+  'bankprint.reviewedBy': 'راجعه',
+  'bankprint.open': 'طباعة التسوية',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

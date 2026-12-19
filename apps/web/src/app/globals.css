@@ -1008,6 +1008,18 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .receipt-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; }
 .receipt-signatures div { padding-top: 8px; border-top: 1px solid #111827; color: #4b5563; font-size: 12px; }
 
+/* Bank reconciliation sheet (app/cash/bank/print). */
+.bankrec-sheet { min-height: 0; }
+.bankrec-status { margin-top: 4px; text-align: end; font-weight: 700; font-size: 13px; }
+.bankrec-status.ok { color: #047857; }
+.bankrec-status.off { color: #b91c1c; }
+.bankrec-facts { grid-template-columns: max-content auto; margin: 16px 0; }
+.bankrec-facts dd { text-align: start; }
+.bankrec-table { max-width: 140mm; margin-bottom: 8px; }
+.bankrec-table th[scope=row] { font-size: 13px; font-weight: 400; color: #111827; border-bottom: 1px solid #e5e7eb; }
+.bankrec-table .bankrec-total th, .bankrec-table .bankrec-total td { font-weight: 700; border-top: 1px solid #111827; }
+.bankrec-table tr:last-child th, .bankrec-table tr:last-child td { border-bottom: 0; }
+
 /* ── Settings › Webhooks ─────────────────────────────────────── */
 .status.danger { background: var(--danger-50); color: var(--danger-700); }
 .status.muted-status { background: var(--gray-100); color: var(--gray-700); }
