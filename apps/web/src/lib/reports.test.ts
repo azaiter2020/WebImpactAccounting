@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   balanceSheetRows, cashFlowRows, compareChoices, csvFileName, defaultOptions, defaultPeriodId, fetchAccountLines, fetchReport, money,
-  narrowed, optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError,
+  narrowed, optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError, formatKpi, kpiWorking,
+  type KpiReport,
   type BalanceSheet, type CashFlow, type ChangesInEquity, type PeriodChoice, type ProfitAndLoss, type ReportOptions, type TrialBalance,
 } from './reports';
 
@@ -232,5 +233,47 @@ describe('period picker text', () => {
     expect(periodLabel(p)).toBe('January 2026 · FY2026 (2026-01-01 – 2026-01-31)');
     expect(periodLabel(p, 'ar').startsWith('كانون الثاني 2026 · FY2026')).toBe(true);
     expect(periodLabel({ ...p, name: null }, 'ar').startsWith('الفترة 1 ·')).toBe(true);
+  });
+});
+
+describe('key ratios', () => {
+  const report: KpiReport = {
+    legalEntityId: 'e', fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD', unclassified: [],
+    inputs: { days: 31, currentAssets: '1380.0000', currentLiabilities: '200.0000' },
+    kpis: [
+      { code: 'current_ratio', unit: 'ratio', value: '6.9000', numerator: '1380.0000', denominator: '200.0000' },
+      { code: 'working_capital', unit: 'amount', value: '1180.0000', numerator: '1180.0000', denominator: null },
+      { code: 'net_margin', unit: 'percent', value: '-5.2500', numerator: '-105.0000', denominator: '2000.0000' },
+      { code: 'receivable_days', unit: 'days', value: '6.2000', numerator: '400.0000', denominator: '2000.0000' },
+      { code: 'payable_days', unit: 'days', value: null, numerator: '0.0000', denominator: '0.0000' },
+    ],
+  };
+
+  it('shows each ratio in its unit, and n/a when there is nothing to divide by', () => {
+    expect(report.kpis.map((k) => formatKpi(k))).toEqual(['6.90', '1,180.00', '-5.3%', '6.2 days', 'n/a']);
+    expect(formatKpi(report.kpis[3]!, 'ar')).toBe('6.2 يوم');
+    expect(formatKpi(report.kpis[4]!, 'ar')).toBe('غير متاح');
+    expect(formatKpi({ unit: 'days', value: '-0.0003' })).toBe('0.0 days');
+    expect(formatKpi({ unit: 'ratio', value: '-0.001' })).toBe('0.00');
+  });
+
+  it('shows how each was worked out', () => {
+    expect(report.kpis.map((k) => kpiWorking(k, report.inputs))).toEqual([
+      '1,380.00 ÷ 200.00', '1,380.00 − 200.00', '-105.00 ÷ 2,000.00 × 100', '400.00 ÷ 2,000.00 × 31', '0.00 ÷ 0.00 × 31',
+    ]);
+  });
+
+  it('asks for the window like a flow statement, with no comparison', () => {
+    expect(compareChoices('kpis')).toEqual([]);
+    expect(reportQuery('kpis', options({ mode: 'YEAR_TO_DATE', compareTo: 'PREVIOUS_YEAR' }))).toBe('periodId=p&yearToDate=true');
+    expect(reportQuery('kpis', options({ mode: 'CUSTOM', fromDate: '2026-01-01', toDate: '2026-12-31' }))).toBe('fromDate=2026-01-01&toDate=2026-12-31');
+    expect(optionsProblem('kpis', options({ mode: 'CUSTOM' }))).toBe('Choose both dates of the range.');
+  });
+
+  it('exports the ratios as CSV, values as worked out', () => {
+    const csv = reportCsv('kpis', report);
+    expect(csv.split('\r\n').slice(0, 3)).toEqual(['Ratio,Value,Numerator,Denominator', 'Current ratio,6.9000,1380.0000,200.0000', 'Working capital,1180.0000,1180.0000,']);
+    expect(csv).toContain('Payable days,,0.0000,0.0000');
+    expect(csvFileName('kpis', report)).toBe('kpis_2026-12-01_2026-12-31.csv');
   });
 });

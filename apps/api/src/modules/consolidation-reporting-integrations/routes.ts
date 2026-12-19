@@ -1,13 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
-import { statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
+import { reportRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { webhookRoutes } from './webhook-routes.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { resolveStatementWindow } from '../accounting/report-windows.js';
+import { KPI_CODES, KpiReportLayoutSchema, kpiReport, type KpiCode } from './kpis.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -520,6 +523,12 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         });
         return;
       }
+      // A KPI report's layout may name the ratios it shows (all of them when it names none).
+      if (body.reportType === 'KPI' && !KpiReportLayoutSchema.safeParse(body.layout ?? {}).success) {
+        reply.code(400).send(refusal('report_kpi_layout',
+          `A KPI report's layout names the ratios it shows: {"kpis": [...]} with any of ${KPI_CODES.join(', ')}, or {} for all`, { kpis: KPI_CODES.join(', ') }));
+        return;
+      }
       if (body.legalEntityId) {
         const entity = await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [body.legalEntityId, request.tenantContext.tenantId]);
         if (entity.rows.length === 0) {
@@ -583,7 +592,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   /** Why the schedule can't run (its timing, or its parameters for the definition), or null. */
   async function scheduleSetupProblem(tenantId: string, snapshot: DefinitionSnapshot, cron: string, timezone: string, parameters: Record<string, unknown>) {
-    return scheduleProblem(cron, timezone) ?? await statementRunProblem(snapshot, parameters, async (id) =>
+    return scheduleProblem(cron, timezone) ?? await reportRunProblem(snapshot, parameters, async (id) =>
       (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
   }
 
@@ -733,7 +742,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
         parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
       };
-      const problem = await statementRunProblem(snapshot, body.parameters, async (id) =>
+      const problem = await reportRunProblem(snapshot, body.parameters, async (id) =>
         (await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [id, tenantId])).rows.length > 0);
       if (problem) {
         reply.code(400).send(problem);
@@ -758,7 +767,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   const RUN_COLUMNS = `r.id, r.report_definition_id, r.schedule_id, r.parameters, r.definition_snapshot, r.status,
     r.error_message, r.statement_run_id, r.started_at, r.completed_at, r.created_by, r.created_at,
-    sr.legal_entity_id AS statement_entity_id, sr.output_hash`;
+    sr.legal_entity_id AS statement_entity_id, sr.output_hash, r.output_hash AS run_output_hash`;
   const runBody = (r: any) => ({
     id: r.id,
     reportDefinitionId: r.report_definition_id,
@@ -772,6 +781,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     // What a completed STATEMENT run produced: a saved statement run of that entity
     // (GET or reproduce it at /entities/:entityId/statement-runs/:id).
     statementRun: r.statement_run_id ? { id: r.statement_run_id, legalEntityId: r.statement_entity_id, outputHash: r.output_hash } : null,
+    // What a completed KPI run produced is kept on the run itself; this is its SHA-256.
+    outputHash: r.run_output_hash ?? null,
     startedAt: r.started_at,
     completedAt: r.completed_at,
     createdBy: r.created_by,
@@ -806,7 +817,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     async (request: any, reply: any) => {
       const { runId } = parseRequest(z.object({ runId: z.string().uuid() }), request.params, 'params');
       const result = await fastify.pg.query(
-        `SELECT ${RUN_COLUMNS}, sr.output FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
+        `SELECT ${RUN_COLUMNS}, sr.output, r.output AS run_output FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
          WHERE r.id = $1 AND r.tenant_id = $2`,
         [runId, request.tenantContext.tenantId]
       );
@@ -815,7 +826,36 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
         return;
       }
       const row = result.rows[0];
-      reply.send({ ...runBody(row), report: row.output ?? null });
+      reply.send({ ...runBody(row), report: row.output ?? row.run_output ?? null });
+    }
+  );
+
+  // Key ratios of a company for a window, worked out now (kpis.ts); a KPI report definition runs the same and keeps them.
+  fastify.get(
+    '/entities/:entityId/reports/kpis',
+    { preHandler: [requireEntityContext, requirePermission('accounting.report.view')] },
+    async (request: any, reply: any) => {
+      const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params, 'params');
+      const q = parseRequest(z.object({
+        periodId: z.string().uuid().optional(),
+        accountingDate: dateSchema.optional(),
+        yearToDate: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+        fromDate: dateSchema.optional(),
+        toDate: dateSchema.optional(),
+        kpis: z.string().optional(),
+      }), request.query ?? {}, 'query');
+      const codes = q.kpis ? q.kpis.split(',').map((c) => c.trim()).filter(Boolean) : [...KPI_CODES];
+      const unknown = codes.filter((c) => !(KPI_CODES as readonly string[]).includes(c));
+      if (unknown.length > 0) {
+        reply.code(400).send(refusal('kpi_unknown', `No such ratio: ${unknown.join(', ')}`, { kpis: unknown.join(', ') }));
+        return;
+      }
+      const window = await resolveStatementWindow(fastify, entityId, { ...q, yearToDate: q.yearToDate || undefined });
+      if ('error' in window) {
+        reply.code(400).send(window);
+        return;
+      }
+      reply.send(await kpiReport((sql, p) => fastify.pg.query(sql, p), entityId, window.fromDate, window.toDate, codes as KpiCode[]));
     }
   );
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { processManagementReportRun, statementRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
+import { processManagementReportRun, reportRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 
 describe('statementTarget', () => {
   it('reads the statement a STATEMENT report runs', () => {
@@ -14,7 +14,7 @@ describe('statementTarget', () => {
   });
 });
 
-describe('statementRunProblem', () => {
+describe('reportRunProblem', () => {
   const snapshot = (over: Partial<DefinitionSnapshot> = {}): DefinitionSnapshot => ({
     id: 'd', code: 'R1', name: 'R1', reportType: 'STATEMENT', legalEntityId: null, parametersSchema: {},
     layout: { statement: 'balance-sheet' }, updatedAt: '2026-12-07T00:00:00.000Z', ...over,
@@ -22,22 +22,31 @@ describe('statementRunProblem', () => {
   const entity = randomUUID();
   const exists = async (id: string) => id === entity;
 
-  it('passes a sound run, and any run of another report type', async () => {
-    expect(await statementRunProblem(snapshot(), { legalEntityId: entity, accountingDate: '2026-12-31' }, exists)).toBeNull();
-    expect(await statementRunProblem(snapshot({ legalEntityId: entity }), {}, exists)).toBeNull();
-    expect(await statementRunProblem(snapshot({ reportType: 'KPI', layout: {} }), { anything: true }, exists)).toBeNull();
+  it('passes a sound run, and any run of a report type with no engine', async () => {
+    expect(await reportRunProblem(snapshot(), { legalEntityId: entity, accountingDate: '2026-12-31' }, exists)).toBeNull();
+    expect(await reportRunProblem(snapshot({ legalEntityId: entity }), {}, exists)).toBeNull();
+    expect(await reportRunProblem(snapshot({ reportType: 'DASHBOARD', layout: {} }), { anything: true }, exists)).toBeNull();
+    expect(await reportRunProblem(snapshot({ reportType: 'KPI', layout: {} }), { legalEntityId: entity, periodId: entity }, exists)).toBeNull();
+    expect(await reportRunProblem(snapshot({ reportType: 'KPI', layout: { kpis: ['net_margin'] }, legalEntityId: entity }), {}, exists)).toBeNull();
   });
 
   it('says what is wrong', async () => {
-    expect((await statementRunProblem(snapshot({ layout: {} }), {}, exists))?.error).toBe('Report R1 names no statement to run');
-    expect((await statementRunProblem(snapshot(), { legalEntityId: entity, colour: 'red' }, exists))?.error)
+    expect((await reportRunProblem(snapshot({ layout: {} }), {}, exists))?.error).toBe('Report R1 names no statement to run');
+    expect((await reportRunProblem(snapshot(), { legalEntityId: entity, colour: 'red' }, exists))?.error)
       .toBe("Invalid run parameters: (parameters): Unrecognized key: \"colour\"");
-    expect((await statementRunProblem(snapshot(), {}, exists))?.error)
+    expect((await reportRunProblem(snapshot(), {}, exists))?.error)
       .toBe('A STATEMENT report needs a legal entity: on its definition, or legalEntityId in the run parameters');
-    expect((await statementRunProblem(snapshot({ legalEntityId: entity }), { legalEntityId: randomUUID() }, exists))?.error)
+    expect((await reportRunProblem(snapshot({ legalEntityId: entity }), { legalEntityId: randomUUID() }, exists))?.error)
       .toBe(`Report R1 is for legal entity ${entity}`);
-    expect((await statementRunProblem(snapshot(), { legalEntityId: randomUUID() }, exists))?.error).toBe('Legal entity not found');
-    expect(await statementRunProblem(snapshot({ layout: {} }), {}, exists)).toMatchObject({ code: 'report_no_statement', details: { report: 'R1' } });
+    expect((await reportRunProblem(snapshot(), { legalEntityId: randomUUID() }, exists))?.error).toBe('Legal entity not found');
+    expect(await reportRunProblem(snapshot({ layout: {} }), {}, exists)).toMatchObject({ code: 'report_no_statement', details: { report: 'R1' } });
+    // A KPI report: ratios that exist, the window options of a flow statement, an entity.
+    expect(await reportRunProblem(snapshot({ reportType: 'KPI', layout: { kpis: ['ebitda'] } }), { legalEntityId: entity }, exists))
+      .toMatchObject({ code: 'report_kpi_layout', details: { report: 'R1' } });
+    expect((await reportRunProblem(snapshot({ reportType: 'KPI', layout: {} }), { legalEntityId: entity, compareTo: 'PREVIOUS_YEAR' }, exists))?.code)
+      .toBe('report_parameters_invalid');
+    expect(await reportRunProblem(snapshot({ reportType: 'KPI', layout: {} }), {}, exists))
+      .toMatchObject({ code: 'report_entity_needed', error: 'A KPI report needs a legal entity: on its definition, or legalEntityId in the run parameters' });
   });
 });
 
@@ -145,9 +154,47 @@ describe.skipIf(!integrationEnabled)('management report runs', () => {
   });
 
   it('fails a run of a report type with no engine, saying so', async () => {
-    const definition = await define({ code: 'KPI-1', name: 'KPIs', reportType: 'KPI' });
+    const definition = await define({ code: 'DASH-1', name: 'Dashboard', reportType: 'DASHBOARD' });
     const run = await finished((await runReport(definition.body.id, {})).body.id);
-    expect(run).toMatchObject({ status: 'FAILED', errorMessage: 'Report type KPI has no report engine yet; only STATEMENT reports run', statementRun: null, report: null });
+    expect(run).toMatchObject({ status: 'FAILED', errorMessage: 'Report type DASHBOARD has no report engine yet; only STATEMENT and KPI reports run', statementRun: null, report: null });
+  });
+
+  it('works out key ratios now, and runs a KPI report that keeps them', async () => {
+    // Cash is current; a current loan of 200 (15 Dec); 120 of cost of sales paid in cash (20 Dec).
+    const coa = (await data.owner.query(`SELECT chart_of_accounts_id AS id FROM account WHERE id = $1`, [accounts['1000']])).rows[0].id;
+    await data.owner.query(`UPDATE account SET balance_sheet_classification = 'CURRENT' WHERE id = $1`, [accounts['1000']]);
+    accounts['2000'] = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from, balance_sheet_classification)
+       VALUES ($1, '2000', 'Loan', 'Loan', 'LIABILITY', 'CREDIT', '2026-01-01', 'CURRENT') RETURNING id`, [coa])).rows[0].id;
+    accounts['5000'] = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from, pl_classification)
+       VALUES ($1, '5000', 'Cost of sales', 'Cost of sales', 'EXPENSE', 'DEBIT', '2026-01-01', 'COST_OF_SALES') RETURNING id`, [coa])).rows[0].id;
+    await journal('2026-12-15', '1000', '2000', 200);
+    await journal('2026-12-20', '5000', '1000', 120);
+
+    const live = await call(app, 'GET', `/entities/${T.entityId}/reports/kpis?periodId=${T.periodId}`, { token });
+    expect(live.status).toBe(200);
+    expect(live.body).toMatchObject({ legalEntityId: T.entityId, fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD', unclassified: [] });
+    expect(live.body.inputs).toMatchObject({ currentAssets: '1380.0000', currentLiabilities: '200.0000', revenue: '300.0000', costOfSales: '120.0000', days: 31 });
+    const value = (code: string) => live.body.kpis.find((k: { code: string }) => k.code === code).value;
+    expect([value('current_ratio'), value('working_capital'), value('gross_margin'), value('net_margin'), value('debt_to_equity')])
+      .toEqual(['6.9000', '1180.0000', '60.0000', '60.0000', '0.1695']);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/reports/kpis?periodId=${T.periodId}&kpis=net_margin,current_ratio`, { token })).body.kpis
+      .map((k: { code: string }) => k.code)).toEqual(['current_ratio', 'net_margin']);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/reports/kpis?kpis=ebitda`, { token })).body).toMatchObject({ code: 'kpi_unknown', details: { kpis: 'ebitda' } });
+
+    // Saved as a report: the same figures, kept on the run with their hash.
+    expect((await define({ code: 'KPI-BAD', name: 'KPIs', reportType: 'KPI', layout: { kpis: ['ebitda'] } })).body.code).toBe('report_kpi_layout');
+    const definition = await define({ code: 'KPI-1', name: 'Key ratios', reportType: 'KPI', legalEntityId: T.entityId, layout: { kpis: ['current_ratio', 'net_margin'] } });
+    expect(definition.status).toBe(201);
+    const run = await finished((await runReport(definition.body.id, { periodId: T.periodId })).body.id);
+    expect(run).toMatchObject({ status: 'COMPLETED', errorMessage: null, statementRun: null, outputHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(run.report.kpis).toEqual(live.body.kpis.filter((k: { code: string }) => ['current_ratio', 'net_margin'].includes(k.code)));
+    expect((await call(app, 'GET', `/reports/runs?reportDefinitionId=${definition.body.id}`, { token })).body.runs[0]).toMatchObject({ outputHash: run.outputHash });
+
+    // A window the ledger cannot answer fails, saying why.
+    const failed = await finished((await runReport(definition.body.id, { periodId: randomUUID() })).body.id);
+    expect(failed).toMatchObject({ status: 'FAILED', errorMessage: 'Period not found for this entity', report: null, outputHash: null });
   });
 
   it('fails a run that the ledger cannot answer, saying why', async () => {

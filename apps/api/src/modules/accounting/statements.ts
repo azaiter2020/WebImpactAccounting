@@ -17,7 +17,8 @@ const n = Money.toNumber;
 // window or a date, so a route can build it twice: for the report and for
 // its comparison.
 
-export async function profitAndLossBody(q: Query, entityId: string, fromDate: string, toDate: string, dimensions?: DimensionFilter) {
+/** The P&L over a window, amounts as Money (profitAndLossBody gives the response body). */
+export async function profitAndLossOf(q: Query, entityId: string, fromDate: string, toDate: string, dimensions?: DimensionFilter) {
   const params: unknown[] = [entityId, fromDate, toDate];
   const tagged = dimensionConditions(dimensions, params);
   // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).
@@ -43,8 +44,11 @@ export async function profitAndLossBody(q: Query, entityId: string, fromDate: st
      ORDER BY a.code`,
     params
   );
+  return buildProfitAndLoss(result.rows);
+}
 
-  const pl = buildProfitAndLoss(result.rows);
+export async function profitAndLossBody(q: Query, entityId: string, fromDate: string, toDate: string, dimensions?: DimensionFilter) {
+  const pl = await profitAndLossOf(q, entityId, fromDate, toDate, dimensions);
   const section = (sec: ProfitAndLossSection) => ({
     accounts: sec.accounts.map((l) => ({ ...l, amount: n(l.amount) })),
     total: n(sec.total),
@@ -165,7 +169,8 @@ export async function changesInEquityBody(q: Query, entityId: string, fromDate: 
   };
 }
 
-export async function balanceSheetBody(q: Query, entityId: string, asOf: string) {
+/** The balance sheet at a date, amounts as Money (balanceSheetBody gives the response body). */
+export async function balanceSheetOf(q: Query, entityId: string, asOf: string) {
   // Every journal that reached the ledger: posted_at is set on POSTED journals
   // and stays set when a journal is later REVERSED (its reversal offsets it).
   const result = await q(
@@ -179,8 +184,11 @@ export async function balanceSheetBody(q: Query, entityId: string, asOf: string)
      ORDER BY a.code`,
     [entityId, asOf]
   );
+  return buildBalanceSheet(result.rows);
+}
 
-  const sheet = buildBalanceSheet(result.rows);
+export async function balanceSheetBody(q: Query, entityId: string, asOf: string) {
+  const sheet = await balanceSheetOf(q, entityId, asOf);
   const lines = (l: Array<{ accountCode: string; accountName: string; amount: Money }>) =>
     l.map((x) => ({ ...x, amount: n(x.amount) }));
   const group = (g: StatementGroup) => ({ accounts: lines(g.accounts), total: n(g.total) });

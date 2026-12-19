@@ -12,7 +12,7 @@ import {
   EQUITY_MOVEMENTS, NO_PERIOD_CODES, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
   compareLabel, fetchReport, isFlow, money, narrowed, takesDimensions, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
   type AccountLines, type ChangesInEquity, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
-  type StatementRow, type TrialBalance, type WindowMode,
+  type StatementRow, type TrialBalance, type WindowMode, type KpiReport, formatKpi, kpiWorking,
 } from '../lib/reports';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
@@ -187,6 +187,33 @@ function StatementTable({ rows, comparisonLabel }: { rows: StatementRow[]; compa
         </tbody>
       </table>
     </div>
+  );
+}
+
+function KpiTable({ data }: { data: KpiReport }) {
+  const { locale, t } = useLocale();
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="report-table kpi-table">
+          <thead>
+            <tr><th>{t('kpi.ratio')}</th><th className="number">{t('kpi.value')}</th><th className="number">{t('kpi.working')}</th></tr>
+          </thead>
+          <tbody>
+            {data.kpis.map((k) => (
+              <tr key={k.code}>
+                <td><strong>{t(`kpi.${k.code}`)}</strong><div className="muted kpi-formula">{t(`kpi.${k.code}.formula`)}</div></td>
+                <td className={`number strong${k.value === null ? ' muted' : ''}`}><bdi>{formatKpi(k, locale)}</bdi></td>
+                <td className="number muted-number"><bdi>{kpiWorking(k, data.inputs)}</bdi></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.unclassified.length > 0 && (
+        <p className="note"><TriangleAlert size={14} aria-hidden="true" /> {t('kpi.unclassified')} <bdi>{data.unclassified.join(', ')}</bdi>{' '}<Link href="/accounts">{t('kpi.classify')}</Link></p>
+      )}
+    </>
   );
 }
 
@@ -416,6 +443,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
               {partial && <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t(kind === 'trial-balance' ? 'rep.narrowedTb' : 'rep.narrowedPl', { tags: narrowedTo })}</p>}
               {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} partial={partial} />}
               {rows && <StatementTable rows={rows} comparisonLabel={comparisonLabel} />}
+              {kind === 'kpis' && <KpiTable data={data as KpiReport} />}
               {kind === 'changes-in-equity' && (
                 <>
                   <EquityTable data={data as ChangesInEquity} />

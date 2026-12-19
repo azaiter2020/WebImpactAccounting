@@ -49,7 +49,7 @@ export async function resolveReportWindow(
 export async function resolveStatementWindow(
   fastify: FastifyInstance,
   entityId: string,
-  q: { periodId?: string; accountingDate?: string; yearToDate?: boolean; fromDate?: string; toDate?: string }
+  q: { periodId?: string | undefined; accountingDate?: string | undefined; yearToDate?: boolean | undefined; fromDate?: string | undefined; toDate?: string | undefined }
 ): Promise<{ fromDate: string; toDate: string } | Refusal> {
   if (q.fromDate || q.toDate) {
     if (!q.fromDate || !q.toDate) return refusal('window_both_dates', 'Pass both fromDate and toDate');

@@ -4,7 +4,7 @@ import { usersWithPermission } from '../notifications/notify.js';
 import { Buffer } from 'node:buffer';
 import { appUrl, type EmailAttachment } from '../../services/email.js';
 import { statementCsv, statementCsvName } from './statement-csv.js';
-import { statementRunProblem, type DefinitionSnapshot } from './management-report-run.js';
+import { reportRunProblem, type DefinitionSnapshot } from './management-report-run.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /**
@@ -244,7 +244,7 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
     id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
     parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
   };
-  const problem = (await statementRunProblem(snapshot, s.parameters, async (id) =>
+  const problem = (await reportRunProblem(snapshot, s.parameters, async (id) =>
     (await fastify.pg.system.query(`SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2 AND status = 'ACTIVE'`, [id, s.tenant_id])).rows.length > 0))?.error ?? null;
 
   // Written as that person, like a run they asked for (the audit trail names them).

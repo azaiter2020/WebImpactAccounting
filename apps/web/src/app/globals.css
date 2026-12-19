@@ -804,6 +804,9 @@ tr.drill-opening td { color: var(--text-muted); font-style: italic; }
 .statement-table tbody tr:hover td { background: inherit; }
 .statement-table tbody tr.row-line:hover td { background: var(--gray-25); }
 td.muted-number { color: var(--text-muted); }
+.kpi-table td:first-child { width: 50%; }
+.kpi-table .kpi-formula { font-size: 12px; font-weight: 400; margin-top: 2px; }
+.kpi-table td.strong { font-size: 15px; }
 td.variance.good { color: var(--success-700); }
 td.variance.bad { color: var(--danger-700); }
 .equity-table tr.row-total td { font-weight: 700; background: var(--gray-50); }

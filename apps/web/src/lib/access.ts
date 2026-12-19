@@ -56,6 +56,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/reports/profit-and-loss': ['accounting.report.view'],
   '/reports/cash-flow': ['accounting.report.view'],
   '/reports/changes-in-equity': ['accounting.report.view'],
+  '/reports/kpis': ['accounting.report.view'],
   '/reports/custom': ['accounting.report.view'],
   '/reports/scheduled': ['report.schedule.manage'],
   '/settings/webhooks': ['integration.webhook.manage'],

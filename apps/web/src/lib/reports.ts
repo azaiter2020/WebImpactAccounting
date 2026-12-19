@@ -16,12 +16,13 @@ export const REPORTS = {
   'profit-and-loss': { title: 'Profit and loss', blurb: 'Income and expenses by function, down to total comprehensive income.' },
   'cash-flow': { title: 'Cash flow', blurb: 'Where cash came from and went, by the indirect method.' },
   'changes-in-equity': { title: 'Changes in equity', blurb: 'Each equity component from opening to closing.' },
+  kpis: { title: 'Key ratios', blurb: 'Liquidity, margins, leverage and how fast customers and suppliers are paid.' },
 } as const;
 export type ReportKind = keyof typeof REPORTS;
 export const REPORT_KINDS = Object.keys(REPORTS) as ReportKind[];
 
 /** The flow statements cover a window of dates; the balance sheet and trial balance a point (or period). */
-export const isFlow = (kind: ReportKind) => kind === 'profit-and-loss' || kind === 'cash-flow' || kind === 'changes-in-equity';
+export const isFlow = (kind: ReportKind) => kind === 'profit-and-loss' || kind === 'cash-flow' || kind === 'changes-in-equity' || kind === 'kpis';
 
 export type WindowMode = 'PERIOD' | 'YEAR_TO_DATE' | 'CUSTOM';
 export type CompareTo = '' | 'PREVIOUS_PERIOD' | 'PREVIOUS_YEAR' | 'PREVIOUS_YEAR_END';
@@ -42,7 +43,7 @@ export const takesDimensions = (kind: ReportKind) => kind === 'trial-balance' ||
 
 /** The comparisons a report takes (the trial balance takes none). */
 export function compareChoices(kind: ReportKind): Exclude<CompareTo, ''>[] {
-  if (kind === 'trial-balance') return [];
+  if (kind === 'trial-balance' || kind === 'kpis') return [];
   if (kind === 'balance-sheet') return ['PREVIOUS_YEAR_END', 'PREVIOUS_YEAR', 'PREVIOUS_PERIOD'];
   return ['PREVIOUS_PERIOD', 'PREVIOUS_YEAR'];
 }
@@ -198,12 +199,51 @@ export type ChangesInEquity = WithComparison<{
   total: Movements;
 }>;
 
+export const KPI_CODES = [
+  'current_ratio', 'quick_ratio', 'working_capital', 'gross_margin', 'operating_margin', 'net_margin', 'debt_to_equity', 'receivable_days', 'payable_days',
+] as const;
+export type KpiCode = (typeof KPI_CODES)[number];
+/** One ratio: its value (null when there is nothing to divide by; percentages out of 100) and what it is worked out from. */
+export type Kpi = { code: KpiCode; unit: 'ratio' | 'percent' | 'amount' | 'days'; value: string | null; numerator: string; denominator: string | null };
+export type KpiReport = {
+  legalEntityId: string; fromDate: string; toDate: string; currency: string; kpis: Kpi[];
+  inputs: Record<string, string | number>;
+  /** Asset and liability accounts not classified as current or non-current: left out of the current ratios. */
+  unclassified: string[];
+};
+
+/** A ratio's value as shown: two decimals, a percentage, days, or an amount. */
+export function formatKpi(k: Pick<Kpi, 'unit' | 'value'>, locale: Locale = 'en'): string {
+  if (k.value === null) return translate(locale, 'kpi.none');
+  const v = Number(k.value);
+  // A tiny negative rounds to "-0.0"; show it as plain zero.
+  const fixed = (digits: number) => { const s = v.toFixed(digits); return Number(s) === 0 ? (0).toFixed(digits) : s; };
+  if (k.unit === 'percent') return `${fixed(1)}%`;
+  if (k.unit === 'days') return translate(locale, 'kpi.days', { days: fixed(1) });
+  if (k.unit === 'amount') return formatAmount(k.value);
+  return fixed(2);
+}
+
+/** How a ratio is worked out, with the figures: "1,380.00 ÷ 200.00". */
+export function kpiWorking(k: Kpi, inputs: KpiReport['inputs']): string {
+  const days = inputs['days'];
+  if (k.code === 'working_capital' && inputs['currentAssets'] !== undefined && inputs['currentLiabilities'] !== undefined) {
+    return `${formatAmount(inputs['currentAssets'])} − ${formatAmount(inputs['currentLiabilities'])}`;
+  }
+  if (k.denominator === null) return formatAmount(k.numerator);
+  const base = `${formatAmount(k.numerator)} ÷ ${formatAmount(k.denominator)}`;
+  if (k.unit === 'percent') return `${base} × 100`;
+  if (k.unit === 'days') return `${base} × ${days ?? ''}`;
+  return base;
+}
+
 export type ReportData = {
   'trial-balance': TrialBalance;
   'balance-sheet': BalanceSheet;
   'profit-and-loss': ProfitAndLoss;
   'cash-flow': CashFlow;
   'changes-in-equity': ChangesInEquity;
+  kpis: KpiReport;
 };
 
 // ── Rows for the statements ─────────────────────────────────────────────
@@ -394,6 +434,13 @@ function reportCsvRows(kind: ReportKind, data: ReportData[ReportKind], locale: L
       [L('rep.code'), L('rep.account'), L('csv.type'), L('csv.openingDebit'), L('csv.openingCredit'), L('csv.periodDebit'), L('csv.periodCredit'), L('csv.closingDebit'), L('csv.closingCredit')],
       ...tb.accounts.map((a) => [a.accountCode, locale === 'ar' ? a.accountNameAr || a.accountNameEn : a.accountNameEn, a.accountType, a.openingDebit, a.openingCredit, a.periodDebit, a.periodCredit, a.closingDebit, a.closingCredit]),
       ['', L('rep.total'), '', tb.totals.totalOpeningDebit, tb.totals.totalOpeningCredit, tb.totals.totalPeriodDebit, tb.totals.totalPeriodCredit, tb.totals.totalClosingDebit, tb.totals.totalClosingCredit],
+    ]);
+  }
+  if (kind === 'kpis') {
+    const kr = data as KpiReport;
+    return toCsv([
+      [L('kpi.ratio'), L('kpi.value'), L('kpi.numerator'), L('kpi.denominator')],
+      ...kr.kpis.map((k) => [L(`kpi.${k.code}`), k.value ?? '', k.numerator, k.denominator ?? '']),
     ]);
   }
   if (kind === 'changes-in-equity') {
