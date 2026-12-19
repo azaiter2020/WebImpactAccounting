@@ -4,6 +4,7 @@
  */
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
+import { typedAmount } from './amounts';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -156,7 +157,7 @@ export function disposalRequest(form: DisposalForm): { body: Record<string, unkn
   const proceeds = form.proceeds.trim() === '' ? 0 : Number(form.proceeds);
   if (!Number.isFinite(proceeds) || proceeds < 0) return { problem: 'proceeds' };
   if (proceeds > 0 && !form.proceedsAccountId) return { problem: 'account' };
-  return { body: { disposalDate: form.disposalDate, proceeds, ...(proceeds > 0 ? { proceedsAccountId: form.proceedsAccountId } : {}) } };
+  return { body: { disposalDate: form.disposalDate, proceeds: proceeds > 0 ? typedAmount(form.proceeds) : '0', ...(proceeds > 0 ? { proceedsAccountId: form.proceedsAccountId } : {}) } };
 }
 
 /** The gain (positive) or loss (negative) the disposal would show, from the book value now. */

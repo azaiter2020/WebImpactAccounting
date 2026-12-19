@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -13,7 +14,8 @@ import { refusal } from '../../utils/refusal.js';
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
-const amount = z.number().finite().max(1e15);
+// Decimal strings kept exact, or JSON numbers as before (gap G-14).
+const amount = decimal;
 
 const ProjectSchema = z.object({
   code: z.string().trim().min(1).max(50),
@@ -21,7 +23,7 @@ const ProjectSchema = z.object({
   nameAr: z.string().trim().max(255).optional(),
   startDate: dateSchema.optional(),
   endDate: dateSchema.optional(),
-  budgetAmount: amount.min(0).default(0),
+  budgetAmount: amount('nonnegative').default('0'),
 });
 
 const ProjectChangeSchema = z.object({
@@ -29,7 +31,7 @@ const ProjectChangeSchema = z.object({
   nameAr: z.string().trim().max(255).nullable().optional(),
   startDate: dateSchema.nullable().optional(),
   endDate: dateSchema.nullable().optional(),
-  budgetAmount: amount.min(0).optional(),
+  budgetAmount: amount('nonnegative').optional(),
   status: z.enum(['ACTIVE', 'CLOSED']).optional(),
 }).refine((b) => Object.keys(b).length > 0, 'Nothing to change');
 
@@ -38,7 +40,7 @@ const ProjectCostSchema = z.object({
   taskId: z.string().uuid().optional(),
   costDate: dateSchema,
   costType: z.enum(['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER']),
-  amount: amount.positive(),
+  amount: amount('positive'),
   documentReference: z.string().trim().max(255).optional(),
 });
 

@@ -16,7 +16,7 @@ import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
-import { formatAmount } from '../../lib/amounts';
+import { formatAmount, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
 import { listCategories, loadAssetReconciliation, type AssetCategory, type AssetReconciliation } from '../../lib/assets';
 import { accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
@@ -148,8 +148,9 @@ export default function PhaseFourPage() {
       name: form.get('name'),
       acquisitionDate: form.get('acquisitionDate'),
       inServiceDate: form.get('inServiceDate'),
-      acquisitionCost: Number(form.get('acquisitionCost') || 0),
-      residualValue: Number(form.get('residualValue') || 0),
+      // Decimal strings, exact (gap G-14).
+      acquisitionCost: typedAmount(String(form.get('acquisitionCost') ?? '')),
+      residualValue: typedAmount(String(form.get('residualValue') ?? '')),
       ...(form.get('creditAccountId') ? { creditAccountId: String(form.get('creditAccountId')) } : {}),
       idempotencyKey: `ui-${Date.now()}`,
     }, t('p4.assetRegistered', { number: String(form.get('assetNumber')) }), t('p4.assetFailed'));
@@ -163,7 +164,7 @@ export default function PhaseFourPage() {
       nameAr: form.get('nameAr') || undefined,
       startDate: form.get('startDate') || undefined,
       endDate: form.get('endDate') || undefined,
-      budgetAmount: Number(form.get('budgetAmount') || 0),
+      budgetAmount: typedAmount(String(form.get('budgetAmount') ?? '')),
     }, t('p4.projectCreated', { code: String(form.get('code')) }), t('p4.projectFailed'));
   }
 
@@ -173,7 +174,7 @@ export default function PhaseFourPage() {
       projectId: form.get('projectId'),
       costDate: form.get('costDate'),
       costType: form.get('costType'),
-      amount: Number(form.get('amount') || 0),
+      amount: typedAmount(String(form.get('amount') ?? '')),
       documentReference: form.get('documentReference') || undefined,
     }, t('p4.costRecorded'), t('p4.costFailed'));
   }

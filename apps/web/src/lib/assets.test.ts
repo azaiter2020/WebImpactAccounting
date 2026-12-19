@@ -52,9 +52,9 @@ describe('asset reconciliation', () => {
 describe('asset disposals', () => {
   it('sends a sale with its account, a write-off without one', () => {
     expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '3500', proceedsAccountId: 'bank' }))
-      .toEqual({ body: { disposalDate: '2026-12-31', proceeds: 3500, proceedsAccountId: 'bank' } });
+      .toEqual({ body: { disposalDate: '2026-12-31', proceeds: '3500', proceedsAccountId: 'bank' } });
     expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '', proceedsAccountId: 'bank' }))
-      .toEqual({ body: { disposalDate: '2026-12-31', proceeds: 0 } });
+      .toEqual({ body: { disposalDate: '2026-12-31', proceeds: '0' } });
     expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '10', proceedsAccountId: '' })).toEqual({ problem: 'account' });
     expect(disposalRequest({ disposalDate: '2026-12-31', proceeds: '-1', proceedsAccountId: 'b' })).toEqual({ problem: 'proceeds' });
     expect(disposalRequest({ disposalDate: '', proceeds: '', proceedsAccountId: '' })).toEqual({ problem: 'date' });

@@ -77,3 +77,12 @@ function numberText(value: number): string {
   if (!Number.isFinite(value)) return String(value);
   return value.toFixed(SCALE).replace(/\.?0+$/, '');
 }
+
+/**
+ * A typed amount as the API takes it: a plain decimal string, exact (gap G-14). Thousands
+ * separators and spaces are dropped; blank is "0". The caller has already checked it is a number.
+ */
+export function typedAmount(typed: string): string {
+  const text = typed.trim().replace(/(\d),(?=\d)/g, '$1');
+  return text === '' ? '0' : text;
+}

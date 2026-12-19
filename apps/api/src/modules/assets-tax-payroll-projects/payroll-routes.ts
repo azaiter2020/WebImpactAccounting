@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -17,7 +18,8 @@ import {
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const amountSchema = z.number().min(0).max(1e13);
+// Decimal strings kept exact, or JSON numbers as before (gap G-14).
+const amountSchema = decimal('nonnegative');
 
 const EmployeeSchema = z.object({
   employeeNumber: z.string().trim().min(1).max(100),
@@ -25,7 +27,7 @@ const EmployeeSchema = z.object({
   lastName: z.string().trim().min(1).max(100),
   contractStartDate: dateSchema,
   contractEndDate: dateSchema.optional(),
-  grossSalary: amountSchema.default(0),
+  grossSalary: amountSchema.default('0'),
   socialSecurityNumber: z.string().max(100).optional(),
   bankAccountRef: z.string().max(100).optional(),
 }).superRefine((e, ctx) => {
@@ -47,8 +49,8 @@ const RunSchema = z.object({
   lines: z.array(z.object({
     employeeId: z.string().uuid(),
     grossPay: amountSchema,
-    employeeDeductions: amountSchema.default(0),
-    employerContributions: amountSchema.default(0),
+    employeeDeductions: amountSchema.default('0'),
+    employerContributions: amountSchema.default('0'),
   })).min(1).max(5000),
   idempotencyKey: z.string().min(1).max(255),
 });

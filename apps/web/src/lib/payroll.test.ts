@@ -31,7 +31,7 @@ describe('payroll runs', () => {
     expect(runRequest(form(), 'k')).toEqual({
       body: {
         runNumber: 'PR-12', payrollDate: '2026-12-25', idempotencyKey: 'k',
-        lines: [{ employeeId: 'e1', grossPay: 1000, employeeDeductions: 150, employerContributions: 215 }],
+        lines: [{ employeeId: 'e1', grossPay: '1000', employeeDeductions: '150', employerContributions: '215' }],
       },
     });
   });
@@ -61,7 +61,7 @@ describe('payroll runs', () => {
 describe('employees and payroll accounts', () => {
   it('asks for a number, a name and a start date', () => {
     const ok = { ...blankEmployee(), employeeNumber: ' E-7 ', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01' };
-    expect(employeeRequest(ok)).toEqual({ body: { employeeNumber: 'E-7', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01', grossSalary: 0 } });
+    expect(employeeRequest(ok)).toEqual({ body: { employeeNumber: 'E-7', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01', grossSalary: '0' } });
     expect(employeeRequest({ ...ok, lastName: '' })).toEqual({ problem: 'name' });
     expect(employeeRequest({ ...ok, contractStartDate: '' })).toEqual({ problem: 'start' });
     expect(employeeRequest({ ...ok, grossSalary: '-5' })).toEqual({ problem: 'salary' });

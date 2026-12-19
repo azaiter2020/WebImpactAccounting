@@ -4,6 +4,7 @@
  */
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
+import { typedAmount } from './amounts';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -75,7 +76,7 @@ export function employeeRequest(form: EmployeeForm): { body: Record<string, unkn
   return {
     body: {
       employeeNumber: form.employeeNumber.trim(), firstName: form.firstName.trim(), lastName: form.lastName.trim(),
-      contractStartDate: form.contractStartDate, grossSalary: salary,
+      contractStartDate: form.contractStartDate, grossSalary: salary > 0 ? typedAmount(form.grossSalary) : '0',
     },
   };
 }
@@ -107,15 +108,18 @@ export function runRequest(form: RunForm, idempotencyKey: string): { body: Recor
   const included = form.lines.filter((l) => l.include);
   if (included.length === 0) return { problem: 'noLines' };
   const lines = [];
+  let nothing = 0;
   for (const line of included) {
     const grossPay = amountOf(line.grossPay);
     const employeeDeductions = amountOf(line.deductions);
     const employerContributions = amountOf(line.contributions);
     if (![grossPay, employeeDeductions, employerContributions].every((n) => Number.isFinite(n) && n >= 0)) return { problem: 'amount' };
     if (cents(employeeDeductions) > cents(grossPay)) return { problem: 'deductions' };
-    lines.push({ employeeId: line.employeeId, grossPay, employeeDeductions, employerContributions });
+    if (grossPay === 0 && employerContributions === 0) nothing += 1;
+    // Sent as typed, exact (gap G-14).
+    lines.push({ employeeId: line.employeeId, grossPay: typedAmount(line.grossPay), employeeDeductions: typedAmount(line.deductions), employerContributions: typedAmount(line.contributions) });
   }
-  if (lines.every((l) => l.grossPay === 0 && l.employerContributions === 0)) return { problem: 'nothing' };
+  if (nothing === lines.length) return { problem: 'nothing' };
   return { body: { runNumber: form.runNumber.trim(), payrollDate: form.payrollDate, lines, idempotencyKey } };
 }
 

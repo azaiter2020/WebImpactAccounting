@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money } from '@impact-erp/domain';
@@ -32,15 +33,15 @@ const AssetCategorySchema = z.object({
   disposalAccountId: z.string().uuid().optional(),
 });
 
-const AssetSchema = z.object({
+export const AssetSchema = z.object({
   categoryId: z.string().uuid(),
   assetNumber: z.string().min(1).max(100),
   name: z.string().min(1).max(255),
   description: z.string().optional(),
   acquisitionDate: dateSchema,
   inServiceDate: dateSchema,
-  acquisitionCost: z.number().min(0),
-  residualValue: z.number().min(0).default(0),
+  acquisitionCost: decimal('nonnegative'),
+  residualValue: decimal('nonnegative').default('0'),
   // Units of production: the units the asset is expected to produce over its life.
   totalUnits: z.number().positive().optional(),
   // The acquisition journal debits the category's asset account and credits
@@ -54,7 +55,7 @@ const AssetSchema = z.object({
   acquisitionAccountId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
 }).superRefine((a, ctx) => {
-  if (a.residualValue > a.acquisitionCost) ctx.addIssue({ code: 'custom', path: ['residualValue'], message: 'The residual value cannot be more than the cost' });
+  if (Money.gt(a.residualValue, a.acquisitionCost)) ctx.addIssue({ code: 'custom', path: ['residualValue'], message: 'The residual value cannot be more than the cost' });
   if (a.inServiceDate < a.acquisitionDate) ctx.addIssue({ code: 'custom', path: ['inServiceDate'], message: 'An asset cannot be in service before it is acquired' });
   if (a.creditAccountId && a.cashAccountId && a.creditAccountId !== a.cashAccountId) {
     ctx.addIssue({ code: 'custom', path: ['cashAccountId'], message: 'Give creditAccountId only' });

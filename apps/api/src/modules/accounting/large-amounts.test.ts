@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { decimal, numberToDecimal } from '../../utils/decimal.js';
+import { AssetSchema } from '../assets-tax-payroll-projects/routes.js';
 
 /**
  * Gap G-14: a JSON number holds ~15-16 significant digits, so amounts in the hundreds of
@@ -104,5 +105,18 @@ describe.skipIf(!integrationEnabled)('a journal of large LBP amounts', () => {
     const detail = await call(app, 'GET', `/entities/${T.entityId}/ar-invoices/${created.body.id}`, { token: admin });
     expect(detail.body.total).toBe('123456789012345.6000');
     expect(detail.body.lines[0]).toMatchObject({ unitPrice: '123456789012.3456', lineTotal: '123456789012345.6000' });
+  });
+});
+
+describe('amounts compared as amounts, not as text', () => {
+  const asset = (acquisitionCost: unknown, residualValue: unknown) => AssetSchema.safeParse({
+    categoryId: randomUUID(), assetNumber: 'A-1', name: 'Van', acquisitionDate: '2026-12-01', inServiceDate: '2026-12-01',
+    acquisitionCost, residualValue, idempotencyKey: 'k',
+  });
+
+  it('takes a residual of 900 on a cost of 1000 ("900" > "1000" as text)', () => {
+    expect(asset('1000', '900').success).toBe(true);
+    expect(asset('1000', '1000.0001').error?.issues[0]?.message).toBe('The residual value cannot be more than the cost');
+    expect(asset(1000, 900).success).toBe(true);
   });
 });

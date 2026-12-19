@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -20,7 +21,7 @@ import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 export const BUDGET_ACCOUNT_TYPES: readonly string[] = ['REVENUE', 'EXPENSE'];
 
-export type BudgetLineInput = { accountId: string; periodId?: string | null | undefined; amount: number };
+export type BudgetLineInput = { accountId: string; periodId?: string | null | undefined; amount: number | string };
 
 /** Why the lines can't be a budget: an account twice for a period, or both for the year and for a period. */
 export function budgetLinesProblem(lines: BudgetLineInput[]): RefusalBody | null {
@@ -67,7 +68,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const LinesSchema = z.array(z.object({
   accountId: z.string().uuid(),
   periodId: z.string().uuid().nullable().optional(),
-  amount: z.number().min(0).max(1e13),
+  amount: decimal('nonnegative'),
 })).max(5000);
 
 const BudgetSchema = z.object({

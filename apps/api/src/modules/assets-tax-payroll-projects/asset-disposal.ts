@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -22,7 +23,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const DisposalSchema = z.object({
   disposalDate: dateSchema,
   /** What the asset was sold for; zero for a write-off. */
-  proceeds: z.number().min(0).max(1e13).default(0),
+  proceeds: decimal('nonnegative').default('0'),
   /** Where the proceeds went (the bank, a receivable). Needed when there are proceeds. */
   proceedsAccountId: z.string().uuid().optional(),
 });

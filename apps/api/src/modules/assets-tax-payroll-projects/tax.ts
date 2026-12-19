@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -14,7 +15,8 @@ import { foreignRecordProblem, taxCodeDateProblem } from '../../services/company
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
-const amount = z.number().finite().max(1e15);
+// Decimal strings kept exact, or JSON numbers as before (gap G-14).
+const amount = decimal;
 
 const TaxTransactionSchema = z.object({
   taxCodeId: z.string().uuid(),
@@ -22,8 +24,8 @@ const TaxTransactionSchema = z.object({
   documentType: z.enum(['SALE', 'PURCHASE', 'PAYMENT', 'ADJUSTMENT']),
   documentId: z.string().uuid().optional(),
   documentNumber: z.string().trim().max(100).optional(),
-  taxableAmount: amount,
-  taxAmount: amount.min(0),
+  taxableAmount: amount(),
+  taxAmount: amount('nonnegative'),
   direction: z.enum(['OUTPUT', 'INPUT', 'WHT']),
   idempotencyKey: z.string().min(1).max(255),
 });

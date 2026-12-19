@@ -55,11 +55,11 @@ describe('budget requests', () => {
     const form = { name: ' Plan ', fiscalYearId: 'fy', version: '', lines: [{ accountId: 'a', amount: '1200.5' }] };
     await createBudget('tok', 'e1', form, fetcher);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/budgets', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ name: 'Plan', fiscalYearId: 'fy', version: '1', lines: [{ accountId: 'a', amount: 1200.5 }] }),
+      method: 'POST', body: JSON.stringify({ name: 'Plan', fiscalYearId: 'fy', version: '1', lines: [{ accountId: 'a', amount: '1200.5' }] }),
     }));
     await replaceBudgetLines('tok', 'e1', 'b1', form, fetcher);
     expect(fetcher).toHaveBeenLastCalledWith('/api/v1/entities/e1/budgets/b1/lines', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ lines: [{ accountId: 'a', amount: 1200.5 }] }),
+      method: 'PUT', body: JSON.stringify({ lines: [{ accountId: 'a', amount: '1200.5' }] }),
     }));
     const refused = vi.fn(async () => reply(403, { error: 'You prepared or last edited this budget, so someone else must approve it' }));
     await expect(approveBudget('tok', 'e1', 'b1', refused)).rejects.toThrow('someone else must approve it');

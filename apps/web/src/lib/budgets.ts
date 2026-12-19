@@ -7,6 +7,7 @@
  */
 
 import { readApiError } from './api-error';
+import { typedAmount } from './amounts';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -128,7 +129,7 @@ export function budgetFormProblem(form: BudgetForm): { problem: BudgetProblem; l
   return null;
 }
 
-const requestLines = (form: BudgetForm) => form.lines.map((l) => ({ accountId: l.accountId, amount: Number(l.amount.trim()) }));
+const requestLines = (form: BudgetForm) => form.lines.map((l) => ({ accountId: l.accountId, amount: typedAmount(l.amount) }));
 
 export const createBudget = (token: string | null, entityId: string, form: BudgetForm, fetcher: Fetch = fetch) =>
   send<BudgetDetail>(fetcher, `${base(entityId)}/budgets`, 'POST', token, {
