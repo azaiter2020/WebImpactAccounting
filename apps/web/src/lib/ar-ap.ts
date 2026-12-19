@@ -67,7 +67,8 @@ export type InvoiceDetail = Invoice & {
     goodsReceiptId?: string; goodsReceiptNumber?: string | null;
     /** A customer invoice line billing a sales order line. */
     salesOrderLineId?: string; salesOrderNumber?: string | null }>;
-  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string }>;
+  /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
+  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' }>;
 };
 
 export type Settlement = {

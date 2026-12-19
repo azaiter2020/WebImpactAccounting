@@ -31,11 +31,13 @@ const SHAPE = {
     invoice: 'ar_invoice', party: 'customer', partyColumn: 'customer_id', lineAccount: 'revenue_account_id',
     settlement: 'ar_receipt', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id',
     number: 'receipt_number', date: 'receipt_date', read: 'ar.invoice.read',
+    settlementType: 'RECEIPT', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation',
   },
   ap: {
     invoice: 'ap_invoice', party: 'supplier', partyColumn: 'supplier_id', lineAccount: 'expense_account_id',
     settlement: 'ap_payment', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id',
     number: 'payment_number', date: 'payment_date', read: 'ap.invoice.read',
+    settlementType: 'PAYMENT', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation',
   },
 } as const;
 
@@ -246,9 +248,17 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
           [id]
         )).rows;
         const settlements = (await fastify.pg.query(
-          `SELECT d.id, d.${s.number} AS number, d.${s.date} AS date, a.amount, a.settled_func, a.realized_fx
-           FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
-           WHERE a.invoice_id = $1 ORDER BY d.${s.date}, d.created_at`,
+          `SELECT * FROM (
+             SELECT d.id, d.${s.number} AS number, COALESCE(a.applied_on, d.${s.date}) AS date, a.amount, a.settled_func, a.realized_fx,
+                    '${s.settlementType}' AS type, a.allocated_at AS at
+             FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
+             WHERE a.invoice_id = $1
+             UNION ALL
+             -- A credit note left on the account and used on this invoice later.
+             SELECT c.id, c.credit_number, a.applied_on, a.amount, a.settled_func, a.realized_fx, 'CREDIT_NOTE', a.created_at
+             FROM ${s.creditAllocation} a JOIN ${s.credit} c ON c.id = a.credit_note_id
+             WHERE a.invoice_id = $1
+           ) x ORDER BY x.date, x.at`,
           [id]
         )).rows;
         return {
@@ -260,7 +270,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
             ...(l.sales_order_line_id ? { salesOrderLineId: l.sales_order_line_id, salesOrderNumber: l.sales_order_number } : {}),
           })),
           settlements: settlements.map((d: any) => ({
-            id: d.id, number: d.number, date: day(d.date), amount: text(d.amount), settledFunc: text(d.settled_func), realizedFx: text(d.realized_fx),
+            id: d.id, number: d.number, date: day(d.date), amount: text(d.amount), settledFunc: text(d.settled_func), realizedFx: text(d.realized_fx), type: d.type,
           })),
         };
       }

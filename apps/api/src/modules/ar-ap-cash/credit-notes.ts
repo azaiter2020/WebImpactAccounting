@@ -30,6 +30,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
 import { invoiceFunctional } from './document-fx.js';
+import { settledSql } from './applications.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 
 type Kind = 'ar' | 'ap';
@@ -50,8 +51,8 @@ export const CREDIT_SHAPE = {
 /** SQL: the functional amount already taken off invoice `i` by allocations and posted credit notes. */
 export function settledFuncSql(kind: Kind, invoice = 'i'): string {
   const s = CREDIT_SHAPE[kind];
-  return `(COALESCE((SELECT SUM(a.settled_func) FROM ${s.allocation} a WHERE a.invoice_id = ${invoice}.id), 0)
-    + COALESCE((SELECT SUM(c.applied_func) FROM ${s.table} c WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED'), 0))`;
+  void s;
+  return settledSql(kind, invoice);
 }
 
 /** SQL: what invoice `i` can still be credited, its total less its posted credit notes. */
@@ -131,7 +132,10 @@ function creditOut(row: any) {
     totalFunc: row.total_func === null ? null : String(row.total_func),
     /** Posted: the part taken off the invoice, and the credit left on the account. */
     applied: row.applied_amount === null || row.applied_amount === undefined ? null : String(row.applied_amount),
-    leftOnAccount: row.applied_amount === null || row.applied_amount === undefined ? null : Money.toString(Money.sub(row.total_amount, row.applied_amount)),
+    leftOnAccount: row.applied_amount === null || row.applied_amount === undefined ? null
+      : Money.toString(Money.sub(Money.sub(row.total_amount, row.applied_amount), row.used_later ?? 0)),
+    /** Of what was left on the account, used on other invoices since. */
+    usedLater: row.used_later === undefined ? null : Money.toString(Money.fromString(String(row.used_later))),
     status: row.status,
     journalId: row.journal_id,
     createdBy: row.created_by,
@@ -157,7 +161,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
   const readOne = async (kind: Kind, entityId: string, id: string) => {
     const s = CREDIT_SHAPE[kind];
     const header = (await fastify.pg.query(
-      `SELECT c.*, i.invoice_number, p.name AS party_name FROM ${s.table} c
+      `SELECT c.*, i.invoice_number, p.name AS party_name,
+              (SELECT COALESCE(SUM(a.amount), 0) FROM ${s.table}_allocation a WHERE a.credit_note_id = c.id)::text AS used_later
+       FROM ${s.table} c
        JOIN ${s.invoice} i ON i.id = c.invoice_id JOIN ${s.party} p ON p.id = c.${s.partyColumn}
        WHERE c.id = $1 AND c.legal_entity_id = $2`,
       [id, entityId]
@@ -348,7 +354,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       if (query.invoiceId) { params.push(query.invoiceId); where.push(`c.invoice_id = $${params.length}`); }
       if (query.partyId) { params.push(query.partyId); where.push(`c.${s.partyColumn} = $${params.length}`); }
       const rows = (await fastify.pg.query(
-        `SELECT c.*, i.invoice_number, p.name AS party_name FROM ${s.table} c
+        `SELECT c.*, i.invoice_number, p.name AS party_name,
+              (SELECT COALESCE(SUM(a.amount), 0) FROM ${s.table}_allocation a WHERE a.credit_note_id = c.id)::text AS used_later
+       FROM ${s.table} c
          JOIN ${s.invoice} i ON i.id = c.invoice_id JOIN ${s.party} p ON p.id = c.${s.partyColumn}
          WHERE ${where.join(' AND ')} ORDER BY c.credit_date DESC, c.created_at DESC LIMIT 500`,
         params

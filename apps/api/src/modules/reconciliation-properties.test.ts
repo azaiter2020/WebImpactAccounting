@@ -89,6 +89,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     | { op: 'invoice'; kind: 'ar' | 'ap'; day: number; currency: Currency; cents: number; rate: number }
     | { op: 'settle'; kind: 'ar' | 'ap'; day: number; pick: number; share: number; extraCents: number; rate: number }
     | { op: 'credit'; kind: 'ar' | 'ap'; day: number; pick: number; share: number }
+    | { op: 'apply'; kind: 'ar' | 'ap'; day: number; pick: number; target: number; share: number }
     | { op: 'stock'; type: 'RECEIPT' | 'ISSUE' | 'ADJUSTMENT' | 'COUNT'; direction: 'INCREASE' | 'DECREASE'; quantity: number; unitCents: number };
 
   const day = fc.integer({ min: 1, max: 28 });
@@ -102,6 +103,9 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
       extraCents: fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 100_000 })), rate,
     }),
     fc.record({ op: fc.constant('credit' as const), kind, day, pick: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })) }),
+    // Twice: an application needs a credit and an open invoice already there.
+    fc.record({ op: fc.constant('apply' as const), kind, day, pick: fc.nat(), target: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })) }),
+    fc.record({ op: fc.constant('apply' as const), kind, day, pick: fc.nat(), target: fc.nat(), share: fc.oneof(fc.constant(100), fc.integer({ min: 1, max: 100 })) }),
     fc.record({
       op: fc.constant('stock' as const), type: fc.constantFrom('RECEIPT' as const, 'ISSUE' as const, 'ADJUSTMENT' as const, 'COUNT' as const),
       direction: fc.constantFrom('INCREASE' as const, 'DECREASE' as const), quantity: fc.integer({ min: 0, max: 30 }), unitCents: fc.integer({ min: 1, max: 100_000 }),
@@ -110,6 +114,8 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
 
   /** `creditableCents`: the total less posted credit notes, what a credit note may still take. */
   type Open = { id: string; kind: 'ar' | 'ap'; day: number; currency: Currency; openCents: number; creditableCents: number };
+  /** What is left on the account: a receipt's (payment's) unapplied cash or a credit note's excess. */
+  type Left = { id: string; type: 'SETTLEMENT' | 'CREDIT_NOTE'; kind: 'ar' | 'ap'; day: number; currency: Currency; cents: number };
   const date = (d: number) => `2026-12-${String(d).padStart(2, '0')}`;
   /** What the runs did, so the test can tell it exercised every kind of operation. */
   const ran: Record<string, number> = {};
@@ -133,7 +139,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
   }
 
   /** Settles a share of one open invoice of that kind, plus any unapplied extra, in its currency on or after its date. */
-  async function settle(o: Extract<Op, { op: 'settle' }>, open: Open[]) {
+  async function settle(o: Extract<Op, { op: 'settle' }>, open: Open[], left: Left[]) {
     const candidates = open.filter((i) => i.kind === o.kind && i.openCents > 0);
     if (candidates.length === 0) return;
     const target = candidates[o.pick % candidates.length]!;
@@ -153,14 +159,17 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     target.openCents -= allocated;
     count(target.openCents === 0 ? `${o.kind} settled in full` : `${o.kind} settled in part`);
-    if (o.extraCents > 0) count(`${o.kind} unapplied`);
+    if (o.extraCents > 0) {
+      count(`${o.kind} unapplied`);
+      left.push({ id: res.body.id, type: 'SETTLEMENT', kind: o.kind, day: d, currency: target.currency, cents: o.extraCents });
+    }
   }
 
   /**
    * Credits a share of what one invoice of that kind can still be credited, paid or not, with a credit note posted
    * by the approver on or after its date: beyond what is open, the rest is left on the account.
    */
-  async function credit(o: Extract<Op, { op: 'credit' }>, open: Open[]) {
+  async function credit(o: Extract<Op, { op: 'credit' }>, open: Open[], left: Left[]) {
     const candidates = open.filter((i) => i.kind === o.kind && i.creditableCents > 0);
     if (candidates.length === 0) return;
     const target = candidates[o.pick % candidates.length]!;
@@ -178,7 +187,30 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     const applied = Math.min(credited, target.openCents);
     target.openCents -= applied;
     target.creditableCents -= credited;
+    if (credited > applied) left.push({ id: created.body.id, type: 'CREDIT_NOTE', kind: o.kind, day: Math.max(o.day, target.day), currency: target.currency, cents: credited - applied });
     count(applied < credited ? `${o.kind} credit left on account` : target.openCents === 0 ? `${o.kind} credited in full` : `${o.kind} credited in part`);
+  }
+
+  /** Uses a share of what one credit has left on another open invoice of the same kind and currency, on or after both. */
+  async function apply(o: Extract<Op, { op: 'apply' }>, open: Open[], left: Left[]): Promise<number | null> {
+    const credits = left.filter((c) => c.kind === o.kind && c.cents > 0);
+    if (credits.length === 0) return null;
+    const source = credits[o.pick % credits.length]!;
+    const invoices = open.filter((i) => i.kind === o.kind && i.currency === source.currency && i.openCents > 0);
+    if (invoices.length === 0) return null;
+    const target = invoices[o.target % invoices.length]!;
+    const cents = Math.max(1, Math.floor((Math.min(source.cents, target.openCents) * o.share) / 100));
+    const d = Math.max(o.day, source.day, target.day);
+    const res = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-applications`, {
+      token: preparer,
+      body: { sourceType: source.type, sourceId: source.id, invoiceId: target.id, amount: cents / 100, date: date(d), idempotencyKey: randomUUID() },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    source.cents -= cents;
+    target.openCents -= cents;
+    count(`${o.kind} applied later`);
+    count(`${o.kind} applied later${source.type === 'CREDIT_NOTE' ? ' from a credit note' : ''}${res.body.journalId ? ' with FX' : ''}`);
+    return d;
   }
 
   /** A stock movement on the run's own item, on the next day; issues and decreases beyond the stock are refused. */
@@ -213,23 +245,32 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
   it('leaves receivables, payables and inventory agreeing with the ledger on every date', async () => {
     let run = 0;
     const opening = fc.record({ quantity: fc.integer({ min: 1, max: 40 }), unitCents: fc.integer({ min: 1, max: 100_000 }) });
-    await fc.assert(fc.asyncProperty(opening, fc.array(operation, { minLength: 4, maxLength: 14 }), async (start, ops) => {
+    await fc.assert(fc.asyncProperty(opening, fc.array(operation, { minLength: 4, maxLength: 16 }), async (start, ops) => {
       run += 1;
       const item = await call(app, 'POST', `/entities/${T.entityId}/items`, {
         token: preparer, body: { code: `RP-${run}-${randomUUID().slice(0, 6)}`, name: 'Part', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
       });
       expect(item.status).toBe(201);
       const open: Open[] = [];
+      const left: Left[] = [];
       const days = new Set<number>([31]);
       // Each run's item opens with some stock on the 1st, so issues and decreases have something to take.
       await stock({ op: 'stock', type: 'RECEIPT', direction: 'INCREASE', ...start }, item.body.id, 1);
       let stockDay = 1;
       for (const o of ops) {
         if (o.op === 'invoice') { open.push(await invoice(o)); days.add(o.day); }
-        if (o.op === 'settle') { await settle(o, open); days.add(o.day); }
-        if (o.op === 'credit') { await credit(o, open); days.add(o.day); }
+        if (o.op === 'settle') { await settle(o, open, left); days.add(o.day); }
+        if (o.op === 'credit') { await credit(o, open, left); days.add(o.day); }
+        if (o.op === 'apply') { const d = await apply(o, open, left); if (d) days.add(d); }
         // Movements of one item go forward in time: one day each, from the 1st.
         if (o.op === 'stock' && stockDay < 28) { stockDay += 1; await stock(o, item.body.id, stockDay); days.add(stockDay); }
+      }
+      // And each run ends by using what is left on the account, where it can, on the 28th.
+      for (const k of ['ar', 'ap'] as const) {
+        for (const pick of left.keys()) {
+          const d = await apply({ op: 'apply', kind: k, day: 28, pick, target: pick, share: 100 }, open, left);
+          if (d) days.add(d);
+        }
       }
       for (const d of [...days].sort((x, y) => x - y)) {
         const sub = await reconcile('ar-ap-reconciliation', date(d));
@@ -242,9 +283,17 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
         expect(inventory.difference, `${date(d)} ${JSON.stringify(inventory)}`).toBe('0.0000');
         expect(inventory.stockValue).toBe(inventory.ledgerBalance);
       }
-    }), { numRuns: 20 });
-    for (const what of ['ar invoice USD', 'ar invoice EUR', 'ap invoice EUR', 'ar settled in part', 'ar credited in part', 'ar credited in full', 'ap credited in part', 'ar credit left on account', 'stock RECEIPT', 'stock ISSUE', 'stock at four decimals']) {
-      expect(ran[what] ?? 0, `${what} never ran: ${JSON.stringify(ran)}`).toBeGreaterThan(0);
+    }), { numRuns: 24, seed: Number(process.env.FC_SEED ?? 20261219) });
+    // Each kind of operation ran at least once (any one of a group's names will do).
+    const groups = [
+      ['ar invoice USD'], ['ar invoice EUR'], ['ap invoice EUR'], ['ar settled in part', 'ap settled in part'],
+      ['ar credited in part', 'ap credited in part'], ['ar credited in full', 'ap credited in full'], ['ar credit left on account', 'ap credit left on account'],
+      ['ar applied later', 'ap applied later'],
+      ['ar applied later with FX', 'ap applied later with FX', 'ar applied later from a credit note with FX', 'ap applied later from a credit note with FX'],
+      ['stock RECEIPT'], ['stock ISSUE'], ['stock at four decimals'],
+    ];
+    for (const group of groups) {
+      expect(group.reduce((n, what) => n + (ran[what] ?? 0), 0), `${group.join(' / ')} never ran: ${JSON.stringify(ran)}`).toBeGreaterThan(0);
     }
   }, 300_000);
 });

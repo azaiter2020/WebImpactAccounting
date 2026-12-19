@@ -5,6 +5,7 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { appliedBySql } from './applications.js';
 
 /**
  * A customer's or supplier's statement for a date range, in one currency:
@@ -156,13 +157,9 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
              AND status = 'POSTED' AND credit_date BETWEEN $4::date AND $5::date`,
           args
         )).rows;
-        // What each invoice still had open on the last day: allocations count from their receipt's or payment's date.
+        // What each invoice still had open on the last day: allocations count from their receipt's or payment's date, or the day applied.
         const open = (await fastify.pg.query(
-          `SELECT i.due_date, i.total_amount - COALESCE((
-              SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
-              WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $4::date), 0)
-            - COALESCE((SELECT SUM(c.applied_amount) FROM ${s.credit} c
-              WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $4::date), 0) AS open
+          `SELECT i.due_date, i.total_amount - ${appliedBySql(side === 'customer' ? 'ar' : 'ap', 'i', '$4::date')} AS open
            FROM ${s.invoice} i WHERE i.${s.partyColumn} = $1 AND i.legal_entity_id = $2 AND i.currency = $3
              AND i.status <> 'DRAFT' AND i.invoice_date <= $4::date`,
           [partyId, entityId, currency, to]

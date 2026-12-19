@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { CreditNotesPanel } from './CreditNotesPanel';
+import { ApplyCreditsPanel } from './ApplyCreditsPanel';
 import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
@@ -43,6 +44,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const allowed = {
     create: can(access, kind === 'ar' ? 'createArInvoice' : 'createApInvoice'),
     post: can(access, kind === 'ar' ? 'postArInvoice' : 'postApInvoice'),
+    apply: can(access, kind === 'ar' ? 'createReceipt' : 'createPayment'),
   };
   const [baseCurrency, setBaseCurrency] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
@@ -455,12 +457,15 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 <ul>
                   {selected.settlements.map((s) => (
                     <li key={s.id}>
-                      {tr(`inv.${kind}.settlementLine`, { date: s.date, number: s.number, amount: formatAmount(s.amount), currency: selected.currency })}
+                      {tr(s.type === 'CREDIT_NOTE' ? 'inv.creditUsedLine' : `inv.${kind}.settlementLine`, { date: s.date, number: s.number, amount: formatAmount(s.amount), currency: selected.currency })}
                       {Number(s.realizedFx) !== 0 && tr(Number(s.realizedFx) > 0 ? 'inv.realizedGain' : 'inv.realizedLoss', { amount: formatAmount(s.realizedFx.replace('-', '')), currency: baseCurrency })}
                     </li>
                   ))}
                 </ul>
               </>
+            )}
+            {entityId && allowed.apply && selected.status === 'POSTED' && (
+              <ApplyCreditsPanel kind={kind} token={token} entityId={entityId} invoice={selected} onApplied={async () => { await reload(); await open(selected.id); }} />
             )}
             {entityId && selected.status !== 'DRAFT' && (
               <CreditNotesPanel kind={kind} token={token} entityId={entityId} invoice={selected} accounts={lineAccounts} userId={userId}
