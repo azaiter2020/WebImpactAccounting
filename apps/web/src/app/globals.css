@@ -1069,3 +1069,10 @@ fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 /* One cash or bank account's receipts and payments, under the accounts table. */
 .cash-activity { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); display: grid; gap: 12px; }
 .cash-activity h3 { margin: 0; }
+
+/* Bank reconciliation: the statement form and the match cell of a statement line. */
+.statement-form { display: grid; gap: 12px; margin-bottom: 16px; }
+.statement-form .table-wrap input { width: 100%; min-width: 0; }
+.match-cell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.match-cell select { max-width: 340px; }
+.statement-form > .button { justify-self: start; }

@@ -1,0 +1,302 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
+import { z } from 'zod';
+import { Money } from '@impact-erp/domain';
+import { requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { parseRequest } from '../../utils/request-validation.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { refusal } from '../../utils/refusal.js';
+import { Refusal } from './document-posting.js';
+
+/**
+ * Bank statements, entered for one cash or bank account, and each statement
+ * line matched to the receipt, payment or transfer it shows. What is left
+ * unmatched on either side is what the bank and the books disagree on. A
+ * match is the same account and the same amount, signed (money in positive);
+ * the dates may differ, as the bank clears later than the books record.
+ * Registered inside arApCashRoutes, so its authentication hook applies.
+ */
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const StatementSchema = z.object({
+  cashAccountId: z.string().uuid(),
+  statementDate: day,
+  openingBalance: z.number(),
+  closingBalance: z.number(),
+  reference: z.string().trim().max(255).optional(),
+  lines: z.array(z.object({
+    date: day,
+    description: z.string().trim().max(1000).optional(),
+    reference: z.string().trim().max(255).optional(),
+    /** Money in positive, money out negative, as the bank shows it. */
+    amount: z.number().refine((n) => n !== 0, 'A statement line moves some money'),
+  })).min(1).max(1000),
+  importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
+  idempotencyKey: z.string().min(1).max(255),
+});
+const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer']), id: z.string().uuid() });
+const EntityParams = z.object({ entityId: z.string().uuid() });
+const StatementParams = z.object({ entityId: z.string().uuid(), statementId: z.string().uuid() });
+const LineParams = z.object({ entityId: z.string().uuid(), lineId: z.string().uuid() });
+
+const dayOf = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+const amount = (v: unknown) => Money.toString(Money.round(String(v)));
+
+type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+type BookRow = { kind: BookMovement['kind']; id: string; number: string; date: unknown; signed: string; party: string; reference: string | null; line_id: string | null };
+type BookMovement = {
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out'; id: string; number: string; date: string;
+  amount: string; partyName: string; reference: string | null; matchedLineId: string | null;
+};
+
+/**
+ * The account's receipts, payments and transfers, signed (money in positive),
+ * with the statement line that matched each (null while unmatched).
+ */
+async function bookMovements(db: Db, entityId: string, cashAccountId: string, through: string | null): Promise<BookMovement[]> {
+  const rows = (await db.query(
+    `SELECT * FROM (
+       SELECT 'receipt' AS kind, d.id, d.receipt_number AS number, d.receipt_date AS date, d.amount AS signed, p.name AS party,
+              d.reference, (SELECT b.id FROM bank_statement_line b WHERE b.matched_receipt_id = d.id) AS line_id
+       FROM ar_receipt d JOIN customer p ON p.id = d.customer_id
+       WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'
+       UNION ALL
+       SELECT 'payment', d.id, d.payment_number, d.payment_date, -d.amount, p.name, d.reference,
+              (SELECT b.id FROM bank_statement_line b WHERE b.matched_payment_id = d.id)
+       FROM ap_payment d JOIN supplier p ON p.id = d.supplier_id
+       WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'
+       UNION ALL
+       SELECT CASE WHEN t.cash_account_id = $1 THEN 'transfer_out' ELSE 'transfer_in' END, t.id, t.transaction_number, t.transaction_date,
+              CASE WHEN t.cash_account_id = $1 THEN -t.amount ELSE t.amount END, c.code || ' ' || c.name, t.reference,
+              (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
+       FROM cash_transaction t
+       JOIN cash_account c ON c.id = CASE WHEN t.cash_account_id = $1 THEN t.counter_cash_account_id ELSE t.cash_account_id END
+       WHERE (t.cash_account_id = $1 OR t.counter_cash_account_id = $1) AND t.legal_entity_id = $2 AND t.transaction_type = 'TRANSFER'
+     ) m
+     WHERE $3::date IS NULL OR date <= $3::date
+     ORDER BY date, number`,
+    [cashAccountId, entityId, through]
+  )).rows as BookRow[];
+  return rows.map((r) => ({
+    kind: r.kind, id: r.id, number: r.number, date: dayOf(r.date), amount: amount(r.signed), partyName: r.party,
+    reference: r.reference ?? null, matchedLineId: r.line_id ?? null,
+  }));
+}
+
+/**
+ * For each unmatched line, an unmatched book movement of the same signed
+ * amount, the one closest in date, each offered to one line only. Only an
+ * offer: the user matches.
+ */
+export function suggestMatches(
+  lines: Array<{ id: string; date: string; amount: string; matched: boolean }>,
+  book: Array<{ kind: string; id: string; date: string; amount: string; matchedLineId: string | null }>,
+): Map<string, { kind: string; id: string }> {
+  const offered = new Map<string, { kind: string; id: string }>();
+  const taken = new Set<string>();
+  const distance = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b));
+  for (const line of lines) {
+    if (line.matched) continue;
+    const candidates = book
+      .filter((m) => !m.matchedLineId && !taken.has(`${m.kind}:${m.id}`) && Money.eq(m.amount, line.amount))
+      .sort((a, b) => distance(a.date, line.date) - distance(b.date, line.date) || a.date.localeCompare(b.date));
+    const best = candidates[0];
+    if (best) {
+      taken.add(`${best.kind}:${best.id}`);
+      offered.set(line.id, { kind: best.kind, id: best.id });
+    }
+  }
+  return offered;
+}
+
+export async function bankReconciliationRoutes(fastify: FastifyInstance) {
+  const guard = { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] };
+
+  // Enter a statement: its lines must take the opening balance to the closing one.
+  fastify.post('/entities/:entityId/bank-statements', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId } = parseRequest(EntityParams, request.params, 'params');
+    const body = parseRequest(StatementSchema, request.body);
+    const movement = Money.sum(body.lines.map((l) => Money.round(l.amount)));
+    const expected = Money.add(Money.round(body.openingBalance), movement);
+    if (!Money.eq(expected, Money.round(body.closingBalance))) {
+      return reply.code(400).send(refusal('statement_not_balanced',
+        `The lines take the opening balance to ${Money.toString(expected)}, not to the closing balance ${Money.toString(Money.round(body.closingBalance))}`,
+        { expected: Money.toString(expected), closing: Money.toString(Money.round(body.closingBalance)) }));
+    }
+    const late = body.lines.find((l) => l.date > body.statementDate);
+    if (late) {
+      return reply.code(400).send(refusal('statement_line_after_date', `A line is dated ${late.date}, after the statement date ${body.statementDate}`,
+        { day: late.date, statementDate: body.statementDate }));
+    }
+    try {
+      const result = await fastify.pg.transaction(async (client: PoolClient) => {
+        await lockIdempotencyKey(client, 'bank_statement', entityId, body.idempotencyKey);
+        const existing = (await client.query('SELECT id FROM bank_statement WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
+        if (existing) return { status: 200, body: { id: existing.id } };
+        const account = (await client.query('SELECT id, code FROM cash_account WHERE id = $1 AND legal_entity_id = $2', [body.cashAccountId, entityId])).rows[0];
+        if (!account) throw new Refusal(404, refusal('cash_account_not_found', 'Cash account not found'));
+        const statement = (await client.query(
+          `INSERT INTO bank_statement (tenant_id, legal_entity_id, cash_account_id, statement_date, opening_balance, closing_balance,
+             import_format, source_reference, created_by, idempotency_key)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+          [request.tenantContext!.tenantId, entityId, account.id, body.statementDate, Money.toString(Money.round(body.openingBalance)),
+            Money.toString(Money.round(body.closingBalance)), body.importFormat, body.reference || null, request.tenantContext!.userId, body.idempotencyKey]
+        )).rows[0];
+        for (const [index, line] of body.lines.entries()) {
+          await client.query(
+            `INSERT INTO bank_statement_line (statement_id, cash_account_id, line_number, transaction_date, description, reference, amount)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [statement.id, account.id, index + 1, line.date, line.description || null, line.reference || null, Money.toString(Money.round(line.amount))]
+          );
+        }
+        return { status: 201, body: { id: statement.id } };
+      });
+      return reply.code(result.status).send(result.body);
+    } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      if ((error as { code?: string }).code === '23505') {
+        return reply.code(409).send(refusal('statement_already_entered', `A statement of this account dated ${body.statementDate} with that reference is already entered`,
+          { statementDate: body.statementDate }));
+      }
+      throw error;
+    }
+  });
+
+  // Statements, newest first, with how many of their lines are matched.
+  fastify.get('/entities/:entityId/bank-statements', guard, async (request: FastifyRequest) => {
+    const { entityId } = parseRequest(EntityParams, request.params, 'params');
+    const { cashAccountId } = parseRequest(z.object({ cashAccountId: z.string().uuid().optional() }), request.query ?? {}, 'query');
+    const rows = (await fastify.pg.query(
+      `SELECT s.id, s.statement_date, s.opening_balance, s.closing_balance, s.source_reference, s.created_at,
+              c.id AS account_id, c.code, c.name, c.currency,
+              (SELECT COUNT(*) FROM bank_statement_line l WHERE l.statement_id = s.id)::int AS line_count,
+              (SELECT COUNT(*) FROM bank_statement_line l WHERE l.statement_id = s.id AND l.status = 'MATCHED')::int AS matched_count
+       FROM bank_statement s JOIN cash_account c ON c.id = s.cash_account_id
+       WHERE s.legal_entity_id = $1 AND ($2::uuid IS NULL OR s.cash_account_id = $2)
+       ORDER BY s.statement_date DESC, s.created_at DESC LIMIT 100`,
+      [entityId, cashAccountId ?? null]
+    )).rows;
+    return {
+      statements: rows.map((r) => ({
+        id: r.id, statementDate: dayOf(r.statement_date), openingBalance: amount(r.opening_balance), closingBalance: amount(r.closing_balance),
+        reference: r.source_reference ?? null, lineCount: r.line_count, matchedCount: r.matched_count,
+        cashAccount: { id: r.account_id, code: r.code, name: r.name, currency: String(r.currency).trim() },
+        createdAt: new Date(r.created_at).toISOString(),
+      })),
+    };
+  });
+
+  // One statement: its lines with their matches, what the books hold that no line
+  // matches (up to the statement date), and a suggested match for each open line.
+  fastify.get('/entities/:entityId/bank-statements/:statementId', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, statementId } = parseRequest(StatementParams, request.params, 'params');
+    const statement = (await fastify.pg.query(
+      `SELECT s.*, c.code, c.name, c.currency FROM bank_statement s JOIN cash_account c ON c.id = s.cash_account_id
+       WHERE s.id = $1 AND s.legal_entity_id = $2`,
+      [statementId, entityId]
+    )).rows[0];
+    if (!statement) return reply.code(404).send(refusal('statement_not_found', 'Bank statement not found'));
+    const book = await bookMovements(fastify.pg, entityId, statement.cash_account_id, null);
+    const byLine = new Map(book.filter((m) => m.matchedLineId).map((m) => [m.matchedLineId!, m]));
+    const lines = (await fastify.pg.query(
+      `SELECT id, line_number, transaction_date, description, reference, amount, status FROM bank_statement_line
+       WHERE statement_id = $1 ORDER BY line_number`,
+      [statementId]
+    )).rows.map((l) => ({
+      id: l.id as string, lineNumber: l.line_number as number, date: dayOf(l.transaction_date), description: l.description ?? null,
+      reference: l.reference ?? null, amount: amount(l.amount), status: l.status as string,
+    }));
+    const statementDate = dayOf(statement.statement_date);
+    const open = book.filter((m) => !m.matchedLineId && m.date <= statementDate);
+    const suggestions = suggestMatches(lines.map((l) => ({ ...l, matched: l.status === 'MATCHED' })), open);
+    const describe = (m: BookMovement) => ({ kind: m.kind, id: m.id, number: m.number, date: m.date, amount: m.amount, partyName: m.partyName, reference: m.reference });
+    const unmatchedLines = lines.filter((l) => l.status !== 'MATCHED');
+    return {
+      id: statement.id,
+      cashAccount: { id: statement.cash_account_id, code: statement.code, name: statement.name, currency: String(statement.currency).trim() },
+      statementDate,
+      openingBalance: amount(statement.opening_balance),
+      closingBalance: amount(statement.closing_balance),
+      reference: statement.source_reference ?? null,
+      lines: lines.map((l) => {
+        const matched = byLine.get(l.id);
+        const offer = suggestions.get(l.id);
+        const offered = offer ? open.find((m) => m.kind === offer.kind && m.id === offer.id) : undefined;
+        return { ...l, match: matched ? describe(matched) : null, suggestion: offered ? describe(offered) : null };
+      }),
+      unmatchedBook: open.map(describe),
+      totals: {
+        unmatchedLines: Money.toString(Money.sum(unmatchedLines.map((l) => l.amount))),
+        unmatchedBook: Money.toString(Money.sum(open.map((m) => m.amount))),
+      },
+    };
+  });
+
+  // Match one statement line to the receipt, payment or transfer it shows.
+  fastify.post('/entities/:entityId/bank-statement-lines/:lineId/match', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
+    const body = parseRequest(MatchSchema, request.body);
+    try {
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const line = (await client.query(
+          `SELECT l.id, l.line_number, l.amount, l.status, l.cash_account_id FROM bank_statement_line l JOIN bank_statement s ON s.id = l.statement_id
+           WHERE l.id = $1 AND s.legal_entity_id = $2 FOR UPDATE OF l`,
+          [lineId, entityId]
+        )).rows[0];
+        if (!line) throw new Refusal(404, refusal('statement_line_not_found', 'Statement line not found'));
+        if (line.status === 'MATCHED') throw new Refusal(409, refusal('statement_line_matched', `Line ${line.line_number} is already matched`, { line: line.line_number }));
+        const book = await bookMovements(client, entityId, line.cash_account_id, null);
+        const movement = book.find((m) => m.id === body.id && (body.kind === 'transfer' ? m.kind.startsWith('transfer') : m.kind === body.kind));
+        if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such receipt, payment or transfer on this account'));
+        if (movement.matchedLineId) throw new Refusal(409, refusal('book_entry_matched', `${movement.number} is already matched to a statement line`, { number: movement.number }));
+        if (!Money.eq(movement.amount, line.amount)) {
+          throw new Refusal(400, refusal('match_amount_differs', `Line ${line.line_number} is ${amount(line.amount)} and ${movement.number} is ${movement.amount}`,
+            { line: line.line_number, lineAmount: amount(line.amount), number: movement.number, amount: movement.amount }));
+        }
+        const column = body.kind === 'receipt' ? 'matched_receipt_id' : body.kind === 'payment' ? 'matched_payment_id' : 'matched_cash_transaction_id';
+        await client.query(
+          `UPDATE bank_statement_line SET ${column} = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
+          [lineId, body.id, request.tenantContext!.userId]
+        );
+        return { id: lineId, status: 'MATCHED', match: { kind: movement.kind, id: movement.id, number: movement.number } };
+      });
+      return reply.send(outcome);
+    } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      if ((error as { code?: string }).code === '23505') {
+        return reply.code(409).send(refusal('book_entry_matched', 'That entry was just matched to another statement line', { number: '' }));
+      }
+      throw error;
+    }
+  });
+
+  // Undo a match.
+  fastify.delete('/entities/:entityId/bank-statement-lines/:lineId/match', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
+    const updated = (await fastify.pg.query(
+      `UPDATE bank_statement_line l SET matched_receipt_id = NULL, matched_payment_id = NULL, matched_cash_transaction_id = NULL,
+              status = 'UNMATCHED', matched_by = NULL, matched_at = NULL
+       FROM bank_statement s WHERE s.id = l.statement_id AND l.id = $1 AND s.legal_entity_id = $2 RETURNING l.id`,
+      [lineId, entityId]
+    )).rows[0];
+    if (!updated) return reply.code(404).send(refusal('statement_line_not_found', 'Statement line not found'));
+    return { id: lineId, status: 'UNMATCHED' };
+  });
+
+  // Remove a statement entered by mistake, while none of its lines is matched.
+  fastify.delete('/entities/:entityId/bank-statements/:statementId', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, statementId } = parseRequest(StatementParams, request.params, 'params');
+    const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+      const found = (await client.query('SELECT id FROM bank_statement WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [statementId, entityId])).rows[0];
+      if (!found) return { status: 404, body: refusal('statement_not_found', 'Bank statement not found') };
+      const matched = (await client.query(`SELECT COUNT(*)::int AS n FROM bank_statement_line WHERE statement_id = $1 AND status = 'MATCHED'`, [statementId])).rows[0].n;
+      if (matched > 0) {
+        return { status: 409, body: refusal('statement_has_matches', `${matched} of its lines are matched: undo those matches first`, { matched }) };
+      }
+      await client.query('DELETE FROM bank_statement WHERE id = $1', [statementId]);
+      return { status: 204, body: null };
+    });
+    return outcome.status === 204 ? reply.code(204).send() : reply.code(outcome.status).send(outcome.body);
+  });
+}

@@ -33,6 +33,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/ar/orders': ['sales.order.read'],
   '/ap/orders': ['purchase.order.read'],
   '/cash': ['accounting.reconcile'],
+  '/cash/bank': ['accounting.reconcile'],
   '/inventory': ['inventory.item.read'],
   '/phase4': ['assets.asset.read', 'projects.project.read', 'tax.report.read', 'payroll.run.read', 'budget.read'],
   '/phase5': ['consolidation.group.read', 'integration.export.create', 'integration.import.create', 'integration.webhook.manage'],

@@ -1,0 +1,172 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { suggestMatches } from './bank-reconciliation.js';
+
+describe('suggested matches', () => {
+  it('offers each open line the unmatched entry of the same amount closest in date, each entry once', () => {
+    const offers = suggestMatches(
+      [
+        { id: 'l1', date: '2026-12-05', amount: '100.0000', matched: false },
+        { id: 'l2', date: '2026-12-20', amount: '100.0000', matched: false },
+        { id: 'l3', date: '2026-12-06', amount: '-30.0000', matched: false },
+        { id: 'l4', date: '2026-12-06', amount: '55.0000', matched: true },
+      ],
+      [
+        { kind: 'receipt', id: 'r-late', date: '2026-12-19', amount: '100.0000', matchedLineId: null },
+        { kind: 'receipt', id: 'r-early', date: '2026-12-04', amount: '100.0000', matchedLineId: null },
+        { kind: 'payment', id: 'p', date: '2026-12-01', amount: '30.0000', matchedLineId: null },
+        { kind: 'receipt', id: 'r-used', date: '2026-12-06', amount: '55.0000', matchedLineId: 'x' },
+      ],
+    );
+    expect(Object.fromEntries(offers)).toEqual({ l1: { kind: 'receipt', id: 'r-early' }, l2: { kind: 'receipt', id: 'r-late' } });
+  });
+});
+
+/**
+ * Bank statements matched to the books. The statement tables existed but
+ * nothing wrote them: there was no way to tell what the bank shows that the
+ * books do not, or the other way round.
+ */
+describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let admin: string;
+  let accountant: string;
+  let clerk: string;
+  const gl: Record<string, string> = {};
+  const cash: Record<string, string> = {};
+  let customer: string;
+  let supplier: string;
+  const doc: Record<string, string> = {};
+
+  const path = (rest: string) => `/entities/${T.entityId}/${rest}`;
+  const enter = (body: Record<string, unknown>, as = accountant) => call(app, 'POST', path('bank-statements'), {
+    token: as, body: { cashAccountId: cash.bank, statementDate: '2026-12-15', openingBalance: 0, idempotencyKey: randomUUID(), ...body },
+  });
+  const read = async (id: string) => (await call(app, 'GET', path(`bank-statements/${id}`), { token: accountant })).body;
+  const match = (lineId: string, body: Record<string, unknown>, as = accountant) => call(app, 'POST', path(`bank-statement-lines/${lineId}/match`), { token: as, body });
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('bank-rec');
+    admin = (await login(app, (await data.user('rec-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    accountant = (await login(app, (await data.user('rec-chief', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
+    clerk = (await login(app, (await data.user('rec-clerk', { tenant: T, role: 'ar_clerk' })).email)).accessToken;
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Rec') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [key, code, type, normal] of [
+      ['till', '1110', 'ASSET', 'DEBIT'], ['bank', '1120', 'ASSET', 'DEBIT'], ['receivable', '1200', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'],
+    ] as const) {
+      gl[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`,
+        [coa, code, type, normal]
+      )).rows[0].id;
+    }
+    for (const [key, type] of [['till', 'CASH'], ['bank', 'BANK']] as const) {
+      cash[key] = (await call(app, 'POST', path('cash-accounts'), {
+        token: admin, body: { code: key.toUpperCase(), name: key, accountType: type, currency: 'USD', glAccountId: gl[key] },
+      })).body.id;
+    }
+    customer = (await data.owner.query(
+      `INSERT INTO customer (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'C-1', 'Cedar Shop', $3) RETURNING id`,
+      [T.tenantId, T.entityId, gl.receivable]
+    )).rows[0].id;
+    supplier = (await data.owner.query(
+      `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'S-1', 'Olive Supply', $3) RETURNING id`,
+      [T.tenantId, T.entityId, gl.payable]
+    )).rows[0].id;
+    const post = async (route: string, body: Record<string, unknown>) => {
+      const made = await call(app, 'POST', path(route), { token: admin, body: { currency: 'USD', paymentMethod: 'BANK_TRANSFER', idempotencyKey: randomUUID(), allocations: [], ...body } });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    doc.r1 = await post('ar-receipts', { customerId: customer, cashAccountId: cash.bank, receiptNumber: 'R-1', receiptDate: '2026-12-02', amount: 500 });
+    doc.r2 = await post('ar-receipts', { customerId: customer, cashAccountId: cash.bank, receiptNumber: 'R-2', receiptDate: '2026-12-14', amount: 80 });
+    doc.p1 = await post('ap-payments', { supplierId: supplier, cashAccountId: cash.bank, paymentNumber: 'P-1', paymentDate: '2026-12-03', amount: 120 });
+    doc.rTill = await post('ar-receipts', { customerId: customer, cashAccountId: cash.till, receiptNumber: 'R-T', receiptDate: '2026-12-02', amount: 500 });
+    const transfer = await call(app, 'POST', path('cash-transfers'), {
+      token: admin, body: { fromAccountId: cash.till, toAccountId: cash.bank, transferNumber: 'TR-1', transferDate: '2026-12-04', amount: 200, idempotencyKey: randomUUID() },
+    });
+    expect(transfer.status, JSON.stringify(transfer.body)).toBe(201);
+    doc.t1 = transfer.body.id;
+    doc.late = await post('ar-receipts', { customerId: customer, cashAccountId: cash.bank, receiptNumber: 'R-LATE', receiptDate: '2026-12-20', amount: 9 });
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('takes a statement only when its lines lead from the opening to the closing balance', async () => {
+    const off = await enter({ closingBalance: 100, lines: [{ date: '2026-12-02', amount: 50 }] });
+    expect(off.status).toBe(400);
+    expect(off.body).toMatchObject({ code: 'statement_not_balanced', details: { expected: '50.0000', closing: '100.0000' } });
+    expect((await enter({ closingBalance: 50, lines: [{ date: '2026-12-16', amount: 50 }] })).body).toMatchObject({
+      code: 'statement_line_after_date', details: { day: '2026-12-16', statementDate: '2026-12-15' },
+    });
+    expect((await enter({ closingBalance: 0, lines: [{ date: '2026-12-02', amount: 0 }] })).status).toBe(400);
+    expect((await enter({ cashAccountId: randomUUID(), closingBalance: 50, lines: [{ date: '2026-12-02', amount: 50 }] })).status).toBe(404);
+    expect((await enter({ closingBalance: 50, lines: [{ date: '2026-12-02', amount: 50 }] }, clerk)).status).toBe(403);
+  });
+
+  it('matches lines to the receipts, payments and transfers they show, once each, and shows what is left on either side', async () => {
+    const key = randomUUID();
+    const made = await enter({
+      idempotencyKey: key, reference: 'DEC-1', closingBalance: 565,
+      lines: [
+        { date: '2026-12-03', description: 'Cedar Shop', reference: 'R-1', amount: 500 },
+        { date: '2026-12-04', description: 'Olive Supply', amount: -120 },
+        { date: '2026-12-05', description: 'Cash deposit', amount: 200 },
+        { date: '2026-12-10', description: 'Bank charges', amount: -15 },
+      ],
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await enter({ idempotencyKey: key, closingBalance: 565, lines: [{ date: '2026-12-03', amount: 565 }] })).body.id).toBe(made.body.id);
+
+    const before = await read(made.body.id);
+    expect(before).toMatchObject({ cashAccount: { code: 'BANK' }, statementDate: '2026-12-15', openingBalance: '0.0000', closingBalance: '565.0000', reference: 'DEC-1' });
+    expect(before.lines.map((l: { suggestion: { number: string } | null }) => l.suggestion?.number ?? null)).toEqual(['R-1', 'P-1', 'TR-1', null]);
+    // Up to the statement date only, and only this account's.
+    expect(before.unmatchedBook.map((m: { number: string }) => m.number)).toEqual(['R-1', 'P-1', 'TR-1', 'R-2']);
+    const [l1, l2, l3, l4] = before.lines.map((l: { id: string }) => l.id);
+
+    const wrongAmount = await match(l1, { kind: 'receipt', id: doc.r2 });
+    expect(wrongAmount.body).toMatchObject({ code: 'match_amount_differs', details: { line: 1, lineAmount: '500.0000', number: 'R-2', amount: '80.0000' } });
+    expect((await match(l1, { kind: 'receipt', id: doc.rTill })).body.code).toBe('book_entry_not_found');
+    expect((await match(l1, { kind: 'payment', id: doc.r1 })).body.code).toBe('book_entry_not_found');
+    expect((await match(l1, { kind: 'receipt', id: doc.r1 })).body).toMatchObject({ status: 'MATCHED', match: { kind: 'receipt', number: 'R-1' } });
+    expect((await match(l1, { kind: 'receipt', id: doc.r1 })).body.code).toBe('statement_line_matched');
+    expect((await match(l2, { kind: 'payment', id: doc.p1 })).status).toBe(200);
+    expect((await match(l3, { kind: 'transfer', id: doc.t1 })).body.match).toMatchObject({ kind: 'transfer_in', number: 'TR-1' });
+    expect((await match(l4, { kind: 'receipt', id: doc.r2 })).body.code).toBe('match_amount_differs');
+    expect((await match(l1, { kind: 'receipt', id: doc.r1 }, clerk)).status).toBe(403);
+
+    const after = await read(made.body.id);
+    expect(after.lines.map((l: { status: string }) => l.status)).toEqual(['MATCHED', 'MATCHED', 'MATCHED', 'UNMATCHED']);
+    expect(after.lines[2].match).toMatchObject({ kind: 'transfer_in', partyName: 'TILL till', amount: '200.0000' });
+    // Left over: the bank charges the books have not recorded, and R-2 the bank has not cleared yet.
+    expect(after.unmatchedBook.map((m: { number: string }) => m.number)).toEqual(['R-2']);
+    expect(after.totals).toEqual({ unmatchedLines: '-15.0000', unmatchedBook: '80.0000' });
+
+    // A second statement cannot match what the first one did.
+    const second = await enter({ statementDate: '2026-12-20', openingBalance: 565, closingBalance: 1065, lines: [{ date: '2026-12-16', amount: 500 }] });
+    const secondLine = (await read(second.body.id)).lines[0];
+    expect(secondLine.suggestion).toBeNull();
+    expect((await match(secondLine.id, { kind: 'receipt', id: doc.r1 })).body).toMatchObject({ code: 'book_entry_matched', details: { number: 'R-1' } });
+
+    const list = (await call(app, 'GET', path(`bank-statements?cashAccountId=${cash.bank}`), { token: accountant })).body.statements;
+    expect(list.map((s: { statementDate: string; lineCount: number; matchedCount: number }) => [s.statementDate, s.lineCount, s.matchedCount]))
+      .toEqual([['2026-12-20', 1, 0], ['2026-12-15', 4, 3]]);
+
+    // Undo a match, then remove a statement only once nothing on it is matched.
+    expect((await call(app, 'DELETE', path(`bank-statements/${made.body.id}`), { token: accountant })).body).toMatchObject({ code: 'statement_has_matches', details: { matched: 3 } });
+    expect((await call(app, 'DELETE', path(`bank-statement-lines/${l1}/match`), { token: accountant })).body.status).toBe('UNMATCHED');
+    expect((await read(made.body.id)).lines[0].suggestion.number).toBe('R-1');
+    expect((await call(app, 'DELETE', path(`bank-statements/${second.body.id}`), { token: accountant })).status).toBe(204);
+    expect((await call(app, 'GET', path(`bank-statements/${second.body.id}`), { token: accountant })).status).toBe(404);
+  });
+});

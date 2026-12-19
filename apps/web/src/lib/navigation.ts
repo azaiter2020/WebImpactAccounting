@@ -5,7 +5,7 @@
  */
 import {
   ArrowLeftRight, BadgeDollarSign, Bell, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
-  ChartLine, ChartPie, ClipboardList, Coins, Contact, FileInput, FileOutput, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, LayoutDashboard, LayoutList, ListTree, Network,
+  ChartLine, ChartPie, ClipboardList, Coins, Contact, FileInput, FileOutput, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network,
   Package, Percent, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, Webhook, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
@@ -80,6 +80,7 @@ export const SECTIONS: readonly NavSection[] = [
     icon: Package,
     links: [
       { key: 'cash', href: '/cash', label: 'Cash', icon: Landmark, keywords: 'bank cash accounts reconciliation' },
+      { key: 'bank-reconciliation', href: '/cash/bank', label: 'Bank reconciliation', icon: ListChecks, keywords: 'bank statement match reconcile cleared' },
       { key: 'inventory', href: '/inventory', label: 'Inventory', icon: Boxes, keywords: 'stock items warehouse' },
       { key: 'phase4', href: '/phase4', label: 'Assets, payroll & projects', icon: Briefcase, keywords: 'operations payroll assets projects fixed' },
     ],
@@ -122,7 +123,7 @@ export const SECTIONS: readonly NavSection[] = [
 
 export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders'
-  | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'inventory' | 'phase4'
+  | 'accounts' | 'journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks'
   | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
@@ -144,7 +145,7 @@ const LABEL_AR: Record<string, string> = {
   'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ap-orders': 'أوامر الشراء', accounts: 'دليل الحسابات', journals: 'القيود اليومية', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية',
-  'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
+  'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', audit: 'سجل التدقيق', webhooks: 'خطافات الويب',
   'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', 'platform-tenants': 'الجهات المشتركة', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };

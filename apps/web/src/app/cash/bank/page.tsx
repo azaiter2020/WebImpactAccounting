@@ -1,0 +1,343 @@
+'use client';
+
+import { BookOpen, Check, ClipboardPaste, FileWarning, Landmark, Plus, Trash2, Undo2, X } from 'lucide-react';
+import Link from 'next/link';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useLocale } from '../../../components/LocaleProvider';
+import { PageHeader } from '../../../components/PageHeader';
+import { SessionNotice } from '../../../components/SessionNotice';
+import { useSession } from '../../../components/SessionProvider';
+import { Sidebar } from '../../../components/Sidebar';
+import { StatTile } from '../../../components/StatTile';
+import { errorText } from '../../../lib/api-error';
+import { amountString, formatAmount } from '../../../lib/amounts';
+import { listCashAccounts, type CashAccount } from '../../../lib/ar-ap';
+import {
+  blankLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchesFor, newStatementForm,
+  parsePastedLines, parseSigned, statementProblem, statementRequest, unmatchLine,
+  type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
+} from '../../../lib/bank-reconciliation';
+import { receiptPrintHref } from '../../../lib/receipt-print';
+import { today } from '../../../lib/reconciliation';
+
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `stmt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Where a book entry opens: a receipt or payment its voucher, a transfer the cash screen. */
+const entryHref = (e: BookEntry) => (e.kind === 'receipt' || e.kind === 'payment' ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap') : '/cash');
+
+/**
+ * Bank statements for one cash or bank account, each line matched to the
+ * receipt, payment or transfer it shows. What stays unmatched on either side
+ * is what the bank and the books disagree on.
+ */
+export default function BankReconciliationPage() {
+  const { token, entityId } = useSession();
+  const { t } = useLocale();
+  const [accounts, setAccounts] = useState<CashAccount[] | null>(null);
+  const [accountId, setAccountId] = useState('');
+  const [statements, setStatements] = useState<StatementSummary[] | null>(null);
+  const [selected, setSelected] = useState<StatementDetail | null>(null);
+  const [form, setForm] = useState<StatementForm | null>(null);
+  const [pasting, setPasting] = useState<string | null>(null);
+  const [pasted, setPasted] = useState(false);
+  const [key, setKey] = useState(newKey);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [choice, setChoice] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!token || !entityId) return;
+    let current = true;
+    listCashAccounts(token, entityId).then((list) => {
+      if (!current) return;
+      setAccounts(list);
+      setAccountId((id) => (list.some((a) => a.id === id) ? id : list[0]?.id ?? ''));
+    }, () => { if (current) setAccounts([]); });
+    return () => { current = false; };
+  }, [token, entityId]);
+
+  const account = accounts?.find((a) => a.id === accountId) ?? null;
+
+  const loadStatements = useCallback(async () => {
+    if (!token || !entityId || !accountId) { setStatements(null); return; }
+    setStatements(await listStatements(token, entityId, accountId).catch(() => []));
+  }, [token, entityId, accountId]);
+
+  useEffect(() => { setSelected(null); setForm(null); void loadStatements(); }, [loadStatements]);
+
+  async function open(id: string) {
+    setMessage(null);
+    try {
+      setSelected(await getStatement(token, entityId, id));
+      setChoice({});
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('bank.failed')), ok: false });
+    }
+  }
+
+  async function act(work: () => Promise<unknown>, done: string | null) {
+    setBusy(true);
+    try {
+      await work();
+      if (done) setMessage({ text: done, ok: true });
+      if (selected) setSelected(await getStatement(token, entityId, selected.id));
+      await loadStatements();
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('bank.failed')), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startForm() {
+    const last = statements?.[0];
+    const carried = last ? parseSigned(last.closingBalance) : null;
+    setForm(newStatementForm(today(), carried !== null ? amountString(carried) : '0'));
+    setPasting(null);
+    setPasted(false);
+    setKey(newKey());
+    setSelected(null);
+    setMessage(null);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form || !account) return;
+    const problem = statementProblem(form);
+    if (problem) { setMessage({ text: t(`bank.problem.${problem}`), ok: false }); return; }
+    setBusy(true);
+    try {
+      const made = await createStatement(token, entityId, statementRequest(form, account.id, key, pasted ? 'CSV' : 'MANUAL'));
+      setForm(null);
+      setMessage({ text: t('bank.saved', { date: form.statementDate }), ok: true });
+      await loadStatements();
+      await open(made.id);
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('bank.failed')), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function takePasted() {
+    if (!form || pasting === null) return;
+    const { lines, bad } = parsePastedLines(pasting);
+    if (lines.length === 0) { setMessage({ text: t('bank.paste.none'), ok: false }); return; }
+    const kept = form.lines.filter((l) => l.date || l.amount || l.description || l.reference);
+    setForm({ ...form, lines: [...kept, ...lines] });
+    setPasting(null);
+    setPasted(true);
+    setMessage(bad.length ? { text: t('bank.paste.skipped', { rows: bad.join(', '), count: lines.length }), ok: false }
+      : { text: t('bank.paste.taken', { count: lines.length }), ok: true });
+  }
+
+  const editLine = (index: number, change: Partial<StatementForm['lines'][number]>) =>
+    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) } : f));
+  const expected = form ? expectedClosing(form) : null;
+  const currency = account?.currency ?? '';
+  const money = (value: string) => `${formatAmount(value)} ${currency}`;
+  const entryLabel = (e: BookEntry) => `${e.number} · ${e.date} · ${e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName })
+    : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}`;
+
+  return (
+    <div className="shell">
+      <Sidebar active="bank-reconciliation" />
+      <main className="main">
+        <PageHeader screen="bank-reconciliation" title="Bank reconciliation"
+          actions={accounts && accounts.length > 0 ? (
+            <div className="inline-form">
+              <label htmlFor="bank-account">{t('bank.account')}</label>
+              <select id="bank-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
+              </select>
+            </div>
+          ) : null} />
+        <SessionNotice />
+        {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+        {accounts && accounts.length === 0 && <p className="empty">{t('bank.noAccounts')} <Link href="/cash">{t('bank.toCash')}</Link></p>}
+
+        {account && (
+          <section className="panel">
+            <div className="panel-head">
+              <h2>{t('bank.statements')}</h2>
+              {!form && <button className="button" type="button" onClick={startForm}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
+            </div>
+            <p className="muted">{t('bank.intro')}</p>
+
+            {form && (
+              <form className="statement-form" onSubmit={(e) => void save(e)} noValidate>
+                <div className="form">
+                  <div className="field"><label htmlFor="st-date">{t('bank.date')}</label><input id="st-date" type="date" value={form.statementDate} onChange={(e) => setForm({ ...form, statementDate: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="st-ref">{t('bank.reference')}</label><input id="st-ref" maxLength={255} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="st-open">{t('bank.opening', { currency })}</label><input id="st-open" inputMode="decimal" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="st-close">{t('bank.closing', { currency })}</label><input id="st-close" inputMode="decimal" value={form.closingBalance} onChange={(e) => setForm({ ...form, closingBalance: e.target.value })} /></div>
+                </div>
+                <p className="muted">{t('bank.signs')}</p>
+                {pasting !== null ? (
+                  <div className="field">
+                    <label htmlFor="st-paste">{t('bank.paste.label')}</label>
+                    <textarea id="st-paste" rows={6} dir="ltr" value={pasting} placeholder="2026-12-05, Customer transfer, TRF-1, 500" onChange={(e) => setPasting(e.target.value)} />
+                    <div className="actions">
+                      <button className="button" type="button" onClick={takePasted}>{t('bank.paste.take')}</button>
+                      <button className="button secondary" type="button" onClick={() => setPasting(null)}>{t('stk.cancel')}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button className="button secondary" type="button" onClick={() => setPasting('')}><ClipboardPaste size={16} aria-hidden="true" /> {t('bank.paste.open')}</button>
+                )}
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>#</th><th>{t('bank.col.date')}</th><th>{t('bank.col.description')}</th><th>{t('bank.col.reference')}</th><th className="number">{t('bank.col.amount')}</th><th aria-label={t('stk.wh.actions')} /></tr>
+                    </thead>
+                    <tbody>
+                      {form.lines.map((line, index) => (
+                        <tr key={index}>
+                          <td>{index + 1}</td>
+                          <td><input aria-label={`${t('bank.col.date')} ${index + 1}`} type="date" value={line.date} onChange={(e) => editLine(index, { date: e.target.value })} /></td>
+                          <td><input aria-label={`${t('bank.col.description')} ${index + 1}`} maxLength={1000} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
+                          <td><input aria-label={`${t('bank.col.reference')} ${index + 1}`} maxLength={255} value={line.reference} onChange={(e) => editLine(index, { reference: e.target.value })} /></td>
+                          <td><input aria-label={`${t('bank.col.amount')} ${index + 1}`} inputMode="decimal" dir="ltr" className="number" value={line.amount} onChange={(e) => editLine(index, { amount: e.target.value })} /></td>
+                          <td className="row-actions">
+                            <button className="icon-button" type="button" title={t('bank.removeLine')} aria-label={`${t('bank.removeLine')} ${index + 1}`}
+                              onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}><X size={16} aria-hidden="true" /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, blankLine()] })}><Plus size={16} aria-hidden="true" /> {t('bank.addLine')}</button>
+                <p className={expected !== null && expected === parseSigned(form.closingBalance) ? 'success' : 'muted'} role="status">
+                  {expected === null ? t('bank.check.waiting')
+                    : expected === parseSigned(form.closingBalance) ? t('bank.check.agrees', { amount: money(amountString(expected)) })
+                      : t('bank.check.expected', { amount: money(amountString(expected)) })}
+                </p>
+                <div className="actions">
+                  <button className="button" type="submit" disabled={busy}>{t('bank.save')}</button>
+                  <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
+                </div>
+              </form>
+            )}
+
+            {statements && statements.length === 0 && !form && <p className="empty">{t('bank.none')}</p>}
+            {statements && statements.length > 0 && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>{t('bank.date')}</th><th>{t('bank.reference')}</th><th className="number">{t('bank.col.opening')}</th><th className="number">{t('bank.col.closing')}</th><th>{t('bank.col.matched')}</th><th aria-label={t('stk.wh.actions')} /></tr>
+                  </thead>
+                  <tbody>
+                    {statements.map((s) => (
+                      <tr key={s.id} className={selected?.id === s.id ? 'selected' : undefined}>
+                        <td className="nowrap">{s.statementDate}</td>
+                        <td>{s.reference ?? ''}</td>
+                        <td className="number">{formatAmount(s.openingBalance)}</td>
+                        <td className="number">{formatAmount(s.closingBalance)}</td>
+                        <td><span className={`state ${s.matchedCount === s.lineCount ? 'tone-success' : 'tone-warning'}`}>{t('bank.matchedOf', { matched: s.matchedCount, count: s.lineCount })}</span></td>
+                        <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(s.id)}>{t('bank.open')}</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {selected && (
+          <section className="panel" aria-labelledby="statement-title">
+            <div className="panel-head">
+              <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
+              <div className="actions">
+                {selected.lines.every((l) => l.status !== 'MATCHED') && (
+                  <button className="button secondary" type="button" disabled={busy}
+                    onClick={() => void act(async () => { await deleteStatement(token, entityId, selected.id); setSelected(null); }, t('bank.removed'))}>
+                    <Trash2 size={16} aria-hidden="true" /> {t('bank.remove')}
+                  </button>
+                )}
+                <button className="icon-button" type="button" title={t('cashact.close')} aria-label={t('cashact.close')} onClick={() => setSelected(null)}><X size={16} aria-hidden="true" /></button>
+              </div>
+            </div>
+            <div className="kpi-row kpi-3">
+              <StatTile label={t('bank.sum.closing')} icon={<Landmark size={16} />} value={money(selected.closingBalance)} />
+              <StatTile label={t('bank.sum.lines')} icon={<FileWarning size={16} />} value={money(selected.totals.unmatchedLines)}
+                foot={<span className="muted">{t('bank.sum.linesCount', { count: selected.lines.filter((l) => l.status !== 'MATCHED').length })}</span>} />
+              <StatTile label={t('bank.sum.book')} icon={<BookOpen size={16} />} value={money(selected.totals.unmatchedBook)}
+                foot={<span className="muted">{t('bank.sum.bookCount', { count: selected.unmatchedBook.length })}</span>} />
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>#</th><th>{t('bank.col.date')}</th><th>{t('bank.col.description')}</th><th className="number">{t('bank.col.amount')}</th><th>{t('bank.col.match')}</th></tr>
+                </thead>
+                <tbody>
+                  {selected.lines.map((line) => (
+                    <LineRow key={line.id} line={line} book={selected.unmatchedBook} busy={busy} choice={choice[line.id] ?? ''}
+                      onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
+                      onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
+                      onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h3>{t('bank.bookTitle')}</h3>
+            <p className="muted">{t('bank.bookIntro', { date: selected.statementDate })}</p>
+            {selected.unmatchedBook.length === 0 ? <p className="muted">{t('bank.bookNone')}</p> : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>{t('bank.col.date')}</th><th>{t('cashact.col.number')}</th><th>{t('cashact.col.party')}</th><th>{t('bank.col.reference')}</th><th className="number">{t('bank.col.amount')}</th></tr></thead>
+                  <tbody>
+                    {selected.unmatchedBook.map((e) => (
+                      <tr key={`${e.kind}-${e.id}`}>
+                        <td className="nowrap">{e.date}</td>
+                        <td className="nowrap"><Link href={entryHref(e)}>{e.number}</Link></td>
+                        <td>{e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName }) : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}</td>
+                        <td>{e.reference ?? ''}</td>
+                        <td className="number">{formatAmount(e.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, label }: {
+  line: StatementLine; book: BookEntry[]; busy: boolean; choice: string; label: (e: BookEntry) => string;
+  onChoose: (id: string) => void; onMatch: (entry: BookEntry) => void; onUndo: () => void;
+}) {
+  const { t } = useLocale();
+  const options = matchesFor(line, book);
+  const chosen = options.find((e) => `${e.kind}:${e.id}` === choice) ?? line.suggestion ?? null;
+  return (
+    <tr>
+      <td>{line.lineNumber}</td>
+      <td className="nowrap">{line.date}</td>
+      <td>{[line.description, line.reference].filter(Boolean).join(' · ')}</td>
+      <td className="number">{formatAmount(line.amount)}</td>
+      <td>
+        {line.match ? (
+          <span className="match-cell">
+            <span className="state tone-success"><Check size={14} aria-hidden="true" /> {label(line.match)}</span>
+            <button className="icon-button" type="button" disabled={busy} title={t('bank.undo')} aria-label={`${t('bank.undo')} ${line.lineNumber}`} onClick={onUndo}><Undo2 size={16} aria-hidden="true" /></button>
+          </span>
+        ) : options.length === 0 ? (
+          <span className="muted">{t('bank.noCandidate')}</span>
+        ) : (
+          <span className="match-cell">
+            <select aria-label={`${t('bank.col.match')} ${line.lineNumber}`} value={chosen ? `${chosen.kind}:${chosen.id}` : ''} onChange={(e) => onChoose(e.target.value)}>
+              {options.map((e) => <option key={`${e.kind}:${e.id}`} value={`${e.kind}:${e.id}`}>{label(e)}{line.suggestion?.id === e.id ? ` (${t('bank.suggested')})` : ''}</option>)}
+            </select>
+            <button className="button secondary" type="button" disabled={busy || !chosen} onClick={() => chosen && onMatch(chosen)}>{t('bank.match')}</button>
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}

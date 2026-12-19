@@ -1,0 +1,101 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createStatement, expectedClosing, matchKind, matchLine, matchesFor, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
+  statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementForm, type StatementLine,
+} from './bank-reconciliation';
+
+const form = (over: Partial<StatementForm> = {}): StatementForm => ({
+  ...newStatementForm('2026-12-15', '100'),
+  closingBalance: '585',
+  lines: [
+    { date: '2026-12-03', description: 'Cedar Shop', reference: 'R-1', amount: '500' },
+    { date: '2026-12-10', description: 'Charges', reference: '', amount: '(15)' },
+  ],
+  ...over,
+});
+
+describe('reading amounts and dates as banks write them', () => {
+  it('reads signed amounts, brackets for money out', () => {
+    expect(parseSigned('1,250.5')).toBe(BigInt(12505000));
+    expect(parseSigned('-15')).toBe(BigInt(-150000));
+    expect(parseSigned('(15.00)')).toBe(BigInt(-150000));
+    expect(parseSigned('+7')).toBe(BigInt(70000));
+    for (const bad of ['', '-', 'ten', '1.23456', '()']) expect(parseSigned(bad)).toBeNull();
+  });
+
+  it('reads ISO and day-first dates, and refuses impossible ones', () => {
+    expect(parseStatementDate('2026-12-05')).toBe('2026-12-05');
+    expect(parseStatementDate('5/12/2026')).toBe('2026-12-05');
+    expect(parseStatementDate('05.12.2026')).toBe('2026-12-05');
+    expect(parseStatementDate('31/02/2026')).toBeNull();
+    expect(parseStatementDate('Dec 5')).toBeNull();
+  });
+
+  it('takes pasted rows, skipping a header and reporting rows that are not lines', () => {
+    const pasted = parsePastedLines([
+      'Date,Description,Reference,Amount',
+      '2026-12-03,Cedar Shop,R-1,500',
+      '04/12/2026;Olive Supply;CHQ 7;-120',
+      '2026-12-05\tCash deposit\t\t200',
+      'total,,,565',
+      '2026-12-06,"Fee, monthly",(15)',
+    ].join('\n'));
+    expect(pasted.lines).toEqual([
+      { date: '2026-12-03', description: 'Cedar Shop', reference: 'R-1', amount: '500' },
+      { date: '2026-12-04', description: 'Olive Supply', reference: 'CHQ 7', amount: '-120' },
+      { date: '2026-12-05', description: 'Cash deposit', reference: '', amount: '200' },
+      { date: '2026-12-06', description: 'Fee, monthly', reference: '', amount: '(15)' },
+    ]);
+    expect(pasted.bad).toEqual([5]);
+  });
+});
+
+describe('the statement form', () => {
+  it('checks the lines lead from the opening balance to the closing one', () => {
+    expect(expectedClosing(form())).toBe(BigInt(5850000));
+    expect(statementProblem(form())).toBeNull();
+    expect(statementProblem(form({ closingBalance: '600' }))).toBe('balance');
+    expect(statementProblem(form({ statementDate: '' }))).toBe('date');
+    expect(statementProblem(form({ openingBalance: 'x' }))).toBe('opening');
+    expect(statementProblem(form({ lines: [] }))).toBe('noLines');
+    expect(statementProblem(form({ lines: [{ date: '', description: '', reference: '', amount: '1' }] }))).toBe('lineDate');
+    expect(statementProblem(form({ lines: [{ date: '2026-12-01', description: '', reference: '', amount: '0' }] }))).toBe('lineAmount');
+    expect(statementProblem(form({ lines: [{ date: '2026-12-16', description: '', reference: '', amount: '485' }] }))).toBe('lineAfter');
+  });
+
+  it('sends signed numbers and leaves out what was not typed', () => {
+    expect(statementRequest(form({ reference: ' DEC ' }), 'acc', 'k', 'CSV')).toEqual({
+      cashAccountId: 'acc', statementDate: '2026-12-15', openingBalance: 100, closingBalance: 585, reference: 'DEC',
+      lines: [
+        { date: '2026-12-03', amount: 500, description: 'Cedar Shop', reference: 'R-1' },
+        { date: '2026-12-10', amount: -15, description: 'Charges' },
+      ],
+      importFormat: 'CSV', idempotencyKey: 'k',
+    });
+  });
+});
+
+describe('matching', () => {
+  const entry = (kind: BookEntry['kind'], id: string, amount: string): BookEntry => ({ kind, id, number: id, date: '2026-12-01', amount, partyName: 'P', reference: null });
+  const line: StatementLine = { id: 'l1', lineNumber: 1, date: '2026-12-02', description: null, reference: null, amount: '-120.0000', status: 'UNMATCHED', match: null, suggestion: null };
+
+  it('offers only entries of exactly the line amount, and names transfers as transfers', () => {
+    const book = [entry('payment', 'p1', '-120.0000'), entry('receipt', 'r1', '120.0000'), entry('transfer_out', 't1', '-120.0000')];
+    expect(matchesFor(line, book).map((e) => e.id)).toEqual(['p1', 't1']);
+    expect(matchKind(book[2]!)).toBe('transfer');
+    expect(matchKind(book[0]!)).toBe('payment');
+  });
+
+  it('calls the statement and match routes', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 's1' }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'l1', status: 'MATCHED' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'match_amount_differs', error: 'x', details: {} }), { status: 400 }));
+    expect((await createStatement('t', 'e1', statementRequest(form(), 'acc', 'k'), fetcher)).id).toBe('s1');
+    await matchLine('t', 'e1', 'l1', entry('transfer_in', 't9', '5'), fetcher);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/bank-statement-lines/l1/match');
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ kind: 'transfer', id: 't9' });
+    await expect(unmatchLine('t', 'e1', 'l1', fetcher)).rejects.toMatchObject({ code: 'match_amount_differs' });
+    expect(fetcher.mock.calls[2]![1].method).toBe('DELETE');
+  });
+});
