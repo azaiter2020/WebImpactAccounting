@@ -13,7 +13,7 @@ const period = (id: string, startDate: string, endDate: string): PeriodChoice =>
 const options = (over: Partial<ReportOptions> = {}): ReportOptions => ({
   periodId: 'p', mode: 'PERIOD', date: '', fromDate: '', toDate: '', compareTo: '', includeZero: false, ...over,
 });
-const section = (accounts: { accountCode: string; accountName: string; amount: number; accountId?: string }[] = [], total = 0) => ({ accounts, total });
+const section = (accounts: { accountCode: string; accountName: string; amount: string; accountId?: string }[] = [], total: number | string = 0) => ({ accounts, total: String(total) });
 
 describe('report options', () => {
   const periods = [period('nov', '2026-11-01', '2026-11-30'), period('dec', '2026-12-01', '2026-12-31'), period('jan', '2027-01-01', '2027-01-31')];
@@ -60,26 +60,26 @@ describe('report options', () => {
 });
 
 describe('statement rows', () => {
-  const classified = (current: number) => ({ current: section([{ accountCode: '1100', accountName: 'Cash', amount: current }], current), nonCurrent: section(), unclassified: section(), total: current });
+  const classified = (current: number) => ({ current: section([{ accountCode: '1100', accountName: 'Cash', amount: String(current) }], current), nonCurrent: section(), unclassified: section(), total: String(current) });
   const bs: BalanceSheet = {
     reportDate: '2026-12-31', currency: 'USD', assets: classified(500), liabilities: classified(200),
-    equity: { accounts: [{ accountCode: '3100', accountName: 'Capital', amount: 250 }], currentEarnings: 50, total: 300 },
-    totalLiabilitiesAndEquity: 500, difference: 0, balanced: true,
+    equity: { accounts: [{ accountCode: '3100', accountName: 'Capital', amount: '250' }], currentEarnings: '50', total: '300' },
+    totalLiabilitiesAndEquity: '500', difference: '0', balanced: true,
   };
 
   it('lays out the balance sheet, skipping an empty unclassified group', () => {
     const rows = balanceSheetRows(bs);
     expect(rows.map((r) => [r.kind, r.label, r.amount])).toEqual([
       ['section', 'Assets', undefined],
-      ['heading', 'Current assets', undefined], ['line', 'Cash', 500], ['subtotal', 'Total current assets', 500],
-      ['heading', 'Non-current assets', undefined], ['subtotal', 'Total non-current assets', 0],
-      ['total', 'Total assets', 500],
+      ['heading', 'Current assets', undefined], ['line', 'Cash', '500'], ['subtotal', 'Total current assets', '500'],
+      ['heading', 'Non-current assets', undefined], ['subtotal', 'Total non-current assets', '0'],
+      ['total', 'Total assets', '500'],
       ['section', 'Liabilities', undefined],
-      ['heading', 'Current liabilities', undefined], ['line', 'Cash', 200], ['subtotal', 'Total current liabilities', 200],
-      ['heading', 'Non-current liabilities', undefined], ['subtotal', 'Total non-current liabilities', 0],
-      ['total', 'Total liabilities', 200],
-      ['section', 'Equity', undefined], ['line', 'Capital', 250], ['line', 'Earnings not yet closed to equity', 50],
-      ['total', 'Total equity', 300], ['grand', 'Total liabilities and equity', 500],
+      ['heading', 'Current liabilities', undefined], ['line', 'Cash', '200'], ['subtotal', 'Total current liabilities', '200'],
+      ['heading', 'Non-current liabilities', undefined], ['subtotal', 'Total non-current liabilities', '0'],
+      ['total', 'Total liabilities', '200'],
+      ['section', 'Equity', undefined], ['line', 'Capital', '250'], ['line', 'Earnings not yet closed to equity', '50'],
+      ['total', 'Total equity', '300'], ['grand', 'Total liabilities and equity', '500'],
     ]);
     expect(rows.some((r) => r.comparative !== undefined)).toBe(false);
   });
@@ -87,34 +87,34 @@ describe('statement rows', () => {
   it('carries the comparison of lines and totals', () => {
     const compared: BalanceSheet = {
       ...bs,
-      assets: { ...classified(500), current: section([{ accountCode: '1100', accountName: 'Cash', amount: 500, comparativeAmount: 400, variance: 100, variancePercent: 25 } as never], 500) },
+      assets: { ...classified(500), current: section([{ accountCode: '1100', accountName: 'Cash', amount: '500', comparativeAmount: '400', variance: '100', variancePercent: 25 } as never], 500) },
       comparative: { ...bs, assets: classified(400) },
-      variance: { 'assets.total': { amount: 100, percent: 25 } },
+      variance: { 'assets.total': { amount: '100', percent: 25 } },
     };
     const rows = balanceSheetRows(compared);
-    expect(rows.find((r) => r.label === 'Cash')).toMatchObject({ amount: 500, comparative: 400, variance: { amount: 100, percent: 25 } });
-    expect(rows.find((r) => r.label === 'Total assets')).toMatchObject({ amount: 500, comparative: 400, variance: { amount: 100, percent: 25 } });
+    expect(rows.find((r) => r.label === 'Cash')).toMatchObject({ amount: '500', comparative: '400', variance: { amount: '100', percent: 25 } });
+    expect(rows.find((r) => r.label === 'Total assets')).toMatchObject({ amount: '500', comparative: '400', variance: { amount: '100', percent: 25 } });
     // A total the variance record leaves out is worked out.
-    expect(rows.find((r) => r.label === 'Total equity')).toMatchObject({ comparative: 300, variance: { amount: 0, percent: null } });
+    expect(rows.find((r) => r.label === 'Total equity')).toMatchObject({ comparative: '300', variance: { amount: '0', percent: null } });
   });
 
   const pl: ProfitAndLoss = {
     fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD',
-    revenue: section([{ accountId: 'r', accountCode: '4100', accountName: 'Sales', amount: 1000 }], 1000), costOfSales: section(), grossProfit: 1000,
-    otherIncome: section(), distributionCosts: section(), administrativeExpenses: section([{ accountCode: '6100', accountName: 'Rent', amount: 300 }], 300),
-    otherExpenses: section(), unclassifiedExpenses: section(), operatingProfit: 700, financeIncome: section(), financeCosts: section(),
-    profitBeforeTax: 700, incomeTax: section(), netProfit: 700,
-    otherComprehensiveIncome: { notReclassified: section(), mayBeReclassified: section(), total: 0 }, totalComprehensiveIncome: 700,
+    revenue: section([{ accountId: 'r', accountCode: '4100', accountName: 'Sales', amount: '1000' }], 1000), costOfSales: section(), grossProfit: '1000',
+    otherIncome: section(), distributionCosts: section(), administrativeExpenses: section([{ accountCode: '6100', accountName: 'Rent', amount: '300' }], 300),
+    otherExpenses: section(), unclassifiedExpenses: section(), operatingProfit: '700', financeIncome: section(), financeCosts: section(),
+    profitBeforeTax: '700', incomeTax: section(), netProfit: '700',
+    otherComprehensiveIncome: { notReclassified: section(), mayBeReclassified: section(), total: '0' }, totalComprehensiveIncome: '700',
   };
 
   it('lays out the profit and loss by function, leaving out empty sections', () => {
     expect(profitAndLossRows(pl).map((r) => [r.kind, r.label, r.amount ?? null])).toEqual([
-      ['heading', 'Revenue', null], ['line', 'Sales', 1000], ['subtotal', 'Total revenue', 1000],
-      ['heading', 'Cost of sales', null], ['subtotal', 'Total cost of sales', 0],
-      ['total', 'Gross profit', 1000],
-      ['heading', 'Administrative expenses', null], ['line', 'Rent', 300], ['subtotal', 'Total administrative expenses', 300],
-      ['total', 'Operating profit', 700], ['total', 'Profit before tax', 700],
-      ['grand', 'Net profit for the period', 700], ['grand', 'Total comprehensive income', 700],
+      ['heading', 'Revenue', null], ['line', 'Sales', '1000'], ['subtotal', 'Total revenue', '1000'],
+      ['heading', 'Cost of sales', null], ['subtotal', 'Total cost of sales', '0'],
+      ['total', 'Gross profit', '1000'],
+      ['heading', 'Administrative expenses', null], ['line', 'Rent', '300'], ['subtotal', 'Total administrative expenses', '300'],
+      ['total', 'Operating profit', '700'], ['total', 'Profit before tax', '700'],
+      ['grand', 'Net profit for the period', '700'], ['grand', 'Total comprehensive income', '700'],
     ]);
     expect(profitAndLossRows(pl)[1]).toMatchObject({ accountId: 'r', code: '4100' });
   });
@@ -132,7 +132,7 @@ describe('statement rows', () => {
   });
 
   it('shows other comprehensive income when there is some', () => {
-    const withOci = { ...pl, otherComprehensiveIncome: { notReclassified: section([{ accountCode: '3500', accountName: 'Revaluation reserve', amount: 40 }], 40), mayBeReclassified: section(), total: 40 }, totalComprehensiveIncome: 740 };
+    const withOci = { ...pl, otherComprehensiveIncome: { notReclassified: section([{ accountCode: '3500', accountName: 'Revaluation reserve', amount: '40' }], 40), mayBeReclassified: section(), total: '40' }, totalComprehensiveIncome: '740' };
     const labels = profitAndLossRows(withOci).map((r) => r.label);
     expect(labels).toContain('Other comprehensive income');
     expect(labels).toContain('Revaluation reserve');
@@ -142,17 +142,17 @@ describe('statement rows', () => {
   it('lays out the cash flow from net profit to closing cash', () => {
     const cf: CashFlow = {
       fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD', method: 'INDIRECT',
-      operating: { netProfit: 700, reclassified: [], changes: [{ accountCode: '1200', accountName: 'Receivables', amount: -200 }], total: 500 },
-      investing: section(), financing: section([{ accountCode: '2600', accountName: 'Loan', amount: 1000 }], 1000), unclassified: section(),
-      netChange: 1500, openingCash: 100, closingCash: 1600, difference: 0, balanced: true,
+      operating: { netProfit: '700', reclassified: [], changes: [{ accountCode: '1200', accountName: 'Receivables', amount: '-200' }], total: '500' },
+      investing: section(), financing: section([{ accountCode: '2600', accountName: 'Loan', amount: '1000' }], 1000), unclassified: section(),
+      netChange: '1500', openingCash: '100', closingCash: '1600', difference: '0', balanced: true,
     };
     expect(cashFlowRows(cf).map((r) => [r.kind, r.label, r.amount ?? null])).toEqual([
-      ['section', 'Operating activities', null], ['line', 'Net profit', 700],
-      ['heading', 'Changes in working capital and other items', null], ['line', 'Receivables', -200],
-      ['total', 'Net cash from operating activities', 500],
-      ['section', 'Investing activities', null], ['total', 'Net cash from investing activities', 0],
-      ['section', 'Financing activities', null], ['line', 'Loan', 1000], ['total', 'Net cash from financing activities', 1000],
-      ['grand', 'Net change in cash', 1500], ['line', 'Cash at the start', 100], ['grand', 'Cash at the end', 1600],
+      ['section', 'Operating activities', null], ['line', 'Net profit', '700'],
+      ['heading', 'Changes in working capital and other items', null], ['line', 'Receivables', '-200'],
+      ['total', 'Net cash from operating activities', '500'],
+      ['section', 'Investing activities', null], ['total', 'Net cash from investing activities', '0'],
+      ['section', 'Financing activities', null], ['line', 'Loan', '1000'], ['total', 'Net cash from financing activities', '1000'],
+      ['grand', 'Net change in cash', '1500'], ['line', 'Cash at the start', '100'], ['grand', 'Cash at the end', '1600'],
     ]);
   });
 });
@@ -164,6 +164,10 @@ describe('formatting and export', () => {
     expect(money(0)).toBe('0.00');
     expect(money(-0.001)).toBe('0.00');
     expect(money(undefined)).toBe('');
+    // Exact decimal strings from the API (G-14): every digit kept, negatives in brackets.
+    expect(money('-1234.5000')).toBe('(1,234.50)');
+    expect(money('123456789012345.6789')).toBe('123,456,789,012,345.68');
+    expect(money('-0.0010')).toBe('0.00');
     expect(percent(12.345)).toBe('+12.3%');
     expect(percent(-5)).toBe('-5.0%');
     expect(percent(null)).toBe('—');
@@ -183,18 +187,18 @@ describe('formatting and export', () => {
   it('exports each report with raw numbers', () => {
     const tb: TrialBalance = {
       reportDate: '2026-12-31', fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD',
-      accounts: [{ accountId: 'a', accountCode: '1100', accountNameEn: 'Cash, bank', accountNameAr: '', accountType: 'ASSET', openingDebit: 1, openingCredit: 0, periodDebit: 2, periodCredit: 0, closingDebit: 3, closingCredit: 0 }],
-      totals: { totalOpeningDebit: 1, totalOpeningCredit: 0, totalPeriodDebit: 2, totalPeriodCredit: 0, totalClosingDebit: 3, totalClosingCredit: 0 },
+      accounts: [{ accountId: 'a', accountCode: '1100', accountNameEn: 'Cash, bank', accountNameAr: '', accountType: 'ASSET', openingDebit: '1', openingCredit: '0', periodDebit: '2', periodCredit: '0', closingDebit: '3', closingCredit: '0' }],
+      totals: { totalOpeningDebit: '1', totalOpeningCredit: '0', totalPeriodDebit: '2', totalPeriodCredit: '0', totalClosingDebit: '3', totalClosingCredit: '0' },
     };
     expect(reportCsv('trial-balance', tb).split('\r\n')).toEqual([
       'Code,Account,Type,Opening debit,Opening credit,Period debit,Period credit,Closing debit,Closing credit',
       '1100,"Cash, bank",ASSET,1,0,2,0,3,0',
       ',Total,,1,0,2,0,3,0',
     ]);
-    const zero = { opening: 0, profit: 0, otherComprehensiveIncome: 0, comprehensiveIncome: 0, contributions: 0, distributions: 0, transfers: 0, closing: 0 };
+    const zero = { opening: '0', profit: '0', otherComprehensiveIncome: '0', comprehensiveIncome: '0', contributions: '0', distributions: '0', transfers: '0', closing: '0' };
     const ce: ChangesInEquity = {
       fromDate: '2026-01-01', toDate: '2026-12-31', currency: 'USD',
-      components: [{ ...zero, accountId: 'c', accountCode: '3100', name: 'Capital', opening: 100, closing: 100 }], total: { ...zero, opening: 100, closing: 100 },
+      components: [{ ...zero, accountId: 'c', accountCode: '3100', name: 'Capital', opening: '100', closing: '100' }], total: { ...zero, opening: '100', closing: '100' },
     };
     expect(reportCsv('changes-in-equity', ce).split('\r\n').slice(0, 2)).toEqual([',Capital,Total', 'Opening balance,100,100']);
     // A narrowed report says so above its rows.

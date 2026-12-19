@@ -277,7 +277,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     const step = async () => (await checklist()).body.steps[8];
     // Left by the earlier tests: euros 110 and the receivable -50 (assets 60), equity 110 less the 50 loss on sales.
     expect((await step()).statements).toEqual({
-      assets: 60, liabilitiesAndEquity: 60, difference: 0, balanced: true, netProfit: -50,
+      assets: '60.0000', liabilitiesAndEquity: '60.0000', difference: '0.0000', balanced: true, netProfit: '-50.0000',
       unclassifiedBalanceSheet: ['1130', '1200'], unclassifiedExpenses: [],
     });
     expect((await sign('STATEMENT_PREVIEW', { status: 'DONE' })).body.steps[8]).toMatchObject({ status: 'DONE' });
@@ -301,15 +301,15 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     await line(1, rent, 10, 0);
     await line(2, accounts['1130'].id, 0, 10);
     expect((await step()).statements).toMatchObject({
-      assets: 50, liabilitiesAndEquity: 50, balanced: true, netProfit: -60, unclassifiedBalanceSheet: ['1200'], unclassifiedExpenses: ['6100'],
+      assets: '50.0000', liabilitiesAndEquity: '50.0000', balanced: true, netProfit: '-60.0000', unclassifiedBalanceSheet: ['1200'], unclassifiedExpenses: ['6100'],
     });
 
     // A ledger out of balance gives a balance sheet out of balance: not signed off.
     await line(3, accounts['1130'].id, 1, 0);
-    expect((await step()).statements).toMatchObject({ assets: 51, liabilitiesAndEquity: 50, difference: 1, balanced: false });
+    expect((await step()).statements).toMatchObject({ assets: '51.0000', liabilitiesAndEquity: '50.0000', difference: '1.0000', balanced: false });
     const refused = await sign('STATEMENT_PREVIEW', { status: 'DONE' });
     expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ code: 'statement_unbalanced', details: { assets: '51', liabilitiesAndEquity: '50' } });
+    expect(refused.body).toMatchObject({ code: 'statement_unbalanced', details: { assets: '51.0000', liabilitiesAndEquity: '50.0000' } });
     await line(4, accounts['3000'].id, 0, 1);
     expect((await step()).statements.balanced).toBe(true);
   });

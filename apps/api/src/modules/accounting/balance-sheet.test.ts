@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, callReadingAmounts as call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { buildBalanceSheet, type AccountBalanceRow } from './balance-sheet.js';
 
 const row = (code: string, type: string, debit: string, credit: string, classification: string | null = null): AccountBalanceRow =>

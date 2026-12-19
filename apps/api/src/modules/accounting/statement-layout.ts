@@ -1,5 +1,5 @@
 import { Money, type MoneyInput } from '@impact-erp/domain';
-import { addComparativeColumn, changesInEquityBody, varianceOf, type Query, type Variance } from './statements.js';
+import { ZERO, addComparativeColumn, changesInEquityBody, varianceOf, type Query, type Variance } from './statements.js';
 import { YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 
 // A statement layout presents a statement in an entity's own lines
@@ -330,9 +330,9 @@ export async function layoutBalances(
   };
 }
 
-const n = Money.toNumber;
+const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
 
-/** A layout statement with amounts as numbers: a response body. */
+/** A layout statement with amounts as exact decimal strings: a response body. */
 export function layoutStatementBody(s: LayoutStatement) {
   return {
     lines: s.lines.map((l) => ({
@@ -345,7 +345,7 @@ export function layoutStatementBody(s: LayoutStatement) {
   };
 }
 
-/** The cash check as numbers: a response body part. */
+/** The cash check as exact decimal strings: a response body part. */
 export function cashReconciliationBody(r: ReturnType<typeof cashReconciliation>) {
   return { opening: n(r.opening), netChange: n(r.netChange), closing: n(r.closing), difference: n(r.difference), balanced: r.balanced };
 }
@@ -365,7 +365,7 @@ export function addLayoutComparison<T extends LayoutBody>(current: T, comparativ
     lines: current.lines.map((l) => {
       const prev = before.get(l.code);
       if (l.amount === null) return l;
-      const comparativeAmount = prev?.amount ?? 0;
+      const comparativeAmount = prev?.amount ?? ZERO;
       const v = varianceOf(l.amount, comparativeAmount);
       return {
         ...l,
@@ -384,7 +384,7 @@ export const EQUITY_MOVEMENTS = [
   'opening', 'profit', 'otherComprehensiveIncome', 'comprehensiveIncome', 'contributions', 'distributions', 'transfers', 'closing',
 ] as const;
 export type EquityMovement = (typeof EQUITY_MOVEMENTS)[number];
-export type Movements = Record<EquityMovement, number>;
+export type Movements = Record<EquityMovement, string>;
 
 /** A component of the statement of changes in equity: an equity account, or unclosed earnings (no account). */
 export type EquityComponentBody = { accountId: string | null; accountCode: string | null; name: string } & Movements;
@@ -404,7 +404,7 @@ const sumMovements = (list: Array<{ sign: 1 | -1; m: Movements }>): Movements =>
   Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [
     k, n(Money.sum(list.map(({ sign, m }) => (sign === -1 ? Money.neg(m[k]) : Money.of(m[k]))))),
   ])) as Movements;
-const isNil = (m: Movements) => EQUITY_MOVEMENTS.every((k) => m[k] === 0);
+const isNil = (m: Movements) => EQUITY_MOVEMENTS.every((k) => Money.isZero(m[k]));
 
 /**
  * Groups the components of the statement of changes in equity into a
@@ -467,7 +467,7 @@ type EquityBody = ReturnType<typeof buildEquityLayout>;
  */
 export function addEquityLayoutComparison<T extends EquityBody>(current: T, comparative: EquityBody) {
   const before = new Map(comparative.columns.map((c) => [c.code, c]));
-  const zero = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, 0])) as Movements;
+  const zero = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, ZERO])) as Movements;
   return {
     ...current,
     columns: current.columns.map((c) => {

@@ -140,8 +140,8 @@ const ReverseJournalSchema = z.object({
   reversalType: z.enum(['FULL', 'PARTIAL', 'ADJUSTMENT']).default('FULL'),
   lines: z.array(z.object({
     lineId: z.string().uuid(),
-    debitFunc: z.number().nonnegative().optional(),
-    creditFunc: z.number().nonnegative().optional(),
+    debitFunc: decimal('nonnegative').optional(),
+    creditFunc: decimal('nonnegative').optional(),
   })).optional(),
 });
 
@@ -173,34 +173,34 @@ const ProfitAndLossQuerySchema = z.object({
 
 // The comparison and variance columns of an account line, when compareTo is given.
 const ComparisonColumnsSchema = {
-  comparativeAmount: z.number().optional(),
-  variance: z.number().optional(),
+  comparativeAmount: z.string().optional(),
+  variance: z.string().optional(),
   variancePercent: z.number().nullable().optional(),
 };
 // The variance of each total and subtotal, keyed by its path ("netProfit", "assets.current.total").
 // On the P&L, favourable says whether the change raises profit (null: no change).
-const VarianceSchema = z.object({ amount: z.number(), percent: z.number().nullable(), favourable: z.boolean().nullable().optional() });
+const VarianceSchema = z.object({ amount: z.string(), percent: z.number().nullable(), favourable: z.boolean().nullable().optional() });
 const TotalsVarianceSchema = z.record(z.string(), VarianceSchema);
-const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
-const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.number() });
+const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumnsSchema });
+const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.string() });
 
 const EquityMovementsSchema = {
-  opening: z.number(),
-  profit: z.number(),
-  otherComprehensiveIncome: z.number(),
-  comprehensiveIncome: z.number(),
-  contributions: z.number(),
-  distributions: z.number(),
-  transfers: z.number(),
-  closing: z.number(),
+  opening: z.string(),
+  profit: z.string(),
+  otherComprehensiveIncome: z.string(),
+  comprehensiveIncome: z.string(),
+  contributions: z.string(),
+  distributions: z.string(),
+  transfers: z.string(),
+  closing: z.string(),
 };
 
 const ProfitAndLossSectionSchema = z.object({
   accounts: z.array(z.object({
-    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema,
+    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumnsSchema,
     varianceFavourable: z.boolean().nullable().optional(),
   })),
-  total: z.number(),
+  total: z.string(),
 });
 
 const TrialBalanceLinesQuerySchema = z.object({
@@ -212,7 +212,7 @@ const TrialBalanceLinesQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const DebitCreditSchema = z.object({ debit: z.number(), credit: z.number() });
+const DebitCreditSchema = z.object({ debit: z.string(), credit: z.string() });
 
 const FinancialStatementQuerySchema = z.object({
   // Accepted so a filter is refused (the balance sheet covers the whole company), not silently dropped.
@@ -266,16 +266,16 @@ const CASH_FLOW_CLASSIFICATION_ERROR = 'Only asset accounts can be CASH';
 const PL_CLASSIFICATION_ERROR =
   'Revenue accounts take REVENUE, OTHER_INCOME or FINANCE_INCOME; expense accounts COST_OF_SALES, DISTRIBUTION, ADMINISTRATIVE, OTHER_EXPENSES, FINANCE_COSTS or INCOME_TAX; other accounts none';
 
-const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
+const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumnsSchema });
 const StatementGroupSchema = z.object({
   accounts: z.array(BalanceSheetLineSchema),
-  total: z.number(),
+  total: z.string(),
 });
 const ClassifiedSectionSchema = z.object({
   current: StatementGroupSchema,
   nonCurrent: StatementGroupSchema,
   unclassified: StatementGroupSchema,
-  total: z.number(),
+  total: z.string(),
 });
 
 /** The fields returned after creating or classifying an account. */
@@ -331,7 +331,7 @@ export async function accountingRoutes(fastify: any) {
           taxCode: z.string(),
           reportingBox: z.string(),
         })).optional(),
-        openingBalance: z.number().optional(),
+        openingBalance: decimal().optional(),
         openingBalanceCurrency: z.string().length(3).optional(),
         sortOrder: z.number().int().default(0),
       }).refine((b) => !b.balanceSheetClassification || CLASSIFIABLE_TYPES.includes(b.accountType), {
@@ -1778,7 +1778,7 @@ export async function accountingRoutes(fastify: any) {
           journalNumber: z.string(),
           fiscalYear: z.number().int(),
           accountingDate: z.string(),
-          netProfit: z.number(),
+          netProfit: z.string(),
           accountsClosed: z.number().int(),
         }),
         400: RefusalSchema,
@@ -1906,7 +1906,7 @@ export async function accountingRoutes(fastify: any) {
       journalNumber: outcome.journalNumber,
       fiscalYear: fy.year,
       accountingDate: fy.end_date,
-      netProfit: Money.toNumber(outcome.entry.netProfit),
+      netProfit: Money.toString(outcome.entry.netProfit),
       accountsClosed: outcome.entry.accountsClosed,
     });
   });
@@ -1929,20 +1929,20 @@ export async function accountingRoutes(fastify: any) {
             accountNameEn: z.string(),
             accountNameAr: z.string(),
             accountType: z.string(),
-            openingDebit: z.number(),
-            openingCredit: z.number(),
-            periodDebit: z.number(),
-            periodCredit: z.number(),
-            closingDebit: z.number(),
-            closingCredit: z.number(),
+            openingDebit: z.string(),
+            openingCredit: z.string(),
+            periodDebit: z.string(),
+            periodCredit: z.string(),
+            closingDebit: z.string(),
+            closingCredit: z.string(),
           })),
           totals: z.object({
-            totalOpeningDebit: z.number(),
-            totalOpeningCredit: z.number(),
-            totalPeriodDebit: z.number(),
-            totalPeriodCredit: z.number(),
-            totalClosingDebit: z.number(),
-            totalClosingCredit: z.number(),
+            totalOpeningDebit: z.string(),
+            totalOpeningCredit: z.string(),
+            totalPeriodDebit: z.string(),
+            totalPeriodCredit: z.string(),
+            totalClosingDebit: z.string(),
+            totalClosingCredit: z.string(),
           }),
         }),
         400: RefusalSchema,
@@ -2002,7 +2002,7 @@ export async function accountingRoutes(fastify: any) {
     );
 
     const tb = buildTrialBalance(result.rows, includeZeroBalances);
-    const n = Money.toNumber;
+    const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
     reply.send({
       reportDate: toDate,
       fromDate,
@@ -2059,10 +2059,10 @@ export async function accountingRoutes(fastify: any) {
             lineNumber: z.number(),
             description: z.string().nullable(),
             transactionCurrency: z.string(),
-            debit: z.number(),
-            credit: z.number(),
+            debit: z.string(),
+            credit: z.string(),
             /** Opening plus every line up to this one, as debit minus credit. */
-            runningBalance: z.number(),
+            runningBalance: z.string(),
           })),
           pagination: z.object({ limit: z.number(), offset: z.number(), total: z.number(), hasMore: z.boolean() }),
         }),
@@ -2150,7 +2150,7 @@ export async function accountingRoutes(fastify: any) {
       lineParams
     );
 
-    const n = Money.toNumber;
+    const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
     reply.send({
       account: {
         accountId: account.account_id,
@@ -2204,24 +2204,24 @@ export async function accountingRoutes(fastify: any) {
     currency: z.string(),
     revenue: ProfitAndLossSectionSchema,
     costOfSales: ProfitAndLossSectionSchema,
-    grossProfit: z.number(),
+    grossProfit: z.string(),
     otherIncome: ProfitAndLossSectionSchema,
     distributionCosts: ProfitAndLossSectionSchema,
     administrativeExpenses: ProfitAndLossSectionSchema,
     otherExpenses: ProfitAndLossSectionSchema,
     unclassifiedExpenses: ProfitAndLossSectionSchema,
-    operatingProfit: z.number(),
+    operatingProfit: z.string(),
     financeIncome: ProfitAndLossSectionSchema,
     financeCosts: ProfitAndLossSectionSchema,
-    profitBeforeTax: z.number(),
+    profitBeforeTax: z.string(),
     incomeTax: ProfitAndLossSectionSchema,
-    netProfit: z.number(),
+    netProfit: z.string(),
     otherComprehensiveIncome: z.object({
       notReclassified: ProfitAndLossSectionSchema,
       mayBeReclassified: ProfitAndLossSectionSchema,
-      total: z.number(),
+      total: z.string(),
     }),
-    totalComprehensiveIncome: z.number(),
+    totalComprehensiveIncome: z.string(),
   });
 
   fastify.get('/entities/:entityId/reports/profit-and-loss', {
@@ -2247,18 +2247,18 @@ export async function accountingRoutes(fastify: any) {
     currency: z.string(),
     method: z.literal('INDIRECT'),
     operating: z.object({
-      netProfit: z.number(),
+      netProfit: z.string(),
       reclassified: z.array(CashFlowLineSchema),
       changes: z.array(CashFlowLineSchema),
-      total: z.number(),
+      total: z.string(),
     }),
     investing: CashFlowSectionSchema,
     financing: CashFlowSectionSchema,
     unclassified: CashFlowSectionSchema,
-    netChange: z.number(),
-    openingCash: z.number(),
-    closingCash: z.number(),
-    difference: z.number(),
+    netChange: z.string(),
+    openingCash: z.string(),
+    closingCash: z.string(),
+    difference: z.string(),
     balanced: z.boolean(),
   });
 
@@ -2317,11 +2317,11 @@ export async function accountingRoutes(fastify: any) {
     liabilities: ClassifiedSectionSchema,
     equity: z.object({
       accounts: z.array(BalanceSheetLineSchema),
-      currentEarnings: z.number(),
-      total: z.number(),
+      currentEarnings: z.string(),
+      total: z.string(),
     }),
-    totalLiabilitiesAndEquity: z.number(),
-    difference: z.number(),
+    totalLiabilitiesAndEquity: z.string(),
+    difference: z.string(),
     balanced: z.boolean(),
   });
 

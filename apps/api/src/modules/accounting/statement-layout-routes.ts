@@ -52,8 +52,8 @@ const LayoutSummarySchema = z.object({
 const LayoutSchema = LayoutSummarySchema.extend({ lines: z.array(LayoutLineSchema) });
 
 const ComparisonColumns = {
-  comparativeAmount: z.number().optional(),
-  variance: z.number().optional(),
+  comparativeAmount: z.string().optional(),
+  variance: z.string().optional(),
   variancePercent: z.number().nullable().optional(),
 };
 const ReportLineSchema = z.object({
@@ -63,10 +63,10 @@ const ReportLineSchema = z.object({
   kind: z.enum(LAYOUT_LINE_KINDS),
   level: z.number().int(),
   // Null on a heading.
-  amount: z.number().nullable(),
+  amount: z.string().nullable(),
   ...ComparisonColumns,
   accounts: z.array(z.object({
-    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumns,
+    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumns,
   })).optional(),
 });
 const LayoutReportBodySchema = z.object({
@@ -75,17 +75,17 @@ const LayoutReportBodySchema = z.object({
   toDate: z.string().optional(),
   lines: z.array(ReportLineSchema),
   // Accounts with a balance that no line picks up (balance: debit - credit).
-  unmappedAccounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), balance: z.number() })),
+  unmappedAccounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), balance: z.string() })),
   complete: z.boolean(),
   // Cash flow: the cash effect of every non-cash account against the change in cash.
   cash: z.object({
-    opening: z.number(), netChange: z.number(), closing: z.number(), difference: z.number(), balanced: z.boolean(),
+    opening: z.string(), netChange: z.string(), closing: z.string(), difference: z.string(), balanced: z.boolean(),
   }).optional(),
 });
 
 // Changes in equity: the layout's lines are columns, each with the statement's movements.
-const MovementsShape = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, z.number()])) as Record<(typeof EQUITY_MOVEMENTS)[number], z.ZodNumber>;
-const VarianceSchema = z.object({ amount: z.number(), percent: z.number().nullable() });
+const MovementsShape = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, z.string()])) as Record<(typeof EQUITY_MOVEMENTS)[number], z.ZodString>;
+const VarianceSchema = z.object({ amount: z.string(), percent: z.number().nullable() });
 const EquityComponentSchema = z.object({
   accountId: z.string().uuid().nullable(),
   accountCode: z.string().nullable(),

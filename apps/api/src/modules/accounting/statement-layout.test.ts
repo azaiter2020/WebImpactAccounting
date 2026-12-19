@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, asNumbers, callReadingAmounts as call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import {
   addEquityLayoutComparison, addLayoutComparison, buildEquityLayout, buildLayoutStatement, cashReconciliation, layoutStatementBody,
   validateLayout, type EquityComponentBody, type StatementLayoutLine,
@@ -125,7 +125,7 @@ describe('buildLayoutStatement', () => {
   it('adds the comparison and variance columns to lines and their accounts', () => {
     const now = { reportDate: 'now', ...layoutStatementBody(buildLayoutStatement(layout, [bal('cash', '1000', 150), bal('cap', '3000', -100)])) };
     const then = layoutStatementBody(buildLayoutStatement(layout, [bal('cash', '1000', 100), bal('ppe', '1500', 20)]));
-    const merged = addLayoutComparison(now, then);
+    const merged = asNumbers(addLayoutComparison(now, then)) as ReturnType<typeof addLayoutComparison<typeof now>>;
     expect(merged.reportDate).toBe('now');
     const line = (code: string) => merged.lines.find((l) => l.code === code)!;
     expect(line('ASSETS')).not.toHaveProperty('variance');
@@ -167,10 +167,14 @@ describe('cash flow layouts', () => {
 });
 
 describe('changes in equity layouts', () => {
-  const m = (opening: number, profit: number, contributions: number) => ({
-    opening, profit, otherComprehensiveIncome: 0, comprehensiveIncome: profit, contributions, distributions: 0, transfers: 0,
-    closing: opening + profit + contributions,
-  });
+  // Movements as the statements carry them: exact decimal strings (G-14).
+  const m = (opening: number, profit: number, contributions: number) => {
+    const s = (x: number) => x.toFixed(4);
+    return {
+      opening: s(opening), profit: s(profit), otherComprehensiveIncome: s(0), comprehensiveIncome: s(profit), contributions: s(contributions),
+      distributions: s(0), transfers: s(0), closing: s(opening + profit + contributions),
+    };
+  };
   const component = (id: string | null, code: string | null, name: string, movements: ReturnType<typeof m>): EquityComponentBody =>
     ({ accountId: id, accountCode: code, name, ...movements });
   const components = [
@@ -188,7 +192,7 @@ describe('changes in equity layouts', () => {
 
   it('groups components into columns and lists those no column takes', () => {
     const s = buildEquityLayout(layout, components);
-    const [sc, re, tot] = s.columns;
+    const [sc, re, tot] = asNumbers(s.columns) as typeof s.columns;
     expect(sc).toMatchObject({ code: 'SC', kind: 'ACCOUNTS', opening: 1000, contributions: 550, closing: 1550 });
     expect(sc!.components!.map((c) => c.name)).toEqual(['Capital', 'Premium']);
     expect(re).toMatchObject({ opening: 300, profit: 100, closing: 400 });
@@ -201,7 +205,7 @@ describe('changes in equity layouts', () => {
   it('compares each column movement by movement', () => {
     const now = buildEquityLayout(layout, components);
     const then = buildEquityLayout(layout, [component('cap', '3000', 'Capital', m(0, 0, 1000))]);
-    const [sc, re] = addEquityLayoutComparison(now, then).columns;
+    const [sc, re] = asNumbers(addEquityLayoutComparison(now, then).columns) as ReturnType<typeof addEquityLayoutComparison<typeof now>>['columns'];
     expect(sc).toMatchObject({ comparative: { opening: 0, contributions: 1000, closing: 1000 }, variance: { contributions: { amount: -450, percent: -45 }, opening: { amount: 1000, percent: null } } });
     expect(sc!.components![1]).toMatchObject({ name: 'Premium', comparative: { contributions: 0 }, variance: { contributions: { amount: 50, percent: null } } });
     expect(re).toMatchObject({ comparative: { closing: 0 }, variance: { closing: { amount: 400, percent: null } } });

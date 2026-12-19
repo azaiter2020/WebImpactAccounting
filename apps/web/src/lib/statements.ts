@@ -70,7 +70,7 @@ export function rangeProblem(range: StatementRange): MessageKey | null {
 }
 
 /** Whether an amount string is zero, whatever its decimals. */
-export const isZeroAmount = (value: string) => /^-?0*(\.0*)?$/.test(value.trim());
+export { isZeroAmount } from './amounts';
 
 /** Customers (ar) or suppliers (ap). */
 export type StatementSide = 'ar' | 'ap';

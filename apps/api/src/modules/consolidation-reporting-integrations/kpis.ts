@@ -158,7 +158,7 @@ const UNIT_WORDS: Record<KpiUnit, string> = { ratio: 'ratio', percent: '%', amou
 /** A saved KPI run's output as a CSV file: heading, then ratio, value, unit, numerator, denominator. BOM for spreadsheets. */
 export function kpiCsv(output: Record<string, unknown>, heading: { report: string; company: string }): string {
   const kpis = Array.isArray(output['kpis']) ? (output['kpis'] as Kpi[]) : [];
-  const n = (v: string | null) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  const n = (v: string | null) => v ?? null;
   const unclassified = Array.isArray(output['unclassified']) ? (output['unclassified'] as unknown[]).map(String) : [];
   return '\uFEFF' + toCsv([
     ['Report', heading.report],

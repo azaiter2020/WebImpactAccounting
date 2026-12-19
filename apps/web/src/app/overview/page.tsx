@@ -19,7 +19,7 @@ import { screenLabel } from '../../lib/navigation';
 import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from '../../lib/overview';
 import { listPeriods, localToday, periodLabel, unposted, type Period } from '../../lib/periods';
 import { defaultPeriodId, fetchReport, money, type BalanceSheet, type CashFlow, type ProfitAndLoss, type ReportOptions } from '../../lib/reports';
-import { formatAmount } from '../../lib/amounts';
+import { formatAmount, isNegativeAmount } from '../../lib/amounts';
 
 type Load<T> = { data: T | null; error: string; loading: boolean };
 const idle = <T,>(): Load<T> => ({ data: null, error: '', loading: false });
@@ -52,7 +52,10 @@ const EXPENSE_KEYS: Record<string, MessageKey> = {
 };
 
 /** "+12.5% vs previous period", coloured by whether up is good. */
-function Delta({ now, before, upIsGood = true, t }: { now: number; before: number | undefined; upIsGood?: boolean; t: Translate }) {
+function Delta({ now: nowAmount, before: beforeAmount, upIsGood = true, t }: { now: string; before: string | undefined; upIsGood?: boolean; t: Translate }) {
+  // A percentage change: approximate is fine.
+  const now = Number(nowAmount);
+  const before = beforeAmount === undefined ? undefined : Number(beforeAmount);
   if (before === undefined || Math.abs(before) < 0.005) return <span className="muted">{t('overview.noPrevious')}</span>;
   const change = ((now - before) / Math.abs(before)) * 100;
   const good = change >= 0 === upIsGood;
@@ -149,9 +152,9 @@ export default function OverviewPage() {
                 <StatTile label={t('overview.cash')} icon={<Landmark size={16} />} loading={reportLoading} error={cash.error}
                   value={cash.data ? `${compactAmount(cash.data.closingCash)} ${currency}` : ''} exact={cash.data ? `${money(cash.data.closingCash)} ${currency}` : undefined}
                   foot={cash.data && (
-                    <span className={cash.data.netChange >= 0 ? 'delta good' : 'delta bad'}>
-                      {cash.data.netChange >= 0 ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowDownRight size={14} aria-hidden="true" />}
-                      {cash.data.netChange >= 0 ? '+' : ''}{compactAmount(cash.data.netChange)} <span className="muted">{t('overview.netChange')}</span>
+                    <span className={!isNegativeAmount(cash.data.netChange) ? 'delta good' : 'delta bad'}>
+                      {!isNegativeAmount(cash.data.netChange) ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowDownRight size={14} aria-hidden="true" />}
+                      {!isNegativeAmount(cash.data.netChange) ? '+' : ''}{compactAmount(cash.data.netChange)} <span className="muted">{t('overview.netChange')}</span>
                     </span>
                   )} />
                 {canJournals && (

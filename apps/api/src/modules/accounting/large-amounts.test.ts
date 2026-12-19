@@ -80,6 +80,32 @@ describe.skipIf(!integrationEnabled)('a journal of large LBP amounts', () => {
     expect(listed.body.journals[0]).toMatchObject({ totalDebitFunc: '123456789012345.1234', totalCreditFunc: '123456789012345.1234' });
   });
 
+  it('keeps every digit in the trial balance and the statements', async () => {
+    // A posted journal, set up directly as the report tests do (posting itself is tested elsewhere).
+    const number = `BIG-${randomUUID().slice(0, 8)}`;
+    const id = (await data.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date,
+         period_id, transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, posted_at)
+       VALUES ($1, $2, $3, 'MANUAL', '2026-12-11', '2026-12-11', $4, 'USD', 1, 'USD', $3, $5, 'POSTED', NOW()) RETURNING id`,
+      [T.tenantId, T.entityId, number, T.periodId, randomUUID()]
+    )).rows[0].id;
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate, description)
+       VALUES ($1, 1, $2, $4, 0, 'USD', 1, 'dr'), ($1, 2, $3, 0, $4, 'USD', 1, 'cr')`,
+      [id, acc.receivable, acc.revenue, '987654321012345.6789']
+    );
+    const tb = await call(app, 'GET', `/entities/${T.entityId}/reports/trial-balance?periodId=${T.periodId}`, { token });
+    expect(tb.status, JSON.stringify(tb.body)).toBe(200);
+    expect(tb.body.accounts.find((a: { accountCode: string }) => a.accountCode === '1100')).toMatchObject({ periodDebit: '987654321012345.6789', closingDebit: '987654321012345.6789' });
+    expect(tb.body.totals).toMatchObject({ totalClosingDebit: '987654321012345.6789', totalClosingCredit: '987654321012345.6789' });
+    const pl = await call(app, 'GET', `/entities/${T.entityId}/reports/profit-and-loss?periodId=${T.periodId}`, { token });
+    expect(pl.status, JSON.stringify(pl.body)).toBe(200);
+    expect(pl.body.netProfit).toBe('987654321012345.6789');
+    const bs = await call(app, 'GET', `/entities/${T.entityId}/reports/balance-sheet?accountingDate=2026-12-31`, { token });
+    expect(bs.status, JSON.stringify(bs.body)).toBe(200);
+    expect(bs.body).toMatchObject({ totalLiabilitiesAndEquity: '987654321012345.6789', difference: '0.0000', balanced: true });
+  });
+
   it('answers a malformed amount with a coded refusal', async () => {
     const bad = await journal('12,000');
     expect(bad.status).toBe(400);

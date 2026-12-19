@@ -10,7 +10,9 @@ import type { ProfitAndLoss } from './reports';
  * a minus sign. Under a thousand keeps up to two places; above, one significant
  * decimal, dropped when it is zero (12K, not 12.0K).
  */
-export function compactAmount(value: number): string {
+export function compactAmount(amount: string | number): string {
+  // A tile shows a few figures, so a JSON number is close enough here; the exact amount goes in its title.
+  const value = Number(amount);
   const sign = value < 0 ? '-' : '';
   const abs = Math.abs(value);
   const units: [number, string][] = [[1e3, 'K'], [1e6, 'M'], [1e9, 'B'], [1e12, 'T']];
@@ -47,7 +49,7 @@ export function expenseBreakdown(pnl: ProfitAndLoss): ExpenseShare[] {
     ['incomeTax', 'Income tax'],
   ];
   const amounts = lines
-    .map(([key, label]) => ({ key: String(key), label, amount: (pnl[key] as { total: number } | undefined)?.total ?? 0 }))
+    .map(([key, label]) => ({ key: String(key), label, amount: Number((pnl[key] as { total: string } | undefined)?.total ?? 0) }))
     .filter((line) => Math.abs(line.amount) >= 0.005);
   const total = amounts.reduce((sum, line) => sum + Math.abs(line.amount), 0);
   if (total === 0) return [];
@@ -58,13 +60,14 @@ export function expenseBreakdown(pnl: ProfitAndLoss): ExpenseShare[] {
 
 /** Revenue of the P&L: sales plus other and finance income. */
 export function totalIncome(pnl: ProfitAndLoss): number {
-  return pnl.revenue.total + pnl.otherIncome.total + pnl.financeIncome.total;
+  return Number(pnl.revenue.total) + Number(pnl.otherIncome.total) + Number(pnl.financeIncome.total);
 }
 
 /** Net profit as a share of revenue, as a percentage with one decimal; null without revenue. */
 export function profitMargin(pnl: ProfitAndLoss): number | null {
-  if (Math.abs(pnl.revenue.total) < 0.005) return null;
-  return Math.round((pnl.netProfit / pnl.revenue.total) * 1000) / 10;
+  const revenue = Number(pnl.revenue.total);
+  if (Math.abs(revenue) < 0.005) return null;
+  return Math.round((Number(pnl.netProfit) / revenue) * 1000) / 10;
 }
 
 /** Whole days from today to the period's last day, counting today; 0 once it has ended. */

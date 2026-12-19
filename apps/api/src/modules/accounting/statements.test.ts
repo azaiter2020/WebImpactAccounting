@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, asNumbers, callReadingAmounts as call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { addComparativeColumn, comparisonWindow, markProfitAndLossFavourable, dayBefore, totalsVariance, varianceOf, yearBefore, type Query } from './statements.js';
 
 const noDb: Query = async () => { throw new Error('no database here'); };
@@ -23,6 +23,10 @@ describe('dates', () => {
   });
 });
 
+/** A body written with numbers, its amounts as the decimal strings the statements carry (G-14). */
+const d = (v: unknown): unknown =>
+  typeof v === 'number' ? v.toFixed(4) : Array.isArray(v) ? v.map(d) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, d(x)])) : v;
+
 describe('varianceOf', () => {
   it.each([
     [500, 300, 200, 66.67],
@@ -34,7 +38,7 @@ describe('varianceOf', () => {
     [10, -10, 20, 200],
     [0.1, 0.3, -0.2, -66.67],
   ])('%s against %s: %s (%s%%)', (current, comparative, amount, percent) => {
-    expect(varianceOf(current, comparative)).toEqual({ amount, percent });
+    expect(asNumbers(varianceOf(String(current), String(comparative)))).toEqual({ amount, percent });
   });
 });
 
@@ -42,7 +46,7 @@ describe('totalsVariance', () => {
   it('gives every total and subtotal by path, leaving out account lines, dates and flags', () => {
     const current = { fromDate: '2026-12-01', revenue: { accounts: [{ accountCode: '4000', amount: 5 }], total: 500 }, netProfit: 330, balanced: true, assets: { current: { total: 15 } } };
     const before = { fromDate: '2025-12-01', revenue: { accounts: [{ accountCode: '4000', amount: 3 }], total: 300 }, netProfit: 240, balanced: true, assets: { current: { total: 0 } } };
-    expect(totalsVariance(current, before)).toEqual({
+    expect(asNumbers(totalsVariance(d(current), d(before)))).toEqual({
       'revenue.total': { amount: 200, percent: 66.67 },
       netProfit: { amount: 90, percent: 37.5 },
       'assets.current.total': { amount: 15, percent: null },
@@ -57,7 +61,7 @@ describe('addComparativeColumn', () => {
   it('lines up both columns, adding zero lines for accounts found in only one', () => {
     const current = { fromDate: 'now', revenue: { accounts: [line('4000', 500, 'a'), line('4200', 10, 'c')], total: 510 }, netProfit: 510 };
     const before = { fromDate: 'then', revenue: { accounts: [line('4000', 300, 'a'), line('4100', 40, 'b')], total: 340 }, netProfit: 340 };
-    expect(addComparativeColumn(current, before)).toEqual({
+    expect(asNumbers(addComparativeColumn(d(current), d(before)))).toEqual({
       fromDate: 'now',
       revenue: {
         accounts: [
@@ -74,7 +78,7 @@ describe('addComparativeColumn', () => {
   it('works through nested sections and lists with no lines on one side', () => {
     const current = { assets: { current: { accounts: [] as ReturnType<typeof line>[], total: 0 } }, equity: { accounts: [line('3000', 1)] } };
     const before = { assets: { current: { accounts: [line('1000', 7)], total: 7 } }, equity: { accounts: [] as ReturnType<typeof line>[] } };
-    expect(addComparativeColumn(current, before)).toEqual({
+    expect(asNumbers(addComparativeColumn(d(current), d(before)))).toEqual({
       assets: { current: { accounts: [{ ...line('1000', 0), ...cols(7, -7, -100) }], total: 0 } },
       equity: { accounts: [{ ...line('3000', 1), ...cols(0, 1, null) }] },
     });
@@ -89,7 +93,7 @@ describe('addComparativeColumn', () => {
     const c = (id: string | null, name: string, opening: number, closing: number) => ({ accountId: id, accountCode: id, name, opening, closing });
     const current = { components: [c('cap', 'Capital', 1000, 1000), c(null, 'Unclosed earnings', 440, 770)] };
     const before = { components: [c('cap', 'Capital', 0, 1000), c('res', 'Reserve', 5, 0)] };
-    expect(addComparativeColumn(current, before).components).toEqual([
+    expect(asNumbers(addComparativeColumn(d(current), d(before)).components)).toEqual([
       { ...c('cap', 'Capital', 1000, 1000), comparative: { opening: 0, closing: 1000 },
         variance: { opening: { amount: 1000, percent: null }, closing: { amount: 0, percent: 0 } } },
       { ...c(null, 'Unclosed earnings', 440, 770), comparative: { opening: 0, closing: 0 },

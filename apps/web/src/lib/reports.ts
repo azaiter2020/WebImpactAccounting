@@ -4,7 +4,7 @@
  * entity's functional currency. This module builds the queries and turns each report
  * into rows the screens render and export.
  */
-import { formatAmount } from './amounts';
+import { formatAmount, isNegativeAmount, isZeroAmount, subtractAmounts } from './amounts';
 import { ApiError, readApiError } from './api-error';
 import { LINE_DIMENSIONS, noDimensions, type LineDimensions } from './journals';
 import { translate, type Locale, type MessageKey } from './i18n';
@@ -138,47 +138,47 @@ export function reportQuery(kind: ReportKind, o: ReportOptions): string {
 
 // ── Report shapes (as the API returns them) ─────────────────────────────
 
-export type Variance = { amount: number; percent: number | null; favourable?: boolean | null };
-type Compared = { comparativeAmount?: number; variance?: number; variancePercent?: number | null; varianceFavourable?: boolean | null };
-type Line = { accountId?: string; accountCode: string; accountName: string; amount: number } & Compared;
-type Section = { accounts: Line[]; total: number };
-type Classified = { current: Section; nonCurrent: Section; unclassified: Section; total: number };
+export type Variance = { amount: string; percent: number | null; favourable?: boolean | null };
+type Compared = { comparativeAmount?: string; variance?: string; variancePercent?: number | null; varianceFavourable?: boolean | null };
+type Line = { accountId?: string; accountCode: string; accountName: string; amount: string } & Compared;
+type Section = { accounts: Line[]; total: string };
+type Classified = { current: Section; nonCurrent: Section; unclassified: Section; total: string };
 type WithComparison<T> = T & { comparative?: T; variance?: Record<string, Variance> };
 
 export type TrialBalanceAccount = {
   accountId: string; accountCode: string; accountNameEn: string; accountNameAr: string; accountType: string;
-  openingDebit: number; openingCredit: number; periodDebit: number; periodCredit: number; closingDebit: number; closingCredit: number;
+  openingDebit: string; openingCredit: string; periodDebit: string; periodCredit: string; closingDebit: string; closingCredit: string;
 };
 export type TrialBalance = {
   reportDate: string; fromDate: string; toDate: string; currency: string;
   accounts: TrialBalanceAccount[];
   totals: {
-    totalOpeningDebit: number; totalOpeningCredit: number; totalPeriodDebit: number; totalPeriodCredit: number;
-    totalClosingDebit: number; totalClosingCredit: number;
+    totalOpeningDebit: string; totalOpeningCredit: string; totalPeriodDebit: string; totalPeriodCredit: string;
+    totalClosingDebit: string; totalClosingCredit: string;
   };
 };
 
 export type BalanceSheet = WithComparison<{
   reportDate: string; currency: string;
   assets: Classified; liabilities: Classified;
-  equity: { accounts: Line[]; currentEarnings: number; total: number };
-  totalLiabilitiesAndEquity: number; difference: number; balanced: boolean;
+  equity: { accounts: Line[]; currentEarnings: string; total: string };
+  totalLiabilitiesAndEquity: string; difference: string; balanced: boolean;
 }>;
 
 export type ProfitAndLoss = WithComparison<{
   fromDate: string; toDate: string; currency: string;
-  revenue: Section; costOfSales: Section; grossProfit: number; otherIncome: Section; distributionCosts: Section;
-  administrativeExpenses: Section; otherExpenses: Section; unclassifiedExpenses: Section; operatingProfit: number;
-  financeIncome: Section; financeCosts: Section; profitBeforeTax: number; incomeTax: Section; netProfit: number;
-  otherComprehensiveIncome: { notReclassified: Section; mayBeReclassified: Section; total: number };
-  totalComprehensiveIncome: number;
+  revenue: Section; costOfSales: Section; grossProfit: string; otherIncome: Section; distributionCosts: Section;
+  administrativeExpenses: Section; otherExpenses: Section; unclassifiedExpenses: Section; operatingProfit: string;
+  financeIncome: Section; financeCosts: Section; profitBeforeTax: string; incomeTax: Section; netProfit: string;
+  otherComprehensiveIncome: { notReclassified: Section; mayBeReclassified: Section; total: string };
+  totalComprehensiveIncome: string;
 }>;
 
 export type CashFlow = WithComparison<{
   fromDate: string; toDate: string; currency: string; method: 'INDIRECT';
-  operating: { netProfit: number; reclassified: Line[]; changes: Line[]; total: number };
+  operating: { netProfit: string; reclassified: Line[]; changes: Line[]; total: string };
   investing: Section; financing: Section; unclassified: Section;
-  netChange: number; openingCash: number; closingCash: number; difference: number; balanced: boolean;
+  netChange: string; openingCash: string; closingCash: string; difference: string; balanced: boolean;
 }>;
 
 export const EQUITY_MOVEMENTS = [
@@ -192,7 +192,7 @@ export const EQUITY_MOVEMENTS = [
   ['closing', 'Closing balance'],
 ] as const;
 export type EquityMovement = (typeof EQUITY_MOVEMENTS)[number][0];
-type Movements = Record<EquityMovement, number>;
+type Movements = Record<EquityMovement, string>;
 export type ChangesInEquity = WithComparison<{
   fromDate: string; toDate: string; currency: string;
   components: (Movements & { accountId: string | null; accountCode: string | null; name: string })[];
@@ -254,8 +254,8 @@ export type StatementRow = {
   label: string;
   code?: string;
   accountId?: string;
-  amount?: number;
-  comparative?: number;
+  amount?: string;
+  comparative?: string;
   variance?: Variance;
 };
 
@@ -272,17 +272,18 @@ function rowsBuilder(data: WithComparison<object>, locale: Locale) {
     kind: 'line', label: l.accountName, code: l.accountCode, amount: l.amount,
     ...(l.accountId ? { accountId: l.accountId } : {}),
     ...(compared ? {
-      comparative: l.comparativeAmount ?? 0,
-      variance: { amount: l.variance ?? l.amount - (l.comparativeAmount ?? 0), percent: l.variancePercent ?? null, ...(l.varianceFavourable === undefined ? {} : { favourable: l.varianceFavourable }) },
+      comparative: l.comparativeAmount ?? '0',
+      variance: { amount: l.variance ?? subtractAmounts(l.amount, l.comparativeAmount), percent: l.variancePercent ?? null, ...(l.varianceFavourable === undefined ? {} : { favourable: l.varianceFavourable }) },
     } : {}),
   });
   /** A row for the number at `path` (a total or subtotal), with its comparison. */
   const valueRow = (kind: RowKind, label: string, path: string): StatementRow => {
-    const amount = Number(at(data, path) ?? 0);
+    const amount = String(at(data, path) ?? '0');
+    const comparative = String(at(data.comparative, path) ?? '0');
     const variance = data.variance?.[path];
     return {
       kind, label, amount,
-      ...(compared ? { comparative: Number(at(data.comparative, path) ?? 0), variance: variance ?? { amount: amount - Number(at(data.comparative, path) ?? 0), percent: null } } : {}),
+      ...(compared ? { comparative, variance: variance ?? { amount: subtractAmounts(amount, comparative), percent: null } } : {}),
     };
   };
   return { rows, lineRow, valueRow, L, totalOf };
@@ -295,7 +296,7 @@ export function balanceSheetRows(data: BalanceSheet, locale: Locale = 'en'): Sta
     const groups = [['current', groupLabels[0]], ['nonCurrent', groupLabels[1]], ['unclassified', groupLabels[2]]] as const;
     for (const [group, labelKey] of groups) {
       const section = data[key][group];
-      if (group === 'unclassified' && section.accounts.length === 0 && section.total === 0) continue;
+      if (group === 'unclassified' && section.accounts.length === 0 && isZeroAmount(section.total)) continue;
       rows.push({ kind: 'heading', label: L(labelKey) });
       rows.push(...section.accounts.map(lineRow));
       rows.push(valueRow('subtotal', totalOf(L(labelKey)), `${key}.${group}.total`));
@@ -316,7 +317,7 @@ export function profitAndLossRows(data: ProfitAndLoss, locale: Locale = 'en'): S
   const { rows, lineRow, valueRow, L, totalOf } = rowsBuilder(data, locale);
   const section = (key: string, labelKey: MessageKey, always = false) => {
     const s = at(data, key) as Section;
-    if (!always && s.accounts.length === 0 && s.total === 0) return;
+    if (!always && s.accounts.length === 0 && isZeroAmount(s.total)) return;
     rows.push({ kind: 'heading', label: L(labelKey) });
     rows.push(...s.accounts.map(lineRow));
     rows.push(valueRow('subtotal', totalOf(L(labelKey)), `${key}.total`));
@@ -336,7 +337,7 @@ export function profitAndLossRows(data: ProfitAndLoss, locale: Locale = 'en'): S
   section('incomeTax', 'st.incomeTax');
   rows.push(valueRow('grand', L('st.netProfitPeriod'), 'netProfit'));
   const oci = data.otherComprehensiveIncome;
-  if (oci.notReclassified.accounts.length + oci.mayBeReclassified.accounts.length > 0 || oci.total !== 0) {
+  if (oci.notReclassified.accounts.length + oci.mayBeReclassified.accounts.length > 0 || !isZeroAmount(oci.total)) {
     rows.push({ kind: 'section', label: L('st.oci') });
     section('otherComprehensiveIncome.notReclassified', 'st.ociNotReclassified');
     section('otherComprehensiveIncome.mayBeReclassified', 'st.ociMayBeReclassified');
@@ -360,7 +361,7 @@ export function cashFlowRows(data: CashFlow, locale: Locale = 'en'): StatementRo
   }
   rows.push(valueRow('total', L('st.netOperating'), 'operating.total'));
   const section = (key: 'investing' | 'financing' | 'unclassified', title: MessageKey, total: MessageKey) => {
-    if (key === 'unclassified' && data.unclassified.accounts.length === 0 && data.unclassified.total === 0) return;
+    if (key === 'unclassified' && data.unclassified.accounts.length === 0 && isZeroAmount(data.unclassified.total)) return;
     rows.push({ kind: 'section', label: L(title) });
     rows.push(...data[key].accounts.map(lineRow));
     rows.push(valueRow('total', L(total), `${key}.total`));
@@ -388,10 +389,10 @@ export const movementLabel = (movement: EquityMovement, locale: Locale = 'en') =
 // ── Formatting and export ───────────────────────────────────────────────
 
 /** An amount as statements show it: two places, negatives in brackets, nothing for no amount. */
-export function money(value: number | undefined): string {
+export function money(value: string | number | undefined): string {
   if (value === undefined) return '';
-  const text = formatAmount(Math.abs(value));
-  return value < 0 && Math.abs(value) >= 0.005 ? `(${text})` : text;
+  const text = formatAmount(typeof value === 'number' ? Math.abs(value) : value.trim().replace(/^-/, ''));
+  return isNegativeAmount(value) && /[1-9]/.test(text) ? `(${text})` : text;
 }
 
 export function percent(value: number | null | undefined): string {
@@ -415,8 +416,6 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
 
-/** The report as spreadsheet rows (raw numbers, so a spreadsheet can add them up). */
-/** The report as CSV, its headings and labels in the language (amounts as numbers). */
 /**
  * The report as CSV. `narrowedTo` (e.g. "Branch: Beirut") heads a report narrowed to
  * a branch or dimension, so the file says it is not the whole company.
@@ -498,12 +497,12 @@ export async function fetchReport<K extends ReportKind>(kind: K, token: string, 
 export type AccountLine = {
   journalId: string; journalNumber: string; journalStatus: string; source: string; accountingDate: string;
   journalDescription: string | null; lineNumber: number; description: string | null; transactionCurrency: string;
-  debit: number; credit: number; runningBalance: number;
+  debit: string; credit: string; runningBalance: string;
 };
 export type AccountLines = {
   account: { accountId: string; accountCode: string; accountNameEn: string; accountNameAr: string; accountType: string };
   fromDate: string; toDate: string; currency: string;
-  opening: { debit: number; credit: number }; period: { debit: number; credit: number }; closing: { debit: number; credit: number };
+  opening: { debit: string; credit: string }; period: { debit: string; credit: string }; closing: { debit: string; credit: string };
   lines: AccountLine[];
   pagination: { limit: number; offset: number; total: number; hasMore: boolean };
 };

@@ -5,6 +5,7 @@ import { CalendarRange, ChevronDown, ChevronRight, Download, FileBarChart, Print
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { listAccounts } from '../lib/accounts';
+import { isZeroAmount, subtractAmounts } from '../lib/amounts';
 import { LINE_DIMENSIONS, describeTags, noDimensions } from '../lib/journals';
 import { listPeriods, localToday } from '../lib/periods';
 import { itemLabel, loadTagLists, sortItems, type TagLists } from '../lib/structure';
@@ -65,14 +66,14 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
                   <tr><th>{t('rep.date')}</th><th>{t('rep.journal')}</th><th>{t('rep.description')}</th><th className="number">{t('rep.debit')}</th><th className="number">{t('rep.credit')}</th><th className="number">{t('rep.balance')}</th></tr>
                 </thead>
                 <tbody>
-                  <tr className="drill-opening"><td colSpan={5}>{t('rep.openingBalance')}</td><td className="number">{money(data.opening.debit - data.opening.credit)}</td></tr>
+                  <tr className="drill-opening"><td colSpan={5}>{t('rep.openingBalance')}</td><td className="number">{money(subtractAmounts(data.opening.debit, data.opening.credit))}</td></tr>
                   {data.lines.map((l) => (
                     <tr key={`${l.journalId}-${l.lineNumber}`}>
                       <td>{l.accountingDate}</td>
                       <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source)}</span>}</td>
                       <td>{l.description ?? l.journalDescription ?? ''}</td>
-                      <td className="number">{l.debit ? money(l.debit) : ''}</td>
-                      <td className="number">{l.credit ? money(l.credit) : ''}</td>
+                      <td className="number">{isZeroAmount(l.debit) ? '' : money(l.debit)}</td>
+                      <td className="number">{isZeroAmount(l.credit) ? '' : money(l.credit)}</td>
                       <td className="number">{money(l.runningBalance)}</td>
                     </tr>
                   ))}
@@ -92,11 +93,11 @@ function TrialBalanceTable({ data, options, partial }: { data: TrialBalance; opt
   // In Arabic, each account's Arabic name (the chart keeps both).
   const { locale, t: tr } = useLocale();
   const t = data.totals;
-  const balanced = Math.abs(t.totalClosingDebit - t.totalClosingCredit) < 0.005;
+  const balanced = isZeroAmount(subtractAmounts(t.totalClosingDebit, t.totalClosingCredit));
   if (data.accounts.length === 0) return <p className="empty">{tr('rep.noBalances')}</p>;
   return (
     <>
-      {!balanced && !partial && <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {tr('rep.tbOut', { amount: money(t.totalClosingDebit - t.totalClosingCredit) })}</p>}
+      {!balanced && !partial && <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {tr('rep.tbOut', { amount: money(subtractAmounts(t.totalClosingDebit, t.totalClosingCredit)) })}</p>}
       <div className="table-wrap">
         <table className="report-table tb-table">
           <thead>
@@ -435,10 +436,10 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
           {data && !error && (
             <div className={loading ? 'report-stale' : undefined}>
               {kind === 'balance-sheet' && 'balanced' in data && !data.balanced && (
-                <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.bsOut', { amount: money((data as { difference: number }).difference) })}</p>
+                <p className="error"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.bsOut', { amount: money((data as { difference: string }).difference) })}</p>
               )}
               {kind === 'cash-flow' && 'balanced' in data && !data.balanced && (
-                <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.cashOut', { amount: money((data as { difference: number }).difference) })}</p>
+                <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.cashOut', { amount: money((data as { difference: string }).difference) })}</p>
               )}
               {partial && <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t(kind === 'trial-balance' ? 'rep.narrowedTb' : 'rep.narrowedPl', { tags: narrowedTo })}</p>}
               {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} partial={partial} />}

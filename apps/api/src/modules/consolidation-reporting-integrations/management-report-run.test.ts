@@ -145,7 +145,7 @@ describe.skipIf(!integrationEnabled)('management report runs', () => {
     const queued = await runReport(definition.body.id, { legalEntityId: T.entityId, periodId: T.periodId });
     const run = await finished(queued.body.id);
     expect(run.status).toBe('COMPLETED');
-    expect(run.report).toMatchObject({ layout: { code: 'PL-SHORT', version: 1 }, lines: [{ code: 'SALES', amount: 300 }] });
+    expect(run.report).toMatchObject({ layout: { code: 'PL-SHORT', version: 1 }, lines: [{ code: 'SALES', amount: '300.0000' }] });
 
     const list = await call(app, 'GET', `/reports/runs?reportDefinitionId=${definition.body.id}`, { token });
     expect(list.body.runs).toHaveLength(1);

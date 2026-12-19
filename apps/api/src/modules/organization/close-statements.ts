@@ -10,12 +10,12 @@ import { balanceSheetBody, profitAndLossBody, type Query } from '../accounting/s
 
 export type StatementFacts = {
   /** Balance sheet at the period's end, in the functional currency. */
-  assets: number;
-  liabilitiesAndEquity: number;
-  difference: number;
+  assets: string;
+  liabilitiesAndEquity: string;
+  difference: string;
   balanced: boolean;
   /** The period's net profit (negative: a loss). */
-  netProfit: number;
+  netProfit: string;
   /** Asset and liability accounts with a balance but no current / non-current classification. */
   unclassifiedBalanceSheet: string[];
   /** Expense accounts with movements in the period but no P&L function. */

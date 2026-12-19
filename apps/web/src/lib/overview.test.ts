@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin, totalIncome } from './overview';
 import type { ProfitAndLoss } from './reports';
 
-const section = (total: number) => ({ accounts: [], total });
+const section = (total: number) => ({ accounts: [], total: total.toFixed(4) });
 function pnl(totals: Partial<Record<string, number>>, netProfit = 0): ProfitAndLoss {
   const s = (key: string) => section(totals[key] ?? 0);
   return {
     fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'LBP',
-    revenue: s('revenue'), costOfSales: s('costOfSales'), grossProfit: 0, otherIncome: s('otherIncome'),
+    revenue: s('revenue'), costOfSales: s('costOfSales'), grossProfit: '0', otherIncome: s('otherIncome'),
     distributionCosts: s('distributionCosts'), administrativeExpenses: s('administrativeExpenses'), otherExpenses: s('otherExpenses'),
-    unclassifiedExpenses: s('unclassifiedExpenses'), operatingProfit: 0, financeIncome: s('financeIncome'), financeCosts: s('financeCosts'),
-    profitBeforeTax: 0, incomeTax: s('incomeTax'), netProfit,
-    otherComprehensiveIncome: { notReclassified: section(0), mayBeReclassified: section(0), total: 0 }, totalComprehensiveIncome: netProfit,
+    unclassifiedExpenses: s('unclassifiedExpenses'), operatingProfit: '0', financeIncome: s('financeIncome'), financeCosts: s('financeCosts'),
+    profitBeforeTax: '0', incomeTax: s('incomeTax'), netProfit: netProfit.toFixed(4),
+    otherComprehensiveIncome: { notReclassified: section(0), mayBeReclassified: section(0), total: '0' }, totalComprehensiveIncome: netProfit.toFixed(4),
   };
 }
 

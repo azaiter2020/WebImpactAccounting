@@ -10,10 +10,12 @@ import { YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 /** Runs a query: fastify.pg or a transaction client. */
 export type Query = (sql: string, params: unknown[]) => Promise<{ rows: any[] }>;
 
-const n = Money.toNumber;
+const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
+/** A zero amount as the statements write it. */
+export const ZERO = n(0);
 
 // ==================== STATEMENTS ====================
-// Each returns the statement's response body (amounts as numbers) for a
+// Each returns the statement's response body (amounts as exact decimal strings) for a
 // window or a date, so a route can build it twice: for the report and for
 // its comparison.
 
@@ -306,7 +308,7 @@ export async function comparisonDate(
 
 export interface Variance {
   /** current - comparative */
-  amount: number;
+  amount: string;
   /** The change as a percentage of the comparative's size (2 decimals); null when the comparative is zero. */
   percent: number | null;
   /** P&L only: whether the change raises profit; null when there is no change. */
@@ -314,7 +316,7 @@ export interface Variance {
 }
 
 /** current - comparative, and that as a percentage of |comparative|: positive is an increase. */
-export function varianceOf(current: number, comparative: number): Variance {
+export function varianceOf(current: string | number, comparative: string | number): Variance {
   const amount = Money.sub(current, comparative);
   const base = Money.abs(comparative);
   return {
@@ -324,8 +326,8 @@ export function varianceOf(current: number, comparative: number): Variance {
 }
 
 type Line = {
-  accountId?: string | null; accountCode: string; amount: number;
-  comparativeAmount?: number; variance?: number; variancePercent?: number | null;
+  accountId?: string | null; accountCode: string; amount: string;
+  comparativeAmount?: string; variance?: string; variancePercent?: number | null;
 };
 const isLine = (x: unknown): x is Line => !!x && typeof x === 'object' && 'accountCode' in x && 'amount' in x;
 
@@ -357,13 +359,13 @@ function merge(cur: unknown, prev: unknown): unknown {
     const key = (l: Line) => l.accountId ?? l.accountCode;
     const before = new Map((prev as Line[]).map((l) => [key(l), l]));
     const now = new Set((cur as Line[]).map(key));
-    const withColumns = (l: Line, amount: number, comparativeAmount: number): Line => {
+    const withColumns = (l: Line, amount: string, comparativeAmount: string): Line => {
       const v = varianceOf(amount, comparativeAmount);
       return { ...l, amount, comparativeAmount, variance: v.amount, variancePercent: v.percent };
     };
     const lines = [
-      ...(cur as Line[]).map((l) => withColumns(l, l.amount, before.get(key(l))?.amount ?? 0)),
-      ...(prev as Line[]).filter((l) => !now.has(key(l))).map((l) => withColumns(l, 0, l.amount)),
+      ...(cur as Line[]).map((l) => withColumns(l, l.amount, before.get(key(l))?.amount ?? ZERO)),
+      ...(prev as Line[]).filter((l) => !now.has(key(l))).map((l) => withColumns(l, ZERO, l.amount)),
     ];
     return lines.sort((a, b) => (a.accountCode < b.accountCode ? -1 : a.accountCode > b.accountCode ? 1 : 0));
   }
@@ -376,15 +378,15 @@ function merge(cur: unknown, prev: unknown): unknown {
 function mergeComponents(cur: Component[], prev: Component[]): Component[] {
   const key = (c: Component) => c.accountId ?? c.name;
   const movements = (c: Component) =>
-    Object.fromEntries(Object.entries(c).filter(([k, v]) => !COMPONENT_LABELS.includes(k) && typeof v === 'number')) as Record<string, number>;
-  const zeroed = (m: Record<string, number>) => Object.fromEntries(Object.keys(m).map((k) => [k, 0])) as Record<string, number>;
+    Object.fromEntries(Object.entries(c).filter(([k, v]) => !COMPONENT_LABELS.includes(k) && typeof v === 'string')) as Record<string, string>;
+  const zeroed = (m: Record<string, string>) => Object.fromEntries(Object.keys(m).map((k) => [k, ZERO])) as Record<string, string>;
   const before = new Map(prev.map((c) => [key(c), c]));
   const now = new Set(cur.map(key));
-  const withColumns = (c: Component, current: Record<string, number>, comparative: Record<string, number>) => ({
+  const withColumns = (c: Component, current: Record<string, string>, comparative: Record<string, string>) => ({
     ...c,
     ...current,
     comparative,
-    variance: Object.fromEntries(Object.keys(current).map((k) => [k, varianceOf(current[k] ?? 0, comparative[k] ?? 0)])),
+    variance: Object.fromEntries(Object.keys(current).map((k) => [k, varianceOf(current[k] ?? ZERO, comparative[k] ?? ZERO)])),
   });
   const shape = cur[0] ?? prev[0];
   const empty = shape ? zeroed(movements(shape)) : {};
@@ -401,8 +403,8 @@ function mergeComponents(cur: Component[], prev: Component[]): Component[] {
 /** P&L sections whose amounts are expenses: an increase lowers profit. */
 const PL_EXPENSE_SECTIONS = ['costOfSales', 'distributionCosts', 'administrativeExpenses', 'otherExpenses', 'unclassifiedExpenses', 'financeCosts', 'incomeTax'];
 
-const favourable = (variance: number, expense: boolean): boolean | null =>
-  variance === 0 ? null : expense ? variance < 0 : variance > 0;
+const favourable = (variance: string, expense: boolean): boolean | null =>
+  Money.isZero(variance) ? null : expense ? Money.isNegative(variance) : Money.isPositive(variance);
 
 /**
  * Marks each P&L variance favourable or not, by its effect on profit: more
@@ -417,7 +419,7 @@ export function markProfitAndLossFavourable<T extends object>(merged: T, varianc
       if (!section || typeof section !== 'object' || Array.isArray(section)) return [k, v];
       const mark = (s: { accounts?: Line[] }) =>
         Array.isArray(s.accounts)
-          ? { ...s, accounts: s.accounts.map((l) => ({ ...l, varianceFavourable: favourable(l.variance ?? 0, isExpense(k)) })) }
+          ? { ...s, accounts: s.accounts.map((l) => ({ ...l, varianceFavourable: favourable(l.variance ?? '0', isExpense(k)) })) }
           : s;
       // OCI nests its two sections one level down.
       const nested = Object.fromEntries(Object.entries(mark(section)).map(([nk, nv]) =>
@@ -432,14 +434,17 @@ export function markProfitAndLossFavourable<T extends object>(merged: T, varianc
 }
 
 /**
- * The variance of every total and subtotal of a statement (every number
+ * The variance of every total and subtotal of a statement (every amount
  * outside the account lines), keyed by its path: "netProfit",
  * "revenue.total", "assets.current.total", "total.closing"...
  */
+/** An amount in a statement body: an exact decimal string (dates, codes and names are not). */
+const isAmount = (x: unknown): x is string => typeof x === 'string' && /^-?\d+(\.\d+)?$/.test(x);
+
 export function totalsVariance(current: unknown, comparative: unknown): Record<string, Variance> {
   const out: Record<string, Variance> = {};
   const walk = (cur: unknown, prev: unknown, path: string) => {
-    if (typeof cur === 'number' && typeof prev === 'number') {
+    if (isAmount(cur) && isAmount(prev)) {
       out[path] = varianceOf(cur, prev);
     } else if (cur && prev && typeof cur === 'object' && typeof prev === 'object' && !Array.isArray(cur) && !Array.isArray(prev)) {
       for (const [k, v] of Object.entries(cur)) walk(v, (prev as Record<string, unknown>)[k], path ? `${path}.${k}` : k);

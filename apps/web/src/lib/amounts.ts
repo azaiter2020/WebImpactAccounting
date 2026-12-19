@@ -86,3 +86,30 @@ export function typedAmount(typed: string): string {
   const text = typed.trim().replace(/(\d),(?=\d)/g, '$1');
   return text === '' ? '0' : text;
 }
+
+/**
+ * An amount from the API (an exact decimal string such as "-1250.5000", or a number) as
+ * signed ten-thousandths; beyond four decimals it rounds half away from zero. Not a number: 0.
+ */
+export function scaledAmount(value: string | number | null | undefined): bigint {
+  const text = typeof value === 'number' ? numberText(value) : (value ?? '').trim();
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) return BigInt(0);
+  const [, sign, whole, fraction = ''] = match;
+  let scaled = BigInt(whole!) * FACTOR + BigInt(fraction.padEnd(SCALE, '0').slice(0, SCALE) || '0');
+  if (Number(fraction[SCALE] ?? '0') >= 5) scaled += BigInt(1);
+  return sign ? -scaled : scaled;
+}
+
+/** Whether an amount from the API is zero (to the ledger's four places). */
+export const isZeroAmount = (value: string | number | null | undefined) => scaledAmount(value) === BigInt(0);
+/** Whether an amount from the API is below zero. */
+export const isNegativeAmount = (value: string | number | null | undefined) => scaledAmount(value) < BigInt(0);
+
+/** a - b, exactly, as a decimal string. */
+export const subtractAmounts = (a: string | number | null | undefined, b: string | number | null | undefined) =>
+  amountString(scaledAmount(a) - scaledAmount(b));
+
+/** The sum of amounts from the API, exactly, as a decimal string. */
+export const sumAmounts = (values: Array<string | number | null | undefined>) =>
+  amountString(values.reduce<bigint>((total, v) => total + scaledAmount(v), BigInt(0)));

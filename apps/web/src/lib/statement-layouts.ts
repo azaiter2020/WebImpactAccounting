@@ -51,19 +51,19 @@ export type LayoutSummary = {
 };
 export type Layout = LayoutSummary & { lines: LayoutLine[] };
 
-type Compared = { comparativeAmount?: number; variance?: number; variancePercent?: number | null };
+type Compared = { comparativeAmount?: string; variance?: string; variancePercent?: number | null };
 export type ReportLine = {
-  code: string; label: string; labelAr: string | null; kind: LineKind; level: number; amount: number | null;
-  accounts?: ({ accountId: string; accountCode: string; accountName: string; amount: number } & Compared)[];
+  code: string; label: string; labelAr: string | null; kind: LineKind; level: number; amount: string | null;
+  accounts?: ({ accountId: string; accountCode: string; accountName: string; amount: string } & Compared)[];
 } & Compared;
-export type Movements = Record<'opening' | 'profit' | 'otherComprehensiveIncome' | 'comprehensiveIncome' | 'contributions' | 'distributions' | 'transfers' | 'closing', number>;
+export type Movements = Record<'opening' | 'profit' | 'otherComprehensiveIncome' | 'comprehensiveIncome' | 'contributions' | 'distributions' | 'transfers' | 'closing', string>;
 export type LayoutReport = {
   layout: Omit<LayoutSummary, 'createdBy' | 'createdAt'>; currency: string;
   reportDate?: string; fromDate?: string; toDate?: string;
   lines?: ReportLine[];
-  unmappedAccounts?: { accountId: string; accountCode: string; accountName: string; balance: number }[];
+  unmappedAccounts?: { accountId: string; accountCode: string; accountName: string; balance: string }[];
   complete: boolean;
-  cash?: { opening: number; netChange: number; closing: number; difference: number; balanced: boolean };
+  cash?: { opening: string; netChange: string; closing: string; difference: string; balanced: boolean };
   columns?: ({ code: string; label: string; labelAr: string | null; kind: 'ACCOUNTS' | 'TOTAL'; level: number } & Movements)[];
   unmappedComponents?: ({ name: string } & Movements)[];
   comparative?: unknown;

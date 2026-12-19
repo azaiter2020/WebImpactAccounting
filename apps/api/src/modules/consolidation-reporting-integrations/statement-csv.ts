@@ -5,9 +5,13 @@
  * output: account lines, layout lines, equity components and totals become rows
  * under their section, in the order the statement lists them.
  *
- * Amounts stay numbers so a spreadsheet can add them up. Text that a spreadsheet
- * would read as a formula (= + - @ at the start) is quoted with a leading apostrophe.
+ * Amounts are written exactly, as plain decimals a spreadsheet reads as numbers
+ * (gap G-14: no rounding through JSON numbers). Other text that a spreadsheet would
+ * read as a formula (= + - @ at the start) is quoted with a leading apostrophe.
  */
+import { Money } from '@impact-erp/domain';
+import { numberToDecimal } from '../../utils/decimal.js';
+
 
 type Cell = string | number | null | undefined;
 type Node = Record<string, unknown>;
@@ -24,8 +28,19 @@ const SKIP = new Set([
   'balanced', 'complete', 'favourable', 'varianceFavourable', 'comparativeAmount', 'dimensions', 'narrowedTo',
 ]);
 
+/** A component's names, not movements (an account code can look like a number). */
+const COMPONENT_LABELS = new Set(['accountId', 'accountCode', 'name']);
+
 const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && !Array.isArray(v);
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** A plain decimal ("-1250.5"): a number to a spreadsheet, never a formula. */
+const DECIMAL_TEXT = /^-?\d+(\.\d+)?$/;
+
+/**
+ * An amount in a saved output as an exact decimal string, or null. Outputs carry
+ * amounts as decimal strings; runs saved before gap G-14 carry JSON numbers.
+ */
+const num = (v: unknown): string | null =>
+  typeof v === 'number' ? numberToDecimal(v) : typeof v === 'string' && DECIMAL_TEXT.test(v) ? v : null;
 
 /** "costOfSales" -> "Cost of sales". */
 export function words(key: string): string {
@@ -38,7 +53,7 @@ export function toCsv(rows: Cell[][]): string {
   const cell = (v: Cell) => {
     if (v === null || v === undefined) return '';
     if (typeof v === 'number') return String(v);
-    const text = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    const text = /^[=+\-@\t\r]/.test(v) && !DECIMAL_TEXT.test(v) ? `'${v}` : v;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
@@ -48,17 +63,18 @@ export function toCsv(rows: Cell[][]): string {
 export function statementRows(output: Node): { compared: boolean; rows: Cell[][] } {
   const compared = isNode(output['comparative']);
   const rows: Cell[][] = [];
-  const add = (section: string[], code: Cell, line: string, amount: number | null, comparative: number | null) => {
+  const add = (section: string[], code: Cell, line: string, amount: string | null, comparative: string | null) => {
     rows.push([section.join(' › '), code ?? '', line, amount,
-      ...(compared ? [comparative, amount !== null && comparative !== null ? round(amount - comparative) : null] : [])]);
+      ...(compared ? [comparative, amount !== null && comparative !== null ? Money.toString(Money.sub(amount, comparative)) : null] : [])]);
   };
 
   const walk = (node: Node, path: string[], comp: Node | undefined) => {
     for (const [key, value] of Object.entries(node)) {
       if (SKIP.has(key)) continue;
       const compValue = comp?.[key];
-      if (typeof value === 'number') {
-        add(path, '', words(key), value, num(compValue));
+      const amount = num(value);
+      if (amount !== null) {
+        add(path, '', words(key), amount, num(compValue));
       } else if (Array.isArray(value)) {
         const section = key === 'accounts' || key === 'lines' ? path : [...path, words(key)];
         for (const item of value) if (isNode(item)) listItem(item, section);
@@ -84,7 +100,8 @@ export function statementRows(output: Node): { compared: boolean; rows: Cell[][]
       // A changes-in-equity component (or layout column): one row per movement.
       const comp = isNode(item['comparative']) ? item['comparative'] : undefined;
       for (const [field, v] of Object.entries(item)) {
-        if (typeof v === 'number') add([...section, item['name'] as string], item['accountCode'] as string, words(field), v, num(comp?.[field]));
+        const amount = COMPONENT_LABELS.has(field) ? null : num(v);
+        if (amount !== null) add([...section, item['name'] as string], item['accountCode'] as string, words(field), amount, num(comp?.[field]));
       }
     }
   };
@@ -92,8 +109,6 @@ export function statementRows(output: Node): { compared: boolean; rows: Cell[][]
   walk(output, [], compared ? (output['comparative'] as Node) : undefined);
   return { compared, rows };
 }
-
-const round = (n: number) => Math.round(n * 10_000) / 10_000;
 
 /** The whole file: a heading (report, company, dates, currency), then the table. Starts with a BOM so spreadsheets read UTF-8 (Arabic names). */
 export function statementCsv(output: Node, heading: StatementCsvHeading): string {

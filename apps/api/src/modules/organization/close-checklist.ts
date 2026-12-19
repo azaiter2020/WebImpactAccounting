@@ -103,7 +103,7 @@ const StepSchema = z.object({
   }).optional(),
   /** Financial statement preview only: the balance sheet at the period end, the period's profit, accounts not placed yet. */
   statements: z.object({
-    assets: z.number(), liabilitiesAndEquity: z.number(), difference: z.number(), balanced: z.boolean(), netProfit: z.number(),
+    assets: z.string(), liabilitiesAndEquity: z.string(), difference: z.string(), balanced: z.boolean(), netProfit: z.string(),
     unclassifiedBalanceSheet: z.array(z.string()), unclassifiedExpenses: z.array(z.string()),
   }).optional(),
   /** Inventory valuation only: stock against its accounts at the period end, and the period's counts. */

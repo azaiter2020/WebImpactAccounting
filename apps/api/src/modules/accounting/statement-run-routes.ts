@@ -252,11 +252,13 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
         statement: run.statement, baseCurrency: run.currency, ...dates,
       });
     const hash = outputHash(report);
+    // A run saved before gap G-14 holds amounts as numbers: same figures, other hash.
+    const differences = hash === run.output_hash ? [] : outputDifferences(run.output, report);
     reply.send({
       run: runSummary(run),
-      matches: hash === run.output_hash,
+      matches: differences.length === 0,
       outputHash: hash,
-      differences: hash === run.output_hash ? [] : outputDifferences(run.output, report),
+      differences,
       report,
     });
   });

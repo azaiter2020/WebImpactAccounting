@@ -218,3 +218,22 @@ export class TestData {
     }
   }
 }
+
+/**
+ * A reply with its exact decimal amounts ("1250.0000", gap G-14) read back as
+ * numbers, for tests of report logic written with small amounts. Only strings
+ * with a decimal point are read, so dates, codes and ids stay text. Tests of
+ * the exact strings themselves use call().
+ */
+export function asNumbers(value: unknown): any {
+  if (typeof value === 'string') return /^-?\d+\.\d+$/.test(value) ? Number(value) : value;
+  if (Array.isArray(value)) return value.map(asNumbers);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, asNumbers(v)]));
+  return value;
+}
+
+/** call(), with the reply's amounts read as numbers (asNumbers). */
+export async function callReadingAmounts(...args: Parameters<typeof call>): Promise<Response> {
+  const res = await call(...args);
+  return { ...res, body: asNumbers(res.body) };
+}
