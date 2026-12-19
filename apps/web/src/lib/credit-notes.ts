@@ -1,0 +1,236 @@
+/**
+ * Credit notes against posted customer and supplier invoices: reading and writing
+ * them through the API, the form on the invoice's detail, and the printable note.
+ * A note is written as a draft in the invoice's currency, for no more than the
+ * invoice has open, and posted by someone else.
+ */
+import { amountInWords } from './amount-words';
+import { apiErrorOf } from './api-error';
+import { amountString, formatAmount, parseAmount } from './amounts';
+import { translate, type Locale, type MessageKey } from './i18n';
+import type { InvoiceDetail, Kind } from './ar-ap';
+import type { PrintParty, PrintSeller } from './invoice-print';
+
+type Fetch = typeof fetch;
+
+export type CreditNote = {
+  id: string;
+  creditNumber: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  partyId: string;
+  partyName: string | null;
+  supplierReference: string | null;
+  creditDate: string;
+  reason: string;
+  currency: string;
+  exchangeRate: string | null;
+  subtotal: string;
+  taxAmount: string;
+  total: string;
+  totalFunc: string | null;
+  status: 'DRAFT' | 'POSTED';
+  journalId: string | null;
+  createdBy: string;
+  postedBy: string | null;
+  postedAt: string | null;
+  createdAt: string;
+};
+
+export type CreditNoteDetail = CreditNote & {
+  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string }>;
+};
+
+const path = (entityId: string, kind: Kind) => `/api/v1/entities/${encodeURIComponent(entityId)}/${kind}-credit-notes`;
+const headers = (token: string, json = false): Record<string, string> =>
+  ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) });
+
+async function failure(response: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await response.json();
+    const message = body?.issues?.[0]?.message ?? body?.error;
+    if (typeof message === 'string') return apiErrorOf(body, message);
+  } catch {
+    // Not JSON: use the fallback.
+  }
+  return new Error(fallback);
+}
+
+export async function listCreditNotes(token: string, entityId: string, kind: Kind, invoiceId: string, fetcher: Fetch = fetch): Promise<CreditNote[]> {
+  const response = await fetcher(`${path(entityId, kind)}?invoiceId=${encodeURIComponent(invoiceId)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the credit notes');
+  return (await response.json()).creditNotes;
+}
+
+export async function getCreditNote(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch): Promise<CreditNoteDetail> {
+  const response = await fetcher(`${path(entityId, kind)}/${encodeURIComponent(id)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the credit note');
+  return response.json();
+}
+
+export async function createCreditNote(token: string, entityId: string, kind: Kind, body: CreditNoteRequest, fetcher: Fetch = fetch) {
+  const response = await fetcher(path(entityId, kind), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
+  if (!response.ok) throw await failure(response, 'Unable to save the credit note');
+  return response.json() as Promise<{ id: string; creditNumber: string; status: string }>;
+}
+
+export async function postCreditNote(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch) {
+  const response = await fetcher(`${path(entityId, kind)}/${encodeURIComponent(id)}/post`, { method: 'POST', headers: headers(token, true), body: '{}' });
+  if (!response.ok) throw await failure(response, 'Unable to post the credit note');
+  return response.json() as Promise<{ id: string; status: string; journalId: string }>;
+}
+
+export async function deleteCreditNote(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch): Promise<void> {
+  const response = await fetcher(`${path(entityId, kind)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: headers(token) });
+  if (!response.ok) throw await failure(response, 'Unable to delete the credit note');
+}
+
+/** Who wrote a draft cannot post it. */
+export const canPostCreditNote = (note: CreditNote, userId: string | null) => note.status === 'DRAFT' && !!userId && note.createdBy !== userId;
+
+// ---------- The form ----------
+
+export type CreditLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string };
+export type CreditNoteForm = { creditNumber: string; creditDate: string; reason: string; supplierReference: string; lines: CreditLineForm[] };
+export type CreditNoteRequest = {
+  invoiceId: string; creditNumber: string; creditDate: string; reason: string; supplierReference?: string; idempotencyKey: string;
+  lines: Array<{ description?: string; quantity: number; unitPrice: number; taxAmount: number; accountId: string }>;
+};
+
+/** A new note for the invoice: dated today (or the invoice's date if later), one line on the invoice's first line's account. */
+export function newCreditNoteForm(invoice: InvoiceDetail, today: string): CreditNoteForm {
+  return {
+    creditNumber: '', creditDate: today < invoice.invoiceDate ? invoice.invoiceDate : today, reason: '', supplierReference: '',
+    lines: [emptyCreditLine(invoice.lines[0]?.accountId ?? '')],
+  };
+}
+
+export const emptyCreditLine = (accountId = ''): CreditLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '0', accountId });
+
+const SCALE = BigInt(10000);
+const HALF = BigInt(5000);
+/** Quantity times price at four decimals, rounded half away from zero, as the API rounds a line. */
+function times(quantity: bigint, price: bigint): bigint {
+  const product = quantity * price;
+  const negative = product < BigInt(0);
+  const magnitude = negative ? -product : product;
+  const rounded = (magnitude + HALF) / SCALE;
+  return negative ? -rounded : rounded;
+}
+
+/** The note's total in its currency at four decimals, or null while a figure is not a number. */
+export function creditNoteTotal(form: CreditNoteForm): bigint | null {
+  let total = BigInt(0);
+  for (const l of form.lines) {
+    const quantity = parseAmount(l.quantity);
+    const price = parseAmount(l.unitPrice);
+    const tax = parseAmount(l.taxAmount);
+    if (quantity === null || price === null || tax === null) return null;
+    total += times(quantity, price) + tax;
+  }
+  return total;
+}
+
+/** What stops the form being sent, checked before the API sees it; `open` is what the invoice still has open. */
+export function creditNoteProblem(form: CreditNoteForm, invoice: Pick<InvoiceDetail, 'invoiceDate' | 'open'>): { key: MessageKey; params?: Record<string, string> } | null {
+  if (!form.creditNumber.trim()) return { key: 'cn.needNumber' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.creditDate)) return { key: 'cn.needDate' };
+  if (form.creditDate < invoice.invoiceDate) return { key: 'err.credit_before_invoice', params: { date: invoice.invoiceDate } };
+  if (!form.reason.trim()) return { key: 'cn.needReason' };
+  if (form.lines.some((l) => !l.accountId)) return { key: 'cn.needAccount' };
+  for (const l of form.lines) {
+    const quantity = parseAmount(l.quantity);
+    const price = parseAmount(l.unitPrice);
+    const tax = parseAmount(l.taxAmount);
+    if (quantity === null || quantity <= BigInt(0) || price === null || price < BigInt(0) || tax === null || tax < BigInt(0)) return { key: 'cn.badLine' };
+  }
+  const total = creditNoteTotal(form);
+  if (total === null || total <= BigInt(0)) return { key: 'err.credit_note_empty' };
+  const open = parseAmount(invoice.open);
+  if (open !== null && total > open) return { key: 'cn.overOpen', params: { open: formatAmount(invoice.open) } };
+  return null;
+}
+
+export function creditNoteRequest(form: CreditNoteForm, invoiceId: string, kind: Kind, idempotencyKey: string): CreditNoteRequest {
+  return {
+    invoiceId, creditNumber: form.creditNumber.trim(), creditDate: form.creditDate, reason: form.reason.trim(), idempotencyKey,
+    ...(kind === 'ap' && form.supplierReference.trim() ? { supplierReference: form.supplierReference.trim() } : {}),
+    lines: form.lines.map((l) => ({
+      ...(l.description.trim() ? { description: l.description.trim() } : {}),
+      quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), taxAmount: Number(l.taxAmount || '0'), accountId: l.accountId,
+    })),
+  };
+}
+
+// ---------- The printable note ----------
+
+export type CreditNoteDocument = {
+  title: MessageKey;
+  draft: boolean;
+  number: string;
+  date: string;
+  invoiceNumber: string;
+  reason: string;
+  currency: string;
+  seller: { name: string; details: string[] };
+  buyer: { name: string; details: string[] };
+  lines: Array<{ number: number; description: string; quantity: string; unitPrice: string; net: string; tax: string; total: string }>;
+  subtotal: string;
+  tax: string;
+  total: string;
+  totalInWords: string | null;
+  inBase: { amount: string; currency: string; rate: string } | null;
+};
+
+const nonEmpty = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
+const isZero = (value: string) => parseAmount(value) === BigInt(0);
+function net(lineTotal: string, tax: string): string {
+  const total = parseAmount(lineTotal);
+  const taxed = parseAmount(tax);
+  return total === null || taxed === null ? lineTotal : amountString(total - taxed);
+}
+
+/** A customer credit note laid out for the customer, in either language. */
+export function creditNoteDocument(note: CreditNoteDetail, seller: PrintSeller, buyer: PrintParty | null, baseCurrency: string, locale: Locale = 'en'): CreditNoteDocument {
+  const T = (key: MessageKey, params?: Record<string, string>) => translate(locale, key, params);
+  const buyerName = (locale === 'ar' && nonEmpty(buyer?.name_ar) ? buyer.name_ar : buyer?.name) ?? note.partyName ?? '';
+  return {
+    title: isZero(note.taxAmount) ? 'cn.print.title' : 'cn.print.taxTitle',
+    draft: note.status === 'DRAFT',
+    number: note.creditNumber,
+    date: note.creditDate,
+    invoiceNumber: note.invoiceNumber ?? '',
+    reason: note.reason,
+    currency: note.currency,
+    seller: {
+      name: seller.legalName || seller.name,
+      details: [
+        nonEmpty(seller.taxId) ? T('print.taxId', { value: seller.taxId }) : null,
+        nonEmpty(seller.registrationNumber) ? T('print.registration', { value: seller.registrationNumber }) : null,
+      ].filter(nonEmpty),
+    },
+    buyer: {
+      name: buyerName,
+      details: buyer ? [nonEmpty(buyer.tax_id) ? T('print.taxId', { value: buyer.tax_id }) : null, buyer.email ?? null, buyer.phone ?? null].filter(nonEmpty) : [],
+    },
+    lines: note.lines.map((l) => ({
+      number: l.lineNumber,
+      description: l.description ?? '',
+      quantity: formatAmount(l.quantity, 4).replace(/\.?0+$/, ''),
+      unitPrice: formatAmount(l.unitPrice),
+      net: formatAmount(net(l.lineTotal, l.taxAmount)),
+      tax: formatAmount(l.taxAmount),
+      total: formatAmount(l.lineTotal),
+    })),
+    subtotal: formatAmount(note.subtotal),
+    tax: formatAmount(note.taxAmount),
+    total: formatAmount(note.total),
+    totalInWords: amountInWords(note.total, note.currency, locale),
+    inBase: note.currency !== baseCurrency && note.totalFunc && note.exchangeRate
+      ? { amount: formatAmount(note.totalFunc), currency: baseCurrency, rate: note.exchangeRate }
+      : null,
+  };
+}
+
+/** The printable page for a customer credit note. */
+export const creditNotePrintHref = (id: string) => `/ar/credit-notes/print?id=${encodeURIComponent(id)}`;

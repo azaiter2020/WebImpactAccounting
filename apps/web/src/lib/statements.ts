@@ -5,12 +5,20 @@
  * (app/ar/statement, app/ap/statement) lays it out for printing or saving as a PDF.
  */
 import { readApiError } from './api-error';
+import { amountString, parseAmount } from './amounts';
 import type { MessageKey } from './i18n';
 
 type Fetch = typeof fetch;
 
+/** The paid column's total: receipts or payments, and credit notes. */
+export function takenOffTotal(totals: { paid: string; credited?: string }): string {
+  const paid = parseAmount(totals.paid);
+  const credited = totals.credited ? parseAmount(totals.credited) : BigInt(0);
+  return paid === null || credited === null ? totals.paid : amountString(paid + credited);
+}
+
 export type StatementEntry = {
-  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT';
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE';
   id: string;
   number: string;
   date: string;
@@ -31,7 +39,8 @@ export type PartyStatement = {
   to: string;
   openingBalance: string;
   entries: StatementEntry[];
-  totals: { invoiced: string; paid: string };
+  /** `credited`: posted credit notes in the range (older APIs leave it out); they sit in the paid column. */
+  totals: { invoiced: string; paid: string; credited?: string };
   closingBalance: string;
   ageing: Record<AgeBucket, string> & { unapplied: string; total: string };
 };

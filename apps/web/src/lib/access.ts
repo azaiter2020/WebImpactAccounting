@@ -21,6 +21,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/ap': ['ap.supplier.read'],
   '/ar/invoices': ['ar.invoice.read'],
   '/ar/invoices/print': ['ar.invoice.read'],
+  '/ar/credit-notes/print': ['ar.invoice.read'],
   '/ar/statement': ['ar.invoice.read'],
   '/ap/statement': ['ap.invoice.read'],
   '/ar/receipts/print': ['ar.invoice.read'],

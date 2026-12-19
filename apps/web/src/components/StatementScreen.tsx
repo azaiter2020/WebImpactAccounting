@@ -11,7 +11,7 @@ import { listCurrencies, type Currency } from '../lib/currencies';
 import { loadSeller, type PrintSeller } from '../lib/invoice-print';
 import { localToday } from '../lib/periods';
 import {
-  AGE_BUCKETS, AGE_LABEL, getPartyStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref,
+  AGE_BUCKETS, AGE_LABEL, getPartyStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref, takenOffTotal,
   type PartyStatement, type StatementRange, type StatementSide,
 } from '../lib/statements';
 
@@ -148,7 +148,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
               {statement.entries.map((e) => (
                 <tr key={`${e.type}-${e.id}`}>
                   <td><bdi>{e.date}</bdi></td>
-                  <td>{t(e.type === 'INVOICE' ? 'stmt.invoice' : words.settlement, { number: e.number })}</td>
+                  <td>{t(e.type === 'INVOICE' ? 'stmt.invoice' : e.type === 'CREDIT_NOTE' ? 'stmt.creditNote' : words.settlement, { number: e.number })}</td>
                   <td className="invoice-muted">{e.type === 'INVOICE' ? t('stmt.due', { date: e.dueDate ?? '' }) : (e.reference ?? '')}</td>
                   <td className="number">{isZeroAmount(e.invoiced) ? '' : money(e.invoiced)}</td>
                   <td className="number">{isZeroAmount(e.paid) ? '' : money(e.paid)}</td>
@@ -158,7 +158,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
               {statement.entries.length === 0 && <tr><td colSpan={6} className="invoice-muted">{t('stmt.nothing')}</td></tr>}
               <tr className="statement-closing">
                 <td><bdi>{statement.to}</bdi></td><td colSpan={2}>{t('stmt.closing')}</td>
-                <td className="number">{money(statement.totals.invoiced)}</td><td className="number">{money(statement.totals.paid)}</td>
+                <td className="number">{money(statement.totals.invoiced)}</td><td className="number">{money(takenOffTotal(statement.totals))}</td>
                 <td className="number">{money(statement.closingBalance)}</td>
               </tr>
             </tbody>

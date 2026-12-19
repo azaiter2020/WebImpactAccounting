@@ -1,0 +1,226 @@
+'use client';
+
+import { Plus, Printer, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { FormEvent, useEffect, useState } from 'react';
+import { useLocale } from './LocaleProvider';
+import { errorText } from '../lib/api-error';
+import { amountString, formatAmount } from '../lib/amounts';
+import type { InvoiceDetail, Kind } from '../lib/ar-ap';
+import {
+  canPostCreditNote, createCreditNote, creditNotePrintHref, creditNoteProblem, creditNoteRequest, creditNoteTotal, deleteCreditNote, emptyCreditLine,
+  listCreditNotes, newCreditNoteForm, postCreditNote, type CreditNote, type CreditNoteForm, type CreditLineForm,
+} from '../lib/credit-notes';
+import type { Account } from '../lib/fx-revaluation';
+import { localToday } from '../lib/periods';
+
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/**
+ * The credit notes on one invoice: listed with their state, written as a draft
+ * against a posted invoice with something open, posted by someone other than
+ * the writer, and (customer notes) printed.
+ */
+export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, onChanged }: {
+  kind: Kind;
+  token: string;
+  entityId: string;
+  invoice: InvoiceDetail;
+  /** The accounts a line may be credited to. */
+  accounts: Account[];
+  userId: string | null;
+  canCreate: boolean;
+  canPost: boolean;
+  /** After posting: the invoice's open amount has changed. */
+  onChanged: () => Promise<void> | void;
+}) {
+  const { locale, t } = useLocale();
+  const [notes, setNotes] = useState<CreditNote[] | null>(null);
+  const [form, setForm] = useState<CreditNoteForm | null>(null);
+  const [formKey, setFormKey] = useState(newKey);
+  const [submitted, setSubmitted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reloads, setReloads] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    listCreditNotes(token, entityId, kind, invoice.id).then(
+      (list) => { if (current) setNotes(list); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the credit notes')); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, kind, invoice.id, reloads, t]);
+
+  useEffect(() => { setForm(null); setError(''); setNotice(''); }, [invoice.id]);
+
+  const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
+  const accountName = (id: string) => { const a = accounts.find((x) => x.id === id); return a ? accountLabel(a) : id; };
+  const creditable = invoice.status === 'POSTED' && Number(invoice.open) > 0;
+  const problem = form ? creditNoteProblem(form, invoice) : null;
+  const total = form ? creditNoteTotal(form) : null;
+
+  const setLine = (index: number, change: Partial<CreditLineForm>) =>
+    setForm((f) => f && { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitted(true);
+    if (!form || problem) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const created = await createCreditNote(token, entityId, kind, creditNoteRequest(form, invoice.id, kind, formKey));
+      setNotice(t('cn.saved', { number: created.creditNumber }));
+      setForm(null);
+      setFormKey(newKey());
+      setReloads((n) => n + 1);
+    } catch (e) {
+      setError(errorText(e, t, 'Unable to save the credit note'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function act(note: CreditNote, what: 'post' | 'delete') {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (what === 'post') {
+        await postCreditNote(token, entityId, kind, note.id);
+        setNotice(t('cn.postedNotice', { number: note.creditNumber }));
+        await onChanged();
+      } else {
+        await deleteCreditNote(token, entityId, kind, note.id);
+        setNotice(t('cn.deleted', { number: note.creditNumber }));
+      }
+      setReloads((n) => n + 1);
+    } catch (e) {
+      setError(errorText(e, t, what === 'post' ? 'Unable to post the credit note' : 'Unable to delete the credit note'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (notes === null && !error) return null;
+  if (notes !== null && notes.length === 0 && !(canCreate && creditable)) return null;
+
+  return (
+    <section className="credit-notes" aria-labelledby={`cn-${invoice.id}`}>
+      <h3 id={`cn-${invoice.id}`}>{t('cn.title')}</h3>
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="success" role="status">{notice}</p>}
+      {notes && notes.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>{t('cn.number')}</th><th>{t('cn.date')}</th><th>{t('cn.reason')}</th><th className="number">{t('cn.total')}</th><th>{t('cn.status')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
+            </thead>
+            <tbody>
+              {notes.map((n) => (
+                <tr key={n.id}>
+                  <td className="nowrap"><bdi>{n.creditNumber}</bdi></td>
+                  <td className="nowrap">{n.creditDate}</td>
+                  <td>{n.reason}</td>
+                  <td className="number nowrap">{formatAmount(n.total)} {n.currency}</td>
+                  <td>
+                    <span className={`state ${n.status === 'POSTED' ? 'tone-info' : 'tone-neutral'}`}>{t(n.status === 'POSTED' ? 'cn.posted' : 'cn.draft')}</span>
+                    {n.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(n.journalId)}`}>{t('inv.journal')}</Link></>}
+                  </td>
+                  <td className="nowrap">
+                    {kind === 'ar' && (
+                      <Link className="button secondary small" href={creditNotePrintHref(n.id)}><Printer size={14} aria-hidden="true" /> {t('print.open')}</Link>
+                    )}
+                    {canPost && n.status === 'DRAFT' && (canPostCreditNote(n, userId)
+                      ? <button className="button small" type="button" disabled={busy} onClick={() => void act(n, 'post')}>{t('cn.post')}</button>
+                      : <span className="muted"> {t('cn.ownWork')}</span>)}
+                    {canCreate && n.status === 'DRAFT' && (
+                      <button className="button secondary small" type="button" disabled={busy} onClick={() => void act(n, 'delete')}
+                        aria-label={t('cn.deleteIt', { number: n.creditNumber })}><Trash2 size={14} aria-hidden="true" /></button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {canCreate && creditable && !form && (
+        <div className="actions">
+          <button className="button secondary" type="button" onClick={() => { setForm(newCreditNoteForm(invoice, localToday(new Date()))); setSubmitted(false); }}>
+            <Plus size={16} aria-hidden="true" /> {t('cn.new')}
+          </button>
+        </div>
+      )}
+
+      {form && (
+        <form className="form" onSubmit={(e) => void save(e)} noValidate>
+          <p className="muted full-line">{t('cn.intro', { open: formatAmount(invoice.open), currency: invoice.currency })}</p>
+          <div className="field">
+            <label htmlFor="cn-number">{t('cn.number')}</label>
+            <input id="cn-number" value={form.creditNumber} onChange={(e) => setForm({ ...form, creditNumber: e.target.value })} required />
+          </div>
+          <div className="field">
+            <label htmlFor="cn-date">{t('cn.date')}</label>
+            <input id="cn-date" type="date" value={form.creditDate} min={invoice.invoiceDate} onChange={(e) => setForm({ ...form, creditDate: e.target.value })} required />
+          </div>
+          {kind === 'ap' && (
+            <div className="field">
+              <label htmlFor="cn-ref">{t('cn.supplierRef')}</label>
+              <input id="cn-ref" value={form.supplierReference} onChange={(e) => setForm({ ...form, supplierReference: e.target.value })} />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="cn-reason">{t('cn.reason')}</label>
+            <textarea id="cn-reason" maxLength={2000} rows={2} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required />
+          </div>
+          <div className="table-wrap full-line">
+            <table>
+              <thead>
+                <tr><th>{t('inv.description')}</th><th>{t('inv.account')}</th><th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
+              </thead>
+              <tbody>
+                {form.lines.map((l, i) => (
+                  <tr key={i}>
+                    <td><input aria-label={t('cn.lineDescription', { n: String(i + 1) })} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
+                    <td>
+                      <select aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
+                        <option value="">{t('cn.chooseAccount')}</option>
+                        {l.accountId && !accounts.some((a) => a.id === l.accountId) && <option value={l.accountId}>{accountName(l.accountId)}</option>}
+                        {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+                      </select>
+                    </td>
+                    <td><input className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
+                    <td><input className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
+                    <td><input className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
+                    <td>
+                      {form.lines.length > 1 && (
+                        <button className="button secondary small" type="button" aria-label={t('cn.removeLine', { n: String(i + 1) })}
+                          onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })}><Trash2 size={14} aria-hidden="true" /></button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="actions full-line">
+            <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '')] })}>
+              <Plus size={16} aria-hidden="true" /> {t('cn.addLine')}
+            </button>
+            <span className="muted">{t('cn.formTotal', { amount: total === null ? '—' : formatAmount(amountString(total)), currency: invoice.currency })}</span>
+          </div>
+          {submitted && problem && <p className="error full-line" role="alert">{t(problem.key, problem.params)}</p>}
+          <div className="actions full-line">
+            <button className="button" type="submit" disabled={busy}>{t('cn.save')}</button>
+            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}

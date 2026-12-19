@@ -4,6 +4,7 @@ import { FileInput, FileOutput, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import { CreditNotesPanel } from './CreditNotesPanel';
 import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
@@ -460,6 +461,10 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   ))}
                 </ul>
               </>
+            )}
+            {entityId && selected.status !== 'DRAFT' && (
+              <CreditNotesPanel kind={kind} token={token} entityId={entityId} invoice={selected} accounts={lineAccounts} userId={userId}
+                canCreate={allowed.create} canPost={allowed.post} onChanged={async () => { await reload(); await open(selected.id); }} />
             )}
             {allowed.post && selected.status === 'DRAFT' && (
               canPostInvoice(selected, userId) ? (
