@@ -121,6 +121,8 @@ export type Item = {
   cogs_account_id?: string | null;
   sales_account_id?: string | null;
   has_movements?: boolean;
+  /** Stock only: RAW_MATERIAL or FINISHED_GOOD (a bill of materials makes only finished goods). */
+  production_role?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null;
 };
 
 export type ItemAccountsInput = { inventoryAccountId: string | null; cogsAccountId: string | null; salesAccountId: string | null };
@@ -153,6 +155,8 @@ export type StockRow = {
 };
 
 export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN'] as const;
+/** Movements production orders make (recorded on /manufacturing, listed here). */
+export const PRODUCTION_MOVEMENTS = ['PRODUCTION_ISSUE', 'PRODUCTION_RETURN', 'PRODUCTION_RECEIPT'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
 /** The account types each item account takes (the API checks the same). */
@@ -180,7 +184,7 @@ export async function createWarehouse(token: string | null, entityId: string, in
 
 /** Rename an item or retire it (the API refuses while it is in stock or on an open order) or bring it back. */
 export async function updateItem(
-  token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean }, fetcher: Fetch = fetch,
+  token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean; productionRole?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null }, fetcher: Fetch = fetch,
 ): Promise<Item> {
   return send(fetcher, `${base(entityId)}/items/${encodeURIComponent(id)}`, 'PATCH', token, change, 'Unable to change the item');
 }

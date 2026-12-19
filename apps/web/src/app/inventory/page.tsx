@@ -4,7 +4,7 @@ import { Archive, ArchiveRestore, Boxes, Hash, Package, Pencil, Plus, RefreshCw,
 import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
-import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, StockPanel, WarehousesPanel } from '../../components/InventoryWork';
+import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, StockPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useLocale } from '../../components/LocaleProvider';
@@ -161,6 +161,7 @@ export default function InventoryPage() {
         barcode: form.get('barcode') || undefined,
         itemType: form.get('itemType'),
         valuationMethod: form.get('valuationMethod'),
+        ...(form.get('itemType') === 'STOCK' && form.get('productionRole') ? { productionRole: form.get('productionRole') } : {}),
         baseUomCode: form.get('baseUomCode'),
         standardCost: String(form.get('standardCost') || '0').trim() || '0',
         ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
@@ -218,6 +219,7 @@ export default function InventoryPage() {
               <div className="field"><label htmlFor="baseUomCode">{t('stk.baseUnit')}</label><input id="baseUomCode" name="baseUomCode" defaultValue="EA" required /></div>
               <div className="field"><label htmlFor="itemType">{t('stk.itemType')}</label><select id="itemType" name="itemType">{ITEM_TYPES.map((v) => <option key={v} value={v}>{typeLabel(v)}</option>)}</select></div>
               <div className="field"><label htmlFor="valuationMethod">{t('stk.valuation')}</label><select id="valuationMethod" name="valuationMethod">{VALUATIONS.map((v) => <option key={v} value={v}>{valuationLabel(v)}</option>)}</select></div>
+              <ProductionRoleField id="productionRole" name="productionRole" />
               <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
               <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" />
               <div className="actions">
@@ -262,7 +264,7 @@ export default function InventoryPage() {
                             onChange={(e) => setRenamingItem({ id: item.id, name: e.target.value })} />
                         ) : <strong className="cell-title">{item.name}</strong>}
                       </td>
-                      <td>{typeLabel(item.item_type)}</td>
+                      <td>{typeLabel(item.item_type)}{item.production_role && <span className="muted"> · {t(`stk.role.${item.production_role}`)}</span>}</td>
                       <td>{item.base_uom}</td>
                       <td>{valuationLabel(item.valuation_method)}</td>
                       <td className="number">{formatAmount(item.standard_cost)}</td>

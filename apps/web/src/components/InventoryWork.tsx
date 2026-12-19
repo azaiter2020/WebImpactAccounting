@@ -6,7 +6,7 @@ import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, unitCostField, updateItemAccounts,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, unitCostField, updateItem, updateItemAccounts,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
@@ -321,7 +321,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               {movements.map((m) => (
                 <tr key={m.id}>
                   <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}{m.order_number && <span className="muted"> · {t('stk.mv.forOrder', { order: m.order_number })}</span>}</td>
-                  <td>{(MOVEMENT_TYPES as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type}`) : m.movement_type}</td>
+                  <td>{([...MOVEMENT_TYPES, ...PRODUCTION_MOVEMENTS] as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof MOVEMENT_TYPES)[number] | (typeof PRODUCTION_MOVEMENTS)[number]}`) : m.movement_type}</td>
                   <td><span className="account-code">{m.item_code}</span> {m.item_name}</td>
                   <td>{where(m)}</td>
                   <td className="number">{formatAmount(m.movement_type === 'COUNT' ? m.quantity_change : m.quantity, 0)}</td>
@@ -402,6 +402,21 @@ export function ItemAccountFields({ accounts, value, onChange, lockInventory, id
   );
 }
 
+/** Whether a stock item is a raw material, a finished good (a bill's output) or neither. */
+export function ProductionRoleField({ id, value, onChange, name }: { id: string; value?: string; onChange?: (value: string) => void; name?: string }) {
+  const { t } = useLocale();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{t('stk.role')}</label>
+      <select id={id} name={name} {...(onChange ? { value: value ?? '', onChange: (e) => onChange(e.target.value) } : { defaultValue: '' })}>
+        <option value="">{t('stk.role.none')}</option>
+        <option value="RAW_MATERIAL">{t('stk.role.RAW_MATERIAL')}</option>
+        <option value="FINISHED_GOOD">{t('stk.role.FINISHED_GOOD')}</option>
+      </select>
+    </div>
+  );
+}
+
 export const itemAccountsOf = (item: Item): ItemAccountsInput => ({
   inventoryAccountId: item.inventory_account_id ?? null, cogsAccountId: item.cogs_account_id ?? null, salesAccountId: item.sales_account_id ?? null,
 });
@@ -410,6 +425,8 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
   token: string | null; entityId: string; item: Item; accounts: Account[] | null; onDone: (saved: boolean) => Promise<void> | void; notify: Notify;
 }) {
   const [value, setValue] = useState<ItemAccountsInput>(() => itemAccountsOf(item));
+  const [role, setRole] = useState<string>(item.production_role ?? '');
+  const isStock = item.item_type === 'STOCK';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { t } = useLocale();
@@ -422,6 +439,9 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
       // An item that has moved keeps its inventory account: send only what may change.
       const { inventoryAccountId, ...rest } = value;
       await updateItemAccounts(token, entityId, item.id, item.has_movements ? rest : { inventoryAccountId, ...rest });
+      if (isStock && role !== (item.production_role ?? '')) {
+        await updateItem(token, entityId, item.id, { productionRole: role === 'RAW_MATERIAL' || role === 'FINISHED_GOOD' ? role : null });
+      }
       notify(t('stk.ia.saved', { code: item.code }), true);
       await onDone(true);
     } catch (e) {
@@ -437,6 +457,7 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
       <p className="muted">{t('stk.ia.intro')}</p>
       <form className="form" onSubmit={(e) => void save(e)}>
         <ItemAccountFields accounts={accounts} value={value} onChange={setValue} lockInventory={Boolean(item.has_movements)} idPrefix="ia" />
+        {isStock && <ProductionRoleField id="ia-role" value={role} onChange={setRole} />}
         {error && <p className="error full-line" role="alert">{error}</p>}
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{t('stk.ia.save')}</button>
