@@ -153,37 +153,44 @@ const MovementListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
-export async function inventoryRoutes(fastify: FastifyInstance) {
-  /** The warehouse's stock of the item, locked to the end of the transaction (none yet: zero). */
-  async function lockStock(warehouseId: string, itemId: string) {
-    const row = (await fastify.pg.query(
+/** A warehouse's stock of an item, locked to the end of the transaction (none yet: zero). */
+export async function lockStock(pg: { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> }, warehouseId: string, itemId: string) {
+    const row = (await pg.query(
       `SELECT id, on_hand_quantity::text AS quantity, stock_value::text AS value FROM inventory_stock
        WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL FOR UPDATE`,
       [warehouseId, itemId]
     )).rows[0];
-    return row ? { id: row.id as string, quantity: row.quantity as string, value: row.value as string } : { id: null, quantity: '0', value: '0' };
-  }
+    return row ? { id: row.id as string, quantity: row.quantity as string, value: row.value as string } : { id: null as string | null, quantity: '0', value: '0' };
+}
 
-  async function changeStock(
-    request: EntityRequest, stock: { id: string | null; quantity: string; value: string }, warehouseId: string, itemId: string,
+/** Applies a change to a warehouse's stock of an item (locked with lockStock), keeping its average. */
+export async function changeStockOf(
+    pg: { query: (text: string, params?: unknown[]) => Promise<unknown> }, place: { tenantId: string; entityId: string },
+    stock: { id: string | null; quantity: string; value: string }, warehouseId: string, itemId: string,
     quantityChange: string, valueChange: string
   ) {
     const quantity = Money.toString(Money.add(stock.quantity, quantityChange), QUANTITY_SCALE);
     const value = Money.toString(Money.add(stock.value, valueChange));
     const average = Money.isPositive(quantity) ? Money.toString(Money.div(value, quantity)) : '0';
     if (stock.id) {
-      await fastify.pg.query(
+      await pg.query(
         `UPDATE inventory_stock SET on_hand_quantity = $1, stock_value = $2, weighted_average_cost = $3, updated_at = NOW() WHERE id = $4`,
         [quantity, value, average, stock.id]
       );
     } else {
-      await fastify.pg.query(
+      await pg.query(
         `INSERT INTO inventory_stock (tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity, stock_value, weighted_average_cost)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [request.tenantContext!.tenantId, request.params.entityId, warehouseId, itemId, quantity, value, average]
+        [place.tenantId, place.entityId, warehouseId, itemId, quantity, value, average]
       );
     }
-  }
+}
+
+export async function inventoryRoutes(fastify: FastifyInstance) {
+  const lockStockHere = (warehouseId: string, itemId: string) => lockStock(fastify.pg, warehouseId, itemId);
+  const changeStock = (request: EntityRequest, stock: { id: string | null; quantity: string; value: string }, warehouseId: string, itemId: string,
+    quantityChange: string, valueChange: string) =>
+    changeStockOf(fastify.pg, { tenantId: request.tenantContext!.tenantId, entityId: request.params.entityId }, stock, warehouseId, itemId, quantityChange, valueChange);
 
   async function recordMovement(request: EntityRequest, body: Movement) {
     const entityId = request.params.entityId;
@@ -371,7 +378,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       throw new Refusal(409, refusal('movement_out_of_order', `This item already has a movement dated ${latest} here: record movements in date order`, { day: latest }));
     }
 
-    const source = await lockStock(body.warehouseId, body.itemId);
+    const source = await lockStockHere(body.warehouseId, body.itemId);
     const valuation = valueMovement(source, valuationInput(body, returnValue));
     if ('refusal' in valuation) throw new Refusal(valuation.status, refusal(valuation.code, valuation.refusal, valuation.details));
 
@@ -428,7 +435,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
     await changeStock(request, source, body.warehouseId, body.itemId, valuation.quantityChange, valuation.valueChange);
     if (body.movementType === 'TRANSFER') {
-      const target = await lockStock(body.toWarehouseId!, body.itemId);
+      const target = await lockStockHere(body.toWarehouseId!, body.itemId);
       await changeStock(request, target, body.toWarehouseId!, body.itemId,
         Money.toString(Money.neg(valuation.quantityChange), QUANTITY_SCALE), Money.toString(Money.neg(valuation.valueChange)));
     }
