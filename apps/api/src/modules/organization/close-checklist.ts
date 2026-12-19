@@ -64,6 +64,8 @@ const StepSchema = z.object({
     code: z.string(), name: z.string(), statementId: z.string().nullable(), statementDate: z.string().nullable(),
     unmatchedLines: z.number(), difference: z.string().nullable(), reconciled: z.boolean(),
   })).optional(),
+  /** Depreciation only: the facts the system checked, so a client can word the note in its language. */
+  depreciation: z.object({ hasRun: z.boolean(), runAt: z.string().nullable(), assetsInService: z.number() }).optional(),
   /** Subledger reconciliation only: each subledger against its control accounts at the period's end. */
   subledgers: z.array(z.object({
     key: z.enum(SUBLEDGER_KEYS), subledger: z.string(), ledger: z.string(), difference: z.string(),
@@ -111,6 +113,7 @@ export function buildChecklist(
       number: i + 1, code: step.code, kind: step.kind, title: step.title, description: step.description,
       ...(step.code === 'BANK_RECONCILIATION' ? { bankAccounts } : {}),
       ...(step.code === 'SUBLEDGER_RECONCILIATION' ? { subledgers } : {}),
+      ...(step.code === 'DEPRECIATION' ? { depreciation } : {}),
     };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {

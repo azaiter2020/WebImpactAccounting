@@ -4180,6 +4180,9 @@ const en = {
   'chk.sub.off': '{amount} not explained',
   'chk.sub.open': 'See the reconciliation',
   'err.subledger_not_reconciled': 'A subledger disagrees with its journals at the period end; the checklist shows which.',
+  'chk.dep.run': 'Depreciation has been run for this period.',
+  'chk.dep.none': 'No active asset is in service by the end of the period.',
+  'chk.dep.waiting': '{count} active assets in service; no depreciation run for this period yet.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8317,6 +8320,9 @@ const ar: Record<MessageKey, string> = {
   'chk.sub.off': '{amount} غير مفسَّر',
   'chk.sub.open': 'عرض المطابقة',
   'err.subledger_not_reconciled': 'أحد الدفاتر المساعدة لا يطابق قيوده في نهاية الفترة؛ قائمة الإقفال تبيّن أيّها.',
+  'chk.dep.run': 'احتُسب الاستهلاك لهذه الفترة.',
+  'chk.dep.none': 'لا يوجد أصل فعّال في الخدمة حتى نهاية الفترة.',
+  'chk.dep.waiting': 'أصول فعّالة في الخدمة: {count}؛ ولم يُحتسب الاستهلاك لهذه الفترة بعد.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

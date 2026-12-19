@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  PeriodError, actionLabel, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, periodTitle, stateLabel, stepText, unposted,
+  PeriodError, actionLabel, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, periodTitle, stateLabel, stepNote, stepText, unposted,
   type Period,
 } from './periods';
 import { notificationLink } from './notifications';
@@ -196,5 +196,16 @@ describe('period names', () => {
   it('adds the fiscal year only when the name lacks it', () => {
     expect(periodTitle(period({ periodNumber: 3 }))).toBe('Period 3 2026');
     expect(periodTitle(period({ name: 'January 2026' }))).toBe('January 2026');
+  });
+});
+
+describe('the system\'s own checklist notes', () => {
+  it('words the depreciation note from its facts, in the locale; a user\'s note stays as written', () => {
+    const dep = (depreciation: { hasRun: boolean; runAt: string | null; assetsInService: number }) => ({ code: 'DEPRECIATION', note: 'server words', depreciation });
+    expect(stepNote(dep({ hasRun: true, runAt: '2026-12-31T10:00:00Z', assetsInService: 3 }), 'ar')).toBe('احتُسب الاستهلاك لهذه الفترة.');
+    expect(stepNote(dep({ hasRun: false, runAt: null, assetsInService: 0 }), 'en')).toBe('No active asset is in service by the end of the period.');
+    expect(stepNote(dep({ hasRun: false, runAt: null, assetsInService: 2 }), 'ar')).toBe('أصول فعّالة في الخدمة: 2؛ ولم يُحتسب الاستهلاك لهذه الفترة بعد.');
+    expect(stepNote({ code: 'BANK_RECONCILIATION', note: 'All agree' }, 'ar')).toBe('All agree');
+    expect(stepNote({ code: 'DEPRECIATION', note: 'from an older server' }, 'ar')).toBe('from an older server');
   });
 });

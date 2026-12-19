@@ -226,6 +226,8 @@ export type ChecklistStep = {
     code: string; name: string; statementId: string | null; statementDate: string | null;
     unmatchedLines: number; difference: string | null; reconciled: boolean;
   }>;
+  /** Depreciation only: what the system checked. */
+  depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */
   subledgers?: Array<{
     key: SubledgerKey; subledger: string; ledger: string; difference: string; otherEntries: string; unexplained: string; agrees: boolean;
@@ -287,6 +289,15 @@ export function checklistProgress(checklist: Pick<Checklist, 'steps' | 'remainin
  * A step's title and description in the locale: the API sends English, keyed by a
  * fixed code; Arabic text for a known code, the API's text otherwise.
  */
+/** A step's note in the locale: the system's own notes are worded from their facts; a user's note as written. */
+export function stepNote(step: Pick<ChecklistStep, 'code' | 'note' | 'depreciation'>, locale: Locale = 'en'): string | null {
+  const facts = step.code === 'DEPRECIATION' ? step.depreciation : undefined;
+  if (!facts) return step.note;
+  if (facts.hasRun) return translate(locale, 'chk.dep.run');
+  if (facts.assetsInService === 0) return translate(locale, 'chk.dep.none');
+  return translate(locale, 'chk.dep.waiting', { count: facts.assetsInService });
+}
+
 export function stepText(step: Pick<ChecklistStep, 'code' | 'title' | 'description'>, locale: Locale = 'en'): { title: string; description: string } {
   const key = `step.${step.code}.title`;
   if (locale === 'en' || !Object.hasOwn(MESSAGES.en, key)) return { title: step.title, description: step.description };

@@ -84,7 +84,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ periodId: T.periodId, periodState: 'OPEN', editable: true, complete: false, remaining: 8 });
     expect(res.body.steps).toHaveLength(9);
-    expect(res.body.steps[3]).toMatchObject({ code: 'DEPRECIATION', kind: 'AUTOMATIC', status: 'NOT_APPLICABLE' });
+    expect(res.body.steps[3]).toMatchObject({ code: 'DEPRECIATION', kind: 'AUTOMATIC', status: 'NOT_APPLICABLE' , depreciation: { hasRun: false, runAt: null, assetsInService: 0 } });
   });
 
   it('signs steps off, needs a reason for not applicable, and takes sign-offs back', async () => {

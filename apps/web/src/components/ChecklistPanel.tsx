@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import {
-  SUBLEDGER_SCREEN, checklistProgress, fetchChecklist, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
+  SUBLEDGER_SCREEN, checklistProgress, fetchChecklist, stepNote, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
 } from '../lib/periods';
 import { can } from '../lib/access';
 import { useLocale } from './LocaleProvider';
@@ -99,7 +99,7 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     {step.bankAccounts.some((a) => !a.reconciled) && <li><Link href="/cash/bank">{t('chk.bank.open')}</Link></li>}
                   </ul>
                 )}
-                {step.note && <div className="note">{step.note}</div>}
+                {stepNote(step, locale) && <div className="note">{stepNote(step, locale)}</div>}
                 {step.completedBy && (
                   <div className="note">
                     {t('chk.by', { status: stepStatusLabel(step.status, locale), who: step.completedBy.email ?? t('chk.aUser') })}
