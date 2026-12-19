@@ -130,6 +130,31 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     </ul>
                   );
                 })()}
+                {step.statements && (() => {
+                  const st = step.statements;
+                  return (
+                    <ul className="step-facts">
+                      <li className={st.balanced ? 'fact-ok' : 'fact-open'}>
+                        {st.balanced ? t('chk.st.balanced', { amount: formatAmount(st.assets) })
+                          : t('chk.st.unbalanced', { assets: formatAmount(st.assets), other: formatAmount(st.liabilitiesAndEquity) })}
+                        {' '}<Link href="/reports/balance-sheet">{t('chk.st.sheet')}</Link>
+                      </li>
+                      <li>
+                        {t(st.netProfit < 0 ? 'chk.st.loss' : 'chk.st.profit', { amount: formatAmount(Math.abs(st.netProfit)) })}
+                        {' '}<Link href="/reports/profit-and-loss">{t('chk.st.pl')}</Link>
+                      </li>
+                      {st.unclassifiedBalanceSheet.length > 0 && (
+                        <li className="fact-open">{t('chk.st.unclassifiedBs')} <bdi>{st.unclassifiedBalanceSheet.join(', ')}</bdi></li>
+                      )}
+                      {st.unclassifiedExpenses.length > 0 && (
+                        <li className="fact-open">{t('chk.st.unclassifiedPl')} <bdi>{st.unclassifiedExpenses.join(', ')}</bdi></li>
+                      )}
+                      {st.unclassifiedBalanceSheet.length + st.unclassifiedExpenses.length > 0 && (
+                        <li><Link href="/accounts">{t('chk.st.accounts')}</Link></li>
+                      )}
+                    </ul>
+                  );
+                })()}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

@@ -238,6 +238,11 @@ export type ChecklistStep = {
     unusual: Array<{ code: string; nameEn: string; nameAr: string; side: 'DEBIT' | 'CREDIT'; amount: string }>;
     unusualCount: number;
   };
+  /** Financial statement preview only: the balance sheet at the period end, the period's profit, accounts not placed yet. */
+  statements?: {
+    assets: number; liabilitiesAndEquity: number; difference: number; balanced: boolean; netProfit: number;
+    unclassifiedBalanceSheet: string[]; unclassifiedExpenses: string[];
+  };
   /** Depreciation only: what the system checked. */
   depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */

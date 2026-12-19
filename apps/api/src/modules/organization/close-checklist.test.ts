@@ -273,6 +273,47 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect((await step()).trialBalance.balanced).toBe(true);
   });
 
+  it('previews the statements: the balance sheet must balance, accounts not placed yet are shown', async () => {
+    const step = async () => (await checklist()).body.steps[8];
+    // Left by the earlier tests: euros 110 and the receivable -50 (assets 60), equity 110 less the 50 loss on sales.
+    expect((await step()).statements).toEqual({
+      assets: 60, liabilitiesAndEquity: 60, difference: 0, balanced: true, netProfit: -50,
+      unclassifiedBalanceSheet: ['1130', '1200'], unclassifiedExpenses: [],
+    });
+    expect((await sign('STATEMENT_PREVIEW', { status: 'DONE' })).body.steps[8]).toMatchObject({ status: 'DONE' });
+    await sign('STATEMENT_PREVIEW', { status: 'PENDING' });
+
+    // Classified, an account leaves the list; an expense with no P&L function joins the other.
+    await data.owner.query(
+      `UPDATE account SET balance_sheet_classification = 'CURRENT' WHERE code = '1130' AND chart_of_accounts_id IN
+         (SELECT id FROM chart_of_accounts WHERE legal_entity_id = $1)`, [T.entityId]);
+    const accounts = Object.fromEntries((await data.owner.query(
+      `SELECT a.code, a.id, a.chart_of_accounts_id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1`, [T.entityId])).rows
+      .map((r: { code: string; id: string; chart_of_accounts_id: string }) => [r.code, r]));
+    const rent = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '6100', 'Rent', 'Rent', 'EXPENSE', 'DEBIT', '2026-01-01') RETURNING id`, [accounts['1130'].chart_of_accounts_id])).rows[0].id;
+    const journal = await data.journal(T, author, 'POSTED');
+    await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [journal]);
+    const line = (n: number, account: string, debit: number, credit: number) => data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, $2, $3, $4, $5, 'USD', 1)`, [journal, n, account, debit, credit]);
+    await line(1, rent, 10, 0);
+    await line(2, accounts['1130'].id, 0, 10);
+    expect((await step()).statements).toMatchObject({
+      assets: 50, liabilitiesAndEquity: 50, balanced: true, netProfit: -60, unclassifiedBalanceSheet: ['1200'], unclassifiedExpenses: ['6100'],
+    });
+
+    // A ledger out of balance gives a balance sheet out of balance: not signed off.
+    await line(3, accounts['1130'].id, 1, 0);
+    expect((await step()).statements).toMatchObject({ assets: 51, liabilitiesAndEquity: 50, difference: 1, balanced: false });
+    const refused = await sign('STATEMENT_PREVIEW', { status: 'DONE' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'statement_unbalanced', details: { assets: '51', liabilitiesAndEquity: '50' } });
+    await line(4, accounts['3000'].id, 0, 1);
+    expect((await step()).statements.balanced).toBe(true);
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,

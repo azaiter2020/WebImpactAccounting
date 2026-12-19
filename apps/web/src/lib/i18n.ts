@@ -4204,6 +4204,16 @@ const en = {
   'chk.tb.inDebit': 'in debit, {amount}',
   'chk.tb.more': 'and {count} more; see the trial balance.',
   'chk.tb.open': 'Open the trial balance',
+  'chk.st.balanced': 'The balance sheet balances at the period end: assets {amount}, equal to liabilities and equity.',
+  'chk.st.unbalanced': 'The balance sheet does not balance at the period end: assets {assets}, liabilities and equity {other}.',
+  'chk.st.sheet': 'Open the balance sheet',
+  'chk.st.profit': 'Profit for the period: {amount}.',
+  'chk.st.loss': 'Loss for the period: {amount}.',
+  'chk.st.pl': 'Open the profit and loss',
+  'chk.st.unclassifiedBs': 'Assets or liabilities not classified as current or non-current:',
+  'chk.st.unclassifiedPl': 'Expenses with no function on the profit and loss:',
+  'chk.st.accounts': 'Classify them in the chart of accounts',
+  'err.statement_unbalanced': 'The balance sheet does not balance at the period end: assets {assets}, liabilities and equity {liabilitiesAndEquity}.',
   'err.trial_balance_unbalanced': 'The ledger does not balance at the period end: debits {debits}, credits {credits}.',
 } as const;
 
@@ -8366,6 +8376,16 @@ const ar: Record<MessageKey, string> = {
   'chk.tb.inDebit': 'مدين بمبلغ {amount}',
   'chk.tb.more': 'و{count} غيرها؛ راجع ميزان المراجعة.',
   'chk.tb.open': 'فتح ميزان المراجعة',
+  'chk.st.balanced': 'الميزانية متوازنة في نهاية الفترة: الأصول {amount} تساوي الخصوم وحقوق الملكية.',
+  'chk.st.unbalanced': 'الميزانية غير متوازنة في نهاية الفترة: الأصول {assets}، الخصوم وحقوق الملكية {other}.',
+  'chk.st.sheet': 'فتح الميزانية',
+  'chk.st.profit': 'ربح الفترة: {amount}.',
+  'chk.st.loss': 'خسارة الفترة: {amount}.',
+  'chk.st.pl': 'فتح قائمة الدخل',
+  'chk.st.unclassifiedBs': 'أصول أو خصوم غير مصنفة متداولة أو غير متداولة:',
+  'chk.st.unclassifiedPl': 'مصاريف بلا وظيفة في قائمة الدخل:',
+  'chk.st.accounts': 'صنّفها في دليل الحسابات',
+  'err.statement_unbalanced': 'الميزانية غير متوازنة في نهاية الفترة: الأصول {assets}، الخصوم وحقوق الملكية {liabilitiesAndEquity}.',
   'err.trial_balance_unbalanced': 'الدفتر غير متوازن في نهاية الفترة: المدين {debits}، الدائن {credits}.',
 };
 
