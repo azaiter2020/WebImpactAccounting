@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -32,14 +33,15 @@ export function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mone
 }
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const amount = z.number().finite().max(1e15);
+// Decimal strings kept exact, or JSON numbers as before (gap G-14).
+const amount = decimal;
 const OrderLineSchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid().optional(),
-  quantity: amount.positive(),
-  unitPrice: amount.min(0),
-  taxAmount: amount.min(0).default(0),
-  discountAmount: amount.min(0).default(0),
+  quantity: amount('positive'),
+  unitPrice: amount('nonnegative'),
+  taxAmount: amount('nonnegative').default('0'),
+  discountAmount: amount('nonnegative').default('0'),
 });
 const orderFields = {
   orderNumber: z.string().trim().min(1).max(100),
@@ -114,7 +116,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     async function checkOrder(request: FastifyRequest, entityId: string, body: Body) {
       const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
       // A purchase order line has nowhere to keep a discount: the price is the net price.
-      const discounted = body.lines.findIndex((l) => l.discountAmount > 0);
+      const discounted = body.lines.findIndex((l) => Money.isPositive(l.discountAmount));
       if (!k.hasDiscount && discounted >= 0) {
         return { refused: new Refusal(400, refusal('purchase_order_discount', `Line ${discounted + 1}: a purchase order takes the net price, not a discount`,
           { line: discounted + 1 })) };

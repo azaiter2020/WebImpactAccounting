@@ -53,14 +53,14 @@ describe('order request', () => {
   it('names the customer and keeps the discount on a sales order', () => {
     expect(orderRequest(filled(), 'ar', 'k1')).toEqual({
       customerId: 'p1', orderNumber: 'SO-1', orderDate: '2026-12-17', currency: 'USD', idempotencyKey: 'k1',
-      lines: [{ itemId: 'i1', quantity: 3, unitPrice: 10.005, taxAmount: 2, discountAmount: 1.5 }],
+      lines: [{ itemId: 'i1', quantity: '3', unitPrice: '10.005', taxAmount: '2', discountAmount: '1.5' }],
     });
   });
 
   it('names the supplier, the warehouse and sends no discount on a purchase order', () => {
     const form = filled({ lines: [{ itemId: 'i1', warehouseId: 'w1', quantity: '2', unitPrice: '5', discountAmount: '', taxAmount: '' }] });
     expect(orderRequest(form, 'ap', 'k2')).toMatchObject({
-      supplierId: 'p1', lines: [{ itemId: 'i1', warehouseId: 'w1', quantity: 2, unitPrice: 5, taxAmount: 0 }],
+      supplierId: 'p1', lines: [{ itemId: 'i1', warehouseId: 'w1', quantity: '2', unitPrice: '5', taxAmount: '0' }],
     });
     expect(orderRequest(form, 'ap', 'k2').lines[0]).not.toHaveProperty('discountAmount');
   });

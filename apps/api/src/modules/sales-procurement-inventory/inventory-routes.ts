@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -31,9 +32,9 @@ const MovementSchema = z.object({
   toWarehouseId: z.string().uuid().optional(),
   itemId: z.string().uuid(),
   /** A count: the quantity counted (zero allowed). Otherwise the quantity moved. */
-  quantity: z.number().min(0),
+  quantity: decimal('nonnegative'),
   /** A receipt's cost; for an increase (adjustment or count), optional: the average otherwise. */
-  unitCost: z.number().min(0).optional(),
+  unitCost: decimal('nonnegative').optional(),
   direction: z.enum(['INCREASE', 'DECREASE']).optional(),
   /**
    * A receipt may name the purchase order line it receives, an issue the sales
@@ -60,7 +61,7 @@ const MovementSchema = z.object({
   if (m.movementType === 'RETURN' && m.referenceType !== 'sales_order_line') {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A return names the sales order line the goods were delivered on' });
   }
-  if (m.movementType !== 'COUNT' && m.quantity <= 0) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
+  if (m.movementType !== 'COUNT' && !Money.isPositive(m.quantity)) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
   if (m.movementType === 'RECEIPT' && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A receipt needs its unit cost' });
   if (m.movementType === 'ADJUSTMENT' && !m.direction) ctx.addIssue({ code: 'custom', path: ['direction'], message: 'Say whether the adjustment is an INCREASE or a DECREASE' });
   if (m.movementType === 'TRANSFER' && (!m.toWarehouseId || m.toWarehouseId === m.warehouseId)) {

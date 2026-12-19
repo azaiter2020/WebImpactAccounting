@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -22,7 +23,7 @@ const ItemSchema = z.object({
   salesAccountId: z.string().uuid().optional(),
   cogsAccountId: z.string().uuid().optional(),
   inventoryAccountId: z.string().uuid().optional(),
-  standardCost: z.number().min(0).default(0),
+  standardCost: decimal('nonnegative').default('0'),
 });
 
 const WarehouseSchema = z.object({

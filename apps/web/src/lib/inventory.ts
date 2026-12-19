@@ -258,8 +258,9 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
       warehouseId: form.warehouseId,
       ...(transfer ? { toWarehouseId: form.toWarehouseId } : {}),
       ...(form.movementType === 'ADJUSTMENT' ? { direction: form.direction } : {}),
-      quantity: Number(form.quantity),
-      ...(cost !== 'none' && costGiven ? { unitCost: Number(form.unitCost) } : {}),
+      // Decimal strings, exact (gap G-14); the form checked their shape.
+      quantity: form.quantity.trim(),
+      ...(cost !== 'none' && costGiven ? { unitCost: form.unitCost.trim() } : {}),
       ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
       ...((form.movementType === 'ISSUE' || form.movementType === 'RETURN') && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
       ...(form.movementType === 'SUPPLIER_RETURN' ? { referenceType: 'goods_receipt', referenceId: form.orderLineId } : {}),

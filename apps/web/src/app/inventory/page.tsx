@@ -162,7 +162,7 @@ export default function InventoryPage() {
         itemType: form.get('itemType'),
         valuationMethod: form.get('valuationMethod'),
         baseUomCode: form.get('baseUomCode'),
-        standardCost: Number(form.get('standardCost') || 0),
+        standardCost: String(form.get('standardCost') || '0').trim() || '0',
         ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
         ...(newItemAccounts.cogsAccountId ? { cogsAccountId: newItemAccounts.cogsAccountId } : {}),
         ...(newItemAccounts.salesAccountId ? { salesAccountId: newItemAccounts.salesAccountId } : {}),

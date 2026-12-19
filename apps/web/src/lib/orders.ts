@@ -251,7 +251,8 @@ export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = '
 
 /** The body of POST /sales-orders or /purchase-orders (with its key), or of PUT to change one (key null). */
 export function orderRequest(form: OrderForm, kind: Kind, idempotencyKey: string | null) {
-  const number = (text: string) => Number(amountString(parseAmount(text)!));
+  // Decimal strings, exact (gap G-14).
+  const number = (text: string) => amountString(parseAmount(text)!);
   return {
     ...(kind === 'ar' ? { customerId: form.partyId } : { supplierId: form.partyId }),
     orderNumber: form.orderNumber.trim(),

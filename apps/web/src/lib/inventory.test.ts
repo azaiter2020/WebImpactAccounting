@@ -59,7 +59,7 @@ describe('recording a movement', () => {
   it('fills a receipt from a purchase order line, and names the line', () => {
     const filled = receiveOrderLine(form({ quantity: '', unitCost: '' }), line, 'USD');
     expect(filled).toMatchObject({ orderLineId: 'l1', itemId: 'i9', warehouseId: 'w9', quantity: '3.5', unitCost: '12.5' });
-    expect(movementRequest(filled, 'k')).toMatchObject({ body: { itemId: 'i9', quantity: 3.5, unitCost: 12.5, referenceType: 'purchase_order_line', referenceId: 'l1' } });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { itemId: 'i9', quantity: '3.5', unitCost: '12.5', referenceType: 'purchase_order_line', referenceId: 'l1' } });
     expect(receiveOrderLine(filled, null, 'USD').orderLineId).toBe('');
   });
 
@@ -81,7 +81,7 @@ describe('recording a movement', () => {
     };
     const filled = deliverOrderLine(form({ movementType: 'ISSUE', quantity: '', unitCost: '' }), sold);
     expect(filled).toMatchObject({ orderLineId: 's1', itemId: 'i9', warehouseId: 'w', quantity: '3' });
-    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: 3, referenceType: 'sales_order_line', referenceId: 's1' } });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: '3', referenceType: 'sales_order_line', referenceId: 's1' } });
     expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
     expect(deliverOrderLine(filled, null).orderLineId).toBe('');
   });
@@ -94,7 +94,7 @@ describe('recording a movement', () => {
     expect(movementRequest(form({ movementType: 'RETURN' }), 'k')).toEqual({ problem: 'returnLine' });
     const filled = returnOrderLine(form({ movementType: 'RETURN', quantity: '', unitCost: '7' }), delivered);
     expect(filled).toMatchObject({ orderLineId: 'r1', itemId: 'i9', warehouseId: 'w5', quantity: '2' });
-    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'RETURN', quantity: 2, referenceType: 'sales_order_line', referenceId: 'r1' } });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'RETURN', quantity: '2', referenceType: 'sales_order_line', referenceId: 'r1' } });
     expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
     expect(returnOrderLine(filled, null).orderLineId).toBe('');
   });
@@ -107,7 +107,7 @@ describe('recording a movement', () => {
     expect(movementRequest(form({ movementType: 'SUPPLIER_RETURN' }), 'k')).toEqual({ problem: 'receipt' });
     const filled = returnToSupplier(form({ movementType: 'SUPPLIER_RETURN', quantity: '', unitCost: '7' }), receipt);
     expect(filled).toMatchObject({ orderLineId: 'g1', itemId: 'i3', warehouseId: 'w2', quantity: '4' });
-    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'SUPPLIER_RETURN', quantity: 4, referenceType: 'goods_receipt', referenceId: 'g1' } });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'SUPPLIER_RETURN', quantity: '4', referenceType: 'goods_receipt', referenceId: 'g1' } });
     expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
     expect(returnToSupplier(filled, null).orderLineId).toBe('');
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ receipts: [receipt] }), { status: 200 }));
@@ -117,7 +117,7 @@ describe('recording a movement', () => {
 
   it('sends a receipt with its cost and a key that makes a retry safe', () => {
     expect(movementRequest(form(), 'key-1')).toEqual({
-      body: { movementType: 'RECEIPT', movementNumber: 'GRN-1', movementDate: '2026-12-14', itemId: 'i', warehouseId: 'w', quantity: 10, unitCost: 2.5, idempotencyKey: 'key-1' },
+      body: { movementType: 'RECEIPT', movementNumber: 'GRN-1', movementDate: '2026-12-14', itemId: 'i', warehouseId: 'w', quantity: '10', unitCost: '2.5', idempotencyKey: 'key-1' },
     });
   });
 
@@ -131,10 +131,10 @@ describe('recording a movement', () => {
   });
 
   it('leaves out the cost where the average applies, and takes a count of zero', () => {
-    expect(movementRequest(form({ movementType: 'ISSUE', unitCost: '9' }), 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: 10 } });
+    expect(movementRequest(form({ movementType: 'ISSUE', unitCost: '9' }), 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: '10' } });
     expect('unitCost' in (movementRequest(form({ movementType: 'ISSUE', unitCost: '9' }), 'k') as { body: object }).body).toBe(false);
     expect(movementRequest(form({ movementType: 'COUNT', quantity: '0', unitCost: '' }), 'k'))
-      .toEqual({ body: expect.objectContaining({ movementType: 'COUNT', quantity: 0 }) });
+      .toEqual({ body: expect.objectContaining({ movementType: 'COUNT', quantity: '0' }) });
     expect(movementRequest(form({ movementType: 'ADJUSTMENT', direction: 'DECREASE', unitCost: '' }), 'k'))
       .toEqual({ body: expect.objectContaining({ direction: 'DECREASE' }) });
     expect(movementRequest(form({ movementType: 'TRANSFER', toWarehouseId: 'w2', unitCost: '' }), 'k'))
