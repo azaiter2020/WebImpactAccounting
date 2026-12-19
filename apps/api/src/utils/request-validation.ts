@@ -69,6 +69,7 @@ export const OWN_MESSAGES: Record<string, { code: string }> = {
   'Only a receipt can name a purchase order line': { code: 'validation_reference_receipt_only' },
   'Only an issue or a return can name a sales order line': { code: 'validation_reference_issue_only' },
   'A return names the sales order line the goods were delivered on': { code: 'validation_return_needs_line' },
+  'A supplier return names the goods receipt the goods came in on': { code: 'validation_supplier_return_needs_receipt' },
   'Say whether the adjustment is an INCREASE or a DECREASE': { code: 'validation_adjustment_direction' },
   'The quantity must be more than zero': { code: 'validation_quantity_positive' },
   'The residual value cannot be more than the cost': { code: 'validation_residual_above_cost' },

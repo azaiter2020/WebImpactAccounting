@@ -24,7 +24,13 @@ export type MovementInput =
   | { kind: 'ADJUSTMENT'; direction: 'INCREASE' | 'DECREASE'; quantity: MoneyInput; unitCost?: MoneyInput | undefined }
   | { kind: 'COUNT'; counted: MoneyInput; unitCost?: MoneyInput | undefined }
   /** Goods coming back from a customer, at the value they went out at (worked out from the deliveries). */
-  | { kind: 'RETURN'; quantity: MoneyInput; value: MoneyInput };
+  | { kind: 'RETURN'; quantity: MoneyInput; value: MoneyInput }
+  /**
+   * Goods going back to a supplier at the receipt's cost (`value`), never more than is on hand. The stock gives
+   * up that value unless it would then hold nothing (it gives up all it holds) or no value for what is left
+   * (it gives up the average); the difference from `value` is a price variance.
+   */
+  | { kind: 'SUPPLIER_RETURN'; quantity: MoneyInput; value: MoneyInput };
 
 /** What a movement does to the warehouse it is recorded against (a transfer: the warehouse it leaves). */
 export type Valuation =
@@ -70,6 +76,14 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
       return out(stock, movement.quantity);
     case 'RETURN':
       return { quantityChange: qty(movement.quantity), valueChange: money(Money.round(movement.value)) };
+    case 'SUPPLIER_RETURN': {
+      const atAverage = out(stock, movement.quantity);
+      if ('refusal' in atAverage) return atAverage;
+      const emptied = Money.eq(Money.round(movement.quantity, QUANTITY_SCALE), Money.round(stock.quantity, QUANTITY_SCALE));
+      const fromReceipt = Money.round(movement.value);
+      if (emptied || !Money.gt(stock.value, fromReceipt)) return atAverage;
+      return { quantityChange: atAverage.quantityChange, valueChange: money(Money.neg(fromReceipt)) };
+    }
     case 'ADJUSTMENT':
       return movement.direction === 'INCREASE'
         ? into(stock, movement.quantity, movement.unitCost)

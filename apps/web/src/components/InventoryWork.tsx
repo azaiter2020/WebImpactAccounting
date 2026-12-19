@@ -6,8 +6,8 @@ import { FormEvent, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, unitCostField, updateItemAccounts,
-  type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type StockRow, type Warehouse,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, unitCostField, updateItemAccounts,
+  type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
@@ -130,14 +130,14 @@ const blankMovement = (): MovementForm => ({
   direction: 'INCREASE', quantity: '', unitCost: '', orderLineId: '',
 });
 
-export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, deliveryLines, returnLines = [], baseCurrency, canRecord, onRecorded, notify }: {
+export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, deliveryLines, returnLines = [], returnableReceipts = [], baseCurrency, canRecord, onRecorded, notify }: {
   token: string | null; entityId: string; items: Item[] | null; warehouses: Warehouse[] | null; movements: Movement[] | null;
   /** Purchase order lines still to receive (empty when the user cannot read orders). */
   orderLines: OrderLineToReceive[];
   /** Sales order lines still to deliver (empty when the user cannot read sales orders). */
   deliveryLines: OrderLineToDeliver[];
   /** Sales order lines with goods delivered and not yet back (empty when the user cannot read sales orders). */
-  returnLines?: OrderLineToReturn[]; baseCurrency: string;
+  returnLines?: OrderLineToReturn[]; returnableReceipts?: ReturnableReceipt[]; baseCurrency: string;
   canRecord: boolean; onRecorded: () => Promise<void>; notify: Notify;
 }) {
   const [open, setOpen] = useState(false);
@@ -158,6 +158,10 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
     : form.movementType === 'RETURN' ? returnLines.find((l) => l.id === form.orderLineId) ?? null : null;
   const returnLabel = (l: OrderLineToReturn) => t('stk.mv.returnLine', {
     order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.returnable, 0), customer: l.customer_name,
+  });
+  const receiptLabel = (r: ReturnableReceipt) => t(r.invoice_number ? 'stk.mv.receiptInvoiced' : 'stk.mv.receiptOpen', {
+    receipt: r.movement_number, date: r.movement_date, item: r.item_code, left: formatAmount(r.returnable, 0),
+    supplier: r.supplier_name ?? '', invoice: r.invoice_number ?? '',
   });
   const deliveryLabel = (l: OrderLineToDeliver) => t('stk.mv.salesLine', {
     order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.remaining, 0), customer: l.customer_name,
@@ -224,6 +228,16 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
                 {returnLines.map((l) => <option key={l.id} value={l.id}>{returnLabel(l)}</option>)}
               </select>
               {returnLines.length === 0 && <p className="muted">{t('stk.mv.noReturnLines')}</p>}
+            </div>
+          )}
+          {form.movementType === 'SUPPLIER_RETURN' && (
+            <div className="field">
+              <label htmlFor="mv-receipt">{t('stk.mv.sendsBack')}</label>
+              <select id="mv-receipt" value={form.orderLineId} onChange={(e) => setForm((f) => returnToSupplier(f, returnableReceipts.find((r) => r.id === e.target.value) ?? null))}>
+                <option value="">{t('stk.mv.chooseReceipt')}</option>
+                {returnableReceipts.map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
+              </select>
+              {returnableReceipts.length === 0 && <p className="muted">{t('stk.mv.noReturnableReceipts')}</p>}
             </div>
           )}
           {delivering && (

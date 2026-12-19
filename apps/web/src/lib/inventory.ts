@@ -39,6 +39,8 @@ export type GrniReconciliation = {
   /** null: no inventory accounts set yet. */
   grniAccount: { id: string; code: string; name: string; nameAr?: string | null } | null;
   openReceipts: Array<{ receiptId: string; movementNumber: string; movementDate: string; itemCode: string; quantity: string; value: string; matchedBy: string | null }>;
+  /** Goods sent back after the receipt was invoiced: on GRNI until the supplier's credit note. */
+  returnsAwaitingCredit?: Array<{ returnId: string; movementNumber: string; movementDate: string; itemCode: string; quantity: string; value: string; receiptNumber: string; invoiceNumber: string }>;
   register: string;
   ledgerBalance: string;
   difference: string;
@@ -150,7 +152,7 @@ export type StockRow = {
   quantity: string; value: string; average_cost: string;
 };
 
-export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN'] as const;
+export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
 /** The account types each item account takes (the API checks the same). */
@@ -214,7 +216,7 @@ export type MovementForm = {
   direction: 'INCREASE' | 'DECREASE';
   quantity: string;
   unitCost: string;
-  /** A receipt against a purchase order line: its id, or blank. */
+  /** What the movement is against, or blank: a purchase/sales order line, or (a supplier return) the goods receipt. */
   orderLineId: string;
 };
 
@@ -225,7 +227,7 @@ export function unitCostField(form: Pick<MovementForm, 'movementType' | 'directi
   return 'none';
 }
 
-export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'returnLine';
+export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'returnLine' | 'receipt';
 
 const decimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
 
@@ -238,6 +240,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
   if (!form.movementNumber.trim()) return { problem: 'number' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.movementDate)) return { problem: 'date' };
   if (form.movementType === 'RETURN' && !form.orderLineId) return { problem: 'returnLine' };
+  if (form.movementType === 'SUPPLIER_RETURN' && !form.orderLineId) return { problem: 'receipt' };
   if (!form.itemId) return { problem: 'item' };
   if (!form.warehouseId) return { problem: 'warehouse' };
   const transfer = form.movementType === 'TRANSFER';
@@ -259,6 +262,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
       ...(cost !== 'none' && costGiven ? { unitCost: Number(form.unitCost) } : {}),
       ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
       ...((form.movementType === 'ISSUE' || form.movementType === 'RETURN') && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
+      ...(form.movementType === 'SUPPLIER_RETURN' ? { referenceType: 'goods_receipt', referenceId: form.orderLineId } : {}),
       idempotencyKey,
     },
   };
@@ -293,6 +297,23 @@ export async function listLinesToReturn(token: string | null, entityId: string, 
 export function returnOrderLine(form: MovementForm, line: OrderLineToReturn | null): MovementForm {
   if (!line) return { ...form, orderLineId: '' };
   return { ...form, orderLineId: line.id, itemId: line.item_id, warehouseId: line.warehouse_id ?? form.warehouseId, quantity: plain(line.returnable) };
+}
+
+/** A goods receipt with goods that can still go back to the supplier, and the invoice (if any) holding it. */
+export type ReturnableReceipt = {
+  id: string; movement_number: string; movement_date: string; item_id: string; item_code: string; item_name: string;
+  warehouse_id: string | null; unit_cost: string; returnable: string;
+  supplier_name: string | null; invoice_number: string | null; invoice_status: string | null;
+};
+
+export async function listReturnableReceipts(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<ReturnableReceipt[]> {
+  return (await read<{ receipts: ReturnableReceipt[] }>(fetcher, `${base(entityId)}/goods-receipts/returnable`, token, 'Unable to load the goods receipts')).receipts;
+}
+
+/** The supplier return form filled from a goods receipt: its item, the warehouse it came into and all that can still go back. */
+export function returnToSupplier(form: MovementForm, receipt: ReturnableReceipt | null): MovementForm {
+  if (!receipt) return { ...form, orderLineId: '' };
+  return { ...form, orderLineId: receipt.id, itemId: receipt.item_id, warehouseId: receipt.warehouse_id ?? form.warehouseId, quantity: plain(receipt.returnable) };
 }
 
 export async function listLinesToDeliver(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToDeliver[]> {

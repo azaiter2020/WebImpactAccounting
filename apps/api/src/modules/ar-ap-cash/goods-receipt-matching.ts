@@ -17,7 +17,15 @@ import { Refusal, type PostingLine } from './document-posting.js';
  * was received goes to the purchase price variance account. A receipt is
  * invoiced in full, by one line; a line coded to GRNI must name its receipt,
  * so GRNI is cleared only by matching.
+ *
+ * Goods sent back to the supplier before the receipt is invoiced (SUPPLIER_RETURN, at the receipt's cost,
+ * debiting GRNI) leave less to invoice: the line invoices what was kept, at its value. Goods sent back after
+ * a posted invoice matched the receipt wait on GRNI for the supplier's credit note.
  */
+
+/** SQL: what goods receipt `m` has left once returns before invoicing are taken off (`extra`: further conditions on them). */
+const keptQuantity = (m: string, extra = '') => `(${m}.quantity - (SELECT COALESCE(SUM(r.quantity), 0) FROM inventory_movement r WHERE r.reference_type = 'goods_receipt' AND r.reference_id = ${m}.id AND r.movement_type = 'SUPPLIER_RETURN' AND r.returned_after_invoice_id IS NULL${extra}))`;
+const keptValue = (m: string, extra = '') => `(${m}.value_change - (SELECT COALESCE(SUM(r.receipt_value), 0) FROM inventory_movement r WHERE r.reference_type = 'goods_receipt' AND r.reference_id = ${m}.id AND r.movement_type = 'SUPPLIER_RETURN' AND r.returned_after_invoice_id IS NULL${extra}))`;
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 export type MatchLine = { accountId: string; quantity: number; goodsReceiptId?: string | undefined };
@@ -54,7 +62,7 @@ export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines
   }
   if (matched.length === 0) return null;
   const receipts = new Map(((await pg.query(
-    `SELECT m.id, m.movement_number, m.movement_type, m.quantity::text AS quantity, m.value_change::text AS value_change, i.code AS item_code,
+    `SELECT m.id, m.movement_number, m.movement_type, ${keptQuantity('m')}::text AS quantity, ${keptValue('m')}::text AS value_change, i.code AS item_code,
             po.order_number, po.supplier_id AS order_supplier_id, s.name AS order_supplier
      FROM inventory_movement m JOIN item i ON i.id = m.item_id
      LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
@@ -79,6 +87,10 @@ export async function goodsReceiptProblem(pg: Queryable, entityId: string, lines
       return refusal('goods_receipt_wrong_account',
         `Line ${index + 1} invoices goods receipt ${receipt.movement_number}: code it to goods received not invoiced (${setup!.grni_code})`,
         { line: index + 1, movement: receipt.movement_number, account: setup!.grni_code });
+    }
+    if (!Money.isPositive(receipt.quantity)) {
+      return refusal('goods_receipt_returned', `Line ${index + 1}: everything on goods receipt ${receipt.movement_number} went back to the supplier`,
+        { line: index + 1, movement: receipt.movement_number });
     }
     if (!Money.eq(line.quantity, receipt.quantity)) {
       return refusal('goods_receipt_partial',
@@ -134,7 +146,7 @@ export function matchedLinePosting(input: {
 /** Each matched line's receipt value and the variance account, for posting an invoice. */
 export async function matchedReceipts(pg: Queryable, entityId: string, invoiceId: string) {
   const rows = (await pg.query(
-    `SELECT l.line_number, m.value_change::text AS value FROM ap_invoice_line l JOIN inventory_movement m ON m.id = l.goods_receipt_id
+    `SELECT l.line_number, ${keptValue('m')}::text AS value FROM ap_invoice_line l JOIN inventory_movement m ON m.id = l.goods_receipt_id
      WHERE l.invoice_id = $1 ORDER BY l.line_number`,
     [invoiceId]
   )).rows as Array<{ line_number: number; value: string }>;
@@ -148,6 +160,8 @@ export type GrniReconciliation = {
   grniAccount: { id: string; code: string; name: string; nameAr: string | null } | null;
   /** Receipts on or before the date not matched by an invoice posted on or before it. */
   openReceipts: Array<{ receiptId: string; movementNumber: string; movementDate: string; itemCode: string; quantity: string; value: string; matchedBy: string | null }>;
+  /** Goods sent back after the receipt was invoiced, on GRNI (a debit) until the supplier's credit note clears them. */
+  returnsAwaitingCredit: Array<{ returnId: string; movementNumber: string; movementDate: string; itemCode: string; quantity: string; value: string; receiptNumber: string; invoiceNumber: string }>;
   register: string;
   ledgerBalance: string;
   difference: string;
@@ -164,12 +178,13 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
   const setup = await grniAccount(db, entityId);
   const zero = Money.toString(Money.ZERO);
   if (!setup) {
-    return { asOfDate: asOf, currency, grniAccount: null, openReceipts: [], register: zero, ledgerBalance: zero, difference: zero, otherEntries: [], otherEntriesTotal: zero, unexplained: zero };
+    return { asOfDate: asOf, currency, grniAccount: null, openReceipts: [], returnsAwaitingCredit: [], register: zero, ledgerBalance: zero, difference: zero, otherEntries: [], otherEntriesTotal: zero, unexplained: zero };
   }
   const account = (await db.query('SELECT id, code, name_en, name_ar FROM account WHERE id = $1', [setup.grni_account_id])).rows[0] as { id: string; code: string; name_en: string; name_ar: string | null };
-  const open = (await db.query(
-    `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, i.code AS item_code, m.quantity::text AS quantity,
-            m.value_change::text AS value, draft.invoice_number AS matched_by
+  const open = ((await db.query(
+    `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, i.code AS item_code,
+            ${keptQuantity('m', " AND r.movement_date <= $2::date")}::text AS quantity,
+            ${keptValue('m', " AND r.movement_date <= $2::date")}::text AS value, draft.invoice_number AS matched_by
      FROM inventory_movement m JOIN item i ON i.id = m.item_id
      LEFT JOIN LATERAL (
        SELECT inv.invoice_number, inv.status, inv.invoice_date FROM ap_invoice_line l JOIN ap_invoice inv ON inv.id = l.invoice_id
@@ -180,7 +195,18 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
        AND NOT COALESCE(draft.status IN ('POSTED', 'PAID') AND draft.invoice_date <= $2::date, false)
      ORDER BY m.movement_date, m.movement_number`,
     [entityId, asOf]
-  )).rows as Array<{ id: string; movement_number: string; movement_date: string; item_code: string; quantity: string; value: string; matched_by: string | null }>;
+  )).rows as Array<{ id: string; movement_number: string; movement_date: string; item_code: string; quantity: string; value: string; matched_by: string | null }>)
+    // Sent back in full before invoicing: nothing left on GRNI.
+    .filter((r) => !(Money.isZero(r.quantity) && Money.isZero(r.value)));
+  const awaiting = (await db.query(
+    `SELECT r.id, r.movement_number, r.movement_date::text AS movement_date, i.code AS item_code, r.quantity::text AS quantity,
+            r.receipt_value::text AS value, m.movement_number AS receipt_number, inv.invoice_number
+     FROM inventory_movement r JOIN inventory_movement m ON m.id = r.reference_id JOIN item i ON i.id = r.item_id
+     JOIN ap_invoice inv ON inv.id = r.returned_after_invoice_id
+     WHERE r.legal_entity_id = $1 AND r.movement_type = 'SUPPLIER_RETURN' AND r.journal_id IS NOT NULL AND r.movement_date <= $2::date
+     ORDER BY r.movement_date, r.movement_number`,
+    [entityId, asOf]
+  )).rows as Array<{ id: string; movement_number: string; movement_date: string; item_code: string; quantity: string; value: string; receipt_number: string; invoice_number: string }>;
   const ledger = (await db.query(
     `SELECT COALESCE(SUM(l.credit_func - l.debit_func), 0)::text AS amount
      FROM journal_line l JOIN journal_header h ON h.id = l.journal_id
@@ -193,7 +219,7 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
             SUM(l.credit_func - l.debit_func)::text AS amount
      FROM journal_line l JOIN journal_header h ON h.id = l.journal_id
      WHERE h.legal_entity_id = $1 AND h.posted_at IS NOT NULL AND h.accounting_date <= $2::date AND l.account_id = $3
-       AND h.id NOT IN (SELECT journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND movement_type = 'RECEIPT' AND journal_id IS NOT NULL)
+       AND h.id NOT IN (SELECT journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND movement_type IN ('RECEIPT', 'SUPPLIER_RETURN') AND journal_id IS NOT NULL)
        AND h.id NOT IN (SELECT i.journal_id FROM ap_invoice i WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL
                           AND EXISTS (SELECT 1 FROM ap_invoice_line l2 WHERE l2.invoice_id = i.id AND l2.goods_receipt_id IS NOT NULL))
      GROUP BY h.id
@@ -201,7 +227,7 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
     [entityId, asOf, setup.grni_account_id]
   )).rows as Array<{ id: string; journal_number: string; accounting_date: string; source: string; description: string | null; amount: string }>;
   const money = (m: MoneyInput) => Money.toString(m);
-  const register = Money.sum(open.map((r) => r.value));
+  const register = Money.sub(Money.sum(open.map((r) => r.value)), Money.sum(awaiting.map((r) => r.value)));
   const difference = Money.sub(ledger.amount, register);
   const otherEntries = others.map((o) => ({
     journalId: o.id, journalNumber: o.journal_number, accountingDate: o.accounting_date, source: o.source,
@@ -215,6 +241,10 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
     openReceipts: open.map((r) => ({
       receiptId: r.id, movementNumber: r.movement_number, movementDate: r.movement_date, itemCode: r.item_code,
       quantity: r.quantity, value: money(r.value), matchedBy: r.matched_by,
+    })),
+    returnsAwaitingCredit: awaiting.map((r) => ({
+      returnId: r.id, movementNumber: r.movement_number, movementDate: r.movement_date, itemCode: r.item_code,
+      quantity: r.quantity, value: money(r.value), receiptNumber: r.receipt_number, invoiceNumber: r.invoice_number,
     })),
     register: money(register),
     ledgerBalance: money(ledger.amount),
@@ -238,17 +268,47 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
       const setup = await grniAccount(pg, request.params.entityId);
       const rows = (await pg.query(
         `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, i.code AS item_code, i.name AS item_name,
-                m.quantity::text AS quantity, m.unit_cost::text AS unit_cost, m.value_change::text AS value,
+                ${keptQuantity('m')}::text AS quantity, m.unit_cost::text AS unit_cost, ${keptValue('m')}::text AS value,
                 po.order_number, po.supplier_id AS order_supplier_id
          FROM inventory_movement m JOIN item i ON i.id = m.item_id
          LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
          LEFT JOIN purchase_order po ON po.id = pl.order_id
          WHERE m.legal_entity_id = $1 AND m.movement_type = 'RECEIPT'
            AND NOT EXISTS (SELECT 1 FROM ap_invoice_line l WHERE l.goods_receipt_id = m.id AND l.invoice_id IS DISTINCT FROM $2::uuid)
+           AND ${keptQuantity('m')} > 0
          ORDER BY m.movement_date, m.movement_number`,
         [request.params.entityId, query.invoiceId ?? null]
       )).rows;
       return { receipts: rows, grniAccountId: setup?.grni_account_id ?? null };
+    }
+  );
+
+  // Receipts with goods that can still go back to the supplier, and the invoice (if any) that holds each.
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/goods-receipts/returnable',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
+      const rows = (await pg.query(
+        `SELECT * FROM (
+           SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, m.item_id, i.code AS item_code, i.name AS item_name,
+                  m.to_warehouse_id AS warehouse_id, m.unit_cost::text AS unit_cost,
+                  (m.quantity - (SELECT COALESCE(SUM(r.quantity), 0) FROM inventory_movement r
+                                  WHERE r.reference_type = 'goods_receipt' AND r.reference_id = m.id AND r.movement_type = 'SUPPLIER_RETURN'))::text AS returnable,
+                  COALESCE(inv.supplier_name, po_s.name) AS supplier_name, inv.invoice_number, inv.status AS invoice_status
+           FROM inventory_movement m JOIN item i ON i.id = m.item_id
+           LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
+           LEFT JOIN purchase_order po ON po.id = pl.order_id
+           LEFT JOIN supplier po_s ON po_s.id = po.supplier_id
+           LEFT JOIN LATERAL (
+             SELECT a.invoice_number, a.status, s.name AS supplier_name FROM ap_invoice_line l JOIN ap_invoice a ON a.id = l.invoice_id
+             JOIN supplier s ON s.id = a.supplier_id WHERE l.goods_receipt_id = m.id LIMIT 1
+           ) inv ON true
+           WHERE m.legal_entity_id = $1 AND m.movement_type = 'RECEIPT' AND m.journal_id IS NOT NULL
+         ) x WHERE x.returnable::numeric > 0
+         ORDER BY x.movement_date DESC, x.movement_number`,
+        [request.params.entityId]
+      )).rows;
+      return { receipts: rows };
     }
   );
 

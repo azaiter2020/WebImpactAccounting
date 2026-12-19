@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
   type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver, returnOrderLine, type OrderLineToReturn,
+  returnToSupplier, type ReturnableReceipt, listReturnableReceipts,
 } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
@@ -96,6 +97,22 @@ describe('recording a movement', () => {
     expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'RETURN', quantity: 2, referenceType: 'sales_order_line', referenceId: 'r1' } });
     expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
     expect(returnOrderLine(filled, null).orderLineId).toBe('');
+  });
+
+  it('fills a return to the supplier from the goods receipt, needs that receipt, and sends no cost', async () => {
+    const receipt: ReturnableReceipt = {
+      id: 'g1', movement_number: 'GRN-4', movement_date: '2026-12-02', item_id: 'i3', item_code: 'BOLT', item_name: 'Bolt', warehouse_id: 'w2',
+      unit_cost: '5.000000', returnable: '4.000000', supplier_name: 'Atlas', invoice_number: 'AP-9', invoice_status: 'POSTED',
+    };
+    expect(movementRequest(form({ movementType: 'SUPPLIER_RETURN' }), 'k')).toEqual({ problem: 'receipt' });
+    const filled = returnToSupplier(form({ movementType: 'SUPPLIER_RETURN', quantity: '', unitCost: '7' }), receipt);
+    expect(filled).toMatchObject({ orderLineId: 'g1', itemId: 'i3', warehouseId: 'w2', quantity: '4' });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'SUPPLIER_RETURN', quantity: 4, referenceType: 'goods_receipt', referenceId: 'g1' } });
+    expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
+    expect(returnToSupplier(filled, null).orderLineId).toBe('');
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ receipts: [receipt] }), { status: 200 }));
+    expect(await listReturnableReceipts('tok', 'e1', fetcher)).toEqual([receipt]);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/goods-receipts/returnable', expect.anything());
   });
 
   it('sends a receipt with its cost and a key that makes a retry safe', () => {

@@ -15,10 +15,10 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToDeliver, listLinesToReceive, listLinesToReturn, updateItem, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToDeliver, listLinesToReceive, listLinesToReturn, listReturnableReceipts, updateItem, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
-  type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type StockRow, type Warehouse as WarehouseRecord,
+  type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
@@ -48,6 +48,7 @@ export default function InventoryPage() {
   const [orderLines, setOrderLines] = useState<OrderLineToReceive[]>([]);
   const [deliveryLines, setDeliveryLines] = useState<OrderLineToDeliver[]>([]);
   const [returnLines, setReturnLines] = useState<OrderLineToReturn[]>([]);
+  const [returnableReceipts, setReturnableReceipts] = useState<ReturnableReceipt[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
@@ -88,13 +89,14 @@ export default function InventoryPage() {
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
-    const [w, m, st, lines, deliveries, returnable] = await Promise.all([
+    const [w, m, st, lines, deliveries, returnable, receipts] = await Promise.all([
       listWarehouses(token, entityId).catch(() => []),
       listMovements(token, entityId).catch(() => []),
       listStock(token, entityId).catch(() => []),
       mayReadOrders ? listLinesToReceive(token, entityId).catch(() => []) : Promise.resolve([]),
       mayReadSalesOrders ? listLinesToDeliver(token, entityId).catch(() => []) : Promise.resolve([]),
       mayReadSalesOrders ? listLinesToReturn(token, entityId).catch(() => []) : Promise.resolve([]),
+      listReturnableReceipts(token, entityId).catch(() => []),
     ]);
     setWarehouses(w);
     setMovements(m);
@@ -102,6 +104,7 @@ export default function InventoryPage() {
     setOrderLines(lines);
     setDeliveryLines(deliveries);
     setReturnLines(returnable);
+    setReturnableReceipts(receipts);
   }, [entityId, token, mayReadOrders, mayReadSalesOrders]);
 
   useEffect(() => {
@@ -299,7 +302,7 @@ export default function InventoryPage() {
 
         {entityId && (
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
-            orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
+            orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         <StockPanel stock={stock} />
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
@@ -432,6 +435,30 @@ function GrniPanel({ g }: { g: GrniReconciliation }) {
                 </tbody>
               </table>
             </div>
+          )}
+          {(g.returnsAwaitingCredit ?? []).length > 0 && (
+            <>
+              <h3>{t('stk.grni.awaitingCredit')}</h3>
+              <p className="muted">{t('stk.grni.awaitingCreditHelp')}</p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t('cash.col.date')}</th><th>{t('stk.grni.colReturn')}</th><th>{t('stk.grni.colReceipt')}</th><th>{t('stk.grni.colItem')}</th>
+                      <th className="number">{t('stk.grni.colQuantity')}</th><th className="number">{t('stk.grni.colValue')}</th><th>{t('stk.grni.colInvoice')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(g.returnsAwaitingCredit ?? []).map((r) => (
+                      <tr key={r.returnId}>
+                        <td>{r.movementDate}</td><td>{r.movementNumber}</td><td>{r.receiptNumber}</td><td><span className="account-code">{r.itemCode}</span></td>
+                        <td className="number">{formatAmount(r.quantity, 4)}</td><td className="number">{formatAmount(r.value)}</td><td>{r.invoiceNumber}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
           <h3>{t('stk.grni.otherEntries')}</h3>
           {g.otherEntries.length === 0 ? <p className="muted">{t('stk.grni.noOther')}</p> : (

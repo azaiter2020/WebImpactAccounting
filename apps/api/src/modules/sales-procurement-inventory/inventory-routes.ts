@@ -16,6 +16,7 @@ import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
  *   receipt          Dr inventory    Cr goods received not invoiced (GRNI)
  *   issue            Dr cost of sales Cr inventory
  *   customer return  Dr inventory    Cr cost of sales, at what the goods went out at
+ *   supplier return  Dr GRNI (the receipt's cost) Cr inventory, any difference to price variance
  *   adjustment/count Dr inventory    Cr stock adjustment (or the reverse)
  *   transfer         no journal: the value moves between warehouses at the average
  */
@@ -25,7 +26,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const MovementSchema = z.object({
   movementNumber: z.string().min(1).max(100),
   movementDate: dateSchema,
-  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN']),
+  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN']),
   warehouseId: z.string().uuid(),
   toWarehouseId: z.string().uuid().optional(),
   itemId: z.string().uuid(),
@@ -37,9 +38,10 @@ const MovementSchema = z.object({
   /**
    * A receipt may name the purchase order line it receives, an issue the sales
    * order line it delivers: that line's received or delivered quantity goes up by it.
-   * A return must name the sales order line the goods were delivered on.
+   * A return must name the sales order line the goods were delivered on, a supplier return the goods receipt
+   * (a RECEIPT movement) they came in on.
    */
-  referenceType: z.enum(['purchase_order_line', 'sales_order_line']).optional(),
+  referenceType: z.enum(['purchase_order_line', 'sales_order_line', 'goods_receipt']).optional(),
   referenceId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
 }).superRefine((m, ctx) => {
@@ -51,6 +53,9 @@ const MovementSchema = z.object({
   }
   if (m.referenceType === 'sales_order_line' && m.movementType !== 'ISSUE' && m.movementType !== 'RETURN') {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only an issue or a return can name a sales order line' });
+  }
+  if ((m.referenceType === 'goods_receipt') !== (m.movementType === 'SUPPLIER_RETURN')) {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A supplier return names the goods receipt the goods came in on' });
   }
   if (m.movementType === 'RETURN' && m.referenceType !== 'sales_order_line') {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A return names the sales order line the goods were delivered on' });
@@ -89,6 +94,7 @@ async function readInventoryAccounts(pg: Queryable, entityId: string) {
 
 function valuationInput(body: Movement, returnValue: string | null): MovementInput {
   switch (body.movementType) {
+    case 'SUPPLIER_RETURN': return { kind: 'SUPPLIER_RETURN', quantity: body.quantity, value: returnValue! };
     case 'RETURN': return { kind: 'RETURN', quantity: body.quantity, value: returnValue! };
     case 'RECEIPT': return { kind: 'RECEIPT', quantity: body.quantity, unitCost: body.unitCost! };
     case 'ISSUE': return { kind: 'ISSUE', quantity: body.quantity };
@@ -272,6 +278,49 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         : Money.toString(Money.round(Money.div(Money.mul(line.out_value, body.quantity), line.out_quantity)));
     }
 
+    // A supplier return: one of the company's goods receipts, for this item, no more than received on it and not yet
+    // sent back, at its cost (the last of it takes what is left of its value). While a draft invoice holds the receipt
+    // nothing goes back on it; once a posted invoice matched it, the return waits on GRNI for the supplier's credit.
+    let afterInvoiceId: string | null = null;
+    if (body.movementType === 'SUPPLIER_RETURN') {
+      await lockIdempotencyKey(fastify.pg, 'goods-receipt-match', entityId, body.referenceId!);
+      const receipt = (await fastify.pg.query(
+        `SELECT m.id, m.movement_number, m.movement_type, m.item_id, m.movement_date::text AS movement_date,
+                m.quantity - COALESCE(SUM(r.quantity), 0) AS left_quantity, m.value_change - COALESCE(SUM(r.receipt_value), 0) AS left_value
+           FROM inventory_movement m
+           LEFT JOIN inventory_movement r ON r.reference_type = 'goods_receipt' AND r.reference_id = m.id AND r.movement_type = 'SUPPLIER_RETURN'
+          WHERE m.id = $1 AND m.legal_entity_id = $2
+          GROUP BY m.id`,
+        [body.referenceId, entityId]
+      )).rows[0];
+      if (!receipt || receipt.movement_type !== 'RECEIPT') throw new Refusal(404, refusal('goods_receipt_not_found', 'Goods receipt not found'));
+      if (receipt.item_id !== body.itemId) {
+        throw new Refusal(400, refusal('goods_receipt_other_item', `Goods receipt ${receipt.movement_number} is for another item`, { movement: receipt.movement_number }));
+      }
+      if (body.movementDate < receipt.movement_date) {
+        throw new Refusal(400, refusal('return_before_receipt', `Goods receipt ${receipt.movement_number} is dated ${receipt.movement_date}`,
+          { movement: receipt.movement_number, date: receipt.movement_date }));
+      }
+      if (Money.gt(body.quantity, receipt.left_quantity)) {
+        const left = Money.toString(receipt.left_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
+        throw new Refusal(409, refusal('return_exceeds_received', `Goods receipt ${receipt.movement_number} has ${left} not yet sent back`,
+          { movement: receipt.movement_number, remaining: left }));
+      }
+      const invoice = (await fastify.pg.query(
+        `SELECT i.id, i.invoice_number, i.status FROM ap_invoice_line l JOIN ap_invoice i ON i.id = l.invoice_id WHERE l.goods_receipt_id = $1 LIMIT 1`,
+        [body.referenceId]
+      )).rows[0];
+      if (invoice && !['POSTED', 'PAID'].includes(invoice.status)) {
+        throw new Refusal(409, refusal('goods_receipt_on_draft_invoice',
+          `Goods receipt ${receipt.movement_number} is on invoice ${invoice.invoice_number}, not yet posted: post or change that invoice first`,
+          { movement: receipt.movement_number, invoice: invoice.invoice_number }));
+      }
+      afterInvoiceId = invoice?.id ?? null;
+      returnValue = Money.eq(body.quantity, receipt.left_quantity)
+        ? Money.toString(receipt.left_value)
+        : Money.toString(Money.round(Money.div(Money.mul(receipt.left_value, body.quantity), receipt.left_quantity)));
+    }
+
     // An issue delivering a sales order line: the company's line, for this item, with that much still to deliver.
     if (body.referenceType === 'sales_order_line' && body.movementType === 'ISSUE') {
       const line = (await fastify.pg.query(
@@ -328,7 +377,29 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     // The accounts the journal needs, all checked before anything is written.
     const value = Money.fromString(valuation.valueChange);
     const lines: PostingLine[] = [];
-    if (body.movementType !== 'TRANSFER' && !Money.isZero(value)) {
+    if (body.movementType === 'SUPPLIER_RETURN') {
+      // Dr GRNI at the receipt's cost, Cr inventory at what the stock gave up, the difference to price variance.
+      const setup = await readInventoryAccounts(fastify.pg, entityId);
+      if (!setup) {
+        throw new Refusal(422, { ...refusal('inventory_accounts_missing', 'Set the company\'s goods received not invoiced and stock adjustment accounts first'), missingInventoryAccounts: true });
+      }
+      if (!item.inventory_account_id) {
+        throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
+      }
+      const fromReceipt = Money.round(returnValue!);
+      const stockOut = Money.abs(value);
+      const variance = Money.sub(fromReceipt, stockOut);
+      if (!Money.isZero(variance) && !setup.priceVarianceAccountId) {
+        throw new Refusal(422, { ...refusal('price_variance_account_missing', 'The stock gives up another value than the receipt\'s cost: set the purchase price variance account first'),
+          missingInventoryAccount: 'priceVariance' });
+      }
+      const amount = (m: ReturnType<typeof Money.round>) => Money.toString(Money.abs(m));
+      if (!Money.isZero(fromReceipt)) lines.push({ accountId: setup.grniAccountId, side: Money.isPositive(fromReceipt) ? 'debit' : 'credit', txn: amount(fromReceipt), func: amount(fromReceipt) });
+      if (!Money.isZero(stockOut)) lines.push({ accountId: item.inventory_account_id, side: 'credit', txn: amount(stockOut), func: amount(stockOut) });
+      if (!Money.isZero(variance)) {
+        lines.push({ accountId: setup.priceVarianceAccountId!, side: Money.isPositive(variance) ? 'credit' : 'debit', txn: amount(variance), func: amount(variance) });
+      }
+    } else if (body.movementType !== 'TRANSFER' && !Money.isZero(value)) {
       const setup = await readInventoryAccounts(fastify.pg, entityId);
       if (!item.inventory_account_id) {
         throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
@@ -371,15 +442,15 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       `INSERT INTO inventory_movement (
         tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
         from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost, quantity_change, value_change,
-        reference_type, reference_id, status, idempotency_key, created_by
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'POSTED',$15,$16)
-      RETURNING id, movement_number, status, journal_id, quantity::text AS quantity, unit_cost::text AS unit_cost,
+        reference_type, reference_id, status, idempotency_key, created_by, receipt_value, returned_after_invoice_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'POSTED',$15,$16,$17,$18)
+      RETURNING id, movement_number, status, journal_id, quantity::text AS quantity, unit_cost::text AS unit_cost, receipt_value::text AS receipt_value,
                 quantity_change::text AS quantity_change, value_change::text AS value_change`,
       [
         tenantId, entityId, body.movementNumber, body.movementDate, body.movementType,
         fromWarehouse, toWarehouse, body.itemId, Money.toString(body.quantity, QUANTITY_SCALE), movementUnitCost(valuation),
         companyChange.q, companyChange.v, body.referenceType || null, body.referenceId || null,
-        body.idempotencyKey, userId,
+        body.idempotencyKey, userId, body.movementType === 'SUPPLIER_RETURN' ? returnValue : null, afterInvoiceId,
       ]
     )).rows[0];
     if (body.referenceType === 'purchase_order_line') {
