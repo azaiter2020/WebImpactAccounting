@@ -22,7 +22,9 @@ export type MovementInput =
   | { kind: 'RECEIPT'; quantity: MoneyInput; unitCost: MoneyInput }
   | { kind: 'ISSUE' | 'TRANSFER'; quantity: MoneyInput }
   | { kind: 'ADJUSTMENT'; direction: 'INCREASE' | 'DECREASE'; quantity: MoneyInput; unitCost?: MoneyInput | undefined }
-  | { kind: 'COUNT'; counted: MoneyInput; unitCost?: MoneyInput | undefined };
+  | { kind: 'COUNT'; counted: MoneyInput; unitCost?: MoneyInput | undefined }
+  /** Goods coming back from a customer, at the value they went out at (worked out from the deliveries). */
+  | { kind: 'RETURN'; quantity: MoneyInput; value: MoneyInput };
 
 /** What a movement does to the warehouse it is recorded against (a transfer: the warehouse it leaves). */
 export type Valuation =
@@ -66,6 +68,8 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
     case 'ISSUE':
     case 'TRANSFER':
       return out(stock, movement.quantity);
+    case 'RETURN':
+      return { quantityChange: qty(movement.quantity), valueChange: money(Money.round(movement.value)) };
     case 'ADJUSTMENT':
       return movement.direction === 'INCREASE'
         ? into(stock, movement.quantity, movement.unitCost)

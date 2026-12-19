@@ -140,7 +140,7 @@ export type Movement = {
   value_change: string;
   journal_id: string | null;
   journal_number: string | null;
-  /** The purchase order a receipt was recorded against. */
+  /** The purchase order a receipt was recorded against, or the sales order an issue or return was. */
   order_number?: string | null;
 };
 
@@ -150,7 +150,7 @@ export type StockRow = {
   quantity: string; value: string; average_cost: string;
 };
 
-export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT'] as const;
+export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
 /** The account types each item account takes (the API checks the same). */
@@ -225,7 +225,7 @@ export function unitCostField(form: Pick<MovementForm, 'movementType' | 'directi
   return 'none';
 }
 
-export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost';
+export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'returnLine';
 
 const decimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
 
@@ -237,6 +237,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
   { body: Record<string, unknown> } | { problem: MovementProblem } {
   if (!form.movementNumber.trim()) return { problem: 'number' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.movementDate)) return { problem: 'date' };
+  if (form.movementType === 'RETURN' && !form.orderLineId) return { problem: 'returnLine' };
   if (!form.itemId) return { problem: 'item' };
   if (!form.warehouseId) return { problem: 'warehouse' };
   const transfer = form.movementType === 'TRANSFER';
@@ -257,7 +258,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
       quantity: Number(form.quantity),
       ...(cost !== 'none' && costGiven ? { unitCost: Number(form.unitCost) } : {}),
       ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
-      ...(form.movementType === 'ISSUE' && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
+      ...((form.movementType === 'ISSUE' || form.movementType === 'RETURN') && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
       idempotencyKey,
     },
   };
@@ -276,6 +277,23 @@ export type OrderLineToDeliver = {
   line_number: number; item_id: string; item_code: string; item_name: string; warehouse_id: string | null;
   quantity: string; delivered_quantity: string; remaining: string;
 };
+
+/** A sales order line with goods delivered and not yet returned: what a customer return is recorded against. */
+export type OrderLineToReturn = {
+  id: string; order_id: string; order_number: string; order_date: string; customer_name: string;
+  line_number: number; item_id: string; item_code: string; item_name: string; warehouse_id: string | null;
+  delivered_quantity: string; returned_quantity: string; returnable: string;
+};
+
+export async function listLinesToReturn(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToReturn[]> {
+  return (await read<{ lines: OrderLineToReturn[] }>(fetcher, `${base(entityId)}/sales-order-lines/to-return`, token, 'Unable to load the sales orders')).lines;
+}
+
+/** The return form filled from a delivered line: its item, its warehouse (if it names one) and all that can come back. */
+export function returnOrderLine(form: MovementForm, line: OrderLineToReturn | null): MovementForm {
+  if (!line) return { ...form, orderLineId: '' };
+  return { ...form, orderLineId: line.id, itemId: line.item_id, warehouseId: line.warehouse_id ?? form.warehouseId, quantity: plain(line.returnable) };
+}
 
 export async function listLinesToDeliver(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToDeliver[]> {
   return (await read<{ lines: OrderLineToDeliver[] }>(fetcher, `${base(entityId)}/sales-order-lines/to-deliver`, token, 'Unable to load the sales orders')).lines;

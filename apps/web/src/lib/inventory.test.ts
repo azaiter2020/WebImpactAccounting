@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
-  type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver,
+  type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver, returnOrderLine, type OrderLineToReturn,
 } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
@@ -83,6 +83,19 @@ describe('recording a movement', () => {
     expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'ISSUE', quantity: 3, referenceType: 'sales_order_line', referenceId: 's1' } });
     expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
     expect(deliverOrderLine(filled, null).orderLineId).toBe('');
+  });
+
+  it('fills a customer return from the delivered line, needs that line, and sends no cost', () => {
+    const delivered: OrderLineToReturn = {
+      id: 'r1', order_id: 'o2', order_number: 'SO-3', order_date: '2026-12-02', customer_name: 'Cedar Shop', line_number: 1,
+      item_id: 'i9', item_code: 'BOX', item_name: 'Box', warehouse_id: 'w5', delivered_quantity: '3.000000', returned_quantity: '1.000000', returnable: '2.000000',
+    };
+    expect(movementRequest(form({ movementType: 'RETURN' }), 'k')).toEqual({ problem: 'returnLine' });
+    const filled = returnOrderLine(form({ movementType: 'RETURN', quantity: '', unitCost: '7' }), delivered);
+    expect(filled).toMatchObject({ orderLineId: 'r1', itemId: 'i9', warehouseId: 'w5', quantity: '2' });
+    expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'RETURN', quantity: 2, referenceType: 'sales_order_line', referenceId: 'r1' } });
+    expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
+    expect(returnOrderLine(filled, null).orderLineId).toBe('');
   });
 
   it('sends a receipt with its cost and a key that makes a retry safe', () => {

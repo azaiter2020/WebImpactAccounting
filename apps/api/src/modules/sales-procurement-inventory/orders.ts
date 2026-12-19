@@ -265,7 +265,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const lines = await fastify.pg.query(
         `SELECT l.line_number, l.item_id, i.code AS item_code, i.name AS item_name, l.warehouse_id, l.quantity, l.unit_price,
                 ${k.hasDiscount ? 'l.discount_amount' : '0::numeric AS discount_amount'}, l.tax_amount, l.line_total
-                ${kind === 'purchase' ? ', l.id, l.received_quantity' : `, l.id, i.sales_account_id, l.delivered_quantity,
+                ${kind === 'purchase' ? ', l.id, l.received_quantity' : `, l.id, i.sales_account_id, l.delivered_quantity, l.returned_quantity,
                   COALESCE((SELECT SUM(b.quantity) FROM ar_invoice_line b WHERE b.sales_order_line_id = l.id), 0)::numeric(19,6) AS invoiced_quantity`}
            FROM ${k.lineTable} l JOIN item i ON i.id = l.item_id
           WHERE l.order_id = $1 ORDER BY l.line_number`,
@@ -327,6 +327,32 @@ export async function orderRoutes(fastify: FastifyInstance) {
          JOIN item i ON i.id = l.item_id
         WHERE o.legal_entity_id = $1 AND o.status = 'DRAFT' AND l.delivered_quantity < l.quantity AND i.item_type = 'STOCK'
         ORDER BY o.order_date, o.order_number, l.line_number
+        LIMIT 500`,
+      [entityId]
+    );
+    return { lines: result.rows };
+  });
+
+  // Sales order lines with goods delivered and not yet back, whatever the order's state: what a customer return is recorded against.
+  fastify.get('/entities/:entityId/sales-order-lines/to-return', {
+    preHandler: [requireEntityContext, requirePermission('sales.order.read')],
+  }, async (request: FastifyRequest) => {
+    const { entityId } = parseRequest(Params, request.params, 'params');
+    const result = await fastify.pg.query(
+      `SELECT l.id, o.id AS order_id, o.order_number, o.order_date::text AS order_date, c.name AS customer_name,
+              l.line_number, l.item_id, i.code AS item_code, i.name AS item_name,
+              -- The line's warehouse, or the one the goods last went out from.
+              COALESCE(l.warehouse_id, (SELECT m.from_warehouse_id FROM inventory_movement m
+                WHERE m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.movement_type = 'ISSUE'
+                ORDER BY m.movement_date DESC, m.created_at DESC LIMIT 1)) AS warehouse_id,
+              l.delivered_quantity::text AS delivered_quantity, l.returned_quantity::text AS returned_quantity,
+              (l.delivered_quantity - l.returned_quantity)::text AS returnable
+         FROM sales_order_line l
+         JOIN sales_order o ON o.id = l.order_id
+         JOIN customer c ON c.id = o.customer_id
+         JOIN item i ON i.id = l.item_id
+        WHERE o.legal_entity_id = $1 AND l.delivered_quantity > l.returned_quantity AND i.item_type = 'STOCK'
+        ORDER BY o.order_date DESC, o.order_number, l.line_number
         LIMIT 500`,
       [entityId]
     );

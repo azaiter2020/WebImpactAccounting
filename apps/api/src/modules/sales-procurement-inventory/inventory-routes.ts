@@ -15,6 +15,7 @@ import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
  *
  *   receipt          Dr inventory    Cr goods received not invoiced (GRNI)
  *   issue            Dr cost of sales Cr inventory
+ *   customer return  Dr inventory    Cr cost of sales, at what the goods went out at
  *   adjustment/count Dr inventory    Cr stock adjustment (or the reverse)
  *   transfer         no journal: the value moves between warehouses at the average
  */
@@ -24,7 +25,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const MovementSchema = z.object({
   movementNumber: z.string().min(1).max(100),
   movementDate: dateSchema,
-  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT']),
+  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN']),
   warehouseId: z.string().uuid(),
   toWarehouseId: z.string().uuid().optional(),
   itemId: z.string().uuid(),
@@ -36,6 +37,7 @@ const MovementSchema = z.object({
   /**
    * A receipt may name the purchase order line it receives, an issue the sales
    * order line it delivers: that line's received or delivered quantity goes up by it.
+   * A return must name the sales order line the goods were delivered on.
    */
   referenceType: z.enum(['purchase_order_line', 'sales_order_line']).optional(),
   referenceId: z.string().uuid().optional(),
@@ -47,8 +49,11 @@ const MovementSchema = z.object({
   if (m.referenceType === 'purchase_order_line' && m.movementType !== 'RECEIPT') {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only a receipt can name a purchase order line' });
   }
-  if (m.referenceType === 'sales_order_line' && m.movementType !== 'ISSUE') {
-    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only an issue can name a sales order line' });
+  if (m.referenceType === 'sales_order_line' && m.movementType !== 'ISSUE' && m.movementType !== 'RETURN') {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only an issue or a return can name a sales order line' });
+  }
+  if (m.movementType === 'RETURN' && m.referenceType !== 'sales_order_line') {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A return names the sales order line the goods were delivered on' });
   }
   if (m.movementType !== 'COUNT' && m.quantity <= 0) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
   if (m.movementType === 'RECEIPT' && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A receipt needs its unit cost' });
@@ -82,8 +87,9 @@ async function readInventoryAccounts(pg: Queryable, entityId: string) {
   };
 }
 
-function valuationInput(body: Movement): MovementInput {
+function valuationInput(body: Movement, returnValue: string | null): MovementInput {
   switch (body.movementType) {
+    case 'RETURN': return { kind: 'RETURN', quantity: body.quantity, value: returnValue! };
     case 'RECEIPT': return { kind: 'RECEIPT', quantity: body.quantity, unitCost: body.unitCost! };
     case 'ISSUE': return { kind: 'ISSUE', quantity: body.quantity };
     case 'TRANSFER': return { kind: 'TRANSFER', quantity: body.quantity };
@@ -231,8 +237,43 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       }
     }
 
+    // A return: the company's line, for this item, no more than delivered on it and not yet back, valued as
+    // it went out: the line's deliveries less its returns, pro rata (the last unit back takes what is left).
+    let returnValue: string | null = null;
+    if (body.movementType === 'RETURN') {
+      await fastify.pg.query(
+        'SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE l.id = $1 AND o.legal_entity_id = $2 FOR UPDATE OF l',
+        [body.referenceId, entityId]
+      );
+      const line = (await fastify.pg.query(
+        `SELECT l.line_number, l.item_id, o.order_number,
+                COALESCE(SUM(m.quantity) FILTER (WHERE m.movement_type = 'ISSUE'), 0)
+                  - COALESCE(SUM(m.quantity) FILTER (WHERE m.movement_type = 'RETURN'), 0) AS out_quantity,
+                COALESCE(SUM(-m.value_change) FILTER (WHERE m.movement_type = 'ISSUE'), 0)
+                  - COALESCE(SUM(m.value_change) FILTER (WHERE m.movement_type = 'RETURN'), 0) AS out_value
+           FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
+           LEFT JOIN inventory_movement m ON m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.status = 'POSTED'
+          WHERE l.id = $1 AND o.legal_entity_id = $2
+          GROUP BY l.id, o.id`,
+        [body.referenceId, entityId]
+      )).rows[0];
+      if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Sales order line not found'));
+      const where = { order: line.order_number, line: line.line_number };
+      if (line.item_id !== body.itemId) {
+        throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
+      }
+      if (Money.gt(body.quantity, line.out_quantity)) {
+        const left = Money.toString(line.out_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
+        throw new Refusal(409, refusal('return_exceeds_delivered',
+          `Order ${line.order_number} line ${line.line_number} has ${left} delivered and not returned`, { ...where, remaining: left }));
+      }
+      returnValue = Money.eq(body.quantity, line.out_quantity)
+        ? Money.toString(line.out_value)
+        : Money.toString(Money.round(Money.div(Money.mul(line.out_value, body.quantity), line.out_quantity)));
+    }
+
     // An issue delivering a sales order line: the company's line, for this item, with that much still to deliver.
-    if (body.referenceType === 'sales_order_line') {
+    if (body.referenceType === 'sales_order_line' && body.movementType === 'ISSUE') {
       const line = (await fastify.pg.query(
         `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.delivered_quantity::text AS delivered, o.order_number, o.status
            FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
@@ -281,7 +322,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     }
 
     const source = await lockStock(body.warehouseId, body.itemId);
-    const valuation = valueMovement(source, valuationInput(body));
+    const valuation = valueMovement(source, valuationInput(body, returnValue));
     if ('refusal' in valuation) throw new Refusal(valuation.status, refusal(valuation.code, valuation.refusal, valuation.details));
 
     // The accounts the journal needs, all checked before anything is written.
@@ -293,7 +334,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
       }
       let offset: string | null;
-      if (body.movementType === 'ISSUE') {
+      if (body.movementType === 'ISSUE' || body.movementType === 'RETURN') {
         offset = item.cogs_account_id;
         if (!offset) throw new Refusal(422, { ...refusal('item_no_cogs_account', `Item ${item.code} has no cost of sales account`, { item: item.code }), missingItemAccount: 'cogs' });
       } else {
@@ -346,7 +387,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
     }
     if (body.referenceType === 'sales_order_line') {
-      await fastify.pg.query('UPDATE sales_order_line SET delivered_quantity = delivered_quantity + $1 WHERE id = $2',
+      await fastify.pg.query(`UPDATE sales_order_line SET ${body.movementType === 'RETURN' ? 'returned_quantity = returned_quantity' : 'delivered_quantity = delivered_quantity'} + $1 WHERE id = $2`,
         [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
     }
 

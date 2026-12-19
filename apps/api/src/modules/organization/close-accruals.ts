@@ -32,8 +32,8 @@ export async function accrualFacts(db: Queryable, entityId: string, endDate: str
     db.query(
       `WITH lines AS (
          SELECT o.order_number, l.unit_price,
-           (SELECT COALESCE(SUM(m.quantity), 0) FROM inventory_movement m
-            WHERE m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.movement_type = 'ISSUE'
+           (SELECT COALESCE(SUM(CASE WHEN m.movement_type = 'RETURN' THEN -m.quantity ELSE m.quantity END), 0) FROM inventory_movement m
+            WHERE m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.movement_type IN ('ISSUE', 'RETURN')
               AND m.status = 'POSTED' AND m.movement_date <= $2::date) AS delivered,
            (SELECT COALESCE(SUM(il.quantity), 0) FROM ar_invoice_line il JOIN ar_invoice i ON i.id = il.invoice_id
             WHERE il.sales_order_line_id = l.id AND i.status IN ('POSTED', 'PAID') AND i.invoice_date <= $2::date) AS invoiced

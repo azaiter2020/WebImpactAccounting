@@ -15,10 +15,10 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToDeliver, listLinesToReceive, updateItem, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToDeliver, listLinesToReceive, listLinesToReturn, updateItem, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
-  type OrderLineToDeliver, type OrderLineToReceive, type StockRow, type Warehouse as WarehouseRecord,
+  type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
@@ -47,6 +47,7 @@ export default function InventoryPage() {
   const [stock, setStock] = useState<StockRow[] | null>(null);
   const [orderLines, setOrderLines] = useState<OrderLineToReceive[]>([]);
   const [deliveryLines, setDeliveryLines] = useState<OrderLineToDeliver[]>([]);
+  const [returnLines, setReturnLines] = useState<OrderLineToReturn[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
@@ -87,18 +88,20 @@ export default function InventoryPage() {
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
-    const [w, m, st, lines, deliveries] = await Promise.all([
+    const [w, m, st, lines, deliveries, returnable] = await Promise.all([
       listWarehouses(token, entityId).catch(() => []),
       listMovements(token, entityId).catch(() => []),
       listStock(token, entityId).catch(() => []),
       mayReadOrders ? listLinesToReceive(token, entityId).catch(() => []) : Promise.resolve([]),
       mayReadSalesOrders ? listLinesToDeliver(token, entityId).catch(() => []) : Promise.resolve([]),
+      mayReadSalesOrders ? listLinesToReturn(token, entityId).catch(() => []) : Promise.resolve([]),
     ]);
     setWarehouses(w);
     setMovements(m);
     setStock(st);
     setOrderLines(lines);
     setDeliveryLines(deliveries);
+    setReturnLines(returnable);
   }, [entityId, token, mayReadOrders, mayReadSalesOrders]);
 
   useEffect(() => {
@@ -296,7 +299,7 @@ export default function InventoryPage() {
 
         {entityId && (
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
-            orderLines={orderLines} deliveryLines={deliveryLines} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
+            orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         <StockPanel stock={stock} />
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}

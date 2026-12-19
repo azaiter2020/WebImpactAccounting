@@ -417,5 +417,43 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await change(spare, { isActive: true })).body.is_active).toBe(true);
     expect((await change(randomUUID(), { name: 'x' })).status).toBe(404);
   });
+  it('takes goods a customer sends back into stock at what they went out at, against the line they were delivered on', async () => {
+    const lineId = (await data.owner.query(
+      `SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE o.order_number = 'SO-BOLT' AND o.legal_entity_id = $1`, [T.entityId]
+    )).rows[0].id as string;
+    const toReturn = async () => (await call(app, 'GET', `/entities/${T.entityId}/sales-order-lines/to-return`, { token })).body.lines as Array<Record<string, unknown>>;
+    // SO-BOLT delivered 3 at 12 each (36) and was closed: returns are still taken on it.
+    expect((await toReturn()).map((l) => [l['order_number'], l['item_code'], l['customer_name'], l['returnable']])).toEqual([['SO-BOLT', 'BOLT', 'Bolt Buyer', '3.000000']]);
+    // A line naming no warehouse offers the one the goods went out from.
+    await data.owner.query('UPDATE sales_order_line SET warehouse_id = NULL WHERE id = $1', [lineId]);
+    expect((await toReturn())[0]).toMatchObject({ warehouse_id: main });
+    // The average in MAIN moves away from 12 first, so the return's own cost shows.
+    expect((await move({ movementType: 'RECEIPT', movementDate: '2026-12-28', quantity: 1, unitCost: 100 })).status).toBe(201);
+    const back = (body: Record<string, unknown>) => move({ movementType: 'RETURN', movementDate: '2026-12-28', referenceType: 'sales_order_line', referenceId: lineId, ...body });
+
+    expect((await move({ movementType: 'RETURN', movementDate: '2026-12-28', quantity: 1 })).status).toBe(400);
+    const tooMany = await back({ quantity: 4 });
+    expect([tooMany.status, tooMany.body.code, tooMany.body.details]).toEqual([409, 'return_exceeds_delivered', { order: 'SO-BOLT', line: 1, remaining: '3' }]);
+    const widget = (await data.owner.query("SELECT id FROM item WHERE code = 'WIDGET' AND legal_entity_id = $1", [T.entityId])).rows[0].id;
+    expect((await back({ itemId: widget, quantity: 1 })).body.code).toBe('order_line_other_item');
+    expect((await back({ quantity: 1, referenceId: randomUUID() })).body.code).toBe('order_line_not_found');
+
+    const two = await back({ quantity: 2, unitCost: 999 });
+    expect(two.status, JSON.stringify(two.body)).toBe(201);
+    expect(two.body).toMatchObject({ quantity_change: '2.000000', value_change: '24.0000', unit_cost: '12.0000' });
+    expect(await journalLines(two.body.journal_id)).toEqual([
+      { code: '1300', debit: '24.0000', credit: '0.0000', currency: 'USD' }, { code: '5000', debit: '0.0000', credit: '24.0000', currency: 'USD' },
+    ]);
+    expect((await toReturn())[0]).toMatchObject({ id: lineId, returned_quantity: '2.000000', returnable: '1.000000' });
+    // The last one back takes what is left of the 36.
+    expect((await back({ quantity: 1 })).body).toMatchObject({ value_change: '12.0000' });
+    expect(await toReturn()).toEqual([]);
+    const order = (await data.owner.query("SELECT id FROM sales_order WHERE order_number = 'SO-BOLT' AND legal_entity_id = $1", [T.entityId])).rows[0].id;
+    expect((await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${order}`, { token })).body.lines[0])
+      .toMatchObject({ delivered_quantity: '3.000000', returned_quantity: '3.000000' });
+    const listed = (await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${itemId}`, { token })).body.movements;
+    expect(listed[0]).toMatchObject({ movement_type: 'RETURN', order_number: 'SO-BOLT' });
+    expect(await reconcile('2026-12-28')).toMatchObject({ unexplained: '0.0000' });
+  });
 });
 
