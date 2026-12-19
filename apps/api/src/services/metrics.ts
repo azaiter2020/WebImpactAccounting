@@ -218,3 +218,81 @@ export function cachedReader<T>(read: () => Promise<T>, ttlMs: number, now: () =
     return value;
   };
 }
+
+/** The fields of Redis INFO text ("key:value" lines; "#" sections and blanks skipped). */
+export function parseRedisInfo(text: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith('#')) continue;
+    const at = line.indexOf(':');
+    if (at > 0) fields[line.slice(0, at)] = line.slice(at + 1).trim();
+  }
+  return fields;
+}
+
+/**
+ * Redis health from INFO and a PING: whether it answered, how fast, clients, memory against
+ * its limit, keys evicted and connections refused (both counters since Redis started), and
+ * its replication role. With `info` null, only `redis_up 0` is reported.
+ */
+export function redisFamilies(info: Record<string, string> | null, pingSeconds: number | null): Family[] {
+  const up: Family = { name: 'redis_up', help: 'Whether Redis answered INFO and PING for this scrape.', type: 'gauge', samples: [{ value: info ? 1 : 0 }] };
+  if (!info) return [up];
+  const n = (key: string) => (info[key] !== undefined && Number.isFinite(Number(info[key])) ? Number(info[key]) : null);
+  const one = (name: string, help: string, type: Family['type'], value: number | null): Family[] =>
+    value === null ? [] : [{ name, help, type, samples: [{ value }] }];
+  return [
+    up,
+    ...one('redis_ping_seconds', 'How long Redis took to answer PING.', 'gauge', pingSeconds),
+    ...one('redis_connected_clients', 'Client connections open to Redis.', 'gauge', n('connected_clients')),
+    ...one('redis_blocked_clients', 'Clients waiting on a blocking Redis command.', 'gauge', n('blocked_clients')),
+    ...one('redis_memory_used_bytes', 'Memory Redis has allocated.', 'gauge', n('used_memory')),
+    ...one('redis_memory_max_bytes', 'The memory limit Redis is set to (0: no limit).', 'gauge', n('maxmemory')),
+    ...one('redis_evicted_keys_total', 'Keys Redis dropped to stay within its memory limit, since it started.', 'counter', n('evicted_keys')),
+    ...one('redis_rejected_connections_total', 'Connections Redis refused (too many clients), since it started.', 'counter', n('rejected_connections')),
+    ...one('redis_uptime_seconds', 'Seconds since Redis started.', 'gauge', n('uptime_in_seconds')),
+    ...(info['role'] ? [{
+      name: 'redis_role', help: 'Redis replication role of the server the API uses (1 for its role).', type: 'gauge' as const,
+      samples: [{ labels: { role: info['role'] }, value: 1 }],
+    }] : []),
+    ...one('redis_connected_replicas', 'Replicas connected to this Redis.', 'gauge', n('connected_slaves')),
+    ...(info['role'] === 'slave' ? one('redis_master_link_up', 'Whether this Redis replica is linked to its primary.', 'gauge', info['master_link_status'] === 'up' ? 1 : 0) : []),
+  ];
+}
+
+/** What the database says about replication: is it a standby, its replicas, and how far behind they are. */
+export interface ReplicationSnapshot {
+  standby: boolean;
+  replicas: number;
+  /** Largest replay lag among the replicas (seconds), null when none reports one. */
+  maxReplicaLagSeconds: number | null;
+  /** On a standby: seconds since the last replayed transaction, null when none was replayed. */
+  replayDelaySeconds: number | null;
+}
+
+/** Read from the database the API writes to; lag columns need the pg_monitor role, else they stay null. */
+export const REPLICATION_SQL = `
+  SELECT pg_is_in_recovery() AS standby,
+         (SELECT count(*) FROM pg_stat_replication)::int AS replicas,
+         (SELECT EXTRACT(EPOCH FROM max(replay_lag)) FROM pg_stat_replication)::float8 AS max_lag,
+         CASE WHEN pg_is_in_recovery() THEN EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp())::float8 END AS replay_delay`;
+
+export function replicationFamilies(r: ReplicationSnapshot): Family[] {
+  return [
+    { name: 'pg_standby', help: 'Whether the database the API uses is a standby (read-only replica).', type: 'gauge', samples: [{ value: r.standby ? 1 : 0 }] },
+    { name: 'pg_replication_replicas', help: 'Replicas streaming from the database the API uses.', type: 'gauge', samples: [{ value: r.replicas }] },
+    ...(r.maxReplicaLagSeconds === null ? [] : [{
+      name: 'pg_replication_lag_seconds', help: 'Largest replay lag among the replicas.', type: 'gauge' as const, samples: [{ value: r.maxReplicaLagSeconds }],
+    }]),
+    ...(r.replayDelaySeconds === null ? [] : [{
+      name: 'pg_replay_delay_seconds', help: 'On a standby: seconds since the last replayed transaction.', type: 'gauge' as const, samples: [{ value: r.replayDelaySeconds }],
+    }]),
+  ];
+}
+
+/** Resolves with the promise, or rejects after `ms`: a stalled dependency must not stall the scrape. */
+export function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms} ms`)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}

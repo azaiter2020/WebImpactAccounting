@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
-  DURATION_BUCKETS, RequestMetrics, businessFamilies, cachedReader, escapeLabel, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed,
+  DURATION_BUCKETS, RequestMetrics, businessFamilies, cachedReader, escapeLabel, parseRedisInfo, poolFamilies, queueFamilies, redisFamilies,
+  renderFamilies, replicationFamilies, routeLabel, scrapeAllowed, withTimeout,
 } from './metrics.js';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../test/fixtures.js';
 
@@ -98,6 +99,52 @@ describe('Prometheus text', () => {
   });
 });
 
+describe('Redis and replication', () => {
+  const INFO = '# Server\r\nredis_version:7.2.4\r\nuptime_in_seconds:3600\r\n\r\n# Clients\r\nconnected_clients:7\r\nblocked_clients:0\r\n'
+    + '# Memory\r\nused_memory:1048576\r\nmaxmemory:0\r\n# Stats\r\nevicted_keys:3\r\nrejected_connections:0\r\n'
+    + '# Replication\r\nrole:master\r\nconnected_slaves:1\r\n';
+
+  it('reads INFO and reports Redis health', () => {
+    const info = parseRedisInfo(INFO);
+    expect(info['redis_version']).toBe('7.2.4');
+    expect(info['connected_clients']).toBe('7');
+    const text = renderFamilies(redisFamilies(info, 0.0012));
+    expect(text).toMatch(/^redis_up 1$/m);
+    expect(text).toMatch(/^redis_ping_seconds 0\.0012$/m);
+    expect(text).toMatch(/^redis_connected_clients 7$/m);
+    expect(text).toMatch(/^redis_memory_used_bytes 1048576$/m);
+    expect(text).toMatch(/^redis_memory_max_bytes 0$/m);
+    expect(text).toMatch(/^# TYPE redis_evicted_keys_total counter$/m);
+    expect(text).toMatch(/^redis_evicted_keys_total 3$/m);
+    expect(text).toMatch(/^redis_role\{role="master"\} 1$/m);
+    expect(text).toMatch(/^redis_connected_replicas 1$/m);
+    expect(text).not.toContain('redis_master_link_up');
+  });
+
+  it('says whether a Redis replica is linked, and only redis_up 0 when Redis did not answer', () => {
+    expect(renderFamilies(redisFamilies(parseRedisInfo('role:slave\nmaster_link_status:down\n'), 0.001))).toMatch(/^redis_master_link_up 0$/m);
+    expect(renderFamilies(redisFamilies(null, null))).toBe('# HELP redis_up Whether Redis answered INFO and PING for this scrape.\n# TYPE redis_up gauge\nredis_up 0\n');
+  });
+
+  it('reports database replication, leaving out lags nobody reported', () => {
+    const primary = renderFamilies(replicationFamilies({ standby: false, replicas: 2, maxReplicaLagSeconds: 0.25, replayDelaySeconds: null }));
+    expect(primary).toMatch(/^pg_standby 0$/m);
+    expect(primary).toMatch(/^pg_replication_replicas 2$/m);
+    expect(primary).toMatch(/^pg_replication_lag_seconds 0\.25$/m);
+    expect(primary).not.toContain('pg_replay_delay_seconds');
+    const alone = renderFamilies(replicationFamilies({ standby: false, replicas: 0, maxReplicaLagSeconds: null, replayDelaySeconds: null }));
+    expect(alone).not.toContain('pg_replication_lag_seconds');
+    const standby = renderFamilies(replicationFamilies({ standby: true, replicas: 0, maxReplicaLagSeconds: null, replayDelaySeconds: 4 }));
+    expect(standby).toMatch(/^pg_standby 1$/m);
+    expect(standby).toMatch(/^pg_replay_delay_seconds 4$/m);
+  });
+
+  it('gives up on a stalled read instead of holding the scrape', async () => {
+    await expect(withTimeout(new Promise(() => {}), 20, 'Redis PING')).rejects.toThrow('Redis PING took longer than 20 ms');
+    await expect(withTimeout(Promise.resolve('PONG'), 20, 'Redis PING')).resolves.toBe('PONG');
+  });
+});
+
 describe.skipIf(!integrationEnabled)('the /metrics endpoint', () => {
   let app: FastifyInstance;
   let data: TestData;
@@ -145,5 +192,17 @@ describe.skipIf(!integrationEnabled)('the /metrics endpoint', () => {
     expect(text).toMatch(/^impact_erp_tenants\{status="ACTIVE"\} [1-9]\d*$/m);
     expect(text).toMatch(/^impact_erp_users\{status="ACTIVE"\} [1-9]\d*$/m);
     expect(text).toMatch(/^impact_erp_up 1$/m);
+  });
+
+  it('reports Redis and database replication', async () => {
+    const text = (await app.inject({ method: 'GET', url: '/metrics' })).body;
+    expect(text).toMatch(/^redis_up 1$/m);
+    expect(text).toMatch(/^redis_ping_seconds \d/m);
+    expect(text).toMatch(/^redis_connected_clients [1-9]\d*$/m);
+    expect(text).toMatch(/^redis_memory_used_bytes [1-9]\d*$/m);
+    expect(text).toMatch(/^redis_role\{role="(master|slave)"\} 1$/m);
+    expect(text).toMatch(/^impact_erp_replication_metrics_up 1$/m);
+    expect(text).toMatch(/^pg_standby 0$/m);
+    expect(text).toMatch(/^pg_replication_replicas \d+$/m);
   });
 });

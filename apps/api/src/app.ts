@@ -30,7 +30,8 @@ import { databaseRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError, validationIssue } from './utils/request-validation.js';
 import {
-  BUSINESS_COUNTS_SQL, RequestMetrics, businessFamilies, cachedReader, poolFamilies, queueFamilies, renderFamilies, routeLabel, scrapeAllowed,
+  BUSINESS_COUNTS_SQL, REPLICATION_SQL, RequestMetrics, businessFamilies, cachedReader, parseRedisInfo, poolFamilies, queueFamilies, redisFamilies,
+  renderFamilies, replicationFamilies, routeLabel, scrapeAllowed, withTimeout,
   type BusinessCount, type Family,
 } from './services/metrics.js';
 
@@ -167,6 +168,30 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       businessRead = 0;
       request.log.warn({ err: error }, 'metrics: could not count the business records');
     }
+    // Redis: INFO and a timed PING, each given a second; down or slow reads as redis_up 0.
+    try {
+      const started = process.hrtime.bigint();
+      await withTimeout(fastify.redis.ping(), 1000, 'Redis PING');
+      const pingSeconds = Number(process.hrtime.bigint() - started) / 1e9;
+      const info = parseRedisInfo(await withTimeout(fastify.redis.info(), 1000, 'Redis INFO'));
+      families.push(...redisFamilies(info, pingSeconds));
+    } catch (error) {
+      families.push(...redisFamilies(null, null));
+      request.log.warn({ err: error }, 'metrics: could not read Redis');
+    }
+    let replicationRead = 1;
+    try {
+      const row = (await fastify.pg.system.query(REPLICATION_SQL, [])).rows[0] as Record<string, unknown>;
+      families.push(...replicationFamilies({
+        standby: row['standby'] === true, replicas: Number(row['replicas'] ?? 0),
+        maxReplicaLagSeconds: row['max_lag'] === null ? null : Number(row['max_lag']),
+        replayDelaySeconds: row['replay_delay'] === null ? null : Number(row['replay_delay']),
+      }));
+    } catch (error) {
+      replicationRead = 0;
+      request.log.warn({ err: error }, 'metrics: could not read database replication');
+    }
+    families.push({ name: 'impact_erp_replication_metrics_up', help: 'Whether database replication could be read for this scrape.', type: 'gauge', samples: [{ value: replicationRead }] });
     families.push({ name: 'impact_erp_business_metrics_up', help: 'Whether the business records could be counted for this scrape.', type: 'gauge', samples: [{ value: businessRead }] });
     families.push({ name: 'impact_erp_queue_metrics_up', help: 'Whether the job queues could be read for this scrape.', type: 'gauge', samples: [{ value: queuesRead }] });
     reply.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8').send(renderFamilies(families));
