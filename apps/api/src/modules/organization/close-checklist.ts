@@ -7,6 +7,7 @@ import { SUBLEDGER_KEYS, subledgersReconciled, type SubledgerAgreement } from '.
 import { fxRevaluationFacts, type FxRevaluationFacts } from './close-fx.js';
 import { trialBalanceFacts, type TrialBalanceFacts } from './close-trial-balance.js';
 import { statementFacts, type StatementFacts } from './close-statements.js';
+import { inventoryFacts, type InventoryFacts } from './close-inventory.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -31,6 +32,9 @@ import { statementFacts, type StatementFacts } from './close-statements.js';
  * the reviewer to judge. Financial statement preview shows the balance sheet's
  * totals at the period's end, the period's profit and the accounts the
  * statements cannot place yet; DONE needs the balance sheet to balance.
+ * Inventory valuation shows the stock value against the inventory accounts,
+ * the counts recorded in the period and the items in stock no count covered;
+ * DONE needs the valuation all posted (uncounted items are the reviewer's call).
  */
 
 export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
@@ -96,6 +100,12 @@ const StepSchema = z.object({
     assets: z.number(), liabilitiesAndEquity: z.number(), difference: z.number(), balanced: z.boolean(), netProfit: z.number(),
     unclassifiedBalanceSheet: z.array(z.string()), unclassifiedExpenses: z.array(z.string()),
   }).optional(),
+  /** Inventory valuation only: stock against its accounts at the period end, and the period's counts. */
+  inventory: z.object({
+    itemsInStock: z.number(), stockValue: z.string(), unexplained: z.string(), posted: z.boolean(),
+    counts: z.number(), countsWithDifference: z.number(), countValueChange: z.string(),
+    notCounted: z.array(z.string()), notCountedCount: z.number(),
+  }).optional(),
   /** Subledger reconciliation only: each subledger against its control accounts at the period's end. */
   subledgers: z.array(z.object({
     key: z.enum(SUBLEDGER_KEYS), subledger: z.string(), ledger: z.string(), difference: z.string(),
@@ -138,7 +148,8 @@ export function buildChecklist(
   subledgers: SubledgerAgreement[] = [],
   fx: FxRevaluationFacts | null = null,
   trialBalance: TrialBalanceFacts | null = null,
-  statements: StatementFacts | null = null
+  statements: StatementFacts | null = null,
+  inventory: InventoryFacts | null = null
 ): Checklist {
   const byCode = new Map(signOffs.map((s) => [s.step_code, s]));
   const steps = CHECKLIST_STEPS.map((step, i) => {
@@ -150,6 +161,7 @@ export function buildChecklist(
       ...(step.code === 'FX_REVALUATION' && fx ? { fx } : {}),
       ...(step.code === 'TRIAL_BALANCE_REVIEW' && trialBalance ? { trialBalance } : {}),
       ...(step.code === 'STATEMENT_PREVIEW' && statements ? { statements } : {}),
+      ...(step.code === 'INVENTORY_VALUATION' && inventory ? { inventory } : {}),
     };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {
@@ -194,7 +206,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
   );
   if (period.rows.length === 0) return null;
   const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
-  const [signOffs, depreciation, bank, subledgers, fx, trialBalance, statements] = await Promise.all([
+  const [signOffs, depreciation, bank, subledgers, fx, trialBalance, statements, inventory] = await Promise.all([
     db.query(
       `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
@@ -211,13 +223,14 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
     fxRevaluationFacts(db, entityId, periodId, endDate),
     trialBalanceFacts(db, entityId, periodId, endDate),
     statementFacts(db, entityId, startDate, endDate),
+    inventoryFacts(db, entityId, startDate, endDate),
   ]);
   const facts = depreciation.rows[0];
   return buildChecklist({ id, state }, signOffs.rows, {
     hasRun: facts.run_at !== null,
     runAt: facts.run_at === null ? null : new Date(facts.run_at).toISOString(),
     assetsInService: facts.assets,
-  }, bank, subledgers, fx, trialBalance, statements);
+  }, bank, subledgers, fx, trialBalance, statements, inventory);
 }
 
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });
@@ -294,6 +307,13 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
           return { status: 409, ...refusal('statement_unbalanced',
             `The balance sheet does not balance at the period end: assets ${st.assets}, liabilities and equity ${st.liabilitiesAndEquity}`,
             { assets: String(st.assets), liabilitiesAndEquity: String(st.liabilitiesAndEquity) }) };
+        }
+      }
+      if (step === 'INVENTORY_VALUATION' && status === 'DONE') {
+        const inv = await inventoryFacts(client, entityId, startDate, endDate);
+        if (!inv.posted) {
+          return { status: 409, ...refusal('inventory_not_posted',
+            `The stock value and the inventory accounts disagree at the period end by ${inv.unexplained}. See the inventory reconciliation`, { amount: inv.unexplained }) };
         }
       }
       if (step === 'BANK_RECONCILIATION' && status === 'DONE') {

@@ -155,6 +155,29 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     </ul>
                   );
                 })()}
+                {step.inventory && (() => {
+                  const inv = step.inventory;
+                  return (
+                    <ul className="step-facts">
+                      {inv.itemsInStock === 0 && Number(inv.stockValue) === 0 ? <li className="fact-ok">{t('chk.inv.none')}</li> : (
+                        <li className={inv.posted ? 'fact-ok' : 'fact-open'}>
+                          {inv.posted ? t('chk.inv.posted', { count: inv.itemsInStock, amount: formatAmount(inv.stockValue) })
+                            : t('chk.inv.off', { amount: formatAmount(inv.unexplained) })}
+                        </li>
+                      )}
+                      {inv.counts > 0 && (
+                        <li>{t('chk.inv.counts', { count: inv.counts, differ: inv.countsWithDifference, amount: formatAmount(inv.countValueChange) })}</li>
+                      )}
+                      {inv.notCountedCount > 0 && (
+                        <li className="fact-open">
+                          {t('chk.inv.notCounted', { count: inv.notCountedCount })}{' '}<bdi>{inv.notCounted.join(', ')}</bdi>
+                          {inv.notCountedCount > inv.notCounted.length && <>{' '}{t('chk.inv.more', { count: inv.notCountedCount - inv.notCounted.length })}</>}
+                        </li>
+                      )}
+                      {inv.itemsInStock > 0 && <li><Link href="/inventory">{t('chk.inv.open')}</Link></li>}
+                    </ul>
+                  );
+                })()}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

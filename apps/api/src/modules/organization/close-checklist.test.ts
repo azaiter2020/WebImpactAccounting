@@ -314,6 +314,64 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect((await step()).statements.balanced).toBe(true);
   });
 
+  it('values inventory against its accounts and shows the period\'s counts', async () => {
+    const step = async () => (await checklist()).body.steps[2];
+    expect((await step()).inventory).toEqual({
+      itemsInStock: 0, stockValue: '0.0000', unexplained: '0.0000', posted: true,
+      counts: 0, countsWithDifference: 0, countValueChange: '0', notCounted: [], notCountedCount: 0,
+    });
+
+    const chart = (await data.owner.query(`SELECT id FROM chart_of_accounts WHERE legal_entity_id = $1 LIMIT 1`, [T.entityId])).rows[0].id;
+    const equity = (await data.owner.query(
+      `SELECT a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1 AND a.code = '3000'`, [T.entityId])).rows[0].id;
+    const stockAccount = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '1300', 'Stock', 'Stock', 'ASSET', 'DEBIT', '2026-01-01') RETURNING id`, [chart])).rows[0].id;
+    const uom = (await data.owner.query(`INSERT INTO uom (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'EA', 'Each') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
+    const warehouse = (await data.owner.query(
+      `INSERT INTO warehouse (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'CL-W', 'Checklist store') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
+    const item = async (code: string) => (await data.owner.query(
+      `INSERT INTO item (tenant_id, legal_entity_id, code, name, base_uom_id, inventory_account_id) VALUES ($1, $2, $3, $3, $4, $5) RETURNING id`,
+      [T.tenantId, T.entityId, code, uom, stockAccount])).rows[0].id;
+    const [a, b] = [await item('CL-A'), await item('CL-B')];
+    // A stock journal: the stock account against equity, by `amount` (negative: stock goes down).
+    const booked = async (amount: number) => {
+      const journal = await data.journal(T, author, 'POSTED');
+      await data.owner.query(`UPDATE journal_header SET source = 'INVENTORY', posted_at = now() WHERE id = $1`, [journal]);
+      await data.owner.query(
+        `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+         VALUES ($1, 1, $2, $4, $5, 'USD', 1), ($1, 2, $3, $5, $4, 'USD', 1)`,
+        [journal, stockAccount, equity, Math.max(amount, 0), Math.max(-amount, 0)]);
+      return journal;
+    };
+    const movement = (itemId: string, type: string, quantity: number, quantityChange: number, value: number, journal: string | null) => data.owner.query(
+      `INSERT INTO inventory_movement (tenant_id, legal_entity_id, movement_number, movement_date, movement_type, to_warehouse_id, item_id,
+         quantity, unit_cost, quantity_change, value_change, journal_id, idempotency_key, created_by)
+       VALUES ($1, $2, $3, '2026-12-10', $4, $5, $6, $7, 5, $8, $9, $10, $3, $11)`,
+      [T.tenantId, T.entityId, `CL-M-${randomUUID().slice(0, 8)}`, type, warehouse, itemId, quantity, quantityChange, value, journal, author]);
+
+    // Item A found in stock and booked; item B found too, but its journal is missing.
+    await movement(a, 'ADJUSTMENT', 10, 10, 50, await booked(50));
+    await movement(b, 'ADJUSTMENT', 2, 2, 20, null);
+    expect((await step()).inventory).toMatchObject({
+      itemsInStock: 2, stockValue: '70.0000', unexplained: '-20.0000', posted: false, counts: 0, notCounted: ['CL-A', 'CL-B'], notCountedCount: 2,
+    });
+    const refused = await sign('INVENTORY_VALUATION', { status: 'DONE' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'inventory_not_posted', details: { amount: '-20.0000' } });
+
+    // B booked; A counted at 9: one short.
+    await booked(20);
+    await movement(a, 'COUNT', 9, -1, -5, await booked(-5));
+    expect((await step()).inventory).toEqual({
+      itemsInStock: 2, stockValue: '65.0000', unexplained: '0.0000', posted: true,
+      counts: 1, countsWithDifference: 1, countValueChange: '-5.0000', notCounted: ['CL-B'], notCountedCount: 1,
+    });
+    // Counting B is the company's call: the step can be signed off.
+    expect((await sign('INVENTORY_VALUATION', { status: 'DONE', note: 'B is counted quarterly' })).body.steps[2]).toMatchObject({ status: 'DONE' });
+    await sign('INVENTORY_VALUATION', { status: 'PENDING' });
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,

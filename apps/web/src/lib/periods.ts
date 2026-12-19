@@ -243,6 +243,12 @@ export type ChecklistStep = {
     assets: number; liabilitiesAndEquity: number; difference: number; balanced: boolean; netProfit: number;
     unclassifiedBalanceSheet: string[]; unclassifiedExpenses: string[];
   };
+  /** Inventory valuation only: stock against its accounts at the period end, and the period's counts. */
+  inventory?: {
+    itemsInStock: number; stockValue: string; unexplained: string; posted: boolean;
+    counts: number; countsWithDifference: number; countValueChange: string;
+    notCounted: string[]; notCountedCount: number;
+  };
   /** Depreciation only: what the system checked. */
   depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */
