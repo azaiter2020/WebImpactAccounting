@@ -75,6 +75,16 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
     throw new Error(`report run ${runId} did not finish`);
   }
 
+  /** The worker marks a run finished, then emails it in a second step: waits for that too. */
+  async function emailedByWorker(runId: string) {
+    for (let i = 0; i < 100; i++) {
+      const run = (await data.owner.query('SELECT emailed_at FROM report_run WHERE id = $1', [runId])).rows[0];
+      if (run?.emailed_at) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(`report run ${runId} was not emailed`);
+  }
+
   it('lists the tenant\'s report definitions to those who schedule reports', async () => {
     const listed = await call(app, 'GET', '/reports/definitions', { token: adminToken });
     expect(listed.status).toBe(200);
@@ -189,6 +199,7 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       const results = await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
       const runId = results.find((r) => r.scheduleId === made.body.id)!.runId!;
       expect((await finished(runId)).status).toBe('COMPLETED');
+      await emailedByWorker(runId);
       // The worker emailed it when the run finished; asking again sends nothing.
       expect(await emailScheduledRun(app, runId, T.tenantId)).toBe(0);
 
@@ -222,6 +233,7 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       const results = await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
       const runId = results.find((r) => r.scheduleId === made.body.id)!.runId!;
       expect((await finished(runId)).status).toBe('COMPLETED');
+      await emailedByWorker(runId);
       // Email it again here (the worker already did), so the row is read before any worker sends it.
       await data.owner.query('UPDATE report_run SET emailed_at = NULL WHERE id = $1', [runId]);
       expect(await emailScheduledRun(app, runId, T.tenantId)).toBe(1);
