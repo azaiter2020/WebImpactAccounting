@@ -108,7 +108,8 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     }),
   );
 
-  type Open = { id: string; kind: 'ar' | 'ap'; day: number; currency: Currency; openCents: number };
+  /** `creditableCents`: the total less posted credit notes, what a credit note may still take. */
+  type Open = { id: string; kind: 'ar' | 'ap'; day: number; currency: Currency; openCents: number; creditableCents: number };
   const date = (d: number) => `2026-12-${String(d).padStart(2, '0')}`;
   /** What the runs did, so the test can tell it exercised every kind of operation. */
   const ran: Record<string, number> = {};
@@ -128,7 +129,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     const posted = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-invoices/${created.body.id}/post`, { token: approver, body: {} });
     expect(posted.status, JSON.stringify(posted.body)).toBe(200);
     count(`${o.kind} invoice ${o.currency}`);
-    return { id: created.body.id, kind: o.kind, day: o.day, currency: o.currency, openCents: o.cents };
+    return { id: created.body.id, kind: o.kind, day: o.day, currency: o.currency, openCents: o.cents, creditableCents: o.cents };
   }
 
   /** Settles a share of one open invoice of that kind, plus any unapplied extra, in its currency on or after its date. */
@@ -155,12 +156,15 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     if (o.extraCents > 0) count(`${o.kind} unapplied`);
   }
 
-  /** Credits a share of one open invoice of that kind with a credit note, posted by the approver, on or after its date. */
+  /**
+   * Credits a share of what one invoice of that kind can still be credited, paid or not, with a credit note posted
+   * by the approver on or after its date: beyond what is open, the rest is left on the account.
+   */
   async function credit(o: Extract<Op, { op: 'credit' }>, open: Open[]) {
-    const candidates = open.filter((i) => i.kind === o.kind && i.openCents > 0);
+    const candidates = open.filter((i) => i.kind === o.kind && i.creditableCents > 0);
     if (candidates.length === 0) return;
     const target = candidates[o.pick % candidates.length]!;
-    const credited = Math.max(1, Math.floor((target.openCents * o.share) / 100));
+    const credited = Math.max(1, Math.floor((target.creditableCents * o.share) / 100));
     const created = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-credit-notes`, {
       token: preparer,
       body: {
@@ -171,8 +175,10 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const posted = await call(app, 'POST', `/entities/${T.entityId}/${o.kind}-credit-notes/${created.body.id}/post`, { token: approver, body: {} });
     expect(posted.status, JSON.stringify(posted.body)).toBe(200);
-    target.openCents -= credited;
-    count(target.openCents === 0 ? `${o.kind} credited in full` : `${o.kind} credited in part`);
+    const applied = Math.min(credited, target.openCents);
+    target.openCents -= applied;
+    target.creditableCents -= credited;
+    count(applied < credited ? `${o.kind} credit left on account` : target.openCents === 0 ? `${o.kind} credited in full` : `${o.kind} credited in part`);
   }
 
   /** A stock movement on the run's own item, on the next day; issues and decreases beyond the stock are refused. */
@@ -237,7 +243,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
         expect(inventory.stockValue).toBe(inventory.ledgerBalance);
       }
     }), { numRuns: 20 });
-    for (const what of ['ar invoice USD', 'ar invoice EUR', 'ap invoice EUR', 'ar settled in part', 'ar credited in part', 'ar credited in full', 'ap credited in part', 'stock RECEIPT', 'stock ISSUE', 'stock at four decimals']) {
+    for (const what of ['ar invoice USD', 'ar invoice EUR', 'ap invoice EUR', 'ar settled in part', 'ar credited in part', 'ar credited in full', 'ap credited in part', 'ar credit left on account', 'stock RECEIPT', 'stock ISSUE', 'stock at four decimals']) {
       expect(ran[what] ?? 0, `${what} never ran: ${JSON.stringify(ran)}`).toBeGreaterThan(0);
     }
   }, 300_000);

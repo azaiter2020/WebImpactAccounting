@@ -116,7 +116,7 @@ async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 
        AND i.total_amount > COALESCE((
          SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.document} d ON d.id = a.${s.documentColumn}
          WHERE a.invoice_id = i.id AND d.journal_id IS NOT NULL AND d.${s.documentDate} <= $2::date), 0)
-         + COALESCE((SELECT SUM(c.total_amount) FROM ${s.credit} c
+         + COALESCE((SELECT SUM(c.applied_amount) FROM ${s.credit} c
              WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $2::date), 0)`,
     [entityId, asOf]
   )).rows as Array<{ n: number }>;

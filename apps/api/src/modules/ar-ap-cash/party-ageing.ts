@@ -84,7 +84,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
           `SELECT i.${s.partyColumn} AS party_id, i.currency, i.due_date, i.total_amount - COALESCE((
               SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
               WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $2::date), 0)
-            - COALESCE((SELECT SUM(c.total_amount) FROM ${s.credit} c
+            - COALESCE((SELECT SUM(c.applied_amount) FROM ${s.credit} c
               WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $2::date), 0) AS open
            FROM ${s.invoice} i
            WHERE i.legal_entity_id = $1 AND i.status <> 'DRAFT' AND i.invoice_date <= $2::date ${currencyFilter('i.currency')}`,

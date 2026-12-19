@@ -8,7 +8,7 @@ import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import type { InvoiceDetail, Kind } from '../lib/ar-ap';
 import {
-  canPostCreditNote, createCreditNote, creditNotePrintHref, creditNoteProblem, creditNoteRequest, creditNoteTotal, deleteCreditNote, emptyCreditLine,
+  canPostCreditNote, createCreditNote, creditNotePrintHref, creditNoteProblem, creditSplit, creditableAmount, creditNoteRequest, creditNoteTotal, deleteCreditNote, emptyCreditLine,
   listCreditNotes, newCreditNoteForm, postCreditNote, type CreditNote, type CreditNoteForm, type CreditLineForm,
 } from '../lib/credit-notes';
 import type { Account } from '../lib/fx-revaluation';
@@ -57,9 +57,11 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
 
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const accountName = (id: string) => { const a = accounts.find((x) => x.id === id); return a ? accountLabel(a) : id; };
-  const creditable = invoice.status === 'POSTED' && Number(invoice.open) > 0;
-  const problem = form ? creditNoteProblem(form, invoice) : null;
+  const creditableLeft = creditableAmount(invoice, notes ?? []);
+  const creditable = notes !== null && (invoice.status === 'POSTED' || invoice.status === 'PAID') && Number(creditableLeft) > 0;
+  const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }) : null;
   const total = form ? creditNoteTotal(form) : null;
+  const split = total !== null && total > BigInt(0) ? creditSplit(total, invoice.open) : null;
 
   const setLine = (index: number, change: Partial<CreditLineForm>) =>
     setForm((f) => f && { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
@@ -125,7 +127,10 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                   <td className="nowrap"><bdi>{n.creditNumber}</bdi></td>
                   <td className="nowrap">{n.creditDate}</td>
                   <td>{n.reason}</td>
-                  <td className="number nowrap">{formatAmount(n.total)} {n.currency}</td>
+                  <td className="number nowrap">
+                    {formatAmount(n.total)} {n.currency}
+                    {n.leftOnAccount && Number(n.leftOnAccount) > 0 && <div className="muted">{t('cn.leftOnAccount', { amount: formatAmount(n.leftOnAccount) })}</div>}
+                  </td>
                   <td>
                     <span className={`state ${n.status === 'POSTED' ? 'tone-info' : 'tone-neutral'}`}>{t(n.status === 'POSTED' ? 'cn.posted' : 'cn.draft')}</span>
                     {n.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(n.journalId)}`}>{t('inv.journal')}</Link></>}
@@ -159,7 +164,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
 
       {form && (
         <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <p className="muted full-line">{t('cn.intro', { open: formatAmount(invoice.open), currency: invoice.currency })}</p>
+          <p className="muted full-line">{t('cn.intro', { creditable: formatAmount(creditableLeft), open: formatAmount(invoice.open), currency: invoice.currency })}</p>
           <div className="field">
             <label htmlFor="cn-number">{t('cn.number')}</label>
             <input id="cn-number" value={form.creditNumber} onChange={(e) => setForm({ ...form, creditNumber: e.target.value })} required />
@@ -213,6 +218,9 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
               <Plus size={16} aria-hidden="true" /> {t('cn.addLine')}
             </button>
             <span className="muted">{t('cn.formTotal', { amount: total === null ? '—' : formatAmount(amountString(total)), currency: invoice.currency })}</span>
+            {split && split.leftOnAccount > BigInt(0) && !problem && (
+              <span className="muted">{t('cn.splitHint', { applied: formatAmount(amountString(split.applied)), left: formatAmount(amountString(split.leftOnAccount)), currency: invoice.currency })}</span>
+            )}
           </div>
           {submitted && problem && <p className="error full-line" role="alert">{t(problem.key, problem.params)}</p>}
           <div className="actions full-line">

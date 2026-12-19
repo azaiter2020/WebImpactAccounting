@@ -161,7 +161,7 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
           `SELECT i.due_date, i.total_amount - COALESCE((
               SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
               WHERE a.invoice_id = i.id AND d.status = 'POSTED' AND d.${s.date} <= $4::date), 0)
-            - COALESCE((SELECT SUM(c.total_amount) FROM ${s.credit} c
+            - COALESCE((SELECT SUM(c.applied_amount) FROM ${s.credit} c
               WHERE c.invoice_id = i.id AND c.status = 'POSTED' AND c.credit_date <= $4::date), 0) AS open
            FROM ${s.invoice} i WHERE i.${s.partyColumn} = $1 AND i.legal_entity_id = $2 AND i.currency = $3
              AND i.status <> 'DRAFT' AND i.invoice_date <= $4::date`,

@@ -2,7 +2,9 @@
  * Credit notes against posted customer and supplier invoices: reading and writing
  * them through the API, the form on the invoice's detail, and the printable note.
  * A note is written as a draft in the invoice's currency, for no more than the
- * invoice has open, and posted by someone else.
+ * invoice's total less its posted credit notes, and posted by someone else. What
+ * goes beyond the invoice's open amount is left on the customer's or supplier's
+ * account as a credit.
  */
 import { amountInWords } from './amount-words';
 import { apiErrorOf } from './api-error';
@@ -29,6 +31,9 @@ export type CreditNote = {
   taxAmount: string;
   total: string;
   totalFunc: string | null;
+  /** Posted: the part taken off the invoice and the credit left on the account (null for a draft). */
+  applied?: string | null;
+  leftOnAccount?: string | null;
   status: 'DRAFT' | 'POSTED';
   journalId: string | null;
   createdBy: string;
@@ -131,8 +136,23 @@ export function creditNoteTotal(form: CreditNoteForm): bigint | null {
   return total;
 }
 
-/** What stops the form being sent, checked before the API sees it; `open` is what the invoice still has open. */
-export function creditNoteProblem(form: CreditNoteForm, invoice: Pick<InvoiceDetail, 'invoiceDate' | 'open'>): { key: MessageKey; params?: Record<string, string> } | null {
+/** What the invoice can still be credited: its total less its posted credit notes. */
+export function creditableAmount(invoice: Pick<InvoiceDetail, 'total'>, notes: Array<Pick<CreditNote, 'status' | 'total'>>): string {
+  const total = parseAmount(invoice.total) ?? BigInt(0);
+  const credited = notes.filter((n) => n.status === 'POSTED').reduce((sum, n) => sum + (parseAmount(n.total) ?? BigInt(0)), BigInt(0));
+  const left = total - credited;
+  return amountString(left > BigInt(0) ? left : BigInt(0));
+}
+
+/** How a note of `total` would split if posted now: taken off the invoice (up to what is open) and left on the account. */
+export function creditSplit(total: bigint, open: string): { applied: bigint; leftOnAccount: bigint } {
+  const openAmount = parseAmount(open) ?? BigInt(0);
+  const applied = total < openAmount ? total : (openAmount > BigInt(0) ? openAmount : BigInt(0));
+  return { applied, leftOnAccount: total - applied };
+}
+
+/** What stops the form being sent, checked before the API sees it; `creditable` is what the invoice can still be credited. */
+export function creditNoteProblem(form: CreditNoteForm, invoice: Pick<InvoiceDetail, 'invoiceDate'> & { creditable: string }): { key: MessageKey; params?: Record<string, string> } | null {
   if (!form.creditNumber.trim()) return { key: 'cn.needNumber' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.creditDate)) return { key: 'cn.needDate' };
   if (form.creditDate < invoice.invoiceDate) return { key: 'err.credit_before_invoice', params: { date: invoice.invoiceDate } };
@@ -146,8 +166,8 @@ export function creditNoteProblem(form: CreditNoteForm, invoice: Pick<InvoiceDet
   }
   const total = creditNoteTotal(form);
   if (total === null || total <= BigInt(0)) return { key: 'err.credit_note_empty' };
-  const open = parseAmount(invoice.open);
-  if (open !== null && total > open) return { key: 'cn.overOpen', params: { open: formatAmount(invoice.open) } };
+  const creditable = parseAmount(invoice.creditable);
+  if (creditable !== null && total > creditable) return { key: 'cn.overCreditable', params: { creditable: formatAmount(invoice.creditable) } };
   return null;
 }
 

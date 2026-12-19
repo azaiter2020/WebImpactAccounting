@@ -12,8 +12,12 @@
  * left. The credit closing an invoice takes what is left of its functional amount,
  * so a fully credited invoice leaves no rounding behind.
  *
- * Only up to the invoice's open amount: crediting what was already paid (a refund
- * or a credit left on the account) is not covered yet.
+ * A note may credit up to the invoice's total less its earlier posted credits.
+ * What goes beyond the invoice's open amount (an invoice already paid) is left on
+ * the customer's or supplier's account as a credit, at the invoice's rate, as
+ * unapplied cash is (applied_amount / applied_func record the part taken off the
+ * invoice). Using that credit against another invoice, or refunding it, is not
+ * covered yet.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -24,6 +28,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { functionalAmount } from '../accounting/journal-currency.js';
 import { invoiceFunctional } from './document-fx.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 
@@ -46,7 +51,13 @@ export const CREDIT_SHAPE = {
 export function settledFuncSql(kind: Kind, invoice = 'i'): string {
   const s = CREDIT_SHAPE[kind];
   return `(COALESCE((SELECT SUM(a.settled_func) FROM ${s.allocation} a WHERE a.invoice_id = ${invoice}.id), 0)
-    + COALESCE((SELECT SUM(c.total_func) FROM ${s.table} c WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED'), 0))`;
+    + COALESCE((SELECT SUM(c.applied_func) FROM ${s.table} c WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED'), 0))`;
+}
+
+/** SQL: what invoice `i` can still be credited, its total less its posted credit notes. */
+function creditableSql(kind: Kind, invoice = 'i'): string {
+  return `(${invoice}.total_amount - COALESCE((SELECT SUM(c.total_amount) FROM ${CREDIT_SHAPE[kind].table} c
+    WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED'), 0))`;
 }
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
@@ -118,6 +129,9 @@ function creditOut(row: any) {
     taxAmount: String(row.tax_amount),
     total: String(row.total_amount),
     totalFunc: row.total_func === null ? null : String(row.total_func),
+    /** Posted: the part taken off the invoice, and the credit left on the account. */
+    applied: row.applied_amount === null || row.applied_amount === undefined ? null : String(row.applied_amount),
+    leftOnAccount: row.applied_amount === null || row.applied_amount === undefined ? null : Money.toString(Money.sub(row.total_amount, row.applied_amount)),
     status: row.status,
     journalId: row.journal_id,
     createdBy: row.created_by,
@@ -185,7 +199,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           if (existing) return existing;
           const invoice = (await client.query(
             `SELECT id, invoice_number, status, ${s.partyColumn} AS party_id, currency, exchange_rate::text AS rate, invoice_date::text AS invoice_date,
-                    (total_amount - paid_amount)::text AS open
+                    ${creditableSql(kind, s.invoice)}::text AS creditable
              FROM ${s.invoice} WHERE id = $1 AND legal_entity_id = $2 FOR SHARE`,
             [body.invoiceId, entityId]
           )).rows[0];
@@ -198,9 +212,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             throw new Refusal(400, refusal('credit_before_invoice', `A credit note cannot be dated before its invoice (${String(invoice.invoice_date).slice(0, 10)})`,
               { date: String(invoice.invoice_date).slice(0, 10) }));
           }
-          if (Money.gt(total, invoice.open)) {
-            throw new Refusal(400, refusal('credit_exceeds_open', `Invoice ${invoice.invoice_number} has ${Money.toString(Money.fromString(invoice.open))} open: a credit note takes off no more than that`,
-              { invoice: invoice.invoice_number, open: Money.toString(Money.fromString(invoice.open)) }));
+          if (Money.gt(total, invoice.creditable)) {
+            throw new Refusal(400, refusal('credit_exceeds_invoice', `Invoice ${invoice.invoice_number} can be credited ${Money.toString(Money.fromString(invoice.creditable))} more: its total less its posted credit notes`,
+              { invoice: invoice.invoice_number, creditable: Money.toString(Money.fromString(invoice.creditable)) }));
           }
           const header = (await client.query(
             `INSERT INTO ${s.table} (tenant_id, legal_entity_id, ${s.partyColumn}, invoice_id, credit_number, ${kind === 'ap' ? 'supplier_reference, ' : ''}
@@ -249,15 +263,18 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           }
           const invoice = (await client.query(
             `SELECT i.id, i.invoice_number, i.status, i.tax_account_id, i.total_amount::text AS total, i.paid_amount::text AS paid,
-                    i.total_func::text AS total_func, ${settledFuncSql(kind)}::text AS settled_func
+                    i.total_func::text AS total_func, ${settledFuncSql(kind)}::text AS settled_func, ${creditableSql(kind)}::text AS creditable
              FROM ${s.invoice} i WHERE i.id = $1 FOR UPDATE`,
             [credit.invoice_id]
           )).rows[0];
-          const open = Money.sub(invoice.total, invoice.paid);
-          if (invoice.status !== 'POSTED' || Money.gt(credit.total_amount, open)) {
-            throw new Refusal(409, refusal('credit_exceeds_open', `Invoice ${invoice.invoice_number} has ${Money.toString(open)} open: a credit note takes off no more than that`,
-              { invoice: invoice.invoice_number, open: Money.toString(open) }));
+          if (Money.gt(credit.total_amount, invoice.creditable)) {
+            throw new Refusal(409, refusal('credit_exceeds_invoice', `Invoice ${invoice.invoice_number} can be credited ${Money.toString(Money.fromString(invoice.creditable))} more: its total less its posted credit notes`,
+              { invoice: invoice.invoice_number, creditable: Money.toString(Money.fromString(invoice.creditable)) }));
           }
+          // Taken off the invoice up to what it has open; the rest is left on the account.
+          const open = Money.sub(invoice.total, invoice.paid);
+          const applied = Money.gt(credit.total_amount, open) ? open : Money.fromString(String(credit.total_amount));
+          const leftOver = Money.sub(credit.total_amount, applied);
 
           const lines = (await client.query(
             `SELECT ${s.lineAccount} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount
@@ -269,9 +286,13 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             amounts.push({ accountId: invoice.tax_account_id || lines[0]!.account_id, txn: Money.toString(credit.tax_amount) });
           }
           const rate = credit.rate_text ?? '1';
-          const closes = !Money.gt(invoice.total, Money.add(invoice.paid, credit.total_amount));
-          const closingFunc = closes && invoice.total_func !== null ? Money.toString(Money.sub(invoice.total_func, invoice.settled_func)) : null;
+          // Closing the invoice: the applied part takes what is left of its functional amount, the rest goes at the rate.
+          const leftOverFunc = functionalAmount(Money.toString(leftOver), rate);
+          const closes = Money.isPositive(applied) && !Money.gt(open, applied);
+          const closingFunc = closes && invoice.total_func !== null
+            ? Money.toString(Money.add(Money.sub(invoice.total_func, invoice.settled_func), leftOverFunc)) : null;
           const valued = creditFunctional(amounts, rate, closingFunc);
+          const appliedFunc = Money.toString(Money.sub(valued.total, leftOverFunc));
           const party = kind === 'ar' ? { customerId: credit.customer_id } : { supplierId: credit.supplier_id };
           const control: PostingLine = {
             accountId: credit.party_account_id, side: kind === 'ar' ? 'credit' : 'debit', txn: String(credit.total_amount), func: valued.total, ...party,
@@ -291,15 +312,16 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             lines: kind === 'ar' ? [...others, control] : [control, ...others],
           });
           await client.query(
-            `UPDATE ${s.table} SET status = 'POSTED', journal_id = $2, total_func = $3, posted_by = $4, posted_at = NOW(), updated_at = NOW() WHERE id = $1`,
-            [credit.id, journal.id, valued.total, request.tenantContext!.userId]
+            `UPDATE ${s.table} SET status = 'POSTED', journal_id = $2, total_func = $3, posted_by = $4, posted_at = NOW(), updated_at = NOW(),
+               applied_amount = $5, applied_func = $6 WHERE id = $1`,
+            [credit.id, journal.id, valued.total, request.tenantContext!.userId, Money.toString(applied), appliedFunc]
           );
           await client.query(
             `UPDATE ${s.invoice} SET paid_amount = paid_amount + $1,
                status = CASE WHEN paid_amount + $1 >= total_amount THEN 'PAID' ELSE 'POSTED' END, updated_at = NOW() WHERE id = $2`,
-            [credit.total_amount, invoice.id]
+            [Money.toString(applied), invoice.id]
           );
-          return { id: credit.id, status: 'POSTED', journalId: journal.id };
+          return { id: credit.id, status: 'POSTED', journalId: journal.id, applied: Money.toString(applied), leftOnAccount: Money.toString(leftOver) };
         });
         reply.send(result);
       });

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { InvoiceDetail } from './ar-ap';
 import {
-  canPostCreditNote, createCreditNote, creditNoteDocument, creditNotePrintHref, creditNoteProblem, creditNoteRequest, creditNoteTotal,
+  canPostCreditNote, createCreditNote, creditNoteDocument, creditSplit, creditableAmount, creditNotePrintHref, creditNoteProblem, creditNoteRequest, creditNoteTotal,
   listCreditNotes, newCreditNoteForm, type CreditNote, type CreditNoteDetail, type CreditNoteForm,
 } from './credit-notes';
 
-const invoice = { id: 'inv-1', invoiceDate: '2026-12-10', open: '110.0000', lines: [{ accountId: 'rev' }] } as unknown as InvoiceDetail;
+const invoice = { id: 'inv-1', invoiceDate: '2026-12-10', total: '110.0000', open: '110.0000', creditable: '110.0000', lines: [{ accountId: 'rev' }] } as unknown as InvoiceDetail & { creditable: string };
 const form = (change: Partial<CreditNoteForm> = {}): CreditNoteForm => ({
   creditNumber: 'CN-1', creditDate: '2026-12-12', reason: 'Returned', supplierReference: '',
   lines: [{ description: '', quantity: '2', unitPrice: '10.005', taxAmount: '2', accountId: 'rev' }], ...change,
@@ -32,7 +32,7 @@ describe('credit note form', () => {
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '0', unitPrice: '1', taxAmount: '0', accountId: 'rev' }] }), invoice)?.key).toBe('cn.badLine');
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '0', taxAmount: '0', accountId: 'rev' }] }), invoice)?.key).toBe('err.credit_note_empty');
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '110.01', taxAmount: '0', accountId: 'rev' }] }), invoice))
-      .toEqual({ key: 'cn.overOpen', params: { open: '110.00' } });
+      .toEqual({ key: 'cn.overCreditable', params: { creditable: '110.00' } });
     // Exactly what is open is fine.
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '10', accountId: 'rev' }] }), invoice)).toBeNull();
   });
@@ -44,6 +44,14 @@ describe('credit note form', () => {
       lines: [{ quantity: 2, unitPrice: 10.005, taxAmount: 2, accountId: 'rev' }],
     });
     expect(creditNoteRequest(form({ supplierReference: ' S-1 ' }), 'inv-1', 'ap', 'k1').supplierReference).toBe('S-1');
+  });
+
+  it('can credit the total less posted notes, and splits a note between the invoice and the account', () => {
+    expect(creditableAmount({ total: '110.0000' }, [{ status: 'POSTED', total: '30.0000' }, { status: 'DRAFT', total: '50.0000' }])).toBe('80');
+    expect(creditableAmount({ total: '110.0000' }, [{ status: 'POSTED', total: '110.0000' }])).toBe('0');
+    expect(creditSplit(BigInt(300000), '20.0000')).toEqual({ applied: BigInt(200000), leftOnAccount: BigInt(100000) });
+    expect(creditSplit(BigInt(100000), '20.0000')).toEqual({ applied: BigInt(100000), leftOnAccount: BigInt(0) });
+    expect(creditSplit(BigInt(100000), '0.0000')).toEqual({ applied: BigInt(0), leftOnAccount: BigInt(100000) });
   });
 
   it('lets only someone other than the writer post a draft', () => {
@@ -60,9 +68,9 @@ describe('credit note API calls', () => {
     const ok = vi.fn(async () => new Response(JSON.stringify({ creditNotes: [{ id: 'c1' }] }), { status: 200 }));
     expect(await listCreditNotes('t', 'e 1', 'ar', 'inv/1', ok as unknown as typeof fetch)).toEqual([{ id: 'c1' }]);
     expect(ok).toHaveBeenCalledWith('/api/v1/entities/e%201/ar-credit-notes?invoiceId=inv%2F1', expect.anything());
-    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'Too much', code: 'credit_exceeds_open', details: { open: '5.0000' } }), { status: 400 }));
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'Too much', code: 'credit_exceeds_invoice', details: { creditable: '5.0000' } }), { status: 400 }));
     await expect(createCreditNote('t', 'e', 'ap', creditNoteRequest(form(), 'i', 'ap', 'k'), refused as unknown as typeof fetch))
-      .rejects.toMatchObject({ code: 'credit_exceeds_open', details: { open: '5.0000' } });
+      .rejects.toMatchObject({ code: 'credit_exceeds_invoice', details: { creditable: '5.0000' } });
   });
 });
 

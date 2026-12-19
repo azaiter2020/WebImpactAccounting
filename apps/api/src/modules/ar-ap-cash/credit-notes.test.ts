@@ -83,7 +83,7 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
       `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Credit note test') RETURNING id`, [T.entityId]
     )).rows[0].id;
     for (const [key, code, type, normal] of [
-      ['receivable', '1100', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'], ['tax', '2200', 'LIABILITY', 'CREDIT'],
+      ['bank', '1000', 'ASSET', 'DEBIT'], ['receivable', '1100', 'ASSET', 'DEBIT'], ['fxGain', '7900', 'REVENUE', 'CREDIT'], ['fxLoss', '8900', 'EXPENSE', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'], ['tax', '2200', 'LIABILITY', 'CREDIT'],
       ['revenue', '4000', 'REVENUE', 'CREDIT'], ['expense', '6000', 'EXPENSE', 'DEBIT'],
     ] as const) {
       acc[key] = (await data.owner.query(
@@ -136,10 +136,10 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
     const list = await call(app, 'GET', `/entities/${T.entityId}/ar-credit-notes?invoiceId=${inv}`, { token: approver });
     expect(list.body.creditNotes.map((c: { id: string }) => c.id)).toEqual([created.body.id]);
 
-    // No more than what is open: 88 is left.
+    // No more than the invoice's total less its posted credits: 88.
     const tooMuch = await draft('ar', inv, '2026-12-05', [{ quantity: 1, unitPrice: 89, accountId: acc.revenue }]);
     expect(tooMuch.status).toBe(400);
-    expect(tooMuch.body).toMatchObject({ code: 'credit_exceeds_open', details: { open: '88.0000' } });
+    expect(tooMuch.body).toMatchObject({ code: 'credit_exceeds_invoice', details: { creditable: '88.0000' } });
   });
 
   it('closes a euro invoice at its own rate with no rounding left on the receivable', async () => {
@@ -154,9 +154,9 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
        FROM ar_invoice i WHERE i.id = $1`, [inv]
     )).rows[0];
     expect(func.credited).toBe(func.invoice);
-    // A paid invoice has nothing left to credit.
+    // Credited in full: nothing more can be credited.
     const more = await draft('ar', inv, '2026-12-07', [{ quantity: 1, unitPrice: 1, accountId: acc.revenue }]);
-    expect(more.body.code).toBe('credit_exceeds_open');
+    expect(more.body.code).toBe('credit_exceeds_invoice');
   });
 
   it('credits a supplier invoice the other way round', async () => {
@@ -233,5 +233,59 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
     expect([twice.status, twice.body.code]).toEqual([409, 'credit_number_used']);
     const missing = await call(app, 'GET', `/entities/${T.entityId}/ar-credit-notes/${randomUUID()}`, { token: approver });
     expect([missing.status, missing.body.code]).toEqual([404, 'credit_note_not_found']);
+  });
+
+  it('leaves what goes beyond the open amount on the account as a credit, at the invoice rate', async () => {
+    const userId = (await data.owner.query(`SELECT created_by FROM ar_invoice WHERE legal_entity_id = $1 LIMIT 1`, [T.entityId])).rows[0].created_by;
+    await data.owner.query(
+      'INSERT INTO fx_realized_accounts (legal_entity_id, tenant_id, gain_account_id, loss_account_id, updated_by) VALUES ($1, $2, $3, $4, $5)',
+      [T.entityId, T.tenantId, acc.fxGain, acc.fxLoss, userId]
+    );
+    const bank = async (code: string, currency: string) => (await call(app, 'POST', `/entities/${T.entityId}/cash-accounts`, {
+      token: preparer, body: { code, name: code, accountType: 'BANK', currency, glAccountId: acc.bank },
+    })).body.id as string;
+    const banks: Record<string, string> = { USD: await bank('CN-USD', 'USD'), EUR: await bank('CN-EUR', 'EUR') };
+    const receive = async (date: string, currency: string, amount: number, invoiceId: string, rate?: number) => {
+      const res = await call(app, 'POST', `/entities/${T.entityId}/ar-receipts`, {
+        token: preparer,
+        body: {
+          customerId, receiptNumber: `R-${randomUUID().slice(0, 8)}`, receiptDate: date, currency, amount, ...(rate ? { exchangeRate: rate } : {}),
+          paymentMethod: 'BANK_TRANSFER', cashAccountId: banks[currency], allocations: [{ invoiceId, amount }], idempotencyKey: randomUUID(),
+        },
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+    };
+
+    // Paid in part: 50 invoiced, 30 received, 30 credited: 20 off the invoice, 10 left on the account.
+    const usd = await invoice('ar', '2026-12-20', 'USD', 50);
+    await receive('2026-12-21', 'USD', 30, usd);
+    const part = await draft('ar', usd, '2026-12-22', [{ quantity: 1, unitPrice: 30, accountId: acc.revenue }]);
+    expect(part.status).toBe(201);
+    const partPosted = await post('ar', part.body.id);
+    expect(partPosted.body).toMatchObject({ applied: '20.0000', leftOnAccount: '10.0000' });
+    expect(await invoiceRow('ar', usd)).toEqual({ status: 'PAID', paid: '50.0000' });
+
+    // Paid in full in euros at another rate: all 10 credited is left on the account, at the invoice's 1.1.
+    const eur = await invoice('ar', '2026-12-20', 'EUR', 100, 0, 1.1);
+    await receive('2026-12-21', 'EUR', 100, eur, 1.25);
+    const paid = await draft('ar', eur, '2026-12-23', [{ quantity: 1, unitPrice: 10, accountId: acc.revenue }]);
+    const paidPosted = await post('ar', paid.body.id);
+    expect(paidPosted.body).toMatchObject({ applied: '0.0000', leftOnAccount: '10.0000' });
+    const one = await call(app, 'GET', `/entities/${T.entityId}/ar-credit-notes/${paid.body.id}`, { token: approver });
+    expect(one.body).toMatchObject({ totalFunc: '11.0000', applied: '0.0000', leftOnAccount: '10.0000' });
+    expect(await invoiceRow('ar', eur)).toEqual({ status: 'PAID', paid: '100.0000' });
+    // No more than the invoice's total, paid or not: 90 can still be credited.
+    const beyond = await draft('ar', eur, '2026-12-23', [{ quantity: 1, unitPrice: 90.01, accountId: acc.revenue }]);
+    expect(beyond.body).toMatchObject({ code: 'credit_exceeds_invoice', details: { creditable: '90.0000' } });
+
+    for (const date of ['2026-12-22', '2026-12-31']) {
+      const r = await reconcile(date);
+      expect(r.ar, date).toMatchObject({ difference: '0.0000', unexplained: '0.0000' });
+    }
+    // The credits show as unapplied in the ageing, against the customer's balance.
+    const ageing = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=2026-12-31&currency=EUR`, { token: approver });
+    expect(ageing.body.rows[0]).toMatchObject({ unapplied: '10.0000', total: '-10.0000' });
+    const statement = await call(app, 'GET', `/entities/${T.entityId}/customers/${customerId}/statement?from=2026-12-20&to=2026-12-31&currency=EUR`, { token: approver });
+    expect(statement.body).toMatchObject({ closingBalance: '-10.0000', totals: { credited: '10.0000' } });
   });
 });
