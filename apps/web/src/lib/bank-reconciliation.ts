@@ -98,21 +98,91 @@ export function parseStatementDate(text: string): string | null {
  * amount, separated by tabs, semicolons or commas. A first row that is not a
  * line (a header) is skipped; any other row that is not a line is reported.
  */
-export function parsePastedLines(text: string): { lines: LineForm[]; bad: number[] } {
-  const rows = text.split(/\r?\n/).map((r) => r.trim()).filter((r) => r !== '');
+export function parsePastedLines(text: string, map?: ColumnMap): { lines: LineForm[]; bad: number[] } {
+  const rows = splitRows(text);
+  return linesFromColumns(rows, map ?? guessColumns(rows));
+}
+
+/**
+ * Which column holds what. amount 'last' is the last cell of each row (rows
+ * may be ragged when pasted by hand). A statement with money out and money in
+ * in two columns names debit and credit instead of amount; a running balance
+ * column is simply not chosen. header: the first row names the columns.
+ */
+export type ColumnMap = {
+  header: boolean; date: number; description: number | null; reference: number | null;
+  amount: number | 'last' | null; debit: number | null; credit: number | null;
+};
+
+/** The rows of a pasted or loaded statement, split into cells (tab, semicolon or comma, quotes kept together). */
+export function splitRows(text: string): string[][] {
+  return text.replace(/^\uFEFF/, '').split(/\r?\n/).map((r) => r.trim()).filter((r) => r !== '')
+    .map((row) => (row.includes('\t') ? row.split('\t') : row.includes(';') ? row.split(';') : row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
+      .map((c) => c.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"')));
+}
+
+/** Header words banks use, in English and Arabic, in the order they are tried (debit before amount: "Debit amount"). */
+const HEADER_WORDS: Array<[keyof Omit<ColumnMap, 'header'> | 'balance', string[]]> = [
+  ['date', ['date', 'تاريخ']],
+  ['balance', ['balance', 'رصيد']],
+  ['debit', ['debit', 'withdrawal', 'money out', 'paid out', 'مدين', 'سحب', 'مسحوبات']],
+  ['credit', ['credit', 'deposit', 'money in', 'paid in', 'دائن', 'إيداع', 'ايداع']],
+  ['reference', ['reference', 'ref', 'cheque', 'check no', 'مرجع', 'المرجع', 'شيك']],
+  ['description', ['description', 'details', 'narrative', 'particulars', 'memo', 'البيان', 'بيان', 'الوصف', 'التفاصيل']],
+  ['amount', ['amount', 'المبلغ', 'مبلغ']],
+];
+
+/**
+ * The columns as the first row names them, if it is a header; otherwise the
+ * plain rule: date first, then description and reference, the amount last.
+ */
+export function guessColumns(rows: string[][]): ColumnMap {
+  const widest = rows.reduce((n, r) => Math.max(n, r.length), 0);
+  const plain: ColumnMap = { header: false, date: 0, description: widest > 2 ? 1 : null, reference: widest > 3 ? 2 : null, amount: 'last', debit: null, credit: null };
+  const first = rows[0];
+  if (!first || parseStatementDate(first[0] ?? '') !== null) return plain;
+  const found: Partial<Record<keyof Omit<ColumnMap, 'header'> | 'balance', number>> = {};
+  first.forEach((cell, index) => {
+    const name = cell.toLowerCase();
+    const hit = HEADER_WORDS.find(([, words]) => words.some((w) => name.includes(w)));
+    if (hit && found[hit[0]] === undefined) found[hit[0]] = index;
+  });
+  if (found.date === undefined || (found.amount === undefined && found.debit === undefined && found.credit === undefined)) return { ...plain, header: true };
+  const twoColumns = found.debit !== undefined || found.credit !== undefined;
+  return {
+    header: true, date: found.date, description: found.description ?? null, reference: found.reference ?? null,
+    // The amount last in the header is read as the last cell, as rows typed by hand may leave cells out.
+    amount: twoColumns ? null : found.amount === first.length - 1 ? 'last' : found.amount ?? null,
+    debit: found.debit ?? null, credit: found.credit ?? null,
+  };
+}
+
+/** The statement lines the rows give under a column map, and the row numbers (1-based) that are not lines. */
+export function linesFromColumns(rows: string[][], map: ColumnMap): { lines: LineForm[]; bad: number[] } {
   const lines: LineForm[] = [];
   const bad: number[] = [];
-  rows.forEach((row, index) => {
-    const cells = (row.includes('\t') ? row.split('\t') : row.includes(';') ? row.split(';') : row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
-      .map((c) => c.trim().replace(/^"(.*)"$/, '$1'));
-    const date = parseStatementDate(cells[0] ?? '');
-    const amountText = cells[cells.length - 1] ?? '';
-    if (!date || cells.length < 2 || parseSigned(amountText) === null || parseSigned(amountText) === BigInt(0)) {
+  const zero = BigInt(0);
+  const magnitude = (text: string) => { const v = parseSigned(text); return v === null ? null : v < zero ? -v : v; };
+  rows.forEach((cells, index) => {
+    if (map.header && index === 0) return;
+    const date = parseStatementDate(cells[map.date] ?? '');
+    const lastIndex = cells.length - 1;
+    const cell = (i: number | null) => (i === null || (map.amount === 'last' && i >= lastIndex) ? '' : cells[i] ?? '');
+    let amount: string | null = null;
+    if (map.debit !== null || map.credit !== null) {
+      const out = cell(map.debit) ? magnitude(cell(map.debit)) : zero;
+      const into = cell(map.credit) ? magnitude(cell(map.credit)) : zero;
+      if (out !== null && into !== null && into - out !== zero) amount = amountString(into - out);
+    } else if (map.amount !== null) {
+      const text = map.amount === 'last' ? cells[lastIndex] ?? '' : cells[map.amount] ?? '';
+      const value = parseSigned(text);
+      if (value !== null && value !== zero && (map.amount !== 'last' || cells.length >= 2)) amount = text;
+    }
+    if (!date || amount === null) {
       if (index > 0 || lines.length > 0 || date) bad.push(index + 1);
       return;
     }
-    const middle = cells.slice(1, -1);
-    lines.push({ date, description: middle[0] ?? '', reference: middle.length > 1 ? middle.slice(1).join(' ') : '', amount: amountText });
+    lines.push({ date, description: cell(map.description), reference: cell(map.reference), amount });
   });
   return { lines, bad };
 }

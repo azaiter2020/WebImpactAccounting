@@ -1090,6 +1090,11 @@ fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .match-cell select { max-width: 340px; }
 .statement-form > .button { justify-self: start; }
 .booking-row td { background: var(--gray-50); }
+.csv-columns { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); display: grid; gap: 10px; }
+.csv-columns legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+.csv-columns .checkbox { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.csv-column-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.csv-columns p { margin: 0; }
 .recon-head { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .recon-head h3 { margin: 0; }
 .recon-table { max-width: 640px; }

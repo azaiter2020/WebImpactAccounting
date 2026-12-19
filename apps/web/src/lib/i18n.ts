@@ -4145,6 +4145,21 @@ const en = {
   'bankprint.reviewedBy': 'Reviewed by',
   'bankprint.open': 'Print the reconciliation',
   'bank.gap': 'This statement opens at {opening}, but the statement before it ({previous}) closed at {closing}. A statement may be missing, or a balance mistyped.',
+  'bank.csv.load': 'Load a CSV file',
+  'bank.csv.tooBig': '{file} is too large for a statement file (2 MB at most).',
+  'bank.csv.columns': 'Columns',
+  'bank.csv.header': 'The first row names the columns',
+  'bank.csv.column': 'Column {n}',
+  'bank.csv.date': 'Date',
+  'bank.csv.description': 'Description',
+  'bank.csv.reference': 'Reference',
+  'bank.csv.amount': 'Amount (money in positive)',
+  'bank.csv.debit': 'Money out (debit)',
+  'bank.csv.credit': 'Money in (credit)',
+  'bank.csv.none': 'Not in the file',
+  'bank.csv.last': 'The last column of each row',
+  'bank.csv.read': '{count} lines read.',
+  'bank.csv.readSkipped': '{count} lines read; rows {rows} are not lines (no date or no amount) and will be left out.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8247,6 +8262,21 @@ const ar: Record<MessageKey, string> = {
   'bankprint.reviewedBy': 'راجعه',
   'bankprint.open': 'طباعة التسوية',
   'bank.gap': 'يبدأ هذا الكشف برصيد {opening}، بينما أُقفل الكشف السابق له ({previous}) على {closing}. قد يكون هناك كشف ناقص، أو رصيد أُدخل خطأ.',
+  'bank.csv.load': 'تحميل ملف CSV',
+  'bank.csv.tooBig': 'الملف {file} كبير جداً لكشف حساب (2 ميغابايت كحد أقصى).',
+  'bank.csv.columns': 'الأعمدة',
+  'bank.csv.header': 'الصف الأول يحمل أسماء الأعمدة',
+  'bank.csv.column': 'العمود {n}',
+  'bank.csv.date': 'التاريخ',
+  'bank.csv.description': 'البيان',
+  'bank.csv.reference': 'المرجع',
+  'bank.csv.amount': 'المبلغ (الوارد موجب)',
+  'bank.csv.debit': 'الصادر (مدين)',
+  'bank.csv.credit': 'الوارد (دائن)',
+  'bank.csv.none': 'غير موجود في الملف',
+  'bank.csv.last': 'العمود الأخير في كل صف',
+  'bank.csv.read': 'قُرئ {count} من السطور.',
+  'bank.csv.readSkipped': 'قُرئ {count} من السطور؛ الصفوف {rows} ليست سطوراً (بلا تاريخ أو بلا مبلغ) وستُستبعد.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

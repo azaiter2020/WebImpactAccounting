@@ -1,8 +1,8 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Printer, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
+import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -18,7 +18,7 @@ import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
   blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchesFor, newStatementForm,
-  parsePastedLines, parseSigned, reconciliationRows, statementProblem, statementRequest, unmatchLine,
+  guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
 import { receiptPrintHref } from '../../../lib/receipt-print';
@@ -51,6 +51,8 @@ export default function BankReconciliationPage() {
   const [form, setForm] = useState<StatementForm | null>(null);
   const [pasting, setPasting] = useState<string | null>(null);
   const [pasted, setPasted] = useState(false);
+  /** The columns the user chose for the pasted or loaded rows; null while the guess stands. */
+  const [columns, setColumns] = useState<ColumnMap | null>(null);
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -129,6 +131,7 @@ export default function BankReconciliationPage() {
     setForm(newStatementForm(today(), carried !== null ? amountString(carried) : '0'));
     setPasting(null);
     setPasted(false);
+    setColumns(null);
     setKey(newKey());
     setSelected(null);
     setMessage(null);
@@ -153,13 +156,30 @@ export default function BankReconciliationPage() {
     }
   }
 
+  const pastedRows = useMemo(() => (pasting ? splitRows(pasting) : []), [pasting]);
+  const columnMap = columns ?? guessColumns(pastedRows);
+  const reading = useMemo(() => linesFromColumns(pastedRows, columnMap), [pastedRows, columnMap]);
+  const widest = pastedRows.reduce((n, r) => Math.max(n, r.length), 0);
+  const columnName = (index: number) => (columnMap.header && pastedRows[0]?.[index] ? pastedRows[0][index] : t('bank.csv.column', { n: index + 1 }));
+
+  async function loadFile(event: ChangeEvent<ComponentRef<'input'>>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 2_000_000) { setMessage({ text: t('bank.csv.tooBig', { file: file.name }), ok: false }); return; }
+    setColumns(null);
+    setPasting(await file.text());
+    setMessage(null);
+  }
+
   function takePasted() {
     if (!form || pasting === null) return;
-    const { lines, bad } = parsePastedLines(pasting);
+    const { lines, bad } = reading;
     if (lines.length === 0) { setMessage({ text: t('bank.paste.none'), ok: false }); return; }
     const kept = form.lines.filter((l) => l.date || l.amount || l.description || l.reference);
     setForm({ ...form, lines: [...kept, ...lines] });
     setPasting(null);
+    setColumns(null);
     setPasted(true);
     setMessage(bad.length ? { text: t('bank.paste.skipped', { rows: bad.join(', '), count: lines.length }), ok: false }
       : { text: t('bank.paste.taken', { count: lines.length }), ok: true });
@@ -203,21 +223,56 @@ export default function BankReconciliationPage() {
                 <div className="form">
                   <div className="field"><label htmlFor="st-date">{t('bank.date')}</label><input id="st-date" type="date" value={form.statementDate} onChange={(e) => setForm({ ...form, statementDate: e.target.value })} /></div>
                   <div className="field"><label htmlFor="st-ref">{t('bank.reference')}</label><input id="st-ref" maxLength={255} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
-                  <div className="field"><label htmlFor="st-open">{t('bank.opening', { currency })}</label><input id="st-open" inputMode="decimal" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></div>
-                  <div className="field"><label htmlFor="st-close">{t('bank.closing', { currency })}</label><input id="st-close" inputMode="decimal" value={form.closingBalance} onChange={(e) => setForm({ ...form, closingBalance: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="st-open">{t('bank.opening', { currency })}</label><input id="st-open" inputMode="decimal" dir="ltr" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="st-close">{t('bank.closing', { currency })}</label><input id="st-close" inputMode="decimal" dir="ltr" value={form.closingBalance} onChange={(e) => setForm({ ...form, closingBalance: e.target.value })} /></div>
                 </div>
                 <p className="muted">{t('bank.signs')}</p>
                 {pasting !== null ? (
                   <div className="field">
                     <label htmlFor="st-paste">{t('bank.paste.label')}</label>
-                    <textarea id="st-paste" rows={6} dir="ltr" value={pasting} placeholder="2026-12-05, Customer transfer, TRF-1, 500" onChange={(e) => setPasting(e.target.value)} />
+                    <textarea id="st-paste" rows={6} dir="ltr" value={pasting} placeholder="2026-12-05, Customer transfer, TRF-1, 500" onChange={(e) => { setColumns(null); setPasting(e.target.value); }} />
+                    {widest >= 2 && (
+                      <fieldset className="csv-columns">
+                        <legend>{t('bank.csv.columns')}</legend>
+                        <label className="checkbox"><input type="checkbox" checked={columnMap.header} onChange={(e) => setColumns({ ...columnMap, header: e.target.checked })} /> {t('bank.csv.header')}</label>
+                        <div className="csv-column-grid">
+                          {(['date', 'description', 'reference', 'amount', 'debit', 'credit'] as const).map((field) => (
+                            <div className="field" key={field}>
+                              <label htmlFor={`csv-${field}`}>{t(`bank.csv.${field}`)}</label>
+                              <select id={`csv-${field}`} value={columnMap[field] === null ? '' : String(columnMap[field])}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  const value = v === '' ? null : v === 'last' ? 'last' : Number(v);
+                                  if (field === 'date') { if (typeof value === 'number') setColumns({ ...columnMap, date: value }); return; }
+                                  if (field === 'amount') { setColumns({ ...columnMap, amount: value, ...(value !== null ? { debit: null, credit: null } : {}) }); return; }
+                                  if (field === 'debit' || field === 'credit') { setColumns({ ...columnMap, [field]: typeof value === 'number' ? value : null, ...(value !== null ? { amount: null } : {}) }); return; }
+                                  setColumns({ ...columnMap, [field]: typeof value === 'number' ? value : null });
+                                }}>
+                                {field !== 'date' && <option value="">{t('bank.csv.none')}</option>}
+                                {field === 'amount' && <option value="last">{t('bank.csv.last')}</option>}
+                                {Array.from({ length: widest }, (_, i) => <option key={i} value={i}>{columnName(i)}</option>)}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                        <p className={reading.bad.length ? 'warning-text' : 'muted'} role="status">
+                          {reading.bad.length ? t('bank.csv.readSkipped', { count: reading.lines.length, rows: reading.bad.join(', ') }) : t('bank.csv.read', { count: reading.lines.length })}
+                        </p>
+                      </fieldset>
+                    )}
                     <div className="actions">
                       <button className="button" type="button" onClick={takePasted}>{t('bank.paste.take')}</button>
                       <button className="button secondary" type="button" onClick={() => setPasting(null)}>{t('stk.cancel')}</button>
                     </div>
                   </div>
                 ) : (
-                  <button className="button secondary" type="button" onClick={() => setPasting('')}><ClipboardPaste size={16} aria-hidden="true" /> {t('bank.paste.open')}</button>
+                  <div className="actions">
+                    <button className="button secondary" type="button" onClick={() => { setColumns(null); setPasting(''); }}><ClipboardPaste size={16} aria-hidden="true" /> {t('bank.paste.open')}</button>
+                    <label className="button secondary">
+                      <Upload size={16} aria-hidden="true" /> {t('bank.csv.load')}
+                      <input type="file" accept=".csv,.txt,text/csv,text/plain" className="visually-hidden" onChange={(e) => void loadFile(e)} />
+                    </label>
+                  </div>
                 )}
                 <div className="table-wrap">
                   <table>

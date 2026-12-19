@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, matchKind, matchLine, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
-  reconciliationRows, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
+  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
+  reconciliationRows, splitRows, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
 const form = (over: Partial<StatementForm> = {}): StatementForm => ({
@@ -135,5 +135,47 @@ describe('the reconciliation', () => {
     expect(negate('-0.0000')).toBe('0.0000');
     expect(negate('12.5000')).toBe('-12.5000');
     expect(negate('-2500.0000')).toBe('2500.0000');
+  });
+});
+
+describe('reading a bank\'s CSV file', () => {
+  it('reads money out and money in from two columns and leaves the running balance alone', () => {
+    const rows = splitRows([
+      '\uFEFFTransaction Date,Value Date,Details,Cheque No,Debit,Credit,Balance',
+      '01/12/2026,01/12/2026,Opening,,,,1000.00',
+      '03/12/2026,03/12/2026,Cedar Shop transfer,,,"1,500.00",2500.00',
+      '04/12/2026,05/12/2026,Cheque paid,000123,750.00,,1750.00',
+      '05/12/2026,05/12/2026,Charges,,(2.50),,1747.50',
+    ].join('\r\n'));
+    const map = guessColumns(rows);
+    expect(map).toEqual({ header: true, date: 0, description: 2, reference: 3, amount: null, debit: 4, credit: 5 });
+    expect(linesFromColumns(rows, map)).toEqual({
+      lines: [
+        { date: '2026-12-03', description: 'Cedar Shop transfer', reference: '', amount: '1500' },
+        { date: '2026-12-04', description: 'Cheque paid', reference: '000123', amount: '-750' },
+        { date: '2026-12-05', description: 'Charges', reference: '', amount: '-2.5' },
+      ],
+      // The opening row moves no money.
+      bad: [2],
+    });
+  });
+
+  it('knows Arabic headers, and an amount column that is not the last', () => {
+    const rows = splitRows(['التاريخ;المبلغ;البيان;المرجع;الرصيد', '2026-12-03;500;تحويل;TRF-1;500', '2026-12-04;-120;شيك;CHQ 7;380'].join('\n'));
+    const map = guessColumns(rows);
+    expect(map).toMatchObject({ header: true, date: 0, amount: 1, description: 2, reference: 3, debit: null, credit: null });
+    expect(linesFromColumns(rows, map).lines).toEqual([
+      { date: '2026-12-03', description: 'تحويل', reference: 'TRF-1', amount: '500' },
+      { date: '2026-12-04', description: 'شيك', reference: 'CHQ 7', amount: '-120' },
+    ]);
+  });
+
+  it('falls back to date first and the amount last when the header names nothing it knows', () => {
+    const rows = splitRows('When,What,How much\n2026-12-03,Fee,-5');
+    expect(guessColumns(rows)).toEqual({ header: true, date: 0, description: 1, reference: null, amount: 'last', debit: null, credit: null });
+    expect(linesFromColumns(rows, guessColumns(rows)).lines).toEqual([{ date: '2026-12-03', description: 'Fee', reference: '', amount: '-5' }]);
+    // The user can choose the columns: here the amount from the second column.
+    expect(linesFromColumns(splitRows('2026-12-03,7,x'), { header: false, date: 0, description: 2, reference: null, amount: 1, debit: null, credit: null }).lines)
+      .toEqual([{ date: '2026-12-03', description: 'x', reference: '', amount: '7' }]);
   });
 });
