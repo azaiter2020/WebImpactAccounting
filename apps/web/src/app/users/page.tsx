@@ -13,7 +13,7 @@ import { can } from '../../lib/access';
 import { checkSodRoles, permissionText, type SodConflict } from '../../lib/sod-rules';
 import {
   CreateUserError, MANAGED_ELSEWHERE, listRemovedUsers, restoreUser, type RemovedUser, MIN_PASSWORD_LENGTH, assignableRoles, createUser, displayName, filterUsers, listRoles, listUsers,
-  invitationPending, newUserProblem, removeBlocker, removeUser, resendInvitation, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, managedElsewhere, statusLabel, type Role, type User, type UserChanges,
+  emailUnconfirmed, invitationPending, newUserProblem, removeBlocker, removeUser, resendInvitation, resetBlocker, resetPassword, roleIds, roleLabel, selfLockoutWarning, updateUser, managedElsewhere, statusLabel, type Role, type User, type UserChanges,
 } from '../../lib/users';
 
 const EMPTY_FORM = { email: '', firstName: '', lastName: '', password: '', roles: [] as string[] };
@@ -255,6 +255,7 @@ export default function UsersPage() {
                         <td>
                           {user.status === 'ACTIVE' ? statusLabel(user.status, locale) : <span className="status warning">{statusLabel(user.status, locale)}</span>}
                           {invitationPending(user) && <><br /><span className="status">{t('usr.invited')}</span></>}
+                          {emailUnconfirmed(user) && <><br /><span className="status muted">{t('usr.emailUnconfirmed')}</span></>}
                         </td>
                         <td>{user.roles.length ? user.roles.map(roleName).join(t('per.sep')) : <span className="muted">{t('usr.noRole')}</span>}</td>
                         <td className="row-actions">

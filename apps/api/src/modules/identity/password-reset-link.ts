@@ -207,7 +207,8 @@ export async function resetWithToken(db: Db, token: string, newPassword: string)
     const userId: string | undefined = taken.rows[0]?.user_id;
     if (!userId) return null;
     await client.query(
-      `UPDATE "user" SET password_hash = $2, password_change_required = false,
+      // The link went to their address, so using it confirms the address too.
+      `UPDATE "user" SET password_hash = $2, password_change_required = false, email_verified = true,
          failed_login_attempts = 0, locked_until = NULL, updated_at = now()
        WHERE id = $1`,
       [userId, hash]

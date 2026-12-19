@@ -8,6 +8,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { useSession } from '../../../components/SessionProvider';
 import { Sidebar } from '../../../components/Sidebar';
 import { SignedInDevices } from '../../../components/SignedInDevices';
+import { EmailAddressPanel } from '../../../components/EmailAddressPanel';
 import { localTime as when } from '../../../lib/devices';
 import {
   addKey, confirmApp, createKey, getMfaStatus, groupedKey, keyOptions, keysSupported, removeApp, removeKey, startApp, turnOff, type MfaStatus,
@@ -167,6 +168,7 @@ export default function SecurityPage() {
           <p className="error"><a href="/sign-in?next=%2Faccount%2Fsecurity">{t('sn.signIn')}</a> {t('sec.signInFirst')}</p>
         )}
         {session?.user && status === null && !error && <p className="muted">{t('sec.loading')}</p>}
+        {session?.user && token && <EmailAddressPanel token={token} />}
 
         {codes.length > 0 && (
           <section className="panel narrow-panel recovery-panel" aria-labelledby="sec-codes">

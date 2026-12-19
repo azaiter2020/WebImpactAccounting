@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CreateUserError, assignableRoles, createUser, listRemovedUsers, restoreUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
-  invitationPending, resendInvitation, selfLockoutWarning, statusLabel,
+  emailUnconfirmed, invitationPending, resendInvitation, selfLockoutWarning, statusLabel,
   updateUser, type Role, type User,
 } from './users';
 
@@ -124,6 +124,11 @@ describe('invitations', () => {
     expect(invitationPending(user({ passwordSet: true }))).toBe(false);
     expect(invitationPending(user({}))).toBe(false);
     expect(invitationPending(user({ passwordSet: false, status: 'SUSPENDED' }))).toBe(false);
+    expect(emailUnconfirmed(user({ passwordSet: true, emailVerified: false }))).toBe(true);
+    expect(emailUnconfirmed(user({ passwordSet: true, emailVerified: true }))).toBe(false);
+    // An invitation pending already says the address is not proven; no second marker.
+    expect(emailUnconfirmed(user({ passwordSet: false, emailVerified: false }))).toBe(false);
+    expect(emailUnconfirmed(user({ passwordSet: true, emailVerified: false, status: 'SUSPENDED' }))).toBe(false);
   });
 
   it('are sent again by POST, and a refusal says why', async () => {

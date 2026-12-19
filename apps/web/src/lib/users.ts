@@ -16,6 +16,8 @@ export type User = {
   createdAt: string;
   /** False while an invitation is pending: added without a password and has not chosen one yet. */
   passwordSet?: boolean;
+  /** False until they show they read mail at the address (a confirmation, invitation or reset link). */
+  emailVerified?: boolean;
 };
 
 /** Someone removed from this company (GET /users/removed). */
@@ -142,6 +144,11 @@ export async function resendInvitation(token: string, id: string, fetcher: Fetch
 /** Whether to offer sending the invitation again: an active member still without a password. */
 export function invitationPending(user: Pick<User, 'status' | 'passwordSet'>): boolean {
   return user.status === 'ACTIVE' && user.passwordSet === false;
+}
+
+/** Signs in with a password but has not confirmed the address yet (an invitation pending says enough). */
+export function emailUnconfirmed(user: Pick<User, 'status' | 'passwordSet' | 'emailVerified'>): boolean {
+  return user.status === 'ACTIVE' && user.passwordSet !== false && user.emailVerified === false;
 }
 
 /**

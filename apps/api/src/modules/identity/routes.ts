@@ -21,6 +21,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
+import { emailConfirmationPublicRoutes, emailConfirmationRoutes } from './email-confirmation.js';
 import { checkRefreshToken, deviceOf, endSessions, rotateSession, sessionRoutes, sessionTokenHash, startSession } from './sessions.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -129,7 +130,7 @@ const userRolesSql = (tenantParam: number) => `COALESCE((
     AND (ra.expires_at IS NULL OR ra.expires_at > NOW())
 ), '{}') AS roles`;
 
-const USER_COLUMNS = 'u.id, u.email, u.status, u.mfa_enabled, u.profile, u.created_at';
+const USER_COLUMNS = 'u.id, u.email, u.email_verified, u.status, u.mfa_enabled, u.profile, u.created_at';
 
 function toIso(value: unknown): string {
   return new Date(value as string | Date).toISOString();
@@ -599,6 +600,8 @@ export async function identityRoutes(fastify: any) {
 
   // "Forgot your password?" by email (password-reset-link.ts): open to anyone.
   await passwordResetLinkRoutes(fastify);
+  // Confirming an email address with the link sent to it (email-confirmation.ts).
+  await emailConfirmationPublicRoutes(fastify);
 
   // ==================== Protected routes ====================
   // Registered in a child scope so the auth hook doesn't apply to the public routes above.
@@ -607,6 +610,9 @@ export async function identityRoutes(fastify: any) {
       await fastify.authenticateToken(request, reply);
       await fastify.requireTenantContext(request, reply);
     });
+
+    // Ask for a link that confirms the signed-in user's email address.
+    await emailConfirmationRoutes(fastify);
 
     // Get current user profile
     fastify.get('/me', {
@@ -629,6 +635,8 @@ export async function identityRoutes(fastify: any) {
             permissions: z.array(z.string()),
             createdAt: z.string(),
             passwordChangeRequired: z.boolean(),
+            /** Whether they have shown they read mail at this address (email-confirmation.ts). */
+            emailVerified: z.boolean(),
           }),
           404: ErrorSchema,
         },
@@ -650,6 +658,7 @@ export async function identityRoutes(fastify: any) {
       const u = result.rows[0];
       reply.send({
         passwordChangeRequired: u.password_change_required === true,
+        emailVerified: u.email_verified === true,
         id: u.id,
         email: u.email,
         ...profileFields(u.profile),
@@ -1165,7 +1174,7 @@ export async function identityRoutes(fastify: any) {
       const created = await fastify.pg.system.transaction(async (client: any) => {
         const result = await client.query(
           `INSERT INTO "user" (email, email_verified, password_hash, profile, status, created_at, updated_at)
-           VALUES ($1, true, $2, $3, 'ACTIVE', NOW(), NOW())
+           VALUES ($1, false, $2, $3, 'ACTIVE', NOW(), NOW())
            RETURNING id, email, status`,
           [
             email.toLowerCase(),
@@ -1211,6 +1220,8 @@ export async function identityRoutes(fastify: any) {
               createdAt: z.string(),
               /** False until they choose a password (an invitation is pending). */
               passwordSet: z.boolean(),
+              /** False until they show they read mail at the address. */
+              emailVerified: z.boolean(),
             })),
             nextCursor: z.guid().nullable(),
           }),
@@ -1263,6 +1274,7 @@ export async function identityRoutes(fastify: any) {
             roles: u.roles,
             createdAt: toIso(u.created_at),
             passwordSet: u.password_set,
+            emailVerified: u.email_verified === true,
           };
         }),
         nextCursor,

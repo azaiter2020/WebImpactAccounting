@@ -386,7 +386,7 @@ export async function platformRoutes(app: FastifyInstance) {
         if (again.rows.length > 0) return '';
         const user = await client.query(
           `INSERT INTO "user" (email, email_verified, password_hash, profile, status, created_at, updated_at)
-           VALUES ($1, true, NULL, $2, 'ACTIVE', NOW(), NOW()) RETURNING id`,
+           VALUES ($1, false, NULL, $2, 'ACTIVE', NOW(), NOW()) RETURNING id`,
           [email, JSON.stringify({ firstName: firstName.trim(), lastName: lastName.trim(), language })]
         );
         const newId = user.rows[0].id as string;
