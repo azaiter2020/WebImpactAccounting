@@ -205,3 +205,50 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
     );
   }
 }
+
+// ==================== AGE BANDS (the ageing report) ====================
+
+/** What an invoice's age is counted from: days past its due date, or days since it was issued. */
+export const AGE_BASES = ['DUE_DATE', 'INVOICE_DATE'] as const;
+export type AgeBasis = (typeof AGE_BASES)[number];
+/** The bands the ageing report uses unless asked for others. */
+export const DEFAULT_AGE_EDGES = [30, 60, 90];
+
+/** A band of days, both ends included; from null is "not yet due", to null is "over". */
+export type AgeBand = { from: number | null; to: number | null };
+
+/**
+ * Bands from their edges (increasing day counts). By due date: not yet due, then
+ * 1-30, 31-60, 61-90, over 90 for 30,60,90. By invoice date: 0-30, 31-60, 61-90, over 90.
+ */
+export function ageBands(edges: number[], basis: AgeBasis): AgeBand[] {
+  const bands: AgeBand[] = basis === 'DUE_DATE' ? [{ from: null, to: 0 }] : [];
+  let from = basis === 'DUE_DATE' ? 1 : 0;
+  for (const edge of edges) {
+    bands.push({ from, to: edge });
+    from = edge + 1;
+  }
+  bands.push({ from, to: null });
+  return bands;
+}
+
+/** An invoice's age in days on a date: past its due date, or since its date. */
+export function ageInDays(invoice: { dueDate: string; invoiceDate: string }, asOf: string, basis: AgeBasis): number {
+  return dayNumber(asOf) - dayNumber(basis === 'DUE_DATE' ? invoice.dueDate : invoice.invoiceDate);
+}
+
+/** Which band an age falls in. */
+export function bandIndex(days: number, bands: AgeBand[]): number {
+  const i = bands.findIndex((b) => (b.from === null || days >= b.from) && (b.to === null || days <= b.to));
+  return i === -1 ? 0 : i;
+}
+
+/** Open amounts summed by band. */
+export function byBand(open: Array<{ dueDate: string; invoiceDate: string; open: MoneyInput }>, asOf: string, basis: AgeBasis, bands: AgeBand[]): string[] {
+  const sums = bands.map(() => Money.orZero(0));
+  for (const invoice of open) {
+    const i = bandIndex(ageInDays(invoice, asOf, basis), bands);
+    sums[i] = Money.add(sums[i]!, invoice.open);
+  }
+  return sums.map(str);
+}

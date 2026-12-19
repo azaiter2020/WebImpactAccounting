@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { ageBucket, ageing, statementEntries } from './party-statement.js';
+import { ageBands, ageBucket, ageInDays, ageing, bandIndex, byBand, statementEntries } from './party-statement.js';
 import { ageingTotals, type AgeingRow } from './party-ageing.js';
 
 describe('statement arithmetic', () => {
@@ -41,12 +41,35 @@ describe('ageing totals', () => {
   it('adds rows up per currency, never across currencies', () => {
     const row = (currency: string, current: string, unapplied: string, total: string): AgeingRow => ({
       partyId: 'p', code: 'C', name: 'N', nameAr: null, currency,
-      current, days1to30: '0', days31to60: '0', days61to90: '0', over90: '0', unapplied, total,
+      current, days1to30: '0', days31to60: '0', days61to90: '0', over90: '0', unapplied, total, byBand: [current, '1'],
     });
     expect(ageingTotals([row('USD', '10', '0', '10'), row('EUR', '5', '1', '4'), row('USD', '2.5', '0.5', '2')])).toEqual([
-      { currency: 'EUR', current: '5.0000', days1to30: '0.0000', days31to60: '0.0000', days61to90: '0.0000', over90: '0.0000', unapplied: '1.0000', total: '4.0000' },
-      { currency: 'USD', current: '12.5000', days1to30: '0.0000', days31to60: '0.0000', days61to90: '0.0000', over90: '0.0000', unapplied: '0.5000', total: '12.0000' },
+      { currency: 'EUR', current: '5.0000', days1to30: '0.0000', days31to60: '0.0000', days61to90: '0.0000', over90: '0.0000', unapplied: '1.0000', total: '4.0000', byBand: ['5.0000', '1.0000'] },
+      { currency: 'USD', current: '12.5000', days1to30: '0.0000', days31to60: '0.0000', days61to90: '0.0000', over90: '0.0000', unapplied: '0.5000', total: '12.0000', byBand: ['12.5000', '2.0000'] },
     ]);
+  });
+});
+
+describe('age bands', () => {
+  it('by due date: not yet due, then the bands past due, then over the last edge', () => {
+    expect(ageBands([30, 60, 90], 'DUE_DATE')).toEqual([
+      { from: null, to: 0 }, { from: 1, to: 30 }, { from: 31, to: 60 }, { from: 61, to: 90 }, { from: 91, to: null },
+    ]);
+  });
+
+  it('by invoice date: from the day it was issued', () => {
+    const bands = ageBands([15, 45], 'INVOICE_DATE');
+    expect(bands).toEqual([{ from: 0, to: 15 }, { from: 16, to: 45 }, { from: 46, to: null }]);
+    expect([0, 15, 16, 45, 46, 400].map((d) => bandIndex(d, bands))).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it('counts days from the due date or the invoice date, and sums open amounts by band', () => {
+    const invoice = { invoiceDate: '2026-11-01', dueDate: '2026-12-01' };
+    expect(ageInDays(invoice, '2026-12-15', 'DUE_DATE')).toBe(14);
+    expect(ageInDays(invoice, '2026-12-15', 'INVOICE_DATE')).toBe(44);
+    const open = [{ ...invoice, open: '100' }, { invoiceDate: '2026-12-10', dueDate: '2027-01-09', open: '40.5' }];
+    expect(byBand(open, '2026-12-15', 'DUE_DATE', ageBands([30], 'DUE_DATE'))).toEqual(['40.5000', '100.0000', '0.0000']);
+    expect(byBand(open, '2026-12-15', 'INVOICE_DATE', ageBands([30], 'INVOICE_DATE'))).toEqual(['40.5000', '100.0000']);
   });
 });
 
@@ -198,6 +221,35 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
     const suppliers = await call(app, 'GET', `/entities/${T.entityId}/suppliers/ageing?asOf=2026-12-31`, { token: approver });
     expect(suppliers.body.rows).toEqual([expect.objectContaining({ partyId: supplierId, currency: 'USD', days1to30: '40.0000', total: '40.0000' })]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/customers/ageing`, { token: outsider })).status).toBeGreaterThanOrEqual(403);
+  });
+
+  it('ages by invoice date or due date in the bands asked for, and lists a party\'s open invoices', async () => {
+    // On 12-15: INV-A (issued 12-01, due 12-02) has 40 open; INV-B (issued 12-10, due 12-31) 200; R-2's 30 is not applied.
+    const byDue = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=2026-12-15&currency=USD&bands=10,20`, { token: approver });
+    expect(byDue.status).toBe(200);
+    expect(byDue.body).toMatchObject({ basis: 'DUE_DATE', bands: [{ from: null, to: 0 }, { from: 1, to: 10 }, { from: 11, to: 20 }, { from: 21, to: null }] });
+    expect(byDue.body.rows[0]).toMatchObject({ days1to30: '40.0000', byBand: ['200.0000', '0.0000', '40.0000', '0.0000'] });
+    expect(byDue.body.totals[0].byBand).toEqual(['200.0000', '0.0000', '40.0000', '0.0000']);
+
+    const byIssue = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=2026-12-15&currency=USD&basis=INVOICE_DATE&bands=7`, { token: approver });
+    expect(byIssue.body.bands).toEqual([{ from: 0, to: 7 }, { from: 8, to: null }]);
+    expect(byIssue.body.rows[0].byBand).toEqual(['200.0000', '40.0000']);
+
+    const detail = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing/invoices?asOf=2026-12-15&partyId=${customerId}&bands=10,20`, { token: approver });
+    expect(detail.status).toBe(200);
+    expect(detail.body.party).toMatchObject({ id: customerId, code: 'ST-C', nameAr: 'أغذية الأرز' });
+    expect(detail.body.invoices.map((i: { invoiceNumber: string; currency: string; open: string; days: number; band: number }) => [i.invoiceNumber, i.currency, i.open, i.days, i.band])).toEqual([
+      ['INV-EUR', 'EUR', '100.0000', -16, 0],
+      ['INV-A', 'USD', '40.0000', 13, 2],
+      ['INV-B', 'USD', '200.0000', -16, 0],
+    ]);
+
+    const bad = await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?bands=60,30`, { token: approver });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ code: 'validation_age_bands' });
+    const stranger = await call(app, 'GET', `/entities/${T.entityId}/suppliers/ageing/invoices?partyId=${customerId}`, { token: approver });
+    expect(stranger.status).toBe(404);
+    expect(stranger.body).toMatchObject({ code: 'supplier_not_found' });
   });
 
   it('reads one receipt with what it settled, for its voucher', async () => {

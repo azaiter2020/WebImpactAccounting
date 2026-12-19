@@ -88,6 +88,15 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     return () => { current = false; };
   }, [kind, token, entityId, allowed.create, tr]);
 
+  // Opened on one invoice (/ar/invoices?id=<id>, e.g. from the ageing): show it.
+  useEffect(() => {
+    if (!token || !entityId) return;
+    const id = new globalThis.URLSearchParams(globalThis.location.search).get('id');
+    if (!id) return;
+    globalThis.history.replaceState(null, '', globalThis.location.pathname);
+    getInvoice(token, entityId, kind, id).then(setSelected, (e: unknown) => setError(errorText(e, tr, 'Unable to load the invoice')));
+  }, [token, entityId, kind, tr]);
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;

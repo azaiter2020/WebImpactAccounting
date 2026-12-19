@@ -995,6 +995,15 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .ageing-table td.number { white-space: nowrap; }
 .ageing-table td.ageing-late { color: var(--danger-600); font-weight: 600; }
 .ageing-table tr.ageing-total td { font-weight: 700; border-top: 1px solid var(--gray-300, #d0d5dd); background: var(--gray-50, #f9fafb); }
+.ageing-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; padding: 12px 16px; margin-bottom: 16px; }
+.ageing-options label { display: grid; gap: 4px; font-size: 13px; font-weight: 500; }
+.ageing-options input { width: 180px; }
+.ageing-options p { margin: 0 0 6px; flex: 1 1 260px; }
+.ageing-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 0; }
+.ageing-table tr.ageing-open td { background: var(--gray-50, #f9fafb); }
+.ageing-table tr.ageing-detail td { font-size: 13px; padding-top: 6px; padding-bottom: 6px; border-top: 0; }
+.ageing-table tr.ageing-detail td:first-child { padding-inline-start: 28px; }
+.ageing-table .small { font-size: 12px; }
 .print-only { display: none; }
 @media print {
   .print-only { display: block; }
