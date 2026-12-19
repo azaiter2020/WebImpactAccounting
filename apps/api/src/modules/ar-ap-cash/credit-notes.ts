@@ -32,6 +32,7 @@ import { functionalAmount } from '../accounting/journal-currency.js';
 import { invoiceFunctional } from './document-fx.js';
 import { settledSql } from './applications.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
+import { creditedReturns, goodsReturnProblem, lockReturns, returnCreditPosting } from './goods-receipt-matching.js';
 
 type Kind = 'ar' | 'ap';
 
@@ -69,6 +70,8 @@ const CreditLineSchema = z.object({
   unitPrice: z.number().min(0),
   taxAmount: z.number().min(0).default(0),
   accountId: z.string().uuid(),
+  /** Supplier credit notes: the goods sent back after the invoice (SUPPLIER_RETURN) this line credits. */
+  goodsReturnId: z.string().uuid().optional(),
 });
 
 const CreditNoteSchema = z.object({
@@ -174,8 +177,8 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     if (!header) return null;
     const lines = (await fastify.pg.query(
       `SELECT line_number, description, quantity::text AS quantity, unit_price::text AS unit_price, tax_amount::text AS tax_amount,
-              line_total::text AS line_total, ${s.lineAccount} AS account_id
-       FROM ${s.table}_line WHERE credit_note_id = $1 ORDER BY line_number`,
+              line_total::text AS line_total, ${s.lineAccount} AS account_id${kind === 'ap' ? ', l.goods_return_id, (SELECT movement_number FROM inventory_movement WHERE id = l.goods_return_id) AS goods_return_number' : ''}
+       FROM ${s.table}_line l WHERE credit_note_id = $1 ORDER BY line_number`,
       [id]
     )).rows;
     return {
@@ -183,6 +186,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       lines: lines.map((l) => ({
         lineNumber: l.line_number, description: l.description, quantity: l.quantity, unitPrice: l.unit_price,
         taxAmount: l.tax_amount, lineTotal: l.line_total, accountId: l.account_id,
+        ...(kind === 'ap' ? { goodsReturnId: l.goods_return_id ?? null, goodsReturnNumber: l.goods_return_number ?? null } : {}),
       })),
     };
   };
@@ -198,6 +202,14 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       if (problem) return reply.code(400).send(problem);
       const { amounts, subtotal, taxAmount, total } = creditTotals(body.lines);
       if (!Money.isPositive(total)) return reply.code(400).send(refusal('credit_note_empty', 'A credit note must credit something: its total is zero'));
+      const returnIds = body.lines.flatMap((l) => (l.goodsReturnId ? [l.goodsReturnId] : []));
+      if (kind === 'ar' && returnIds.length > 0) {
+        return reply.code(400).send(refusal('goods_return_supplier_only', 'Only a supplier credit note credits goods sent back to the supplier'));
+      }
+      if (kind === 'ap') {
+        const returnProblem = await goodsReturnProblem(fastify.pg, entityId, body.invoiceId, body.creditDate, body.lines);
+        if (returnProblem) return reply.code(400).send(returnProblem);
+      }
 
       return refusing(reply, async () => {
         const created = await fastify.pg.transaction(async (client) => {
@@ -206,6 +218,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             `SELECT id, credit_number, status FROM ${s.table} WHERE legal_entity_id = $1 AND idempotency_key = $2`, [entityId, body.idempotencyKey]
           )).rows[0];
           if (existing) return existing;
+          await lockReturns(client, entityId, returnIds);
           const invoice = (await client.query(
             `SELECT id, invoice_number, status, ${s.partyColumn} AS party_id, currency, exchange_rate::text AS rate, invoice_date::text AS invoice_date,
                     ${creditableSql(kind, s.invoice)}::text AS creditable
@@ -239,10 +252,11 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           for (let index = 0; index < body.lines.length; index++) {
             const line = body.lines[index]!;
             await client.query(
-              `INSERT INTO ${s.table}_line (credit_note_id, line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount})
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+              `INSERT INTO ${s.table}_line (credit_note_id, line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount}${kind === 'ap' ? ', goods_return_id' : ''})
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8${kind === 'ap' ? ',$9' : ''})`,
               [header.id, index + 1, line.description ?? null, line.quantity, line.unitPrice,
-                Money.toString(amounts[index]!.tax), Money.toString(amounts[index]!.total), line.accountId]
+                Money.toString(amounts[index]!.tax), Money.toString(amounts[index]!.total), line.accountId,
+                ...(kind === 'ap' ? [line.goodsReturnId ?? null] : [])]
             );
           }
           return header;
@@ -306,9 +320,18 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           const control: PostingLine = {
             accountId: credit.party_account_id, side: kind === 'ar' ? 'credit' : 'debit', txn: String(credit.total_amount), func: valued.total, ...party,
           };
-          const others: PostingLine[] = amounts.map((a, index) => ({
-            accountId: a.accountId, side: kind === 'ar' ? 'debit' : 'credit', txn: a.txn, func: valued.lines[index]!, ...party,
-          }));
+          // A line naming goods sent back credits GRNI at what the return took off it; the rest goes to price variance.
+          const returned = kind === 'ap' ? await creditedReturns(client, entityId, credit.id) : null;
+          const others: PostingLine[] = amounts.flatMap((a, index): PostingLine[] => {
+            const value = index < lines.length ? returned?.byLine.get(index + 1) : undefined;
+            if (value !== undefined) {
+              return returnCreditPosting({
+                txn: a.txn, func: valued.lines[index]!, receiptValue: value, grniAccountId: returned!.grniAccountId!,
+                varianceAccountId: returned!.varianceAccountId, supplierId: credit.supplier_id,
+              });
+            }
+            return [{ accountId: a.accountId, side: kind === 'ar' ? 'debit' : 'credit', txn: a.txn, func: valued.lines[index]!, ...party }];
+          });
           const journal = await createPostedJournal(fastify, request, {
             entityId,
             accountingDate: String(credit.credit_date instanceof Date ? credit.credit_date.toISOString() : credit.credit_date).slice(0, 10),

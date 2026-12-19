@@ -3,6 +3,7 @@ import type { InvoiceDetail } from './ar-ap';
 import {
   canPostCreditNote, createCreditNote, creditNoteDocument, creditSplit, creditableAmount, creditNotePrintHref, creditNoteProblem, creditNoteRequest, creditNoteTotal,
   listCreditNotes, newCreditNoteForm, type CreditNote, type CreditNoteDetail, type CreditNoteForm,
+  listReturnsToCredit, returnCreditLine, type GoodsReturnToCredit,
 } from './credit-notes';
 
 const invoice = { id: 'inv-1', invoiceDate: '2026-12-10', total: '110.0000', open: '110.0000', creditable: '110.0000', lines: [{ accountId: 'rev' }] } as unknown as InvoiceDetail & { creditable: string };
@@ -71,6 +72,28 @@ describe('credit note API calls', () => {
     const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'Too much', code: 'credit_exceeds_invoice', details: { creditable: '5.0000' } }), { status: 400 }));
     await expect(createCreditNote('t', 'e', 'ap', creditNoteRequest(form(), 'i', 'ap', 'k'), refused as unknown as typeof fetch))
       .rejects.toMatchObject({ code: 'credit_exceeds_invoice', details: { creditable: '5.0000' } });
+  });
+});
+
+describe('crediting goods sent back', () => {
+  const sent: GoodsReturnToCredit = {
+    id: 'r1', movement_number: 'SR-2', movement_date: '2026-12-06', item_code: 'BOLT', item_name: 'Bolt',
+    quantity: '2.000000', value: '10.0000', receipt_number: 'GRN-1', invoice_unit_price: '6.0000',
+  };
+
+  it('makes a GRNI line for all that went back at the invoice price, and sends the return only on supplier notes', () => {
+    const line = returnCreditLine(sent, 'grni');
+    expect(line).toEqual({ description: 'SR-2 BOLT', quantity: '2', unitPrice: '6', taxAmount: '0', accountId: 'grni', goodsReturnId: 'r1', goodsReturnNumber: 'SR-2' });
+    expect(returnCreditLine({ ...sent, invoice_unit_price: null }, 'grni').unitPrice).toBe('5');
+    const form = { creditNumber: 'CN-1', creditDate: '2026-12-07', reason: 'Back', supplierReference: '', lines: [line] };
+    expect(creditNoteRequest(form, 'inv', 'ap', 'k').lines[0]).toMatchObject({ goodsReturnId: 'r1', accountId: 'grni', quantity: 2, unitPrice: 6 });
+    expect(creditNoteRequest(form, 'inv', 'ar', 'k').lines[0]).not.toHaveProperty('goodsReturnId');
+  });
+
+  it('lists the returns waiting for credit on an invoice', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ returns: [sent], grniAccountId: 'grni' }), { status: 200 }));
+    expect(await listReturnsToCredit('tok', 'e1', 'inv 1', fetcher)).toEqual({ returns: [sent], grniAccountId: 'grni' });
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/goods-returns/to-credit?invoiceId=inv%201', expect.anything());
   });
 });
 

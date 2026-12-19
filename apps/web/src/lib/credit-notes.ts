@@ -92,16 +92,52 @@ export async function deleteCreditNote(token: string, entityId: string, kind: Ki
   if (!response.ok) throw await failure(response, 'Unable to delete the credit note');
 }
 
+/** The goods sent back waiting for credit on an invoice, and the GRNI account their lines are coded to. */
+export type ReturnsToCredit = {
+  returns: GoodsReturnToCredit[]; grniAccountId: string | null;
+  grniAccount?: { id: string; code: string; nameEn: string; nameAr: string | null } | null;
+};
+
+/** Goods sent back after the invoice, not yet on a credit note (supplier invoices). */
+export type GoodsReturnToCredit = {
+  id: string; movement_number: string; movement_date: string; item_code: string; item_name: string;
+  quantity: string; value: string; receipt_number: string; invoice_unit_price: string | null;
+};
+
+export async function listReturnsToCredit(token: string, entityId: string, invoiceId: string, fetcher: Fetch = fetch): Promise<ReturnsToCredit> {
+  const response = await fetcher(`/api/v1/entities/${entityId}/goods-returns/to-credit?invoiceId=${encodeURIComponent(invoiceId)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the goods sent back');
+  return response.json();
+}
+
+const plainNumber = (value: string) => String(Number(value));
+
+/**
+ * The credit line for goods sent back: coded to goods received not invoiced, for all that went back, at the
+ * invoice's price for them (or their cost, when the invoice line is not found).
+ */
+export function returnCreditLine(r: GoodsReturnToCredit, grniAccountId: string): CreditLineForm {
+  const price = r.invoice_unit_price ?? (Number(r.quantity) > 0 ? (Number(r.value) / Number(r.quantity)).toFixed(4) : '0');
+  return {
+    description: `${r.movement_number} ${r.item_code}`, quantity: plainNumber(r.quantity), unitPrice: plainNumber(price), taxAmount: '0',
+    accountId: grniAccountId, goodsReturnId: r.id, goodsReturnNumber: r.movement_number,
+  };
+}
+
 /** Who wrote a draft cannot post it. */
 export const canPostCreditNote = (note: CreditNote, userId: string | null) => note.status === 'DRAFT' && !!userId && note.createdBy !== userId;
 
 // ---------- The form ----------
 
-export type CreditLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string };
+export type CreditLineForm = {
+  description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string;
+  /** Supplier notes: the goods sent back this line credits (its account and quantity then fixed). */
+  goodsReturnId?: string; goodsReturnNumber?: string;
+};
 export type CreditNoteForm = { creditNumber: string; creditDate: string; reason: string; supplierReference: string; lines: CreditLineForm[] };
 export type CreditNoteRequest = {
   invoiceId: string; creditNumber: string; creditDate: string; reason: string; supplierReference?: string; idempotencyKey: string;
-  lines: Array<{ description?: string; quantity: number; unitPrice: number; taxAmount: number; accountId: string }>;
+  lines: Array<{ description?: string; quantity: number; unitPrice: number; taxAmount: number; accountId: string; goodsReturnId?: string }>;
 };
 
 /** A new note for the invoice: dated today (or the invoice's date if later), one line on the invoice's first line's account. */
@@ -180,6 +216,7 @@ export function creditNoteRequest(form: CreditNoteForm, invoiceId: string, kind:
     lines: form.lines.map((l) => ({
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
       quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), taxAmount: Number(l.taxAmount || '0'), accountId: l.accountId,
+      ...(kind === 'ap' && l.goodsReturnId ? { goodsReturnId: l.goodsReturnId } : {}),
     })),
   };
 }

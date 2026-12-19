@@ -154,6 +154,93 @@ export async function matchedReceipts(pg: Queryable, entityId: string, invoiceId
   return { byLine: new Map(rows.map((r) => [r.line_number, r.value])), varianceAccountId: setup?.price_variance_account_id ?? null };
 }
 
+export type ReturnCreditLine = { accountId: string; quantity: number; goodsReturnId?: string | undefined };
+
+/**
+ * Why a supplier credit note's lines cannot credit the returns they name, or null. A return is credited on
+ * the invoice that had matched its receipt, coded to GRNI, for the whole quantity sent back. A line coded to
+ * GRNI must name a return: GRNI is cleared only by matching.
+ */
+export async function goodsReturnProblem(pg: Queryable, entityId: string, invoiceId: string, creditDate: string, lines: ReturnCreditLine[]): Promise<Refused | null> {
+  const setup = await grniAccount(pg, entityId);
+  const named = lines.filter((l) => l.goodsReturnId);
+  const ids = named.map((l) => l.goodsReturnId!);
+  if (new Set(ids).size !== ids.length) return refusal('goods_return_repeated', 'A return is on the credit note more than once');
+  if (named.length > 0 && !setup) return refusal('grni_account_missing', 'This company has no goods received not invoiced account: set the inventory accounts first');
+  for (const [index, line] of lines.entries()) {
+    if (!line.goodsReturnId && setup && line.accountId === setup.grni_account_id) {
+      return refusal('grni_line_needs_return', `Line ${index + 1} is coded to goods received not invoiced (${setup.grni_code}): name the goods sent back it credits`,
+        { line: index + 1, account: setup.grni_code });
+    }
+  }
+  if (named.length === 0) return null;
+  const returns = new Map(((await pg.query(
+    `SELECT r.id, r.movement_number, r.movement_type, r.quantity::text AS quantity, r.movement_date::text AS movement_date, r.returned_after_invoice_id, inv.invoice_number
+     FROM inventory_movement r LEFT JOIN ap_invoice inv ON inv.id = r.returned_after_invoice_id
+     WHERE r.legal_entity_id = $1 AND r.id = ANY($2::uuid[])`,
+    [entityId, ids]
+  )).rows as Array<{ id: string; movement_number: string; movement_type: string; quantity: string; movement_date: string; returned_after_invoice_id: string | null; invoice_number: string | null }>)
+    .map((r) => [r.id, r]));
+  for (const [index, line] of lines.entries()) {
+    if (!line.goodsReturnId) continue;
+    const r = returns.get(line.goodsReturnId);
+    if (!r || r.movement_type !== 'SUPPLIER_RETURN') return refusal('goods_return_not_found', `Line ${index + 1}: the goods sent back are not found`, { line: index + 1 });
+    if (!r.returned_after_invoice_id) {
+      return refusal('goods_return_not_invoiced', `Line ${index + 1}: ${r.movement_number} went back before its receipt was invoiced, so the invoice already left it out`,
+        { line: index + 1, movement: r.movement_number });
+    }
+    if (r.returned_after_invoice_id !== invoiceId) {
+      return refusal('goods_return_other_invoice', `Line ${index + 1}: ${r.movement_number} is credited on invoice ${r.invoice_number}`,
+        { line: index + 1, movement: r.movement_number, invoice: r.invoice_number ?? '' });
+    }
+    if (creditDate < r.movement_date) {
+      return refusal('credit_before_return', `Line ${index + 1}: ${r.movement_number} went back on ${r.movement_date}: the credit note cannot be dated before it`,
+        { line: index + 1, movement: r.movement_number, date: r.movement_date });
+    }
+    if (line.accountId !== setup!.grni_account_id) {
+      return refusal('goods_return_wrong_account', `Line ${index + 1} credits ${r.movement_number}: code it to goods received not invoiced (${setup!.grni_code})`,
+        { line: index + 1, movement: r.movement_number, account: setup!.grni_code });
+    }
+    if (!Money.eq(line.quantity, r.quantity)) {
+      return refusal('goods_return_partial', `Line ${index + 1}: ${r.movement_number} sent back ${Number(r.quantity)}; credit all of it`,
+        { line: index + 1, movement: r.movement_number, quantity: Number(r.quantity) });
+    }
+  }
+  return null;
+}
+
+/** Inside the credit note's transaction: holds each return, and refuses one another credit note already names (409). */
+export async function lockReturns(pg: Queryable, entityId: string, returnIds: string[]) {
+  for (const id of [...returnIds].sort()) await lockIdempotencyKey(pg, 'goods-return-credit', entityId, id);
+  if (returnIds.length === 0) return;
+  const taken = (await pg.query(
+    `SELECT m.movement_number, c.credit_number FROM ap_credit_note_line l JOIN ap_credit_note c ON c.id = l.credit_note_id
+     JOIN inventory_movement m ON m.id = l.goods_return_id WHERE l.goods_return_id = ANY($1::uuid[]) LIMIT 1`,
+    [returnIds]
+  )).rows[0] as { movement_number: string; credit_number: string } | undefined;
+  if (taken) throw new Refusal(409, refusal('goods_return_credited', `${taken.movement_number} is already on credit note ${taken.credit_number}`,
+    { movement: taken.movement_number, credit: taken.credit_number }));
+}
+
+/**
+ * A return line's credit side: GRNI at what the return took off it, the rest of the line's company-currency
+ * amount to price variance (the supplier crediting more than the goods cost us is a gain).
+ */
+export function returnCreditPosting(input: Parameters<typeof matchedLinePosting>[0]): PostingLine[] {
+  return matchedLinePosting(input).map((l) => ({ ...l, side: l.side === 'debit' ? 'credit' : 'debit' }));
+}
+
+/** Each return line's value on GRNI and the variance account, for posting a supplier credit note. */
+export async function creditedReturns(pg: Queryable, entityId: string, creditNoteId: string) {
+  const rows = (await pg.query(
+    `SELECT l.line_number, r.receipt_value::text AS value FROM ap_credit_note_line l JOIN inventory_movement r ON r.id = l.goods_return_id
+     WHERE l.credit_note_id = $1 ORDER BY l.line_number`,
+    [creditNoteId]
+  )).rows as Array<{ line_number: number; value: string }>;
+  const setup = rows.length > 0 ? await grniAccount(pg, entityId) : undefined;
+  return { byLine: new Map(rows.map((r) => [r.line_number, r.value])), varianceAccountId: setup?.price_variance_account_id ?? null, grniAccountId: setup?.grni_account_id ?? null };
+}
+
 export type GrniReconciliation = {
   asOfDate: string;
   currency: string;
@@ -204,6 +291,8 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
      FROM inventory_movement r JOIN inventory_movement m ON m.id = r.reference_id JOIN item i ON i.id = r.item_id
      JOIN ap_invoice inv ON inv.id = r.returned_after_invoice_id
      WHERE r.legal_entity_id = $1 AND r.movement_type = 'SUPPLIER_RETURN' AND r.journal_id IS NOT NULL AND r.movement_date <= $2::date
+       AND NOT EXISTS (SELECT 1 FROM ap_credit_note_line cl JOIN ap_credit_note c ON c.id = cl.credit_note_id
+                        WHERE cl.goods_return_id = r.id AND c.status = 'POSTED' AND c.credit_date <= $2::date)
      ORDER BY r.movement_date, r.movement_number`,
     [entityId, asOf]
   )).rows as Array<{ id: string; movement_number: string; movement_date: string; item_code: string; quantity: string; value: string; receipt_number: string; invoice_number: string }>;
@@ -222,6 +311,8 @@ export async function reconcileGrni(db: Queryable, entityId: string, asOf: strin
        AND h.id NOT IN (SELECT journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND movement_type IN ('RECEIPT', 'SUPPLIER_RETURN') AND journal_id IS NOT NULL)
        AND h.id NOT IN (SELECT i.journal_id FROM ap_invoice i WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL
                           AND EXISTS (SELECT 1 FROM ap_invoice_line l2 WHERE l2.invoice_id = i.id AND l2.goods_receipt_id IS NOT NULL))
+       AND h.id NOT IN (SELECT c.journal_id FROM ap_credit_note c WHERE c.legal_entity_id = $1 AND c.journal_id IS NOT NULL
+                          AND EXISTS (SELECT 1 FROM ap_credit_note_line l3 WHERE l3.credit_note_id = c.id AND l3.goods_return_id IS NOT NULL))
      GROUP BY h.id
      ORDER BY h.accounting_date, h.journal_number`,
     [entityId, asOf, setup.grni_account_id]
@@ -280,6 +371,33 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
         [request.params.entityId, query.invoiceId ?? null]
       )).rows;
       return { receipts: rows, grniAccountId: setup?.grni_account_id ?? null };
+    }
+  );
+
+  // Goods sent back after an invoice, not yet on a supplier credit note: what a credit note on that invoice can name.
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/goods-returns/to-credit',
+    { preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
+    async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
+      const query = parseRequest(z.object({ invoiceId: z.string().uuid() }), request.query ?? {}, 'query');
+      const rows = (await pg.query(
+        `SELECT r.id, r.movement_number, r.movement_date::text AS movement_date, i.code AS item_code, i.name AS item_name,
+                r.quantity::text AS quantity, r.receipt_value::text AS value, m.movement_number AS receipt_number, il.unit_price::text AS invoice_unit_price
+         FROM inventory_movement r JOIN inventory_movement m ON m.id = r.reference_id JOIN item i ON i.id = r.item_id
+         LEFT JOIN ap_invoice_line il ON il.goods_receipt_id = m.id AND il.invoice_id = r.returned_after_invoice_id
+         WHERE r.legal_entity_id = $1 AND r.movement_type = 'SUPPLIER_RETURN' AND r.returned_after_invoice_id = $2
+           AND NOT EXISTS (SELECT 1 FROM ap_credit_note_line cl WHERE cl.goods_return_id = r.id)
+         ORDER BY r.movement_date, r.movement_number`,
+        [request.params.entityId, query.invoiceId]
+      )).rows;
+      const account = (await pg.query(
+        'SELECT a.id, a.code, a.name_en, a.name_ar FROM inventory_accounts i JOIN account a ON a.id = i.grni_account_id WHERE i.legal_entity_id = $1',
+        [request.params.entityId]
+      )).rows[0] as { id: string; code: string; name_en: string; name_ar: string | null } | undefined;
+      return {
+        returns: rows, grniAccountId: account?.id ?? null,
+        grniAccount: account ? { id: account.id, code: account.code, nameEn: account.name_en, nameAr: account.name_ar } : null,
+      };
     }
   );
 

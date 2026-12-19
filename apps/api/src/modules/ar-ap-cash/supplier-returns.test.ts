@@ -147,6 +147,52 @@ describe.skipIf(!integrationEnabled)('sending goods back to the supplier', () =>
     expect(left.body).toMatchObject({ code: 'return_exceeds_received', details: { remaining: '4' } });
   });
 
+  it('credits goods sent back after the invoice with a supplier credit note line naming the return, once', async () => {
+    const toCredit = (await call(app, 'GET', path(`goods-returns/to-credit?invoiceId=${invoiceId}`), { token: preparer })).body;
+    expect(toCredit.grniAccountId).toBe(acc.grni);
+    expect(toCredit.grniAccount).toEqual({ id: acc.grni, code: '2150', nameEn: '2150', nameAr: '2150' });
+    expect(toCredit.returns).toEqual([expect.objectContaining({ movement_number: 'SR-2', receipt_number: 'GRN-1', quantity: '2.000000', value: '10.0000' })]);
+    const sr2 = toCredit.returns[0].id as string;
+    const sr1 = (await data.owner.query(`SELECT id FROM inventory_movement WHERE movement_number = 'SR-1' AND legal_entity_id = $1`, [T.entityId])).rows[0].id;
+    const credit = (lines: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) => call(app, 'POST', path('ap-credit-notes'), {
+      token: preparer,
+      body: { invoiceId, creditNumber: `CN-${randomUUID().slice(0, 6)}`, creditDate: '2026-12-06', reason: 'Goods sent back', idempotencyKey: randomUUID(), lines, ...extra },
+    });
+    const code = async (lines: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) => (await credit(lines, extra)).body.code;
+    expect(await code([{ quantity: 2, unitPrice: 5, accountId: acc.grni }])).toBe('grni_line_needs_return');
+    expect(await code([{ quantity: 2, unitPrice: 5, accountId: acc.variance, goodsReturnId: sr2 }])).toBe('goods_return_wrong_account');
+    expect(await code([{ quantity: 1, unitPrice: 5, accountId: acc.grni, goodsReturnId: sr2 }])).toBe('goods_return_partial');
+    expect(await code([{ quantity: 2, unitPrice: 5, accountId: acc.grni, goodsReturnId: sr2 }], { creditDate: '2026-12-05' })).toBe('credit_before_return');
+    expect(await code([{ quantity: 4, unitPrice: 5, accountId: acc.grni, goodsReturnId: sr1 }])).toBe('goods_return_not_invoiced');
+    expect(await code([{ quantity: 2, unitPrice: 5, accountId: acc.grni, goodsReturnId: randomUUID() }])).toBe('goods_return_not_found');
+
+    // The supplier credits 6 a unit for goods that cost 5: GRNI cleared at 10, the 2 more to price variance.
+    const created = await credit([{ quantity: 2, unitPrice: 6, accountId: acc.grni, goodsReturnId: sr2 }], { creditNumber: 'CN-SR2' });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const again = await credit([{ quantity: 2, unitPrice: 6, accountId: acc.grni, goodsReturnId: sr2 }]);
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'goods_return_credited', details: { movement: 'SR-2', credit: 'CN-SR2' } });
+    expect((await call(app, 'GET', path(`goods-returns/to-credit?invoiceId=${invoiceId}`), { token: preparer })).body.returns).toEqual([]);
+    const detail = await call(app, 'GET', path(`ap-credit-notes/${created.body.id}`), { token: preparer });
+    expect(detail.body.lines[0]).toMatchObject({ goodsReturnId: sr2, goodsReturnNumber: 'SR-2' });
+
+    // A draft does not clear it yet.
+    expect((await reconcile('2026-12-31')).returnsAwaitingCredit).toHaveLength(1);
+    const posted = await call(app, 'POST', path(`ap-credit-notes/${created.body.id}/post`), { token: approver, body: {} });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+    const lines = (await data.owner.query(
+      `SELECT a.code, l.debit_func::text AS debit, l.credit_func::text AS credit FROM journal_line l JOIN account a ON a.id = l.account_id
+       WHERE l.journal_id = $1 ORDER BY l.line_number`, [posted.body.journalId]
+    )).rows;
+    expect(lines).toEqual([
+      { code: '2100', debit: '12.0000', credit: '0.0000' },
+      { code: '2150', debit: '0.0000', credit: '10.0000' },
+      { code: '5950', debit: '0.0000', credit: '2.0000' },
+    ]);
+    const now = await reconcile('2026-12-31');
+    expect(now).toMatchObject({ register: '80.0000', ledgerBalance: '80.0000', difference: '0.0000', otherEntries: [], unexplained: '0.0000', returnsAwaitingCredit: [] });
+  });
+
   it('refuses a return while a draft invoice holds the receipt, and a receipt sent back in full cannot be invoiced', async () => {
     const held = await draft([{ quantity: 10, unitPrice: 8, accountId: acc.grni, goodsReceiptId: moves['GRN-2'] }], { invoiceNumber: 'AP-DRAFT' });
     expect(held.status).toBe(201);

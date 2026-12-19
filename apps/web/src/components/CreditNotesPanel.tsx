@@ -10,7 +10,7 @@ import { amountString, formatAmount } from '../lib/amounts';
 import type { InvoiceDetail, Kind } from '../lib/ar-ap';
 import {
   canPostCreditNote, createCreditNote, creditNotePrintHref, creditNoteProblem, creditSplit, creditableAmount, creditNoteRequest, creditNoteTotal, deleteCreditNote, emptyCreditLine,
-  listCreditNotes, newCreditNoteForm, postCreditNote, type CreditNote, type CreditNoteForm, type CreditLineForm,
+  listCreditNotes, listReturnsToCredit, newCreditNoteForm, postCreditNote, returnCreditLine, type CreditNote, type CreditNoteForm, type CreditLineForm, type ReturnsToCredit,
 } from '../lib/credit-notes';
 import type { Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
@@ -47,6 +47,15 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reloads, setReloads] = useState(0);
+  const [toCredit, setToCredit] = useState<ReturnsToCredit>({ returns: [], grniAccountId: null });
+
+  // Supplier invoices: goods sent back after the invoice, waiting for this supplier's credit.
+  useEffect(() => {
+    if (kind !== 'ap') return;
+    let current = true;
+    listReturnsToCredit(token, entityId, invoice.id).then((r) => { if (current) setToCredit(r); }, () => { if (current) setToCredit({ returns: [], grniAccountId: null }); });
+    return () => { current = false; };
+  }, [token, entityId, kind, invoice.id, reloads]);
 
   useEffect(() => {
     let current = true;
@@ -60,7 +69,12 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   useEffect(() => { setForm(null); setError(''); setNotice(''); }, [invoice.id]);
 
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
-  const accountName = (id: string) => { const a = accounts.find((x) => x.id === id); return a ? accountLabel(a) : id; };
+  const accountName = (id: string) => {
+    const a = accounts.find((x) => x.id === id);
+    if (a) return accountLabel(a);
+    const g = toCredit.grniAccount;
+    return g && g.id === id ? `${g.code} ${locale === 'ar' && g.nameAr ? g.nameAr : g.nameEn}` : id;
+  };
   const creditableLeft = creditableAmount(invoice, notes ?? []);
   const creditable = notes !== null && (invoice.status === 'POSTED' || invoice.status === 'PAID') && Number(creditableLeft) > 0;
   const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }) : null;
@@ -194,6 +208,26 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
             <label htmlFor="cn-reason">{t('cn.reason')}</label>
             <textarea id="cn-reason" maxLength={2000} rows={2} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required />
           </div>
+          {kind === 'ap' && toCredit.grniAccountId && toCredit.returns.length > 0 && (
+            <div className="full-line">
+              <p className="muted">{t('cn.returnsIntro')}</p>
+              <ul>
+                {toCredit.returns.map((r) => (
+                  <li key={r.id}>
+                    {t('cn.returnRow', { movement: r.movement_number, date: r.movement_date, item: r.item_code, quantity: formatAmount(r.quantity, 0), receipt: r.receipt_number })}{' '}
+                    <button className="button secondary small" type="button" disabled={form.lines.some((l) => l.goodsReturnId === r.id)}
+                      onClick={() => setForm({
+                        ...form,
+                        // Replaces the untouched blank line the form starts with.
+                        lines: [...form.lines.filter((l) => l.goodsReturnId || l.unitPrice.trim() !== '' || l.description.trim() !== ''), returnCreditLine(r, toCredit.grniAccountId!)],
+                      })}>
+                      <Plus size={14} aria-hidden="true" /> {t('cn.creditReturn', { movement: r.movement_number })}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="table-wrap full-line">
             <table>
               <thead>
@@ -204,13 +238,14 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                   <tr key={i}>
                     <td><input aria-label={t('cn.lineDescription', { n: String(i + 1) })} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
                     <td>
-                      <select aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
+                      {l.goodsReturnNumber && <div className="muted">{t('cn.creditsReturn', { movement: l.goodsReturnNumber })}</div>}
+                      <select aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} disabled={!!l.goodsReturnId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
                         <option value="">{t('cn.chooseAccount')}</option>
                         {l.accountId && !accounts.some((a) => a.id === l.accountId) && <option value={l.accountId}>{accountName(l.accountId)}</option>}
                         {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                       </select>
                     </td>
-                    <td><input className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
+                    <td><input className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} readOnly={!!l.goodsReturnId} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
                     <td><input className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
                     <td><input className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
                     <td>
