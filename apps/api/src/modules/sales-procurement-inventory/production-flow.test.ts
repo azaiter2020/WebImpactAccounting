@@ -185,6 +185,14 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
     expect(rec.body.stockValue).toBe('402.0000');
   });
 
+  it('lists work in progress among the subledgers the period close checks', async () => {
+    const checklist = await call(app, 'GET', `/periods/${T.periodId}/checklist`, { token: token.admin! });
+    expect(checklist.status).toBe(200);
+    const subledgers = checklist.body.steps[0].subledgers as Array<{ key: string; agrees: boolean; subledger: string }>;
+    expect(subledgers.map((x) => x.key)).toContain('wip');
+    expect(subledgers.find((x) => x.key === 'wip')).toMatchObject({ subledger: '0.0000', agrees: true });
+  });
+
   it('cancels an order that holds nothing', async () => {
     const order = await call(app, 'POST', path('production-orders'), {
       token: token.production!,

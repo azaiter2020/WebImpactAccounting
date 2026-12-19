@@ -268,11 +268,11 @@ export type ChecklistStep = {
   }>;
 };
 
-export type SubledgerKey = 'ar' | 'ap' | 'inventory' | 'grni' | 'asset_cost' | 'asset_depreciation' | 'payroll';
+export type SubledgerKey = 'ar' | 'ap' | 'inventory' | 'grni' | 'asset_cost' | 'asset_depreciation' | 'payroll' | 'wip';
 
 /** Where each subledger's own reconciliation is shown. */
 export const SUBLEDGER_SCREEN: Record<SubledgerKey, string> = {
-  ar: '/cash', ap: '/cash', inventory: '/inventory', grni: '/inventory', asset_cost: '/phase4', asset_depreciation: '/phase4', payroll: '/phase4',
+  ar: '/cash', ap: '/cash', inventory: '/inventory', grni: '/inventory', asset_cost: '/phase4', asset_depreciation: '/phase4', payroll: '/phase4', wip: '/manufacturing',
 };
 
 export type Checklist = {

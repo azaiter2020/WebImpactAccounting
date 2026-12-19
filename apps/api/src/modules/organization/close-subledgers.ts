@@ -4,6 +4,7 @@ import { reconcileGrni } from '../ar-ap-cash/goods-receipt-matching.js';
 import { reconcileAssets } from '../assets-tax-payroll-projects/asset-reconciliation.js';
 import { reconcilePayroll } from '../assets-tax-payroll-projects/payroll.js';
 import { reconcileInventory } from '../sales-procurement-inventory/inventory-valuation.js';
+import { reconcileWip } from '../sales-procurement-inventory/production-routes.js';
 
 /**
  * For the period close: every subledger against its control accounts at the
@@ -11,12 +12,13 @@ import { reconcileInventory } from '../sales-procurement-inventory/inventory-val
  * A subledger agrees when nothing is unexplained: what its documents say
  * matches their journals. Entries posted straight to a control account
  * (opening balances, settling deductions with the authorities) explain a
- * difference, and are counted so the reviewer sees them.
+ * difference, and are counted so the reviewer sees them. Work in progress is
+ * listed only once the company has set its work in progress account.
  */
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 
-export const SUBLEDGER_KEYS = ['ar', 'ap', 'inventory', 'grni', 'asset_cost', 'asset_depreciation', 'payroll'] as const;
+export const SUBLEDGER_KEYS = ['ar', 'ap', 'inventory', 'grni', 'asset_cost', 'asset_depreciation', 'payroll', 'wip'] as const;
 export type SubledgerKey = (typeof SUBLEDGER_KEYS)[number];
 
 export type SubledgerAgreement = {
@@ -37,12 +39,13 @@ const row = (key: SubledgerKey, side: { ledgerBalance: string; difference: strin
 });
 
 export async function subledgersReconciled(db: Queryable, entityId: string, asOf: string): Promise<SubledgerAgreement[]> {
-  const [arAp, inventory, grni, assets, payroll] = await Promise.all([
+  const [arAp, inventory, grni, assets, payroll, wip] = await Promise.all([
     reconcileReceivablesAndPayables(db, entityId, asOf),
     reconcileInventory(db, entityId, asOf),
     reconcileGrni(db, entityId, asOf),
     reconcileAssets(db, entityId, asOf),
     reconcilePayroll(db, entityId, asOf),
+    reconcileWip(db as Parameters<typeof reconcileWip>[0], entityId, asOf),
   ]);
   return [
     row('ar', arAp.ar, arAp.ar.openBalance),
@@ -52,5 +55,6 @@ export async function subledgersReconciled(db: Queryable, entityId: string, asOf
     row('asset_cost', assets.cost, assets.cost.register),
     row('asset_depreciation', assets.accumulated, assets.accumulated.register),
     row('payroll', payroll, payroll.register),
+    ...(wip.accountId ? [row('wip', { ...wip, ledgerBalance: wip.ledger }, wip.register)] : []),
   ];
 }
