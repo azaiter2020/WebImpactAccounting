@@ -226,6 +226,11 @@ export type ChecklistStep = {
     code: string; name: string; statementId: string | null; statementDate: string | null;
     unmatchedLines: number; difference: string | null; reconciled: boolean;
   }>;
+  /** FX revaluation only: foreign currencies held on revalued accounts, and the period's latest run. */
+  fx?: {
+    hasPolicy: boolean; currencies: string[]; pending: boolean; settled: boolean;
+    run: { journalNumber: string | null; journalStatus: string | null; totalGain: string; totalLoss: string; revaluationDate: string } | null;
+  };
   /** Depreciation only: what the system checked. */
   depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */

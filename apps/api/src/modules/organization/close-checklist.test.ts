@@ -182,6 +182,52 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect((await sign('SUBLEDGER_RECONCILIATION', { status: 'PENDING' })).status).toBe(200);
   });
 
+  it('signs FX revaluation off only when foreign balances are revalued and the journal posted', async () => {
+    const step = async () => (await checklist()).body.steps[4];
+    expect((await step())).toMatchObject({ code: 'FX_REVALUATION', fx: { hasPolicy: false, currencies: [], run: null, pending: false, settled: true } });
+
+    // A euro balance on an account marked for revaluation.
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'FX') RETURNING id`, [T.entityId])).rows[0].id;
+    const [euros, equity] = await Promise.all([['1130', 'ASSET', 'DEBIT', true], ['3000', 'EQUITY', 'CREDIT', false]].map(async ([code, type, normal, fx]) => (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from, fx_revaluation)
+       VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01', $5) RETURNING id`, [coa, code, type, normal, fx])).rows[0].id));
+    const posted = await data.journal(T, author, 'POSTED');
+    await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [posted]);
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 1, $2, 100, 110, 0, 'EUR', 1.1)`, [posted, euros]);
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 2, $2, 0, 110, 'USD', 1)`, [posted, equity]);
+    expect((await step()).fx).toMatchObject({ currencies: ['EUR'], run: null, settled: false });
+    expect((await sign('FX_REVALUATION', { status: 'DONE' })).body).toMatchObject({ code: 'fx_not_revalued', details: { currencies: 'EUR' } });
+
+    const run = async (journalStatus: string) => {
+      const journal = await data.journal(T, author, journalStatus);
+      const number = (await data.owner.query('SELECT journal_number FROM journal_header WHERE id = $1', [journal])).rows[0].journal_number;
+      await data.owner.query(
+        `INSERT INTO fx_revaluation_run (tenant_id, legal_entity_id, period_id, revaluation_date, journal_id, rate_type, official_rates_only,
+           approval_reference, total_gain, idempotency_key, created_by)
+         VALUES ($1, $2, $3, '2026-12-31', $4, 'CLOSING', false, 'Board 2026-01', 5, $5, $6)`,
+        [T.tenantId, T.entityId, T.periodId, journal, randomUUID(), author]);
+      return number as string;
+    };
+    // Run, but its journal not posted yet.
+    const draft = await run('DRAFT');
+    expect((await step()).fx).toMatchObject({ pending: true, settled: false, run: { journalNumber: draft, journalStatus: 'DRAFT', totalGain: '5.0000' } });
+    expect((await sign('FX_REVALUATION', { status: 'DONE' })).body).toMatchObject({ code: 'fx_revaluation_unposted', details: { journal: draft } });
+
+    // A later run, posted: done.
+    await new Promise((r) => setTimeout(r, 20));
+    const done = await run('POSTED');
+    expect((await step()).fx).toMatchObject({ pending: false, settled: true, run: { journalNumber: done, journalStatus: 'POSTED' } });
+    expect((await sign('FX_REVALUATION', { status: 'DONE' })).body.steps[4]).toMatchObject({ status: 'DONE' });
+    // Back to how the earlier test left it.
+    expect((await sign('FX_REVALUATION', { status: 'NOT_APPLICABLE', note: 'Single currency' })).status).toBe(200);
+    await data.owner.query('DELETE FROM fx_revaluation_run WHERE legal_entity_id = $1', [T.entityId]);
+    await data.owner.query(`UPDATE journal_header SET status = 'CANCELLED' WHERE journal_number = $1`, [draft]);
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,

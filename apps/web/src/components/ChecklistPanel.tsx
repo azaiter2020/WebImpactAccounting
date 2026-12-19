@@ -83,6 +83,24 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     })}
                   </ul>
                 )}
+                {step.fx && (
+                  <ul className="step-facts">
+                    {step.fx.currencies.length === 0
+                      ? <li className="fact-ok">{t('chk.fx.nothing')}</li>
+                      : <li>{t('chk.fx.currencies', { currencies: step.fx.currencies.join(', ') })}</li>}
+                    {step.fx.run && (
+                      <li className={step.fx.pending ? 'fact-open' : 'fact-ok'}>
+                        {step.fx.pending ? t('chk.fx.pending', { journal: step.fx.run.journalNumber ?? '' })
+                          : step.fx.run.journalNumber === null ? t('chk.fx.empty')
+                          : t('chk.fx.posted', { journal: step.fx.run.journalNumber, gain: formatAmount(step.fx.run.totalGain), loss: formatAmount(step.fx.run.totalLoss) })}
+                        {' '}<bdi>{step.fx.run.revaluationDate}</bdi>
+                      </li>
+                    )}
+                    {!step.fx.settled && !step.fx.pending && (
+                      <li className="fact-open">{t(step.fx.hasPolicy ? 'chk.fx.notRun' : 'chk.fx.noPolicy')}{' '}<Link href="/fx-revaluation">{t('chk.fx.open')}</Link></li>
+                    )}
+                  </ul>
+                )}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

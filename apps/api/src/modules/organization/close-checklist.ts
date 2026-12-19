@@ -4,6 +4,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { refusal, refusalOf } from '../../utils/refusal.js';
 import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap-cash/bank-reconciliation.js';
 import { SUBLEDGER_KEYS, subledgersReconciled, type SubledgerAgreement } from './close-subledgers.js';
+import { fxRevaluationFacts, type FxRevaluationFacts } from './close-fx.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -20,6 +21,8 @@ import { SUBLEDGER_KEYS, subledgersReconciled, type SubledgerAgreement } from '.
  * (NOT_APPLICABLE, with the reason, stays open to the user). Subledger
  * reconciliation shows every subledger against its control accounts at the
  * period's end, and can be signed DONE only when none has anything unexplained.
+ * FX revaluation shows the foreign currencies held on revalued accounts and the
+ * period's run; DONE needs its journal posted, or nothing foreign to revalue.
  */
 
 export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
@@ -66,6 +69,13 @@ const StepSchema = z.object({
   })).optional(),
   /** Depreciation only: the facts the system checked, so a client can word the note in its language. */
   depreciation: z.object({ hasRun: z.boolean(), runAt: z.string().nullable(), assetsInService: z.number() }).optional(),
+  /** FX revaluation only: foreign currencies to revalue and the period's latest run. */
+  fx: z.object({
+    hasPolicy: z.boolean(), currencies: z.array(z.string()), pending: z.boolean(), settled: z.boolean(),
+    run: z.object({
+      journalNumber: z.string().nullable(), journalStatus: z.string().nullable(), totalGain: z.string(), totalLoss: z.string(), revaluationDate: z.string(),
+    }).nullable(),
+  }).optional(),
   /** Subledger reconciliation only: each subledger against its control accounts at the period's end. */
   subledgers: z.array(z.object({
     key: z.enum(SUBLEDGER_KEYS), subledger: z.string(), ledger: z.string(), difference: z.string(),
@@ -105,7 +115,8 @@ export function buildChecklist(
   signOffs: SignOff[],
   depreciation: DepreciationFacts,
   bankAccounts: BankAccountReconciliation[] = [],
-  subledgers: SubledgerAgreement[] = []
+  subledgers: SubledgerAgreement[] = [],
+  fx: FxRevaluationFacts | null = null
 ): Checklist {
   const byCode = new Map(signOffs.map((s) => [s.step_code, s]));
   const steps = CHECKLIST_STEPS.map((step, i) => {
@@ -114,6 +125,7 @@ export function buildChecklist(
       ...(step.code === 'BANK_RECONCILIATION' ? { bankAccounts } : {}),
       ...(step.code === 'SUBLEDGER_RECONCILIATION' ? { subledgers } : {}),
       ...(step.code === 'DEPRECIATION' ? { depreciation } : {}),
+      ...(step.code === 'FX_REVALUATION' && fx ? { fx } : {}),
     };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {
@@ -158,7 +170,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
   );
   if (period.rows.length === 0) return null;
   const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
-  const [signOffs, depreciation, bank, subledgers] = await Promise.all([
+  const [signOffs, depreciation, bank, subledgers, fx] = await Promise.all([
     db.query(
       `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
@@ -172,13 +184,14 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
     ),
     bankAccountsReconciled(db, entityId, startDate, endDate),
     subledgersReconciled(db, entityId, endDate),
+    fxRevaluationFacts(db, entityId, periodId, endDate),
   ]);
   const facts = depreciation.rows[0];
   return buildChecklist({ id, state }, signOffs.rows, {
     hasRun: facts.run_at !== null,
     runAt: facts.run_at === null ? null : new Date(facts.run_at).toISOString(),
     assetsInService: facts.assets,
-  }, bank, subledgers);
+  }, bank, subledgers, fx);
 }
 
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });
@@ -228,6 +241,18 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
           const subledgers = off.map((x) => x.key).join(', ');
           return { status: 409, ...refusal('subledger_not_reconciled',
             `Documents and their journals disagree at the period end in: ${subledgers}. See each subledger's reconciliation`, { subledgers }) };
+        }
+      }
+      if (step === 'FX_REVALUATION' && status === 'DONE') {
+        const fx = await fxRevaluationFacts(client, entityId, id, endDate);
+        if (fx.pending) {
+          return { status: 409, ...refusal('fx_revaluation_unposted',
+            `Revaluation journal ${fx.run?.journalNumber} is not posted yet: post or cancel it first`, { journal: fx.run?.journalNumber ?? '' }) };
+        }
+        if (!fx.settled) {
+          const currencies = fx.currencies.join(', ');
+          return { status: 409, ...refusal('fx_not_revalued',
+            `Balances in ${currencies} are not revalued for this period: run the revaluation, or mark the step not applicable with the reason`, { currencies }) };
         }
       }
       if (step === 'BANK_RECONCILIATION' && status === 'DONE') {

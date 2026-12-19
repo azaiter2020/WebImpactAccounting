@@ -4183,6 +4183,16 @@ const en = {
   'chk.dep.run': 'Depreciation has been run for this period.',
   'chk.dep.none': 'No active asset is in service by the end of the period.',
   'chk.dep.waiting': '{count} active assets in service; no depreciation run for this period yet.',
+  'chk.fx.nothing': 'No foreign-currency balance on the accounts marked for revaluation.',
+  'chk.fx.currencies': 'Foreign currencies held on revalued accounts: {currencies}',
+  'chk.fx.posted': 'Revalued, journal {journal} posted: gain {gain}, loss {loss}, as of',
+  'chk.fx.empty': 'Revalued, nothing to book, as of',
+  'chk.fx.pending': 'Revaluation journal {journal} is not posted yet; run as of',
+  'chk.fx.notRun': 'Not revalued for this period.',
+  'chk.fx.noPolicy': 'No FX revaluation policy is recorded for this company.',
+  'chk.fx.open': 'Open FX revaluation',
+  'err.fx_revaluation_unposted': 'Revaluation journal {journal} is not posted yet: post or cancel it first.',
+  'err.fx_not_revalued': 'Balances in {currencies} are not revalued for this period: run the revaluation, or mark the step not applicable with the reason.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8323,6 +8333,16 @@ const ar: Record<MessageKey, string> = {
   'chk.dep.run': 'احتُسب الاستهلاك لهذه الفترة.',
   'chk.dep.none': 'لا يوجد أصل فعّال في الخدمة حتى نهاية الفترة.',
   'chk.dep.waiting': 'أصول فعّالة في الخدمة: {count}؛ ولم يُحتسب الاستهلاك لهذه الفترة بعد.',
+  'chk.fx.nothing': 'لا أرصدة بعملات أجنبية في الحسابات المحددة لإعادة التقييم.',
+  'chk.fx.currencies': 'العملات الأجنبية في الحسابات المعاد تقييمها: {currencies}',
+  'chk.fx.posted': 'أعيد التقييم ورُحّل القيد {journal}: ربح {gain}، خسارة {loss}، بتاريخ',
+  'chk.fx.empty': 'أعيد التقييم ولا شيء للتسجيل، بتاريخ',
+  'chk.fx.pending': 'قيد إعادة التقييم {journal} لم يُرحَّل بعد؛ التشغيل بتاريخ',
+  'chk.fx.notRun': 'لم يُعَد التقييم لهذه الفترة.',
+  'chk.fx.noPolicy': 'لا توجد سياسة مسجلة لإعادة تقييم العملات لهذه الشركة.',
+  'chk.fx.open': 'فتح إعادة تقييم العملات',
+  'err.fx_revaluation_unposted': 'قيد إعادة التقييم {journal} لم يُرحَّل بعد: رحّله أو ألغِه أولاً.',
+  'err.fx_not_revalued': 'الأرصدة بعملة {currencies} لم يُعَد تقييمها لهذه الفترة: شغّل إعادة التقييم، أو اجعل الخطوة غير منطبقة مع ذكر السبب.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
