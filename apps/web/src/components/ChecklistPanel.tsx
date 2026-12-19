@@ -178,6 +178,28 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     </ul>
                   );
                 })()}
+                {step.accruals && (() => {
+                  const acc = step.accruals;
+                  return (
+                    <ul className="step-facts">
+                      {acc.receivedNotInvoiced === 0 ? <li>{t('chk.acc.receivedNone')}</li> : (
+                        <li>
+                          {t('chk.acc.received', { count: acc.receivedNotInvoiced, amount: formatAmount(acc.receivedValue) })}
+                          {' '}<Link href="/inventory">{t('chk.acc.grni')}</Link>
+                        </li>
+                      )}
+                      {acc.deliveredNotInvoiced === 0 ? <li className="fact-ok">{t('chk.acc.deliveredNone')}</li> : (
+                        <li className="fact-open">
+                          {t('chk.acc.delivered', { count: acc.deliveredNotInvoiced, amount: formatAmount(acc.deliveredValue) })}{' '}
+                          <bdi>{acc.deliveredOrders.join(', ')}</bdi>
+                          {acc.deliveredOrderCount > acc.deliveredOrders.length && <>{' '}{t('chk.inv.more', { count: acc.deliveredOrderCount - acc.deliveredOrders.length })}</>}
+                          {' '}<Link href="/ar/orders">{t('chk.acc.orders')}</Link>
+                        </li>
+                      )}
+                      <li className="muted">{t('chk.acc.judge')}</li>
+                    </ul>
+                  );
+                })()}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

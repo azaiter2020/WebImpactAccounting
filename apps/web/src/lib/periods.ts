@@ -249,6 +249,11 @@ export type ChecklistStep = {
     counts: number; countsWithDifference: number; countValueChange: string;
     notCounted: string[]; notCountedCount: number;
   };
+  /** Accruals only: goods received and goods delivered by the period end but not invoiced. */
+  accruals?: {
+    receivedNotInvoiced: number; receivedValue: string;
+    deliveredNotInvoiced: number; deliveredValue: string; deliveredOrders: string[]; deliveredOrderCount: number;
+  };
   /** Depreciation only: what the system checked. */
   depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */

@@ -8,6 +8,7 @@ import { fxRevaluationFacts, type FxRevaluationFacts } from './close-fx.js';
 import { trialBalanceFacts, type TrialBalanceFacts } from './close-trial-balance.js';
 import { statementFacts, type StatementFacts } from './close-statements.js';
 import { inventoryFacts, type InventoryFacts } from './close-inventory.js';
+import { accrualFacts, type AccrualFacts } from './close-accruals.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -35,6 +36,8 @@ import { inventoryFacts, type InventoryFacts } from './close-inventory.js';
  * Inventory valuation shows the stock value against the inventory accounts,
  * the counts recorded in the period and the items in stock no count covered;
  * DONE needs the valuation all posted (uncounted items are the reviewer's call).
+ * Accruals shows the cut-off: goods received not invoiced (accrued) and goods
+ * delivered not invoiced; both are for the accountant to judge.
  */
 
 export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
@@ -106,6 +109,11 @@ const StepSchema = z.object({
     counts: z.number(), countsWithDifference: z.number(), countValueChange: z.string(),
     notCounted: z.array(z.string()), notCountedCount: z.number(),
   }).optional(),
+  /** Accruals only: goods received and goods delivered by the period end but not invoiced. */
+  accruals: z.object({
+    receivedNotInvoiced: z.number(), receivedValue: z.string(),
+    deliveredNotInvoiced: z.number(), deliveredValue: z.string(), deliveredOrders: z.array(z.string()), deliveredOrderCount: z.number(),
+  }).optional(),
   /** Subledger reconciliation only: each subledger against its control accounts at the period's end. */
   subledgers: z.array(z.object({
     key: z.enum(SUBLEDGER_KEYS), subledger: z.string(), ledger: z.string(), difference: z.string(),
@@ -149,7 +157,8 @@ export function buildChecklist(
   fx: FxRevaluationFacts | null = null,
   trialBalance: TrialBalanceFacts | null = null,
   statements: StatementFacts | null = null,
-  inventory: InventoryFacts | null = null
+  inventory: InventoryFacts | null = null,
+  accruals: AccrualFacts | null = null
 ): Checklist {
   const byCode = new Map(signOffs.map((s) => [s.step_code, s]));
   const steps = CHECKLIST_STEPS.map((step, i) => {
@@ -162,6 +171,7 @@ export function buildChecklist(
       ...(step.code === 'TRIAL_BALANCE_REVIEW' && trialBalance ? { trialBalance } : {}),
       ...(step.code === 'STATEMENT_PREVIEW' && statements ? { statements } : {}),
       ...(step.code === 'INVENTORY_VALUATION' && inventory ? { inventory } : {}),
+      ...(step.code === 'ACCRUALS' && accruals ? { accruals } : {}),
     };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {
@@ -206,7 +216,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
   );
   if (period.rows.length === 0) return null;
   const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
-  const [signOffs, depreciation, bank, subledgers, fx, trialBalance, statements, inventory] = await Promise.all([
+  const [signOffs, depreciation, bank, subledgers, fx, trialBalance, statements, inventory, accruals] = await Promise.all([
     db.query(
       `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
@@ -224,13 +234,14 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
     trialBalanceFacts(db, entityId, periodId, endDate),
     statementFacts(db, entityId, startDate, endDate),
     inventoryFacts(db, entityId, startDate, endDate),
+    accrualFacts(db, entityId, endDate),
   ]);
   const facts = depreciation.rows[0];
   return buildChecklist({ id, state }, signOffs.rows, {
     hasRun: facts.run_at !== null,
     runAt: facts.run_at === null ? null : new Date(facts.run_at).toISOString(),
     assetsInService: facts.assets,
-  }, bank, subledgers, fx, trialBalance, statements, inventory);
+  }, bank, subledgers, fx, trialBalance, statements, inventory, accruals);
 }
 
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });

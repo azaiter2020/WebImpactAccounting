@@ -372,6 +372,49 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     await sign('INVENTORY_VALUATION', { status: 'PENDING' });
   });
 
+  it('shows the accruals cut-off: goods delivered and received but not invoiced', async () => {
+    const step = async () => (await checklist()).body.steps[5];
+    expect((await step()).accruals).toEqual({
+      receivedNotInvoiced: 0, receivedValue: '0.0000', deliveredNotInvoiced: 0, deliveredValue: '0.0000', deliveredOrders: [], deliveredOrderCount: 0,
+    });
+    const customer = (await data.owner.query(`SELECT id FROM customer WHERE legal_entity_id = $1 AND code = 'SL-C'`, [T.entityId])).rows[0].id;
+    const item = (await data.owner.query(`SELECT id FROM item WHERE legal_entity_id = $1 AND code = 'CL-A'`, [T.entityId])).rows[0].id;
+    const order = (await data.owner.query(
+      `INSERT INTO sales_order (tenant_id, legal_entity_id, customer_id, order_number, order_date, currency, idempotency_key, created_by)
+       VALUES ($1, $2, $3, 'SO-CL-1', '2026-12-05', 'USD', 'SO-CL-1', $4) RETURNING id`, [T.tenantId, T.entityId, customer, author])).rows[0].id;
+    const line = (await data.owner.query(
+      `INSERT INTO sales_order_line (order_id, line_number, item_id, quantity, unit_price, line_total) VALUES ($1, 1, $2, 5, 12.5, 62.5) RETURNING id`,
+      [order, item])).rows[0].id;
+    // Three delivered in December (no value moved: this test is about the order, not the stock); one in January does not count.
+    const issue = (date: string, quantity: number) => data.owner.query(
+      `INSERT INTO inventory_movement (tenant_id, legal_entity_id, movement_number, movement_date, movement_type, item_id, quantity,
+         reference_type, reference_id, idempotency_key, created_by)
+       VALUES ($1, $2, $3, $4, 'ISSUE', $5, $6, 'sales_order_line', $7, $3, $8)`,
+      [T.tenantId, T.entityId, `CL-D-${randomUUID().slice(0, 8)}`, date, item, quantity, line, author]);
+    await issue('2026-12-12', 3);
+    await issue('2027-01-03', 1);
+    expect((await step()).accruals).toMatchObject({ deliveredNotInvoiced: 1, deliveredValue: '37.5000', deliveredOrders: ['SO-CL-1'], deliveredOrderCount: 1 });
+
+    // Two billed by an invoice of the period (paid, so the receivables stay as they were); a draft bills nothing yet.
+    const invoice = async (number: string, status: string, quantity: number) => {
+      const id = (await data.owner.query(
+        `INSERT INTO ar_invoice (tenant_id, legal_entity_id, customer_id, invoice_number, invoice_date, due_date, currency, total_amount, paid_amount, status, idempotency_key, created_by)
+         VALUES ($1, $2, $3, $4, '2026-12-20', '2026-12-31', 'USD', $5, $6, $7, $4, $8) RETURNING id`,
+        [T.tenantId, T.entityId, customer, number, quantity * 12.5, status === 'PAID' ? quantity * 12.5 : 0, status, author])).rows[0].id;
+      await data.owner.query(
+        `INSERT INTO ar_invoice_line (invoice_id, line_number, quantity, unit_price, line_total, revenue_account_id, sales_order_line_id)
+         VALUES ($1, 1, $2, 12.5, $3, (SELECT a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+                                       WHERE c.legal_entity_id = $4 AND a.code = '4000'), $5)`,
+        [id, quantity, quantity * 12.5, T.entityId, line]);
+    };
+    await invoice('INV-CL-1', 'PAID', 2);
+    await invoice('INV-CL-2', 'DRAFT', 1);
+    expect((await step()).accruals).toMatchObject({ deliveredNotInvoiced: 1, deliveredValue: '12.5000' });
+    // For the accountant to judge: the step is signed off as before.
+    expect((await sign('ACCRUALS', { status: 'DONE' })).body.steps[5]).toMatchObject({ status: 'DONE' });
+    await sign('ACCRUALS', { status: 'PENDING' });
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,
