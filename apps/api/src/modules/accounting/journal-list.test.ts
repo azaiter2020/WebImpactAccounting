@@ -81,7 +81,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/journals', () => {
     const res = await call(app, 'GET', `/entities/${T.entityId}/journals?accountId=${bank}`, { token });
     expect(res.status).toBe(200);
     expect(res.body.journals).toHaveLength(1);
-    expect(res.body.journals[0]).toMatchObject({ totalDebitFunc: 40, totalCreditFunc: 40 });
+    expect(res.body.journals[0]).toMatchObject({ totalDebitFunc: "40.0000", totalCreditFunc: "40.0000" });
   });
 
   it('gives the source in the detail', async () => {

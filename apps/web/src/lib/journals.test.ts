@@ -12,16 +12,16 @@ const reply = (status: number, body?: unknown) =>
 
 const journal = (over: Partial<Journal> = {}): Journal => ({
   id: 'j1', journalNumber: 'JE-000001', accountingDate: '2026-12-07', documentDate: '2026-12-07', periodId: 'p1',
-  transactionCurrency: 'USD', exchangeRate: 1, functionalCurrency: 'USD', description: 'Rent', status: 'DRAFT', source: 'MANUAL',
+  transactionCurrency: 'USD', exchangeRate: '1.00000000', functionalCurrency: 'USD', description: 'Rent', status: 'DRAFT', source: 'MANUAL',
   createdBy: 'maker', createdAt: '2026-12-07T10:00:00Z', submittedBy: null, submittedAt: null, approvedBy: null, approvedAt: null,
   postedBy: null, postedAt: null, reversedAt: null, reversalJournalId: null, reversalReason: null, reversesJournalId: null,
   rejectedBy: null, rejectedAt: null, rejectionReason: null, cancelledAt: null, cancellationReason: null, lastEditedBy: null,
   lastEditedAt: null, version: 3,
   lines: [
     { id: 'l1', lineNumber: 1, accountId: 'a1', accountCode: '6000', accountNameEn: 'Rent', debitTxn: null, creditTxn: null,
-      debitFunc: 1250.5, creditFunc: 0, currency: 'USD', exchangeRate: 1, description: 'Rent' },
+      debitFunc: '1250.5000', creditFunc: '0.0000', currency: 'USD', exchangeRate: '1.00000000', description: 'Rent' },
     { id: 'l2', lineNumber: 2, accountId: 'a2', accountCode: '1000', accountNameEn: 'Cash', debitTxn: null, creditTxn: null,
-      debitFunc: 0, creditFunc: 1250.5, currency: 'USD', exchangeRate: 1, description: 'Paid' },
+      debitFunc: '0.0000', creditFunc: '1250.5000', currency: 'USD', exchangeRate: '1.00000000', description: 'Paid' },
   ],
   ...over,
 });
@@ -154,10 +154,10 @@ describe('the journal form', () => {
 
   it('loads a foreign journal with its foreign amounts, and its own-currency lines as such', () => {
     const j = journal({
-      transactionCurrency: 'EUR', exchangeRate: 1.15,
+      transactionCurrency: 'EUR', exchangeRate: '1.15000000',
       lines: [
-        { ...journal().lines[0]!, currency: 'EUR', exchangeRate: 1.15, debitTxn: 1000, debitFunc: 1150 },
-        { ...journal().lines[1]!, currency: 'USD', exchangeRate: 1, creditFunc: 1150 },
+        { ...journal().lines[0]!, currency: 'EUR', exchangeRate: '1.15000000', debitTxn: '1000.000000', debitFunc: '1150.0000' },
+        { ...journal().lines[1]!, currency: 'USD', exchangeRate: '1.00000000', creditFunc: '1150.0000' },
       ],
     });
     expect(editableHere(j)).toBe(true);
@@ -169,8 +169,8 @@ describe('the journal form', () => {
   it('edits here only lines in the journal currency at its rate, or the entity currency at 1', () => {
     expect(editableHere(journal())).toBe(true);
     const line = journal().lines[0]!;
-    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: 1.15, lines: [{ ...line, currency: 'EUR', exchangeRate: 1.2 }] }))).toBe(false);
-    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: 1.15, lines: [{ ...line, currency: 'GBP', exchangeRate: 1.15 }] }))).toBe(false);
+    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: '1.15', lines: [{ ...line, currency: 'EUR', exchangeRate: '1.2' }] }))).toBe(false);
+    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: '1.15', lines: [{ ...line, currency: 'GBP', exchangeRate: '1.15' }] }))).toBe(false);
   });
 
   it('accepts a balanced journal, to the ten-thousandth', () => {
@@ -218,24 +218,29 @@ describe('the journal form', () => {
     expect(journalFormProblem(eur([['a', '0.0001', ''], ['b', '', '0.0001']], '0.1'), 'USD')).toMatch(/less than 0.0001 USD/);
   });
 
+  it('sends a large amount with every digit (decimal strings, gap G-14)', () => {
+    const body = journalRequest(form([['a', '123,456,789,012,345.1234', ''], ['b', '', '123456789012345.1234']]), 'USD');
+    expect(body.lines.map((l) => l.debitFunc ?? l.creditFunc)).toEqual(['123456789012345.1234', '123456789012345.1234']);
+  });
+
   it('builds the request in the entity currency, lines describing themselves or the journal', () => {
     const f = form([['a', '1,000.25', ''], ['b', '', '1000.25']]);
     f.lines[0]!.description = ' Office rent ';
     expect(journalRequest(f, 'USD')).toEqual({
-      accountingDate: '2026-12-08', transactionCurrency: 'USD', exchangeRate: 1, description: 'Accrual',
+      accountingDate: '2026-12-08', transactionCurrency: 'USD', exchangeRate: '1', description: 'Accrual',
       lines: [
-        { accountId: 'a', debitFunc: 1000.25, currency: 'USD', exchangeRate: 1, description: 'Office rent' },
-        { accountId: 'b', creditFunc: 1000.25, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
+        { accountId: 'a', debitFunc: '1000.25', currency: 'USD', exchangeRate: '1', description: 'Office rent' },
+        { accountId: 'b', creditFunc: '1000.25', currency: 'USD', exchangeRate: '1', description: 'Accrual' },
       ],
     });
   });
 
   it('builds a foreign request with both amounts on foreign lines and rate 1 on own-currency lines', () => {
     expect(journalRequest(eur([['bank', '1000', ''], ['rev', '', '1150', true]], '1.150'), 'USD')).toEqual({
-      accountingDate: '2026-12-08', transactionCurrency: 'EUR', exchangeRate: 1.15, description: 'Accrual',
+      accountingDate: '2026-12-08', transactionCurrency: 'EUR', exchangeRate: '1.15', description: 'Accrual',
       lines: [
-        { accountId: 'bank', debitTxn: 1000, debitFunc: 1150, currency: 'EUR', exchangeRate: 1.15, description: 'Accrual' },
-        { accountId: 'rev', creditFunc: 1150, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
+        { accountId: 'bank', debitTxn: '1000', debitFunc: '1150', currency: 'EUR', exchangeRate: '1.15', description: 'Accrual' },
+        { accountId: 'rev', creditFunc: '1150', currency: 'USD', exchangeRate: '1', description: 'Accrual' },
       ],
     });
   });
@@ -253,7 +258,7 @@ describe('the journal form', () => {
     const lines = journalRequest(f, 'USD').lines;
     expect(lines[0]).toMatchObject({ branchId: 'br1', costCenterId: 'cc1' });
     expect(lines[0]).not.toHaveProperty('departmentId');
-    expect(lines[1]).toEqual({ accountId: 'a2', creditFunc: 1250.5, currency: 'USD', exchangeRate: 1, description: 'Paid', profitCenterId: 'pc1' });
+    expect(lines[1]).toEqual({ accountId: 'a2', creditFunc: '1250.5', currency: 'USD', exchangeRate: '1', description: 'Paid', profitCenterId: 'pc1' });
   });
 });
 

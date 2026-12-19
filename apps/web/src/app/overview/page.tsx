@@ -19,6 +19,7 @@ import { screenLabel } from '../../lib/navigation';
 import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from '../../lib/overview';
 import { listPeriods, localToday, periodLabel, unposted, type Period } from '../../lib/periods';
 import { defaultPeriodId, fetchReport, money, type BalanceSheet, type CashFlow, type ProfitAndLoss, type ReportOptions } from '../../lib/reports';
+import { formatAmount } from '../../lib/amounts';
 
 type Load<T> = { data: T | null; error: string; loading: boolean };
 const idle = <T,>(): Load<T> => ({ data: null, error: '', loading: false });
@@ -245,7 +246,7 @@ export default function OverviewPage() {
                               <td>{j.accountingDate}</td>
                               <td>{j.description}</td>
                               <td><span className="status warning">{t('overview.waitingStatus')}</span></td>
-                              <td className="number">{money(j.totalDebitFunc)}</td>
+                              <td className="number">{formatAmount(j.totalDebitFunc)}</td>
                             </tr>
                           ))}
                         </tbody>

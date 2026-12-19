@@ -1,0 +1,89 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { decimal, numberToDecimal } from '../../utils/decimal.js';
+
+/**
+ * Gap G-14: a JSON number holds ~15-16 significant digits, so amounts in the hundreds of
+ * billions (LBP) at four decimals lost their last digits. Amounts now travel as decimal strings.
+ */
+describe('decimal request fields', () => {
+  it('takes a decimal string exactly, and a JSON number as before', () => {
+    expect(decimal().parse('123456789012345.1234')).toBe('123456789012345.1234');
+    expect(decimal().parse(' 12.5 ')).toBe('12.5');
+    expect(decimal().parse(1250.5)).toBe('1250.5');
+    expect(decimal().parse(1e-7)).toBe('0.0000001');
+    expect(decimal('nonnegative').parse('-0.00')).toBe('0.00');
+    expect(numberToDecimal(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+
+  it('refuses what is not a decimal, a negative where none is allowed, and zero where more is needed', () => {
+    const message = (schema: ReturnType<typeof decimal>, value: unknown) => schema.safeParse(value).error?.issues[0]?.message;
+    expect(message(decimal(), '1e5')).toBe('A decimal number, such as 1250.50');
+    expect(message(decimal(), '1,250')).toBe('A decimal number, such as 1250.50');
+    expect(message(decimal(), '1234567890123456')).toBe('A decimal number, such as 1250.50');
+    expect(message(decimal(), true)).toBeDefined();
+    expect(message(decimal('nonnegative'), '-1')).toBe('Must not be negative');
+    expect(message(decimal('positive'), '0.0000')).toBe('Must be greater than zero');
+  });
+});
+
+describe.skipIf(!integrationEnabled)('a journal of large LBP amounts', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let token: string;
+  const acc: Record<string, string> = {};
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('bigamt');
+    token = (await login(app, (await data.user('bigamt-preparer', { tenant: T, role: 'general_accountant' })).email)).accessToken;
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Big') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [key, code, type, normal] of [['cash', '1000', 'ASSET', 'DEBIT'], ['revenue', '4000', 'REVENUE', 'CREDIT']] as const) {
+      acc[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
+      )).rows[0].id;
+    }
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  const journal = (amount: unknown) => call(app, 'POST', `/entities/${T.entityId}/journals`, {
+    token,
+    body: {
+      accountingDate: '2026-12-10', transactionCurrency: 'USD', exchangeRate: '1', description: 'Large', idempotencyKey: randomUUID(),
+      lines: [
+        { accountId: acc.cash, debitFunc: amount, currency: 'USD', exchangeRate: '1', description: 'dr' },
+        { accountId: acc.revenue, creditFunc: amount, currency: 'USD', exchangeRate: 1, description: 'cr' },
+      ],
+    },
+  });
+
+  it('keeps every digit of 123,456,789,012,345.1234 there and back', async () => {
+    const created = await journal('123456789012345.1234');
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const detail = await call(app, 'GET', `/journals/${created.body.id}`, { token });
+    expect(detail.body.exchangeRate).toBe('1.00000000');
+    expect(detail.body.lines.map((l: { debitFunc: string; creditFunc: string; debitTxn: string | null }) => [l.debitFunc, l.creditFunc, l.debitTxn])).toEqual([
+      ['123456789012345.1234', '0.0000', null],
+      ['0.0000', '123456789012345.1234', null],
+    ]);
+    const listed = await call(app, 'GET', `/entities/${T.entityId}/journals?limit=1`, { token });
+    expect(listed.body.journals[0]).toMatchObject({ totalDebitFunc: '123456789012345.1234', totalCreditFunc: '123456789012345.1234' });
+  });
+
+  it('answers a malformed amount with a coded refusal', async () => {
+    const bad = await journal('12,000');
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ code: 'validation_decimal' });
+    const negative = await journal('-5');
+    expect(negative.body).toMatchObject({ code: 'validation_not_negative' });
+  });
+});

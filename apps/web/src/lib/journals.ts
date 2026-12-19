@@ -9,7 +9,7 @@ import { ApiError, readApiError } from './api-error';
 import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 import { itemLabel, type StructureKind, type TagLists } from './structure';
-import { RATE_SCALE, SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
+import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -41,9 +41,10 @@ export type JournalSummary = {
   source: string;
   description: string;
   transactionCurrency: string;
-  exchangeRate: number;
-  totalDebitFunc: number;
-  totalCreditFunc: number;
+  /** Decimal strings, exact (gap G-14). */
+  exchangeRate: string;
+  totalDebitFunc: string;
+  totalCreditFunc: string;
   createdAt: string;
   /** Who prepared, submitted and last edited it (a reviewer can't approve those), and its version. */
   createdBy?: string;
@@ -60,12 +61,13 @@ export type JournalLine = {
   accountId: string;
   accountCode: string;
   accountNameEn: string;
-  debitTxn: number | null;
-  creditTxn: number | null;
-  debitFunc: number;
-  creditFunc: number;
+  /** Decimal strings, exact (gap G-14). */
+  debitTxn: string | null;
+  creditTxn: string | null;
+  debitFunc: string;
+  creditFunc: string;
   currency: string;
-  exchangeRate: number;
+  exchangeRate: string;
   /** Null on lines a document posted without one. */
   description: string | null;
   /** The branch, department, cost and profit centre the line is tagged with, if any. */
@@ -82,7 +84,7 @@ export type Journal = {
   documentDate: string;
   periodId: string;
   transactionCurrency: string;
-  exchangeRate: number;
+  exchangeRate: string;
   functionalCurrency: string;
   description: string;
   status: string;
@@ -336,16 +338,17 @@ export type JournalForm = { accountingDate: string; description: string; currenc
 export type JournalRequest = {
   accountingDate: string;
   transactionCurrency: string;
-  exchangeRate: number;
+  /** Amounts and rates go as decimal strings, so large LBP amounts keep every digit. */
+  exchangeRate: string;
   description: string;
   lines: Array<{
     accountId: string;
-    debitTxn?: number;
-    creditTxn?: number;
-    debitFunc?: number;
-    creditFunc?: number;
+    debitTxn?: string;
+    creditTxn?: string;
+    debitFunc?: string;
+    creditFunc?: string;
     currency: string;
-    exchangeRate: number;
+    exchangeRate: string;
     description: string;
     branchId?: string;
     departmentId?: string;
@@ -364,10 +367,14 @@ export function newJournalForm(today: string, functionalCurrency: string): Journ
   return { accountingDate: today, description: '', currency: functionalCurrency, rate: '', lines: [emptyLine(), emptyLine()] };
 }
 
-/** A stored number (at most `places` decimals) as typed text. */
-function numberText(value: number, places: number): string {
-  return value.toFixed(places).replace(/\.?0+$/, '');
+/** A stored decimal string as typed text: no trailing zeros. */
+function numberText(value: string): string {
+  const text = value.trim();
+  return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
 }
+
+/** A stored amount, or null when it is missing or zero. */
+const nonZero = (value: string | null | undefined) => (value && /[1-9]/.test(value) ? value : null);
 
 /**
  * Whether the screen can edit the journal: every line either in the journal's
@@ -377,8 +384,8 @@ function numberText(value: number, places: number): string {
 export function editableHere(journal: Journal): boolean {
   const foreign = journal.transactionCurrency !== journal.functionalCurrency;
   return journal.lines.every((l) =>
-    (l.currency === journal.functionalCurrency && l.exchangeRate === 1)
-    || (foreign && l.currency === journal.transactionCurrency && l.exchangeRate === journal.exchangeRate));
+    (l.currency === journal.functionalCurrency && parseRate(l.exchangeRate) === parseRate('1'))
+    || (foreign && l.currency === journal.transactionCurrency && parseRate(l.exchangeRate) === parseRate(journal.exchangeRate)));
 }
 
 /** The form for editing a journal (one editableHere accepts): its amounts as typed in each line's currency. */
@@ -388,17 +395,17 @@ export function journalForm(journal: Journal): JournalForm {
     accountingDate: journal.accountingDate.slice(0, 10),
     description: journal.description,
     currency: journal.transactionCurrency,
-    rate: foreign ? numberText(journal.exchangeRate, RATE_SCALE) : '',
+    rate: foreign ? numberText(journal.exchangeRate) : '',
     lines: journal.lines.map((l) => {
       const base = foreign && l.currency === journal.functionalCurrency;
       const inJournalCurrency = foreign && !base;
-      const debit = inJournalCurrency ? (l.debitTxn ?? 0) : l.debitFunc;
-      const credit = inJournalCurrency ? (l.creditTxn ?? 0) : l.creditFunc;
+      const debit = nonZero(inJournalCurrency ? l.debitTxn : l.debitFunc);
+      const credit = nonZero(inJournalCurrency ? l.creditTxn : l.creditFunc);
       return {
         ...emptyLine(base),
         accountId: l.accountId,
-        debit: debit ? numberText(debit, SCALE) : '',
-        credit: credit ? numberText(credit, SCALE) : '',
+        debit: debit ? numberText(debit) : '',
+        credit: credit ? numberText(credit) : '',
         description: l.description ?? '',
         dimensions: lineDimensions(l),
       };
@@ -488,7 +495,7 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
   return {
     accountingDate: form.accountingDate,
     transactionCurrency: form.currency,
-    exchangeRate: Number(rateString(rate)),
+    exchangeRate: rateString(rate),
     description,
     lines: form.lines.map((line) => {
       const a = lineAmounts(line, form, functionalCurrency);
@@ -496,13 +503,13 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
       const typed = side === 'debit' ? a.debit : a.credit;
       const func = side === 'debit' ? a.debitFunc : a.creditFunc;
       const amounts = side === 'debit'
-        ? { ...(a.foreign ? { debitTxn: Number(amountString(typed)) } : {}), debitFunc: Number(amountString(func)) }
-        : { ...(a.foreign ? { creditTxn: Number(amountString(typed)) } : {}), creditFunc: Number(amountString(func)) };
+        ? { ...(a.foreign ? { debitTxn: amountString(typed) } : {}), debitFunc: amountString(func) }
+        : { ...(a.foreign ? { creditTxn: amountString(typed) } : {}), creditFunc: amountString(func) };
       return {
         accountId: line.accountId,
         ...amounts,
         currency: a.foreign ? form.currency : functionalCurrency,
-        exchangeRate: a.foreign && foreignJournal ? Number(rateString(rate)) : 1,
+        exchangeRate: a.foreign && foreignJournal ? rateString(rate) : '1',
         description: line.description.trim() || description,
         ...Object.fromEntries(LINE_DIMENSIONS.filter(({ field }) => line.dimensions[field]).map(({ field }) => [field, line.dimensions[field]])),
       };

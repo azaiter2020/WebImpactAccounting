@@ -5,7 +5,7 @@ import { translate, type Translate } from './i18n';
 
 const journal = (journalNumber: string, status: string, over: Partial<JournalSummary> = {}): JournalSummary => ({
   id: journalNumber, journalNumber, accountingDate: '2026-12-01', documentDate: '2026-12-01', status, source: 'MANUAL', description: '',
-  transactionCurrency: 'LBP', exchangeRate: 1, totalDebitFunc: 1, totalCreditFunc: 1, createdAt: '', createdBy: 'prep', submittedBy: 'prep',
+  transactionCurrency: 'LBP', exchangeRate: '1.00000000', totalDebitFunc: '1.0000', totalCreditFunc: '1.0000', createdAt: '', createdBy: 'prep', submittedBy: 'prep',
   lastEditedBy: null, submittedAt: '2026-12-09T10:00:00Z', version: 2, ...over,
 });
 const reviewer = { roles: ['chief_accountant'], permissions: ['accounting.journal.approve', 'accounting.journal.post'] };

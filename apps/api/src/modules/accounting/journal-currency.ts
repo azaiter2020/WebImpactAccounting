@@ -9,11 +9,11 @@ const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 
 export type CurrencyLine = {
   currency: string;
-  exchangeRate: number;
-  debitTxn?: number | undefined;
-  creditTxn?: number | undefined;
-  debitFunc?: number | undefined;
-  creditFunc?: number | undefined;
+  exchangeRate: number | string;
+  debitTxn?: number | string | undefined;
+  creditTxn?: number | string | undefined;
+  debitFunc?: number | string | undefined;
+  creditFunc?: number | string | undefined;
 };
 
 /**

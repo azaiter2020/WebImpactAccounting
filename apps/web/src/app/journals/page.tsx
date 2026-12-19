@@ -10,7 +10,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { can } from '../../lib/access';
-import { amountString, formatAmount } from '../../lib/amounts';
+import { amountString, formatAmount, parseAmount } from '../../lib/amounts';
 import { listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
@@ -352,7 +352,8 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
   const actions = journalActions(journal, access, userId);
   const who = (id: string | null) => (id && id === userId ? t('jr.byYou') : '');
   const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : '');
-  const totals = journal.lines.reduce((sum, l) => ({ debit: sum.debit + l.debitFunc, credit: sum.credit + l.creditFunc }), { debit: 0, credit: 0 });
+  // Exact: the lines' decimal strings summed as ten-thousandths.
+  const totals = journal.lines.reduce((sum, l) => ({ debit: sum.debit + (parseAmount(l.debitFunc) ?? BigInt(0)), credit: sum.credit + (parseAmount(l.creditFunc) ?? BigInt(0)) }), { debit: BigInt(0), credit: BigInt(0) });
   const foreign = journal.lines.some((l) => l.currency !== journal.functionalCurrency);
   const ask = (kind: Prompt['kind']) => setPrompt({ kind, reason: '', date: localToday(new Date()) });
   const nameOf = (accountId: string, english: string) => {
@@ -433,7 +434,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
           <tfoot>
             <tr>
               <th colSpan={foreign ? 4 : 3}>{t('jr.total')}</th>
-              <th className="number">{formatAmount(totals.debit)}</th><th className="number">{formatAmount(totals.credit)}</th>
+              <th className="number">{formatAmount(amountString(totals.debit))}</th><th className="number">{formatAmount(amountString(totals.credit))}</th>
             </tr>
           </tfoot>
         </table>
