@@ -1,7 +1,9 @@
 'use client';
 
 import { errorText } from '../lib/api-error';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { formatAmount } from '../lib/amounts';
 import {
   checklistProgress, fetchChecklist, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
 } from '../lib/periods';
@@ -66,6 +68,22 @@ export function ChecklistPanel({ token, periodId, onChange }: {
               <div>
                 <div className="step-title">{step.number}. {text.title}{step.kind === 'AUTOMATIC' && <span className="muted">{t('chk.auto')}</span>}</div>
                 <div className="step-description">{text.description}</div>
+                {step.bankAccounts && (
+                  <ul className="step-facts">
+                    {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}
+                    {step.bankAccounts.map((a) => {
+                      return (
+                        <li key={a.code} className={a.reconciled ? 'fact-ok' : 'fact-open'}>
+                          <bdi>{a.code} {a.name}</bdi>{': '}
+                          {!a.statementDate ? t('chk.bank.missing')
+                            : a.reconciled ? t('chk.bank.ok') : t('chk.bank.off', { amount: formatAmount(a.difference ?? '0') })}
+                          {a.statementDate && <>{' '}<bdi>{a.statementDate}</bdi></>}
+                        </li>
+                      );
+                    })}
+                    {step.bankAccounts.some((a) => !a.reconciled) && <li><Link href="/cash/bank">{t('chk.bank.open')}</Link></li>}
+                  </ul>
+                )}
                 {step.note && <div className="note">{step.note}</div>}
                 {step.completedBy && (
                   <div className="note">

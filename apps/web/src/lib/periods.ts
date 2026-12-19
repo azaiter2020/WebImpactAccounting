@@ -221,6 +221,11 @@ export type ChecklistStep = {
   note: string | null;
   completedBy: { id: string; email: string | null } | null;
   completedAt: string | null;
+  /** Bank reconciliation only: each active bank account and its latest statement in the period. */
+  bankAccounts?: Array<{
+    code: string; name: string; statementId: string | null; statementDate: string | null;
+    unmatchedLines: number; difference: string | null; reconciled: boolean;
+  }>;
 };
 
 export type Checklist = {

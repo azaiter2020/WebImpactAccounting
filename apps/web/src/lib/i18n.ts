@@ -4162,6 +4162,12 @@ const en = {
   'bank.csv.readSkipped': '{count} lines read; rows {rows} are not lines (no date or no amount) and will be left out.',
   'bank.all.match': 'Match all suggestions ({count})',
   'bank.all.done': '{count} lines matched to the suggested entries. Check them before relying on the reconciliation.',
+  'chk.bank.none': 'No active bank account.',
+  'chk.bank.ok': 'reconciled, statement of',
+  'chk.bank.missing': 'no statement in this period',
+  'chk.bank.off': 'difference {amount} on the statement of',
+  'chk.bank.open': 'Open bank reconciliation',
+  'err.bank_not_reconciled': 'Not reconciled for this period: {accounts}. Reconcile a statement of each in the period, or mark the step not applicable with the reason.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8281,6 +8287,12 @@ const ar: Record<MessageKey, string> = {
   'bank.csv.readSkipped': 'قُرئ {count} من السطور؛ الصفوف {rows} ليست سطوراً (بلا تاريخ أو بلا مبلغ) وستُستبعد.',
   'bank.all.match': 'مطابقة كل الاقتراحات ({count})',
   'bank.all.done': 'طوبق {count} من السطور مع القيود المقترحة. راجعها قبل الاعتماد على التسوية.',
+  'chk.bank.none': 'لا يوجد حساب مصرفي فعّال.',
+  'chk.bank.ok': 'مُسوّى، كشف',
+  'chk.bank.missing': 'لا كشف في هذه الفترة',
+  'chk.bank.off': 'فرق {amount} في كشف',
+  'chk.bank.open': 'فتح التسوية المصرفية',
+  'err.bank_not_reconciled': 'حسابات غير مسوّاة لهذه الفترة: {accounts}. سوِّ كشفاً لكل منها ضمن الفترة، أو اجعل الخطوة غير منطبقة مع ذكر السبب.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

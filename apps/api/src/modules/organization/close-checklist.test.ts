@@ -105,6 +105,52 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect((await sign('NO_SUCH_STEP', { status: 'DONE' })).status).toBe(400);
   });
 
+  it('signs bank reconciliation off only when every bank account has a reconciled statement in the period', async () => {
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'CL') RETURNING id`, [T.entityId])).rows[0].id;
+    const gl = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '1120', 'Bank', 'Bank', 'ASSET', 'DEBIT', '2026-01-01') RETURNING id`, [coa])).rows[0].id;
+    const bank = (await data.owner.query(
+      `INSERT INTO cash_account (tenant_id, legal_entity_id, code, name, account_type, currency, gl_account_id)
+       VALUES ($1, $2, 'CLB', 'Checklist bank', 'BANK', 'USD', $3) RETURNING id`, [T.tenantId, T.entityId, gl])).rows[0].id;
+    // A till is not a bank account: it is not asked for.
+    await data.owner.query(
+      `INSERT INTO cash_account (tenant_id, legal_entity_id, code, name, account_type, currency, gl_account_id)
+       VALUES ($1, $2, 'CLT', 'Till', 'CASH', 'USD', $3)`, [T.tenantId, T.entityId, gl]);
+    const statement = (date: string, closing: number) => data.owner.query(
+      `INSERT INTO bank_statement (tenant_id, legal_entity_id, cash_account_id, statement_date, opening_balance, closing_balance, import_format)
+       VALUES ($1, $2, $3, $4, 0, $5, 'MANUAL') RETURNING id`, [T.tenantId, T.entityId, bank, date, closing]);
+    const step = async () => (await checklist()).body.steps[1];
+
+    // No statement in the period yet.
+    expect((await step()).bankAccounts).toEqual([
+      { code: 'CLB', name: 'Checklist bank', statementId: null, statementDate: null, unmatchedLines: 0, difference: null, reconciled: false },
+    ]);
+    const refused = await sign('BANK_RECONCILIATION', { status: 'DONE' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'bank_not_reconciled', details: { accounts: 'CLB' } });
+    // November's statement is not this period's.
+    await statement('2026-11-30', 0);
+    expect((await sign('BANK_RECONCILIATION', { status: 'DONE' })).status).toBe(409);
+
+    // A December statement that agrees with the (empty) ledger.
+    const agrees = (await statement('2026-12-31', 0)).rows[0].id;
+    expect((await step()).bankAccounts[0]).toMatchObject({ statementId: agrees, statementDate: '2026-12-31', difference: '0.0000', reconciled: true });
+    expect((await sign('BANK_RECONCILIATION', { status: 'DONE' })).body.steps[1]).toMatchObject({ status: 'DONE' });
+    expect((await sign('BANK_RECONCILIATION', { status: 'PENDING' })).status).toBe(200);
+
+    // The latest statement of the period counts: one the ledger does not explain is refused again.
+    await data.owner.query(`UPDATE bank_statement SET closing_balance = 50 WHERE id = $1`, [agrees]);
+    expect((await step()).bankAccounts[0]).toMatchObject({ difference: '-50.0000', reconciled: false });
+    expect((await sign('BANK_RECONCILIATION', { status: 'DONE' })).status).toBe(409);
+    // Not applicable stays open, with the reason.
+    expect((await sign('BANK_RECONCILIATION', { status: 'NOT_APPLICABLE', note: 'Account opened this month, first statement in January' })).status).toBe(200);
+
+    await sign('BANK_RECONCILIATION', { status: 'PENDING' });
+    await data.owner.query('DELETE FROM bank_statement WHERE cash_account_id = $1', [bank]);
+    await data.owner.query('UPDATE cash_account SET is_active = false WHERE legal_entity_id = $1', [T.entityId]);
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,

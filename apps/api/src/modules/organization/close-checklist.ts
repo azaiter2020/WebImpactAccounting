@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { refusal, refusalOf } from '../../utils/refusal.js';
+import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap-cash/bank-reconciliation.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -12,7 +13,10 @@ import { refusal, refusalOf } from '../../utils/refusal.js';
  * PENDING. Depreciation is AUTOMATIC: done when the period has a depreciation
  * run, not applicable when the entity has no active asset in service by the
  * period's end. Sign-offs can change only while the period is OPEN or
- * SOFT_CLOSE, and reopening a period clears them.
+ * SOFT_CLOSE, and reopening a period clears them. Bank reconciliation shows
+ * each active bank account's latest statement in the period and whether it
+ * reconciles to the ledger; it can be signed DONE only when every one does
+ * (NOT_APPLICABLE, with the reason, stays open to the user).
  */
 
 export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
@@ -52,6 +56,11 @@ const StepSchema = z.object({
   note: z.string().nullable(),
   completedBy: z.object({ id: z.string(), email: z.string().nullable() }).nullable(),
   completedAt: z.string().nullable(),
+  /** Bank reconciliation only: each active bank account and its latest statement in the period. */
+  bankAccounts: z.array(z.object({
+    code: z.string(), name: z.string(), statementId: z.string().nullable(), statementDate: z.string().nullable(),
+    unmatchedLines: z.number(), difference: z.string().nullable(), reconciled: z.boolean(),
+  })).optional(),
 });
 
 export const ChecklistSchema = z.object({
@@ -84,11 +93,15 @@ export interface DepreciationFacts {
 export function buildChecklist(
   period: { id: string; state: string },
   signOffs: SignOff[],
-  depreciation: DepreciationFacts
+  depreciation: DepreciationFacts,
+  bankAccounts: BankAccountReconciliation[] = []
 ): Checklist {
   const byCode = new Map(signOffs.map((s) => [s.step_code, s]));
   const steps = CHECKLIST_STEPS.map((step, i) => {
-    const base = { number: i + 1, code: step.code, kind: step.kind, title: step.title, description: step.description };
+    const base = {
+      number: i + 1, code: step.code, kind: step.kind, title: step.title, description: step.description,
+      ...(step.code === 'BANK_RECONCILIATION' ? { bankAccounts } : {}),
+    };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {
         return { ...base, status: 'DONE' as const, note: 'Depreciation has been run for this period.', completedBy: null, completedAt: depreciation.runAt };
@@ -126,13 +139,13 @@ export function buildChecklist(
 /** Loads a period's checklist, or null when the period is not visible. `db` is fastify.pg or a transaction client. */
 export async function loadChecklist(db: any, periodId: string): Promise<Checklist | null> {
   const period = await db.query(
-    `SELECT p.id, p.state, p.end_date, fc.legal_entity_id
+    `SELECT p.id, p.state, p.start_date, p.end_date, fc.legal_entity_id
      FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id WHERE p.id = $1`,
     [periodId]
   );
   if (period.rows.length === 0) return null;
-  const { id, state, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
-  const [signOffs, depreciation] = await Promise.all([
+  const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
+  const [signOffs, depreciation, bank] = await Promise.all([
     db.query(
       `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
@@ -144,13 +157,14 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
          (SELECT count(*)::int FROM fixed_asset WHERE legal_entity_id = $1 AND status = 'ACTIVE' AND in_service_date <= $3::date) AS assets`,
       [entityId, periodId, endDate]
     ),
+    bankAccountsReconciled(db, entityId, startDate, endDate),
   ]);
   const facts = depreciation.rows[0];
   return buildChecklist({ id, state }, signOffs.rows, {
     hasRun: facts.run_at !== null,
     runAt: facts.run_at === null ? null : new Date(facts.run_at).toISOString(),
     assetsInService: facts.assets,
-  });
+  }, bank);
 }
 
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });
@@ -187,13 +201,21 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
     const outcome = await fastify.pg.transaction(async (client: any) => {
       // Lock the period so it cannot close (or reopen) while the step changes.
       const period = await client.query(
-        `SELECT p.state, fc.legal_entity_id FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
+        `SELECT p.state, p.start_date, p.end_date, fc.legal_entity_id FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
          WHERE p.id = $1 FOR UPDATE OF p`,
         [id]
       );
       if (period.rows.length === 0) return { status: 404, error: 'Period not found', code: 'period_not_found' };
-      const { state, legal_entity_id: entityId } = period.rows[0];
+      const { state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
       if (!EDITABLE_STATES.includes(state)) return { status: 409, ...refusal('checklist_period_fixed', `The checklist of a ${state} period cannot change`, { state }) };
+      if (step === 'BANK_RECONCILIATION' && status === 'DONE') {
+        const open = (await bankAccountsReconciled(client, entityId, startDate, endDate)).filter((a) => !a.reconciled);
+        if (open.length > 0) {
+          const accounts = open.map((a) => a.code).join(', ');
+          return { status: 409, ...refusal('bank_not_reconciled',
+            `Not reconciled for this period: ${accounts}. Reconcile a statement of each in the period, or mark the step not applicable with the reason`, { accounts }) };
+        }
+      }
       if (status === 'PENDING') {
         await client.query('DELETE FROM period_close_task WHERE period_id = $1 AND step_code = $2', [id, step]);
       } else {

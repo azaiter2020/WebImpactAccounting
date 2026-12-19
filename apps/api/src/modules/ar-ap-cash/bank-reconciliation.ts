@@ -133,6 +133,53 @@ export function reconcile(closing: string, unmatchedLines: string, unmatchedBook
   return { adjustedBank, difference, reconciled: Money.eq(difference, '0') };
 }
 
+export type BankAccountReconciliation = {
+  code: string; name: string; statementId: string | null; statementDate: string | null;
+  unmatchedLines: number; difference: string | null; reconciled: boolean;
+};
+
+/**
+ * For the period close: each active bank account of the entity, with the latest
+ * statement dated inside the period and whether that statement reconciles to
+ * the ledger (no difference left). An account with no statement in the period
+ * is not reconciled. Lines still unmatched are counted, not held against it:
+ * the difference already says whether they are explained.
+ */
+export async function bankAccountsReconciled(db: Db, entityId: string, start: string, end: string): Promise<BankAccountReconciliation[]> {
+  const accounts = (await db.query(
+    `SELECT c.id, c.code, c.name, s.id AS statement_id, s.statement_date, s.closing_balance,
+            (SELECT COUNT(*) FROM bank_statement_line l WHERE l.statement_id = s.id AND l.status <> 'MATCHED')::int AS open_lines,
+            (SELECT COALESCE(SUM(l.amount), 0) FROM bank_statement_line l WHERE l.statement_id = s.id AND l.status <> 'MATCHED') AS open_sum
+     FROM cash_account c
+     LEFT JOIN LATERAL (
+       SELECT id, statement_date, closing_balance FROM bank_statement
+       WHERE cash_account_id = c.id AND statement_date BETWEEN $2::date AND $3::date
+       ORDER BY statement_date DESC, created_at DESC LIMIT 1
+     ) s ON true
+     WHERE c.legal_entity_id = $1 AND c.account_type = 'BANK' AND c.is_active
+     ORDER BY c.code`,
+    [entityId, start, end]
+  )).rows as Array<{ id: string; code: string; name: string; statement_id: string | null; statement_date: unknown; closing_balance: string | null; open_lines: number; open_sum: string }>;
+  const result: BankAccountReconciliation[] = [];
+  for (const a of accounts) {
+    if (!a.statement_id) {
+      result.push({ code: a.code, name: a.name, statementId: null, statementDate: null, unmatchedLines: 0, difference: null, reconciled: false });
+      continue;
+    }
+    const statementDate = dayOf(a.statement_date);
+    const open = (await bookMovements(db, entityId, a.id, statementDate)).filter((m) => !m.matchedLineId);
+    const ledger = await ledgerBalance(db, entityId, a.id, statementDate);
+    const outcome = ledger
+      ? reconcile(amount(a.closing_balance), amount(a.open_sum), Money.toString(Money.sum(open.map((m) => m.amount))), ledger.balance)
+      : null;
+    result.push({
+      code: a.code, name: a.name, statementId: a.statement_id, statementDate, unmatchedLines: a.open_lines,
+      difference: outcome?.difference ?? null, reconciled: outcome?.reconciled ?? false,
+    });
+  }
+  return result;
+}
+
 /**
  * For each unmatched line, an unmatched book movement of the same signed
  * amount, the one closest in date, each offered to one line only. Only an
