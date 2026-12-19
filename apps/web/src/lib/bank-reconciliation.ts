@@ -275,6 +275,11 @@ export const matchLine = (token: string, entityId: string, lineId: string, entry
   call<{ id: string; status: string }>(fetcher, `${base(entityId)}/bank-statement-lines/${encodeURIComponent(lineId)}/match`, token, 'Unable to match the line',
     { method: 'POST', body: { kind: matchKind(entry), id: entry.id } });
 
+/** Take every match the statement suggests, in one go; the server works the suggestions out again. */
+export const matchSuggested = (token: string, entityId: string, statementId: string, fetcher: Fetch = fetch) =>
+  call<{ matched: number; lines: Array<{ line: number; number: string }> }>(fetcher, `${base(entityId)}/bank-statements/${encodeURIComponent(statementId)}/match-suggested`, token,
+    'Unable to match the suggestions', { method: 'POST' });
+
 /** Book a line the books did not have (bank charges, interest) against an income or expense account. */
 export const bookLine = (
   token: string, entityId: string, lineId: string, body: { accountId: string; description?: string; exchangeRate?: number; exchangeRateId?: string },

@@ -4160,6 +4160,8 @@ const en = {
   'bank.csv.last': 'The last column of each row',
   'bank.csv.read': '{count} lines read.',
   'bank.csv.readSkipped': '{count} lines read; rows {rows} are not lines (no date or no amount) and will be left out.',
+  'bank.all.match': 'Match all suggestions ({count})',
+  'bank.all.done': '{count} lines matched to the suggested entries. Check them before relying on the reconciliation.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8277,6 +8279,8 @@ const ar: Record<MessageKey, string> = {
   'bank.csv.last': 'العمود الأخير في كل صف',
   'bank.csv.read': 'قُرئ {count} من السطور.',
   'bank.csv.readSkipped': 'قُرئ {count} من السطور؛ الصفوف {rows} ليست سطوراً (بلا تاريخ أو بلا مبلغ) وستُستبعد.',
+  'bank.all.match': 'مطابقة كل الاقتراحات ({count})',
+  'bank.all.done': 'طوبق {count} من السطور مع القيود المقترحة. راجعها قبل الاعتماد على التسوية.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
@@ -8286,7 +8290,9 @@ export type Translate = (key: MessageKey, vars?: Record<string, string | number>
 // Left-to-right isolate: keeps a date or code like 2026-12-10 in order inside Arabic text (after an Arabic
 // word the bidi algorithm would otherwise reverse its digit groups: 10-12-2026).
 const LTR = (text: string) => `\u2066${text}\u2069`;
-const ORDERED = /\d[-/]\d/;
+// Also a signed amount (-2,500.00) or an amount with its currency (0.00 LBP): the minus sign and the code
+// would otherwise move to the other end.
+const ORDERED = /\d[-/]\d|^[-(]\d|\d [A-Z]{3}$/;
 
 /** The text for the key in the locale, with {name} placeholders filled in. */
 export function translate(locale: Locale, key: MessageKey, vars: Record<string, string | number> = {}): string {

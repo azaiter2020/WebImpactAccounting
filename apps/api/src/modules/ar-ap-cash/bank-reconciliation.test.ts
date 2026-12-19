@@ -232,4 +232,21 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
       reconciliation: { adjustedBank: '591.5000', difference: '65.0000', reconciled: false },
     });
   });
+
+  it('takes every suggestion on a statement at once, and only those', async () => {
+    const till = await enter({
+      cashAccountId: cash.till, statementDate: '2026-12-31', closingBalance: 293,
+      lines: [{ date: '2026-12-03', amount: 500 }, { date: '2026-12-05', amount: -200 }, { date: '2026-12-06', description: 'Fee', amount: -7 }],
+    });
+    expect(till.status, JSON.stringify(till.body)).toBe(201);
+    const all = (as = accountant, id = till.body.id) => call(app, 'POST', path(`bank-statements/${id}/match-suggested`), { token: as });
+    expect((await all(clerk)).status).toBe(403);
+    expect((await all(accountant, randomUUID())).status).toBe(404);
+    expect((await all()).body).toEqual({ matched: 2, lines: [{ line: 1, number: 'R-T' }, { line: 2, number: 'TR-1' }] });
+    const after = await read(till.body.id);
+    expect(after.lines.map((l: { status: string; match: { kind: string } | null }) => [l.status, l.match?.kind ?? null]))
+      .toEqual([['MATCHED', 'receipt'], ['MATCHED', 'transfer_out'], ['UNMATCHED', null]]);
+    // Nothing more to offer: a second run matches nothing.
+    expect((await all()).body).toEqual({ matched: 0, lines: [] });
+  });
 });

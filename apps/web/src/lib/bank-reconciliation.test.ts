@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
+  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
   reconciliationRows, splitRows, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
@@ -100,6 +100,13 @@ describe('matching', () => {
     expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ kind: 'transfer', id: 't9' });
     await expect(unmatchLine('t', 'e1', 'l1', fetcher)).rejects.toMatchObject({ code: 'match_amount_differs' });
     expect(fetcher.mock.calls[2]![1].method).toBe('DELETE');
+  });
+
+  it('takes all suggestions with one call on the statement', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ matched: 2, lines: [] }), { status: 200 }));
+    expect((await matchSuggested('t', 'e1', 's 1', fetcher)).matched).toBe(2);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/bank-statements/s%201/match-suggested');
+    expect(fetcher.mock.calls[0]![1].method).toBe('POST');
   });
 });
 

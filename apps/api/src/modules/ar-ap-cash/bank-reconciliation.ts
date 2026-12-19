@@ -339,6 +339,48 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     }
   });
 
+  // Take every suggestion on a statement at once: the same offers the statement shows
+  // (equal signed amount, closest date, each entry once), worked out again under lock.
+  fastify.post('/entities/:entityId/bank-statements/:statementId/match-suggested', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, statementId } = parseRequest(StatementParams, request.params, 'params');
+    try {
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const statement = (await client.query(
+          'SELECT id, cash_account_id, statement_date FROM bank_statement WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
+          [statementId, entityId]
+        )).rows[0];
+        if (!statement) throw new Refusal(404, refusal('statement_not_found', 'Bank statement not found'));
+        const lines = (await client.query(
+          `SELECT id, line_number, transaction_date, amount, status FROM bank_statement_line WHERE statement_id = $1 ORDER BY line_number FOR UPDATE`,
+          [statementId]
+        )).rows.map((l) => ({ id: l.id as string, lineNumber: l.line_number as number, date: dayOf(l.transaction_date), amount: amount(l.amount), matched: l.status === 'MATCHED' }));
+        const statementDate = dayOf(statement.statement_date);
+        const open = (await bookMovements(client, entityId, statement.cash_account_id, null)).filter((m) => !m.matchedLineId && m.date <= statementDate);
+        const offers = suggestMatches(lines, open);
+        const matched: Array<{ line: number; number: string }> = [];
+        for (const line of lines) {
+          const offer = offers.get(line.id);
+          const movement = offer ? open.find((m) => m.kind === offer.kind && m.id === offer.id) : undefined;
+          if (!movement) continue;
+          const column = movement.kind === 'receipt' ? 'matched_receipt_id' : movement.kind === 'payment' ? 'matched_payment_id' : 'matched_cash_transaction_id';
+          await client.query(
+            `UPDATE bank_statement_line SET ${column} = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
+            [line.id, movement.id, request.tenantContext!.userId]
+          );
+          matched.push({ line: line.lineNumber, number: movement.number });
+        }
+        return { matched: matched.length, lines: matched };
+      });
+      return reply.send(outcome);
+    } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      if ((error as { code?: string }).code === '23505') {
+        return reply.code(409).send(refusal('book_entry_matched', 'An entry was just matched to another statement line; try again', { number: '' }));
+      }
+      throw error;
+    }
+  });
+
   // Book a line the books did not have (bank charges, interest): money in or out of the
   // account against an income or expense account, posted at once and matched to the line.
   fastify.post('/entities/:entityId/bank-statement-lines/:lineId/book', {

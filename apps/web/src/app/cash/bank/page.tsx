@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
+import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -17,7 +17,7 @@ import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchesFor, newStatementForm,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
@@ -339,6 +339,15 @@ export default function BankReconciliationPage() {
             <div className="panel-head">
               <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
               <div className="actions">
+                {selected.lines.some((l) => l.status !== 'MATCHED' && l.suggestion) && (
+                  <button className="button" type="button" disabled={busy}
+                    onClick={() => void act(async () => {
+                      const done = await matchSuggested(token, entityId, selected.id);
+                      setMessage({ text: t('bank.all.done', { count: done.matched }), ok: true });
+                    }, null)}>
+                    <ListChecks size={16} aria-hidden="true" /> {t('bank.all.match', { count: selected.lines.filter((l) => l.status !== 'MATCHED' && l.suggestion).length })}
+                  </button>
+                )}
                 <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
                 {selected.lines.every((l) => l.status !== 'MATCHED') && (
                   <button className="button secondary" type="button" disabled={busy}
