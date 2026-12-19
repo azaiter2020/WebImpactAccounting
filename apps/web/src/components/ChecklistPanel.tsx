@@ -200,6 +200,26 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     </ul>
                   );
                 })()}
+                {step.tax && (() => {
+                  const tax = step.tax;
+                  return (
+                    <ul className="step-facts">
+                      {tax.invoices === 0 ? <li>{t('chk.tax.noInvoices')}</li> : (
+                        <li>{t('chk.tax.invoices', { count: tax.invoices, output: formatAmount(tax.outputTax), input: formatAmount(tax.inputTax), net: formatAmount(tax.net) })}</li>
+                      )}
+                      {tax.accounts.map((a) => (
+                        <li key={a.code}>
+                          <bdi>{a.code} {locale === 'ar' ? a.nameAr : a.nameEn}</bdi>{': '}
+                          {t('chk.tax.account', { movement: formatAmount(a.movement), balance: formatAmount(a.balance) })}
+                        </li>
+                      ))}
+                      {tax.transactions.length === 0 ? <li>{t('chk.tax.noTransactions')}</li> : tax.transactions.map((x) => (
+                        <li key={x.direction}>{t('chk.tax.transactions', { direction: t(`chk.tax.dir.${x.direction}`), count: x.count, amount: formatAmount(x.tax) })}</li>
+                      ))}
+                      <li className="muted">{t('chk.tax.judge')}</li>
+                    </ul>
+                  );
+                })()}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

@@ -254,6 +254,12 @@ export type ChecklistStep = {
     receivedNotInvoiced: number; receivedValue: string;
     deliveredNotInvoiced: number; deliveredValue: string; deliveredOrders: string[]; deliveredOrderCount: number;
   };
+  /** Tax review only: tax on the period's posted invoices, the tax accounts, recorded tax transactions. */
+  tax?: {
+    outputTax: string; inputTax: string; net: string; invoices: number;
+    accounts: Array<{ code: string; nameEn: string; nameAr: string; movement: string; balance: string }>;
+    transactions: Array<{ direction: 'OUTPUT' | 'INPUT' | 'WHT'; count: number; tax: string }>;
+  };
   /** Depreciation only: what the system checked. */
   depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */

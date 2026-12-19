@@ -415,6 +415,39 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     await sign('ACCRUALS', { status: 'PENDING' });
   });
 
+  it('gives the tax reviewer the invoices\' tax, the tax accounts and the recorded tax transactions', async () => {
+    const step = async () => (await checklist()).body.steps[6];
+    expect((await step()).tax).toEqual({ outputTax: '0.0000', inputTax: '0.0000', net: '0.0000', invoices: 0, accounts: [], transactions: [] });
+
+    const chart = (await data.owner.query(`SELECT id FROM chart_of_accounts WHERE legal_entity_id = $1 LIMIT 1`, [T.entityId])).rows[0].id;
+    const vat = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '2200', 'VAT payable', 'ضريبة مستحقة', 'LIABILITY', 'CREDIT', '2026-01-01') RETURNING id`, [chart])).rows[0].id;
+    // The paid invoice of the accruals test carried 2.5 of tax, booked to the VAT account; a draft's tax does not count.
+    await data.owner.query(`UPDATE ar_invoice SET tax_amount = 2.5, tax_account_id = $2 WHERE legal_entity_id = $1 AND invoice_number = 'INV-CL-1'`, [T.entityId, vat]);
+    await data.owner.query(`UPDATE ar_invoice SET tax_amount = 9, tax_account_id = $2 WHERE legal_entity_id = $1 AND invoice_number = 'INV-CL-2'`, [T.entityId, vat]);
+    const journal = await data.journal(T, author, 'POSTED');
+    await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [journal]);
+    await data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 1, (SELECT a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $3 AND a.code = '3000'), 2.5, 0, 'USD', 1),
+              ($1, 2, $2, 0, 2.5, 'USD', 1)`, [journal, vat, T.entityId]);
+    const code = (await data.owner.query(
+      `INSERT INTO tax_code (legal_entity_id, code, name_en, rate, type, effective_from) VALUES ($1, 'VAT-CL', 'VAT', 11, 'VAT', '2026-01-01') RETURNING id`, [T.entityId])).rows[0].id;
+    await data.owner.query(
+      `INSERT INTO tax_transaction (tenant_id, legal_entity_id, tax_code_id, transaction_date, document_type, taxable_amount, tax_amount, direction, idempotency_key, created_by)
+       VALUES ($1, $2, $3, '2026-12-20', 'SALE', 25, 2.5, 'OUTPUT', $4, $5)`, [T.tenantId, T.entityId, code, randomUUID(), author]);
+
+    expect((await step()).tax).toEqual({
+      outputTax: '2.5000', inputTax: '0.0000', net: '2.5000', invoices: 1,
+      accounts: [{ code: '2200', nameEn: 'VAT payable', nameAr: 'ضريبة مستحقة', movement: '2.5000', balance: '2.5000' }],
+      transactions: [{ direction: 'OUTPUT', count: 1, tax: '2.5000' }],
+    });
+    // The liability is the tax reviewer's to judge: signed off as before.
+    expect((await sign('TAX_REVIEW', { status: 'DONE' })).body.steps[6]).toMatchObject({ status: 'DONE' });
+    await sign('TAX_REVIEW', { status: 'PENDING' });
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,
