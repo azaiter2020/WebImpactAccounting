@@ -49,7 +49,10 @@ describe('report definitions', () => {
   it('knows which statement a definition runs', () => {
     expect(definitionStatement(def({}))).toBe('balance-sheet');
     expect(definitionStatement(def({ layout: { statementLayoutCode: 'MY' } }))).toBeNull();
-    expect(definitionStatement(def({ reportType: 'KPI' }))).toBeNull();
+    expect(definitionStatement(def({ reportType: 'KPI', layout: {} }))).toBe('kpis');
+    expect(definitionStatement(def({ reportType: 'KPI', layout: { kpis: ['current_ratio'] } }))).toBeNull();
+    expect(definitionStatement(def({ reportType: 'DASHBOARD' }))).toBeNull();
+    expect(definitionCode('kpis', '22222222-2222-4222-a222-222222222222')).toBe('SCHED-KPIS-22222222');
     expect(definitionCode('profit-and-loss', '22222222-2222-4222-a222-222222222222')).toBe('SCHED-PROFIT-AND-LOSS-22222222');
   });
 
@@ -64,6 +67,9 @@ describe('report definitions', () => {
     expect(JSON.parse(init.body)).toEqual({
       code: 'SCHED-BALANCE-SHEET-e1', name: 'Balance sheet', reportType: 'STATEMENT', legalEntityId: 'e1', layout: { statement: 'balance-sheet' },
     });
+    expect(await definitionFor('tok', 'e1', 'kpis', 'Key ratios', [def({})], fetcher)).toBe('new');
+    const [, kpiInit] = (fetcher as unknown as ReturnType<typeof vi.fn>).mock.calls[1] as [string, { body: string }];
+    expect(JSON.parse(kpiInit.body)).toEqual({ code: 'SCHED-KPIS-e1', name: 'Key ratios', legalEntityId: 'e1', reportType: 'KPI', layout: {} });
   });
 
   it('sends whether to attach the figures as a CSV file', async () => {

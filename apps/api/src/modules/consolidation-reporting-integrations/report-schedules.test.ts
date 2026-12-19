@@ -266,6 +266,39 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
     });
 
+    it('runs a key ratios report on a schedule and attaches its ratios as a CSV file', async () => {
+      const kpiDefinition = await call(app, 'POST', '/reports/definitions', { token: adminToken, body: {
+        code: 'KPI-MONTHLY', name: 'Monthly ratios', reportType: 'KPI', legalEntityId: T.entityId, layout: {},
+      } });
+      expect(kpiDefinition.status).toBe(201);
+      const made = await call(app, 'POST', '/reports/schedules', { token: adminToken, body: {
+        reportDefinitionId: kpiDefinition.body.id, name: 'Ratios', cronExpression: '15 9 * * *', recipients: [admin.email], attachCsv: true,
+      } });
+      expect(made.status).toBe(201);
+      const results = await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
+      const runId = results.find((r) => r.scheduleId === made.body.id)!.runId!;
+      const run = await finished(runId);
+      expect(run.status).toBe('COMPLETED');
+      expect(run.outputHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(run.report.kpis).toHaveLength(9);
+      await emailedByWorker(runId);
+      await data.owner.query('UPDATE report_run SET emailed_at = NULL WHERE id = $1', [runId]);
+      expect(await emailScheduledRun(app, runId, T.tenantId)).toBe(1);
+      const row = (await data.owner.query(
+        `SELECT body_text, attachments FROM email_message WHERE tenant_id = $1 AND user_id = $2 AND kind = 'report_schedule_run'
+          ORDER BY created_at DESC LIMIT 1`, [T.tenantId, admin.id])).rows[0];
+      expect(row.body_text).toContain('/reports/kpis');
+      expect(row.body_text).toContain('The figures are attached as a CSV file (Monthly ratios ');
+      const [file] = row.attachments;
+      expect(file.filename).toMatch(/^Monthly ratios \d{4}-\d{2}-\d{2}\.csv$/);
+      const csv = Buffer.from(file.contentBase64, 'base64').toString('utf8');
+      expect(csv.startsWith('\uFEFFReport,Monthly ratios\r\nCompany,')).toBe(true);
+      expect(csv).toContain('Ratio,Value,Unit,Numerator,Denominator');
+      expect(csv).toContain('Current ratio,');
+      expect(csv).toContain('Payable days,');
+      await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+    });
+
     it('says why when the run could not start', async () => {
       const made = await schedule({ cronExpression: '45 11 * * *', recipients: [admin.email] });
       const before = (await emails(admin.id)).length;

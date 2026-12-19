@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { balanceSheetOf, profitAndLossOf, type Query } from '../accounting/statements.js';
 import { reconcileReceivablesAndPayables } from '../ar-ap-cash/ar-ap-reconciliation.js';
 import { reconcileInventory } from '../sales-procurement-inventory/inventory-valuation.js';
+import { toCsv } from './statement-csv.js';
 
 /**
  * Key ratios of a company for a window (a KPI report). Balance sheet ratios
@@ -143,4 +144,30 @@ export const KpiRunParametersSchema = z.object({
 /** The SHA-256 of a saved output, so a run can be checked against a later reproduction. */
 export function outputHash(output: unknown): string {
   return createHash('sha256').update(JSON.stringify(output)).digest('hex');
+}
+
+/** Ratio names for the CSV a scheduled KPI run is emailed with (the email is in English). */
+export const KPI_NAMES: Record<KpiCode, string> = {
+  current_ratio: 'Current ratio', quick_ratio: 'Quick ratio', working_capital: 'Working capital', gross_margin: 'Gross margin',
+  operating_margin: 'Operating margin', net_margin: 'Net margin', debt_to_equity: 'Debt to equity',
+  receivable_days: 'Receivable days', payable_days: 'Payable days',
+};
+
+const UNIT_WORDS: Record<KpiUnit, string> = { ratio: 'ratio', percent: '%', amount: 'amount', days: 'days' };
+
+/** A saved KPI run's output as a CSV file: heading, then ratio, value, unit, numerator, denominator. BOM for spreadsheets. */
+export function kpiCsv(output: Record<string, unknown>, heading: { report: string; company: string }): string {
+  const kpis = Array.isArray(output['kpis']) ? (output['kpis'] as Kpi[]) : [];
+  const n = (v: string | null) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  const unclassified = Array.isArray(output['unclassified']) ? (output['unclassified'] as unknown[]).map(String) : [];
+  return '\uFEFF' + toCsv([
+    ['Report', heading.report],
+    ['Company', heading.company],
+    ['Period', `${String(output['fromDate'] ?? '')} to ${String(output['toDate'] ?? '')}`],
+    ['Currency', String(output['currency'] ?? '')],
+    [],
+    ['Ratio', 'Value', 'Unit', 'Numerator', 'Denominator'],
+    ...kpis.map((k) => [KPI_NAMES[k.code] ?? k.code, n(k.value), UNIT_WORDS[k.unit] ?? k.unit, n(k.numerator), n(k.denominator)]),
+    ...(unclassified.length ? [[], ['Left out of current ratios (not classified)', unclassified.join(' ')]] : []),
+  ]) + '\r\n';
 }

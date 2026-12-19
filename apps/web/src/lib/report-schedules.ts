@@ -1,6 +1,6 @@
 /**
  * Scheduled reports (API: /api/v1/reports/definitions, /reports/schedules,
- * /reports/runs). A schedule runs a financial statement of a company on a
+ * /reports/runs). A schedule runs a financial statement (or the key ratios) of a company on a
  * cron timetable, as the person who set it up, and emails its recipients
  * (members who may read reports) that it is ready.
  *
@@ -12,7 +12,8 @@ import type { Locale } from './i18n';
 
 type Fetch = typeof fetch;
 
-export const STATEMENTS = ['balance-sheet', 'profit-and-loss', 'cash-flow', 'changes-in-equity'] as const;
+/** What the screen schedules: the four statements and the key ratios (a KPI report). */
+export const STATEMENTS = ['balance-sheet', 'profit-and-loss', 'cash-flow', 'changes-in-equity', 'kpis'] as const;
 export type Statement = (typeof STATEMENTS)[number];
 
 export type ReportDefinition = {
@@ -90,8 +91,9 @@ export function parseRecipients(text: string): string[] {
   return [...new Set(text.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
 }
 
-/** The statement a definition runs, when it is one of the four. */
+/** The statement a definition runs, when it is one of the four, or 'kpis' for all the key ratios. */
 export function definitionStatement(d: Pick<ReportDefinition, 'reportType' | 'layout'>): Statement | null {
+  if (d.reportType === 'KPI') return d.layout['kpis'] === undefined ? 'kpis' : null;
   const statement = d.reportType === 'STATEMENT' ? d.layout['statement'] : null;
   return (STATEMENTS as readonly unknown[]).includes(statement) ? (statement as Statement) : null;
 }
@@ -134,7 +136,8 @@ export async function definitionFor(
   const found = existing.find((d) => d.isActive && d.legalEntityId === entityId && definitionStatement(d) === statement);
   if (found) return found.id;
   const made = await send<{ id: string }>(fetcher, '/api/v1/reports/definitions', token, 'Unable to set up the report', 'POST', {
-    code: definitionCode(statement, entityId), name, reportType: 'STATEMENT', legalEntityId: entityId, layout: { statement },
+    code: definitionCode(statement, entityId), name, legalEntityId: entityId,
+    ...(statement === 'kpis' ? { reportType: 'KPI', layout: {} } : { reportType: 'STATEMENT', layout: { statement } }),
   });
   return made.id;
 }

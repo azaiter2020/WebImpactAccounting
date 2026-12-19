@@ -17,9 +17,9 @@ import {
 
 const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : '—');
 
-/** The statement names, as the Reports menu has them. */
+/** The statement (and key ratios) names, as the Reports menu has them. */
 const STATEMENT_LABEL: Record<Statement, string> = {
-  'balance-sheet': 'Balance sheet', 'profit-and-loss': 'Profit and loss', 'cash-flow': 'Cash flow', 'changes-in-equity': 'Changes in equity',
+  'balance-sheet': 'Balance sheet', 'profit-and-loss': 'Profit and loss', 'cash-flow': 'Cash flow', 'changes-in-equity': 'Changes in equity', kpis: 'Key ratios',
 };
 
 type Form = {

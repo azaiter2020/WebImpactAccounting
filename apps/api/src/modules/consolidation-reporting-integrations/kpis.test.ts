@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KPI_CODES, computeKpis, daysInWindow, outputHash, type KpiInputs } from './kpis.js';
+import { KPI_CODES, computeKpis, daysInWindow, kpiCsv, outputHash, type KpiInputs } from './kpis.js';
 
 const inputs = (over: Partial<KpiInputs> = {}): KpiInputs => ({
   currentAssets: '1500', currentLiabilities: '600', inventory: '300', totalLiabilities: '900', equity: '1800',
@@ -55,5 +55,22 @@ describe('outputHash', () => {
     expect(outputHash({ a: 1 })).toBe(outputHash({ a: 1 }));
     expect(outputHash({ a: 1 })).not.toBe(outputHash({ a: 2 }));
     expect(outputHash({ a: 1 })).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('kpiCsv', () => {
+  it('lists each ratio with its parts as numbers, and the accounts left out', () => {
+    const kpis = computeKpis(inputs(), ['current_ratio', 'working_capital', 'net_margin']);
+    const csv = kpiCsv({ fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD', kpis, unclassified: ['2150', '2160'] },
+      { report: 'Monthly ratios', company: 'Cedar, Trading' });
+    expect(csv.startsWith('\uFEFFReport,Monthly ratios\r\nCompany,"Cedar, Trading"\r\nPeriod,2026-12-01 to 2026-12-31\r\nCurrency,USD\r\n')).toBe(true);
+    expect(csv).toContain('Ratio,Value,Unit,Numerator,Denominator\r\nCurrent ratio,2.5,ratio,1500,600\r\nWorking capital,900,amount,900,\r\nNet margin,20,%,400,2000\r\n');
+    expect(csv).toContain('Left out of current ratios (not classified),2150 2160');
+  });
+
+  it('leaves the value empty when there is nothing to divide by', () => {
+    const csv = kpiCsv({ kpis: computeKpis(inputs({ revenue: '0' }), ['net_margin']), unclassified: [] }, { report: 'R', company: 'C' });
+    expect(csv).toContain('Net margin,,%,400,0');
+    expect(csv).not.toContain('Left out');
   });
 });
