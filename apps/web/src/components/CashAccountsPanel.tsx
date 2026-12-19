@@ -18,7 +18,7 @@ const blank = (currency: string): CashAccountForm => ({ code: '', name: '', acco
  * The company's cash and bank accounts: what receipts and payments are taken
  * into or paid from. Each keeps its money on an asset account of the ledger.
  */
-export function CashAccountsPanel() {
+export function CashAccountsPanel({ version = 0 }: { version?: number }) {
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
   const canManage = can(access, 'manageCashAccounts');
@@ -182,7 +182,7 @@ export function CashAccountsPanel() {
           </table>
         </div>
       )}
-      {viewing && <CashAccountActivity key={viewing.id} account={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <CashAccountActivity key={`${viewing.id}-${version}`} account={viewing} onClose={() => setViewing(null)} />}
     </section>
   );
 }

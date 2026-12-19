@@ -10,6 +10,7 @@ import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { CashAccountsPanel } from '../../components/CashAccountsPanel';
+import { CashTransfersPanel } from '../../components/CashTransfersPanel';
 import { formatAmount } from '../../lib/amounts';
 import { describeSource } from '../../lib/journals';
 import { loadReconciliation, reconciliationState, today, type Reconciliation, type ReconciliationSide } from '../../lib/reconciliation';
@@ -22,6 +23,7 @@ export default function CashPage() {
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [moved, setMoved] = useState(0);
   const { token, entityId } = useSession();
   const { t } = useLocale();
 
@@ -74,7 +76,8 @@ export default function CashPage() {
         </section>
         {r && <SideReport title={t('cash.ar')} side={r.ar} />}
         {r && <SideReport title={t('cash.ap')} side={r.ap} />}
-        {entityId && <CashAccountsPanel />}
+        {entityId && <CashAccountsPanel version={moved} />}
+        {entityId && <CashTransfersPanel changed={() => setMoved((n) => n + 1)} />}
       </main>
     </div>
   );

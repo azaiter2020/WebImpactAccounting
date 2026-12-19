@@ -115,9 +115,10 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
   );
 
   // What went through one cash or bank account: the receipts taken into it and the
-  // payments made from it, in its currency, newest first. With a start date the
-  // movements before it are brought forward. Only receipts and payments: journals
-  // entered straight to its ledger account are not tied to a cash account.
+  // payments made from it, and transfers to and from the company's other accounts,
+  // in its currency, newest first. With a start date the movements before it are
+  // brought forward. Journals entered straight to its ledger account are not tied
+  // to a cash account, so they are not here.
   const ActivityQuery = z.object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -138,19 +139,29 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
       if (!found) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
       const moves = `
         SELECT 'receipt' AS kind, d.id, d.receipt_number AS number, d.receipt_date AS date, d.amount, d.amount AS signed,
-               d.reference, d.payment_method, p.name AS party_name, d.created_at
+               d.reference, d.payment_method, p.name AS party_name, d.created_at, d.journal_id
         FROM ar_receipt d JOIN customer p ON p.id = d.customer_id
         WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'
         UNION ALL
         SELECT 'payment', d.id, d.payment_number, d.payment_date, d.amount, -d.amount,
-               d.reference, d.payment_method, p.name, d.created_at
+               d.reference, d.payment_method, p.name, d.created_at, d.journal_id
         FROM ap_payment d JOIN supplier p ON p.id = d.supplier_id
-        WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'`;
+        WHERE d.cash_account_id = $1 AND d.legal_entity_id = $2 AND d.status = 'POSTED'
+        UNION ALL
+        SELECT 'transfer_out', t.id, t.transaction_number, t.transaction_date, t.amount, -t.amount,
+               t.reference, 'TRANSFER', c.code || ' ' || c.name, t.created_at, t.journal_id
+        FROM cash_transaction t JOIN cash_account c ON c.id = t.counter_cash_account_id
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'TRANSFER'
+        UNION ALL
+        SELECT 'transfer_in', t.id, t.transaction_number, t.transaction_date, t.amount, t.amount,
+               t.reference, 'TRANSFER', c.code || ' ' || c.name, t.created_at, t.journal_id
+        FROM cash_transaction t JOIN cash_account c ON c.id = t.cash_account_id
+        WHERE t.counter_cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'TRANSFER'`;
       const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
       const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
       const totals = (await fastify.pg.query(
-        `SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'receipt' AND ${inRange}), 0)::text AS total_in,
-                COALESCE(SUM(amount) FILTER (WHERE kind = 'payment' AND ${inRange}), 0)::text AS total_out,
+        `SELECT COALESCE(SUM(amount) FILTER (WHERE signed > 0 AND ${inRange}), 0)::text AS total_in,
+                COALESCE(SUM(amount) FILTER (WHERE signed < 0 AND ${inRange}), 0)::text AS total_out,
                 COUNT(*) FILTER (WHERE ${inRange})::int AS count,
                 COALESCE(SUM(signed) FILTER (WHERE $3::date IS NOT NULL AND date < $3::date), 0)::text AS brought_forward,
                 COALESCE(SUM(signed) FILTER (WHERE $4::date IS NULL OR date <= $4::date), 0)::text AS closing
@@ -170,9 +181,9 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
         totalOut: totals.total_out,
         closing: totals.closing,
         count: totals.count,
-        entries: rows.map((r: { kind: string; id: string; number: string; date: unknown; party_name: string; amount: unknown; reference: string | null; payment_method: string }) => ({
+        entries: rows.map((r: { kind: string; id: string; number: string; date: unknown; party_name: string; amount: unknown; reference: string | null; payment_method: string; journal_id: string | null }) => ({
           kind: r.kind, id: r.id, number: r.number, date: day(r.date), partyName: r.party_name,
-          amount: text(r.amount), reference: r.reference ?? null, paymentMethod: r.payment_method,
+          amount: text(r.amount), reference: r.reference ?? null, paymentMethod: r.payment_method, journalId: r.journal_id,
         })),
         more: totals.count > rows.length,
       };

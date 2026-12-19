@@ -170,10 +170,12 @@ export async function listCashAccounts(token: string, entityId: string, fetcher:
   return (await getJson<{ cashAccounts: CashAccount[] }>(`${base(entityId)}/cash-accounts`, token, 'Unable to load the cash accounts', fetcher)).cashAccounts;
 }
 
-/** A receipt taken into, or a payment made from, one cash or bank account. */
+/** A receipt taken into, a payment made from, or a transfer to or from one cash or bank account. */
 export type CashMovement = {
-  kind: 'receipt' | 'payment'; id: string; number: string; date: string; partyName: string;
-  amount: string; reference: string | null; paymentMethod: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out'; id: string; number: string; date: string;
+  /** The customer or supplier; for a transfer, the other account ("CODE name"). */
+  partyName: string;
+  amount: string; reference: string | null; paymentMethod: string; journalId: string | null;
 };
 
 /** What went through one cash or bank account between two dates (either may be open), in its currency. */

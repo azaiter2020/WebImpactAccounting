@@ -9,6 +9,7 @@ import { arApReadRoutes } from './read-routes.js';
 import { partyStatementRoutes } from './party-statement.js';
 import { partyAgeingRoutes } from './party-ageing.js';
 import { partyRoutes } from './parties.js';
+import { cashTransferRoutes } from './cash-transfers.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
@@ -186,6 +187,7 @@ export async function arApCashRoutes(fastify: any) {
   await goodsReceiptRoutes(fastify);
   await partyStatementRoutes(fastify);
   await partyAgeingRoutes(fastify);
+  await cashTransferRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',

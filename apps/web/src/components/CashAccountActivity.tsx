@@ -6,13 +6,19 @@ import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { errorText } from '../lib/api-error';
-import { cashAccountActivity, paymentMethodLabel, type CashAccount, type CashAccountActivity as Activity } from '../lib/ar-ap';
+import { cashAccountActivity, paymentMethodLabel, type CashAccount, type CashAccountActivity as Activity, type CashMovement } from '../lib/ar-ap';
 import { formatAmount } from '../lib/amounts';
 import { receiptPrintHref } from '../lib/receipt-print';
 
+const incoming = (e: CashMovement) => e.kind === 'receipt' || e.kind === 'transfer_in';
+/** A receipt or payment opens its voucher; a transfer, its journal. */
+const movementHref = (e: CashMovement) => (e.kind === 'receipt' || e.kind === 'payment'
+  ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap')
+  : `/journals?id=${encodeURIComponent(e.journalId ?? '')}`);
+
 /**
- * What went through one cash or bank account: receipts taken into it and
- * payments made from it, in its currency. Journals entered straight to its
+ * What went through one cash or bank account: receipts taken into it, payments
+ * made from it and transfers to and from the company's other accounts, in its currency. Journals entered straight to its
  * ledger account are not tied to a cash account, so they are not here.
  */
 export function CashAccountActivity({ account, onClose }: { account: CashAccount; onClose: () => void }) {
@@ -75,12 +81,12 @@ export function CashAccountActivity({ account, onClose }: { account: CashAccount
                   {activity.entries.map((e) => (
                     <tr key={`${e.kind}-${e.id}`}>
                       <td className="nowrap">{e.date}</td>
-                      <td className="nowrap"><Link href={receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap')}>{e.number}</Link></td>
-                      <td>{e.partyName}</td>
-                      <td>{paymentMethodLabel(e.paymentMethod, locale)}</td>
+                      <td className="nowrap"><Link href={movementHref(e)}>{e.number}</Link></td>
+                      <td>{e.kind === 'transfer_in' ? t('cashact.transferFrom', { account: e.partyName }) : e.kind === 'transfer_out' ? t('cashact.transferTo', { account: e.partyName }) : e.partyName}</td>
+                      <td>{e.paymentMethod === 'TRANSFER' ? t('cashact.transfer') : paymentMethodLabel(e.paymentMethod, locale)}</td>
                       <td>{e.reference ?? ''}</td>
-                      <td className="number">{e.kind === 'receipt' ? formatAmount(e.amount) : ''}</td>
-                      <td className="number">{e.kind === 'payment' ? formatAmount(e.amount) : ''}</td>
+                      <td className="number">{incoming(e) ? formatAmount(e.amount) : ''}</td>
+                      <td className="number">{incoming(e) ? '' : formatAmount(e.amount)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -126,6 +126,7 @@ export const ACTION_PERMISSIONS = {
   createPurchaseOrder: 'purchase.order.create',
   readPurchaseOrders: 'purchase.order.read',
   manageCashAccounts: 'cash.account.manage',
+  transferCash: 'cash.transfer.create',
   createItem: 'inventory.item.create',
   manageInventoryAccounts: 'inventory.accounts.manage',
   recordMovement: 'inventory.movement.create',
