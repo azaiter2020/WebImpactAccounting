@@ -1,0 +1,331 @@
+'use client';
+
+import { Calculator, Check, Download, FileText, Send, Trash2, Undo2, X } from 'lucide-react';
+import Link from 'next/link';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { formatAmount } from '../lib/amounts';
+import { errorText } from '../lib/api-error';
+import { saveText } from '../lib/audit';
+import {
+  changeRunLine, createRun, deleteRun, getRun, removeRunLine, runActions, runRegisterCsv, runStep,
+  type Employee, type RunDetail, type RunLine, type RunStep,
+} from '../lib/payroll';
+import { today } from '../lib/reconciliation';
+import { useLocale } from './LocaleProvider';
+
+type Notify = (text: string, ok: boolean) => void;
+type Common = { token: string | null; entityId: string; notify: Notify; onChanged: () => Promise<void> };
+
+export type RunStatus = 'DRAFT' | 'SUBMITTED' | 'POSTED';
+export const RUN_TONE: Record<string, string> = { DRAFT: 'tone-neutral', SUBMITTED: 'tone-info', POSTED: 'tone-success' };
+
+/** A new run worked out from the employees' salaries and pay items: the number, the date and who is on it. */
+export function NewCalculatedRun({ token, entityId, notify, onChanged, employees, onCreated, onClose }: Common & {
+  employees: Employee[]; onCreated: (runId: string) => void; onClose: () => void;
+}) {
+  const [runNumber, setRunNumber] = useState('');
+  const [payrollDate, setPayrollDate] = useState(today);
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(employees.map((e) => e.id)));
+  const [key] = useState(() => `ui-payroll-${Date.now()}`);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { t, locale } = useLocale();
+  const onDate = employees.filter((e) => e.contract_start_date <= payrollDate && (!e.contract_end_date || e.contract_end_date >= `${payrollDate.slice(0, 8)}01`));
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!runNumber.trim()) { setProblem(t('pay.run.problem.number')); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(payrollDate)) { setProblem(t('pay.run.problem.date')); return; }
+    const ids = onDate.filter((e) => chosen.has(e.id)).map((e) => e.id);
+    if (ids.length === 0) { setProblem(t('pay.run.problem.noLines')); return; }
+    setProblem('');
+    setBusy(true);
+    try {
+      const all = ids.length === onDate.length;
+      const run = await createRun(token, entityId, { runNumber: runNumber.trim(), payrollDate, idempotencyKey: key, ...(all ? {} : { employeeIds: ids }) });
+      notify(t('pr.created', { number: run.run_number }), true);
+      await onChanged();
+      onCreated(run.id);
+    } catch (e) {
+      setProblem(errorText(e, t, t('pr.createFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={(e) => void save(e)} noValidate>
+      <div className="field"><label htmlFor="crun-number">{t('pay.run.number')}</label><input id="crun-number" maxLength={100} value={runNumber} onChange={(e) => setRunNumber(e.target.value)} autoFocus /></div>
+      <div className="field"><label htmlFor="crun-date">{t('pay.run.date')}</label><input id="crun-date" type="date" value={payrollDate} onChange={(e) => setPayrollDate(e.target.value)} /></div>
+      <fieldset className="full-line checkbox-list">
+        <legend>{t('pr.whoIsPaid', { count: onDate.filter((e) => chosen.has(e.id)).length })}</legend>
+        {onDate.length === 0 && <p className="muted">{t('pr.nobodyOnDate')}</p>}
+        {onDate.map((e) => (
+          <label key={e.id} className="checkbox">
+            <input type="checkbox" checked={chosen.has(e.id)} onChange={(ev) => setChosen((s) => {
+              const next = new Set(s);
+              if (ev.target.checked) next.add(e.id); else next.delete(e.id);
+              return next;
+            })} />
+            <span><span className="account-code">{e.employee_number}</span> {(locale === 'ar' && e.name_ar) || `${e.first_name} ${e.last_name}`} · {formatAmount(e.gross_salary)}</span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="muted full-line">{t('pr.calculatedIntro')}</p>
+      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <div className="actions">
+        <button className="button" type="submit" disabled={busy}><Calculator size={16} aria-hidden="true" /> {t('pr.workOut')}</button>
+        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+      </div>
+    </form>
+  );
+}
+
+/** One employee's line on a draft: amounts typed for pay items, or the three amounts of a typed-in line. */
+function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: {
+  token: string | null; entityId: string; runId: string; line: RunLine; onSaved: (run: RunDetail) => void; onClose: () => void; notify: Notify;
+}) {
+  const { t, locale } = useLocale();
+  const items = line.items.filter((i) => i.elementId);
+  const [typed, setTyped] = useState<Record<string, string>>(() =>
+    Object.fromEntries(items.map((i) => [i.elementId!, line.overrides[i.elementId!] !== undefined ? String(Number(line.overrides[i.elementId!])) : ''])));
+  const [manual, setManual] = useState(() => ({
+    grossPay: String(Number(line.grossPay)), employeeDeductions: String(Number(line.employeeDeductions)), employerContributions: String(Number(line.employerContributions)),
+  }));
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setProblem('');
+    try {
+      const body = line.calculated
+        ? { overrides: items.map((i) => ({ elementId: i.elementId!, amount: typed[i.elementId!]?.trim() ? typed[i.elementId!]!.trim() : null })) }
+        : manual;
+      const run = await changeRunLine(token, entityId, runId, line.employeeId, body);
+      notify(t('pr.lineSaved', { number: line.employeeNumber }), true);
+      onSaved(run);
+      onClose();
+    } catch (e) {
+      setProblem(errorText(e, t, t('pr.lineFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.changeLine', { number: line.employeeNumber })}>
+      {line.calculated ? (
+        <>
+          <p className="muted full-line">{t('pr.overrideIntro')}</p>
+          {items.map((i) => (
+            <div className="field" key={i.elementId}>
+              <label htmlFor={`ov-${i.elementId}`}>{(locale === 'ar' && i.nameAr) || i.name}</label>
+              <input id={`ov-${i.elementId}`} type="number" min="0" step="0.01" inputMode="decimal" placeholder={formatAmount(i.amount)}
+                value={typed[i.elementId!] ?? ''} onChange={(e) => setTyped((s) => ({ ...s, [i.elementId!]: e.target.value }))} />
+            </div>
+          ))}
+        </>
+      ) : (
+        (['grossPay', 'employeeDeductions', 'employerContributions'] as const).map((field) => (
+          <div className="field" key={field}>
+            <label htmlFor={`ml-${field}`}>{t(field === 'grossPay' ? 'pay.run.gross' : field === 'employeeDeductions' ? 'pay.run.deductions' : 'pay.run.contributions')}</label>
+            <input id={`ml-${field}`} type="number" min="0" step="0.01" inputMode="decimal" value={manual[field]} onChange={(e) => setManual((m) => ({ ...m, [field]: e.target.value }))} />
+          </div>
+        ))
+      )}
+      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <div className="actions">
+        <button className="button" type="submit" disabled={busy}>{t('pr.saveLine')}</button>
+        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+      </div>
+    </form>
+  );
+}
+
+/** One run: its lines, changing a draft, submitting, approving or sending back, and the register. */
+export function RunView({ token, entityId, notify, onChanged, runId, employees, userId, canRun, canApprove, canPay, onPay, onClose }: Common & {
+  runId: string; employees: Employee[]; userId: string | null; canRun: boolean; canApprove: boolean; canPay: boolean;
+  onPay: (runId: string) => void; onClose: () => void;
+}) {
+  const [run, setRun] = useState<RunDetail | null>(null);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [returning, setReturning] = useState(false);
+  const [reason, setReason] = useState('');
+  const [adding, setAdding] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { t, locale } = useLocale();
+
+  const load = useCallback(async () => {
+    try {
+      setRun(await getRun(token, entityId, runId));
+      setError('');
+    } catch (e) {
+      setError(errorText(e, t, t('pr.loadFailed')));
+    }
+  }, [token, entityId, runId, t]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function act(work: () => Promise<RunDetail | null>, done: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const next = await work();
+      if (next) setRun(next);
+      notify(done, true);
+      await onChanged();
+      return true;
+    } catch (e) {
+      setError(errorText(e, t, t('pr.stepFailed')));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  const step = (name: RunStep, done: string, body: Record<string, unknown> = {}) => act(() => runStep(token, entityId, runId, name, body), done);
+
+  if (!run) {
+    return (
+      <section className="panel" aria-busy={!error}>
+        {error ? <p className="error" role="alert">{error}</p> : <p className="muted" role="status">{t('pr.loading')}</p>}
+      </section>
+    );
+  }
+
+  const may = runActions(run, userId, { run: canRun, approve: canApprove, pay: canPay });
+  const name = (l: RunLine) => (locale === 'ar' && l.nameAr) || `${l.firstName} ${l.lastName}`;
+  const notOnRun = employees.filter((e) => e.employment_status === 'ACTIVE' && !run.lines.some((l) => l.employeeId === e.id));
+  const register = () => saveText(`payroll-${run.run_number}.csv`, runRegisterCsv(run, {
+    number: t('pay.emp.number'), name: t('pay.emp.name'), gross: t('pay.run.gross'), deductions: t('pay.run.deductions'),
+    contributions: t('pay.run.contributions'), net: t('pay.run.net'), total: t('pay.run.total'),
+  }, locale === 'ar'));
+
+  return (
+    <section className="panel run-view" aria-label={t('pr.runTitle', { number: run.run_number })}>
+      <div className="panel-head">
+        <h2>{t('pr.runTitle', { number: run.run_number })} <span className={`state ${RUN_TONE[run.status] ?? 'tone-neutral'}`}>{t(`pr.status.${run.status as RunStatus}`)}</span></h2>
+        <button className="button secondary" type="button" onClick={onClose}><X size={16} aria-hidden="true" /> {t('pr.close')}</button>
+      </div>
+      <dl className="facts">
+        <dt>{t('pay.run.date')}</dt><dd>{run.payroll_date}</dd>
+        <dt>{t('pay.run.people')}</dt><dd>{run.employee_count}</dd>
+        {run.journal_number && (<><dt>{t('cash.col.journal')}</dt><dd>{run.journal_number}</dd></>)}
+        {run.paid_date && (<><dt>{t('pay.run.payment')}</dt><dd>{t('pay.run.paidOn', { date: run.paid_date })}</dd></>)}
+      </dl>
+      {run.status === 'DRAFT' && run.returned_reason && <p className="state tone-warning">{t('pr.returnedBecause', { reason: run.returned_reason })}</p>}
+      {may.approveOwn && <p className="muted">{t('pr.ownRun')}</p>}
+      {run.status === 'SUBMITTED' && !canApprove && <p className="muted">{t('pr.waitingApproval')}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="actions">
+        {may.edit && run.lines.some((l) => l.calculated) && (
+          <button className="button secondary" type="button" disabled={busy} onClick={() => void step('recalculate', t('pr.recalculated'))}>
+            <Calculator size={16} aria-hidden="true" /> {t('pr.recalculate')}
+          </button>
+        )}
+        {may.submit && (
+          <button className="button" type="button" disabled={busy} onClick={() => void step('submit', t('pr.submitted', { number: run.run_number }))}>
+            <Send size={16} aria-hidden="true" className="flip-rtl" /> {t('pr.submit')}
+          </button>
+        )}
+        {may.approve && (
+          <button className="button" type="button" disabled={busy} onClick={() => void step('approve', t('pr.approved', { number: run.run_number }))}>
+            <Check size={16} aria-hidden="true" /> {t('pr.approve')}
+          </button>
+        )}
+        {may.sendBack && !returning && (
+          <button className="button secondary" type="button" disabled={busy} onClick={() => setReturning(true)}>
+            <Undo2 size={16} aria-hidden="true" /> {t('pr.sendBack')}
+          </button>
+        )}
+        {may.pay && <button className="button secondary" type="button" onClick={() => onPay(run.id)}>{t('pay.pay.button')}</button>}
+        <button className="button secondary" type="button" onClick={register}><Download size={16} aria-hidden="true" /> {t('pr.register')}</button>
+        {may.remove && (
+          <button className="button danger" type="button" disabled={busy} onClick={() => {
+            if (!globalThis.confirm(t('pr.deleteConfirm', { number: run.run_number }))) return;
+            void act(async () => { await deleteRun(token, entityId, run.id); return null; }, t('pr.deleted', { number: run.run_number })).then((ok) => { if (ok) onClose(); });
+          }}>
+            <Trash2 size={16} aria-hidden="true" /> {t('pr.delete')}
+          </button>
+        )}
+      </div>
+
+      {returning && (
+        <form className="form" noValidate onSubmit={(e) => {
+          e.preventDefault();
+          if (!reason.trim()) { setError(t('pr.reasonNeeded')); return; }
+          void step('return', t('pr.returned', { number: run.run_number }), { reason: reason.trim() }).then((ok) => { if (ok) { setReturning(false); setReason(''); } });
+        }}>
+          <div className="field full-line"><label htmlFor="run-return-reason">{t('pr.reason')}</label><input id="run-return-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></div>
+          <div className="actions">
+            <button className="button" type="submit" disabled={busy}>{t('pr.sendBack')}</button>
+            <button className="button secondary" type="button" onClick={() => setReturning(false)}>{t('p4.cancel')}</button>
+          </div>
+        </form>
+      )}
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{t('pay.emp.number')}</th><th>{t('pay.emp.name')}</th><th className="number">{t('pay.run.gross')}</th>
+              <th className="number">{t('pay.run.deductions')}</th><th className="number">{t('pay.run.contributions')}</th>
+              <th className="number">{t('pay.run.net')}</th><th><span className="visually-hidden">{t('pr.lineActions')}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {run.lines.map((l) => (
+              <tr key={l.employeeId}>
+                <td><span className="account-code">{l.employeeNumber}</span></td>
+                <td>{name(l)}{!l.calculated && <span className="muted"> · {t('pr.typedIn')}</span>}{Object.keys(l.overrides).length > 0 && <span className="muted"> · {t('pr.hasTyped')}</span>}</td>
+                <td className="number">{formatAmount(l.grossPay)}</td>
+                <td className="number">{formatAmount(l.employeeDeductions)}</td>
+                <td className="number">{formatAmount(l.employerContributions)}</td>
+                <td className="number"><strong>{formatAmount(l.netPay)}</strong></td>
+                <td className="nowrap row-actions">
+                  <Link className="button secondary small" href={`/phase4/payslip?run=${encodeURIComponent(run.id)}&employee=${encodeURIComponent(l.employeeId)}`}>
+                    <FileText size={14} aria-hidden="true" /> {t('pr.payslip')}
+                  </Link>
+                  {may.edit && <button className="button secondary small" type="button" onClick={() => setEditing(editing === l.employeeId ? null : l.employeeId)}>{t('pr.change')}</button>}
+                  {may.edit && (
+                    <button className="button secondary small" type="button" disabled={busy || run.lines.length === 1} aria-label={t('pr.takeOffOne', { name: name(l) })}
+                      onClick={() => void act(() => removeRunLine(token, entityId, run.id, l.employeeId), t('pr.takenOff', { number: l.employeeNumber }))}>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colSpan={2} scope="row">{t('pay.run.total')}</th>
+              <td className="number">{formatAmount(run.gross_total)}</td><td className="number">{formatAmount(run.deduction_total)}</td>
+              <td className="number">{formatAmount(run.employer_cost_total)}</td><td className="number"><strong>{formatAmount(run.net_total)}</strong></td><td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {editing && run.lines.find((l) => l.employeeId === editing) && (
+        <LineEditor key={editing} token={token} entityId={entityId} runId={run.id} line={run.lines.find((l) => l.employeeId === editing)!}
+          notify={notify} onSaved={(next) => { setRun(next); void onChanged(); }} onClose={() => setEditing(null)} />
+      )}
+      {may.edit && notOnRun.length > 0 && (
+        <form className="inline-form" onSubmit={(e) => {
+          e.preventDefault();
+          if (!adding) return;
+          void act(() => changeRunLine(token, entityId, run.id, adding, { overrides: [] }), t('pr.added')).then((ok) => { if (ok) setAdding(''); });
+        }}>
+          <label htmlFor="run-add-employee">{t('pr.addEmployee')}</label>
+          <select id="run-add-employee" value={adding} onChange={(e) => setAdding(e.target.value)}>
+            <option value="">{t('pr.chooseEmployee')}</option>
+            {notOnRun.map((e) => <option key={e.id} value={e.id}>{e.employee_number} · {(locale === 'ar' && e.name_ar) || `${e.first_name} ${e.last_name}`}</option>)}
+          </select>
+          <button className="button secondary" type="submit" disabled={busy || !adding}>{t('pr.add')}</button>
+        </form>
+      )}
+    </section>
+  );
+}

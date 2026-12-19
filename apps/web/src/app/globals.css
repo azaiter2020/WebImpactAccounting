@@ -1121,3 +1121,16 @@ fieldset.field legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .recon-table { max-width: 640px; }
 .recon-table th[scope="row"] { font-weight: 400; text-align: start; color: var(--text); background: none; text-transform: none; letter-spacing: 0; font-size: inherit; }
 .recon-table .recon-total th, .recon-table .recon-total td { font-weight: 600; border-top: 2px solid var(--gray-300); }
+
+/* Payroll (components/PayrollRun.tsx, PayrollSetup.tsx, app/phase4/payslip). */
+.form .checkbox, .checkbox-list .checkbox { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.checkbox-list { border: 1px solid var(--border, #e5e7eb); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.checkbox-list legend { font-weight: 500; padding: 0 4px; }
+.brackets { border: 1px solid var(--border, #e5e7eb); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+.brackets legend { font-weight: 500; padding: 0 4px; }
+.bracket-row { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto minmax(70px, 120px) auto; gap: 8px; align-items: center; }
+td .link-button { margin-top: 0; font-size: inherit; }
+.run-view { border-inline-start: 3px solid var(--brand-600); }
+.payslip-net { margin-top: 12px; }
+.payslip-net th { text-align: start; }
+@media (max-width: 600px) { .bracket-row { grid-template-columns: auto 1fr; } }

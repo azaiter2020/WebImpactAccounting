@@ -14,6 +14,8 @@ import {
 import { today } from '../lib/reconciliation';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { NewCalculatedRun, RUN_TONE, RunView, type RunStatus } from './PayrollRun';
+import { EmployeeEditor } from './PayrollSetup';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 type Notify = (text: string, ok: boolean) => void;
@@ -101,13 +103,14 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
 }
 
 /** The company's employees, and adding one. */
-export function EmployeesPanel({ token, entityId, notify, onChanged, employees, canManage }: Common & {
-  employees: Employee[] | null; canManage: boolean;
+export function EmployeesPanel({ token, entityId, notify, onChanged, employees, canManage, canManageItems }: Common & {
+  employees: Employee[] | null; canManage: boolean; canManageItems: boolean;
 }) {
   const [form, setForm] = useState<EmployeeForm | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const set = (change: Partial<EmployeeForm>) => setForm((f) => (f ? { ...f, ...change } : f));
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -146,6 +149,8 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
           <div className="field"><label htmlFor="emp-number">{t('pay.emp.number')}</label><input id="emp-number" maxLength={100} value={form.employeeNumber} onChange={(e) => set({ employeeNumber: e.target.value })} autoFocus /></div>
           <div className="field"><label htmlFor="emp-first">{t('pay.emp.first')}</label><input id="emp-first" maxLength={100} value={form.firstName} onChange={(e) => set({ firstName: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-last">{t('pay.emp.last')}</label><input id="emp-last" maxLength={100} value={form.lastName} onChange={(e) => set({ lastName: e.target.value })} /></div>
+          <div className="field"><label htmlFor="emp-name-ar">{t('pe.nameAr')}</label><input id="emp-name-ar" dir="rtl" maxLength={200} value={form.nameAr ?? ''} onChange={(e) => set({ nameAr: e.target.value })} /></div>
+          <div className="field"><label htmlFor="emp-job">{t('pe.jobTitle')}</label><input id="emp-job" maxLength={200} value={form.jobTitle ?? ''} onChange={(e) => set({ jobTitle: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-start">{t('pay.emp.start')}</label><input id="emp-start" type="date" value={form.contractStartDate} onChange={(e) => set({ contractStartDate: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-salary">{t('pay.emp.salary')}</label><input id="emp-salary" type="number" min="0" step="0.01" value={form.grossSalary} onChange={(e) => set({ grossSalary: e.target.value })} /></div>
           {problem && <p className="error full-line" role="alert">{problem}</p>}
@@ -161,20 +166,25 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
       {employees && employees.length > 0 && (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>{t('pay.emp.number')}</th><th>{t('pay.emp.name')}</th><th>{t('pay.emp.start')}</th><th className="number">{t('pay.emp.salary')}</th><th>{t('p4.col.status')}</th></tr></thead>
+            <thead><tr><th>{t('pay.emp.number')}</th><th>{t('pay.emp.name')}</th><th>{t('pe.jobTitle')}</th><th>{t('pay.emp.start')}</th><th className="number">{t('pay.emp.salary')}</th><th>{t('p4.col.status')}</th></tr></thead>
             <tbody>
               {employees.map((e) => (
                 <tr key={e.id}>
-                  <td><span className="account-code">{e.employee_number}</span></td>
-                  <td><strong className="cell-title">{fullName(e)}</strong></td>
+                  <td><button className="link-button" type="button" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}><span className="account-code">{e.employee_number}</span></button></td>
+                  <td><strong className="cell-title">{(locale === 'ar' && e.name_ar) || fullName(e)}</strong></td>
+                  <td>{e.job_title ?? ''}</td>
                   <td className="nowrap">{e.contract_start_date}</td>
                   <td className="number">{formatAmount(e.gross_salary)}</td>
-                  <td><span className={`state ${e.employment_status === 'ACTIVE' ? 'tone-success' : 'tone-neutral'}`}>{e.employment_status === 'ACTIVE' ? t('pay.emp.active') : e.employment_status}</span></td>
+                  <td><span className={`state ${e.employment_status === 'ACTIVE' ? 'tone-success' : 'tone-neutral'}`}>{e.employment_status === 'ACTIVE' ? t('pay.emp.active') : t('pe.endedOn', { date: e.contract_end_date ?? '' })}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {open && (
+        <EmployeeEditor key={open} token={token} entityId={entityId} notify={notify} onChanged={onChanged} employeeId={open}
+          canManage={canManage} canManageItems={canManageItems} onClose={() => setOpen(null)} />
       )}
     </section>
   );
@@ -225,7 +235,7 @@ function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Co
 }
 
 /** Preparing a run: one line per active employee, the totals, and the journal it will post. */
-function RunEditor({ token, entityId, notify, onChanged, employees, onClose }: Common & { employees: Employee[]; onClose: () => void }) {
+function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onCreated }: Common & { employees: Employee[]; onClose: () => void; onCreated: (runId: string) => void }) {
   const [form, setForm] = useState<RunForm>(() => blankRun(employees, today()));
   const [key] = useState(() => `ui-payroll-${Date.now()}`);
   const [problem, setProblem] = useState('');
@@ -244,11 +254,11 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose }: C
     setBusy(true);
     try {
       const run = await createRun(token, entityId, request.body);
-      notify(t('pay.run.posted', { number: run.run_number, journal: run.journal_number ?? '' }), true);
-      onClose();
+      notify(t('pr.created', { number: run.run_number }), true);
       await onChanged();
+      onCreated(run.id);
     } catch (e) {
-      setProblem(errorText(e, t, t('pay.run.failed')));
+      setProblem(errorText(e, t, t('pr.createFailed')));
     } finally {
       setBusy(false);
     }
@@ -296,31 +306,40 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose }: C
           </tfoot>
         </table>
       </div>
-      <p className="muted full-line">{t('pay.run.posts')}</p>
+      <p className="muted full-line">{t('pr.typedIntro')}</p>
       {problem && <p className="error full-line" role="alert">{problem}</p>}
       <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{t('pay.run.post')}</button>
+        <button className="button" type="submit" disabled={busy}>{t('pr.prepare')}</button>
         <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
       </div>
     </form>
   );
 }
 
-/** The runs, preparing one, and paying their net pay. */
+/** The runs, preparing one (worked out or typed in), opening one, and paying their net pay. */
 export function RunsPanel(props: Common & {
   runs: PayrollRun[] | null; employees: Employee[] | null; chart: Account[] | null;
-  canRun: boolean; canPay: boolean; accountsSet: boolean;
+  canRun: boolean; canApprove: boolean; canPay: boolean; accountsSet: boolean; userId: string | null;
 }) {
-  const { runs, employees, chart, canRun, canPay, accountsSet } = props;
-  const [editing, setEditing] = useState(false);
+  const { runs, employees, chart, canRun, canApprove, canPay, accountsSet, userId } = props;
+  const [creating, setCreating] = useState<'calculated' | 'typed' | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
   const { t } = useLocale();
-  const active = (employees ?? []).filter((e) => e.employment_status === 'ACTIVE');
+  const editing = creating !== null;
+  const all = employees ?? [];
+  const active = all.filter((e) => e.employment_status === 'ACTIVE');
   const ready = accountsSet && active.length > 0;
+  const opened = (runId: string) => { setCreating(null); setViewing(runId); };
   const runButton = canRun && !editing && (
-    <button className="button" type="button" disabled={!ready} onClick={() => { setEditing(true); setPaying(null); }}>
-      <Plus size={16} aria-hidden="true" /> {t('pay.run.new')}
-    </button>
+    <span className="row-actions">
+      <button className="button" type="button" disabled={!ready} onClick={() => { setCreating('calculated'); setPaying(null); setViewing(null); }}>
+        <Plus size={16} aria-hidden="true" /> {t('pay.run.new')}
+      </button>
+      <button className="button secondary" type="button" disabled={!ready} onClick={() => { setCreating('typed'); setPaying(null); setViewing(null); }}>
+        {t('pr.newTyped')}
+      </button>
+    </span>
   );
   const payingRun = (runs ?? []).find((r) => r.id === paying);
 
@@ -331,15 +350,20 @@ export function RunsPanel(props: Common & {
         {runButton}
       </div>
       {canRun && !ready && <p className="muted">{accountsSet ? t('pay.run.needEmployees') : t('pay.run.needAccounts')}</p>}
-      {editing && employees && <RunEditor {...props} employees={active} onClose={() => setEditing(false)} />}
+      {creating === 'calculated' && <NewCalculatedRun {...props} employees={all} onCreated={opened} onClose={() => setCreating(null)} />}
+      {creating === 'typed' && <RunEditor {...props} employees={active} onCreated={opened} onClose={() => setCreating(null)} />}
       {payingRun && <PayForm {...props} run={payingRun} chart={chart} onClose={() => setPaying(null)} />}
+      {viewing && !editing && (
+        <RunView key={viewing} {...props} runId={viewing} employees={all} userId={userId} canRun={canRun} canApprove={canApprove} canPay={canPay}
+          onPay={(id) => setPaying(id)} onClose={() => setViewing(null)} />
+      )}
       {runs && runs.length === 0 && !editing && <EmptyState icon={Banknote} title={t('pay.run.none')}>{t('pay.run.noneBody')}</EmptyState>}
       {runs && runs.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>{t('pay.run.number')}</th><th>{t('pay.run.date')}</th><th className="number">{t('pay.run.people')}</th>
+                <th>{t('pay.run.number')}</th><th>{t('pay.run.date')}</th><th>{t('p4.col.status')}</th><th className="number">{t('pay.run.people')}</th>
                 <th className="number">{t('pay.run.gross')}</th><th className="number">{t('pay.run.deductions')}</th>
                 <th className="number">{t('pay.run.net')}</th><th className="number">{t('pay.run.contributions')}</th>
                 <th>{t('cash.col.journal')}</th><th>{t('pay.run.payment')}</th>
@@ -348,19 +372,20 @@ export function RunsPanel(props: Common & {
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id}>
-                  <td><span className="account-code">{r.run_number}</span></td>
+                  <td><button className="link-button" type="button" aria-expanded={viewing === r.id} onClick={() => { setViewing(viewing === r.id ? null : r.id); setCreating(null); }}><span className="account-code">{r.run_number}</span></button></td>
                   <td className="nowrap">{r.payroll_date}</td>
+                  <td><span className={`state ${RUN_TONE[r.status] ?? 'tone-neutral'}`}>{t(`pr.status.${r.status as RunStatus}`)}</span></td>
                   <td className="number">{r.employee_count}</td>
                   <td className="number">{formatAmount(r.gross_total)}</td>
                   <td className="number">{formatAmount(r.deduction_total)}</td>
                   <td className="number">{formatAmount(r.net_total)}</td>
                   <td className="number">{formatAmount(r.employer_cost_total)}</td>
-                  <td className="nowrap">{r.journal_number ?? <span className="state tone-warning">{t('pay.run.noJournal')}</span>}</td>
+                  <td className="nowrap">{r.journal_number ?? (r.status === 'POSTED' ? <span className="state tone-warning">{t('pay.run.noJournal')}</span> : '')}</td>
                   <td className="nowrap">
                     {r.paid_date ? (
                       <span className="state tone-success" title={r.payment_journal_number ?? ''}>{t('pay.run.paidOn', { date: r.paid_date })}</span>
-                    ) : canPay && r.journal_id && Number(r.net_total) > 0 ? (
-                      <button className="button secondary" type="button" onClick={() => { setPaying(r.id); setEditing(false); }}>{t('pay.pay.button')}</button>
+                    ) : r.status !== 'POSTED' ? '' : canPay && r.journal_id && Number(r.net_total) > 0 ? (
+                      <button className="button secondary" type="button" onClick={() => { setPaying(r.id); setCreating(null); }}>{t('pay.pay.button')}</button>
                     ) : (
                       <span className="state tone-neutral">{t('pay.run.unpaid')}</span>
                     )}

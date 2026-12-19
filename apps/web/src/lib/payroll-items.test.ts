@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { blankElement, elementForm, elementRequest, payslipGroups, runActions, runRegisterCsv, type RunDetail } from './payroll';
+
+describe('pay item form', () => {
+  it('sends a fixed earning, a capped percentage and a table', () => {
+    expect(elementRequest({ ...blankElement(), code: ' HOUSING ', name: 'Housing', amount: '200' })).toEqual({
+      body: { name: 'Housing', nameAr: null, amount: '200', sortOrder: 0, preTax: false, appliesToAll: true, code: 'HOUSING', kind: 'EARNING', calculation: 'FIXED' },
+    });
+    const ss = elementRequest({ ...blankElement(), code: 'SS', name: 'SS', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '3', ceiling: '5000', preTax: true });
+    expect(ss).toMatchObject({ body: { rate: '3', ceiling: '5000', preTax: true } });
+    const tax = elementRequest({
+      ...blankElement(), code: 'TAX', name: 'Tax', kind: 'DEDUCTION', calculation: 'BRACKETS', preTax: true,
+      brackets: [{ upTo: '500', rate: '0' }, { upTo: '', rate: '10' }, { upTo: '', rate: '' }],
+    });
+    // A table is never itself taken before tax; the empty last row is ignored.
+    expect(tax).toMatchObject({ body: { brackets: [{ upTo: '500', rate: '0' }, { upTo: null, rate: '10' }], preTax: false } });
+  });
+
+  it('says what is wrong', () => {
+    const base = { ...blankElement(), code: 'X', name: 'X' };
+    expect(elementRequest({ ...base, code: ' ' })).toEqual({ problem: 'code' });
+    expect(elementRequest({ ...base, amount: '-1' })).toEqual({ problem: 'amount' });
+    expect(elementRequest({ ...base, calculation: 'PERCENT_OF_BASIC', rate: '0' })).toEqual({ problem: 'rate' });
+    expect(elementRequest({ ...base, calculation: 'PERCENT_OF_BASIC', rate: '101' })).toEqual({ problem: 'rate' });
+    expect(elementRequest({ ...base, kind: 'DEDUCTION', calculation: 'BRACKETS', brackets: [{ upTo: '', rate: '5' }, { upTo: '100', rate: '5' }] })).toEqual({ problem: 'bracketOrder' });
+    expect(elementRequest({ ...base, kind: 'DEDUCTION', calculation: 'BRACKETS', brackets: [{ upTo: '100', rate: '5' }, { upTo: '50', rate: '5' }] })).toEqual({ problem: 'bracketOrder' });
+    expect(elementRequest({ ...base, kind: 'DEDUCTION', calculation: 'BRACKETS', brackets: [{ upTo: '', rate: '' }] })).toEqual({ problem: 'brackets' });
+  });
+
+  it('edits without the code, kind or calculation, which never change', () => {
+    const form = elementForm({
+      id: 'e', code: 'SS', name: 'SS', nameAr: null, kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', amount: '0.0000', rate: '3.0000', ceiling: null,
+      brackets: [], preTax: true, appliesToAll: true, isActive: true, sortOrder: 1,
+    });
+    expect(form).toMatchObject({ rate: '3', amount: '', sortOrder: '1' });
+    const sent = elementRequest({ ...form, isActive: false }, true);
+    expect(sent).toMatchObject({ body: { rate: '3', isActive: false, ceiling: null } });
+    expect('code' in (sent as { body: Record<string, unknown> }).body).toBe(false);
+  });
+});
+
+describe('payroll run', () => {
+  const run = { status: 'SUBMITTED', created_by: 'a', submitted_by: 'b', paid_date: null, journal_id: null, net_total: '10.0000' };
+  it('lets no one approve a run they prepared or submitted', () => {
+    expect(runActions(run, 'c', { run: true, approve: true, pay: true })).toMatchObject({ approve: true, approveOwn: false, sendBack: true, edit: false });
+    expect(runActions(run, 'a', { run: true, approve: true, pay: true })).toMatchObject({ approve: false, approveOwn: true });
+    expect(runActions(run, 'b', { run: true, approve: true, pay: true })).toMatchObject({ approve: false, approveOwn: true });
+    expect(runActions({ ...run, status: 'DRAFT' }, 'a', { run: true, approve: false, pay: false })).toMatchObject({ edit: true, submit: true, remove: true, approve: false });
+    expect(runActions({ ...run, status: 'POSTED', journal_id: 'j' }, 'a', { run: false, approve: false, pay: true }).pay).toBe(true);
+    expect(runActions({ ...run, status: 'POSTED', journal_id: 'j', paid_date: '2026-12-28' }, 'a', { run: false, approve: false, pay: true }).pay).toBe(false);
+  });
+
+  const item = (code: string, kind: 'BASIC' | 'EARNING' | 'DEDUCTION' | 'CONTRIBUTION', amount: string) => ({
+    elementId: kind === 'BASIC' ? null : code, code, name: code, nameAr: code === 'TAX' ? 'ضريبة' : null, kind,
+    calculation: kind === 'BASIC' ? 'BASIC' as const : 'FIXED' as const, base: null, rate: null, amount, overridden: false,
+  });
+  const line = (n: string, items: ReturnType<typeof item>[]) => ({
+    employeeId: n, employeeNumber: n, firstName: 'Rana', lastName: n, nameAr: 'رنا', jobTitle: null,
+    grossPay: '1200.0000', employeeDeductions: '100.0000', employerContributions: '80.0000', netPay: '1100.0000',
+    calculated: true, items, overrides: {},
+  });
+  const detail = {
+    id: 'r', run_number: 'PR-1', payroll_date: '2026-12-25', status: 'POSTED', gross_total: '2200.0000', deduction_total: '100.0000',
+    net_total: '2100.0000', employer_cost_total: '80.0000', journal_id: null, journal_number: null, paid_date: null, payment_journal_id: null,
+    payment_journal_number: null, employee_count: 2,
+    lines: [
+      line('E-1', [item('BASIC', 'BASIC', '1000.00'), item('HOUSING', 'EARNING', '200.00'), item('TAX', 'DEDUCTION', '100.00'), item('EMPCON', 'CONTRIBUTION', '80.00')]),
+      line('E-2', [item('BASIC', 'BASIC', '1000.00')]),
+    ],
+  } as unknown as RunDetail;
+
+  it('writes the register with a column per item', () => {
+    const csv = runRegisterCsv(detail, { number: 'No', name: 'Name', gross: 'Gross', deductions: 'Ded', contributions: 'Con', net: 'Net', total: 'Total' }, true).split('\r\n');
+    expect(csv[0]).toBe('PR-1 2026-12-25');
+    expect(csv[1]).toBe('No,Name,BASIC,HOUSING,ضريبة,EMPCON,Gross,Ded,Con,Net');
+    expect(csv[2]).toBe('E-1,رنا,1000.00,200.00,100.00,80.00,1200.0000,100.0000,80.0000,1100.0000');
+    expect(csv[3]).toBe('E-2,رنا,1000.00,,,,1200.0000,100.0000,80.0000,1100.0000');
+    expect(csv[4]).toBe(',Total,,,,,2200.0000,100.0000,80.0000,2100.0000');
+  });
+
+  it('groups a payslip', () => {
+    const groups = payslipGroups(detail.lines[0]!);
+    expect(groups.earnings.map((i) => i.code)).toEqual(['BASIC', 'HOUSING']);
+    expect(groups.deductions.map((i) => i.code)).toEqual(['TAX']);
+    expect(groups.contributions.map((i) => i.code)).toEqual(['EMPCON']);
+  });
+});

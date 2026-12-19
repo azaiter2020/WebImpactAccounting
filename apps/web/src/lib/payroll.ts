@@ -4,7 +4,8 @@
  */
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
-import { typedAmount } from './amounts';
+import { parseAmount, typedAmount } from './amounts';
+import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -24,6 +25,11 @@ export type Employee = {
   contract_start_date: string;
   contract_end_date: string | null;
   gross_salary: string;
+  name_ar?: string | null;
+  job_title?: string | null;
+  termination_reason?: string | null;
+  social_security_number?: string | null;
+  bank_account_ref?: string | null;
 };
 
 export type PayrollRun = {
@@ -41,6 +47,10 @@ export type PayrollRun = {
   payment_journal_id: string | null;
   payment_journal_number: string | null;
   employee_count: number;
+  created_by?: string;
+  submitted_by?: string | null;
+  approved_by?: string | null;
+  returned_reason?: string | null;
 };
 
 export const PAYROLL_ACCOUNT_FIELDS = [
@@ -64,8 +74,8 @@ export function payrollAccountsProblem(form: PayrollAccounts): 'missing' | 'netP
   return null;
 }
 
-export type EmployeeForm = { employeeNumber: string; firstName: string; lastName: string; contractStartDate: string; grossSalary: string };
-export const blankEmployee = (): EmployeeForm => ({ employeeNumber: '', firstName: '', lastName: '', contractStartDate: '', grossSalary: '' });
+export type EmployeeForm = { employeeNumber: string; firstName: string; lastName: string; contractStartDate: string; grossSalary: string; nameAr?: string; jobTitle?: string };
+export const blankEmployee = (): EmployeeForm => ({ employeeNumber: '', firstName: '', lastName: '', contractStartDate: '', grossSalary: '', nameAr: '', jobTitle: '' });
 
 export function employeeRequest(form: EmployeeForm): { body: Record<string, unknown> } | { problem: 'number' | 'name' | 'start' | 'salary' } {
   if (!form.employeeNumber.trim()) return { problem: 'number' };
@@ -77,6 +87,8 @@ export function employeeRequest(form: EmployeeForm): { body: Record<string, unkn
     body: {
       employeeNumber: form.employeeNumber.trim(), firstName: form.firstName.trim(), lastName: form.lastName.trim(),
       contractStartDate: form.contractStartDate, grossSalary: salary > 0 ? typedAmount(form.grossSalary) : '0',
+      ...(form.nameAr?.trim() ? { nameAr: form.nameAr.trim() } : {}),
+      ...(form.jobTitle?.trim() ? { jobTitle: form.jobTitle.trim() } : {}),
     },
   };
 }
@@ -213,3 +225,222 @@ export function payrollState(r: PayrollReconciliation): 'agrees' | 'explained' |
   if (Number(r.unexplained) !== 0) return 'unexplained';
   return Number(r.difference) === 0 ? 'agrees' : 'explained';
 }
+
+/* ---------------------------------------------------------------------------
+ * Pay items, employees' own items, the run's life (draft, submitted, posted),
+ * payslips and paying deductions and contributions over (remittances).
+ * ------------------------------------------------------------------------- */
+
+export const ELEMENT_KINDS = ['EARNING', 'DEDUCTION', 'CONTRIBUTION'] as const;
+export type ElementKind = (typeof ELEMENT_KINDS)[number];
+export const ELEMENT_CALCULATIONS = ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS', 'BRACKETS'] as const;
+export type ElementCalculation = (typeof ELEMENT_CALCULATIONS)[number];
+/** The calculations each kind can use (the API checks the same). */
+export const CALCULATIONS_FOR: Record<ElementKind, readonly ElementCalculation[]> = {
+  EARNING: ['FIXED', 'PERCENT_OF_BASIC'],
+  DEDUCTION: ELEMENT_CALCULATIONS,
+  CONTRIBUTION: ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS'],
+};
+
+export type Bracket = { upTo: string | null; rate: string };
+export type PayElement = {
+  id: string; code: string; name: string; nameAr: string | null; kind: ElementKind; calculation: ElementCalculation;
+  amount: string; rate: string; ceiling: string | null; brackets: Bracket[];
+  preTax: boolean; appliesToAll: boolean; isActive: boolean; sortOrder: number;
+};
+
+export type ElementForm = {
+  code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;
+  amount: string; rate: string; ceiling: string; brackets: Array<{ upTo: string; rate: string }>;
+  preTax: boolean; appliesToAll: boolean; sortOrder: string; isActive: boolean;
+};
+
+export const blankElement = (): ElementForm => ({
+  code: '', name: '', nameAr: '', kind: 'EARNING', calculation: 'FIXED', amount: '', rate: '', ceiling: '',
+  brackets: [{ upTo: '', rate: '' }], preTax: false, appliesToAll: true, sortOrder: '0', isActive: true,
+});
+
+export function elementForm(e: PayElement): ElementForm {
+  return {
+    code: e.code, name: e.name, nameAr: e.nameAr ?? '', kind: e.kind, calculation: e.calculation,
+    amount: Number(e.amount) ? String(Number(e.amount)) : '', rate: Number(e.rate) ? String(Number(e.rate)) : '',
+    ceiling: e.ceiling ? String(Number(e.ceiling)) : '',
+    brackets: e.brackets.length ? e.brackets.map((b) => ({ upTo: b.upTo === null ? '' : String(Number(b.upTo)), rate: String(Number(b.rate)) })) : [{ upTo: '', rate: '' }],
+    preTax: e.preTax, appliesToAll: e.appliesToAll, sortOrder: String(e.sortOrder), isActive: e.isActive,
+  };
+}
+
+export type ElementProblem = 'code' | 'name' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'bracketOrder' | 'sortOrder';
+const PERCENT = (typed: string) => {
+  const scaled = parseAmount(typed.trim());
+  return scaled !== null && scaled >= BigInt(0) && scaled <= BigInt(100) * BigInt(10000);
+};
+
+/** The pay item to send, or the first problem. `editing` leaves out what cannot change (code, kind, calculation). */
+export function elementRequest(form: ElementForm, editing = false): { body: Record<string, unknown> } | { problem: ElementProblem } {
+  if (!editing && !form.code.trim()) return { problem: 'code' };
+  if (!form.name.trim()) return { problem: 'name' };
+  const body: Record<string, unknown> = { name: form.name.trim(), nameAr: form.nameAr.trim() || null };
+  if (form.calculation === 'FIXED') {
+    const amount = form.amount.trim() === '' ? BigInt(0) : parseAmount(form.amount.trim());
+    if (amount === null || amount < BigInt(0)) return { problem: 'amount' };
+    body['amount'] = form.amount.trim() === '' ? '0' : typedAmount(form.amount);
+  }
+  if (form.calculation === 'PERCENT_OF_BASIC' || form.calculation === 'PERCENT_OF_GROSS') {
+    if (!PERCENT(form.rate) || parseAmount(form.rate.trim()) === BigInt(0)) return { problem: 'rate' };
+    body['rate'] = form.rate.trim();
+    if (form.ceiling.trim()) {
+      const ceiling = parseAmount(form.ceiling.trim());
+      if (ceiling === null || ceiling <= BigInt(0)) return { problem: 'ceiling' };
+      body['ceiling'] = typedAmount(form.ceiling);
+    } else body['ceiling'] = null;
+  }
+  if (form.calculation === 'BRACKETS') {
+    const rows = form.brackets.filter((b) => b.upTo.trim() || b.rate.trim());
+    if (rows.length === 0) return { problem: 'brackets' };
+    let previous = BigInt(0);
+    const brackets: Bracket[] = [];
+    for (const [i, b] of rows.entries()) {
+      if (!PERCENT(b.rate)) return { problem: 'brackets' };
+      const last = i === rows.length - 1;
+      if (!b.upTo.trim()) {
+        if (!last) return { problem: 'bracketOrder' };
+        brackets.push({ upTo: null, rate: b.rate.trim() });
+        continue;
+      }
+      const upTo = parseAmount(b.upTo.trim());
+      if (upTo === null || upTo <= previous) return { problem: 'bracketOrder' };
+      previous = upTo;
+      brackets.push({ upTo: typedAmount(b.upTo), rate: b.rate.trim() });
+    }
+    body['brackets'] = brackets;
+  }
+  const sortOrder = Number(form.sortOrder || '0');
+  if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) return { problem: 'sortOrder' };
+  body['sortOrder'] = sortOrder;
+  body['preTax'] = form.kind === 'DEDUCTION' && form.calculation !== 'BRACKETS' && form.preTax;
+  body['appliesToAll'] = form.appliesToAll;
+  if (editing) body['isActive'] = form.isActive;
+  else Object.assign(body, { code: form.code.trim(), kind: form.kind, calculation: form.calculation });
+  return { body };
+}
+
+/** One run line as the API gives it, with how it was worked out. */
+export type PayDetail = {
+  elementId: string | null; code: string; name: string; nameAr: string | null;
+  kind: 'BASIC' | ElementKind; calculation: ElementCalculation | 'BASIC';
+  base: string | null; rate: string | null; amount: string; overridden: boolean;
+};
+export type RunLine = {
+  employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null;
+  grossPay: string; employeeDeductions: string; employerContributions: string; netPay: string;
+  calculated: boolean; items: PayDetail[]; overrides: Record<string, string>;
+};
+export type RunDetail = PayrollRun & { lines: RunLine[] };
+
+/** What a person may do with a run now. Whoever prepared or submitted it cannot approve it. */
+export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'submitted_by' | 'paid_date' | 'journal_id' | 'net_total'>, userId: string | null, can: { run: boolean; approve: boolean; pay: boolean }) {
+  const draft = run.status === 'DRAFT';
+  const submitted = run.status === 'SUBMITTED';
+  const own = Boolean(userId) && (run.created_by === userId || run.submitted_by === userId);
+  return {
+    edit: draft && can.run,
+    submit: draft && can.run,
+    remove: draft && can.run,
+    approve: submitted && can.approve && !own,
+    approveOwn: submitted && can.approve && own,
+    sendBack: submitted && can.approve,
+    pay: run.status === 'POSTED' && Boolean(run.journal_id) && !run.paid_date && can.pay && !(parseAmount(String(run.net_total)) === BigInt(0)),
+  };
+}
+
+/** The register of a run: one row per employee, each item a column. */
+export function runRegisterCsv(run: RunDetail, labels: { number: string; name: string; gross: string; deductions: string; contributions: string; net: string; total: string }, arabic = false): string {
+  const codes: Array<{ code: string; name: string }> = [];
+  for (const line of run.lines) {
+    for (const item of line.items) {
+      if (!codes.some((c) => c.code === item.code)) codes.push({ code: item.code, name: (arabic && item.nameAr) || item.name });
+    }
+  }
+  const header = [labels.number, labels.name, ...codes.map((c) => c.name), labels.gross, labels.deductions, labels.contributions, labels.net];
+  const rows = run.lines.map((l) => [
+    l.employeeNumber, (arabic && l.nameAr) || `${l.firstName} ${l.lastName}`,
+    ...codes.map((c) => l.items.find((i) => i.code === c.code)?.amount ?? ''),
+    l.grossPay, l.employeeDeductions, l.employerContributions, l.netPay,
+  ]);
+  const total = ['', labels.total, ...codes.map(() => ''), run.gross_total, run.deduction_total, run.employer_cost_total, run.net_total];
+  return toCsv([[`${run.run_number} ${run.payroll_date}`], header, ...rows, total]);
+}
+
+export type Payslip = {
+  company: { name: string; currency: string };
+  run: { id: string; runNumber: string; payrollDate: string; status: string };
+  employee: { id: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null; socialSecurityNumber: string | null; bankAccountRef: string | null };
+  line: RunLine;
+};
+
+/** A payslip's items grouped as earnings, deductions and the employer's contributions. */
+export function payslipGroups(line: RunLine) {
+  return {
+    earnings: line.items.filter((i) => i.kind === 'BASIC' || i.kind === 'EARNING'),
+    deductions: line.items.filter((i) => i.kind === 'DEDUCTION'),
+    contributions: line.items.filter((i) => i.kind === 'CONTRIBUTION'),
+  };
+}
+
+export type EmployeeDetail = Employee & {
+  assignments: Array<{ elementId: string; code: string; name: string; nameAr: string | null; kind: ElementKind; calculation: ElementCalculation; amount: string | null; rate: string | null; excluded: boolean }>;
+  items: Array<{ elementId: string; code: string; name: string; nameAr: string | null; kind: ElementKind }>;
+};
+
+export type Remittance = {
+  id: string; kind: 'DEDUCTIONS' | 'CONTRIBUTIONS'; payment_date: string; amount: string; reference: string | null;
+  journal_id: string; journal_number: string;
+};
+export type Remittances = { remittances: Remittance[]; outstanding: { deductions: string; contributions: string } };
+
+async function send<T>(token: string | null, url: string, method: string, body: unknown, fallback: string, fetcher: Fetch): Promise<T> {
+  const response = await fetcher(url, {
+    method, headers: headers(token, body !== undefined), ...(body !== undefined ? { body: JSON.stringify(body) } : {}), cache: 'no-store',
+  });
+  if (!response.ok) throw await failure(response, fallback);
+  return (response.status === 204 ? null : await response.json()) as T;
+}
+const runUrl = (entityId: string, runId: string, rest = '') => `${base(entityId)}/payroll-runs/${encodeURIComponent(runId)}${rest}`;
+
+export const listElements = async (token: string | null, entityId: string, fetcher: Fetch = fetch) =>
+  (await send<{ elements: PayElement[] }>(token, `${base(entityId)}/payroll-elements`, 'GET', undefined, 'Unable to load the pay items', fetcher)).elements;
+export const createElement = (token: string | null, entityId: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
+  send<PayElement>(token, `${base(entityId)}/payroll-elements`, 'POST', body, 'Unable to add the pay item', fetcher);
+export const updateElement = (token: string | null, entityId: string, id: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
+  send<PayElement>(token, `${base(entityId)}/payroll-elements/${encodeURIComponent(id)}`, 'PATCH', body, 'Unable to change the pay item', fetcher);
+
+export const getEmployee = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>
+  send<EmployeeDetail>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(id)}`, 'GET', undefined, 'Unable to load the employee', fetcher);
+export const updateEmployee = (token: string | null, entityId: string, id: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
+  send<Employee>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(id)}`, 'PATCH', body, 'Unable to change the employee', fetcher);
+export const terminateEmployee = (token: string | null, entityId: string, id: string, body: { endDate: string; reason: string }, fetcher: Fetch = fetch) =>
+  send<Employee>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(id)}/terminate`, 'POST', body, 'Unable to end the contract', fetcher);
+export const setEmployeeItem = (token: string | null, entityId: string, employeeId: string, elementId: string, body: { amount?: string | null; rate?: string | null; excluded?: boolean }, fetcher: Fetch = fetch) =>
+  send<unknown>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(employeeId)}/elements/${encodeURIComponent(elementId)}`, 'PUT', body, 'Unable to change the pay item', fetcher);
+export const removeEmployeeItem = (token: string | null, entityId: string, employeeId: string, elementId: string, fetcher: Fetch = fetch) =>
+  send<null>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(employeeId)}/elements/${encodeURIComponent(elementId)}`, 'DELETE', undefined, 'Unable to change the pay item', fetcher);
+
+export const getRun = (token: string | null, entityId: string, runId: string, fetcher: Fetch = fetch) =>
+  send<RunDetail>(token, runUrl(entityId, runId), 'GET', undefined, 'Unable to load the payroll run', fetcher);
+export const changeRunLine = (token: string | null, entityId: string, runId: string, employeeId: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
+  send<RunDetail>(token, runUrl(entityId, runId, `/lines/${encodeURIComponent(employeeId)}`), 'PUT', body, 'Unable to change the line', fetcher);
+export const removeRunLine = (token: string | null, entityId: string, runId: string, employeeId: string, fetcher: Fetch = fetch) =>
+  send<RunDetail>(token, runUrl(entityId, runId, `/lines/${encodeURIComponent(employeeId)}`), 'DELETE', undefined, 'Unable to change the line', fetcher);
+export type RunStep = 'recalculate' | 'submit' | 'approve' | 'return';
+export const runStep = (token: string | null, entityId: string, runId: string, step: RunStep, body: Record<string, unknown> = {}, fetcher: Fetch = fetch) =>
+  send<RunDetail>(token, runUrl(entityId, runId, `/${step}`), 'POST', body, 'Unable to change the payroll run', fetcher);
+export const deleteRun = (token: string | null, entityId: string, runId: string, fetcher: Fetch = fetch) =>
+  send<null>(token, runUrl(entityId, runId), 'DELETE', undefined, 'Unable to delete the payroll run', fetcher);
+export const getPayslip = (token: string | null, entityId: string, runId: string, employeeId: string, fetcher: Fetch = fetch) =>
+  send<Payslip>(token, runUrl(entityId, runId, `/payslips/${encodeURIComponent(employeeId)}`), 'GET', undefined, 'Unable to load the payslip', fetcher);
+
+export const listRemittances = (token: string | null, entityId: string, fetcher: Fetch = fetch) =>
+  send<Remittances>(token, `${base(entityId)}/payroll-remittances`, 'GET', undefined, 'Unable to load the payments to the authorities', fetcher);
+export const createRemittance = (token: string | null, entityId: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
+  send<Remittance>(token, `${base(entityId)}/payroll-remittances`, 'POST', body, 'Unable to record the payment', fetcher);

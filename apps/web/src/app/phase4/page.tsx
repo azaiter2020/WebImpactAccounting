@@ -7,6 +7,7 @@ import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
+import { PayItemsPanel, RemittancesPanel } from '../../components/PayrollSetup';
 import { EmptyState } from '../../components/EmptyState';
 import { ProjectsPanel } from '../../components/ProjectWork';
 import { useLocale } from '../../components/LocaleProvider';
@@ -111,7 +112,8 @@ export default function PhaseFourPage() {
     setPayrollRec(await loadPayrollReconciliation(token, entityId, payrollAsOf).catch(() => null));
   }, [entityId, token, payrollAsOf, mayReadPayroll]);
   useEffect(() => { void loadPayrollRec(); }, [loadPayrollRec]);
-  const payrollChanged = useCallback(async () => { await Promise.all([loadPayroll(), loadPayrollRec()]); }, [loadPayroll, loadPayrollRec]);
+  const [payrollVersion, setPayrollVersion] = useState(0);
+  const payrollChanged = useCallback(async () => { setPayrollVersion((v) => v + 1); await Promise.all([loadPayroll(), loadPayrollRec()]); }, [loadPayroll, loadPayrollRec]);
 
   useEffect(() => {
     if (!entityId || !token) return;
@@ -403,9 +405,13 @@ export default function PhaseFourPage() {
                 foot={<span className="muted">{t('pay.kpi.unpaidFoot', { date: payrollAsOf })}</span>} />
             </section>
             <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
-              canRun={can(access, 'runPayroll')} canPay={can(access, 'payPayroll')} accountsSet={Boolean(payrollAccounts)} />
+              canRun={can(access, 'runPayroll')} canApprove={can(access, 'approvePayroll')} canPay={can(access, 'payPayroll')}
+              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} />
             <EmployeesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} employees={employees}
-              canManage={can(access, 'manageEmployees')} />
+              canManage={can(access, 'manageEmployees')} canManageItems={can(access, 'managePayItems')} />
+            <PayItemsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayItems')} />
+            <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
+              canRemit={can(access, 'remitPayroll')} version={payrollVersion} />
             <PayrollAccountsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               current={payrollAccounts} canManage={can(access, 'managePayrollAccounts')} />
             {payrollRec !== undefined && (
