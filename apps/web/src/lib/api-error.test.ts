@@ -26,6 +26,17 @@ describe('API errors', () => {
     expect(errorText(coded, ar, 'f')).toBe('code: أدخل 3 أحرف على الأقل');
     const own = await readApiError(reply(400, { error: 'reason: Say why the step does not apply', issues: [{ path: 'reason', message: 'Say why the step does not apply' }] }), 'fallback');
     expect(errorText(own, ar, 'f')).toBe('Say why the step does not apply');
+    // A schema's own message the API has coded: in the user's language too.
+    const step = await readApiError(reply(400, {
+      error: 'note: Say why the step does not apply', code: 'validation_step_note', details: { field: 'note' },
+      issues: [{ path: 'note', message: 'Say why the step does not apply', code: 'validation_step_note' }],
+    }), 'fallback');
+    expect(errorText(step, ar, 'f')).toBe('اذكر سبب عدم انطباق هذه الخطوة');
+    const day = await readApiError(reply(400, {
+      error: 'invoiceDate: Invalid date format', code: 'validation_date', details: { field: 'invoiceDate' },
+      issues: [{ path: 'invoiceDate', message: 'Invalid date format', code: 'validation_date' }],
+    }), 'fallback');
+    expect(errorText(day, en, 'f')).toBe('invoiceDate: give a date as YYYY-MM-DD');
   });
 
   it('names each permission of a duty separation refusal by what it allows', () => {

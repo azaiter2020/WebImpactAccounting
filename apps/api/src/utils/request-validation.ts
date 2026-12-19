@@ -41,10 +41,49 @@ type IssueFacts = {
 };
 
 /**
- * The code and details of a zod issue the web app can put in the user's language, or
- * nothing when the schema gave its own message (that message is the point).
+ * The schemas' own messages (refine, addIssue, .min(n, "…"), .regex(re, "…")), each with the
+ * code the web app says it by in the user's language. A guard test fails when a schema
+ * gains a message missing here.
+ */
+export const OWN_MESSAGES: Record<string, { code: string }> = {
+  'Invalid date format': { code: 'validation_date' },
+  'Invalid date (expected YYYY-MM-DD)': { code: 'validation_date' },
+  'The end date must be a date (YYYY-MM-DD)': { code: 'validation_date' },
+  'Nothing to change': { code: 'validation_nothing_to_change' },
+  'Pass at least one field to change': { code: 'validation_nothing_to_change' },
+  'Use letters, digits, ".", "_" and "-"': { code: 'validation_code_characters' },
+  'Use at least 12 characters': { code: 'validation_password_short' },
+  'The temporary password must be at least 12 characters': { code: 'validation_password_short' },
+  'A reason is required': { code: 'validation_reason_required' },
+  'Say why the request is rejected': { code: 'validation_reject_reason' },
+  'Give either template or csv': { code: 'validation_template_or_csv' },
+  'A three-letter code, such as EUR': { code: 'validation_currency_code' },
+  'A statement line moves some money': { code: 'validation_statement_line_amount' },
+  'A permission is written module.action': { code: 'validation_permission_name' },
+  'A contract cannot end before it starts': { code: 'validation_contract_dates' },
+  'A receipt needs its unit cost': { code: 'validation_receipt_unit_cost' },
+  'A transfer needs another warehouse to go to': { code: 'validation_transfer_warehouse' },
+  'An asset cannot be in service before it is acquired': { code: 'validation_asset_in_service' },
+  'Give both the reference type and its id, or neither': { code: 'validation_reference_pair' },
+  'Give creditAccountId only': { code: 'validation_credit_account_only' },
+  'Only a receipt can name a purchase order line': { code: 'validation_reference_receipt_only' },
+  'Only an issue can name a sales order line': { code: 'validation_reference_issue_only' },
+  'Say whether the adjustment is an INCREASE or a DECREASE': { code: 'validation_adjustment_direction' },
+  'The quantity must be more than zero': { code: 'validation_quantity_positive' },
+  'The residual value cannot be more than the cost': { code: 'validation_residual_above_cost' },
+  'Only asset and liability accounts can be current or non-current': { code: 'validation_classification_type' },
+  'Pass at least one of balanceSheetClassification, plClassification, cashFlowClassification and ociClassification': { code: 'validation_classification_nothing' },
+  'Say why the step does not apply': { code: 'validation_step_note' },
+  'dateFrom is after dateTo': { code: 'validation_date_range' },
+};
+
+/**
+ * The code and details of a zod issue the web app can put in the user's language: zod's
+ * own words by kind, a schema's own message by OWN_MESSAGES (nothing when it is not there).
  */
 export function validationCode(code: string, message: string, facts: IssueFacts): { code?: string; details?: RefusalDetails } {
+  const own = OWN_MESSAGES[message];
+  if (own) return own;
   if (!ZOD_WORDS.test(message)) return {};
   const bound = (value: unknown) => (typeof value === 'number' || typeof value === 'bigint' ? Number(value) : String(value));
   const origin = String(facts.origin ?? '');

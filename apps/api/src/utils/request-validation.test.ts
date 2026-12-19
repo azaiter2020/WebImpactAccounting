@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../test/fixtures.js';
-import { RequestValidationError, parseRequest } from './request-validation.js';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { OWN_MESSAGES, RequestValidationError, parseRequest } from './request-validation.js';
 
 describe('parseRequest', () => {
   const schema = z.object({ name: z.string().min(1), amount: z.number().min(0).default(0) });
@@ -59,10 +61,37 @@ describe('parseRequest', () => {
     expect(refused(z.object({ n: z.number().min(5) }), { n: 1 }).issues[0]).toMatchObject({ code: 'validation_too_low', details: { minimum: 5 } });
   });
 
-  it('keeps a schema\'s own message as it is, without a code', () => {
+  it('keeps a schema\'s own message as it is, without a code, when it has none', () => {
     const e = refused(z.object({ name: z.string().min(1, 'Say who it is for') }), { name: '' });
     expect(e.issues[0]).toEqual({ path: 'name', message: 'Say who it is for' });
     expect(e.reply()).toEqual({ error: 'name: Say who it is for', issues: e.issues });
+  });
+
+  it('codes the schemas\' own messages, keeping their words', () => {
+    const e = refused(z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format') }), { day: 'soon' });
+    expect(e.issues[0]).toEqual({ path: 'day', message: 'Invalid date format', code: 'validation_date' });
+    expect(e.reply()).toMatchObject({ code: 'validation_date', details: { field: 'day' } });
+    const nothing = refused(z.object({ a: z.string().optional() }).refine((b) => b.a !== undefined, { message: 'Nothing to change' }), {});
+    expect(nothing.reply()).toMatchObject({ code: 'validation_nothing_to_change' });
+  });
+
+  it('has a code for every message a schema writes itself', () => {
+    const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return files(path);
+      return name.endsWith('.ts') && !name.endsWith('.test.ts') && !path.includes(`${join('src', 'config')}`) ? [path] : [];
+    });
+    const found = new Set<string>();
+    for (const file of files(join(__dirname, '..'))) {
+      const text = readFileSync(file, 'utf8');
+      // .min(12, 'words') .regex(re, 'words') .refine(fn, 'words'), and { message: 'words' } in refine / addIssue / z.iso.date
+      for (const m of text.matchAll(/\.(?:min|max|length|regex|refine)\((?:[^()']|\([^()]*\))*?, '([^']+)'\)/g)) found.add(m[1]!);
+      for (const m of text.matchAll(/(?:refine\([^\n]*\{\s*|addIssue\(\{[^}]*|z\.iso\.date\(\{ )message: '([^']+)'/g)) found.add(m[1]!);
+      for (const m of text.matchAll(/^\s+message: '([^']+)', path:/gm)) found.add(m[1]!);
+      for (const m of text.matchAll(/\}\)\.refine\([^\n]*\{\n\s+message: '([^']+)'/g)) found.add(m[1]!);
+    }
+    expect(found.size).toBeGreaterThan(20);
+    expect([...found].filter((message) => !OWN_MESSAGES[message])).toEqual([]);
   });
 
   it('puts the first issue\'s code and field at the top of the reply', () => {
