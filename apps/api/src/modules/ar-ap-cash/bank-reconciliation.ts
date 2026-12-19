@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { decimal, isZeroDecimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -22,15 +23,15 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const StatementSchema = z.object({
   cashAccountId: z.string().uuid(),
   statementDate: day,
-  openingBalance: z.number(),
-  closingBalance: z.number(),
+  openingBalance: decimal(),
+  closingBalance: decimal(),
   reference: z.string().trim().max(255).optional(),
   lines: z.array(z.object({
     date: day,
     description: z.string().trim().max(1000).optional(),
     reference: z.string().trim().max(255).optional(),
     /** Money in positive, money out negative, as the bank shows it. */
-    amount: z.number().refine((n) => n !== 0, 'A statement line moves some money'),
+    amount: decimal().refine((v) => !isZeroDecimal(v), 'A statement line moves some money'),
   })).min(1).max(1000),
   importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
@@ -40,7 +41,7 @@ const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', '
 const BookSchema = z.object({
   accountId: z.string().uuid(),
   description: z.string().trim().max(1000).optional(),
-  exchangeRate: z.number().positive().optional(),
+  exchangeRate: decimal('positive').optional(),
   exchangeRateId: z.string().uuid().optional(),
 });
 const EntityParams = z.object({ entityId: z.string().uuid() });

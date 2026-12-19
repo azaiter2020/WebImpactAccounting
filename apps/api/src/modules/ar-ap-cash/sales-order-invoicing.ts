@@ -14,7 +14,7 @@ import { Refusal } from './document-posting.js';
  */
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
-export type OrderLineBilling = { quantity: number; salesOrderLineId?: string | undefined };
+export type OrderLineBilling = { quantity: number | string; salesOrderLineId?: string | undefined };
 
 type OrderLine = {
   id: string; line_number: number; quantity: string; order_number: string; status: string; customer_id: string; currency: string; billed: string;

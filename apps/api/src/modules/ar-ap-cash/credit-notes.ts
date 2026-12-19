@@ -21,6 +21,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -66,9 +67,9 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'
 
 const CreditLineSchema = z.object({
   description: z.string().max(500).optional(),
-  quantity: z.number().positive().default(1),
-  unitPrice: z.number().min(0),
-  taxAmount: z.number().min(0).default(0),
+  quantity: decimal('positive').default('1'),
+  unitPrice: decimal('nonnegative'),
+  taxAmount: decimal('nonnegative').default('0'),
   accountId: z.string().uuid(),
   /** Supplier credit notes: the goods sent back after the invoice (SUPPLIER_RETURN) this line credits. */
   goodsReturnId: z.string().uuid().optional(),

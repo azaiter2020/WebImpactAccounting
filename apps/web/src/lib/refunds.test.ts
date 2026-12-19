@@ -37,11 +37,11 @@ describe('refunding what is left on an account', () => {
   it('sends the source, the account and the stated rate', () => {
     const form = { ...newRefundForm(receipt, accounts, '2026-12-10'), refundNumber: ' RF-1 ', amount: '20.5', rate: { rate: '1.1', rateId: 'x1', recordedRate: '1.1' }, reference: '' };
     expect(refundRequest(form, receipt, 'USD', 'k')).toEqual({
-      sourceType: 'SETTLEMENT', sourceId: 'r1', cashAccountId: 'eur', refundNumber: 'RF-1', date: '2026-12-10', amount: 20.5,
-      exchangeRate: 1.1, exchangeRateId: 'x1', idempotencyKey: 'k',
+      sourceType: 'SETTLEMENT', sourceId: 'r1', cashAccountId: 'eur', refundNumber: 'RF-1', date: '2026-12-10', amount: '20.5',
+      exchangeRate: '1.1', exchangeRateId: 'x1', idempotencyKey: 'k',
     });
     expect(refundRequest({ ...form, reference: 'Cheque 12' }, { ...receipt, type: 'CREDIT_NOTE' }, 'EUR', 'k')).toEqual({
-      sourceType: 'CREDIT_NOTE', sourceId: 'r1', cashAccountId: 'eur', refundNumber: 'RF-1', date: '2026-12-10', amount: 20.5, reference: 'Cheque 12', idempotencyKey: 'k',
+      sourceType: 'CREDIT_NOTE', sourceId: 'r1', cashAccountId: 'eur', refundNumber: 'RF-1', date: '2026-12-10', amount: '20.5', reference: 'Cheque 12', idempotencyKey: 'k',
     });
   });
 

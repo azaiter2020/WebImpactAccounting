@@ -1,5 +1,6 @@
 import { FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
@@ -25,7 +26,7 @@ import { dropAttachments } from '../attachments/routes.js';
 import { refusal } from '../../utils/refusal.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const amountSchema = z.number().positive();
+const amountSchema = decimal('positive');
 
 const CashAccountSchema = z.object({
   code: z.string().trim().min(1).max(50),
@@ -68,16 +69,16 @@ async function cashLedgerProblem(db: { query: (text: string, params?: unknown[])
 
 /** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
 const RateFields = {
-  exchangeRate: z.number().positive().optional(),
+  exchangeRate: decimal('positive').optional(),
   exchangeRateId: z.string().uuid().optional(),
 };
 
 const InvoiceLineSchema = z.object({
   description: z.string().optional(),
-  quantity: z.number().positive().default(1),
-  unitPrice: z.number().min(0),
+  quantity: decimal('positive').default('1'),
+  unitPrice: decimal('nonnegative'),
   taxCodeId: z.string().uuid().optional(),
-  taxAmount: z.number().min(0).default(0),
+  taxAmount: decimal('nonnegative').default('0'),
   accountId: z.string().uuid(),
   /** A supplier invoice line: the goods receipt it invoices, in full (its account is then goods received not invoiced). */
   goodsReceiptId: z.string().uuid().optional(),
@@ -129,7 +130,7 @@ const ReceiptSchema = z.object({
   reference: z.string().max(255).optional(),
   allocations: z.array(z.object({
     invoiceId: z.string().uuid(),
-    amount: z.number().positive(),
+    amount: decimal('positive'),
   })).default([]),
   idempotencyKey: z.string().min(1).max(255),
 });
@@ -146,7 +147,7 @@ const PaymentSchema = z.object({
   reference: z.string().max(255).optional(),
   allocations: z.array(z.object({
     invoiceId: z.string().uuid(),
-    amount: z.number().positive(),
+    amount: decimal('positive'),
   })).default([]),
   idempotencyKey: z.string().min(1).max(255),
 });

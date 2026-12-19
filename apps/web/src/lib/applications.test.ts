@@ -26,7 +26,7 @@ describe('applying a credit to an invoice', () => {
 
   it('names the source as the API wants it', () => {
     expect(applicationRequest({ creditId: 'r1', amount: '20.5', date: '2026-12-10' }, receipt, 'i1', 'k')).toEqual({
-      sourceType: 'SETTLEMENT', sourceId: 'r1', invoiceId: 'i1', amount: 20.5, date: '2026-12-10', idempotencyKey: 'k',
+      sourceType: 'SETTLEMENT', sourceId: 'r1', invoiceId: 'i1', amount: '20.5', date: '2026-12-10', idempotencyKey: 'k',
     });
     expect(applicationRequest({ creditId: 'c1', amount: '1', date: '2026-12-10' }, note, 'i1', 'k').sourceType).toBe('CREDIT_NOTE');
   });

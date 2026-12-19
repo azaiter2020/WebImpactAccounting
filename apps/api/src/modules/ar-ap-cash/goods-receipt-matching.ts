@@ -28,7 +28,7 @@ const keptQuantity = (m: string, extra = '') => `(${m}.quantity - (SELECT COALES
 const keptValue = (m: string, extra = '') => `(${m}.value_change - (SELECT COALESCE(SUM(r.receipt_value), 0) FROM inventory_movement r WHERE r.reference_type = 'goods_receipt' AND r.reference_id = ${m}.id AND r.movement_type = 'SUPPLIER_RETURN' AND r.returned_after_invoice_id IS NULL${extra}))`;
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
-export type MatchLine = { accountId: string; quantity: number; goodsReceiptId?: string | undefined };
+export type MatchLine = { accountId: string; quantity: number | string; goodsReceiptId?: string | undefined };
 
 type Receipt = {
   id: string; movement_number: string; movement_type: string; quantity: string; value_change: string; item_code: string;
@@ -154,7 +154,7 @@ export async function matchedReceipts(pg: Queryable, entityId: string, invoiceId
   return { byLine: new Map(rows.map((r) => [r.line_number, r.value])), varianceAccountId: setup?.price_variance_account_id ?? null };
 }
 
-export type ReturnCreditLine = { accountId: string; quantity: number; goodsReturnId?: string | undefined };
+export type ReturnCreditLine = { accountId: string; quantity: number | string; goodsReturnId?: string | undefined };
 
 /**
  * Why a supplier credit note's lines cannot credit the returns they name, or null. A return is credited on

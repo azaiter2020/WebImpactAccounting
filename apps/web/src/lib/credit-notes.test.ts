@@ -38,11 +38,11 @@ describe('credit note form', () => {
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '10', accountId: 'rev' }] }), invoice)).toBeNull();
   });
 
-  it('sends numbers, the supplier reference only for supplier notes, and the key it was given', () => {
+  it('sends decimal strings, the supplier reference only for supplier notes, and the key it was given', () => {
     const ar = creditNoteRequest(form({ supplierReference: 'S-1' }), 'inv-1', 'ar', 'k1');
     expect(ar).toEqual({
       invoiceId: 'inv-1', creditNumber: 'CN-1', creditDate: '2026-12-12', reason: 'Returned', idempotencyKey: 'k1',
-      lines: [{ quantity: 2, unitPrice: 10.005, taxAmount: 2, accountId: 'rev' }],
+      lines: [{ quantity: '2', unitPrice: '10.005', taxAmount: '2', accountId: 'rev' }],
     });
     expect(creditNoteRequest(form({ supplierReference: ' S-1 ' }), 'inv-1', 'ap', 'k1').supplierReference).toBe('S-1');
   });
@@ -86,7 +86,7 @@ describe('crediting goods sent back', () => {
     expect(line).toEqual({ description: 'SR-2 BOLT', quantity: '2', unitPrice: '6', taxAmount: '0', accountId: 'grni', goodsReturnId: 'r1', goodsReturnNumber: 'SR-2' });
     expect(returnCreditLine({ ...sent, invoice_unit_price: null }, 'grni').unitPrice).toBe('5');
     const form = { creditNumber: 'CN-1', creditDate: '2026-12-07', reason: 'Back', supplierReference: '', lines: [line] };
-    expect(creditNoteRequest(form, 'inv', 'ap', 'k').lines[0]).toMatchObject({ goodsReturnId: 'r1', accountId: 'grni', quantity: 2, unitPrice: 6 });
+    expect(creditNoteRequest(form, 'inv', 'ap', 'k').lines[0]).toMatchObject({ goodsReturnId: 'r1', accountId: 'grni', quantity: '2', unitPrice: '6' });
     expect(creditNoteRequest(form, 'inv', 'ar', 'k').lines[0]).not.toHaveProperty('goodsReturnId');
   });
 

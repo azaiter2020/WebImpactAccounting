@@ -83,7 +83,7 @@ export function refundProblem(form: RefundForm, source: RefundSource, accounts: 
 export function refundRequest(form: RefundForm, source: RefundSource, baseCurrency: string, idempotencyKey: string) {
   return {
     sourceType: source.type, sourceId: source.id, cashAccountId: form.cashAccountId, refundNumber: form.refundNumber.trim(),
-    date: form.date, amount: Number(form.amount), ...statedRate(form.rate, source.currency, baseCurrency),
+    date: form.date, amount: amountString(parseAmount(form.amount) ?? BigInt(0)), ...statedRate(form.rate, source.currency, baseCurrency),
     ...(form.reference.trim() ? { reference: form.reference.trim() } : {}), idempotencyKey,
   };
 }

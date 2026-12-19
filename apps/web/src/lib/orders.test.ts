@@ -148,7 +148,7 @@ describe('invoicing a sales order', () => {
       { description: 'BOX Box', quantity: '2', unitPrice: '9', taxAmount: '0.8', accountId: 'rev', goodsReceiptId: '', salesOrderLineId: 'l1' },
     ]);
     expect(invoiceRequest({ ...form, invoiceNumber: 'I-1' }, 'ar', [{ id: 'c1', code: 'C', name: 'C', currency: 'USD', account_id: 'ar', is_active: true }], 'USD', 'k').lines[0])
-      .toMatchObject({ quantity: 2, unitPrice: 9, salesOrderLineId: 'l1' });
+      .toMatchObject({ quantity: '2', unitPrice: '9', salesOrderLineId: 'l1' });
   });
 
   it('says when a discounted price had to be rounded', () => {

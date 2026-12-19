@@ -214,7 +214,8 @@ export function statementProblem(form: StatementForm): StatementProblem | null {
   return expectedClosing(form) === parseSigned(form.closingBalance) ? null : 'balance';
 }
 
-const signed = (text: string) => Number(amountString(parseSigned(text)!));
+// A decimal string, exact (gap G-14).
+const signed = (text: string) => amountString(parseSigned(text)!);
 
 export function statementRequest(form: StatementForm, cashAccountId: string, idempotencyKey: string, importFormat: 'MANUAL' | 'CSV' = 'MANUAL') {
   const reference = form.reference.trim();
@@ -283,7 +284,7 @@ export const matchSuggested = (token: string, entityId: string, statementId: str
 
 /** Book a line the books did not have (bank charges, interest) against an income or expense account. */
 export const bookLine = (
-  token: string, entityId: string, lineId: string, body: { accountId: string; description?: string; exchangeRate?: number; exchangeRateId?: string },
+  token: string, entityId: string, lineId: string, body: { accountId: string; description?: string; exchangeRate?: string; exchangeRateId?: string },
   fetcher: Fetch = fetch,
 ) => call<{ id: string; number: string; journalId: string }>(fetcher, `${base(entityId)}/bank-statement-lines/${encodeURIComponent(lineId)}/book`, token,
   'Unable to book the line', { method: 'POST', body });

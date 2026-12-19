@@ -56,7 +56,7 @@ export function transferRequest(form: TransferForm, accounts: CashAccount[], bas
     toAccountId: form.toAccountId,
     transferNumber: form.transferNumber.trim(),
     transferDate: form.transferDate,
-    amount: Number(amountString(parseAmount(form.amount)!)),
+    amount: amountString(parseAmount(form.amount)!),
     ...rate,
     ...(reference ? { reference } : {}),
     idempotencyKey,

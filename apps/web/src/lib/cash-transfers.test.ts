@@ -27,9 +27,9 @@ describe('cash transfer form', () => {
     const stated = { ...eur, rate: { rate: '1.1', rateId: null, recordedRate: null } };
     expect(transferProblem(stated, accounts, 'USD')).toBeNull();
     expect(transferRequest(stated, accounts, 'USD', 'k1')).toEqual({
-      fromAccountId: 'eur', toAccountId: 'eur2', transferNumber: 'TR-1', transferDate: '2026-12-19', amount: 1250.5, exchangeRate: 1.1, idempotencyKey: 'k1',
+      fromAccountId: 'eur', toAccountId: 'eur2', transferNumber: 'TR-1', transferDate: '2026-12-19', amount: '1250.5', exchangeRate: '1.1', idempotencyKey: 'k1',
     });
-    expect(transferRequest(filled({ reference: ' DEP-7 ' }), accounts, 'USD', 'k2')).toMatchObject({ reference: 'DEP-7', amount: 1250.5 });
+    expect(transferRequest(filled({ reference: ' DEP-7 ' }), accounts, 'USD', 'k2')).toMatchObject({ reference: 'DEP-7', amount: '1250.5' });
     expect(transferRequest(filled(), accounts, 'USD', 'k3')).not.toHaveProperty('exchangeRate');
   });
 

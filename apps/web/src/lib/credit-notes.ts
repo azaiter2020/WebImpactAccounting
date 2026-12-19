@@ -110,14 +110,18 @@ export async function listReturnsToCredit(token: string, entityId: string, invoi
   return response.json();
 }
 
-const plainNumber = (value: string) => String(Number(value));
+/** A stored decimal without trailing zeros ("2.000000" -> "2"), every digit kept. */
+const plainNumber = (value: string) => (value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value);
 
 /**
  * The credit line for goods sent back: coded to goods received not invoiced, for all that went back, at the
  * invoice's price for them (or their cost, when the invoice line is not found).
  */
 export function returnCreditLine(r: GoodsReturnToCredit, grniAccountId: string): CreditLineForm {
-  const price = r.invoice_unit_price ?? (Number(r.quantity) > 0 ? (Number(r.value) / Number(r.quantity)).toFixed(4) : '0');
+  const quantity = parseAmount(plainNumber(r.quantity));
+  const value = parseAmount(plainNumber(r.value));
+  // Their cost a unit, to the ten-thousandth (half up), when the invoice line is not found.
+  const price = r.invoice_unit_price ?? (quantity && value !== null ? amountString((value * BigInt(10000) + quantity / BigInt(2)) / quantity) : '0');
   return {
     description: `${r.movement_number} ${r.item_code}`, quantity: plainNumber(r.quantity), unitPrice: plainNumber(price), taxAmount: '0',
     accountId: grniAccountId, goodsReturnId: r.id, goodsReturnNumber: r.movement_number,
@@ -137,7 +141,8 @@ export type CreditLineForm = {
 export type CreditNoteForm = { creditNumber: string; creditDate: string; reason: string; supplierReference: string; lines: CreditLineForm[] };
 export type CreditNoteRequest = {
   invoiceId: string; creditNumber: string; creditDate: string; reason: string; supplierReference?: string; idempotencyKey: string;
-  lines: Array<{ description?: string; quantity: number; unitPrice: number; taxAmount: number; accountId: string; goodsReturnId?: string }>;
+  /** Decimal strings, exact (gap G-14). */
+  lines: Array<{ description?: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReturnId?: string }>;
 };
 
 /** A new note for the invoice: dated today (or the invoice's date if later), one line on the invoice's first line's account. */
@@ -215,7 +220,7 @@ export function creditNoteRequest(form: CreditNoteForm, invoiceId: string, kind:
     ...(kind === 'ap' && form.supplierReference.trim() ? { supplierReference: form.supplierReference.trim() } : {}),
     lines: form.lines.map((l) => ({
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
-      quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), taxAmount: Number(l.taxAmount || '0'), accountId: l.accountId,
+      quantity: amountString(parseAmount(l.quantity) ?? BigInt(0)), unitPrice: amountString(parseAmount(l.unitPrice) ?? BigInt(0)), taxAmount: amountString(parseAmount(l.taxAmount) ?? BigInt(0)), accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReturnId ? { goodsReturnId: l.goodsReturnId } : {}),
     })),
   };

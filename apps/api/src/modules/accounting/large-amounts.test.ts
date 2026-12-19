@@ -42,7 +42,7 @@ describe.skipIf(!integrationEnabled)('a journal of large LBP amounts', () => {
     T = await data.tenant('bigamt');
     token = (await login(app, (await data.user('bigamt-preparer', { tenant: T, role: 'general_accountant' })).email)).accessToken;
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Big') RETURNING id`, [T.entityId])).rows[0].id;
-    for (const [key, code, type, normal] of [['cash', '1000', 'ASSET', 'DEBIT'], ['revenue', '4000', 'REVENUE', 'CREDIT']] as const) {
+    for (const [key, code, type, normal] of [['cash', '1000', 'ASSET', 'DEBIT'], ['receivable', '1100', 'ASSET', 'DEBIT'], ['revenue', '4000', 'REVENUE', 'CREDIT']] as const) {
       acc[key] = (await data.owner.query(
         `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
          VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
@@ -85,5 +85,24 @@ describe.skipIf(!integrationEnabled)('a journal of large LBP amounts', () => {
     expect(bad.body).toMatchObject({ code: 'validation_decimal' });
     const negative = await journal('-5');
     expect(negative.body).toMatchObject({ code: 'validation_not_negative' });
+  });
+
+  it('keeps every digit of a customer invoice line priced as a string', async () => {
+    const customerId = (await data.owner.query(
+      `INSERT INTO customer (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'C-BIG', 'Big customer', $3) RETURNING id`,
+      [T.tenantId, T.entityId, acc.receivable]
+    )).rows[0].id;
+    const admin = (await login(app, (await data.user('bigamt-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const created = await call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
+      token: admin,
+      body: {
+        customerId, arAccountId: acc.receivable, invoiceNumber: 'INV-BIG', invoiceDate: '2026-12-10', dueDate: '2026-12-31', currency: 'USD',
+        idempotencyKey: randomUUID(), lines: [{ quantity: '1000', unitPrice: '123456789012.3456', taxAmount: '0', accountId: acc.revenue }],
+      },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const detail = await call(app, 'GET', `/entities/${T.entityId}/ar-invoices/${created.body.id}`, { token: admin });
+    expect(detail.body.total).toBe('123456789012345.6000');
+    expect(detail.body.lines[0]).toMatchObject({ unitPrice: '123456789012.3456', lineTotal: '123456789012345.6000' });
   });
 });

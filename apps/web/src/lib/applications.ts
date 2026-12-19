@@ -80,6 +80,6 @@ export function applicationProblem(form: ApplicationForm, credit: AvailableCredi
 export function applicationRequest(form: ApplicationForm, credit: AvailableCredit, invoiceId: string, idempotencyKey: string) {
   return {
     sourceType: credit.type === 'CREDIT_NOTE' ? 'CREDIT_NOTE' as const : 'SETTLEMENT' as const,
-    sourceId: credit.id, invoiceId, amount: Number(form.amount), date: form.date, idempotencyKey,
+    sourceId: credit.id, invoiceId, amount: amountString(parseAmount(form.amount) ?? BigInt(0)), date: form.date, idempotencyKey,
   };
 }

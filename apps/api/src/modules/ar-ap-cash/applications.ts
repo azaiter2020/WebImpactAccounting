@@ -18,6 +18,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -76,7 +77,7 @@ const ApplySchema = z.object({
   sourceType: z.enum(['SETTLEMENT', 'CREDIT_NOTE']),
   sourceId: z.string().uuid(),
   invoiceId: z.string().uuid(),
-  amount: z.number().positive(),
+  amount: decimal('positive'),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
   idempotencyKey: z.string().min(1).max(255),
 });

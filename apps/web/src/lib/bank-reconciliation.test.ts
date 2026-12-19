@@ -63,12 +63,12 @@ describe('the statement form', () => {
     expect(statementProblem(form({ lines: [{ date: '2026-12-16', description: '', reference: '', amount: '485' }] }))).toBe('lineAfter');
   });
 
-  it('sends signed numbers and leaves out what was not typed', () => {
+  it('sends signed decimal strings and leaves out what was not typed', () => {
     expect(statementRequest(form({ reference: ' DEC ' }), 'acc', 'k', 'CSV')).toEqual({
-      cashAccountId: 'acc', statementDate: '2026-12-15', openingBalance: 100, closingBalance: 585, reference: 'DEC',
+      cashAccountId: 'acc', statementDate: '2026-12-15', openingBalance: '100', closingBalance: '585', reference: 'DEC',
       lines: [
-        { date: '2026-12-03', amount: 500, description: 'Cedar Shop', reference: 'R-1' },
-        { date: '2026-12-10', amount: -15, description: 'Charges' },
+        { date: '2026-12-03', amount: '500', description: 'Cedar Shop', reference: 'R-1' },
+        { date: '2026-12-10', amount: '-15', description: 'Charges' },
       ],
       importFormat: 'CSV', idempotencyKey: 'k',
     });

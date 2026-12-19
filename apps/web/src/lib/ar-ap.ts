@@ -245,7 +245,8 @@ export async function listSettlements(
 
 // ---------- Writing ----------
 
-export type StatedRate = { exchangeRate?: number; exchangeRateId?: string };
+/** Rates and amounts go to the API as decimal strings, exact (gap G-14). */
+export type StatedRate = { exchangeRate?: string; exchangeRateId?: string };
 
 /** A goods receipt a supplier invoice line can still be matched to. */
 export type UnmatchedReceipt = {
@@ -322,7 +323,7 @@ export function statedRate(field: RateField, currency: string, baseCurrency: str
   const rate = parseRate(field.rate);
   if (rate === null) return {};
   const asOffered = field.rateId !== null && field.recordedRate !== null && parseRate(field.recordedRate) === rate;
-  return { exchangeRate: Number(rateString(rate)), ...(asOffered ? { exchangeRateId: field.rateId! } : {}) };
+  return { exchangeRate: rateString(rate), ...(asOffered ? { exchangeRateId: field.rateId! } : {}) };
 }
 
 export function rateProblem(field: RateField, currency: string, baseCurrency: string, required: boolean, locale: Locale = 'en'): string | null {
@@ -489,9 +490,9 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
     ...(idempotencyKey !== null ? { idempotencyKey } : {}),
     lines: form.lines.map((l) => ({
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
-      quantity: Number(amountString(parseAmount(l.quantity)!)),
-      unitPrice: Number(amountString(parseAmount(l.unitPrice)!)),
-      taxAmount: Number(amountString(parseAmount(l.taxAmount)!)),
+      quantity: amountString(parseAmount(l.quantity)!),
+      unitPrice: amountString(parseAmount(l.unitPrice)!),
+      taxAmount: amountString(parseAmount(l.taxAmount)!),
       accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
       ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
@@ -601,13 +602,13 @@ export function settlementRequest(kind: Kind, form: SettlementForm, cashAccount:
   const allocations = Object.entries(form.allocations)
     .map(([invoiceId, text]) => ({ invoiceId, amount: parseAmount(text) ?? BigInt(0) }))
     .filter((a) => a.amount > BigInt(0))
-    .map((a) => ({ invoiceId: a.invoiceId, amount: Number(amountString(a.amount)) }));
+    .map((a) => ({ invoiceId: a.invoiceId, amount: amountString(a.amount) }));
   return {
     ...(kind === 'ar'
       ? { customerId: form.partyId, receiptNumber: form.number.trim(), receiptDate: form.date }
       : { supplierId: form.partyId, paymentNumber: form.number.trim(), paymentDate: form.date }),
     currency: cashAccount.currency,
-    amount: Number(amountString(parseAmount(form.amount)!)),
+    amount: amountString(parseAmount(form.amount)!),
     paymentMethod: form.paymentMethod,
     ...(form.reference.trim() ? { reference: form.reference.trim() } : {}),
     cashAccountId: cashAccount.id,

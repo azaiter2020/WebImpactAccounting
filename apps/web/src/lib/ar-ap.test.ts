@@ -61,13 +61,13 @@ describe('invoices', () => {
     const body = invoiceRequest(filled({ rate: offered }), 'ar', parties, 'USD', 'key-1');
     expect(body).toEqual({
       customerId: 'c1', arAccountId: 'recv', invoiceNumber: 'INV-1', invoiceDate: '2026-12-08', dueDate: '2027-01-07', currency: 'EUR',
-      taxAccountId: 'vat', idempotencyKey: 'key-1', exchangeRate: 1.08, exchangeRateId: 'rate-1',
+      taxAccountId: 'vat', idempotencyKey: 'key-1', exchangeRate: '1.08', exchangeRateId: 'rate-1',
       lines: [
-        { description: 'Consulting', quantity: 3, unitPrice: 0.3333, taxAmount: 0, accountId: 'rev' },
-        { quantity: 1.5, unitPrice: 200, taxAmount: 33, accountId: 'rev' },
+        { description: 'Consulting', quantity: '3', unitPrice: '0.3333', taxAmount: '0', accountId: 'rev' },
+        { quantity: '1.5', unitPrice: '200', taxAmount: '33', accountId: 'rev' },
       ],
     });
-    expect(statedRate({ ...offered, rate: '1.09' }, 'EUR', 'USD')).toEqual({ exchangeRate: 1.09 });
+    expect(statedRate({ ...offered, rate: '1.09' }, 'EUR', 'USD')).toEqual({ exchangeRate: '1.09' });
     expect(statedRate(offered, 'USD', 'USD')).toEqual({});
     expect(statedRate(noRate(), 'EUR', 'USD')).toEqual({});
   });
@@ -119,8 +119,8 @@ describe('receipts and payments', () => {
     expect(settlementFormProblem('ar', { ...rated, allocations: { a: '700' } }, open, eurBank, 'USD')).toMatch(/more than it still owes/);
     expect(settlementFormProblem('ar', { ...rated, amount: '500' }, open, eurBank, 'USD')).toMatch(/add up to more/);
     expect(settlementRequest('ap', rated, eurBank, 'USD', 'k')).toEqual({
-      supplierId: 'c1', paymentNumber: 'R-1', paymentDate: '2026-12-20', currency: 'EUR', amount: 1000, paymentMethod: 'BANK_TRANSFER',
-      cashAccountId: 'bank', allocations: [{ invoiceId: 'a', amount: 600 }, { invoiceId: 'b', amount: 400 }], idempotencyKey: 'k', exchangeRate: 1.15,
+      supplierId: 'c1', paymentNumber: 'R-1', paymentDate: '2026-12-20', currency: 'EUR', amount: '1000', paymentMethod: 'BANK_TRANSFER',
+      cashAccountId: 'bank', allocations: [{ invoiceId: 'a', amount: '600' }, { invoiceId: 'b', amount: '400' }], idempotencyKey: 'k', exchangeRate: '1.15',
     });
   });
 
@@ -156,7 +156,7 @@ describe('matching supplier invoice lines to goods receipts', () => {
   it('sends the receipt on supplier lines only, and refuses one receipt twice', () => {
     const line = matchLineToReceipt(blank, receipt, 'grni');
     const form = filled({ lines: [line], taxAccountId: '' });
-    expect(invoiceRequest(form, 'ap', parties, 'USD', null).lines[0]).toMatchObject({ goodsReceiptId: 'grn-1', quantity: 10, accountId: 'grni' });
+    expect(invoiceRequest(form, 'ap', parties, 'USD', null).lines[0]).toMatchObject({ goodsReceiptId: 'grn-1', quantity: '10', accountId: 'grni' });
     expect(invoiceRequest(form, 'ar', parties, 'USD', null).lines[0]).not.toHaveProperty('goodsReceiptId');
     expect(invoiceFormProblem(filled({ lines: [line, line], taxAccountId: '' }), 'ap', parties, 'USD')).toBe('Line 2: that goods receipt is already on line 1 or above; a receipt is invoiced once.');
   });
@@ -210,7 +210,7 @@ describe('editing draft invoices', () => {
     ]);
     const body = invoiceRequest(form, 'ar', parties, 'USD', null);
     expect(body).not.toHaveProperty('idempotencyKey');
-    expect(body).toMatchObject({ customerId: 'c1', exchangeRate: 1.085, exchangeRateId: 'rate-7', taxAccountId: 'vat' });
+    expect(body).toMatchObject({ customerId: 'c1', exchangeRate: '1.085', exchangeRateId: 'rate-7', taxAccountId: 'vat' });
     // A changed rate is the user's own: the recorded rate's id is dropped.
     expect(invoiceRequest({ ...form, rate: { ...form.rate, rate: '1.09' } }, 'ar', parties, 'USD', null)).not.toHaveProperty('exchangeRateId');
   });
