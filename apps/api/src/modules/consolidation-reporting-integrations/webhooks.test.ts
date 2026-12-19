@@ -239,10 +239,14 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
 
   it('sends a test event at once, and a new secret replaces the old one', async () => {
     const hook = await subscribe('Tested');
-    const before = r.got.length;
+    // Other webhooks of this file may be delivered to the same receiver meanwhile: pick out this one's tests.
+    const testsReceived = () => r.got.filter((g) => {
+      const body = JSON.parse(g.body);
+      return body.type === 'webhook_test' && body.data?.subscriptionId === hook.id;
+    });
     const outcome = await sendTestEvent(app.pg.system, local, T.tenantId, hook.id, randomUUID());
     expect(outcome).toMatchObject({ status: 'DELIVERED', httpStatus: 200 });
-    expect(JSON.parse(r.got[before]!.body)).toMatchObject({ type: 'webhook_test', data: { subscriptionId: hook.id } });
+    expect(testsReceived()).toHaveLength(1);
     // A failing test is tried once and says so, without counting against the webhook.
     r.state.status = 500;
     try {
@@ -257,7 +261,7 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
     const rotated = await call(app, 'POST', `/integrations/webhooks/${hook.id}/secret`, { token: admin, body: {} });
     expect(rotated.body.signingSecret).not.toBe(hook.signingSecret);
     await sendTestEvent(app.pg.system, local, T.tenantId, hook.id, randomUUID());
-    const last = r.got.at(-1)!;
+    const last = testsReceived().at(-1)!;
     const [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(String(last.headers['x-impact-signature']))!;
     expect(v1).toBe(createHmac('sha256', rotated.body.signingSecret).update(`${t}.${last.body}`).digest('hex'));
     await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
