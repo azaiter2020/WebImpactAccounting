@@ -1,0 +1,75 @@
+/**
+ * For the period close: what a trial balance reviewer should look at. The
+ * posted ledger's totals at the period's end (they must agree), the journals of
+ * the period still on their way to the ledger, and the accounts whose balance
+ * sits on the side opposite to their normal balance (a cash account in credit,
+ * a receivable owed to the customer). Those are prompts for review, not errors:
+ * the reviewer decides. Only an out-of-balance ledger stops the step.
+ */
+
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+
+/** At most this many unusual balances are listed; `unusualCount` says how many there are. */
+export const UNUSUAL_LISTED = 10;
+
+export type TrialBalanceFacts = {
+  /** Total debit and credit balances in the functional currency, at the period's end. */
+  debits: string;
+  credits: string;
+  balanced: boolean;
+  /** Journals of the period not posted yet. Drafts include rejected ones. */
+  pendingJournals: { draft: number; submitted: number; approved: number };
+  /** Accounts with a balance on the side opposite to their normal balance. */
+  unusual: Array<{ code: string; nameEn: string; nameAr: string; side: 'DEBIT' | 'CREDIT'; amount: string }>;
+  unusualCount: number;
+};
+
+export async function trialBalanceFacts(db: Queryable, entityId: string, periodId: string, endDate: string): Promise<TrialBalanceFacts> {
+  const [balances, pending] = await Promise.all([
+    db.query(
+      `WITH b AS (
+         SELECT a.code, a.name_en, a.name_ar, a.normal_balance, SUM(COALESCE(jl.debit_func, 0) - COALESCE(jl.credit_func, 0)) AS balance
+         FROM journal_line jl JOIN journal_header jh ON jh.id = jl.journal_id JOIN account a ON a.id = jl.account_id
+         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $2::date
+         GROUP BY a.id, a.code, a.name_en, a.name_ar, a.normal_balance
+       )
+       SELECT code, name_en, name_ar, normal_balance, balance::text AS balance,
+         (SELECT COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text FROM b) AS debits,
+         (SELECT COALESCE(-SUM(balance) FILTER (WHERE balance < 0), 0)::text FROM b) AS credits,
+         (SELECT COALESCE(SUM(balance), 0) = 0 FROM b) AS balanced
+       FROM b
+       WHERE (normal_balance = 'DEBIT' AND balance < 0) OR (normal_balance = 'CREDIT' AND balance > 0)
+       UNION ALL
+       SELECT NULL, NULL, NULL, NULL, NULL,
+         (SELECT COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text FROM b),
+         (SELECT COALESCE(-SUM(balance) FILTER (WHERE balance < 0), 0)::text FROM b),
+         (SELECT COALESCE(SUM(balance), 0) = 0 FROM b)
+       ORDER BY code NULLS LAST`,
+      [entityId, endDate]
+    ),
+    db.query(
+      `SELECT count(*) FILTER (WHERE status IN ('DRAFT', 'REJECTED'))::int AS draft,
+         count(*) FILTER (WHERE status = 'SUBMITTED')::int AS submitted,
+         count(*) FILTER (WHERE status = 'APPROVED')::int AS approved
+       FROM journal_header WHERE period_id = $1`,
+      [periodId]
+    ),
+  ]);
+  type Row = { code: string | null; name_en: string; name_ar: string; normal_balance: string; balance: string; debits: string; credits: string; balanced: boolean };
+  const rows = balances.rows as Row[];
+  const totals = rows[rows.length - 1]!; // the UNION ALL totals row is always there, last
+  const unusualRows = rows.filter((r) => r.code !== null);
+  const counts = pending.rows[0] as { draft: number; submitted: number; approved: number };
+  return {
+    debits: totals.debits,
+    credits: totals.credits,
+    balanced: totals.balanced,
+    pendingJournals: { draft: counts.draft, submitted: counts.submitted, approved: counts.approved },
+    unusual: unusualRows.slice(0, UNUSUAL_LISTED).map((r) => ({
+      code: r.code!, nameEn: r.name_en, nameAr: r.name_ar,
+      side: r.balance.startsWith('-') ? 'CREDIT' as const : 'DEBIT' as const,
+      amount: r.balance.replace(/^-/, ''),
+    })),
+    unusualCount: unusualRows.length,
+  };
+}

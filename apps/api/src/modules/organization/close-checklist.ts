@@ -5,6 +5,7 @@ import { refusal, refusalOf } from '../../utils/refusal.js';
 import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap-cash/bank-reconciliation.js';
 import { SUBLEDGER_KEYS, subledgersReconciled, type SubledgerAgreement } from './close-subledgers.js';
 import { fxRevaluationFacts, type FxRevaluationFacts } from './close-fx.js';
+import { trialBalanceFacts, type TrialBalanceFacts } from './close-trial-balance.js';
 
 /**
  * The period close checklist (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.2).
@@ -23,6 +24,10 @@ import { fxRevaluationFacts, type FxRevaluationFacts } from './close-fx.js';
  * period's end, and can be signed DONE only when none has anything unexplained.
  * FX revaluation shows the foreign currencies held on revalued accounts and the
  * period's run; DONE needs its journal posted, or nothing foreign to revalue.
+ * Trial balance review shows the ledger's totals at the period's end, the
+ * period's journals not posted yet and the accounts in credit that are normally
+ * in debit (and the reverse); DONE needs the totals to agree, the rest is for
+ * the reviewer to judge.
  */
 
 export type StepStatus = 'PENDING' | 'DONE' | 'NOT_APPLICABLE';
@@ -76,6 +81,13 @@ const StepSchema = z.object({
       journalNumber: z.string().nullable(), journalStatus: z.string().nullable(), totalGain: z.string(), totalLoss: z.string(), revaluationDate: z.string(),
     }).nullable(),
   }).optional(),
+  /** Trial balance review only: totals at the period's end, unposted journals and unusual balances. */
+  trialBalance: z.object({
+    debits: z.string(), credits: z.string(), balanced: z.boolean(),
+    pendingJournals: z.object({ draft: z.number(), submitted: z.number(), approved: z.number() }),
+    unusual: z.array(z.object({ code: z.string(), nameEn: z.string(), nameAr: z.string(), side: z.enum(['DEBIT', 'CREDIT']), amount: z.string() })),
+    unusualCount: z.number(),
+  }).optional(),
   /** Subledger reconciliation only: each subledger against its control accounts at the period's end. */
   subledgers: z.array(z.object({
     key: z.enum(SUBLEDGER_KEYS), subledger: z.string(), ledger: z.string(), difference: z.string(),
@@ -116,7 +128,8 @@ export function buildChecklist(
   depreciation: DepreciationFacts,
   bankAccounts: BankAccountReconciliation[] = [],
   subledgers: SubledgerAgreement[] = [],
-  fx: FxRevaluationFacts | null = null
+  fx: FxRevaluationFacts | null = null,
+  trialBalance: TrialBalanceFacts | null = null
 ): Checklist {
   const byCode = new Map(signOffs.map((s) => [s.step_code, s]));
   const steps = CHECKLIST_STEPS.map((step, i) => {
@@ -126,6 +139,7 @@ export function buildChecklist(
       ...(step.code === 'SUBLEDGER_RECONCILIATION' ? { subledgers } : {}),
       ...(step.code === 'DEPRECIATION' ? { depreciation } : {}),
       ...(step.code === 'FX_REVALUATION' && fx ? { fx } : {}),
+      ...(step.code === 'TRIAL_BALANCE_REVIEW' && trialBalance ? { trialBalance } : {}),
     };
     if (step.kind === 'AUTOMATIC') {
       if (depreciation.hasRun) {
@@ -170,7 +184,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
   );
   if (period.rows.length === 0) return null;
   const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
-  const [signOffs, depreciation, bank, subledgers, fx] = await Promise.all([
+  const [signOffs, depreciation, bank, subledgers, fx, trialBalance] = await Promise.all([
     db.query(
       `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
@@ -185,13 +199,14 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
     bankAccountsReconciled(db, entityId, startDate, endDate),
     subledgersReconciled(db, entityId, endDate),
     fxRevaluationFacts(db, entityId, periodId, endDate),
+    trialBalanceFacts(db, entityId, periodId, endDate),
   ]);
   const facts = depreciation.rows[0];
   return buildChecklist({ id, state }, signOffs.rows, {
     hasRun: facts.run_at !== null,
     runAt: facts.run_at === null ? null : new Date(facts.run_at).toISOString(),
     assetsInService: facts.assets,
-  }, bank, subledgers, fx);
+  }, bank, subledgers, fx, trialBalance);
 }
 
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });
@@ -253,6 +268,13 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
           const currencies = fx.currencies.join(', ');
           return { status: 409, ...refusal('fx_not_revalued',
             `Balances in ${currencies} are not revalued for this period: run the revaluation, or mark the step not applicable with the reason`, { currencies }) };
+        }
+      }
+      if (step === 'TRIAL_BALANCE_REVIEW' && status === 'DONE') {
+        const tb = await trialBalanceFacts(client, entityId, id, endDate);
+        if (!tb.balanced) {
+          return { status: 409, ...refusal('trial_balance_unbalanced',
+            `The ledger does not balance at the period end: debits ${tb.debits}, credits ${tb.credits}`, { debits: tb.debits, credits: tb.credits }) };
         }
       }
       if (step === 'BANK_RECONCILIATION' && status === 'DONE') {

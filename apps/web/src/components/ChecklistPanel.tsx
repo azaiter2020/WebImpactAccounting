@@ -101,6 +101,35 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                     )}
                   </ul>
                 )}
+                {step.trialBalance && (() => {
+                  const tb = step.trialBalance;
+                  const { draft, submitted, approved } = tb.pendingJournals;
+                  const unposted = draft + submitted + approved;
+                  return (
+                    <ul className="step-facts">
+                      <li className={tb.balanced ? 'fact-ok' : 'fact-open'}>
+                        {tb.balanced ? t('chk.tb.balanced', { amount: formatAmount(tb.debits) })
+                          : t('chk.tb.unbalanced', { debits: formatAmount(tb.debits), credits: formatAmount(tb.credits) })}
+                      </li>
+                      {unposted === 0 ? <li className="fact-ok">{t('chk.tb.allPosted')}</li> : (
+                        <li className="fact-open">
+                          {t('chk.tb.pending', { draft, submitted, approved })}{' '}<Link href="/journals">{t('chk.tb.journals')}</Link>
+                        </li>
+                      )}
+                      {tb.unusualCount === 0 ? <li className="fact-ok">{t('chk.tb.usual')}</li> : (
+                        <li className="fact-open">{t('chk.tb.unusual', { count: tb.unusualCount })}</li>
+                      )}
+                      {tb.unusual.map((a) => (
+                        <li key={a.code}>
+                          <bdi>{a.code} {locale === 'ar' ? a.nameAr : a.nameEn}</bdi>{': '}
+                          {t(a.side === 'CREDIT' ? 'chk.tb.inCredit' : 'chk.tb.inDebit', { amount: formatAmount(a.amount) })}
+                        </li>
+                      ))}
+                      {tb.unusualCount > tb.unusual.length && <li>{t('chk.tb.more', { count: tb.unusualCount - tb.unusual.length })}</li>}
+                      <li><Link href="/reports/trial-balance">{t('chk.tb.open')}</Link></li>
+                    </ul>
+                  );
+                })()}
                 {step.bankAccounts && (
                   <ul className="step-facts">
                     {step.bankAccounts.length === 0 && <li className="muted">{t('chk.bank.none')}</li>}

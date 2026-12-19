@@ -228,6 +228,51 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     await data.owner.query(`UPDATE journal_header SET status = 'CANCELLED' WHERE journal_number = $1`, [draft]);
   });
 
+  it('shows the trial balance reviewer the totals, unposted journals and unusual balances; signs off only a balanced ledger', async () => {
+    const step = async () => (await checklist()).body.steps[7];
+    // The earlier tests left a customer invoice (1200/4000, 100) and a euro balance (1130/3000, 110) posted.
+    const before = (await step()).trialBalance;
+    expect(before).toMatchObject({ debits: '210.0000', credits: '210.0000', balanced: true, unusual: [], unusualCount: 0 });
+    const accounts = Object.fromEntries((await data.owner.query(
+      `SELECT a.code, a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1`, [T.entityId])).rows
+      .map((r: { code: string; id: string }) => [r.code, r.id]));
+    const line = (journal: string, n: number, account: string, debit: number, credit: number) => data.owner.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, $2, $3, $4, $5, 'USD', 1)`, [journal, n, account, debit, credit]);
+
+    // More credited to the receivable than was owed: the customer is in credit, sales in debit.
+    const refund = await data.journal(T, author, 'POSTED');
+    await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [refund]);
+    await line(refund, 1, accounts['4000'], 150, 0);
+    await line(refund, 2, accounts['1200'], 0, 150);
+    // And a journal of the period still a draft.
+    const draft = await data.journal(T, author, 'DRAFT');
+    const facts = (await step()).trialBalance;
+    expect(facts).toMatchObject({ debits: '160.0000', credits: '160.0000', balanced: true, unusualCount: 2 });
+    expect(facts.unusual).toEqual([
+      { code: '1200', nameEn: '1200', nameAr: '1200', side: 'CREDIT', amount: '50.0000' },
+      { code: '4000', nameEn: '4000', nameAr: '4000', side: 'DEBIT', amount: '50.0000' },
+    ]);
+    expect(facts.pendingJournals.draft).toBe(before.pendingJournals.draft + 1);
+    // Those are for the reviewer to judge: the step can be signed off.
+    expect((await sign('TRIAL_BALANCE_REVIEW', { status: 'DONE', note: 'Refund to be invoiced in January' })).body.steps[7]).toMatchObject({ status: 'DONE' });
+    await sign('TRIAL_BALANCE_REVIEW', { status: 'PENDING' });
+
+    // A ledger out of balance cannot be signed off.
+    const broken = await data.journal(T, author, 'POSTED');
+    await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [broken]);
+    await line(broken, 1, accounts['3000'], 1, 0);
+    expect((await step()).trialBalance).toMatchObject({ debits: '160.0000', credits: '159.0000', balanced: false });
+    const refused = await sign('TRIAL_BALANCE_REVIEW', { status: 'DONE' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'trial_balance_unbalanced', details: { debits: '160.0000', credits: '159.0000' } });
+
+    // Back in balance, and the draft cancelled, for the close test.
+    await line(broken, 2, accounts['3000'], 0, 1);
+    await data.owner.query(`UPDATE journal_header SET status = 'CANCELLED' WHERE id = $1`, [draft]);
+    expect((await step()).trialBalance.balanced).toBe(true);
+  });
+
   it('follows depreciation on its own', async () => {
     const category = (await data.owner.query(
       `INSERT INTO asset_category (tenant_id, legal_entity_id, code, name, useful_life_months) VALUES ($1, $2, 'CL', 'Checklist', 36) RETURNING id`,

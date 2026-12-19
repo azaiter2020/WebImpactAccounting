@@ -231,6 +231,13 @@ export type ChecklistStep = {
     hasPolicy: boolean; currencies: string[]; pending: boolean; settled: boolean;
     run: { journalNumber: string | null; journalStatus: string | null; totalGain: string; totalLoss: string; revaluationDate: string } | null;
   };
+  /** Trial balance review only: the ledger's totals at the period end, unposted journals, unusual balances. */
+  trialBalance?: {
+    debits: string; credits: string; balanced: boolean;
+    pendingJournals: { draft: number; submitted: number; approved: number };
+    unusual: Array<{ code: string; nameEn: string; nameAr: string; side: 'DEBIT' | 'CREDIT'; amount: string }>;
+    unusualCount: number;
+  };
   /** Depreciation only: what the system checked. */
   depreciation?: { hasRun: boolean; runAt: string | null; assetsInService: number };
   /** Subledger reconciliation only: each subledger against its control accounts at the period end. */

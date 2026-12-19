@@ -4193,6 +4193,18 @@ const en = {
   'chk.fx.open': 'Open FX revaluation',
   'err.fx_revaluation_unposted': 'Revaluation journal {journal} is not posted yet: post or cancel it first.',
   'err.fx_not_revalued': 'Balances in {currencies} are not revalued for this period: run the revaluation, or mark the step not applicable with the reason.',
+  'chk.tb.balanced': 'The ledger balances: debits and credits of {amount} each at the period end.',
+  'chk.tb.unbalanced': 'The ledger does not balance at the period end: debits {debits}, credits {credits}.',
+  'chk.tb.allPosted': 'Every journal of this period is posted.',
+  'chk.tb.pending': 'Journals of this period not posted yet: {draft} draft, {submitted} submitted, {approved} approved.',
+  'chk.tb.journals': 'Open journals',
+  'chk.tb.usual': 'Every account balance is on its usual side.',
+  'chk.tb.unusual': 'Accounts with a balance on the unusual side, to review: {count}',
+  'chk.tb.inCredit': 'in credit, {amount}',
+  'chk.tb.inDebit': 'in debit, {amount}',
+  'chk.tb.more': 'and {count} more; see the trial balance.',
+  'chk.tb.open': 'Open the trial balance',
+  'err.trial_balance_unbalanced': 'The ledger does not balance at the period end: debits {debits}, credits {credits}.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8343,6 +8355,18 @@ const ar: Record<MessageKey, string> = {
   'chk.fx.open': 'فتح إعادة تقييم العملات',
   'err.fx_revaluation_unposted': 'قيد إعادة التقييم {journal} لم يُرحَّل بعد: رحّله أو ألغِه أولاً.',
   'err.fx_not_revalued': 'الأرصدة بعملة {currencies} لم يُعَد تقييمها لهذه الفترة: شغّل إعادة التقييم، أو اجعل الخطوة غير منطبقة مع ذكر السبب.',
+  'chk.tb.balanced': 'الدفتر متوازن: المدين والدائن {amount} لكل منهما في نهاية الفترة.',
+  'chk.tb.unbalanced': 'الدفتر غير متوازن في نهاية الفترة: المدين {debits}، الدائن {credits}.',
+  'chk.tb.allPosted': 'كل قيود هذه الفترة مُرحّلة.',
+  'chk.tb.pending': 'قيود هذه الفترة غير المُرحّلة بعد: {draft} مسودة، {submitted} مقدّم، {approved} معتمد.',
+  'chk.tb.journals': 'فتح القيود',
+  'chk.tb.usual': 'كل أرصدة الحسابات في جانبها المعتاد.',
+  'chk.tb.unusual': 'حسابات رصيدها في الجانب غير المعتاد، للمراجعة: {count}',
+  'chk.tb.inCredit': 'دائن بمبلغ {amount}',
+  'chk.tb.inDebit': 'مدين بمبلغ {amount}',
+  'chk.tb.more': 'و{count} غيرها؛ راجع ميزان المراجعة.',
+  'chk.tb.open': 'فتح ميزان المراجعة',
+  'err.trial_balance_unbalanced': 'الدفتر غير متوازن في نهاية الفترة: المدين {debits}، الدائن {credits}.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };
