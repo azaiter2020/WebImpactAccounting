@@ -267,6 +267,17 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     };
     const ledger = await ledgerBalance(fastify.pg, entityId, statement.cash_account_id, statementDate);
     const closingBalance = amount(statement.closing_balance);
+    // The statement before this one on the account: this one should open where it closed.
+    const before = (await fastify.pg.query(
+      `SELECT id, statement_date, source_reference, closing_balance FROM bank_statement
+       WHERE cash_account_id = $1 AND legal_entity_id = $2 AND id <> $3
+         AND (statement_date < $4::date OR (statement_date = $4::date AND created_at < $5))
+       ORDER BY statement_date DESC, created_at DESC LIMIT 1`,
+      [statement.cash_account_id, entityId, statement.id, statementDate, statement.created_at]
+    )).rows[0];
+    const previous = before
+      ? { id: before.id as string, statementDate: dayOf(before.statement_date), reference: (before.source_reference ?? null) as string | null, closingBalance: amount(before.closing_balance) }
+      : null;
     return {
       id: statement.id,
       cashAccount: { id: statement.cash_account_id, code: statement.code, name: statement.name, currency: String(statement.currency).trim() },
@@ -274,6 +285,8 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
       openingBalance: amount(statement.opening_balance),
       closingBalance,
       reference: statement.source_reference ?? null,
+      previous,
+      openingDiffers: previous !== null && !Money.eq(previous.closingBalance, amount(statement.opening_balance)),
       lines: lines.map((l) => {
         const matched = byLine.get(l.id);
         const offer = suggestions.get(l.id);

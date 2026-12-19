@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Printer, Trash2, Undo2, X } from 'lucide-react';
+import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, Plus, Printer, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -301,6 +301,12 @@ export default function BankReconciliationPage() {
               <StatTile label={t('bank.sum.book')} icon={<BookOpen size={16} />} value={money(selected.totals.unmatchedBook)}
                 foot={<span className="muted">{t('bank.sum.bookCount', { count: selected.unmatchedBook.length })}</span>} />
             </div>
+            {selected.openingDiffers && selected.previous && (
+              <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.gap', {
+                opening: money(selected.openingBalance), closing: money(selected.previous.closingBalance),
+                previous: selected.previous.reference ? `${selected.previous.statementDate} ${selected.previous.reference}` : selected.previous.statementDate,
+              })}</p>
+            )}
             <div className="table-wrap">
               <table>
                 <thead>

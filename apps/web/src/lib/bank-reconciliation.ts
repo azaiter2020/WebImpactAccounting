@@ -26,6 +26,9 @@ export type StatementSummary = {
 export type StatementDetail = {
   id: string; cashAccount: { id: string; code: string; name: string; currency: string }; statementDate: string;
   openingBalance: string; closingBalance: string; reference: string | null; lines: StatementLine[];
+  /** The statement before this one on the account; this one should open where it closed. */
+  previous: { id: string; statementDate: string; reference: string | null; closingBalance: string } | null;
+  openingDiffers: boolean;
   unmatchedBook: BookEntry[]; totals: { unmatchedLines: string; unmatchedBook: string };
   /** The cash account's ledger account at the statement date, in the account's currency. */
   ledger: { accountCode: string; accountName: string; balance: string; sharedWith: number } | null;

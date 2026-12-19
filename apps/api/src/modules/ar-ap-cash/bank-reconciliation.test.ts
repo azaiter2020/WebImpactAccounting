@@ -164,7 +164,11 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
 
     // A second statement cannot match what the first one did.
     const second = await enter({ statementDate: '2026-12-20', openingBalance: 565, closingBalance: 1065, lines: [{ date: '2026-12-16', amount: 500 }] });
-    const secondLine = (await read(second.body.id)).lines[0];
+    const secondRead = await read(second.body.id);
+    // It opens where the first one closed.
+    expect(secondRead).toMatchObject({ previous: { id: made.body.id, statementDate: '2026-12-15', reference: 'DEC-1', closingBalance: '565.0000' }, openingDiffers: false });
+    expect(before).toMatchObject({ previous: null, openingDiffers: false });
+    const secondLine = secondRead.lines[0];
     expect(secondLine.suggestion).toBeNull();
     expect((await match(secondLine.id, { kind: 'receipt', id: doc.r1 })).body).toMatchObject({ code: 'book_entry_matched', details: { number: 'R-1' } });
 
@@ -221,6 +225,8 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     // 65) says otherwise: the matching cannot explain that, so it shows as a difference. Ledger 656.50 =
     // 645 + R-LATE 9 + interest 2.50; open in the books R-1 500 (unmatched above), R-2 80, R-LATE 9.
     expect((await read(interest.body.id))).toMatchObject({
+      previous: { statementDate: '2026-12-15', closingBalance: '565.0000' },
+      openingDiffers: true,
       ledger: { balance: '656.5000' },
       totals: { unmatchedLines: '0.0000', unmatchedBook: '589.0000' },
       reconciliation: { adjustedBank: '591.5000', difference: '65.0000', reconciled: false },

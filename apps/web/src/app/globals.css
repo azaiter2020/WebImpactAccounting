@@ -1013,6 +1013,7 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .bankrec-status { margin-top: 4px; text-align: end; font-weight: 700; font-size: 13px; }
 .bankrec-status.ok { color: #047857; }
 .bankrec-status.off { color: #b91c1c; }
+.bankrec-gap { color: #b45309; font-size: 12px; font-weight: 600; }
 .bankrec-facts { grid-template-columns: max-content auto; margin: 16px 0; }
 .bankrec-facts dd { text-align: start; }
 .bankrec-table { max-width: 140mm; margin-bottom: 8px; }

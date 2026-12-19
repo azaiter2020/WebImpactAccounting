@@ -4144,6 +4144,7 @@ const en = {
   'bankprint.preparedBy': 'Prepared by',
   'bankprint.reviewedBy': 'Reviewed by',
   'bankprint.open': 'Print the reconciliation',
+  'bank.gap': 'This statement opens at {opening}, but the statement before it ({previous}) closed at {closing}. A statement may be missing, or a balance mistyped.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -8245,6 +8246,7 @@ const ar: Record<MessageKey, string> = {
   'bankprint.preparedBy': 'أعدّه',
   'bankprint.reviewedBy': 'راجعه',
   'bankprint.open': 'طباعة التسوية',
+  'bank.gap': 'يبدأ هذا الكشف برصيد {opening}، بينما أُقفل الكشف السابق له ({previous}) على {closing}. قد يكون هناك كشف ناقص، أو رصيد أُدخل خطأ.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { en, ar };

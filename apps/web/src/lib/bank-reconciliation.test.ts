@@ -115,7 +115,7 @@ describe('booking a line', () => {
 describe('the reconciliation', () => {
   const detail = (over: Partial<StatementDetail> = {}): StatementDetail => ({
     id: 's1', cashAccount: { id: 'c1', code: 'BANK', name: 'Bank', currency: 'USD' }, statementDate: '2026-12-15',
-    openingBalance: '0.0000', closingBalance: '565.0000', reference: null, lines: [], unmatchedBook: [],
+    openingBalance: '0.0000', closingBalance: '565.0000', reference: null, previous: null, openingDiffers: false, lines: [], unmatchedBook: [],
     totals: { unmatchedLines: '-15.0000', unmatchedBook: '80.0000' },
     ledger: { accountCode: '1120', accountName: 'Bank', balance: '660.0000', sharedWith: 0 },
     reconciliation: { adjustedBank: '660.0000', difference: '0.0000', reconciled: true },

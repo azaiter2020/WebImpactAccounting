@@ -100,6 +100,12 @@ export default function PrintBankReconciliationPage() {
               </tbody>
             </table>
           )}
+          {statement.openingDiffers && statement.previous && (
+            <p className="bankrec-gap">{t('bank.gap', {
+              opening: `${formatAmount(statement.openingBalance)} ${currency}`, closing: `${formatAmount(statement.previous.closingBalance)} ${currency}`,
+              previous: statement.previous.reference ? `${statement.previous.statementDate} ${statement.previous.reference}` : statement.previous.statementDate,
+            })}</p>
+          )}
           {rec && !rec.reconciled && <p className="invoice-muted">{t('bank.rec.differsHint')}</p>}
           {statement.ledger && statement.ledger.sharedWith > 0 && (
             <p className="invoice-muted">{t('bank.rec.shared', { code: statement.ledger.accountCode, count: statement.ledger.sharedWith })}</p>
