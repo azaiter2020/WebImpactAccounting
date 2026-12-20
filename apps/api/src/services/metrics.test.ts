@@ -55,13 +55,14 @@ describe('Prometheus text', () => {
     const text = renderFamilies(businessFamilies([
       { kind: 'journals', status: 'POSTED', count: 26 }, { kind: 'journals', status: 'SUBMITTED', count: 1 },
       { kind: 'receivable', status: 'DRAFT', count: 2 }, { kind: 'payable', status: 'POSTED', count: 3 },
-      { kind: 'payroll_runs', status: 'POSTED', count: 1 }, { kind: 'users', status: 'ACTIVE', count: 15 }, { kind: 'tenants', status: 'ACTIVE', count: 9 },
+      { kind: 'payroll_runs', status: 'POSTED', count: 1 }, { kind: 'production_orders', status: 'RELEASED', count: 2 }, { kind: 'users', status: 'ACTIVE', count: 15 }, { kind: 'tenants', status: 'ACTIVE', count: 9 },
     ]));
     expect(text).toContain('impact_erp_journals{status="POSTED"} 26');
     expect(text).toContain('impact_erp_journals{status="SUBMITTED"} 1');
     expect(text).toContain('impact_erp_invoices{ledger="receivable",status="DRAFT"} 2');
     expect(text).toContain('impact_erp_invoices{ledger="payable",status="POSTED"} 3');
     expect(text).toContain('impact_erp_payroll_runs{status="POSTED"} 1');
+    expect(text).toContain('impact_erp_production_orders{status="RELEASED"} 2');
     expect(text).toContain('impact_erp_users{status="ACTIVE"} 15');
     expect(text).toContain('impact_erp_tenants{status="ACTIVE"} 9');
   });

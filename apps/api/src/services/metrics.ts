@@ -175,6 +175,7 @@ export const BUSINESS_COUNTS_SQL = `
   UNION ALL SELECT 'receivable', status, count(*)::int FROM ar_invoice GROUP BY status
   UNION ALL SELECT 'payable', status, count(*)::int FROM ap_invoice GROUP BY status
   UNION ALL SELECT 'payroll_runs', status, count(*)::int FROM payroll_run GROUP BY status
+  UNION ALL SELECT 'production_orders', status, count(*)::int FROM production_order GROUP BY status
   UNION ALL SELECT 'users', status, count(*)::int FROM "user" GROUP BY status
   UNION ALL SELECT 'tenants', status, count(*)::int FROM tenant GROUP BY status`;
 
@@ -193,6 +194,10 @@ export function businessFamilies(rows: BusinessCount[]): Family[] {
     {
       name: 'impact_erp_payroll_runs', help: 'Payroll runs by status.', type: 'gauge',
       samples: of('payroll_runs').map((r) => ({ labels: { status: r.status }, value: r.count })),
+    },
+    {
+      name: 'impact_erp_production_orders', help: 'Production orders by status (RELEASED orders may hold materials in work in progress).', type: 'gauge',
+      samples: of('production_orders').map((r) => ({ labels: { status: r.status }, value: r.count })),
     },
     {
       name: 'impact_erp_users', help: 'User accounts by status.', type: 'gauge',
