@@ -9,7 +9,7 @@ import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { PayItemsPanel, RemittancesPanel } from '../../components/PayrollSetup';
 import { EmptyState } from '../../components/EmptyState';
-import { ProjectProfitPanel, ProjectsPanel } from '../../components/ProjectWork';
+import { ProjectProfitPanel, ProjectsPanel, TaskChoice } from '../../components/ProjectWork';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -45,6 +45,8 @@ export default function PhaseFourPage() {
   const [tax, setTax] = useState<SummaryItem[]>([]);
   const [taxByCode, setTaxByCode] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  // The project chosen on the cost form, whose open tasks it offers.
+  const [costProject, setCostProject] = useState('');
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [disposing, setDisposing] = useState<string | null>(null);
@@ -178,6 +180,7 @@ export default function PhaseFourPage() {
       costType: form.get('costType'),
       amount: typedAmount(String(form.get('amount') ?? '')),
       documentReference: form.get('documentReference') || undefined,
+      ...(form.get('taskId') ? { taskId: form.get('taskId') } : {}),
     }, t('p4.costRecorded'), t('p4.costFailed'));
   }
 
@@ -455,11 +458,12 @@ export default function PhaseFourPage() {
                 <form className="form" onSubmit={(e) => void submitProjectCost(e)}>
                   <div className="field">
                     <label htmlFor="projectId">{t('p4.project')}</label>
-                    <select id="projectId" name="projectId" required>
+                    <select id="projectId" name="projectId" required value={costProject} onChange={(e) => setCostProject(e.target.value)}>
                       <option value="">{t('p4.chooseProject')}</option>
                       {projects.filter((p) => p.status === 'ACTIVE').map((p) => <option key={p.id} value={p.id}>{p.code} {projectName(p, locale)}</option>)}
                     </select>
                   </div>
+                  {entityId && <TaskChoice token={token} entityId={entityId} projectId={costProject} />}
                   <div className="field"><label htmlFor="costDate">{t('p4.costDate')}</label><input id="costDate" name="costDate" type="date" required /></div>
                   <div className="field"><label htmlFor="costType">{t('p4.costType')}</label><select id="costType" name="costType">{COST_TYPES.map((c) => <option key={c} value={c}>{t(`p4.ct.${c}`)}</option>)}</select></div>
                   <div className="field"><label htmlFor="amount">{t('p4.amount')}</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>

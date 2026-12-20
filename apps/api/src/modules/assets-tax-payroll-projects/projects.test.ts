@@ -87,6 +87,37 @@ describe.skipIf(!integrationEnabled)('projects', () => {
     expect((await call(app, 'PATCH', url(`/projects/${project.id}`), { token: admin, body: {} })).status).toBe(400);
   });
 
+  it('splits a project into tasks, each with a budget and the costs recorded against it', async () => {
+    const project = (await create({ code: 'P-TASKS', name: 'Fit-out', budgetAmount: 1000 })).body;
+    const tasks = url(`/projects/${project.id}/tasks`);
+    const design = await call(app, 'POST', tasks, { token: admin, body: { code: 'DES', name: 'Design', budgetAmount: '400' } });
+    expect(design.status).toBe(201);
+    expect(design.body).toMatchObject({ code: 'DES', name: 'Design', budget_amount: '400.0000', status: 'ACTIVE', actual_cost: '0', cost_count: 0 });
+    expect((await call(app, 'POST', tasks, { token: admin, body: { code: 'DES', name: 'Again' } })).body.code).toBe('project_task_code_taken');
+    expect((await call(app, 'POST', tasks, { token: chief, body: { code: 'X', name: 'Not allowed' } })).status).toBe(403);
+
+    expect((await cost({ projectId: project.id, taskId: design.body.id, costDate: '2026-02-01', costType: 'LABOR', amount: '150' })).status).toBe(201);
+    expect((await cost({ projectId: project.id, costDate: '2026-02-02', costType: 'OTHER', amount: '20' })).status).toBe(201);
+    const listed = await call(app, 'GET', tasks, { token: chief });
+    expect(listed.body.tasks).toEqual([expect.objectContaining({ code: 'DES', actual_cost: '150.0000', cost_count: 1 })]);
+    const costs = (await call(app, 'GET', url(`/projects/${project.id}/costs`), { token: chief })).body.costs;
+    expect(costs.map((c: { task_code: string | null }) => c.task_code)).toEqual([null, 'DES']);
+
+    const taskUrl = url(`/projects/${project.id}/tasks/${design.body.id}`);
+    const closed = await call(app, 'PATCH', taskUrl, { token: admin, body: { status: 'CLOSED', budgetAmount: '450', name: 'Design work' } });
+    expect(closed.body).toMatchObject({ status: 'CLOSED', budget_amount: '450.0000', name: 'Design work' });
+    const refused = await cost({ projectId: project.id, taskId: design.body.id, costDate: '2026-02-03', costType: 'LABOR', amount: '1' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'project_task_closed', details: { code: 'DES' } });
+    expect((await call(app, 'PATCH', url(`/projects/${project.id}/tasks/${project.id}`), { token: admin, body: { status: 'ACTIVE' } })).status).toBe(404);
+
+    // A closed project takes no new tasks; another company reaches none.
+    await call(app, 'PATCH', url(`/projects/${project.id}`), { token: admin, body: { status: 'CLOSED' } });
+    expect((await call(app, 'POST', tasks, { token: admin, body: { code: 'LATE', name: 'Late' } })).body.code).toBe('project_closed');
+    expect((await call(app, 'GET', tasks, { token: outsider })).status).toBe(404);
+    expect((await call(app, 'GET', url(`/projects/${project.id}/tasks`, U.entityId), { token: outsider })).status).toBe(404);
+  });
+
   it('lets only project managers change projects, and only in their own company', async () => {
     const project = (await create({ code: 'P-400', name: 'Guarded' })).body;
     expect((await create({ code: 'P-CHIEF', name: 'Not allowed' }, chief)).status).toBe(403);

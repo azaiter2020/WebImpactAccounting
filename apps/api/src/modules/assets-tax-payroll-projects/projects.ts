@@ -11,6 +11,10 @@ import { refusal } from '../../utils/refusal.js';
  * it. Costs are a management record; they do not post to the ledger (the
  * journal or invoice that carried the cost does). A closed project takes no
  * more costs until it is reopened.
+ *
+ * A project's work may be split into tasks, each with a code, a name and a
+ * budget of its own; a cost may name the task it went to. A closed task takes
+ * no more costs, and tasks are added only to an open project.
  */
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
@@ -44,8 +48,25 @@ const ProjectCostSchema = z.object({
   documentReference: z.string().trim().max(255).optional(),
 });
 
+const TaskSchema = z.object({
+  code: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(255),
+  budgetAmount: amount('nonnegative').default('0'),
+});
+
+const TaskChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  budgetAmount: amount('nonnegative').optional(),
+  status: z.enum(['ACTIVE', 'CLOSED']).optional(),
+}).refine((b) => Object.keys(b).length > 0, 'Nothing to change');
+
 const Params = z.object({ entityId: z.string().uuid() });
 const ProjectParams = z.object({ entityId: z.string().uuid(), projectId: z.string().uuid() });
+const TaskParams = z.object({ entityId: z.string().uuid(), projectId: z.string().uuid(), taskId: z.string().uuid() });
+
+const TASK_COLUMNS = `t.id, t.code, t.name, t.budget_amount, t.status,
+  COALESCE((SELECT SUM(pc.amount) FROM project_cost pc WHERE pc.task_id = t.id), 0) AS actual_cost,
+  (SELECT COUNT(*) FROM project_cost pc WHERE pc.task_id = t.id)::int AS cost_count`;
 
 const PROJECT_COLUMNS = `p.id, p.code, p.name, p.name_ar, p.start_date::text AS start_date, p.end_date::text AS end_date,
   p.budget_amount, p.budget_currency, p.status`;
@@ -134,6 +155,62 @@ export async function projectRoutes(fastify: FastifyInstance) {
     return result.rows[0];
   });
 
+  // A project's tasks with what has been spent on each.
+  fastify.get('/entities/:entityId/projects/:projectId/tasks', {
+    preHandler: [requireEntityContext, requirePermission('projects.project.read')],
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
+    const project = await fastify.pg.query('SELECT 1 FROM project WHERE id = $1 AND legal_entity_id = $2', [projectId, entityId]);
+    if (project.rows.length === 0) return reply.code(404).send(refusal('project_not_found', 'Project not found'));
+    const result = await fastify.pg.query(`SELECT ${TASK_COLUMNS} FROM project_task t WHERE t.project_id = $1 ORDER BY t.status, t.code`, [projectId]);
+    return { tasks: result.rows };
+  });
+
+  // Add a task to an open project.
+  fastify.post('/entities/:entityId/projects/:projectId/tasks', {
+    preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
+    const body = parseRequest(TaskSchema, request.body);
+    const project = (await fastify.pg.query('SELECT code, status FROM project WHERE id = $1 AND legal_entity_id = $2', [projectId, entityId])).rows[0];
+    if (!project) return reply.code(404).send(refusal('project_not_found', 'Project not found'));
+    if (project.status !== 'ACTIVE') {
+      return reply.code(409).send(refusal('project_closed', `Project ${project.code} is closed; reopen it to change it`, { code: project.code }));
+    }
+    try {
+      const created = await fastify.pg.query(
+        `INSERT INTO project_task (tenant_id, project_id, code, name, budget_amount) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [request.tenantContext!.tenantId, projectId, body.code, body.name, body.budgetAmount]
+      );
+      const result = await fastify.pg.query(`SELECT ${TASK_COLUMNS} FROM project_task t WHERE t.id = $1`, [created.rows[0].id]);
+      return reply.code(201).send(result.rows[0]);
+    } catch (error) {
+      const e = error as { code?: string; constraint?: string };
+      if (e?.code === '23505' && e.constraint === 'project_task_project_id_code_key') {
+        return reply.code(409).send(refusal('project_task_code_taken', `Project ${project.code} already has a task ${body.code}`, { code: body.code, project: project.code }));
+      }
+      throw error;
+    }
+  });
+
+  // Rename, re-budget, close or reopen a task.
+  fastify.patch('/entities/:entityId/projects/:projectId/tasks/:taskId', {
+    preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, projectId, taskId } = parseRequest(TaskParams, request.params, 'params');
+    const body = parseRequest(TaskChangeSchema, request.body);
+    const updated = await fastify.pg.query(
+      `UPDATE project_task t SET name = COALESCE($4, t.name), budget_amount = COALESCE($5, t.budget_amount), status = COALESCE($6, t.status)
+        FROM project p
+       WHERE t.id = $1 AND t.project_id = $2 AND p.id = t.project_id AND p.legal_entity_id = $3
+       RETURNING t.id`,
+      [taskId, projectId, entityId, body.name ?? null, body.budgetAmount ?? null, body.status ?? null]
+    );
+    if (updated.rows.length === 0) return reply.code(404).send(refusal('project_task_not_found', 'Project task not found'));
+    const result = await fastify.pg.query(`SELECT ${TASK_COLUMNS} FROM project_task t WHERE t.id = $1`, [taskId]);
+    return result.rows[0];
+  });
+
   // A project's costs, newest first.
   fastify.get('/entities/:entityId/projects/:projectId/costs', {
     preHandler: [requireEntityContext, requirePermission('projects.project.read')],
@@ -143,8 +220,9 @@ export async function projectRoutes(fastify: FastifyInstance) {
     if (project.rows.length === 0) return reply.code(404).send(refusal('project_not_found', 'Project not found'));
     const result = await fastify.pg.query(
       `SELECT pc.id, pc.cost_date::text AS cost_date, pc.cost_type, pc.amount, pc.document_reference, pc.created_at,
+              pt.code AS task_code, pt.name AS task_name,
               COALESCE(NULLIF(TRIM(CONCAT(u.profile->>'firstName', ' ', u.profile->>'lastName')), ''), u.email) AS created_by_name
-         FROM project_cost pc LEFT JOIN "user" u ON u.id = pc.created_by
+         FROM project_cost pc LEFT JOIN "user" u ON u.id = pc.created_by LEFT JOIN project_task pt ON pt.id = pc.task_id
         WHERE pc.project_id = $1
         ORDER BY pc.cost_date DESC, pc.created_at DESC
         LIMIT 500`,
@@ -167,8 +245,11 @@ export async function projectRoutes(fastify: FastifyInstance) {
       return reply.code(409).send(refusal('project_closed', `Project ${project.rows[0].code} is closed; reopen it to record costs`, { code: project.rows[0].code }));
     }
     if (body.taskId) {
-      const task = await fastify.pg.query('SELECT id FROM project_task WHERE id = $1 AND project_id = $2', [body.taskId, body.projectId]);
+      const task = await fastify.pg.query('SELECT code, status FROM project_task WHERE id = $1 AND project_id = $2', [body.taskId, body.projectId]);
       if (task.rows.length === 0) return reply.code(404).send(refusal('project_task_not_found', 'Project task not found'));
+      if (task.rows[0].status !== 'ACTIVE') {
+        return reply.code(409).send(refusal('project_task_closed', `Task ${task.rows[0].code} is closed; reopen it to record costs`, { code: task.rows[0].code }));
+      }
     }
     const result = await fastify.pg.query(
       `INSERT INTO project_cost (tenant_id, project_id, task_id, cost_date, cost_type, amount, document_reference, created_by)

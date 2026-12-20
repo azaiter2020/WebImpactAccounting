@@ -2,12 +2,13 @@
 
 import { ChevronDown, ChevronRight, Download, FolderKanban } from 'lucide-react';
 import Link from 'next/link';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
   PROFIT_COLUMNS, budgetUse, changeProject, listProjectCosts, loadProjectLines, loadProjectProfit, projectName, projectProfitCsv,
-  type Project, type ProjectCost, type ProjectLines, type ProjectProfit,
+  changeProjectTask, createProjectTask, listProjectTasks,
+  type Project, type ProjectCost, type ProjectLines, type ProjectProfit, type ProjectTask,
 } from '../lib/projects';
 import { localToday } from '../lib/periods';
 import { isZeroAmount } from '../lib/amounts';
@@ -93,16 +94,18 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
                   </tr>
                   {open === project.id && (
                     <tr className="inline-row"><td colSpan={7}>
+                      <ProjectTasks token={token} entityId={entityId} project={project} manage={manage} notify={notify} />
                       {shown === undefined && <p className="muted">{t('prj.loadingCosts')}</p>}
                       {shown === 'failed' && <p className="error">{t('prj.err.costs')}</p>}
                       {Array.isArray(shown) && shown.length === 0 && <p className="muted">{t('prj.noCosts')}</p>}
                       {Array.isArray(shown) && shown.length > 0 && (
                         <table className="project-costs">
-                          <thead><tr><th>{t('p4.costDate')}</th><th>{t('p4.costType')}</th><th>{t('p4.docRef')}</th><th>{t('prj.col.by')}</th><th className="number">{t('p4.amount')}</th></tr></thead>
+                          <thead><tr><th>{t('p4.costDate')}</th><th>{t('p4.costType')}</th><th>{t('prj.task')}</th><th>{t('p4.docRef')}</th><th>{t('prj.col.by')}</th><th className="number">{t('p4.amount')}</th></tr></thead>
                           <tbody>{shown.map((c) => (
                             <tr key={c.id}>
                               <td className="date-range">{c.cost_date}</td>
                               <td>{t(`p4.ct.${c.cost_type}`)}</td>
+                              <td>{c.task_code ? <><span className="account-code">{c.task_code}</span> {c.task_name ?? ''}</> : ''}</td>
                               <td>{c.document_reference ?? ''}</td>
                               <td>{c.created_by_name ?? ''}</td>
                               <td className="number">{formatAmount(Number(c.amount))}</td>
@@ -263,5 +266,128 @@ function ProjectLinesRow({ token, entityId, projectId, fromDate, toDate, colSpan
         )}
       </td>
     </tr>
+  );
+}
+
+/** A project's tasks: budget, recorded cost and what is left of each; a manager adds them and closes or reopens them. */
+function ProjectTasks({ token, entityId, project, manage, notify }: {
+  token: string | null; entityId: string; project: Project; manage: boolean; notify: (text: string, ok: boolean) => void;
+}) {
+  const { t } = useLocale();
+  const [tasks, setTasks] = useState<ProjectTask[] | 'failed' | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reloads, setReloads] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    listProjectTasks(token, entityId, project.id).then((loaded) => { if (current) setTasks(loaded); }, () => { if (current) setTasks('failed'); });
+    return () => { current = false; };
+  }, [token, entityId, project.id, reloads]);
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const code = String(form.get('code') ?? '').trim();
+    setBusy(true);
+    try {
+      await createProjectTask(token, entityId, project.id, { code, name: String(form.get('name') ?? '').trim(), budgetAmount: String(form.get('budgetAmount') || '0') });
+      notify(t('prj.taskAdded', { code }), true);
+      setAdding(false);
+      setReloads((n) => n + 1);
+    } catch (e) {
+      notify(errorText(e, t, t('prj.err.task')), false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setStatus(task: ProjectTask, status: ProjectTask['status']) {
+    setBusy(true);
+    try {
+      await changeProjectTask(token, entityId, project.id, task.id, { status });
+      notify(t(status === 'CLOSED' ? 'prj.taskClosed' : 'prj.taskReopened', { code: task.code }), true);
+      setReloads((n) => n + 1);
+    } catch (e) {
+      notify(errorText(e, t, t('prj.err.task')), false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const id = `task-${project.id}`;
+  return (
+    <div className="project-tasks">
+      <div className="panel-head">
+        <h3>{t('prj.tasks')}</h3>
+        {manage && project.status === 'ACTIVE' && !adding && <button type="button" className="button secondary" onClick={() => setAdding(true)}>{t('prj.addTask')}</button>}
+      </div>
+      {tasks === null && <p className="muted">{t('prj.loadingTasks')}</p>}
+      {tasks === 'failed' && <p className="error">{t('prj.err.tasks')}</p>}
+      {Array.isArray(tasks) && tasks.length === 0 && !adding && <p className="muted">{t('prj.noTasks')}</p>}
+      {Array.isArray(tasks) && tasks.length > 0 && (
+        <table className="project-costs">
+          <thead><tr>
+            <th>{t('p4.col.code')}</th><th>{t('p4.name')}</th><th>{t('prj.col.status')}</th>
+            <th className="number">{t('p4.budget')}</th><th className="number">{t('p4.col.actual')}</th><th className="number">{t('p4.col.remaining')}</th>
+            {manage && <th aria-label={t('prj.col.actions')} />}
+          </tr></thead>
+          <tbody>{tasks.map((task) => {
+            const { remaining } = budgetUse({ budget_amount: task.budget_amount, actual_cost: task.actual_cost });
+            return (
+              <tr key={task.id}>
+                <td><span className="account-code">{task.code}</span></td>
+                <td>{task.name}</td>
+                <td><span className={`state ${task.status === 'ACTIVE' ? 'tone-success' : 'tone-neutral'}`}>{t(task.status === 'ACTIVE' ? 'prj.active' : 'prj.closedState')}</span></td>
+                <td className="number">{formatAmount(Number(task.budget_amount))}</td>
+                <td className="number">{formatAmount(Number(task.actual_cost))}</td>
+                <td className={remaining < 0 ? 'number variance bad' : 'number'}>{formatAmount(remaining)}</td>
+                {manage && (
+                  <td className="row-actions">
+                    {task.status === 'ACTIVE'
+                      ? <button type="button" className="button secondary small" disabled={busy} aria-label={t('prj.closeTask', { code: task.code })} onClick={() => void setStatus(task, 'CLOSED')}>{t('prj.close')}</button>
+                      : <button type="button" className="button secondary small" disabled={busy || project.status !== 'ACTIVE'} aria-label={t('prj.reopenTask', { code: task.code })} onClick={() => void setStatus(task, 'ACTIVE')}>{t('prj.reopen')}</button>}
+                  </td>
+                )}
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      )}
+      {adding && (
+        <form className="inline-form" onSubmit={(e) => void add(e)}>
+          <label htmlFor={`${id}-code`}>{t('p4.col.code')}</label>
+          <input id={`${id}-code`} name="code" required maxLength={50} />
+          <label htmlFor={`${id}-name`}>{t('p4.name')}</label>
+          <input id={`${id}-name`} name="name" required maxLength={255} />
+          <label htmlFor={`${id}-budget`}>{t('p4.budget')}</label>
+          <input id={`${id}-budget`} name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" />
+          <button className="button" type="submit" disabled={busy}>{t('prj.saveTask')}</button>
+          <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** The task field of the cost form: the open tasks of the chosen project, or none. */
+export function TaskChoice({ token, entityId, projectId }: { token: string | null; entityId: string; projectId: string }) {
+  const { t } = useLocale();
+  const [tasks, setTasks] = useState<ProjectTask[]>([]);
+  useEffect(() => {
+    if (!projectId) return;
+    let current = true;
+    listProjectTasks(token, entityId, projectId).then((loaded) => { if (current) setTasks(loaded.filter((x) => x.status === 'ACTIVE')); }, () => { if (current) setTasks([]); });
+    return () => { current = false; };
+  }, [token, entityId, projectId]);
+  const shown = projectId ? tasks : [];
+  return (
+    <div className="field">
+      <label htmlFor="taskId">{t('prj.task')}</label>
+      <select id="taskId" name="taskId" disabled={shown.length === 0}>
+        <option value="">{t('prj.noTask')}</option>
+        {shown.map((x) => <option key={x.id} value={x.id}>{x.code} {x.name}</option>)}
+      </select>
+    </div>
   );
 }

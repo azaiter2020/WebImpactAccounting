@@ -33,7 +33,42 @@ export type ProjectCost = {
   amount: string;
   document_reference: string | null;
   created_by_name: string | null;
+  /** The task the cost went to (older APIs leave these out). */
+  task_code?: string | null;
+  task_name?: string | null;
 };
+
+/** A part of a project's work with a budget of its own; a cost may name it. */
+export type ProjectTask = {
+  id: string; code: string; name: string; budget_amount: string; status: ProjectStatus; actual_cost: string; cost_count: number;
+};
+export type ProjectTaskChange = { name?: string; budgetAmount?: string; status?: ProjectStatus };
+
+export async function listProjectTasks(token: string | null, entityId: string, projectId: string, fetcher: Fetch = fetch): Promise<ProjectTask[]> {
+  const response = await fetcher(`${base(entityId)}/projects/${encodeURIComponent(projectId)}/tasks`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to load the project tasks');
+  return (await response.json()).tasks;
+}
+
+export async function createProjectTask(
+  token: string | null, entityId: string, projectId: string, task: { code: string; name: string; budgetAmount: string }, fetcher: Fetch = fetch,
+): Promise<ProjectTask> {
+  const response = await fetcher(`${base(entityId)}/projects/${encodeURIComponent(projectId)}/tasks`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(task),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to add the task');
+  return response.json();
+}
+
+export async function changeProjectTask(
+  token: string | null, entityId: string, projectId: string, taskId: string, change: ProjectTaskChange, fetcher: Fetch = fetch,
+): Promise<ProjectTask> {
+  const response = await fetcher(`${base(entityId)}/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'PATCH', headers: headers(token, true), body: JSON.stringify(change),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to change the task');
+  return response.json();
+}
 export type ProjectChange = { status?: ProjectStatus; budgetAmount?: number; endDate?: string | null; name?: string; nameAr?: string | null };
 
 export async function listProjectCosts(token: string | null, entityId: string, projectId: string, fetcher: Fetch = fetch): Promise<ProjectCost[]> {

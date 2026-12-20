@@ -1,9 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
-import { budgetUse, changeProject, listProjectCosts, loadProjectLines, loadProjectProfit, projectName, projectProfitCsv, type ProjectProfit } from './projects';
+import { budgetUse, changeProject, changeProjectTask, createProjectTask, listProjectTasks, listProjectCosts, loadProjectLines, loadProjectProfit, projectName, projectProfitCsv, type ProjectProfit } from './projects';
 
 const reply = (body: unknown, status = 200) => vi.fn(async () => new globalThis.Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 
 describe('projects', () => {
+  it('lists, adds and changes a project\'s tasks at their addresses', async () => {
+    const list = reply({ tasks: [{ id: 't1', code: 'DES' }] });
+    expect(await listProjectTasks('tok', 'e1', 'p1', list as unknown as typeof fetch)).toEqual([{ id: 't1', code: 'DES' }]);
+    expect(String((list.mock.calls[0] as unknown[])[0])).toBe('/api/v1/entities/e1/projects/p1/tasks');
+    const add = reply({ id: 't2' }, 201);
+    await createProjectTask('tok', 'e1', 'p1', { code: 'BLD', name: 'Build', budgetAmount: '500' }, add as unknown as typeof fetch);
+    const [, init] = add.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ code: 'BLD', name: 'Build', budgetAmount: '500' }) });
+    const change = reply({ id: 't2', status: 'CLOSED' });
+    await changeProjectTask('tok', 'e1', 'p1', 't2', { status: 'CLOSED' }, change as unknown as typeof fetch);
+    expect(String((change.mock.calls[0] as unknown[])[0])).toBe('/api/v1/entities/e1/projects/p1/tasks/t2');
+    await expect(createProjectTask('tok', 'e1', 'p1', { code: 'BLD', name: 'B', budgetAmount: '0' }, reply({ error: 'x', code: 'project_task_code_taken' }, 409) as unknown as typeof fetch))
+      .rejects.toMatchObject({ code: 'project_task_code_taken' });
+  });
+
   it("loads one project's posted lines for the dates, and says why when refused", async () => {
     const fetcher = reply({ count: 0, max: 1000, lines: [] });
     await loadProjectLines('tok', 'e1', 'p/1', '2026-01-01', '2026-12-31', fetcher as unknown as typeof fetch);
