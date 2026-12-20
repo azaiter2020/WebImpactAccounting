@@ -1,9 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { budgetUse, changeProject, listProjectCosts, loadProjectProfit, projectName, projectProfitCsv, type ProjectProfit } from './projects';
+import { budgetUse, changeProject, listProjectCosts, loadProjectLines, loadProjectProfit, projectName, projectProfitCsv, type ProjectProfit } from './projects';
 
 const reply = (body: unknown, status = 200) => vi.fn(async () => new globalThis.Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 
 describe('projects', () => {
+  it("loads one project's posted lines for the dates, and says why when refused", async () => {
+    const fetcher = reply({ count: 0, max: 1000, lines: [] });
+    await loadProjectLines('tok', 'e1', 'p/1', '2026-01-01', '2026-12-31', fetcher as unknown as typeof fetch);
+    expect(String((fetcher.mock.calls[0] as unknown[])[0])).toBe('/api/v1/entities/e1/project-profit/p%2F1/lines?fromDate=2026-01-01&toDate=2026-12-31');
+    await expect(loadProjectLines('tok', 'e1', 'p', '2026-01-01', '2026-12-31', reply({ error: 'Project not found', code: 'project_not_found' }, 404) as unknown as typeof fetch))
+      .rejects.toMatchObject({ code: 'project_not_found' });
+  });
+
   it('loads the project profit for the dates, and writes it as a spreadsheet', async () => {
     const report: ProjectProfit = {
       fromDate: '2026-01-01', toDate: '2026-12-31', currency: 'USD',

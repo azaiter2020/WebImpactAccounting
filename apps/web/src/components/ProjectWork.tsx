@@ -1,13 +1,17 @@
 'use client';
 
-import { Download, FolderKanban } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FolderKanban } from 'lucide-react';
+import Link from 'next/link';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
-  PROFIT_COLUMNS, budgetUse, changeProject, listProjectCosts, loadProjectProfit, projectName, projectProfitCsv, type Project, type ProjectCost, type ProjectProfit,
+  PROFIT_COLUMNS, budgetUse, changeProject, listProjectCosts, loadProjectLines, loadProjectProfit, projectName, projectProfitCsv,
+  type Project, type ProjectCost, type ProjectLines, type ProjectProfit,
 } from '../lib/projects';
 import { localToday } from '../lib/periods';
+import { isZeroAmount } from '../lib/amounts';
+import { sourceLabel } from '../lib/reports';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 
@@ -126,6 +130,7 @@ export function ProjectProfitPanel({ token, entityId }: { token: string | null; 
   const [toDate, setToDate] = useState(() => localToday(new Date()));
   const [report, setReport] = useState<ProjectProfit | null>(null);
   const [error, setError] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     if (!fromDate || !toDate || !entityId) return;
@@ -171,15 +176,25 @@ export function ProjectProfitPanel({ token, entityId }: { token: string | null; 
                 <tr><th>{t('p4.pp.project')}</th>{PROFIT_COLUMNS.map(([key]) => <th key={key} className="number">{t(key)}</th>)}</tr>
               </thead>
               <tbody>
-                {report.projects.map((r) => (
-                  <tr key={r.projectId}>
-                    <td>
-                      <span className="account-code">{r.code}</span> {locale === 'ar' && r.nameAr ? r.nameAr : r.name}
-                      {r.status === 'CLOSED' && <span className="tag">{t('p4.pp.closed')}</span>}
-                    </td>
-                    {PROFIT_COLUMNS.map(([key, f]) => <td key={key} className="number">{formatAmount(r[f])}</td>)}
-                  </tr>
-                ))}
+                {report.projects.map((r) => {
+                  const expanded = open === r.projectId;
+                  return (
+                    <Fragment key={r.projectId}>
+                      <tr className={`clickable${expanded ? ' selected' : ''}`} onClick={() => setOpen(expanded ? null : r.projectId)}>
+                        <td>
+                          <button type="button" className="drill-toggle" aria-expanded={expanded} aria-label={t(expanded ? 'p4.pp.hideLines' : 'p4.pp.showLines', { code: r.code })}
+                            onClick={(e) => { e.stopPropagation(); setOpen(expanded ? null : r.projectId); }}>
+                            {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+                          </button>
+                          <span className="account-code">{r.code}</span> {locale === 'ar' && r.nameAr ? r.nameAr : r.name}
+                          {r.status === 'CLOSED' && <span className="tag">{t('p4.pp.closed')}</span>}
+                        </td>
+                        {PROFIT_COLUMNS.map(([key, f]) => <td key={key} className="number">{formatAmount(r[f])}</td>)}
+                      </tr>
+                      {expanded && <ProjectLinesRow token={token} entityId={entityId} projectId={r.projectId} fromDate={report.fromDate} toDate={report.toDate} colSpan={PROFIT_COLUMNS.length + 1} />}
+                    </Fragment>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr>
@@ -195,5 +210,58 @@ export function ProjectProfitPanel({ token, entityId }: { token: string | null; 
         )}
       </>}
     </section>
+  );
+}
+
+/** A project's posted income and expense lines in the window, each linking to its journal. */
+function ProjectLinesRow({ token, entityId, projectId, fromDate, toDate, colSpan }: {
+  token: string | null; entityId: string; projectId: string; fromDate: string; toDate: string; colSpan: number;
+}) {
+  const { t, locale } = useLocale();
+  const [data, setData] = useState<ProjectLines | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    loadProjectLines(token, entityId, projectId, fromDate, toDate).then(
+      (loaded) => { if (current) setData(loaded); },
+      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the project lines')); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, projectId, fromDate, toDate, t]);
+  return (
+    <tr className="inline-row drill-row">
+      <td colSpan={colSpan}>
+        {error && <p className="error">{error}</p>}
+        {!data && !error && <p className="muted">{t('rep.loadingLines')}</p>}
+        {data && (
+          <div className="drill">
+            <div className="drill-head">
+              <strong>{data.project.code} · {locale === 'ar' && data.project.nameAr ? data.project.nameAr : data.project.name}</strong>
+              <span className="muted">{data.fromDate} – {data.toDate} · {t('rep.postedLines', { count: data.count })}</span>
+            </div>
+            {data.lines.length === 0 ? <p className="muted">{t('rep.noLines')}</p> : (
+              <table className="drill-table">
+                <thead>
+                  <tr><th>{t('rep.date')}</th><th>{t('rep.journal')}</th><th>{t('rep.account')}</th><th>{t('rep.description')}</th><th className="number">{t('rep.debit')}</th><th className="number">{t('rep.credit')}</th></tr>
+                </thead>
+                <tbody>
+                  {data.lines.map((l) => (
+                    <tr key={`${l.journalId}-${l.lineNumber}`}>
+                      <td>{l.accountingDate}</td>
+                      <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source, locale)}</span>}</td>
+                      <td><span className="account-code">{l.accountCode}</span> {locale === 'ar' && l.accountNameAr ? l.accountNameAr : l.accountNameEn}</td>
+                      <td>{l.description ?? ''}</td>
+                      <td className="number">{isZeroAmount(l.debit) ? '' : formatAmount(l.debit)}</td>
+                      <td className="number">{isZeroAmount(l.credit) ? '' : formatAmount(l.credit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {data.count > data.lines.length && <p className="muted">{t('p4.pp.linesCapped', { shown: data.lines.length, count: data.count })}</p>}
+          </div>
+        )}
+      </td>
+    </tr>
   );
 }

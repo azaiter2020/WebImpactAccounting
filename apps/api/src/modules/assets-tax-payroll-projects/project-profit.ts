@@ -76,6 +76,49 @@ export async function buildProjectProfit(db: Queryable, entityId: string, fromDa
   };
 }
 
+/** The most lines one project's drill-down returns; the count says how many there are. */
+export const PROJECT_LINES_MAX = 1000;
+
+export type ProjectLine = {
+  journalId: string; journalNumber: string; source: string; accountingDate: string; lineNumber: number;
+  accountCode: string; accountNameEn: string; accountNameAr: string | null; accountType: 'REVENUE' | 'EXPENSE';
+  description: string | null; debit: string; credit: string;
+};
+
+type LineRow = {
+  journal_id: string; journal_number: string; source: string; accounting_date: string; line_number: number;
+  code: string; name_en: string; name_ar: string | null; account_type: 'REVENUE' | 'EXPENSE'; description: string | null; debit: string; credit: string;
+};
+
+/** The posted income and expense lines tagged with the project in the window: what its profit is made of. */
+export async function projectLines(db: Queryable, entityId: string, projectId: string, fromDate: string, toDate: string) {
+  const where = `FROM journal_line jl
+       JOIN journal_header jh ON jh.id = jl.journal_id
+       JOIN account a ON a.id = jl.account_id
+      WHERE jh.legal_entity_id = $1 AND jl.project_id = $2 AND jh.posted_at IS NOT NULL
+        AND jh.accounting_date BETWEEN $3::date AND $4::date AND a.account_type IN ('REVENUE', 'EXPENSE')`;
+  const params = [entityId, projectId, fromDate, toDate];
+  const count = (await db.query(`SELECT count(*)::int AS n ${where}`, params)).rows[0] as { n: number };
+  const rows = (await db.query(
+    `SELECT jh.id AS journal_id, jh.journal_number, jh.source, jh.accounting_date::text AS accounting_date, jl.line_number,
+            a.code, a.name_en, a.name_ar, a.account_type, COALESCE(jl.description, jh.description) AS description,
+            jl.debit_func::text AS debit, jl.credit_func::text AS credit
+       ${where}
+      ORDER BY jh.accounting_date, jh.journal_number, jl.line_number
+      LIMIT ${PROJECT_LINES_MAX}`,
+    params
+  )).rows as LineRow[];
+  return {
+    count: count.n,
+    lines: rows.map((r): ProjectLine => ({
+      journalId: r.journal_id, journalNumber: r.journal_number, source: r.source, accountingDate: r.accounting_date,
+      lineNumber: r.line_number, accountCode: r.code, accountNameEn: r.name_en, accountNameAr: r.name_ar ?? null,
+      accountType: r.account_type, description: r.description ?? null,
+      debit: Money.toString(r.debit), credit: Money.toString(r.credit),
+    })),
+  };
+}
+
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 
 const RowSchema = z.object({
@@ -88,8 +131,43 @@ const ProfitSchema = z.object({
   totals: z.object({ income: z.string(), costs: z.string(), profit: z.string() }),
 });
 
+const LinesSchema = z.object({
+  fromDate: z.string(), toDate: z.string(), currency: z.string(),
+  project: z.object({ projectId: z.string(), code: z.string(), name: z.string(), nameAr: z.string().nullable() }),
+  count: z.number().int(), max: z.number().int(),
+  lines: z.array(z.object({
+    journalId: z.string(), journalNumber: z.string(), source: z.string(), accountingDate: z.string(), lineNumber: z.number().int(),
+    accountCode: z.string(), accountNameEn: z.string(), accountNameAr: z.string().nullable(), accountType: z.enum(['REVENUE', 'EXPENSE']),
+    description: z.string().nullable(), debit: z.string(), credit: z.string(),
+  })),
+});
+
 export async function projectProfitRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
+  // What one project's profit is made of: its posted income and expense lines in the window.
+  fastify.get('/entities/:entityId/project-profit/:projectId/lines', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), projectId: z.string().uuid() }),
+      querystring: z.object({ fromDate: dateSchema, toDate: dateSchema }),
+      response: { 200: LinesSchema, 400: RefusalSchema, 404: RefusalSchema },
+      tags: ['Projects'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('projects.project.read')],
+  }, async (request, reply) => {
+    const { entityId, projectId } = request.params;
+    const { fromDate, toDate } = request.query;
+    if (fromDate > toDate) return reply.code(400).send(refusal('dates_reversed', 'The end date must not be before the start date'));
+    const project = (await fastify.pg.query('SELECT id, code, name, name_ar FROM project WHERE id = $1 AND legal_entity_id = $2', [projectId, entityId])).rows[0];
+    if (!project) return reply.code(404).send(refusal('project_not_found', 'Project not found'));
+    const currency = String((await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0].base_currency).trim();
+    return reply.send({
+      fromDate, toDate, currency, max: PROJECT_LINES_MAX,
+      project: { projectId: project.id, code: project.code, name: project.name, nameAr: project.name_ar ?? null },
+      ...(await projectLines(fastify.pg, entityId, projectId, fromDate, toDate)),
+    });
+  });
+
   fastify.get('/entities/:entityId/project-profit', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),

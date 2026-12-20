@@ -145,6 +145,15 @@ describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () =
     // From the 11th only the credit note falls in; the costs to date still count from the start.
     expect((await report('2026-12-11', '2026-12-31')).body.projects[0]).toMatchObject({ income: '-100.0000', costs: '0.0000', costsToDate: '300.0000' });
     expect((await report('2026-12-31', '2026-12-01')).body.code).toBe('dates_reversed');
+
+    // Its drill-down: the posted lines that make the profit, each naming its journal.
+    const lines = await call(app, 'GET', path(`project-profit/${project}/lines?fromDate=2026-12-01&toDate=2026-12-31`), { token: clerk });
+    expect(lines.status).toBe(200);
+    expect(lines.body).toMatchObject({ count: 3, project: { code: 'P1' } });
+    expect(lines.body.lines.map((l: { accountCode: string; debit: string; credit: string; journalNumber: string }) => [l.accountCode, l.debit, l.credit, !!l.journalNumber]).sort()).toEqual([
+      ['4000', '0.0000', '1000.0000', true], ['4000', '100.0000', '0.0000', true], ['6000', '300.0000', '0.0000', true],
+    ]);
+    expect((await call(app, 'GET', path(`project-profit/${foreignProject}/lines?fromDate=2026-12-01&toDate=2026-12-31`), { token: clerk })).status).toBe(404);
   });
 
   it("refuses another company's project", async () => {

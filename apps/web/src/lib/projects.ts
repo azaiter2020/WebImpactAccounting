@@ -69,6 +69,24 @@ export async function loadProjectProfit(token: string | null, entityId: string, 
   return response.json();
 }
 
+/** One project's drill-down: its posted income and expense lines in the window (at most `max`; `count` says how many there are). */
+export type ProjectLines = {
+  fromDate: string; toDate: string; currency: string; count: number; max: number;
+  project: { projectId: string; code: string; name: string; nameAr: string | null };
+  lines: Array<{
+    journalId: string; journalNumber: string; source: string; accountingDate: string; lineNumber: number;
+    accountCode: string; accountNameEn: string; accountNameAr: string | null; accountType: 'REVENUE' | 'EXPENSE';
+    description: string | null; debit: string; credit: string;
+  }>;
+};
+
+export async function loadProjectLines(token: string | null, entityId: string, projectId: string, fromDate: string, toDate: string, fetcher: Fetch = fetch): Promise<ProjectLines> {
+  const q = new globalThis.URLSearchParams({ fromDate, toDate });
+  const response = await fetcher(`${base(entityId)}/project-profit/${encodeURIComponent(projectId)}/lines?${q.toString()}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to load the project lines');
+  return response.json();
+}
+
 /** The columns of the profit table and its spreadsheet, by label key. */
 export const PROFIT_COLUMNS = [
   ['p4.pp.income', 'income'], ['p4.pp.costs', 'costs'], ['p4.pp.profit', 'profit'],
