@@ -61,7 +61,7 @@ export async function partyImportRoutes(app: FastifyInstance) {
       const extra = kind === 'customer' ? 'credit_limit' : 'withholding_tax_rate';
       const rows = (await fastify.pg.query(
         `SELECT p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, p.payment_term_days,
-                a.code AS account, p.${extra}::text AS extra
+                a.code AS account, p.${extra}::text AS extra${kind === 'supplier' ? ', p.bank_name, p.bank_account_name, p.bank_account_number, p.iban, p.swift_bic' : ''}
          FROM ${s.table} p LEFT JOIN account a ON a.id = p.account_id
          WHERE p.legal_entity_id = $1 ORDER BY p.code`,
         [request.params.entityId]
@@ -71,6 +71,7 @@ export async function partyImportRoutes(app: FastifyInstance) {
       return {
         csv: toCsv(PARTY_CSV_COLUMNS[kind], rows.map((r) => [
           r.code, r.name, r.name_ar, r.tax_id, r.email, r.phone, r.currency, r.payment_term_days, r.account, plain(r.extra),
+          ...(kind === 'supplier' ? [r.bank_name, r.bank_account_name, r.bank_account_number, r.iban, r.swift_bic] : []),
         ])),
         count: rows.length,
       };
@@ -181,6 +182,14 @@ export async function partyImportRoutes(app: FastifyInstance) {
             [tenantId, entityId, row.code, row.name, row.nameAr, row.taxId, row.email, row.phone, row.currency, row.paymentTermDays,
               kind === 'customer' ? row.creditLimit : row.withholdingTaxRate, account.id]
           );
+          if (row.bank) {
+            // Bank details from a file count as changed by the person importing it: someone else releases payments to them.
+            await client.query(
+              `UPDATE supplier SET bank_name = $2, bank_account_name = $3, bank_account_number = $4, iban = $5, swift_bic = $6,
+                 bank_details_changed_by = $7, bank_details_changed_at = now() WHERE id = $1`,
+              [inserted.rows[0].id, row.bank.bankName, row.bank.bankAccountName, row.bank.bankAccountNumber, row.bank.iban, row.bank.swiftBic, userId]
+            );
+          }
           added.push({ ...preview(row, account), id: inserted.rows[0].id });
         }
         const importRow = await client.query(

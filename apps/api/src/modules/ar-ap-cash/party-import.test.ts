@@ -29,6 +29,23 @@ describe('reading customers and suppliers from CSV', () => {
     expect(partiesFromCsv('customer', 'code,name\nA,x\na,y\n').problems[0]).toMatchObject({ line: 3, code: 'party_import_repeated', details: { other: 2 } });
   });
 
+  it('reads a supplier\'s bank details, checking the IBAN and SWIFT code', () => {
+    const { rows, problems } = partiesFromCsv('supplier', [
+      'الرمز,الاسم,المصرف,صاحب_الحساب,iban,swift',
+      'S1,One,Test Bank,One SAL,lb62 0999 0000 0001 0019 0122 9114,bltd lb bb',
+      'S2,Two,,,,',
+      'S3,Three,,,GB82 WEST 1234 5698 7654 33,',
+      'S4,Four,,,,BLTD',
+    ].join('\n'));
+    expect(problems.map((p) => [p.line, p.code, p.details])).toEqual([[4, 'iban_checksum', { iban: 'GB82WEST12345698765433' }], [5, 'swift_invalid', { swift: 'BLTD' }]]);
+    expect(rows.map((r) => [r.code, r.bank])).toEqual([
+      ['S1', { bankName: 'Test Bank', bankAccountName: 'One SAL', bankAccountNumber: null, iban: 'LB62099900000001001901229114', swiftBic: 'BLTDLBBB' }],
+      ['S2', null],
+    ]);
+    // Customers have no bank columns.
+    expect(partiesFromCsv('customer', 'code,name,iban\nC,N,x\n').problems[0]).toMatchObject({ code: 'party_import_header' });
+  });
+
   it('offers samples that read back cleanly', () => {
     expect(partiesFromCsv('customer', samplePartyCsv('customer')).problems).toEqual([]);
     expect(partiesFromCsv('supplier', samplePartyCsv('supplier')).problems).toEqual([]);
@@ -140,6 +157,24 @@ describe.skipIf(!integrationEnabled)('customer and supplier import', () => {
     expect(back.rows.find((r) => r.code === 'C2')).toMatchObject({ phone: '+961 1 222333', account: '1100', creditLimit: '0' });
     const refused = await send('customers', exported.body.csv);
     expect(refused.body.problems.map((p: { code: string }) => p.code)).toEqual(['customer_code_used', 'customer_code_used', 'customer_code_used']);
+  });
+
+  it('adds suppliers with their bank details, stamped as changed by the importer, and exports them again', async () => {
+    const added = await send('suppliers', 'code,name,account,bank_name,iban,swift_bic\nSB1,Banked,2100,Test Bank,LB62 0999 0000 0001 0019 0122 9114,BLTDLBBB\nSB2,Plain,2100,,,\n');
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    const rows = await data.owner.query(
+      `SELECT code, bank_name, iban, swift_bic, bank_details_changed_by IS NOT NULL AS stamped FROM supplier
+       WHERE legal_entity_id = $1 AND code IN ('SB1', 'SB2') ORDER BY code`, [T.entityId]
+    );
+    expect(rows.rows).toEqual([
+      { code: 'SB1', bank_name: 'Test Bank', iban: 'LB62099900000001001901229114', swift_bic: 'BLTDLBBB', stamped: true },
+      { code: 'SB2', bank_name: null, iban: null, swift_bic: null, stamped: false },
+    ]);
+    const exported = (await call(app, 'GET', `/entities/${T.entityId}/suppliers/export`, { token: auditor })).body.csv as string;
+    expect(exported.split('\r\n')[0]).toBe('code,name,name_ar,tax_id,email,phone,currency,payment_terms,account,withholding_tax_rate,bank_name,bank_account_name,bank_account_number,iban,swift_bic');
+    const back = partiesFromCsv('supplier', exported);
+    expect(back.problems).toEqual([]);
+    expect(back.rows.find((r) => r.code === 'SB1')?.bank).toMatchObject({ iban: 'LB62099900000001001901229114', swiftBic: 'BLTDLBBB' });
   });
 
   it('lets only those who add parties import them', async () => {
