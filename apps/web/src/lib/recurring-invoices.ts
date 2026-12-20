@@ -1,6 +1,6 @@
 /**
- * Recurring customer invoices (API: /api/v1/entities/:entityId/recurring-invoices): a customer
- * invoice kept as a template with a schedule (every month, quarter or year on a day of the month).
+ * Recurring invoices (API: /api/v1/entities/:entityId/recurring-invoices for customers,
+ * /recurring-supplier-invoices for suppliers): a customer or supplier invoice kept as a template with a schedule (every month, quarter or year on a day of the month).
  * On each date a DRAFT invoice numbered <code>-<date> is made from it, prepared by the template's
  * owner (whoever last saved or resumed it); someone else posts it. A foreign-currency invoice is
  * made without a rate: the approver gives it when posting. When one cannot be made, the template
@@ -8,7 +8,7 @@
  */
 import { readApiError } from './api-error';
 import {
-  addDays, invoiceFormProblem, invoiceRequest, newInvoiceForm, noRate, type InvoiceForm, type Party,
+  addDays, invoiceFormProblem, invoiceRequest, newInvoiceForm, noRate, type InvoiceForm, type Kind, type Party,
 } from './ar-ap';
 import { translate, type Locale } from './i18n';
 import { scheduleProblem, type Frequency, type RecurringError, type RecurringStatus, type RecurringStep, type ScheduleForm } from './recurring-journals';
@@ -18,13 +18,16 @@ export { FREQUENCIES, describeSchedule, recurringActions } from './recurring-jou
 export type InvoiceTemplateLine = {
   description?: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; taxCodeId?: string;
 };
-export type InvoiceTemplate = { currency: string; arAccountId: string; taxAccountId?: string; lines: InvoiceTemplateLine[] };
+/** The invoice a template makes: the receivable (customers) or payable (suppliers) account goes with it. */
+export type InvoiceTemplate = { currency: string; arAccountId?: string; apAccountId?: string; taxAccountId?: string; lines: InvoiceTemplateLine[] };
 
 export type RecurringInvoice = {
   id: string;
+  kind: Kind;
   code: string;
   name: string;
-  customer: { id: string; code: string; name: string };
+  /** The customer or the supplier. */
+  party: { id: string; code: string; name: string };
   frequency: Frequency;
   dayOfMonth: number;
   dueDays: number;
@@ -59,7 +62,8 @@ type Fetch = typeof fetch;
 const headers = (token: string, json = false): Record<string, string> => ({
   ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
-const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/recurring-invoices`;
+const base = (entityId: string, kind: Kind) =>
+  `/api/v1/entities/${encodeURIComponent(entityId)}/${kind === 'ap' ? 'recurring-supplier-invoices' : 'recurring-invoices'}`;
 
 async function send<T>(fetcher: Fetch, url: string, init: NonNullable<Parameters<Fetch>[1]>, fallback: string): Promise<T> {
   const response = await fetcher(url, { cache: 'no-store', ...init });
@@ -67,33 +71,34 @@ async function send<T>(fetcher: Fetch, url: string, init: NonNullable<Parameters
   return response.json() as Promise<T>;
 }
 
-export const listRecurringInvoices = async (token: string, entityId: string, fetcher: Fetch = fetch) =>
-  (await send<{ recurringInvoices: RecurringInvoice[] }>(fetcher, base(entityId), { headers: headers(token) }, 'Unable to load the recurring invoices')).recurringInvoices;
+export const listRecurringInvoices = async (token: string, entityId: string, kind: Kind, fetcher: Fetch = fetch) =>
+  (await send<{ recurringInvoices: RecurringInvoice[] }>(fetcher, base(entityId, kind), { headers: headers(token) }, 'Unable to load the recurring invoices')).recurringInvoices;
 
-export const getRecurringInvoice = (token: string, entityId: string, id: string, fetcher: Fetch = fetch) =>
-  send<RecurringInvoiceDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}`, { headers: headers(token) }, 'Unable to load the recurring invoice');
+export const getRecurringInvoice = (token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch) =>
+  send<RecurringInvoiceDetail>(fetcher, `${base(entityId, kind)}/${encodeURIComponent(id)}`, { headers: headers(token) }, 'Unable to load the recurring invoice');
 
 export type RecurringInvoiceCreate = {
-  code: string; name: string; customerId: string; frequency: Frequency; dayOfMonth: number; dueDays: number;
+  code: string; name: string; partyId: string; frequency: Frequency; dayOfMonth: number; dueDays: number;
   startDate: string; endDate: string | null; template: InvoiceTemplate;
 };
 
-export const createRecurringInvoice = (token: string, entityId: string, body: RecurringInvoiceCreate, fetcher: Fetch = fetch) =>
-  send<RecurringInvoiceDetail>(fetcher, base(entityId), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) }, 'Unable to save the recurring invoice');
+export const createRecurringInvoice = (token: string, entityId: string, kind: Kind, body: RecurringInvoiceCreate, fetcher: Fetch = fetch) =>
+  send<RecurringInvoiceDetail>(fetcher, base(entityId, kind), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) }, 'Unable to save the recurring invoice');
 
 export type RecurringInvoiceChanges = Partial<{
-  name: string; customerId: string; frequency: Frequency; dayOfMonth: number; dueDays: number; nextDate: string; endDate: string | null; template: InvoiceTemplate;
+  name: string; partyId: string; frequency: Frequency; dayOfMonth: number; dueDays: number; nextDate: string; endDate: string | null; template: InvoiceTemplate;
 }>;
 
-export const updateRecurringInvoice = (
-  token: string, entityId: string, t: Pick<RecurringInvoice, 'id' | 'version'>, changes: RecurringInvoiceChanges, fetcher: Fetch = fetch,
-) => send<RecurringInvoiceDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(t.id)}`, {
-  method: 'PATCH', headers: headers(token, true), body: JSON.stringify({ ...changes, expectedVersion: t.version }),
-}, 'Unable to save the recurring invoice');
+type Saved = Pick<RecurringInvoice, 'id' | 'version' | 'kind'>;
+
+export const updateRecurringInvoice = (token: string, entityId: string, t: Saved, changes: RecurringInvoiceChanges, fetcher: Fetch = fetch) =>
+  send<RecurringInvoiceDetail>(fetcher, `${base(entityId, t.kind)}/${encodeURIComponent(t.id)}`, {
+    method: 'PATCH', headers: headers(token, true), body: JSON.stringify({ ...changes, expectedVersion: t.version }),
+  }, 'Unable to save the recurring invoice');
 
 export const recurringInvoiceStep = (
-  token: string, entityId: string, t: Pick<RecurringInvoice, 'id' | 'version'>, step: RecurringStep, extra: { nextDate?: string } = {}, fetcher: Fetch = fetch,
-) => send<RecurringInvoiceDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(t.id)}/${step}`, {
+  token: string, entityId: string, t: Saved, step: RecurringStep, extra: { nextDate?: string } = {}, fetcher: Fetch = fetch,
+) => send<RecurringInvoiceDetail>(fetcher, `${base(entityId, t.kind)}/${encodeURIComponent(t.id)}/${step}`, {
   method: 'POST', headers: headers(token, true), body: JSON.stringify({ expectedVersion: t.version, ...extra }),
 }, 'Unable to change the recurring invoice');
 
@@ -123,7 +128,7 @@ export const newTemplateForm = (today: string, currency: string): InvoiceForm =>
 export function templateInvoiceForm(t: RecurringInvoice): InvoiceForm {
   const date = t.nextDate ?? t.startDate;
   return {
-    partyId: t.customer.id, invoiceNumber: '', supplierReference: '', invoiceDate: date, dueDate: addDays(date, t.dueDays),
+    partyId: t.party.id, invoiceNumber: '', supplierReference: '', invoiceDate: date, dueDate: addDays(date, t.dueDays),
     currency: t.template.currency, rate: noRate(), taxAccountId: t.template.taxAccountId ?? '',
     lines: t.template.lines.map((l) => ({
       description: l.description ?? '', quantity: typed(l.quantity), unitPrice: typed(l.unitPrice), taxAmount: typed(l.taxAmount, true),
@@ -137,12 +142,12 @@ const asInvoice = (form: InvoiceForm, code: string, dueDays: number): InvoiceFor
   ...form, invoiceNumber: code || 'X', dueDate: addDays(form.invoiceDate, Number.isFinite(dueDays) ? dueDays : 0), rate: noRate(),
 });
 
-/** The template a form saves: the invoice request less its customer, number, dates and rate. */
-export function invoiceTemplateRequest(form: InvoiceForm, parties: Party[], baseCurrency: string): InvoiceTemplate {
-  const request = invoiceRequest(asInvoice(form, 'X', 0), 'ar', parties, baseCurrency, null);
+/** The template a form saves: the invoice request less its party, number, dates and rate (the party's control account goes with it). */
+export function invoiceTemplateRequest(kind: Kind, form: InvoiceForm, parties: Party[], baseCurrency: string): InvoiceTemplate {
+  const request = invoiceRequest(asInvoice(form, 'X', 0), kind, parties, baseCurrency, null) as ReturnType<typeof invoiceRequest> & { arAccountId?: string; apAccountId?: string };
   return {
     currency: request.currency,
-    arAccountId: (request as { arAccountId: string }).arAccountId,
+    ...(kind === 'ap' ? { apAccountId: request.apAccountId! } : { arAccountId: request.arAccountId! }),
     ...(request.taxAccountId ? { taxAccountId: request.taxAccountId } : {}),
     lines: request.lines.map((l) => ({
       ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPrice: l.unitPrice, taxAmount: l.taxAmount, accountId: l.accountId,
@@ -152,12 +157,12 @@ export function invoiceTemplateRequest(form: InvoiceForm, parties: Party[], base
 
 /** What stops the template being saved, or null. */
 export function recurringInvoiceProblem(
-  s: InvoiceScheduleForm, form: InvoiceForm, parties: Party[], baseCurrency: string, isNew: boolean, locale: Locale = 'en',
+  kind: Kind, s: InvoiceScheduleForm, form: InvoiceForm, parties: Party[], baseCurrency: string, isNew: boolean, locale: Locale = 'en',
 ): string | null {
   const schedule = scheduleProblem({ ...s, name: s.name.trim() ? s.name : '-' }, form.invoiceDate, isNew, locale);
   if (schedule) return schedule;
   if (!s.name.trim()) return translate(locale, 'ri.problem.name');
   const due = Number(s.dueDays);
   if (!/^\d{1,4}$/.test(s.dueDays.trim()) || due > 3650) return translate(locale, 'ri.problem.dueDays');
-  return invoiceFormProblem(asInvoice(form, s.code.trim(), due), 'ar', parties, baseCurrency, locale);
+  return invoiceFormProblem(asInvoice(form, s.code.trim(), due), kind, parties, baseCurrency, locale);
 }

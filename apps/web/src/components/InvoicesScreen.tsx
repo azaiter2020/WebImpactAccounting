@@ -283,7 +283,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
           actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{tr(`inv.${kind}.settlements`)}</Link>
-            {kind === 'ar' && <Link className="button secondary" href="/ar/recurring">{tr('ri.listTitle')}</Link>}
+            <Link className="button secondary" href={`/${kind}/recurring`}>{tr(`ri.${kind}.listTitle`)}</Link>
             {allowed.create && !form && (
               <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
                 <Plus size={16} aria-hidden="true" /> {tr('inv.new')}

@@ -1,43 +1,53 @@
 /**
- * Recurring customer invoices (migration 20261221090000): a customer invoice kept as a template
- * with a schedule. On each date due, a DRAFT invoice is made from it, numbered <code>-<date> and
- * prepared by the template's owner; someone else posts it, as any invoice. It passes the checks of
- * an invoice typed in (invoice-drafts.ts). A foreign-currency invoice is made without a rate: the
- * approver states it when posting (none is looked up). When an invoice cannot be made, the
- * template is paused with the reason and its owner is told.
+ * Recurring invoices (migrations 20261221090000, 20261221100000): a customer invoice (kind AR) or a
+ * supplier invoice (AP) kept as a template with a schedule. On each date due, a DRAFT invoice of its
+ * kind is made from it, numbered <code>-<date> and prepared by the template's owner; someone else
+ * posts it, as any invoice. It passes the checks of an invoice typed in (invoice-drafts.ts). A
+ * foreign-currency invoice is made without a rate: the approver states it when posting (none is
+ * looked up). When an invoice cannot be made, the template is paused with the reason and its owner
+ * is told.
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { InvoiceLineSchema, createInvoiceDraft, checkInvoiceDraft, type InvoiceDraft } from './invoice-drafts.js';
+import { InvoiceLineSchema, createInvoiceDraft, checkInvoiceDraft, type InvoiceDraft, type InvoiceKind } from './invoice-drafts.js';
 import { Refusal } from './document-posting.js';
 import { nextOccurrence, occurrenceKey, type Frequency } from '../accounting/recurring-journals.js';
 import { notify, usersWithPermission, withdraw } from '../notifications/notify.js';
 import { refusal, refusalOf, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
-/** The permission whoever prepares the invoices must hold. */
-export const PREPARE_PERMISSION = 'ar.invoice.create';
+/** The permission whoever prepares a kind's invoices must hold. */
+export const PREPARE_PERMISSION: Record<InvoiceKind, string> = { ar: 'ar.invoice.create', ap: 'ap.invoice.create' };
 /** Catching up after a pause in the worker: at most this many invoices per template per run. */
 export const CATCH_UP_LIMIT = 12;
 
 /** A template's line: an invoice line that names no sales order line or goods receipt. */
 export const TemplateLineSchema = InvoiceLineSchema.omit({ goodsReceiptId: true, salesOrderLineId: true });
 
-/** The invoice a template makes, less its customer, number, dates, rate and idempotency key. */
-export const InvoiceTemplateSchema = z.object({
+const TemplateBase = z.object({
   currency: z.string().length(3).toUpperCase(),
   lines: z.array(TemplateLineSchema).min(1).max(200),
-  arAccountId: z.string().uuid(),
   taxAccountId: z.string().uuid().optional(),
 });
-export type InvoiceTemplate = z.infer<typeof InvoiceTemplateSchema>;
+
+/** The invoice a template makes, less its party, number, dates, rate and idempotency key. */
+export const InvoiceTemplateSchemas = {
+  ar: TemplateBase.extend({ arAccountId: z.string().uuid() }),
+  ap: TemplateBase.extend({ apAccountId: z.string().uuid() }),
+};
+export type InvoiceTemplate = z.infer<typeof TemplateBase> & { arAccountId?: string; apAccountId?: string };
 
 export type RecurringInvoiceRow = {
-  id: string; tenant_id: string; legal_entity_id: string; code: string; name: string; customer_id: string;
+  id: string; tenant_id: string; legal_entity_id: string; kind: 'AR' | 'AP'; code: string; name: string;
+  customer_id: string | null; supplier_id: string | null;
   frequency: Frequency; day_of_month: number; due_days: number;
   start_date: string; end_date: string | null; next_date: string | null;
   template: InvoiceTemplate; status: 'ACTIVE' | 'PAUSED' | 'ENDED'; last_error: RefusalBody | null;
   owner_id: string; version: number;
 };
+
+type Shape = Pick<RecurringInvoiceRow, 'kind' | 'code' | 'customer_id' | 'supplier_id' | 'due_days' | 'template'>;
+
+export const kindOf = (t: Pick<RecurringInvoiceRow, 'kind'>): InvoiceKind => (t.kind === 'AP' ? 'ap' : 'ar');
 
 /** `date` plus `days` (YYYY-MM-DD). */
 export function addDays(date: string, days: number): string {
@@ -50,10 +60,10 @@ export function addDays(date: string, days: number): string {
 export const occurrenceNumber = (code: string, date: string) => `${code}-${date}`;
 
 /** The invoice a template makes on `date`, as the invoice form would send it. */
-export function invoiceOn(t: Pick<RecurringInvoiceRow, 'code' | 'customer_id' | 'due_days' | 'template'>, date: string): InvoiceDraft {
+export function invoiceOn(t: Shape, date: string): InvoiceDraft {
   return {
     ...t.template,
-    customerId: t.customer_id,
+    ...(t.kind === 'AP' ? { supplierId: t.supplier_id } : { customerId: t.customer_id }),
     invoiceNumber: occurrenceNumber(t.code, date),
     invoiceDate: date,
     dueDate: addDays(date, t.due_days),
@@ -62,11 +72,10 @@ export function invoiceOn(t: Pick<RecurringInvoiceRow, 'code' | 'customer_id' | 
 
 /** Why the template's invoice on `date` could not be saved, or null if it could. */
 export async function templateProblem(
-  fastify: FastifyInstance, tenantId: string, entityId: string,
-  t: Pick<RecurringInvoiceRow, 'code' | 'customer_id' | 'due_days' | 'template'>, date: string,
+  fastify: FastifyInstance, tenantId: string, entityId: string, t: Shape, date: string,
 ): Promise<{ status: number; body: Record<string, unknown> } | null> {
   try {
-    await checkInvoiceDraft(fastify, 'ar', tenantId, entityId, invoiceOn(t, date));
+    await checkInvoiceDraft(fastify, kindOf(t), tenantId, entityId, invoiceOn(t, date));
     return null;
   } catch (error) {
     if (error instanceof Refusal) return { status: error.status === 404 ? 400 : error.status, body: error.body };
@@ -77,6 +86,8 @@ export async function templateProblem(
 export type OccurrenceOutcome =
   | { outcome: 'created'; date: string; invoiceId: string; invoiceNumber: string }
   | { outcome: 'failed'; date: string; error: RefusalBody };
+
+type Tx = { query: (sql: string, params?: unknown[]) => Promise<unknown> };
 
 /**
  * Makes the invoice for the template's next date, prepared by `userId`, then moves the template on
@@ -91,13 +102,13 @@ export async function makeNextInvoice(
   if (!date) return null;
   let made: { id: string; invoice_number: string };
   try {
-    made = await createInvoiceDraft(fastify, 'ar', { tenantId: t.tenant_id, entityId: t.legal_entity_id, userId },
+    made = await createInvoiceDraft(fastify, kindOf(t), { tenantId: t.tenant_id, entityId: t.legal_entity_id, userId },
       { ...invoiceOn(t, date), idempotencyKey: occurrenceKey(t.id, date, 'recurring-invoice') });
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     const reason = refusalOf(error.body);
     if (options.pauseOnFailure === false) return { outcome: 'failed', date, error: reason };
-    await fastify.pg.transaction(async (client: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => {
+    await fastify.pg.transaction(async (client: Tx) => {
       await client.query(
         `INSERT INTO recurring_invoice_occurrence (tenant_id, recurring_invoice_id, occurrence_date, outcome, error, made_by)
          VALUES ($1, $2, $3, 'FAILED', $4, $5)`,
@@ -113,7 +124,7 @@ export async function makeNextInvoice(
   }
   const following = nextOccurrence(date, t.frequency, t.day_of_month);
   const ended = t.end_date !== null && following > t.end_date;
-  await fastify.pg.transaction(async (client: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => {
+  await fastify.pg.transaction(async (client: Tx) => {
     await client.query(
       `INSERT INTO recurring_invoice_occurrence (tenant_id, recurring_invoice_id, occurrence_date, invoice_id, invoice_number, outcome, made_by)
        VALUES ($1, $2, $3, $4, $5, 'CREATED', $6)
@@ -134,11 +145,12 @@ export async function makeNextInvoice(
 
 /** Tells the owner a template was paused, with why (and takes it back once resumed). */
 export async function tellPaused(fastify: FastifyInstance, t: RecurringInvoiceRow, error: RefusalBody): Promise<void> {
+  const kind = kindOf(t);
   await notify(fastify.pg, {
     tenantId: t.tenant_id, entityId: t.legal_entity_id, userIds: [t.owner_id], kind: 'recurring_invoice_paused',
-    title: `Recurring invoice ${t.code} is paused`,
+    title: `Recurring ${kind === 'ap' ? 'supplier' : 'customer'} invoice ${t.code} is paused`,
     body: `No invoice could be made for ${t.next_date}: ${error.error}`,
-    data: { recurringInvoiceId: t.id, code: t.code, date: t.next_date, ...(error.code ? { code: error.code } : {}) },
+    data: { recurringInvoiceId: t.id, kind, code: t.code, date: t.next_date, ...(error.code ? { code: error.code } : {}) },
     dedupeKey: `recurring-invoice-paused:${t.id}`,
   });
 }
@@ -150,11 +162,11 @@ export type DueOutcome = { recurringInvoiceId: string; tenantId: string; made: n
 /**
  * Makes every invoice due by `today` (worker, each day): for each active template of an active
  * tenant and company, the dates up to today in turn (at most CATCH_UP_LIMIT a run), as its owner,
- * while the owner may still prepare customer invoices; otherwise it is paused.
+ * while the owner may still prepare invoices of its kind; otherwise it is paused.
  */
 export async function runDueRecurringInvoices(fastify: FastifyInstance, options: { today: string; tenantId?: string }): Promise<DueOutcome[]> {
   const due = (await fastify.pg.system.query(
-    `SELECT r.id, r.tenant_id, r.legal_entity_id, r.owner_id
+    `SELECT r.id, r.tenant_id, r.legal_entity_id, r.owner_id, r.kind
      FROM recurring_invoice r
      JOIN tenant t ON t.id = r.tenant_id AND t.status = 'ACTIVE'
      JOIN legal_entity e ON e.id = r.legal_entity_id AND e.status = 'ACTIVE'
@@ -162,20 +174,20 @@ export async function runDueRecurringInvoices(fastify: FastifyInstance, options:
      ORDER BY r.next_date, r.id
      LIMIT 500`,
     [options.today, options.tenantId ?? null]
-  )).rows as Array<{ id: string; tenant_id: string; legal_entity_id: string; owner_id: string }>;
+  )).rows as Array<{ id: string; tenant_id: string; legal_entity_id: string; owner_id: string; kind: 'AR' | 'AP' }>;
 
   const results: DueOutcome[] = [];
   for (const d of due) {
     const result: DueOutcome = { recurringInvoiceId: d.id, tenantId: d.tenant_id, made: 0 };
     try {
-      const mayPrepare = (await usersWithPermission(fastify, d.tenant_id, [PREPARE_PERMISSION])).includes(d.owner_id);
+      const mayPrepare = (await usersWithPermission(fastify, d.tenant_id, [PREPARE_PERMISSION[kindOf(d)]])).includes(d.owner_id);
       await fastify.pg.asTenant(
         { tenantId: d.tenant_id, entityId: d.legal_entity_id, userId: d.owner_id, correlationId: `recurring-invoice:${d.id}:${options.today}` },
         async () => {
           const read = async () => normalise((await fastify.pg.query('SELECT * FROM recurring_invoice WHERE id = $1', [d.id])).rows[0]);
           let t = await read();
           if (!mayPrepare) {
-            const error = refusal('recurring_owner_cannot_prepare_invoices', 'Its owner may no longer prepare customer invoices: someone who may has to resume it');
+            const error = refusal('recurring_owner_cannot_prepare_invoices', 'Its owner may no longer prepare these invoices: someone who may has to resume it');
             await fastify.pg.query(
               `UPDATE recurring_invoice SET status = 'PAUSED', last_error = $2, updated_at = now(), version = version + 1 WHERE id = $1 AND status = 'ACTIVE'`,
               [t.id, JSON.stringify(error)]

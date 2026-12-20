@@ -8,7 +8,7 @@ import {
 const parties: Party[] = [{ id: 'c1', code: 'C1', name: 'Cedar Clinic', currency: 'USD', account_id: 'ar', is_active: true }];
 
 const saved: RecurringInvoice = {
-  id: 't1', code: 'SUPPORT', name: 'Monthly support', customer: { id: 'c1', code: 'C1', name: 'Cedar Clinic' },
+  id: 't1', kind: 'ar', code: 'SUPPORT', name: 'Monthly support', party: { id: 'c1', code: 'C1', name: 'Cedar Clinic' },
   frequency: 'MONTHLY', dayOfMonth: 31, dueDays: 30, startDate: '2026-12-01', endDate: null, nextDate: '2027-01-31',
   status: 'ACTIVE', lastError: null, owner: { id: 'u', name: 'U' }, version: 3,
   template: {
@@ -28,7 +28,7 @@ describe('recurring invoice form', () => {
   });
 
   it('saves the lines, currency and accounts, with the customer’s receivable account', () => {
-    expect(invoiceTemplateRequest(templateInvoiceForm(saved), parties, 'USD')).toEqual({
+    expect(invoiceTemplateRequest('ar', templateInvoiceForm(saved), parties, 'USD')).toEqual({
       currency: 'USD', arAccountId: 'ar', taxAccountId: 'vat',
       lines: [
         { description: 'Support', quantity: '2', unitPrice: '150', taxAmount: '33', accountId: 'rev' },
@@ -40,14 +40,25 @@ describe('recurring invoice form', () => {
   it('says what stops it being saved', () => {
     const schedule = { ...newInvoiceScheduleForm('2026-12-20'), code: 'RENT', name: 'Rent' };
     const form = { ...newTemplateForm('2026-12-20', 'USD'), partyId: 'c1', lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '', accountId: 'rev', goodsReceiptId: '' }] };
-    expect(recurringInvoiceProblem(schedule, form, parties, 'USD', true)).toBeNull();
-    expect(recurringInvoiceProblem({ ...schedule, name: ' ' }, form, parties, 'USD', true)).toBe('Give the recurring invoice a name.');
-    expect(recurringInvoiceProblem({ ...schedule, dueDays: '-1' }, form, parties, 'USD', true)).toBe('Days until due is a whole number from 0 to 3650.');
-    expect(recurringInvoiceProblem({ ...schedule, code: 'a b' }, form, parties, 'USD', true)).toMatch(/code/);
-    expect(recurringInvoiceProblem(schedule, { ...form, partyId: '' }, parties, 'USD', true)).toMatch(/customer/i);
+    expect(recurringInvoiceProblem('ar', schedule, form, parties, 'USD', true)).toBeNull();
+    expect(recurringInvoiceProblem('ar', { ...schedule, name: ' ' }, form, parties, 'USD', true)).toBe('Give the recurring invoice a name.');
+    expect(recurringInvoiceProblem('ar', { ...schedule, dueDays: '-1' }, form, parties, 'USD', true)).toBe('Days until due is a whole number from 0 to 3650.');
+    expect(recurringInvoiceProblem('ar', { ...schedule, code: 'a b' }, form, parties, 'USD', true)).toMatch(/code/);
+    expect(recurringInvoiceProblem('ar', schedule, { ...form, partyId: '' }, parties, 'USD', true)).toMatch(/customer/i);
     // A foreign currency needs no rate here: whoever posts each invoice gives it.
-    expect(recurringInvoiceProblem(schedule, { ...form, currency: 'EUR' }, parties, 'USD', true)).toBeNull();
-    expect(recurringInvoiceProblem(schedule, { ...form, currency: 'EUR' }, parties, 'USD', true, 'ar')).toBeNull();
-    expect(recurringInvoiceProblem({ ...schedule, name: '' }, form, parties, 'USD', true, 'ar')).toBe('أعطِ الفاتورة المتكررة اسماً.');
+    expect(recurringInvoiceProblem('ar', schedule, { ...form, currency: 'EUR' }, parties, 'USD', true)).toBeNull();
+    expect(recurringInvoiceProblem('ar', schedule, { ...form, currency: 'EUR' }, parties, 'USD', true, 'ar')).toBeNull();
+    expect(recurringInvoiceProblem('ar', { ...schedule, name: '' }, form, parties, 'USD', true, 'ar')).toBe('أعطِ الفاتورة المتكررة اسماً.');
+  });
+
+  it('saves a supplier template with the supplier’s payable account', () => {
+    const suppliers: Party[] = [{ id: 's1', code: 'S1', name: 'Landlord', currency: 'USD', account_id: 'ap', is_active: true }];
+    const form = { ...newTemplateForm('2026-12-01', 'USD'), partyId: 's1', lines: [{ description: 'Rent', quantity: '1', unitPrice: '1200', taxAmount: '', accountId: 'rent', goodsReceiptId: '' }] };
+    const schedule = { ...newInvoiceScheduleForm('2026-12-01'), code: 'RENT', name: 'Rent' };
+    expect(recurringInvoiceProblem('ap', schedule, form, suppliers, 'USD', true)).toBeNull();
+    expect(recurringInvoiceProblem('ap', schedule, { ...form, partyId: '' }, suppliers, 'USD', true)).toMatch(/supplier/i);
+    expect(invoiceTemplateRequest('ap', form, suppliers, 'USD')).toEqual({
+      currency: 'USD', apAccountId: 'ap', lines: [{ description: 'Rent', quantity: '1', unitPrice: '1200', taxAmount: '0', accountId: 'rent' }],
+    });
   });
 });

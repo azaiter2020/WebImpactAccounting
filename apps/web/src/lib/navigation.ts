@@ -49,6 +49,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'ap', href: '/ap', label: 'Suppliers', icon: Truck, keywords: 'payables ap vendors' },
       { key: 'ap-orders', href: '/ap/orders', label: 'Purchase orders', icon: ClipboardList, keywords: 'po purchase orders procurement buy' },
       { key: 'ap-invoices', href: '/ap/invoices', label: 'Supplier invoices', icon: FileInput, keywords: 'bills purchase invoices ap' },
+      { key: 'ap-recurring', href: '/ap/recurring', label: 'Recurring supplier invoices', icon: Repeat, keywords: 'recurring bills rent utilities subscription monthly template schedule' },
       { key: 'ap-payments', href: '/ap/payments', label: 'Payments', icon: Wallet, keywords: 'ap pay suppliers' },
       { key: 'ap-ageing', href: '/ap/ageing', label: 'Payables ageing', icon: Hourglass, keywords: 'aging overdue creditors owe due' },
     ],
@@ -126,7 +127,7 @@ export const SECTIONS: readonly NavSection[] = [
 ];
 
 export type SidebarKey =
-  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring'
+  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring' | 'ap-recurring'
   | 'accounts' | 'journals' | 'recurring-journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks'
@@ -146,7 +147,7 @@ const SECTION_AR: Record<string, string> = {
 };
 const LABEL_AR: Record<string, string> = {
   overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
-  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
+  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',

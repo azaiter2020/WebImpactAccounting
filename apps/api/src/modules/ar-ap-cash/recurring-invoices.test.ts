@@ -14,7 +14,7 @@ describe('recurring invoice dates and numbers', () => {
   it('numbers each invoice with the code and date, and keys it apart from journals', () => {
     expect(occurrenceNumber('SUPPORT', '2026-12-31')).toBe('SUPPORT-2026-12-31');
     expect(occurrenceKey('a', '2026-12-31', 'recurring-invoice')).not.toBe(occurrenceKey('a', '2026-12-31'));
-    expect(invoiceOn({ code: 'S', customer_id: 'c', due_days: 15, template: { currency: 'USD', arAccountId: 'ar', lines: [] } }, '2026-12-31'))
+    expect(invoiceOn({ kind: 'AR', code: 'S', customer_id: 'c', supplier_id: null, due_days: 15, template: { currency: 'USD', arAccountId: 'ar', lines: [] } }, '2026-12-31'))
       .toMatchObject({ customerId: 'c', invoiceNumber: 'S-2026-12-31', invoiceDate: '2026-12-31', dueDate: '2027-01-15', currency: 'USD' });
   });
 });
@@ -29,6 +29,8 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
   const accounts: Record<string, string> = {};
   let customerId: string;
   let supportId: string;
+  let supplierId: string;
+  let apClerk: { id: string; token: string };
 
   const user = async (label: string, role: string) => {
     const u = await data.user(label, { tenant: T, role });
@@ -42,7 +44,7 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
   });
   const create = (token: string, over: object = {}) => call(app, 'POST', path(), {
     token,
-    body: { code: 'SUPPORT', name: 'Monthly support', customerId, frequency: 'MONTHLY', dayOfMonth: 31, dueDays: 30, startDate: '2026-12-01', template: template(), ...over },
+    body: { code: 'SUPPORT', name: 'Monthly support', partyId: customerId, frequency: 'MONTHLY', dayOfMonth: 31, dueDays: 30, startDate: '2026-12-01', template: template(), ...over },
   });
   const read = async (id: string) => (await call(app, 'GET', path(`/${id}`), { token: clerk.token })).body;
   const due = (today: string) => runDueRecurringInvoices(app, { today, tenantId: T.tenantId });
@@ -55,10 +57,11 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     clerk = await user('ri-clerk', 'ar_clerk');
     approver = await user('ri-approver', 'tenant_admin');
     auditor = await user('ri-auditor', 'auditor');
+    apClerk = await user('ri-ap-clerk', 'ap_clerk');
     const coa = (await data.owner.query(
       `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Recurring invoices test') RETURNING id`, [T.entityId]
     )).rows[0].id;
-    for (const [code, type, balance] of [['1100', 'ASSET', 'DEBIT'], ['4000', 'REVENUE', 'CREDIT']] as const) {
+    for (const [code, type, balance] of [['1100', 'ASSET', 'DEBIT'], ['4000', 'REVENUE', 'CREDIT'], ['2100', 'LIABILITY', 'CREDIT'], ['6100', 'EXPENSE', 'DEBIT']] as const) {
       accounts[code] = (await data.owner.query(
         `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
          VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, balance]
@@ -66,6 +69,9 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     }
     customerId = (await call(app, 'POST', `/entities/${T.entityId}/customers`, {
       token: approver.token, body: { code: 'C1', name: 'Cedar Clinic', accountId: accounts['1100'] },
+    })).body.id;
+    supplierId = (await call(app, 'POST', `/entities/${T.entityId}/suppliers`, {
+      token: approver.token, body: { code: 'S1', name: 'Beirut Landlord', accountId: accounts['2100'] },
     })).body.id;
   });
 
@@ -78,7 +84,7 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     const badCurrency = await create(clerk.token, { template: template({ currency: 'JPY' }) });
     expect(badCurrency.status).toBe(400);
     expect(badCurrency.body.code).toBe('currency_not_used');
-    const noCustomer = await create(clerk.token, { customerId: '00000000-0000-4000-8000-000000000000' });
+    const noCustomer = await create(clerk.token, { partyId: '00000000-0000-4000-8000-000000000000' });
     expect(noCustomer.status).toBe(400);
     expect(noCustomer.body.code).toBe('customer_not_found');
 
@@ -86,7 +92,7 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({
       code: 'SUPPORT', status: 'ACTIVE', nextDate: '2026-12-31', total: '333.0000', currency: 'USD', dueDays: 30,
-      customer: { id: customerId, code: 'C1', name: 'Cedar Clinic' }, owner: { id: clerk.id }, nextNumber: 'SUPPORT-2026-12-31',
+      kind: 'ar', party: { id: customerId, code: 'C1', name: 'Cedar Clinic' }, owner: { id: clerk.id }, nextNumber: 'SUPPORT-2026-12-31',
       upcoming: ['2026-12-31', '2027-01-31', '2027-02-28'], occurrences: [],
     });
     supportId = created.body.id;
@@ -205,5 +211,38 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     const paused = await call(app, 'POST', path(`/${created.body.id}/pause`), { token: clerk.token, body: { expectedVersion: 1 } });
     expect(paused.status).toBe(409);
     expect(paused.body.code).toBe('recurring_invoice_not_active');
+  });
+
+  it('makes supplier invoices from supplier templates, managed by those who prepare them', async () => {
+    const ap = (rest = '') => `/entities/${T.entityId}/recurring-supplier-invoices${rest}`;
+    const body = {
+      code: 'RENT', name: 'Office rent', partyId: supplierId, frequency: 'MONTHLY', dayOfMonth: 1, dueDays: 0, startDate: '2026-12-01',
+      template: { currency: 'USD', apAccountId: accounts['2100'], lines: [{ description: 'Rent', unitPrice: 1200, accountId: accounts['6100'] }] },
+    };
+    // Customer clerks don't manage supplier templates; a customer is not a supplier.
+    expect((await call(app, 'POST', ap(), { token: clerk.token, body })).status).toBe(403);
+    const wrongParty = await call(app, 'POST', ap(), { token: apClerk.token, body: { ...body, partyId: customerId } });
+    expect(wrongParty.status).toBe(400);
+    expect(wrongParty.body.code).toBe('supplier_not_found');
+
+    const created = await call(app, 'POST', ap(), { token: apClerk.token, body });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ kind: 'ap', party: { id: supplierId, code: 'S1' }, nextDate: '2026-12-01', total: '1200.0000' });
+    // Each list holds its own kind.
+    expect((await call(app, 'GET', ap(), { token: apClerk.token })).body.recurringInvoices.map((r: { code: string }) => r.code)).toEqual(['RENT']);
+    expect((await call(app, 'GET', path(), { token: clerk.token })).body.recurringInvoices.map((r: { code: string }) => r.code)).not.toContain('RENT');
+    expect((await call(app, 'GET', path(`/${created.body.id}`), { token: clerk.token })).status).toBe(404);
+
+    expect((await due('2026-12-01')).find((r) => r.recurringInvoiceId === created.body.id)).toMatchObject({ made: 1 });
+    const t = (await call(app, 'GET', ap(`/${created.body.id}`), { token: apClerk.token })).body;
+    expect(t).toMatchObject({ nextDate: '2027-01-01' });
+    expect(t.occurrences[0]).toMatchObject({ outcome: 'CREATED', invoice: { number: 'RENT-2026-12-01', status: 'DRAFT' }, madeBy: { id: apClerk.id } });
+    const id = t.occurrences[0].invoice.id;
+    const invoice = (await call(app, 'GET', `/entities/${T.entityId}/ap-invoices/${id}`, { token: approver.token })).body;
+    expect(invoice).toMatchObject({
+      invoiceNumber: 'RENT-2026-12-01', partyId: supplierId, dueDate: '2026-12-01', total: '1200.0000', status: 'DRAFT',
+      recurringInvoice: { id: created.body.id, code: 'RENT', date: '2026-12-01' },
+    });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/ap-invoices/${id}/post`, { token: approver.token })).status).toBe(200);
   });
 });

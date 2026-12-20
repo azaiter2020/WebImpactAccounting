@@ -102,7 +102,7 @@ export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href
   }
   const invoiceTemplateId = n.data['recurringInvoiceId'];
   if (n.kind === 'recurring_invoice_paused' && typeof invoiceTemplateId === 'string' && /^[0-9a-f-]{36}$/i.test(invoiceTemplateId)) {
-    return { href: `/ar/recurring?id=${invoiceTemplateId}`, label: 'Open recurring invoice' };
+    return { href: `/${n.data['kind'] === 'ap' ? 'ap' : 'ar'}/recurring?id=${invoiceTemplateId}`, label: 'Open recurring invoice' };
   }
   const periodId = n.data['periodId'];
   if (!PERIOD_KINDS.includes(n.kind) || typeof periodId !== 'string' || !/^[0-9a-f-]{36}$/i.test(periodId)) return null;
