@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  approveBudget, blankBudget, budgetEditForm, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
+  approveBudget, blankBudget, budgetEditForm, dimensionLabel, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
   replaceBudgetLines, type Budget, type BudgetDetail,
 } from './budgets';
 
@@ -16,26 +16,47 @@ const line = (accountId: string, amount: string, periodId: string | null = null)
   periodId, periodNumber: null, periodName: null, amount,
 });
 
+/** A form line, for the whole company unless a department or centre is given. */
+const bl = (accountId: string, amount: string, departmentId = '', costCenterId = '') => ({ accountId, amount, departmentId, costCenterId });
+
 describe('budget form', () => {
+  it('takes an account once per department and centre, budgeted the same way on all its lines', () => {
+    const form = { ...blankBudget('fy'), name: 'Plan', lines: [bl('a', '1', 'd1'), bl('a', '2', 'd2'), bl('b', '3')] };
+    expect(budgetFormProblem(form)).toBeNull();
+    expect(budgetFormProblem({ ...form, lines: [bl('a', '1', 'd1'), bl('a', '2', 'd1')] })).toEqual({ problem: 'twice', line: 2 });
+    expect(budgetFormProblem({ ...form, lines: [bl('a', '1'), bl('a', '2', 'd1')] })).toEqual({ problem: 'mixed', line: 2 });
+    expect(budgetFormProblem({ ...form, lines: [bl('a', '1', 'd1'), bl('a', '2', '', 'c1')] })).toEqual({ problem: 'mixed', line: 2 });
+  });
+
+  it('sends a line\'s department and centre only when chosen, and names them for the reader', async () => {
+    const fetcher = vi.fn(async () => reply(201, { id: 'b1' }));
+    await createBudget('tok', 'e1', { name: 'P', fiscalYearId: 'fy', version: '1', lines: [bl('a', '5', 'd1', 'c1'), bl('b', '6')] }, fetcher);
+    const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, { body: string }])[1].body));
+    expect(body.lines).toEqual([{ accountId: 'a', amount: '5', departmentId: 'd1', costCenterId: 'c1' }, { accountId: 'b', amount: '6' }]);
+    expect(dimensionLabel({ departmentCode: 'SAL', departmentName: 'Sales', departmentNameAr: 'المبيعات', costCenterCode: null }, 'ar')).toBe('SAL المبيعات');
+    expect(dimensionLabel({ departmentCode: 'SAL', departmentName: 'Sales', costCenterCode: 'C1', costCenterName: 'Shop' }, 'en')).toBe('SAL Sales · C1 Shop');
+    expect(dimensionLabel({}, 'en')).toBe('');
+  });
+
   it('asks for a name, a year, and each line an account once with an amount', () => {
-    const form = { ...blankBudget('fy'), name: 'Plan', lines: [{ accountId: 'a', amount: '1200' }, { accountId: 'b', amount: '99.5' }] };
+    const form = { ...blankBudget('fy'), name: 'Plan', lines: [bl('a', '1200'), bl('b', '99.5')] };
     expect(budgetFormProblem(form)).toBeNull();
     expect(budgetFormProblem({ ...form, name: ' ' })).toEqual({ problem: 'name' });
     expect(budgetFormProblem({ ...form, fiscalYearId: '' })).toEqual({ problem: 'year' });
-    expect(budgetFormProblem({ ...form, lines: [{ accountId: '', amount: '1' }] })).toEqual({ problem: 'account', line: 1 });
-    expect(budgetFormProblem({ ...form, lines: [{ accountId: 'a', amount: '1.23456' }] })).toEqual({ problem: 'amount', line: 1 });
-    expect(budgetFormProblem({ ...form, lines: [{ accountId: 'a', amount: '1' }, { accountId: 'a', amount: '2' }] })).toEqual({ problem: 'twice', line: 2 });
+    expect(budgetFormProblem({ ...form, lines: [bl('', '1')] })).toEqual({ problem: 'account', line: 1 });
+    expect(budgetFormProblem({ ...form, lines: [bl('a', '1.23456')] })).toEqual({ problem: 'amount', line: 1 });
+    expect(budgetFormProblem({ ...form, lines: [bl('a', '1'), bl('a', '2')] })).toEqual({ problem: 'twice', line: 2 });
   });
 
   it('totals revenue and expenses exactly', () => {
-    const form = { ...blankBudget('fy'), lines: [{ accountId: 'r', amount: '1000.25' }, { accountId: 'e', amount: '0.1' }, { accountId: 'e2', amount: 'x' }] };
+    const form = { ...blankBudget('fy'), lines: [bl('r', '1000.25'), bl('e', '0.1'), bl('e2', 'x')] };
     const types: Record<string, string> = { r: 'REVENUE', e: 'EXPENSE', e2: 'EXPENSE' };
     expect(budgetFormTotals(form, (id) => types[id])).toEqual({ revenue: BigInt(10002500), expenses: BigInt(1000) });
   });
 
   it('edits a draft budgeted by year; one by period is left to the API', () => {
     const detail: BudgetDetail = { ...budget(), lines: [line('a', '1200.0000'), line('b', '99.5000')] };
-    expect(budgetEditForm(detail)).toEqual({ name: 'Plan', fiscalYearId: 'fy', version: '1', lines: [{ accountId: 'a', amount: '1200' }, { accountId: 'b', amount: '99.5' }] });
+    expect(budgetEditForm(detail)).toEqual({ name: 'Plan', fiscalYearId: 'fy', version: '1', lines: [bl('a', '1200'), bl('b', '99.5')] });
     expect(budgetEditForm({ ...detail, lines: [line('a', '50.0000', 'p11')] })).toBeNull();
   });
 
@@ -52,7 +73,7 @@ describe('budget form', () => {
 describe('budget requests', () => {
   it('sends the budget, its lines and the approval, and passes on refusals', async () => {
     const fetcher = vi.fn(async () => reply(201, { id: 'b1' }));
-    const form = { name: ' Plan ', fiscalYearId: 'fy', version: '', lines: [{ accountId: 'a', amount: '1200.5' }] };
+    const form = { name: ' Plan ', fiscalYearId: 'fy', version: '', lines: [bl('a', '1200.5')] };
     await createBudget('tok', 'e1', form, fetcher);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/budgets', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ name: 'Plan', fiscalYearId: 'fy', version: '1', lines: [{ accountId: 'a', amount: '1200.5' }] }),

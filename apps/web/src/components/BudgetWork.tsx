@@ -6,12 +6,13 @@ import { amountString, formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
   BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, createBudget,
-  getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
+  dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
   type Budget, type BudgetDetail, type BudgetForm, type BudgetVsActual,
 } from '../lib/budgets';
 import { listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
 import { accountName, type Account } from '../lib/fx-revaluation';
 import { today } from '../lib/reconciliation';
+import { activeChoices, itemLabel, listStructure, type StructureItem } from '../lib/structure';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 
@@ -172,11 +173,12 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
 
 function ComparisonTable({ c, locale }: { c: BudgetVsActual; locale: string }) {
   const { t } = useLocale();
+  const byDimension = c.lines.some((l) => dimensionLabel(l, locale));
   const name = (l: BudgetVsActual['lines'][number]) => (locale === 'ar' && l.accountNameAr ? l.accountNameAr : l.accountName);
   const section = (type: 'REVENUE' | 'EXPENSE') => c.lines.filter((l) => l.accountType === type);
   const totals = (label: string, x: BudgetVsActual['result']) => (
     <tr>
-      <th scope="row">{label}</th>
+      <th scope="row" colSpan={byDimension ? 2 : 1}>{label}</th>
       <td className="number">{formatAmount(x.budget)}</td><td className="number">{formatAmount(x.budgetToDate)}</td>
       <td className="number">{formatAmount(x.actual)}</td><td className="number">{formatAmount(x.variance)}</td><td />
     </tr>
@@ -188,14 +190,15 @@ function ComparisonTable({ c, locale }: { c: BudgetVsActual; locale: string }) {
         <table>
           <thead>
             <tr>
-              <th>{t('bud.account')}</th><th className="number">{t('bud.colBudget')}</th><th className="number">{t('bud.colToDate')}</th>
+              <th>{t('bud.account')}</th>{byDimension && <th>{t('bud.dimension')}</th>}<th className="number">{t('bud.colBudget')}</th><th className="number">{t('bud.colToDate')}</th>
               <th className="number">{t('bud.colActual')}</th><th className="number">{t('bud.colVariance')}</th><th>{t('bud.colAssessment')}</th>
             </tr>
           </thead>
           <tbody>
             {(['REVENUE', 'EXPENSE'] as const).map((type) => section(type).map((l) => (
-              <tr key={l.accountId}>
+              <tr key={`${l.accountId}/${l.departmentId ?? ''}/${l.costCenterId ?? ''}`}>
                 <td><span className="account-code">{l.accountCode}</span> {name(l)}</td>
+                {byDimension && <td>{dimensionLabel(l, locale) || t('bud.wholeCompany')}</td>}
                 <td className="number">{formatAmount(l.budget)}</td><td className="number">{formatAmount(l.budgetToDate)}</td>
                 <td className="number">{formatAmount(l.actual)}</td><td className="number">{formatAmount(l.variance)}</td>
                 <td><span className={`state ${l.favourable ? 'tone-success' : 'tone-warning'}`}>{t(l.favourable ? 'bud.favourable' : 'bud.unfavourable')}</span></td>
@@ -226,6 +229,17 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
   const totals = budgetFormTotals(form, typeOf);
   const setLine = (index: number, change: Partial<BudgetForm['lines'][number]>) =>
     setForm({ ...form, lines: form.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
+  // Departments and cost centres a line may be budgeted for (none listed: no column).
+  const [departments, setDepartments] = useState<StructureItem[]>([]);
+  const [centres, setCentres] = useState<StructureItem[]>([]);
+  useEffect(() => {
+    let current = true;
+    listStructure(token, entityId, 'departments').then((d) => { if (current) setDepartments(d); }, () => { /* Then no department column. */ });
+    listStructure(token, entityId, 'cost_centers').then((c) => { if (current) setCentres(c); }, () => { /* Then no centre column. */ });
+    return () => { current = false; };
+  }, [token, entityId]);
+  const byDepartment = departments.some((d) => d.isActive) || form.lines.some((l) => l.departmentId);
+  const byCentre = centres.some((c) => c.isActive) || form.lines.some((l) => l.costCenterId);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -266,7 +280,10 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
         </div>
         <div className="table-wrap full-line">
           <table>
-            <thead><tr><th>{t('bud.account')}</th><th className="number">{t('bud.colAnnual')}</th><th aria-label={t('bud.remove')} /></tr></thead>
+            <thead><tr>
+              <th>{t('bud.account')}</th>{byDepartment && <th>{t('jr.dim.departments')}</th>}{byCentre && <th>{t('jr.dim.cost_centers')}</th>}
+              <th className="number">{t('bud.colAnnual')}</th><th aria-label={t('bud.remove')} />
+            </tr></thead>
             <tbody>
               {form.lines.map((line, index) => (
                 <tr key={index}>
@@ -276,6 +293,22 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
                       {accounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
                     </select>
                   </td>
+                  {byDepartment && (
+                    <td>
+                      <select aria-label={t('bud.lineDimension', { n: index + 1, field: t('jr.dim.departments') })} value={line.departmentId} onChange={(e) => setLine(index, { departmentId: e.target.value })}>
+                        <option value="">{t('bud.wholeCompany')}</option>
+                        {activeChoices(departments, line.departmentId).map((d) => <option key={d.id} value={d.id}>{itemLabel(d, locale)}</option>)}
+                      </select>
+                    </td>
+                  )}
+                  {byCentre && (
+                    <td>
+                      <select aria-label={t('bud.lineDimension', { n: index + 1, field: t('jr.dim.cost_centers') })} value={line.costCenterId} onChange={(e) => setLine(index, { costCenterId: e.target.value })}>
+                        <option value="">{t('bud.wholeCompany')}</option>
+                        {activeChoices(centres, line.costCenterId).map((c) => <option key={c.id} value={c.id}>{itemLabel(c, locale)}</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td><input aria-label={t('bud.lineAmount', { n: index + 1 })} className="number" inputMode="decimal" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} /></td>
                   <td className="row-actions">
                     {form.lines.length > 1 && (

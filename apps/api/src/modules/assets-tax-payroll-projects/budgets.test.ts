@@ -34,6 +34,14 @@ describe('budget arithmetic', () => {
     expect(budgetLinesProblem([{ accountId: 'b', periodId: 'p1', amount: 1 }, { accountId: 'b', periodId: 'p1', amount: 1 }])?.error).toBe('Line 2: the account is already budgeted for that period');
     expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', periodId: 'p1', amount: 1 }])?.code).toBe('budget_year_and_periods');
   });
+
+  it('takes an account once per department or centre, budgeted the same way on all its lines', () => {
+    expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', departmentId: 'd2', amount: 1 }, { accountId: 'b', amount: 1 }])).toBeNull();
+    expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', departmentId: 'd1', amount: 1 }])?.code).toBe('budget_line_year_twice');
+    expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', departmentId: 'd1', periodId: 'p1', amount: 1 }])?.code).toBe('budget_year_and_periods');
+    expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', departmentId: 'd1', amount: 1 }])).toMatchObject({ code: 'budget_line_dimensions_mixed', details: { line: 2 } });
+    expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', costCenterId: 'c1', amount: 1 }])?.code).toBe('budget_line_dimensions_mixed');
+  });
 });
 
 describe.skipIf(!integrationEnabled)('budgets', () => {
@@ -48,6 +56,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
   let fiscalYearId: string;
   let otherYearPeriod: string;
   const acc: Record<string, string> = {};
+  const dept: Record<string, string> = {};
   const period: Record<number, string> = {};
   const path = (p: string) => `/entities/${T.entityId}/${p}`;
 
@@ -95,7 +104,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     }
 
     // Actuals: posted journals in November and December, a draft, and the year-end close.
-    const journal = async (date: string, periodNumber: number, lines: Array<[string, number, number]>, status = 'POSTED', source = 'MANUAL') => {
+    const journal = async (date: string, periodNumber: number, lines: Array<[string, number, number, string?]>, status = 'POSTED', source = 'MANUAL') => {
       const client = await data.owner.connect();
       try {
         await client.query('BEGIN');
@@ -105,10 +114,10 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
            VALUES ($1, $2, $3, $4, $5, $5, $6, 'USD', 1, 'USD', 'budget test', $7::text, $8, $9, CASE WHEN $7::text = 'POSTED' THEN NOW() END, $3) RETURNING id`,
           [T.tenantId, T.entityId, `BJ-${randomUUID()}`, source, date, period[periodNumber], status, preparerId, status === 'POSTED' ? preparerId : null]
         )).rows[0].id;
-        for (const [n, [code, debit, credit]] of lines.entries()) {
+        for (const [n, [code, debit, credit, departmentId]] of lines.entries()) {
           await client.query(
-            `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate) VALUES ($1, $2, $3, $4, $5, 'USD', 1)`,
-            [id, n + 1, acc[code], debit, credit]
+            `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate, department_id) VALUES ($1, $2, $3, $4, $5, 'USD', 1, $6)`,
+            [id, n + 1, acc[code], debit, credit, departmentId ?? null]
           );
         }
         await client.query('COMMIT');
@@ -124,6 +133,11 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     await journal('2026-12-05', 12, [['1000', 200, 0], ['4000', 0, 200]]);
     await journal('2026-12-06', 12, [['6000', 999, 0], ['1000', 0, 999]], 'DRAFT');
     await journal('2026-12-31', 12, [['4000', 500, 0], ['6000', 0, 40], ['3100', 0, 460]], 'POSTED', 'YEAR_END_CLOSE');
+    // Rent by department: 30 to sales, 10 to admin (the 55 in November had none).
+    for (const code of ['SAL', 'ADM']) {
+      dept[code] = (await data.owner.query(`INSERT INTO department (legal_entity_id, code, name, name_ar) VALUES ($1, $2, $2, $2) RETURNING id`, [T.entityId, code])).rows[0].id;
+    }
+    await journal('2026-12-10', 12, [['6100', 30, 0, dept['SAL']], ['6100', 10, 0, dept['ADM']], ['1000', 0, 40]]);
   });
 
   afterAll(async () => {
@@ -170,8 +184,24 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     const year = await call(app, 'GET', path(`budget-vs-actual?budgetId=${created.body.id}&asOfDate=2027-03-31`), { token: auditor });
     expect(year.body.asOfDate).toBe('2026-12-31');
     expect(year.body.lines.map((l: Record<string, unknown>) => [l.accountCode, l.budgetToDate, l.actual])).toEqual([
-      ['4000', '1200.0000', '500.0000'], ['6000', '600.0000', '40.0000'], ['6100', '120.0000', '55.0000'],
+      ['4000', '1200.0000', '500.0000'], ['6000', '600.0000', '40.0000'], ['6100', '120.0000', '95.0000'], // 55 + December's 40 by department
     ]);
+  });
+
+  it('budgets an account by department, and compares each with what posted to that department', async () => {
+    expect((await create([{ accountId: acc['6100'], departmentId: randomUUID(), amount: 10 }])).body.code).toBe('budget_line_dimension_other');
+    expect((await create([{ accountId: acc['6100'], amount: 10 }, { accountId: acc['6100'], departmentId: dept['SAL'], amount: 10 }])).body.code).toBe('budget_line_dimensions_mixed');
+    const created = await create([
+      { accountId: acc['6100'], departmentId: dept['SAL'], amount: 100 },
+      { accountId: acc['6100'], departmentId: dept['ADM'], amount: 50 },
+    ], { name: 'Rent by department' });
+    expect(created.status).toBe(201);
+    expect(created.body.lines.map((l: Record<string, unknown>) => [l.departmentCode, l.amount])).toEqual([['ADM', '50.0000'], ['SAL', '100.0000']]);
+    const report = await call(app, 'GET', path(`budget-vs-actual?budgetId=${created.body.id}&asOfDate=2026-12-31`), { token: auditor });
+    expect(report.body.lines.map((l: Record<string, unknown>) => [l.accountCode, l.departmentCode, l.budget, l.actual])).toEqual([
+      ['6100', 'ADM', '50.0000', '10.0000'], ['6100', 'SAL', '100.0000', '30.0000'],
+    ]);
+    expect(report.body.expenses).toMatchObject({ budget: '150.0000', actual: '40.0000' });
   });
 
   it('is approved by someone who neither prepared nor edited it, then fixed', async () => {

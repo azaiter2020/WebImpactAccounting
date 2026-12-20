@@ -13,6 +13,12 @@ import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
  * for the whole year (no period) or for one period, prepared as a DRAFT and approved
  * by someone else; and the budget against actual as of a date.
  *
+ * A line may budget its account for one department and/or cost centre. An
+ * account's lines are all company-wide or all by the same kind of dimension
+ * (department, centre, or both), so no two of its lines count the same entry;
+ * a line's actual is what posted to the account tagged with its department
+ * and centre.
+ *
  * Actuals are posted journals (as the reports read them: a reversed journal stays
  * and its reversal offsets it) dated in the fiscal year up to the date, the
  * year-end close left out. Both sides read positive: revenue as credit less debit,
@@ -21,22 +27,40 @@ import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 export const BUDGET_ACCOUNT_TYPES: readonly string[] = ['REVENUE', 'EXPENSE'];
 
-export type BudgetLineInput = { accountId: string; periodId?: string | null | undefined; amount: number | string };
+export type BudgetLineInput = {
+  accountId: string; periodId?: string | null | undefined; amount: number | string;
+  departmentId?: string | null | undefined; costCenterId?: string | null | undefined;
+};
 
-/** Why the lines can't be a budget: an account twice for a period, or both for the year and for a period. */
+/** Which kind of dimension a line budgets by: none, department, centre, or both. */
+const shapeOf = (line: BudgetLineInput) => `${line.departmentId ? 'D' : ''}${line.costCenterId ? 'C' : ''}`;
+/** The account and the dimensions a line budgets: lines with the same target must not overlap. */
+const targetOf = (line: BudgetLineInput) => `${line.accountId}/${line.departmentId ?? '-'}/${line.costCenterId ?? '-'}`;
+
+/**
+ * Why the lines can't be a budget: an account (for the same department and centre) twice for a
+ * period, or both for the year and for a period; or an account budgeted company-wide on one line
+ * and by department or centre on another.
+ */
 export function budgetLinesProblem(lines: BudgetLineInput[]): RefusalBody | null {
   const seen = new Set<string>();
   const annual = new Set<string>();
   const periodic = new Set<string>();
+  const shapes = new Map<string, string>();
   for (const [index, line] of lines.entries()) {
-    const key = `${line.accountId}/${line.periodId ?? 'year'}`;
+    const shape = shapes.get(line.accountId);
+    if (shape !== undefined && shape !== shapeOf(line)) {
+      return refusal('budget_line_dimensions_mixed', `Line ${index + 1}: the account is budgeted on other lines ${shape === '' ? 'for the whole company' : 'by another kind of dimension'}; budget it the same way on every line`, { line: index + 1 });
+    }
+    shapes.set(line.accountId, shapeOf(line));
+    const key = `${targetOf(line)}/${line.periodId ?? 'year'}`;
     if (seen.has(key)) {
       return line.periodId
         ? refusal('budget_line_period_twice', `Line ${index + 1}: the account is already budgeted for that period`, { line: index + 1 })
         : refusal('budget_line_year_twice', `Line ${index + 1}: the account is already budgeted for the year`, { line: index + 1 });
     }
     seen.add(key);
-    (line.periodId ? periodic : annual).add(line.accountId);
+    (line.periodId ? periodic : annual).add(targetOf(line));
   }
   for (const account of annual) {
     if (periodic.has(account)) return refusal('budget_year_and_periods', 'An account is budgeted either for the whole year or by period, not both');
@@ -68,6 +92,8 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const LinesSchema = z.array(z.object({
   accountId: z.string().uuid(),
   periodId: z.string().uuid().nullable().optional(),
+  departmentId: z.string().uuid().nullable().optional(),
+  costCenterId: z.string().uuid().nullable().optional(),
   amount: decimal('nonnegative'),
 })).max(5000);
 
@@ -105,7 +131,15 @@ async function checkLines(db: Queryable, entityId: string, fiscalYearId: string,
   const periods = new Set((await db.query(
     'SELECT id FROM period WHERE id = ANY($1::uuid[]) AND fiscal_calendar_id = $2', [periodIds, fiscalYearId]
   )).rows.map((r) => r.id as string));
+  const owned = async (table: 'department' | 'cost_center', ids: Array<string | null | undefined>) => new Set((await db.query(
+    `SELECT id FROM ${table} WHERE id = ANY($1::uuid[]) AND legal_entity_id = $2`, [[...new Set(ids.filter(Boolean))], entityId]
+  )).rows.map((r) => r.id as string));
+  const departments = await owned('department', lines.map((l) => l.departmentId));
+  const centres = await owned('cost_center', lines.map((l) => l.costCenterId));
   for (const [index, line] of lines.entries()) {
+    if ((line.departmentId && !departments.has(line.departmentId)) || (line.costCenterId && !centres.has(line.costCenterId))) {
+      throw new Refusal(400, refusal('budget_line_dimension_other', `Line ${index + 1}: the department or cost centre is not one of this company's`, { line: index + 1 }));
+    }
     const account = accounts.get(line.accountId);
     if (!account) throw new Refusal(400, refusal('budget_line_account_other', `Line ${index + 1}: the account is not one of this company's`, { line: index + 1 }));
     if (!BUDGET_ACCOUNT_TYPES.includes(account.account_type)) {
@@ -119,8 +153,8 @@ async function checkLines(db: Queryable, entityId: string, fiscalYearId: string,
 
 async function insertLines(db: Queryable, budgetId: string, lines: BudgetLineInput[]) {
   for (const line of lines) {
-    await db.query('INSERT INTO budget_line (budget_id, account_id, period_id, amount) VALUES ($1, $2, $3, $4)',
-      [budgetId, line.accountId, line.periodId ?? null, line.amount]);
+    await db.query('INSERT INTO budget_line (budget_id, account_id, period_id, amount, department_id, cost_center_id) VALUES ($1, $2, $3, $4, $5, $6)',
+      [budgetId, line.accountId, line.periodId ?? null, line.amount, line.departmentId ?? null, line.costCenterId ?? null]);
   }
 }
 
@@ -147,14 +181,29 @@ function header(row: any) {
   };
 }
 
+/** A line's department and cost centre, each with its code and names (null when the line has none). */
+type DimensionRow = {
+  department_id?: string | null; department_code?: string | null; department_name?: string | null; department_name_ar?: string | null;
+  cost_center_id?: string | null; cost_center_code?: string | null; cost_center_name?: string | null; cost_center_name_ar?: string | null;
+};
+
+function dimensionsOf(l: DimensionRow) {
+  return {
+    departmentId: l.department_id ?? null, departmentCode: l.department_code ?? null, departmentName: l.department_name ?? null, departmentNameAr: l.department_name_ar ?? null,
+    costCenterId: l.cost_center_id ?? null, costCenterCode: l.cost_center_code ?? null, costCenterName: l.cost_center_name ?? null, costCenterNameAr: l.cost_center_name_ar ?? null,
+  };
+}
+
 async function loadBudget(db: Queryable, entityId: string, budgetId: string) {
   const row = (await db.query(`${HEADER} WHERE b.id = $1 AND b.legal_entity_id = $2`, [budgetId, entityId])).rows[0];
   if (!row) return null;
   const lines = (await db.query(
     `SELECT l.id, l.account_id, a.code, a.name_en, a.name_ar, a.account_type, l.period_id, p.period_number, p.name AS period_name,
-            l.amount::text AS amount
+            l.amount::text AS amount, l.department_id, d.code AS department_code, d.name AS department_name, d.name_ar AS department_name_ar,
+            l.cost_center_id, cc.code AS cost_center_code, cc.name AS cost_center_name, cc.name_ar AS cost_center_name_ar
      FROM budget_line l JOIN account a ON a.id = l.account_id LEFT JOIN period p ON p.id = l.period_id
-     WHERE l.budget_id = $1 ORDER BY a.code, p.period_number NULLS FIRST`,
+     LEFT JOIN department d ON d.id = l.department_id LEFT JOIN cost_center cc ON cc.id = l.cost_center_id
+     WHERE l.budget_id = $1 ORDER BY a.code, d.code NULLS FIRST, cc.code NULLS FIRST, p.period_number NULLS FIRST`,
     [budgetId]
   )).rows;
   return {
@@ -162,6 +211,7 @@ async function loadBudget(db: Queryable, entityId: string, budgetId: string) {
     lines: lines.map((l) => ({
       id: l.id, accountId: l.account_id, accountCode: l.code, accountName: l.name_en, accountNameAr: l.name_ar,
       accountType: l.account_type, periodId: l.period_id, periodNumber: l.period_number, periodName: l.period_name, amount: money(l.amount),
+      ...dimensionsOf(l),
     })),
   };
 }
@@ -176,26 +226,35 @@ export async function budgetVsActual(db: Queryable, entityId: string, budgetId: 
     'SELECT id, start_date::text AS start_date FROM period WHERE fiscal_calendar_id = $1 ORDER BY start_date', [budget.fiscalYearId]
   )).rows.map((p) => ({ id: p.id as string, startDate: p.start_date as string }));
   const accountIds = [...new Set(budget.lines.map((l) => l.accountId))];
-  const actuals = new Map((await db.query(
-    `SELECT l.account_id, SUM(l.debit_func - l.credit_func)::text AS net
+  // Posted amounts by account, department and centre; each budget row takes those its dimensions match.
+  const posted = (await db.query(
+    `SELECT l.account_id, l.department_id, l.cost_center_id, SUM(l.debit_func - l.credit_func)::text AS net
      FROM journal_line l JOIN journal_header h ON h.id = l.journal_id
      WHERE h.legal_entity_id = $1 AND h.posted_at IS NOT NULL AND h.source <> 'YEAR_END_CLOSE'
        AND h.accounting_date BETWEEN $2::date AND $3::date AND l.account_id = ANY($4::uuid[])
-     GROUP BY l.account_id`,
+     GROUP BY l.account_id, l.department_id, l.cost_center_id`,
     [entityId, budget.startDate, asOf, accountIds]
-  )).rows.map((r) => [r.account_id as string, r.net as string]));
+  )).rows as Array<{ account_id: string; department_id: string | null; cost_center_id: string | null; net: string }>;
+  const actualOf = (line: (typeof budget.lines)[number]) => Money.sum(posted
+    .filter((p) => p.account_id === line.accountId
+      && (!line.departmentId || p.department_id === line.departmentId)
+      && (!line.costCenterId || p.cost_center_id === line.costCenterId))
+    .map((p) => p.net));
 
-  const byAccount = new Map<string, typeof budget.lines>();
-  for (const line of budget.lines) byAccount.set(line.accountId, [...(byAccount.get(line.accountId) ?? []), line]);
-  const rows = [...byAccount.values()].map((lines) => {
+  const byTarget = new Map<string, typeof budget.lines>();
+  for (const line of budget.lines) byTarget.set(targetOf(line), [...(byTarget.get(targetOf(line)) ?? []), line]);
+  const rows = [...byTarget.values()].map((lines) => {
     const first = lines[0]!;
-    const net = Money.orZero(actuals.get(first.accountId));
+    const net = actualOf(first);
     const actual = first.accountType === 'REVENUE' ? Money.neg(net) : net;
     const toDate = budgetToDate(lines.map((l) => ({ accountId: l.accountId, periodId: l.periodId, amount: l.amount })), periods, asOf);
     const variance = Money.sub(actual, toDate);
     return {
       accountId: first.accountId, accountCode: first.accountCode, accountName: first.accountName, accountNameAr: first.accountNameAr,
-      accountType: first.accountType,
+      accountType: first.accountType, ...dimensionsOf({
+        department_id: first.departmentId, department_code: first.departmentCode, department_name: first.departmentName, department_name_ar: first.departmentNameAr,
+        cost_center_id: first.costCenterId, cost_center_code: first.costCenterCode, cost_center_name: first.costCenterName, cost_center_name_ar: first.costCenterNameAr,
+      }),
       budget: money(Money.sum(lines.map((l) => l.amount))), budgetToDate: money(toDate), actual: money(actual),
       variance: money(variance), favourable: favourable(first.accountType, variance),
     };
