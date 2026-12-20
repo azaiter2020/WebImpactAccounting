@@ -456,6 +456,7 @@ input.amount-input { width: 8.5rem; text-align: end; }
 .file-choice:focus-within { outline: none; box-shadow: var(--ring); border-color: var(--brand-500); }
 .import-preview { display: grid; gap: 12px; margin-top: 12px; }
 .import-preview > p { display: flex; align-items: center; gap: 6px; margin: 0; }
+.import-panel > .field { margin-bottom: 10px; }
 .import-history { margin-top: 14px; }
 .import-history summary { cursor: pointer; color: var(--text-muted); font-size: 13px; }
 .import-history ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }

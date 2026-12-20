@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
+import { partyImportRoutes } from './party-import-routes.js';
 
 /**
  * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
@@ -229,4 +230,5 @@ export async function partyRoutes(fastify: FastifyInstance) {
       }
     );
   }
+  await partyImportRoutes(fastify);
 }

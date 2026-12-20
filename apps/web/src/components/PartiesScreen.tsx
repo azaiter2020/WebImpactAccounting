@@ -1,12 +1,13 @@
 'use client';
 
-import { Contact, FileText, Pencil, Plus, Search, Truck } from 'lucide-react';
+import { Contact, FileText, Pencil, Plus, Search, Truck, Upload } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
+import { PartyImportPanel } from './PartyImportPanel';
 import { Sidebar } from './Sidebar';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
@@ -40,6 +41,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [editing, setEditing] = useState<{ record: PartyRecord | null; form: PartyForm } | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   /** The account chosen for the parties that have none. */
   const [backfillAccount, setBackfillAccount] = useState('');
 
@@ -159,10 +161,25 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           actions={<>
             <Link className="button secondary" href={`/${kind}/invoices`}>{screenLabel(`${kind}-invoices`, k.invoices, locale)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{screenLabel(kind === 'ar' ? 'ar-receipts' : 'ap-payments', k.settlements, locale)}</Link>
+            {canCreate && !importing && !editing && (
+              <button className="button secondary" type="button" disabled={!entityId} onClick={() => { setMessage(null); setImporting(true); }}>
+                <Upload size={16} aria-hidden="true" /> {t('jimp.open')}
+              </button>
+            )}
             {newButton}
           </>} />
         <SessionNotice />
         {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
+
+        {importing && token && entityId && (
+          <PartyImportPanel kind={kind} token={token} entityId={entityId} accounts={postableAccounts(accounts)} locale={locale} t={t}
+            onCancel={() => setImporting(false)}
+            onDone={(result) => {
+              setImporting(false);
+              setMessage({ ok: true, text: t(result.existed ? 'pimp.addedBefore' : result.parties.length === 1 ? `pimp.${kind}.addedOne` : `pimp.${kind}.addedMany`, { n: result.parties.length }) });
+              void load();
+            }} />
+        )}
 
         {canEdit && missing.length > 0 && !editing && (
           <section className="panel">
