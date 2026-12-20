@@ -94,6 +94,8 @@ export type InvoiceDetail = Invoice & {
 export type InvoiceEmail = { to: string; at: string; by: { id: string; name: string }; language: 'en' | 'ar'; status: string | null };
 
 export type Settlement = {
+  /** A customer receipt's latest email to the customer (null: never emailed; payments and older APIs leave it out). */
+  email?: InvoiceEmail | null;
   id: string;
   number: string;
   partyId: string;

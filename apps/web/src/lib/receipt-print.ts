@@ -5,8 +5,9 @@
  * lays it out; the browser prints it or saves it as a PDF.
  */
 import { amountInWords } from './amount-words';
+import { readApiError } from './api-error';
 import { formatAmount, parseAmount } from './amounts';
-import { paymentMethodLabel, type Settlement } from './ar-ap';
+import { paymentMethodLabel, type InvoiceEmail, type Settlement } from './ar-ap';
 import { translate, type Locale } from './i18n';
 import type { PrintParty, PrintSeller } from './invoice-print';
 
@@ -74,6 +75,21 @@ export async function getReceipt(token: string, entityId: string, id: string, fe
     throw new Error(body?.error ?? (kind === 'ar' ? 'Unable to load the receipt' : 'Unable to load the payment'));
   }
   return response.json();
+}
+
+/** Emails a customer receipt to the customer's address, in English or Arabic. */
+export async function emailReceipt(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-receipts/${encodeURIComponent(id)}/email`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ language }),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to email the receipt');
+  return response.json();
+}
+
+/** Whether a customer receipt can be emailed now: 'noAddress', 'pending' (an email is waiting to go) or 'ready'. */
+export function receiptEmailState(receipt: Pick<Settlement, 'email'>, customerEmail: string | null | undefined): 'noAddress' | 'pending' | 'ready' {
+  if (receipt.email?.status === 'PENDING') return 'pending';
+  return customerEmail?.trim() ? 'ready' : 'noAddress';
 }
 
 /** The address of the printable voucher for one customer receipt (ar) or supplier payment (ap). */

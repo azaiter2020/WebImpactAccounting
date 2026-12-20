@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Settlement } from './ar-ap';
-import { getReceipt, receiptDocument, receiptPrintHref } from './receipt-print';
+import { getReceipt, receiptDocument, receiptPrintHref, emailReceipt, receiptEmailState } from './receipt-print';
 
 const receipt = (over: Partial<Settlement> = {}): Settlement => ({
   id: 'r1', number: 'RC-7', partyId: 'c1', partyName: 'Cedar Foods', date: '2026-12-14', currency: 'USD',
@@ -60,5 +60,25 @@ describe('getReceipt', () => {
     const fetcher = vi.fn().mockImplementation(async () => new Response(JSON.stringify(receipt({ number: 'PV-1' }))));
     expect((await getReceipt('tok', 'e1', 'p1', fetcher, 'ap')).number).toBe('PV-1');
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ap-payments/p1');
+  });
+});
+
+describe('emailing a receipt', () => {
+  const sent = (status: string) => ({ to: 'a@example.test', at: '2026-12-20T09:00:00Z', by: { id: 'u', name: 'Clerk' }, language: 'en' as const, status });
+
+  it('can be sent to a customer with an address while no email is waiting to go', () => {
+    expect(receiptEmailState({}, 'a@example.test')).toBe('ready');
+    expect(receiptEmailState({ email: sent('SENT') }, 'a@example.test')).toBe('ready');
+    expect(receiptEmailState({ email: sent('PENDING') }, 'a@example.test')).toBe('pending');
+    expect(receiptEmailState({ email: null }, ' ')).toBe('noAddress');
+  });
+
+  it('asks the API to email it in the language chosen', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(sent('PENDING')), { status: 200 }));
+    expect((await emailReceipt('tok', 'e 1', 'r/1', 'ar', fetcher as unknown as typeof fetch)).status).toBe('PENDING');
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(url).toBe('/api/v1/entities/e%201/ar-receipts/r%2F1/email');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ language: 'ar' });
   });
 });

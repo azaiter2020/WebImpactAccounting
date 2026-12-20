@@ -6,9 +6,11 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
-import { listParties } from '../lib/ar-ap';
+import { listParties, type Settlement } from '../lib/ar-ap';
+import { can } from '../lib/access';
+import { MailBar } from './MailBar';
 import { loadSeller, type PrintParty } from '../lib/invoice-print';
-import { getReceipt, receiptDocument, type ReceiptDocument } from '../lib/receipt-print';
+import { emailReceipt, getReceipt, receiptDocument, receiptEmailState, type ReceiptDocument } from '../lib/receipt-print';
 
 
 /** Per kind: the words that differ between a receipt voucher and a payment voucher. */
@@ -26,11 +28,15 @@ const KIND_TEXT = {
 /** One customer receipt (ar) or supplier payment (ap) as a voucher: print it, or save it as a PDF from the print dialog. */
 export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
   const words = KIND_TEXT[kind];
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
   const { locale, t } = useLocale();
   const [receiptId, setReceiptId] = useState<string | null | undefined>(undefined);
   const [loaded, setLoaded] = useState<{ build: (l: typeof locale) => ReceiptDocument } | null>(null);
   const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState<Settlement | null>(null);
+  const [partyEmail, setPartyEmail] = useState<string | null>(null);
+  // Customer receipts only: whoever records receipts may email them.
+  const maySend = kind === 'ar' && can(access, 'createReceipt');
 
   useEffect(() => { setReceiptId(new globalThis.URLSearchParams(globalThis.location.search).get('id')); }, []);
 
@@ -44,6 +50,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
         listParties(token, entityId, kind) as Promise<PrintParty[]>,
       ]);
       const party = customers.find((c) => c.id === receipt.partyId) ?? null;
+      if (current) { setReceipt(receipt); setPartyEmail(party?.email ?? null); }
       if (current) setLoaded({ build: (l) => receiptDocument(receipt, seller, party, l) });
     })().catch((e: unknown) => { if (current) setError(errorText(e, t, kind === 'ar' ? 'Unable to load the receipt' : 'Unable to load the payment')); });
     return () => { current = false; };
@@ -61,6 +68,14 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
       </div>
+
+      {receipt && maySend && (
+        <MailBar
+          state={receiptEmailState(receipt, partyEmail)} address={partyEmail} last={receipt.email}
+          send={async (language) => { const email = await emailReceipt(token, entityId, receipt.id, language); setReceipt({ ...receipt, email }); return email; }}
+          words={{ queued: 'rcpt.mail.queued', failed: 'rcpt.mail.failedSend', noAddress: 'rcpt.mail.noAddress' }}
+        />
+      )}
 
       {error && <p className="error" role="alert">{error}</p>}
       {receiptId === null && <p className="muted">{t(words.none)}</p>}

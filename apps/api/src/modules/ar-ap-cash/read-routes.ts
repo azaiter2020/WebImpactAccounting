@@ -3,7 +3,7 @@ import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { invoiceEmailState } from './invoice-emails.js';
+import { invoiceEmailState, receiptEmailState } from './invoice-emails.js';
 import { parseRequest } from '../../utils/request-validation.js';
 
 /**
@@ -315,7 +315,9 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
         const { entityId, id } = parseRequest(DocumentParams, request.params);
         const found = await fastify.pg.query(`${settlementSelect} WHERE d.id = $1 AND d.legal_entity_id = $2`, [id, entityId]);
         if (found.rows.length === 0) return reply.code(404).send(kind === 'ar' ? refusal('receipt_not_found', 'Receipt not found') : refusal('payment_not_found', 'Payment not found'));
-        return settlementOut(found.rows[0]);
+        const out = settlementOut(found.rows[0]);
+        // A customer receipt's latest email to the customer.
+        return kind === 'ar' ? { ...out, email: await receiptEmailState(fastify.pg, id) } : out;
       }
     );
 

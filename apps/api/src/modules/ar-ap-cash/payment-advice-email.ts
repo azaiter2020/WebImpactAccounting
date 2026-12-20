@@ -8,7 +8,8 @@ import type { EmailLanguage } from './reminder-email.js';
 
 export type AdviceInvoice = { invoiceNumber: string; invoiceDate: string; amount: string };
 
-const METHOD = {
+/** Payment methods in words (also used by receipt emails). */
+export const METHOD = {
   en: { BANK_TRANSFER: 'bank transfer', CHEQUE: 'cheque', CASH: 'cash', CARD: 'card' } as Record<string, string>,
   ar: { BANK_TRANSFER: 'تحويل مصرفي', CHEQUE: 'شيك', CASH: 'نقداً', CARD: 'بطاقة' } as Record<string, string>,
 };

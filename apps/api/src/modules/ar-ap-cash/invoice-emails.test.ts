@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { invoiceEmail, quantity } from './invoice-email.js';
+import { receiptEmail } from './receipt-email.js';
 
 describe('an invoice by email', () => {
   const input = {
@@ -30,6 +31,30 @@ describe('an invoice by email', () => {
     expect(ar.text).toContain('الرصيد المستحق: 177.50 USD');
     expect(ar.text).not.toContain('الرقم الضريبي');
     expect([quantity('3.000000'), quantity('0.125000'), quantity('12')]).toEqual(['3', '0.125', '12']);
+  });
+});
+
+describe('a receipt by email', () => {
+  const input = {
+    seller: 'Cedar Trading SAL', customer: { name: 'Acme', nameAr: 'أكمي' },
+    receipt: { number: 'RC-7', date: '2026-12-20', currency: 'USD', amount: '1500', unapplied: '200', method: 'BANK_TRANSFER', reference: 'TT 77' },
+    allocations: [{ invoiceNumber: 'INV-1', amount: '1000' }, { invoiceNumber: 'INV-2', amount: '300' }],
+  };
+
+  it('thanks the customer and says what it paid, in English or Arabic', () => {
+    const en = receiptEmail({ ...input, language: 'en' });
+    expect(en.subject).toBe('Receipt RC-7 from Cedar Trading SAL');
+    expect(en.text.split('\n')).toEqual([
+      'Receipt RC-7, 2026-12-20', '', 'Dear Acme,', '',
+      'Thank you: we have received 1,500.00 USD from you on 2026-12-20, paid by bank transfer.', 'Reference: TT 77', '',
+      'In payment of:', '- Invoice INV-1: 1,000.00 USD', '- Invoice INV-2: 300.00 USD', '- Kept on account: 200.00 USD', '',
+      'Yours faithfully,', 'Cedar Trading SAL',
+    ]);
+    const ar = receiptEmail({ ...input, language: 'ar', allocations: [], receipt: { ...input.receipt, method: 'CASH', reference: null } });
+    expect(ar.subject).toBe('سند قبض RC-7 من Cedar Trading SAL');
+    expect(ar.text).toContain('طريقة الدفع: نقداً.');
+    expect(ar.text).toContain('وقد أُبقي المبلغ رصيداً على حسابكم');
+    expect(ar.text).not.toContain('المرجع');
   });
 });
 
@@ -70,7 +95,7 @@ describe.skipIf(!integrationEnabled)('emailing customer invoices', () => {
     auditor = (await login(app, (await data.user('ie-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
     await data.owner.query("UPDATE legal_entity SET legal_name = 'Invoice Mail SAL', tax_id = 'TX-9' WHERE id = $1", [T.entityId]);
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Invoice email test') RETURNING id`, [T.entityId])).rows[0].id;
-    for (const [key, code, type, normal] of [['receivable', '1100', 'ASSET', 'DEBIT'], ['revenue', '4000', 'REVENUE', 'CREDIT']] as const) {
+    for (const [key, code, type, normal] of [['bank', '1000', 'ASSET', 'DEBIT'], ['receivable', '1100', 'ASSET', 'DEBIT'], ['revenue', '4000', 'REVENUE', 'CREDIT']] as const) {
       acc[key] = (await data.owner.query(
         `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
          VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
@@ -133,5 +158,41 @@ describe.skipIf(!integrationEnabled)('emailing customer invoices', () => {
     const fresh = (await call(app, 'GET', path(`ar-invoices/${inv.id}`), { token: clerk })).body;
     expect(fresh.email).toBeNull();
     expect((await email(randomUUID(), 'en')).status).toBe(404);
+  });
+
+  it('emails a receipt to the customer with the invoices it paid', async () => {
+    const inv = await draft('C1');
+    await post(inv.id);
+    const bank = (await call(app, 'POST', path('cash-accounts'), {
+      token: admin, body: { code: 'B-USD', name: 'Bank', accountType: 'BANK', currency: 'USD', glAccountId: acc.bank },
+    })).body.id;
+    const receipt = await call(app, 'POST', path('ar-receipts'), {
+      token: clerk,
+      body: {
+        customerId: customers.C1, receiptNumber: `RC-${randomUUID().slice(0, 6)}`, receiptDate: '2026-12-19', currency: 'USD', amount: 150,
+        paymentMethod: 'CHEQUE', reference: 'CHQ 12', cashAccountId: bank, allocations: [{ invoiceId: inv.id, amount: 120 }], idempotencyKey: randomUUID(),
+      },
+    });
+    expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+    const send = (language: string, token = clerk) => call(app, 'POST', path(`ar-receipts/${receipt.body.id}/email`), { token, body: { language } });
+    expect((await send('en', auditor)).status).toBe(403);
+
+    const sent = await send('en');
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(sent.body).toMatchObject({ to: 'c1@example.test', language: 'en', status: 'PENDING' });
+    const message = (await data.owner.query(
+      'SELECT m.kind, m.body_text FROM email_message m JOIN ar_receipt r ON r.email_message_id = m.id WHERE r.id = $1', [receipt.body.id]
+    )).rows[0];
+    expect(message.kind).toBe('customer_receipt');
+    expect(message.body_text).toContain('we have received 150.00 USD from you on 2026-12-19, paid by cheque.');
+    expect(message.body_text).toContain(`- Invoice ${inv.invoiceNumber}: 120.00 USD`);
+    expect(message.body_text).toContain('- Kept on account: 30.00 USD');
+    expect((await send('ar')).body.code).toBe('receipt_email_pending');
+
+    const delivered = await deliverTenantEmails(app, data.owner, T.tenantId);
+    expect(delivered.cancelled).toBe(0);
+    const detail = (await call(app, 'GET', path(`ar-receipts/${receipt.body.id}`), { token: auditor })).body;
+    expect(detail.email).toMatchObject({ to: 'c1@example.test', status: 'SENT' });
+    expect((await call(app, 'POST', path(`ar-receipts/${randomUUID()}/email`), { token: clerk, body: {} })).status).toBe(404);
   });
 });
