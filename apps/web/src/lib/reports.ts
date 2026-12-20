@@ -6,7 +6,7 @@
  */
 import { formatAmount, isNegativeAmount, isZeroAmount, subtractAmounts } from './amounts';
 import { ApiError, readApiError } from './api-error';
-import { LINE_DIMENSIONS, noDimensions, type LineDimensions } from './journals';
+import { LINE_DIMENSIONS, describeSource, noDimensions, type LineDimensions } from './journals';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { periodLabel as periodName } from './periods';
 
@@ -430,12 +430,8 @@ export function percent(value: number | null | undefined): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(1)}%`;
 }
 
-/** A journal source as people say it: AR_RECEIPT -> "AR receipt", YEAR_END_CLOSE -> "Year end close". */
-export function sourceLabel(source: string): string {
-  const words = source.split('_').map((w) => (['AR', 'AP', 'FX', 'VAT'].includes(w) ? w : w.toLowerCase()));
-  const first = words[0] ?? '';
-  return [first.charAt(0).toUpperCase() + first.slice(1), ...words.slice(1)].join(' ');
-}
+/** A journal source as people say it, in their language (the journal screens' names). */
+export const sourceLabel = (source: string, locale: Locale = 'en'): string => describeSource(source, locale);
 
 /** Comma-separated text with quoting, for a spreadsheet. */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {

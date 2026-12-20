@@ -70,7 +70,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
                   {data.lines.map((l) => (
                     <tr key={`${l.journalId}-${l.lineNumber}`}>
                       <td>{l.accountingDate}</td>
-                      <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source)}</span>}</td>
+                      <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source, locale)}</span>}</td>
                       <td>{l.description ?? l.journalDescription ?? ''}</td>
                       <td className="number">{isZeroAmount(l.debit) ? '' : money(l.debit)}</td>
                       <td className="number">{isZeroAmount(l.credit) ? '' : money(l.credit)}</td>
@@ -176,7 +176,7 @@ function GeneralLedgerTable({ data }: { data: GeneralLedger }) {
               {a.lines.map((l) => (
                 <tr key={`${l.journalId}-${l.lineNumber}`}>
                   <td>{l.accountingDate}</td>
-                  <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source)}</span>}</td>
+                  <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source, locale)}</span>}</td>
                   <td>{l.description ?? l.journalDescription ?? ''}</td>
                   <td className="number">{isZeroAmount(l.debit) ? '' : money(l.debit)}</td>
                   <td className="number">{isZeroAmount(l.credit) ? '' : money(l.credit)}</td>

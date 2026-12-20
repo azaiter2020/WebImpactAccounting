@@ -180,10 +180,10 @@ describe('formatting and export', () => {
   });
 
   it('names journal sources the way people say them', () => {
-    expect(sourceLabel('AR_RECEIPT')).toBe('AR receipt');
-    expect(sourceLabel('FX_REVALUATION')).toBe('FX revaluation');
-    expect(sourceLabel('YEAR_END_CLOSE')).toBe('Year end close');
-    expect(sourceLabel('DEPRECIATION')).toBe('Depreciation');
+    expect(sourceLabel('AR_RECEIPT')).toBe('Customer receipt');
+    expect(sourceLabel('CASH_TRANSFER', 'ar')).toBe('تحويل بين الحسابات');
+    expect(sourceLabel('PAYROLL_REMITTANCE', 'ar')).toBe('سداد اقتطاعات الرواتب');
+    expect(sourceLabel('SOMETHING_NEW')).toBe('Something new');
   });
 
   it('quotes CSV cells that need it', () => {
