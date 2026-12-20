@@ -86,7 +86,12 @@ export type InvoiceDetail = Invoice & {
   /** A customer invoice made from a recurring invoice: which, and for which date. */
   recurringInvoice?: { id: string; code: string; name: string; date: string };
   settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' }>;
+  /** A customer invoice's latest email to the customer (null: never emailed; older APIs leave it out). */
+  email?: InvoiceEmail | null;
 };
+
+/** An invoice emailed to the customer: to whom, when, by whom, in which language, and how that email stands (PENDING, SENT, FAILED, CANCELLED). */
+export type InvoiceEmail = { to: string; at: string; by: { id: string; name: string }; language: 'en' | 'ar'; status: string | null };
 
 export type Settlement = {
   id: string;
@@ -247,6 +252,21 @@ export async function listOpenInvoices(
 
 export async function getInvoice(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch): Promise<InvoiceDetail> {
   return getJson(`${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}`, token, 'Unable to load the invoice', fetcher);
+}
+
+/** Emails a posted customer invoice to the customer's address, in English or Arabic. */
+export async function emailInvoice(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
+  return postJson(`${base(entityId)}/ar-invoices/${encodeURIComponent(id)}/email`, token, { language }, 'Unable to email the invoice', fetcher);
+}
+
+/**
+ * Whether a customer invoice can be emailed now: 'draft' (not posted), 'noAddress' (the customer
+ * has no email), 'pending' (an email is waiting to go), or 'ready' (also after an earlier one went).
+ */
+export function invoiceEmailState(invoice: Pick<InvoiceDetail, 'status' | 'email'>, customerEmail: string | null | undefined): 'draft' | 'noAddress' | 'pending' | 'ready' {
+  if (invoice.status === 'DRAFT') return 'draft';
+  if (invoice.email?.status === 'PENDING') return 'pending';
+  return customerEmail?.trim() ? 'ready' : 'noAddress';
 }
 
 export async function listSettlements(

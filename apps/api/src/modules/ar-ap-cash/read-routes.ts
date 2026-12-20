@@ -3,6 +3,7 @@ import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { invoiceEmailState } from './invoice-emails.js';
 import { parseRequest } from '../../utils/request-validation.js';
 
 /**
@@ -277,8 +278,11 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
            WHERE o.invoice_id = $1 AND o.outcome = 'CREATED' AND r.kind = $2 LIMIT 1`,
           [id, kind.toUpperCase()]
         )).rows[0];
+        // A customer invoice's latest email to the customer.
+        const email = kind === 'ar' ? await invoiceEmailState(fastify.pg, id) : null;
         return {
           ...invoiceOut(found.rows[0]),
+          ...(kind === 'ar' ? { email } : {}),
           ...(recurring ? { recurringInvoice: { id: recurring.id, code: recurring.code, name: recurring.name, date: recurring.date } } : {}),
           lines: lines.map((l: any) => ({
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),

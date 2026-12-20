@@ -22,6 +22,7 @@ import {
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { getOrder, invoiceFromOrder } from '../lib/orders';
 import { invoicePrintHref } from '../lib/invoice-print';
+import { emailStatusKey } from '../lib/payment-reminders';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
@@ -470,6 +471,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.invoiceDate, due: selected.dueDate })}</dd>
               <dt>{tr('inv.total')}</dt><dd>{tr('inv.totalValue', { amount: formatAmount(selected.total), currency: selected.currency, tax: formatAmount(selected.taxAmount) })}</dd>
               <dt>{tr('inv.stillOwed')}</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
+              {selected.email && (
+                <>
+                  <dt>{tr('inv.emailed')}</dt>
+                  <dd>{tr('print.mail.state', { email: selected.email.to, date: selected.email.at.slice(0, 10), name: selected.email.by.name, status: tr(emailStatusKey(selected.email.status)) })}</dd>
+                </>
+              )}
               {selected.currency !== baseCurrency && (
                 <>
                   <dt>{tr('inv.rate')}</dt>

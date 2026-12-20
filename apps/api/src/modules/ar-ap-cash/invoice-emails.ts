@@ -1,0 +1,114 @@
+/**
+ * Emailing a posted customer invoice to the customer's address (no other), in
+ * English or Arabic, through the email outbox as kind 'customer_invoice'
+ * (text in invoice-email.ts). The invoice keeps its latest email; it may be
+ * sent again once that email is no longer waiting to go.
+ */
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
+import { requireAnyPermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { invoiceEmail } from './invoice-email.js';
+
+/** Whoever makes or posts customer invoices may email them. */
+export const INVOICE_EMAIL_PERMISSIONS = ['ar.invoice.create', 'ar.invoice.approve'];
+
+const Person = z.object({ id: z.guid(), name: z.string() });
+export const InvoiceEmailSchema = z.object({
+  to: z.string(), at: z.string(), by: Person, language: z.enum(['en', 'ar']),
+  /** The outbox status: PENDING, SENT, FAILED or CANCELLED (null once the message is gone). */
+  status: z.string().nullable(),
+});
+export type InvoiceEmailState = z.infer<typeof InvoiceEmailSchema>;
+
+type Query = (sql: string, params: unknown[]) => Promise<{ rows: any[] }>;
+
+/** The latest email of a customer invoice, or null when it was never emailed. */
+export async function invoiceEmailState(pg: { query: Query }, invoiceId: string): Promise<InvoiceEmailState | null> {
+  const row = (await pg.query(
+    `SELECT i.emailed_to, i.emailed_at, i.emailed_by, i.email_language, m.status,
+            COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) AS by_name
+     FROM ar_invoice i
+     LEFT JOIN "user" u ON u.id = i.emailed_by
+     LEFT JOIN email_message m ON m.id = i.email_message_id
+     WHERE i.id = $1 AND i.emailed_to IS NOT NULL`,
+    [invoiceId]
+  )).rows[0];
+  if (!row) return null;
+  return {
+    to: row.emailed_to, at: new Date(row.emailed_at).toISOString(), by: { id: row.emailed_by, name: row.by_name ?? '' },
+    language: row.email_language ?? 'en', status: row.status ?? null,
+  };
+}
+
+const Params = z.object({ entityId: z.guid(), id: z.guid() });
+const Body = z.object({ language: z.enum(['en', 'ar']).default('en') });
+
+export async function invoiceEmailRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  const user = (request: FastifyRequest) => request.tenantContext as { tenantId: string; userId: string };
+
+  fastify.post('/entities/:entityId/ar-invoices/:id/email', {
+    schema: {
+      params: Params, body: Body,
+      response: { 200: InvoiceEmailSchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema },
+      tags: ['Accounts Receivable'], security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requireAnyPermission(...INVOICE_EMAIL_PERMISSIONS)],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const { tenantId, userId } = user(request);
+    const language = request.body.language;
+    const refused = await fastify.pg.transaction(async () => {
+      await lockIdempotencyKey(fastify.pg, 'ar_invoice_email', entityId, id);
+      const inv = (await fastify.pg.query(
+        `SELECT i.id, i.invoice_number, i.invoice_date::text AS invoice_date, i.due_date::text AS due_date, i.currency, i.status,
+                i.subtotal::text AS subtotal, i.tax_amount::text AS tax_amount, i.total_amount::text AS total_amount, i.paid_amount::text AS paid_amount,
+                c.name, c.name_ar, c.email
+         FROM ar_invoice i JOIN customer c ON c.id = i.customer_id
+         WHERE i.id = $1 AND i.legal_entity_id = $2`,
+        [id, entityId]
+      )).rows[0];
+      if (!inv) return { status: 404 as const, body: refusal('invoice_not_found', 'Invoice not found') };
+      if (inv.status === 'DRAFT') {
+        return { status: 409 as const, body: refusal('invoice_email_draft', `Invoice ${inv.invoice_number} is a draft: only a posted invoice is emailed`, { invoice: inv.invoice_number }) };
+      }
+      const last = await invoiceEmailState(fastify.pg, id);
+      if (last?.status === 'PENDING') {
+        return { status: 409 as const, body: refusal('invoice_email_pending', `Invoice ${inv.invoice_number} is already on its way to ${last.to}`, { invoice: inv.invoice_number, email: last.to }) };
+      }
+      const to = String(inv.email ?? '').trim();
+      if (!to) return { status: 400 as const, body: refusal('customer_no_email', `${inv.name} has no email address: add one on the customer first`, { name: inv.name }) };
+      const seller = (await fastify.pg.query(
+        "SELECT COALESCE(NULLIF(legal_name, ''), name) AS name, NULLIF(tax_id, '') AS tax_id FROM legal_entity WHERE id = $1", [entityId]
+      )).rows[0] as { name: string; tax_id: string | null };
+      const lines = (await fastify.pg.query(
+        `SELECT description, quantity::text AS quantity, unit_price::text AS unit_price, tax_amount::text AS tax_amount, line_total::text AS line_total
+         FROM ar_invoice_line WHERE invoice_id = $1 ORDER BY line_number`,
+        [id]
+      )).rows;
+      const email = invoiceEmail({
+        language, seller: { name: seller.name, taxId: seller.tax_id }, customer: { name: inv.name, nameAr: inv.name_ar },
+        invoice: {
+          number: inv.invoice_number, date: inv.invoice_date, dueDate: inv.due_date, currency: String(inv.currency).trim(),
+          subtotal: inv.subtotal, tax: inv.tax_amount, total: inv.total_amount, paid: inv.paid_amount,
+        },
+        lines: lines.map((l: any) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, taxAmount: l.tax_amount, lineTotal: l.line_total })),
+      });
+      const message = await fastify.pg.query(
+        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'customer_invoice', $3, $4, $5) RETURNING id`,
+        [tenantId, userId, to, email.subject, email.text]
+      );
+      await fastify.pg.query(
+        'UPDATE ar_invoice SET email_message_id = $2, emailed_to = $3, emailed_at = now(), emailed_by = $4, email_language = $5 WHERE id = $1',
+        [id, message.rows[0].id, to, userId, language]
+      );
+      return null;
+    });
+    if (refused) return reply.code(refused.status).send(refused.body);
+    return (await invoiceEmailState(fastify.pg, id))!;
+  });
+}

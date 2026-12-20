@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  emailInvoice, invoiceEmailState,
   MissingRateError, MissingRealizedAccountsError, autoAllocate, canPostInvoice, createSettlement, deleteInvoice, functionalTotal,
   invoiceEditForm, invoiceFormProblem, isEditableInvoice, listUnmatchedReceipts, matchLineToReceipt, updateInvoice,
   invoiceRequest, invoiceTotals, listInvoices, listOpenInvoices, listSettlements, newInvoiceForm, newSettlementForm, noRate, postInvoice,
@@ -309,5 +310,28 @@ describe('cash account activity', () => {
     ]);
     fetcher.mockImplementationOnce(async () => reply(400, { code: 'activity_dates_reversed', error: 'x' }));
     await expect(cashAccountActivity('tok', 'e1', 'b 1', { from: '2026-12-31', to: '2026-12-01' }, fetcher)).rejects.toMatchObject({ code: 'activity_dates_reversed' });
+  });
+});
+
+describe('emailing a customer invoice', () => {
+  const sent = (status: string) => ({ to: 'a@example.test', at: '2026-12-20T09:00:00Z', by: { id: 'u', name: 'Clerk' }, language: 'en' as const, status });
+
+  it('can be sent once posted, to a customer with an address, while no email is waiting to go', () => {
+    expect(invoiceEmailState({ status: 'DRAFT' }, 'a@example.test')).toBe('draft');
+    expect(invoiceEmailState({ status: 'POSTED', email: null }, ' ')).toBe('noAddress');
+    expect(invoiceEmailState({ status: 'POSTED' }, 'a@example.test')).toBe('ready');
+    expect(invoiceEmailState({ status: 'PAID', email: sent('PENDING') }, 'a@example.test')).toBe('pending');
+    expect(invoiceEmailState({ status: 'POSTED', email: sent('SENT') }, 'a@example.test')).toBe('ready');
+    expect(invoiceEmailState({ status: 'POSTED', email: sent('FAILED') }, null)).toBe('noAddress');
+  });
+
+  it('asks the API to email it in the language chosen', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(sent('PENDING')), { status: 200 }));
+    const email = await emailInvoice('tok', 'e 1', 'i/1', 'ar', fetcher as unknown as typeof fetch);
+    expect(email.status).toBe('PENDING');
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(url).toBe('/api/v1/entities/e%201/ar-invoices/i%2F1/email');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ language: 'ar' });
   });
 });
