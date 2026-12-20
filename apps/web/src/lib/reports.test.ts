@@ -37,10 +37,12 @@ describe('report options', () => {
     expect(reportQuery('cash-flow', options({ mode: 'CUSTOM', fromDate: '2026-01-01', toDate: '2026-06-30' })))
       .toBe('fromDate=2026-01-01&toDate=2026-06-30');
     // Branches and dimensions narrow the trial balance and the P&L only.
-    const tagged = { branchId: 'b1', departmentId: '', costCenterId: 'c1', profitCenterId: '' };
+    const tagged = { branchId: 'b1', departmentId: '', costCenterId: 'c1', profitCenterId: '', projectId: '' };
     expect(reportQuery('trial-balance', options({ dimensions: tagged }))).toBe('periodId=p&branchId=b1&costCenterId=c1');
     expect(reportQuery('profit-and-loss', options({ dimensions: tagged }))).toBe('periodId=p&branchId=b1&costCenterId=c1');
     expect(reportQuery('balance-sheet', options({ date: '2026-12-31', dimensions: tagged }))).toBe('accountingDate=2026-12-31');
+    // A project narrows them the same way.
+    expect(reportQuery('profit-and-loss', options({ dimensions: { ...tagged, branchId: '', costCenterId: '', projectId: 'p1' } }))).toBe('periodId=p&projectId=p1');
     expect(narrowed(options({ dimensions: tagged }))).toBe(true);
     expect(narrowed(options())).toBe(false);
     // The general ledger: the trial balance's window, an account range and the same dimensions.
@@ -250,7 +252,7 @@ describe('report requests', () => {
     const fetcher = vi.fn().mockImplementation(async () => reply(200, { lines: [] }));
     await fetchAccountLines('tok', 'ent', 'acc', { periodId: 'p', date: '2026-12-09' }, 100, fetcher);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/ent/reports/trial-balance/accounts/acc/lines?periodId=p&accountingDate=2026-12-09&limit=100&offset=100');
-    await fetchAccountLines('tok', 'ent', 'acc', { periodId: 'p', date: '', dimensions: { branchId: '', departmentId: 'd1', costCenterId: '', profitCenterId: '' } }, 0, fetcher);
+    await fetchAccountLines('tok', 'ent', 'acc', { periodId: 'p', date: '', dimensions: { branchId: '', departmentId: 'd1', costCenterId: '', profitCenterId: '', projectId: '' } }, 0, fetcher);
     expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/ent/reports/trial-balance/accounts/acc/lines?periodId=p&departmentId=d1&limit=100');
   });
 });

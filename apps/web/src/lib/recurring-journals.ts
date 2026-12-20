@@ -125,7 +125,7 @@ export function templateForm(t: RecurringJournal, functionalCurrency: string): J
       debitTxn: l.debitTxn ?? null, creditTxn: l.creditTxn ?? null,
       debitFunc: l.debitFunc ?? null, creditFunc: l.creditFunc ?? null,
       currency: l.currency, exchangeRate: String(l.exchangeRate), description: l.description,
-      branchId: l.branchId ?? null, departmentId: l.departmentId ?? null, costCenterId: l.costCenterId ?? null, profitCenterId: l.profitCenterId ?? null,
+      branchId: l.branchId ?? null, departmentId: l.departmentId ?? null, costCenterId: l.costCenterId ?? null, profitCenterId: l.profitCenterId ?? null, projectId: l.projectId ?? null,
     })),
   } as unknown as Journal;
   return journalForm(pseudo);

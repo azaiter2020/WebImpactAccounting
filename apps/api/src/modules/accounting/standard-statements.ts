@@ -30,7 +30,7 @@ export type StatementWindow = { fromDate?: string; toDate: string };
 export interface StandardOptions {
   periodId?: string; accountingDate?: string; yearToDate?: boolean; fromDate?: string; toDate?: string;
   currency?: string; compareTo?: Comparison;
-  branchId?: string; departmentId?: string; costCenterId?: string; profitCenterId?: string;
+  branchId?: string; departmentId?: string; costCenterId?: string; profitCenterId?: string; projectId?: string;
 }
 export interface PreparedStandard {
   baseCurrency: string;

@@ -8,7 +8,7 @@
 import { ApiError, readApiError } from './api-error';
 import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
-import { itemLabel, type StructureKind, type TagLists } from './structure';
+import { itemLabel, type TagKind, type TagLists } from './structure';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
@@ -75,6 +75,7 @@ export type JournalLine = {
   departmentId?: string | null;
   costCenterId?: string | null;
   profitCenterId?: string | null;
+  projectId?: string | null;
 };
 
 export type Journal = {
@@ -304,15 +305,16 @@ export const LINE_DIMENSIONS = [
   { field: 'departmentId', kind: 'departments' },
   { field: 'costCenterId', kind: 'cost_centers' },
   { field: 'profitCenterId', kind: 'profit_centers' },
-] as const satisfies ReadonlyArray<{ field: string; kind: StructureKind }>;
+  { field: 'projectId', kind: 'projects' },
+] as const satisfies ReadonlyArray<{ field: string; kind: TagKind }>;
 export type DimensionField = (typeof LINE_DIMENSIONS)[number]['field'];
 /** A line's dimensions as chosen: an id, or '' for none. */
 export type LineDimensions = Record<DimensionField, string>;
-export const noDimensions = (): LineDimensions => ({ branchId: '', departmentId: '', costCenterId: '', profitCenterId: '' });
+export const noDimensions = (): LineDimensions => ({ branchId: '', departmentId: '', costCenterId: '', profitCenterId: '', projectId: '' });
 
 /** The dimensions a stored line carries, as the form holds them. */
 export function lineDimensions(line: Pick<JournalLine, DimensionField>): LineDimensions {
-  return { branchId: line.branchId ?? '', departmentId: line.departmentId ?? '', costCenterId: line.costCenterId ?? '', profitCenterId: line.profitCenterId ?? '' };
+  return { branchId: line.branchId ?? '', departmentId: line.departmentId ?? '', costCenterId: line.costCenterId ?? '', profitCenterId: line.profitCenterId ?? '', projectId: line.projectId ?? '' };
 }
 
 /**
@@ -320,7 +322,7 @@ export function lineDimensions(line: Pick<JournalLine, DimensionField>): LineDim
  * from the lists (… for one not loaded). `label` names a kind, e.g. t(`jr.dim.${kind}`).
  */
 export function describeTags(
-  tags: Partial<Record<DimensionField, string | null | undefined>>, lists: TagLists | null, locale: Locale, label: (kind: StructureKind) => string,
+  tags: Partial<Record<DimensionField, string | null | undefined>>, lists: TagLists | null, locale: Locale, label: (kind: TagKind) => string,
 ): string {
   return LINE_DIMENSIONS.flatMap(({ field, kind }) => {
     const id = tags[field];
@@ -357,6 +359,7 @@ export type JournalRequest = {
     departmentId?: string;
     costCenterId?: string;
     profitCenterId?: string;
+    projectId?: string;
   }>;
 };
 

@@ -19,19 +19,20 @@ describe('dimensionConditions', () => {
   });
 });
 
-describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department or centre', () => {
+describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department, centre or project', () => {
   let app: FastifyInstance;
   let data: TestData;
   let T: TestTenant;
   let token: string;
   let foreignBranch: string;
+  let foreignProject: string;
   const accounts: Record<string, string> = {};
   const dims: Record<string, string> = {};
 
   // December, all posted:
   //   rent 100 (branch B1, department TRS, which sits under FIN) / cash
-  //   rent  40 (department FIN, cost centre CC1)                  / cash
-  //   cash 500 / sales 500 (branch B1 on the sales line)
+  //   rent  40 (department FIN, cost centre CC1, project P1)      / cash
+  //   cash 500 / sales 500 (branch B1 and project P1 on the sales line)
   beforeAll(async () => {
     app = await startApp();
     data = new TestData();
@@ -40,6 +41,9 @@ describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department o
     token = (await login(app, (await data.user('rdim-user', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
     foreignBranch = (await data.owner.query(
       `INSERT INTO branch (legal_entity_id, name) VALUES ($1, 'Elsewhere') RETURNING id`, [other.entityId]
+    )).rows[0].id;
+    foreignProject = (await data.owner.query(
+      `INSERT INTO project (legal_entity_id, code, name) VALUES ($1, 'X1', 'Elsewhere') RETURNING id`, [other.entityId]
     )).rows[0].id;
 
     const coa = (await data.owner.query(
@@ -56,11 +60,12 @@ describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department o
     dims['B1'] = await insert(`INSERT INTO branch (legal_entity_id, name) VALUES ($1, 'B1') RETURNING id`, [T.entityId]);
     dims['FIN'] = await insert(`INSERT INTO department (legal_entity_id, name, code) VALUES ($1, 'Finance', 'FIN') RETURNING id`, [T.entityId]);
     dims['TRS'] = await insert(`INSERT INTO department (legal_entity_id, name, code, parent_id) VALUES ($1, 'Treasury', 'TRS', $2) RETURNING id`, [T.entityId, dims['FIN']]);
+    dims['P1'] = await insert(`INSERT INTO project (legal_entity_id, code, name) VALUES ($1, 'P1', 'Fit-out') RETURNING id`, [T.entityId]);
     dims['CC1'] = await insert(`INSERT INTO cost_center (legal_entity_id, name, code) VALUES ($1, 'Desk', 'CC1') RETURNING id`, [T.entityId]);
 
     await journal('6000', '1000', 100, { branch_id: dims['B1']!, department_id: dims['TRS']! });
-    await journal('6000', '1000', 40, { department_id: dims['FIN']!, cost_center_id: dims['CC1']! });
-    await journal('1000', '4000', 500, {}, { branch_id: dims['B1']! });
+    await journal('6000', '1000', 40, { department_id: dims['FIN']!, cost_center_id: dims['CC1']!, project_id: dims['P1']! });
+    await journal('1000', '4000', 500, {}, { branch_id: dims['B1']!, project_id: dims['P1']! });
   });
 
   afterAll(async () => {
@@ -129,6 +134,16 @@ describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department o
     expect((await get(`profit-and-loss?periodId=${T.periodId}`)).body.netProfit).toBe(360);
   });
 
+  it("narrows to a project: its income and costs make its profit", async () => {
+    const project = await get(`profit-and-loss?periodId=${T.periodId}&projectId=${dims['P1']}`);
+    expect(project.status).toBe(200);
+    expect(project.body.netProfit).toBe(460);
+    expect(period((await get(`trial-balance?periodId=${T.periodId}&projectId=${dims['P1']}`)).body)).toEqual({ 4000: [0, 500], 6000: [40, 0] });
+    const ledger = await get(`general-ledger?periodId=${T.periodId}&projectId=${dims['P1']}`);
+    expect(ledger.body.lineCount).toBe(2);
+    expect((await get(`balance-sheet?periodId=${T.periodId}&projectId=${dims['P1']}`)).status).toBe(400);
+  });
+
   it('refuses to narrow the statements that must cover the whole company', async () => {
     for (const path of ['balance-sheet', 'cash-flow', 'changes-in-equity']) {
       const res = await get(`${path}?periodId=${T.periodId}&branchId=${dims['B1']}`);
@@ -142,6 +157,7 @@ describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department o
       const res = await get(`${path}?periodId=${T.periodId}&branchId=${foreignBranch}`);
       expect(res.status, path).toBe(400);
       expect(res.body.error).toMatch(/not one of this company's/);
+      expect((await get(`${path}?periodId=${T.periodId}&projectId=${foreignProject}`)).status, path).toBe(400);
     }
   });
 });

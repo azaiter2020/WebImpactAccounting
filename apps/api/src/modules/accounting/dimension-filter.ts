@@ -3,7 +3,7 @@ import { foreignRecordProblem, type CompanyRecordKind } from '../../services/com
 
 /**
  * Narrowing a report to the journal lines tagged with a branch, department,
- * cost centre or profit centre. Several together must all match. A
+ * cost centre, profit centre or project. Several together must all match. A
  * department takes in the departments under it.
  */
 export const DimensionFilterShape = {
@@ -11,15 +11,17 @@ export const DimensionFilterShape = {
   departmentId: z.string().uuid().optional(),
   costCenterId: z.string().uuid().optional(),
   profitCenterId: z.string().uuid().optional(),
+  projectId: z.string().uuid().optional(),
 };
 
-export type DimensionFilter = { branchId?: string | undefined; departmentId?: string | undefined; costCenterId?: string | undefined; profitCenterId?: string | undefined };
+export type DimensionFilter = { branchId?: string | undefined; departmentId?: string | undefined; costCenterId?: string | undefined; profitCenterId?: string | undefined; projectId?: string | undefined };
 
 const KINDS: Array<[keyof DimensionFilter, CompanyRecordKind, string]> = [
   ['branchId', 'branch', 'branch_id'],
   ['departmentId', 'department', 'department_id'],
   ['costCenterId', 'costCenter', 'cost_center_id'],
   ['profitCenterId', 'profitCenter', 'profit_center_id'],
+  ['projectId', 'project', 'project_id'],
 ];
 
 /** Only the dimensions given (the query object carries other options too). */

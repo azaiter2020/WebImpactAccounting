@@ -110,7 +110,9 @@ export function activeChoices(items: StructureItem[], current: string): Structur
 }
 
 /** The company's branches and dimensions, by kind; a kind the user may not read, or that failed to load, is left out. */
-export type TagLists = Partial<Record<StructureKind, StructureItem[]>>;
+/** What a journal line can be tagged with: the company structure, and projects. */
+export type TagKind = StructureKind | 'projects';
+export type TagLists = Partial<Record<TagKind, StructureItem[]>>;
 
 export async function loadTagLists(token: string, entityId: string, access: Access | null, fetcher: Fetch = fetch): Promise<TagLists> {
   const lists = await Promise.all(STRUCTURE_KINDS.map(async (kind) => {
@@ -121,7 +123,8 @@ export async function loadTagLists(token: string, entityId: string, access: Acce
       return null;
     }
   }));
-  return Object.fromEntries(lists.filter((l) => l !== null));
+  const projects = can(access, 'readProjects') ? await listProjectTags(token, entityId, fetcher).catch(() => null) : null;
+  return Object.fromEntries([...lists, projects && (['projects', projects] as const)].filter((l) => l !== null));
 }
 
 /** An item as a picker or report shows it: its code (if any) and name. */
@@ -139,6 +142,14 @@ type Raw = { id: string; name: string; nameAr: string | null; code?: string | nu
 const item = (r: Raw): StructureItem => ({
   id: r.id, name: r.name, nameAr: r.nameAr, code: r.code ?? null, departmentId: r.departmentId ?? null, isActive: r.isActive,
 });
+
+/** The company's projects as tags: open ones can be chosen, closed ones still named on old lines. */
+export async function listProjectTags(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<StructureItem[]> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/project-costs`, { headers: headers(token) });
+  if (!response.ok) throw await failure(response, 'The projects could not be loaded');
+  const body = await response.json() as { projects: Array<{ id: string; code: string | null; name: string; name_ar: string | null; status: string }> };
+  return body.projects.map((p) => ({ id: p.id, name: p.name, nameAr: p.name_ar, code: p.code, departmentId: null, isActive: p.status === 'ACTIVE' }));
+}
 
 export async function listStructure(token: string | null, entityId: string, kind: StructureKind, fetcher: Fetch = fetch): Promise<StructureItem[]> {
   const response = await fetcher(base(entityId, kind), { headers: headers(token) });

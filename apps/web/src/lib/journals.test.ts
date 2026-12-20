@@ -246,17 +246,17 @@ describe('the journal form', () => {
   });
 
   it('keeps a line\'s branch and dimensions through editing, and sends only the ones chosen', () => {
-    const tagged = journal({ lines: [{ ...journal().lines[0]!, branchId: 'br1', costCenterId: 'cc1', departmentId: null }, journal().lines[1]!] });
+    const tagged = journal({ lines: [{ ...journal().lines[0]!, branchId: 'br1', costCenterId: 'cc1', departmentId: null, projectId: 'p1' }, journal().lines[1]!] });
     expect(hasDimensions(tagged.lines)).toBe(true);
     expect(hasDimensions(journal().lines)).toBe(false);
     const lists = { branches: [{ id: 'br1', name: 'Beirut', nameAr: 'بيروت', code: null, departmentId: null, isActive: true }] };
-    expect(describeTags(tagged.lines[0]!, lists, 'en', (k) => k)).toBe('branches: Beirut · cost_centers: …');
+    expect(describeTags(tagged.lines[0]!, lists, 'en', (k) => k)).toBe('branches: Beirut · cost_centers: … · projects: …');
     expect(describeTags({ branchId: 'br1' }, lists, 'ar', (k) => k)).toBe('branches: بيروت');
     const f = journalForm(tagged);
-    expect(f.lines[0]!.dimensions).toEqual({ branchId: 'br1', departmentId: '', costCenterId: 'cc1', profitCenterId: '' });
+    expect(f.lines[0]!.dimensions).toEqual({ branchId: 'br1', departmentId: '', costCenterId: 'cc1', profitCenterId: '', projectId: 'p1' });
     f.lines[1]!.dimensions.profitCenterId = 'pc1';
     const lines = journalRequest(f, 'USD').lines;
-    expect(lines[0]).toMatchObject({ branchId: 'br1', costCenterId: 'cc1' });
+    expect(lines[0]).toMatchObject({ branchId: 'br1', costCenterId: 'cc1', projectId: 'p1' });
     expect(lines[0]).not.toHaveProperty('departmentId');
     expect(lines[1]).toEqual({ accountId: 'a2', creditFunc: '1250.5', currency: 'USD', exchangeRate: '1', description: 'Paid', profitCenterId: 'pc1' });
   });

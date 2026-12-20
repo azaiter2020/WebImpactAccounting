@@ -3,6 +3,8 @@ import {
   activeChoices, changedFields, createBody, departmentAndBelow, departmentChoices, emptyStructureForm, formFromItem, listStructure, sortItems,
   structureFormProblem, updateStructureItem, type StructureItem,
 } from './structure';
+import { listProjectTags, loadTagLists } from './structure';
+import { describeTags } from './journals';
 
 const dept = (id: string, parent: string | null, isActive = true, code: string | null = id.toUpperCase()): StructureItem =>
   ({ id, name: `Dept ${id}`, nameAr: null, code, departmentId: parent, isActive });
@@ -69,5 +71,27 @@ describe('company structure', () => {
     expect(fetcher.mock.calls[2]).toEqual(['/api/v1/entities/e1/cost_centers/c1', {
       method: 'PATCH', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' }, body: '{"code":"CC-2"}',
     }]);
+  });
+});
+
+describe('projects as line tags', () => {
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  const projects = { projects: [
+    { id: 'p1', code: 'P1', name: 'Fit-out', name_ar: 'تجهيز', status: 'ACTIVE' },
+    { id: 'p2', code: 'P2', name: 'Old job', name_ar: null, status: 'CLOSED' },
+  ] };
+
+  it('lists open projects as choosable and closed ones as retired', async () => {
+    const fetcher = vi.fn().mockResolvedValue(reply(projects));
+    const tags = await listProjectTags('tok', 'ent', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/ent/project-costs', expect.anything());
+    expect(tags.map((p) => [p.id, p.isActive])).toEqual([['p1', true], ['p2', false]]);
+    expect(describeTags({ projectId: 'p1' }, { projects: tags }, 'ar', (k) => k)).toBe('projects: P1 تجهيز');
+  });
+
+  it('loads projects only for someone who may read them', async () => {
+    const fetcher = vi.fn().mockImplementation(async (url: string) => reply(url.endsWith('/project-costs') ? projects : { items: [], branches: [] }));
+    expect(Object.keys(await loadTagLists('tok', 'ent', { roles: [], permissions: ['projects.project.read'] }, fetcher))).toEqual(['projects']);
+    expect(await loadTagLists('tok', 'ent', { roles: [], permissions: [] }, fetcher)).toEqual({});
   });
 });
