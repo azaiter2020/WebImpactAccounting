@@ -23,6 +23,7 @@ import { salesProcurementInventoryRoutes } from './modules/sales-procurement-inv
 import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-projects/routes.js';
 import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
+import { emailOutboxRoutes } from './modules/notifications/email-outbox.js';
 import { attachmentRoutes } from './modules/attachments/routes.js';
 import { authenticateToken } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
@@ -259,6 +260,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });
   await fastify.register(consolidationReportingIntegrationsRoutes, { prefix: '/api/v1' });
   await fastify.register(notificationRoutes, { prefix: '/api/v1' });
+  await fastify.register(emailOutboxRoutes, { prefix: '/api/v1' });
   await fastify.register(attachmentRoutes, { prefix: '/api/v1' });
 
   // 404 handler
