@@ -59,6 +59,8 @@ export type Invoice = {
   /** Who last edited the draft (they can't post it either), and when. */
   lastEditedBy?: string | null;
   lastEditedAt?: string | null;
+  /** A customer invoice posted over the customer's credit limit: who allowed it and the figures then (company currency). */
+  creditOverride?: { by: string; at: string; currency: string; limit: string; owed: string; invoice: string; after: string; over: string };
 };
 
 export type InvoiceDetail = Invoice & {
@@ -300,10 +302,21 @@ export async function deleteInvoice(token: string, entityId: string, kind: Kind,
 }
 
 /** Posts (approves) an invoice; `rate` when the invoice has none yet. */
-export async function postInvoice(token: string, entityId: string, kind: Kind, id: string, rate: StatedRate = {}, fetcher: Fetch = fetch) {
+/** Posts a draft invoice; `overrideCreditLimit` posts a customer invoice over the customer's credit limit (ar.credit.override). */
+export async function postInvoice(
+  token: string, entityId: string, kind: Kind, id: string, rate: StatedRate = {}, fetcher: Fetch = fetch, options: { overrideCreditLimit?: boolean } = {},
+) {
   return postJson<{ id: string; status: string; journalId: string; exchangeRate: string }>(
-    `${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}/post`, token, rate, 'Unable to post the invoice', fetcher,
+    `${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}/post`, token,
+    { ...rate, ...(options.overrideCreditLimit ? { overrideCreditLimit: true } : {}) }, 'Unable to post the invoice', fetcher,
   );
+}
+
+/** What a customer owes on posted documents against their credit limit, in the company's currency (limit null: none). */
+export type CreditPosition = { currency: string; limit: string | null; owed: string; available: string | null };
+
+export async function getCustomerCredit(token: string, entityId: string, customerId: string, fetcher: Fetch = fetch): Promise<CreditPosition> {
+  return getJson(`${base(entityId)}/customers/${encodeURIComponent(customerId)}/credit`, token, 'Unable to load the customer’s credit', fetcher);
 }
 
 export async function createSettlement(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {

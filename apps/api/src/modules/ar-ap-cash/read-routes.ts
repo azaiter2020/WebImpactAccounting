@@ -66,6 +66,8 @@ function invoiceOut(row: any) {
     createdAt: new Date(row.created_at).toISOString(),
     lastEditedBy: row.last_edited_by ?? null,
     lastEditedAt: row.last_edited_at ? new Date(row.last_edited_at).toISOString() : null,
+    /** A customer invoice posted over the customer's credit limit: who said so, and the figures then. */
+    ...(row.credit_override ? { creditOverride: row.credit_override } : {}),
   };
 }
 

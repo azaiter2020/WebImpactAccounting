@@ -246,7 +246,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                 {accounts.length === 0 && <span className="warning-text">{t(`party.${kind}.noAccounts`)}</span>}
               </div>
               <div className="field"><label htmlFor="party-terms">{t('party.terms')}</label><input id="party-terms" inputMode="numeric" value={form.paymentTermDays} onChange={(e) => change('paymentTermDays', e.target.value)} /></div>
-              <div className="field"><label htmlFor="party-extra">{t(`party.${kind}.extra`)}</label><input id="party-extra" inputMode="decimal" value={form.extra} onChange={(e) => change('extra', e.target.value)} /></div>
+              <div className="field"><label htmlFor="party-extra">{t(`party.${kind}.extra`)}</label><input id="party-extra" inputMode="decimal" value={form.extra} onChange={(e) => change('extra', e.target.value)} />{kind === 'ar' && <span className="muted">{t('credit.limitHint')}</span>}</div>
               {editing.record && (
                 <div className="field">
                   <label htmlFor="party-active">

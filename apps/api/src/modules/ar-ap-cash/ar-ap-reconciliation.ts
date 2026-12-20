@@ -59,18 +59,14 @@ const SIDES = {
   },
 } as const;
 
-async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 'ap'): Promise<ReconciliationSide> {
+/**
+ * What each posted document dated on or before $2 leaves on a party's control account ($1 the
+ * company), in the company's currency: rows (party_id, amount), receivables as debits and payables as credits.
+ * Summed per party it is what the party owes (is owed); see the note at the top.
+ */
+export function partyMovementsSql(kind: 'ar' | 'ap'): string {
   const s = SIDES[kind];
-  const accounts = (await db.query(
-    `SELECT a.id, a.code, a.name_en FROM account a
-     WHERE a.id IN (SELECT account_id FROM ${s.party} WHERE legal_entity_id = $1 AND account_id IS NOT NULL)
-     ORDER BY a.code`,
-    [entityId]
-  )).rows as Array<{ id: string; code: string; name_en: string }>;
-  const ids = accounts.map((a) => a.id);
-
-  const subledger = (await db.query(
-    `SELECT p.account_id, SUM(x.amount)::text AS amount FROM (
+  return `
        SELECT i.${s.partyColumn} AS party_id,
               COALESCE(i.total_func, ROUND(i.total_amount * COALESCE(i.exchange_rate, 1), 4)) AS amount
        FROM ${s.invoice} i
@@ -93,7 +89,31 @@ async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 
        -- A refund puts the credit it pays back (at the rate it was left on the account at) back on the account.
        SELECT r.${s.partyColumn}, r.credit_func
        FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
-       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date
+       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date`;
+}
+
+/** What a customer owes (ar) or a supplier is owed (ap) on posted documents, in the company's currency. */
+export async function partyBalance(db: Queryable, entityId: string, kind: 'ar' | 'ap', partyId: string, asOf = '9999-12-31'): Promise<string> {
+  const row = (await db.query(
+    `SELECT COALESCE(SUM(x.amount), 0)::text AS amount FROM (${partyMovementsSql(kind)}) x WHERE x.party_id = $3`,
+    [entityId, asOf, partyId]
+  )).rows[0] as { amount: string } | undefined;
+  return Money.toString(Money.fromString(row?.amount ?? '0'));
+}
+
+async function side(db: Queryable, entityId: string, asOf: string, kind: 'ar' | 'ap'): Promise<ReconciliationSide> {
+  const s = SIDES[kind];
+  const accounts = (await db.query(
+    `SELECT a.id, a.code, a.name_en FROM account a
+     WHERE a.id IN (SELECT account_id FROM ${s.party} WHERE legal_entity_id = $1 AND account_id IS NOT NULL)
+     ORDER BY a.code`,
+    [entityId]
+  )).rows as Array<{ id: string; code: string; name_en: string }>;
+  const ids = accounts.map((a) => a.id);
+
+  const subledger = (await db.query(
+    `SELECT p.account_id, SUM(x.amount)::text AS amount FROM (
+${partyMovementsSql(kind)}
      ) x JOIN ${s.party} p ON p.id = x.party_id
      WHERE p.account_id IS NOT NULL
      GROUP BY p.account_id`,

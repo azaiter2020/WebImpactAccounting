@@ -11,10 +11,10 @@ import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
-import { errorText } from '../lib/api-error';
+import { ApiError, errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, STATUS_TEXT, canPostInvoice, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  KIND_TEXT, STATUS_TEXT, canPostInvoice, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
   postInvoice, rateProblem, receiptsForSupplier, statedRate, updateInvoice,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
@@ -45,6 +45,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     create: can(access, kind === 'ar' ? 'createArInvoice' : 'createApInvoice'),
     post: can(access, kind === 'ar' ? 'postArInvoice' : 'postApInvoice'),
     apply: can(access, kind === 'ar' ? 'createReceipt' : 'createPayment'),
+    overrideCredit: kind === 'ar' && can(access, 'overrideCreditLimit'),
   };
   const [baseCurrency, setBaseCurrency] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
@@ -61,6 +62,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [formKey, setFormKey] = useState(newKey);
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
   const [postRate, setPostRate] = useState<Rate>(noRate());
+  /** A customer invoice draft: the customer's credit position, and whether posting was refused over the limit. */
+  const [credit, setCredit] = useState<CreditPosition | null>(null);
+  const [overLimit, setOverLimit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -87,6 +91,16 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     }, (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the order')); });
     return () => { current = false; };
   }, [kind, token, entityId, allowed.create, tr]);
+
+  // A customer invoice waiting to be posted: what the customer owes against their limit.
+  const creditFor = kind === 'ar' && selected?.status === 'DRAFT' ? selected.partyId : null;
+  useEffect(() => {
+    setCredit(null);
+    if (!token || !entityId || !creditFor) return;
+    let current = true;
+    getCustomerCredit(token, entityId, creditFor).then((c) => { if (current) setCredit(c); }, () => { /* The post still checks. */ });
+    return () => { current = false; };
+  }, [token, entityId, creditFor, selected?.id]);
 
   // Opened on one invoice (/ar/invoices?id=<id>, e.g. from the ageing): show it.
   useEffect(() => {
@@ -141,6 +155,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   async function open(id: string) {
     setError('');
     setPostRate(noRate());
+    setOverLimit(false);
     setConfirmDelete(false);
     try {
       setSelected(await getInvoice(token, entityId, kind, id));
@@ -238,7 +253,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  async function post(invoice: InvoiceDetail) {
+  async function post(invoice: InvoiceDetail, overrideCreditLimit = false) {
     const needsRate = invoice.currency !== baseCurrency && invoice.exchangeRate === null;
     const rateIssue = needsRate ? rateProblem(postRate, invoice.currency, baseCurrency, true, locale) : null;
     if (rateIssue) { setError(rateIssue); return; }
@@ -246,11 +261,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     setError('');
     setNotice('');
     try {
-      const posted = await postInvoice(token, entityId, kind, invoice.id, needsRate ? statedRate(postRate, invoice.currency, baseCurrency) : {});
+      const posted = await postInvoice(token, entityId, kind, invoice.id, needsRate ? statedRate(postRate, invoice.currency, baseCurrency) : {}, fetch,
+        overrideCreditLimit ? { overrideCreditLimit: true } : {});
+      setOverLimit(false);
       setNotice(invoice.currency !== baseCurrency ? tr('inv.postedAt', { number: invoice.invoiceNumber, rate: posted.exchangeRate ?? '' }) : tr('inv.posted', { number: invoice.invoiceNumber }));
       await reload();
       await open(invoice.id);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'credit_limit_exceeded') setOverLimit(true);
       setError(errorText(e, tr, 'Unable to post the invoice'));
     } finally {
       setBusy(false);
@@ -451,6 +469,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 </>
               )}
               {selected.totalFunc && (<><dt>{tr('inv.inBase', { currency: baseCurrency })}</dt><dd>{formatAmount(selected.totalFunc)} {baseCurrency}</dd></>)}
+              {selected.creditOverride && (
+                <>
+                  <dt>{tr('credit.overridden')}</dt>
+                  <dd className="warning-text">{tr('credit.overriddenValue', {
+                    over: formatAmount(selected.creditOverride.over), limit: formatAmount(selected.creditOverride.limit), currency: selected.creditOverride.currency,
+                  })}</dd>
+                </>
+              )}
               <dt>{tr('inv.status')}</dt>
               <dd>
                 {invoiceStatusLabel(selected.status, locale)}
@@ -491,6 +517,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               <CreditNotesPanel kind={kind} token={token} entityId={entityId} invoice={selected} accounts={lineAccounts} userId={userId}
                 canCreate={allowed.create} canPost={allowed.post} canRefund={allowed.apply} baseCurrency={baseCurrency} onChanged={async () => { await reload(); await open(selected.id); }} />
             )}
+            {selected.status === 'DRAFT' && credit?.limit && (
+              <p className={credit.available !== null && credit.available.startsWith('-') ? 'warning-text' : 'muted'}>
+                {tr(credit.owed.startsWith('-') ? 'credit.positionInFavour' : 'credit.position', { owed: formatAmount(credit.owed.replace(/^-/, '')), limit: formatAmount(credit.limit), available: formatAmount(credit.available ?? '0'), currency: credit.currency })}
+              </p>
+            )}
             {allowed.post && selected.status === 'DRAFT' && (
               canPostInvoice(selected, userId) ? (
                 <div className="form">
@@ -500,7 +531,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   )}
                   <div className="actions">
                     <button className="button" type="button" disabled={busy} onClick={() => void post(selected)}>{tr('inv.post')}</button>
+                    {overLimit && allowed.overrideCredit && (
+                      <button className="button danger" type="button" disabled={busy} onClick={() => void post(selected, true)}>{tr('credit.postOver')}</button>
+                    )}
                   </div>
+                  {overLimit && !allowed.overrideCredit && <p className="muted">{tr('credit.askOverride')}</p>}
                 </div>
               ) : (
                 <p className="muted">{tr('inv.ownWork')}</p>

@@ -6,7 +6,7 @@ import {
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
   type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
-  cashAccountActivity,
+  cashAccountActivity, getCustomerCredit,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -88,6 +88,20 @@ describe('invoices', () => {
     await expect(postInvoice('tok', 'e1', 'ar', 'a', {}, fetcher)).rejects.toBeInstanceOf(MissingRateError);
     await listInvoices('tok', 'e1', 'ap', { status: 'DRAFT' }, 'cur', fetcher);
     expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&status=DRAFT&cursor=cur');
+  });
+});
+
+describe('credit limits', () => {
+  it('asks for a post over the limit only when told to, and reads the customer\'s position', async () => {
+    const fetcher = vi.fn(async () => reply(200, { id: 'a', status: 'POSTED', journalId: 'j', exchangeRate: '1' }));
+    await postInvoice('tok', 'e1', 'ar', 'a', {}, fetcher as unknown as typeof fetch, { overrideCreditLimit: true });
+    await postInvoice('tok', 'e1', 'ar', 'b', {}, fetcher as unknown as typeof fetch);
+    const bodies = (fetcher.mock.calls as unknown as Array<[string, { body: string }]>).map(([, init]) => JSON.parse(init.body));
+    expect(bodies).toEqual([{ overrideCreditLimit: true }, {}]);
+    const position = { currency: 'USD', limit: '1000.0000', owed: '600.0000', available: '400.0000' };
+    const read = vi.fn(async () => reply(200, position));
+    expect(await getCustomerCredit('tok', 'e1', 'c1', read as unknown as typeof fetch)).toEqual(position);
+    expect((read.mock.calls as unknown as Array<[string]>)[0]![0]).toBe('/api/v1/entities/e1/customers/c1/credit');
   });
 });
 

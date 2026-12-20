@@ -16,6 +16,7 @@ import { creditNoteRoutes, settledFuncSql } from './credit-notes.js';
 import { applicationRoutes } from './applications.js';
 import { refundRoutes } from './refunds.js';
 import { recurringInvoiceRoutes } from './recurring-invoice-routes.js';
+import { OVERRIDE_PERMISSION, creditExcess, creditLimitRoutes, customerCredit, overLimitRefusal } from './credit-limits.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
@@ -139,6 +140,7 @@ export async function arApCashRoutes(fastify: any) {
   await applicationRoutes(fastify);
   await refundRoutes(fastify);
   await recurringInvoiceRoutes(fastify);
+  await creditLimitRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
@@ -220,7 +222,8 @@ export async function arApCashRoutes(fastify: any) {
   // latest, when posted (the approver confirms it). Each line is valued at that
   // rate; the receivable/payable line takes their sum.
 
-  const PostInvoiceSchema = z.object(RateFields).default({});
+  /** overrideCreditLimit: post a customer invoice over the customer's credit limit (needs ar.credit.override). */
+  const PostInvoiceSchema = z.object({ ...RateFields, overrideCreditLimit: z.boolean().optional() }).default({});
 
   /** Locks a draft invoice for a change, or refuses: not found (404), or no longer a draft (409). */
   async function lockDraftInvoice(client: any, kind: 'ar' | 'ap', request: any) {
@@ -374,6 +377,23 @@ export async function arApCashRoutes(fastify: any) {
       // One transaction (the request's queries share a connection), so a
       // rejected status change can't leave a posted journal behind.
       const journal = await fastify.pg.transaction(async () => {
+        // A customer's credit limit: checked with the customer locked, so two invoices posted at once can't both pass.
+        let creditOverride: Record<string, unknown> | null = null;
+        if (kind === 'ar') {
+          const credit = await customerCredit(fastify.pg, request.params.entityId, invoice.customer_id, { lock: true });
+          const excess = credit ? creditExcess(credit, valued.total) : null;
+          if (credit && excess?.over) {
+            const over = { after: excess.after, over: excess.over };
+            if (!given.overrideCreditLimit) throw new Refusal(422, overLimitRefusal(credit.name, credit, Money.toString(valued.total), over));
+            if (!request.user.permissions.includes(OVERRIDE_PERMISSION)) {
+              throw new Refusal(403, refusal('credit_override_not_allowed', 'You may not post an invoice over a customer\'s credit limit'));
+            }
+            creditOverride = {
+              by: request.user.userId, at: new Date().toISOString(), currency: credit.currency, limit: credit.limit, owed: credit.owed,
+              invoice: Money.toString(valued.total), ...over,
+            };
+          }
+        }
         const created = await createPostedJournal(fastify, request, {
           entityId: request.params.entityId,
           accountingDate: invoice.invoice_date,
@@ -387,8 +407,10 @@ export async function arApCashRoutes(fastify: any) {
         });
         const updated = await fastify.pg.query(
           `UPDATE ${table} SET status = 'POSTED', journal_id = $1, exchange_rate = $3, exchange_rate_id = $4, total_func = $5, updated_at = NOW()
+             ${kind === 'ar' ? ', credit_override = $7' : ''}
            WHERE id = $2 AND status = 'DRAFT' AND updated_at::text = $6`,
-          [created.id, invoice.id, docRate, rateId, valued.total, invoice.version]
+          [created.id, invoice.id, docRate, rateId, valued.total, invoice.version,
+            ...(kind === 'ar' ? [creditOverride ? JSON.stringify(creditOverride) : null] : [])]
         );
         // Edited or posted by someone else since it was read: the journal rolls back.
         if (updated.rowCount !== 1) throw new Refusal(409, refusal('invoice_changed', `Invoice ${invoice.invoice_number} changed while it was being posted: reload it and try again`, { invoice: invoice.invoice_number }));
