@@ -124,6 +124,24 @@ describe.skipIf(!integrationEnabled)('customer and supplier import', () => {
     expect(s.rows[0].rate).toBe(5);
   });
 
+  it('exports the list in the import columns, so a file can be edited and imported again', async () => {
+    await call(app, 'PATCH', `/entities/${T.entityId}/customers/${(await data.owner.query(`SELECT id FROM customer WHERE legal_entity_id = $1 AND code = 'C2'`, [T.entityId])).rows[0].id}`,
+      { token: admin, body: { phone: '+961 1 222333' } });
+    const exported = await call(app, 'GET', `/entities/${T.entityId}/customers/export`, { token: auditor });
+    expect(exported.status).toBe(200);
+    expect(exported.body.count).toBe(3);
+    expect(exported.body.csv.split('\r\n').slice(0, 2)).toEqual([
+      'code,name,name_ar,tax_id,email,phone,currency,payment_terms,account,credit_limit',
+      'C1,Acme,أكمي,,a@acme.test,,EUR,30,1110,5000',
+    ]);
+    expect(exported.body.csv).toContain("'+961 1 222333");
+    const back = partiesFromCsv('customer', exported.body.csv);
+    expect(back.problems).toEqual([]);
+    expect(back.rows.find((r) => r.code === 'C2')).toMatchObject({ phone: '+961 1 222333', account: '1100', creditLimit: '0' });
+    const refused = await send('customers', exported.body.csv);
+    expect(refused.body.problems.map((p: { code: string }) => p.code)).toEqual(['customer_code_used', 'customer_code_used', 'customer_code_used']);
+  });
+
   it('lets only those who add parties import them', async () => {
     expect((await send('customers', 'code,name\nC8,X\n', { dryRun: true, accountId: accounts['1100'] }, auditor)).status).toBe(403);
     const sample = await call(app, 'GET', `/entities/${T.entityId}/suppliers/import/sample`, { token: auditor });

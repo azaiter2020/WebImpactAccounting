@@ -3,7 +3,7 @@
  * reads and what an export writes. One row per account, its parent by code.
  * Pure: the routes (coa-transfer-routes.ts) read and write the database.
  */
-import { parseCsvRecords } from '../../utils/csv-table.js';
+import { parseCsvRecords, toCsv, unguarded } from '../../utils/csv-table.js';
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS } from './cash-flow.js';
 import {
   EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS, OCI_CLASSIFICATIONS, ociClassificationFits, plClassificationFits,
@@ -47,20 +47,15 @@ export const defaultNormalBalance = (type: AccountType): 'DEBIT' | 'CREDIT' => (
 
 export { parseCsvRecords };
 
-const csvField = (value: string) => (/[",\r\n]/.test(value) || /^\s|\s$/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
 const flag = (value: boolean) => (value ? 'yes' : '');
 
 /** The rows as CSV, CSV_COLUMNS first, parents before their sub-accounts as given. */
 export function chartToCsv(rows: ChartRow[]): string {
-  const lines = [CSV_COLUMNS.join(',')];
-  for (const r of rows) {
-    lines.push([
-      r.code, r.parentCode ?? '', r.accountType, r.normalBalance, r.nameEn, r.nameAr, flag(r.isControlAccount), flag(r.blockedForPosting),
-      flag(r.reconciliationRequired), r.currencyRestriction ?? '', r.balanceSheetClassification ?? '', r.plClassification ?? '',
-      r.cashFlowClassification ?? '', r.ociClassification ?? '',
-    ].map(csvField).join(','));
-  }
-  return `${lines.join('\r\n')}\r\n`;
+  return toCsv(CSV_COLUMNS, rows.map((r) => [
+    r.code, r.parentCode ?? '', r.accountType, r.normalBalance, r.nameEn, r.nameAr, flag(r.isControlAccount), flag(r.blockedForPosting),
+    flag(r.reconciliationRequired), r.currencyRestriction ?? '', r.balanceSheetClassification ?? '', r.plClassification ?? '',
+    r.cashFlowClassification ?? '', r.ociClassification ?? '',
+  ]));
 }
 
 const TRUE = ['yes', 'y', 'true', '1', 'x'];
@@ -92,7 +87,7 @@ export function chartFromCsv(text: string): { rows: ChartRow[]; lines: number[];
   const lines: number[] = [];
   records.slice(1).forEach((record, index) => {
     const line = index + 2;
-    const get = (column: string) => (record[header.indexOf(column)] ?? '').trim();
+    const get = (column: string) => unguarded((record[header.indexOf(column)] ?? '').trim());
     const code = get('code');
     const fail = (message: string) => problems.push({ line, code, message });
     if (record.length > header.length) return fail(`${record.length} fields, but the header has ${header.length}`);

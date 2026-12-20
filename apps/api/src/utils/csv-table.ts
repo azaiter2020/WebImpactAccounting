@@ -79,10 +79,28 @@ export function readCsvTable(text: string, options: {
       problems.push({ line, code: `${prefix}_fields`, message: `${record.length} fields, but the header has ${header.length}`, details: { count: record.length, expected: header.length } });
       return;
     }
-    rows.push({ line, get: (column) => (header.includes(column) ? (record[header.indexOf(column)] ?? '').trim() : '') });
+    rows.push({ line, get: (column) => (header.includes(column) ? unguarded((record[header.indexOf(column)] ?? '').trim()) : '') });
   });
   return { rows, problems };
 }
 
 /** A number as written in a spreadsheet: thousands separators, spaces and Arabic separators taken out. */
 export const plainNumber = (value: string) => value.replace(/[\s,\u066c]/g, '').replace(/\u066b/g, '.');
+
+/**
+ * A value a spreadsheet would read as a formula (starting =, +, -, @) is written after an apostrophe,
+ * so opening an export runs nothing; reading the file takes the apostrophe off again.
+ */
+const guarded = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+export const unguarded = (value: string) => (/^'[=+\-@]/.test(value) ? value.slice(1) : value);
+
+const csvField = (value: string) => {
+  const safe = guarded(value);
+  return /[",\r\n]/.test(safe) || /^\s|\s$/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/** Rows as CSV text: the header, then one line per row (values in column order; null is empty). */
+export function toCsv(columns: readonly string[], rows: Array<Array<string | number | null | undefined>>): string {
+  const lines = [columns.join(','), ...rows.map((r) => r.map((v) => csvField(v === null || v === undefined ? '' : String(v))).join(','))];
+  return `${lines.join('\r\n')}\r\n`;
+}

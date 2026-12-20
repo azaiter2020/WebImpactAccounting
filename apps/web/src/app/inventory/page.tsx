@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, ArchiveRestore, Boxes, Hash, Package, Pencil, Plus, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
+import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
@@ -21,7 +21,9 @@ import {
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
   type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
-import { importItems, sampleItemCsv, type ImportedItem } from '../../lib/item-import';
+import { exportItems, importItems, sampleItemCsv, type ImportedItem } from '../../lib/item-import';
+import { saveText } from '../../lib/audit';
+import { localToday } from '../../lib/periods';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
 import { listEntities } from '../../lib/session';
@@ -183,6 +185,15 @@ export default function InventoryPage() {
     await loadInventory();
   }
 
+  async function downloadItems() {
+    if (!entityId) return;
+    try {
+      saveText(`items-${localToday(new Date())}.csv`, (await exportItems(token, entityId)).csv);
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('exp.failed')), ok: false });
+    }
+  }
+
   const needle = query.trim().toLowerCase();
   const shown = (items ?? []).filter((i) => !needle || i.code.toLowerCase().includes(needle) || i.name.toLowerCase().includes(needle));
   const newButton = mayCreate && !adding && !importing
@@ -206,6 +217,9 @@ export default function InventoryPage() {
             <button className="button secondary" type="button" onClick={() => void refresh()} disabled={!entityId || busy}>
               <RefreshCw size={16} aria-hidden="true" className={busy ? 'spin' : undefined} /> {t('cash.refresh')}
             </button>
+            {items && items.length > 0 && (
+              <button className="button secondary" type="button" onClick={() => void downloadItems()}><Download size={16} aria-hidden="true" /> {t('exp.button')}</button>
+            )}
             {newButton}
           </div>} />
         <SessionNotice />

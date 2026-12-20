@@ -1,5 +1,6 @@
 /**
  * Customers and suppliers from CSV (party-import.ts reads the file):
+ * - GET  /entities/:entityId/{customers|suppliers}/export: the company's list as CSV, in the import's columns
  * - GET  /entities/:entityId/{customers|suppliers}/import/sample: a sample file
  * - POST /entities/:entityId/{customers|suppliers}/import: check a file (dryRun) or add its parties,
  *   all or none. Each needs a new code, a currency the company uses, and a receivable (asset) or
@@ -14,7 +15,8 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
-import { partiesFromCsv, samplePartyCsv, type PartyKind, type PartyProblem, type PartyRow } from './party-import.js';
+import { toCsv } from '../../utils/csv-table.js';
+import { PARTY_CSV_COLUMNS, partiesFromCsv, samplePartyCsv, type PartyKind, type PartyProblem, type PartyRow } from './party-import.js';
 
 const SHAPE = {
   customer: { table: 'customer', path: 'customers', create: 'ar.customer.create', read: 'ar.customer.read', accountType: 'ASSET', importType: 'CUSTOMERS' },
@@ -51,6 +53,28 @@ export async function partyImportRoutes(app: FastifyInstance) {
   for (const kind of ['customer', 'supplier'] as PartyKind[]) {
     const s = SHAPE[kind];
     const accountName = kind === 'customer' ? 'receivable' : 'payable';
+
+    fastify.get(`/entities/:entityId/${s.path}/export`, {
+      schema: { params: EntityParams, response: { 200: z.object({ csv: z.string(), count: z.number().int() }) }, tags: ['Receivables & payables'], security: [{ bearerAuth: [] }] },
+      preHandler: [requireEntityContext, requirePermission(s.read)],
+    }, async (request) => {
+      const extra = kind === 'customer' ? 'credit_limit' : 'withholding_tax_rate';
+      const rows = (await fastify.pg.query(
+        `SELECT p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, p.payment_term_days,
+                a.code AS account, p.${extra}::text AS extra
+         FROM ${s.table} p LEFT JOIN account a ON a.id = p.account_id
+         WHERE p.legal_entity_id = $1 ORDER BY p.code`,
+        [request.params.entityId]
+      )).rows;
+      // Amounts without trailing zeros: 5000.0000 is written 5000.
+      const plain = (v: string | null) => (v === null ? '' : v.includes('.') ? v.replace(/\.?0+$/, '') : v);
+      return {
+        csv: toCsv(PARTY_CSV_COLUMNS[kind], rows.map((r) => [
+          r.code, r.name, r.name_ar, r.tax_id, r.email, r.phone, r.currency, r.payment_term_days, r.account, plain(r.extra),
+        ])),
+        count: rows.length,
+      };
+    });
 
     fastify.get(`/entities/:entityId/${s.path}/import/sample`, {
       schema: { params: EntityParams, response: { 200: z.object({ csv: z.string() }) }, tags: ['Receivables & payables'], security: [{ bearerAuth: [] }] },

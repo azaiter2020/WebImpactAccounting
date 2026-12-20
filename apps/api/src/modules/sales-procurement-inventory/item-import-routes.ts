@@ -1,5 +1,6 @@
 /**
  * Items from CSV (item-import.ts reads the file):
+ * - GET  /entities/:entityId/items/export: the company's items as CSV, in the import's columns
  * - GET  /entities/:entityId/items/import/sample: a sample file
  * - POST /entities/:entityId/items/import: check a file (dryRun) or add its items, all or none.
  *   Each needs a new code; the accounts it names (by code) must be the company's, active, open
@@ -12,7 +13,8 @@ import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { itemsFromCsv, sampleItemCsv, type ItemProblem, type ItemRow } from './item-import.js';
+import { toCsv } from '../../utils/csv-table.js';
+import { ITEM_CSV_COLUMNS, itemsFromCsv, sampleItemCsv, type ItemProblem, type ItemRow } from './item-import.js';
 
 const IMPORT_TYPE = 'ITEMS';
 const EntityParams = z.object({ entityId: z.guid() });
@@ -46,6 +48,28 @@ const ACCOUNT_COLUMNS = [
 
 export async function itemImportRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
+
+  fastify.get('/entities/:entityId/items/export', {
+    schema: { params: EntityParams, response: { 200: z.object({ csv: z.string(), count: z.number().int() }) }, tags: ['Inventory'], security: [{ bearerAuth: [] }] },
+    preHandler: [requireEntityContext, requirePermission('inventory.item.read')],
+  }, async (request) => {
+    const rows = (await fastify.pg.query(
+      `SELECT i.code, i.name, i.name_ar, i.barcode, lower(i.item_type) AS item_type, u.code AS unit, lower(i.production_role) AS role,
+              inv.code AS inventory_account, cogs.code AS cogs_account, sales.code AS sales_account
+       FROM item i JOIN uom u ON u.id = i.base_uom_id
+       LEFT JOIN account inv ON inv.id = i.inventory_account_id
+       LEFT JOIN account cogs ON cogs.id = i.cogs_account_id
+       LEFT JOIN account sales ON sales.id = i.sales_account_id
+       WHERE i.legal_entity_id = $1 ORDER BY i.code`,
+      [request.params.entityId]
+    )).rows;
+    return {
+      csv: toCsv(ITEM_CSV_COLUMNS, rows.map((r) => [
+        r.code, r.name, r.name_ar, r.barcode, r.item_type, r.unit, r.role, r.inventory_account, r.cogs_account, r.sales_account,
+      ])),
+      count: rows.length,
+    };
+  });
 
   fastify.get('/entities/:entityId/items/import/sample', {
     schema: { params: EntityParams, response: { 200: z.object({ csv: z.string() }) }, tags: ['Inventory'], security: [{ bearerAuth: [] }] },

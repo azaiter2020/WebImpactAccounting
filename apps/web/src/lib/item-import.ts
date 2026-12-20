@@ -3,7 +3,7 @@
  * items (all or none), and the sample file. Stock on hand comes in by receipts or counts, not here.
  */
 
-import { csvSample, runCsvImport, type CsvImportFile, type CsvImportOutcome } from './csv-import';
+import { csvExport, csvSample, runCsvImport, type CsvImportFile, type CsvImportOutcome } from './csv-import';
 
 type Fetch = typeof fetch;
 
@@ -18,3 +18,7 @@ export function importItems(token: string, entityId: string, file: CsvImportFile
 }
 
 export const sampleItemCsv = (token: string, entityId: string, fetcher: Fetch = fetch) => csvSample(token, `${base(entityId)}/sample`, fetcher);
+
+/** The items as CSV, in the import's columns. */
+export const exportItems = (token: string, entityId: string, fetcher: Fetch = fetch) =>
+  csvExport(token, `/api/v1/entities/${encodeURIComponent(entityId)}/items/export`, fetcher);

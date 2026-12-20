@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { translate } from './i18n';
 import { CsvImportError, csvProblemText } from './csv-import';
-import { importParties } from './party-import';
+import { exportParties, importParties } from './party-import';
 import { importItems } from './item-import';
 
 const en = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('en', key, vars);
@@ -37,5 +37,11 @@ describe('importing customers, suppliers and items', () => {
     }), { status: 200 }));
     const outcome = await importItems('t', 'e', { fileName: 'i.csv', csv: 'x', idempotencyKey: 'k' }, true, fetcher as unknown as typeof fetch);
     expect(outcome).toEqual({ rows: [expect.objectContaining({ code: 'A', newUnit: true })], problems: [], existed: false });
+  });
+
+  it('asks for the export of the right list', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ csv: 'code,name\r\n', count: 0 }), { status: 200 }));
+    expect(await exportParties('t', 'e', 'ar', fetcher as unknown as typeof fetch)).toEqual({ csv: 'code,name\r\n', count: 0 });
+    expect((fetcher as unknown as { mock: { calls: [string][] } }).mock.calls[0]![0]).toBe('/api/v1/entities/e/customers/export');
   });
 });

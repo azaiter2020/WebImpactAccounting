@@ -113,6 +113,21 @@ describe.skipIf(!integrationEnabled)('item import', () => {
     expect(again.body).toMatchObject({ existed: true, importId: added.body.importId });
   });
 
+  it('exports the items in the import columns', async () => {
+    const exported = await call(app, 'GET', `/entities/${T.entityId}/items/export`, { token: auditor });
+    expect(exported.status).toBe(200);
+    expect(exported.body.csv.split('\r\n')).toEqual([
+      'code,name,name_ar,barcode,type,unit,production_role,inventory_account,cogs_account,sales_account',
+      'OLD,Existing,,,stock,BOX,,,,',
+      'RM-1,Flour,طحين,,stock,BOX,raw_material,1300,5000,',
+      'SV-1,Delivery,,,service,TRIP,,,,4000',
+      '',
+    ]);
+    const back = itemsFromCsv(exported.body.csv);
+    expect(back.problems).toEqual([]);
+    expect(back.rows[1]).toMatchObject({ itemType: 'STOCK', productionRole: 'RAW_MATERIAL', inventoryAccount: '1300' });
+  });
+
   it('lets only those who add items import them', async () => {
     expect((await send('code,name,unit\nZ,Z,EA\n', { dryRun: true }, auditor)).status).toBe(403);
     const sample = await call(app, 'GET', `/entities/${T.entityId}/items/import/sample`, { token: auditor });

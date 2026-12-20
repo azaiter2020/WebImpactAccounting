@@ -4,7 +4,7 @@
  */
 
 import type { Kind } from './ar-ap';
-import { csvSample, runCsvImport, type CsvImportFile, type CsvImportOutcome } from './csv-import';
+import { csvExport, csvSample, runCsvImport, type CsvImportFile, type CsvImportOutcome } from './csv-import';
 
 type Fetch = typeof fetch;
 
@@ -23,3 +23,7 @@ export function importParties(
 }
 
 export const samplePartyCsv = (token: string, entityId: string, kind: Kind, fetcher: Fetch = fetch) => csvSample(token, `${base(entityId, kind)}/sample`, fetcher);
+
+/** The customers or suppliers as CSV, in the import's columns. */
+export const exportParties = (token: string, entityId: string, kind: Kind, fetcher: Fetch = fetch) =>
+  csvExport(token, `/api/v1/entities/${encodeURIComponent(entityId)}/${kind === 'ar' ? 'customers' : 'suppliers'}/export`, fetcher);

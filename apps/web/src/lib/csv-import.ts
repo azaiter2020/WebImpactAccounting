@@ -62,3 +62,10 @@ export async function csvSample(token: string, url: string, fetcher: Fetch = fet
   if (!response.ok) throw await readApiError(response, 'Unable to load the sample');
   return (await response.json()).csv;
 }
+
+/** A list as CSV in its import's columns (an export route), and how many rows it has. */
+export async function csvExport(token: string, url: string, fetcher: Fetch = fetch): Promise<{ csv: string; count: number }> {
+  const response = await fetcher(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to export the list');
+  return response.json();
+}

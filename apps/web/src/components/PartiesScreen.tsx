@@ -1,6 +1,6 @@
 'use client';
 
-import { Contact, FileText, Pencil, Plus, Search, Truck, Upload } from 'lucide-react';
+import { Contact, Download, FileText, Pencil, Plus, Search, Truck, Upload } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
@@ -8,6 +8,9 @@ import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { PartyImportPanel } from './PartyImportPanel';
+import { saveText } from '../lib/audit';
+import { exportParties } from '../lib/party-import';
+import { localToday } from '../lib/periods';
 import { Sidebar } from './Sidebar';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
@@ -76,6 +79,16 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, entityId, kind]);
+
+  async function download() {
+    if (!token || !entityId) return;
+    try {
+      const { csv } = await exportParties(token, entityId, kind);
+      saveText(`${kind === 'ar' ? 'customers' : 'suppliers'}-${localToday(new Date())}.csv`, csv);
+    } catch (error) {
+      setMessage({ text: errorText(error, t, t('exp.failed')), ok: false });
+    }
+  }
 
   function open(record: PartyRecord | null) {
     setMessage(null);
@@ -161,6 +174,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           actions={<>
             <Link className="button secondary" href={`/${kind}/invoices`}>{screenLabel(`${kind}-invoices`, k.invoices, locale)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{screenLabel(kind === 'ar' ? 'ar-receipts' : 'ap-payments', k.settlements, locale)}</Link>
+            {records.length > 0 && (
+              <button className="button secondary" type="button" onClick={() => void download()}><Download size={16} aria-hidden="true" /> {t('exp.button')}</button>
+            )}
             {canCreate && !importing && !editing && (
               <button className="button secondary" type="button" disabled={!entityId} onClick={() => { setMessage(null); setImporting(true); }}>
                 <Upload size={16} aria-hidden="true" /> {t('jimp.open')}
