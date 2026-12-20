@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bySupplier, daysOverdue, getProposal, newRunForm, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
-  type PaymentRun, type ProposedInvoice, type RunLine,
+  bySupplier, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
+  type PaymentRun, type PaymentRunDetail, type ProposedInvoice, type RunLine,
 } from './payment-runs';
 
 const supplier = (code: string) => ({ id: `s-${code}`, code, name: `Supplier ${code}` });
@@ -64,9 +64,9 @@ describe('a payment run', () => {
 
   it('is released only by someone other than its preparer or last editor', () => {
     expect(runActions(run(), 'cashier', false, true)).toEqual({ actions: ['release', 'cancel'], releaseBlocked: null });
-    expect(runActions(run(), 'clerk', true, true)).toEqual({ actions: ['cancel'], releaseBlocked: 'own' });
-    expect(runActions(run({ updatedBy: { id: 'admin', name: 'Admin' } }), 'admin', true, true)).toEqual({ actions: ['cancel'], releaseBlocked: 'edited' });
-    expect(runActions(run(), 'clerk', true, false)).toEqual({ actions: ['cancel'], releaseBlocked: null });
+    expect(runActions(run(), 'clerk', true, true)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: 'own' });
+    expect(runActions(run({ updatedBy: { id: 'admin', name: 'Admin' } }), 'admin', true, true)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: 'edited' });
+    expect(runActions(run(), 'clerk', true, false)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: null });
     expect(runActions(run(), 'reader', false, false)).toEqual({ actions: [], releaseBlocked: null });
     expect(runActions(run({ status: 'RELEASED' }), 'cashier', true, true)).toEqual({ actions: [], releaseBlocked: null });
   });
@@ -86,5 +86,29 @@ describe('a payment run', () => {
     const [url, init] = release.mock.calls[0] as unknown as [string, { body?: unknown }];
     expect(url).toBe('/api/v1/entities/e1/ap-payment-runs/r1/release');
     expect(JSON.parse(String(init.body))).toEqual({ expectedVersion: 3, exchangeRate: '1.2' });
+  });
+});
+
+describe('changing a draft run', () => {
+  const line = (id: string, amount: string, open: string): RunLine => ({
+    invoiceId: id, invoiceNumber: `INV-${id}`, invoiceDate: '2026-12-01', dueDate: '2026-12-10', supplier: supplier('S1'), amount, open, invoiceStatus: 'POSTED', payment: null,
+  });
+  const detail: PaymentRunDetail = { ...run(), lines: [line('a', '100.0000', '100.0000'), line('b', '20.0000', '50.0000')] };
+
+  it('starts from the run as it stands and sends nothing when nothing changed', () => {
+    const form = changeForm(detail);
+    expect(form).toEqual({ paymentDate: '2026-12-20', paymentMethod: 'BANK_TRANSFER', note: '', amounts: { a: '100', b: '20' } });
+    expect(changeProblem(form, detail)).toBeNull();
+    expect(changeRequest(form, detail)).toEqual({});
+  });
+
+  it('sends the changed fields, and all kept lines when an amount changed or one was dropped', () => {
+    const form = { ...changeForm(detail), paymentDate: '2026-12-22', note: ' Part only ', amounts: { a: '', b: '35' } };
+    expect(changeRequest(form, detail)).toEqual({ paymentDate: '2026-12-22', note: 'Part only', lines: [{ invoiceId: 'b', amount: '35' }] });
+  });
+
+  it('refuses more than is open now, and dropping every invoice', () => {
+    expect(changeProblem({ ...changeForm(detail), amounts: { a: '100', b: '50.01' } }, detail)).toMatch(/INV-b is more than is open/);
+    expect(changeProblem({ ...changeForm(detail), amounts: { a: '0', b: '' } }, detail)).toMatch(/at least one invoice/);
   });
 });

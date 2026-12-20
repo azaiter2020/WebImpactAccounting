@@ -16,9 +16,9 @@ import { formatAmount } from '../lib/amounts';
 import { PAYMENT_METHODS, listCashAccounts, noRate, paymentMethodLabel, rateProblem, statedRate, type CashAccount, type RateField as Rate } from '../lib/ar-ap';
 import type { MessageKey } from '../lib/i18n';
 import {
-  bySupplier, cancelPaymentRun, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, pickAll, pickedTotals,
-  releasePaymentRun, runActions, runFormProblem, runRequest,
-  type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
+  bySupplier, cancelPaymentRun, changeForm, changeProblem, changeRequest, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, pickAll, pickedTotals,
+  releasePaymentRun, runActions, runFormProblem, runRequest, updatePaymentRun,
+  type ChangeForm, type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
 } from '../lib/payment-runs';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
@@ -41,6 +41,7 @@ export function PaymentRunsScreen() {
   const [cashAccounts, setCashAccounts] = useState<CashAccount[] | null>(null);
   const [baseCurrency, setBaseCurrency] = useState<string | null>(null);
   const [rate, setRate] = useState<Rate>(noRate);
+  const [changing, setChanging] = useState<ChangeForm | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -70,6 +71,7 @@ export function PaymentRunsScreen() {
     setForm(null);
     setRate(noRate());
     try {
+      setChanging(null);
       setSelected(await getPaymentRun(token, entityId, id));
     } catch (e) {
       setError(errorText(e, t, t('prun.loadFailed')));
@@ -128,6 +130,29 @@ export function PaymentRunsScreen() {
 
   const foreign = selected && baseCurrency ? selected.currency !== baseCurrency : false;
   const rateIssue = selected && baseCurrency ? rateProblem(rate, selected.currency, baseCurrency, true, locale) : null;
+
+  const changeIssue = changing && selected ? changeProblem(changing, selected, locale) : null;
+
+  async function saveChange(run: PaymentRunDetail) {
+    setSubmitted(true);
+    if (!changing || changeIssue) return;
+    const change = changeRequest(changing, run);
+    if (Object.keys(change).length === 0) { setChanging(null); return; }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const after = await updatePaymentRun(token, entityId, run, change);
+      setSelected(after);
+      setChanging(null);
+      setNotice(t('prun.changed', { number: run.runNumber }));
+      await reload();
+    } catch (e) {
+      setError(errorText(e, t, t('prun.saveFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function act(run: PaymentRunDetail, which: 'release' | 'cancel') {
     if (which === 'release' && rateIssue) { setError(rateIssue); return; }
@@ -305,15 +330,67 @@ export function PaymentRunsScreen() {
               </div>
             )}
             <div className="actions">
-              {view.actions.includes('release') && (
+              {view.actions.includes('release') && !changing && (
                 <button className="button" type="button" disabled={busy} onClick={() => void act(selected, 'release')}>{t('prun.release')}</button>
+              )}
+              {view.actions.includes('change') && !changing && (
+                <button className="button secondary" type="button" disabled={busy} onClick={() => { setSubmitted(false); setChanging(changeForm(selected)); }}>{t('prun.change')}</button>
               )}
               {view.actions.includes('cancel') && (
                 <button className="button secondary" type="button" disabled={busy} onClick={() => void act(selected, 'cancel')}>{t('prun.cancel')}</button>
               )}
-              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('prun.close')}</button>
+              <button className="button secondary" type="button" onClick={() => { setSelected(null); setChanging(null); }}>{t('prun.close')}</button>
             </div>
-            {bySupplier(selected.lines).map((group) => (
+            {changing && (
+              <form className="form" onSubmit={(e) => { e.preventDefault(); void saveChange(selected); }}>
+                <h3 className="full-line">{t('prun.changeTitle')}</h3>
+                <p className="muted full-line">{t('prun.changeNote')}</p>
+                <div className="field">
+                  <label htmlFor="prun-change-date">{t('prun.col.date')}</label>
+                  <input id="prun-change-date" type="date" required value={changing.paymentDate} onChange={(e) => setChanging({ ...changing, paymentDate: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="prun-change-method">{t('prun.method')}</label>
+                  <select id="prun-change-method" value={changing.paymentMethod} onChange={(e) => setChanging({ ...changing, paymentMethod: e.target.value })}>
+                    {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m, locale)}</option>)}
+                  </select>
+                </div>
+                <div className="field full-line">
+                  <label htmlFor="prun-change-note">{t('prun.note')}</label>
+                  <input id="prun-change-note" maxLength={500} value={changing.note} onChange={(e) => setChanging({ ...changing, note: e.target.value })} />
+                </div>
+                <div className="table-wrap full-line">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('prun.col.supplier')}</th><th>{t('prun.col.invoice')}</th>
+                        <th className="number">{t('prun.col.openNow')}</th><th className="number">{t('prun.col.pay')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selected.lines.map((l) => (
+                        <tr key={l.invoiceId}>
+                          <td>{l.supplier.code} {l.supplier.name}</td>
+                          <td>{l.invoiceNumber}</td>
+                          <td className="number nowrap">{formatAmount(l.open)}</td>
+                          <td className="number">
+                            <input aria-label={t('prun.payOn', { invoice: l.invoiceNumber })} className="number" inputMode="decimal"
+                              value={changing.amounts[l.invoiceId] ?? ''} onChange={(e) => setChanging({ ...changing, amounts: { ...changing.amounts, [l.invoiceId]: e.target.value } })} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="muted full-line">{t('prun.dropHint')}</p>
+                {submitted && changeIssue && <p className="error full-line" role="alert">{changeIssue}</p>}
+                <div className="actions full-line">
+                  <button className="button" type="submit" disabled={busy}>{t('prun.saveChange')}</button>
+                  <button className="button secondary" type="button" onClick={() => setChanging(null)}>{t('prun.discard')}</button>
+                </div>
+              </form>
+            )}
+            {!changing && bySupplier(selected.lines).map((group) => (
               <div key={group.supplier.id}>
                 <h3>
                   {group.supplier.code} {group.supplier.name} · {formatAmount(group.total)} {selected.currency}

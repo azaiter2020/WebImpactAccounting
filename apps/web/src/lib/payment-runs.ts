@@ -142,6 +142,48 @@ export function runRequest(form: RunForm, invoices: ProposedInvoice[], idempoten
   };
 }
 
+// ---------- Changing a draft run ----------
+
+export type ChangeForm = { paymentDate: string; paymentMethod: string; note: string; amounts: Record<string, string> };
+
+/** The draft run as it stands, to change. */
+export const changeForm = (run: PaymentRunDetail): ChangeForm => ({
+  paymentDate: run.paymentDate, paymentMethod: run.paymentMethod, note: run.note ?? '',
+  amounts: Object.fromEntries(run.lines.map((l) => [l.invoiceId, amountString(scaledAmount(l.amount))])),
+});
+
+const keptLines = (form: ChangeForm, run: PaymentRunDetail) => run.lines
+  .map((l) => ({ line: l, amount: parseAmount(form.amounts[l.invoiceId] ?? '') }))
+  .filter((k): k is { line: RunLine; amount: bigint } => k.amount !== null && k.amount > BigInt(0));
+
+/** What stops the change being saved, in words; null when it can be. A blank or zero amount drops the invoice. */
+export function changeProblem(form: ChangeForm, run: PaymentRunDetail, locale: Locale = 'en'): string | null {
+  if (!form.paymentDate) return translate(locale, 'prun.problem.date');
+  for (const line of run.lines) {
+    const typed = (form.amounts[line.invoiceId] ?? '').trim();
+    if (!typed) continue;
+    const amount = parseAmount(typed);
+    if (amount === null || amount < BigInt(0)) return translate(locale, 'prun.problem.amount', { invoice: line.invoiceNumber });
+    if (amount > scaledAmount(line.open)) return translate(locale, 'prun.problem.overOpen', { invoice: line.invoiceNumber });
+  }
+  if (keptLines(form, run).length === 0) return translate(locale, 'prun.problem.keepOne');
+  return null;
+}
+
+/** The PATCH body: only what changed, the lines whenever an amount did. */
+export function changeRequest(form: ChangeForm, run: PaymentRunDetail) {
+  const lines = keptLines(form, run).map((k) => ({ invoiceId: k.line.invoiceId, amount: amountString(k.amount) }));
+  const linesChanged = lines.length !== run.lines.length
+    || lines.some((l) => scaledAmount(l.amount) !== scaledAmount(run.lines.find((r) => r.invoiceId === l.invoiceId)?.amount));
+  const note = form.note.trim() || null;
+  return {
+    ...(form.paymentDate !== run.paymentDate ? { paymentDate: form.paymentDate } : {}),
+    ...(form.paymentMethod !== run.paymentMethod ? { paymentMethod: form.paymentMethod } : {}),
+    ...(note !== (run.note ?? null) ? { note } : {}),
+    ...(linesChanged ? { lines } : {}),
+  };
+}
+
 // ---------- A run's view ----------
 
 /** The run's lines by supplier, each with its total: one payment per supplier when released. */
@@ -159,7 +201,7 @@ export function bySupplier(lines: RunLine[]): Array<{ supplier: Supplier; lines:
   }));
 }
 
-export type RunAction = 'release' | 'cancel';
+export type RunAction = 'release' | 'change' | 'cancel';
 
 /**
  * What the signed-in user may do with a run, and why release is held back when it is
@@ -174,6 +216,7 @@ export function runActions(run: PaymentRun, userId: string | null, mayPrepare: b
     else if (userId && run.updatedBy?.id === userId) releaseBlocked = 'edited';
     else actions.push('release');
   }
+  if (mayPrepare) actions.push('change');
   if (mayPrepare || mayRelease) actions.push('cancel');
   return { actions, releaseBlocked };
 }
