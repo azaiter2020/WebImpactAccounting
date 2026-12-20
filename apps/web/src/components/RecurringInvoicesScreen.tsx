@@ -13,7 +13,7 @@ import { ApiError, errorText } from '../lib/api-error';
 import { can, canOpen } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  addDays, emptyInvoiceLine, invoiceStatusLabel, invoiceTotals, listParties, type InvoiceForm, type InvoiceLineForm, type Kind, type Party,
+  addDays, emptyInvoiceLine, invoiceStatusLabel, paymentTerms, invoiceTotals, listParties, type InvoiceForm, type InvoiceLineForm, type Kind, type Party,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
@@ -351,7 +351,13 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
         <label htmlFor="ri-party">{t(`inv.${kind}.party`)}</label>
         <select id="ri-party" required value={form.partyId} onChange={(e) => {
           const party = parties.find((p) => p.id === e.target.value);
-          edit({ partyId: e.target.value, ...(isNew && party?.currency ? { currency: party.currency } : {}) });
+          const terms = paymentTerms(party);
+          onChange({
+            ...editor,
+            form: { ...form, partyId: e.target.value, ...(isNew && party?.currency ? { currency: party.currency } : {}) },
+            // The party's payment terms, when set, give the days until due.
+            schedule: terms !== null ? { ...schedule, dueDays: String(terms) } : schedule,
+          });
         }}>
           <option value="">{t(`inv.${kind}.chooseParty`)}</option>
           {parties.filter((p) => p.is_active || p.id === form.partyId).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}

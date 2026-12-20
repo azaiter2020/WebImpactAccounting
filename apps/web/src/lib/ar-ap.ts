@@ -26,7 +26,20 @@ export const KIND_TEXT = {
   },
 } as const;
 
-export type Party = { id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean };
+/** payment_term_days: days from invoice to due date; 0 (the default) means none were set. */
+export type Party = {
+  id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean; payment_term_days?: number;
+};
+
+/** The party's payment terms in days, or null when none were set (0). */
+export const paymentTerms = (party: Pick<Party, 'payment_term_days'> | undefined): number | null =>
+  party?.payment_term_days && party.payment_term_days > 0 ? party.payment_term_days : null;
+
+/** The due date the party's payment terms give an invoice dated `invoiceDate`, or null without terms. */
+export function termsDueDate(invoiceDate: string, party: Pick<Party, 'payment_term_days'> | undefined): string | null {
+  const days = paymentTerms(party);
+  return days === null || !invoiceDate ? null : addDays(invoiceDate, days);
+}
 export type CashAccount = {
   id: string; code: string; name: string; accountType: string; currency: string; isActive: boolean;
   /** The ledger (asset) account it posts to, and its bank details (older APIs leave them out). */

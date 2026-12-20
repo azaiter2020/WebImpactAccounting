@@ -6,7 +6,7 @@ import {
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
   type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
-  cashAccountActivity, getCustomerCredit,
+  cashAccountActivity, getCustomerCredit, paymentTerms, termsDueDate,
 } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -88,6 +88,17 @@ describe('invoices', () => {
     await expect(postInvoice('tok', 'e1', 'ar', 'a', {}, fetcher)).rejects.toBeInstanceOf(MissingRateError);
     await listInvoices('tok', 'e1', 'ap', { status: 'DRAFT' }, 'cur', fetcher);
     expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&status=DRAFT&cursor=cur');
+  });
+});
+
+describe('payment terms', () => {
+  it('sets the due date from the party\'s terms, when they have any', () => {
+    expect(paymentTerms({ payment_term_days: 45 })).toBe(45);
+    expect(paymentTerms({ payment_term_days: 0 })).toBeNull();
+    expect(paymentTerms(undefined)).toBeNull();
+    expect(termsDueDate('2026-12-20', { payment_term_days: 45 })).toBe('2027-02-03');
+    expect(termsDueDate('2026-12-20', { payment_term_days: 0 })).toBeNull();
+    expect(termsDueDate('', { payment_term_days: 10 })).toBeNull();
   });
 });
 

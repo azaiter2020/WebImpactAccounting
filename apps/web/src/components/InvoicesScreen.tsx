@@ -14,7 +14,7 @@ import { can } from '../lib/access';
 import { ApiError, errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, STATUS_TEXT, canPostInvoice, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  KIND_TEXT, STATUS_TEXT, canPostInvoice, paymentTerms, termsDueDate, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
   postInvoice, rateProblem, receiptsForSupplier, statedRate, updateInvoice,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
@@ -188,7 +188,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   function chooseParty(partyId: string) {
     const party = parties.find((p) => p.id === partyId);
     const usual = party?.currency && currencies.some((c) => c.code === party.currency) ? party.currency : null;
-    edit({ partyId, ...(usual ? { currency: usual, rate: noRate() } : {}) });
+    const due = form ? termsDueDate(form.invoiceDate, party) : null;
+    edit({ partyId, ...(usual ? { currency: usual, rate: noRate() } : {}), ...(due ? { dueDate: due } : {}) });
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -342,11 +343,18 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               )}
               <div className="field">
                 <label htmlFor="inv-date">{tr('inv.date')}</label>
-                <input id="inv-date" type="date" required value={form.invoiceDate} onChange={(e) => edit({ invoiceDate: e.target.value })} />
+                <input id="inv-date" type="date" required value={form.invoiceDate} onChange={(e) => {
+                  // The customer's (supplier's) payment terms move the due date with the invoice date.
+                  const due = termsDueDate(e.target.value, parties.find((p) => p.id === form.partyId));
+                  edit({ invoiceDate: e.target.value, ...(due ? { dueDate: due } : {}) });
+                }} />
               </div>
               <div className="field">
                 <label htmlFor="inv-due">{tr('inv.due')}</label>
                 <input id="inv-due" type="date" required value={form.dueDate} onChange={(e) => edit({ dueDate: e.target.value })} />
+                {paymentTerms(parties.find((p) => p.id === form.partyId)) !== null && (
+                  <span className="muted">{tr('inv.termsHint', { days: paymentTerms(parties.find((p) => p.id === form.partyId))! })}</span>
+                )}
               </div>
               <div className="field">
                 <label htmlFor="inv-currency">{tr('inv.currency')}</label>
