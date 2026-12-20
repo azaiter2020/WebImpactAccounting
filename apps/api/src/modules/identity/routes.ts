@@ -633,6 +633,8 @@ export async function identityRoutes(fastify: any) {
             roles: z.array(z.string()),
             /** The tenant-wide permissions held now ('module.action'), for showing only what the user may use. */
             permissions: z.array(z.string()),
+            /** Modules switched off for the company (services/modules.ts): their screens are not offered. */
+            modulesOff: z.array(z.string()),
             createdAt: z.string(),
             passwordChangeRequired: z.boolean(),
             /** Whether they have shown they read mail at this address (email-confirmation.ts). */
@@ -668,6 +670,7 @@ export async function identityRoutes(fastify: any) {
         roles: u.roles,
         // Current grants (middleware/tenant-context.ts), not the token's copy.
         permissions: (request as any).user.permissions,
+        modulesOff: (request as any).user.modulesOff ?? [],
         createdAt: toIso(u.created_at),
       });
     });

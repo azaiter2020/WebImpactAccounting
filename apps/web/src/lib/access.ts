@@ -5,7 +5,35 @@
  * every minute and after each token refresh).
  */
 
-export type Access = { roles: string[]; permissions: string[] };
+export type Access = {
+  roles: string[];
+  permissions: string[];
+  /** Modules switched off for the company (GET /me); unknown until /me answers. */
+  modulesOff?: string[];
+};
+
+/**
+ * The module (API services/modules.ts) each permission prefix belongs to, for saying a screen
+ * is switched off rather than not open. Prefixes not listed are always on.
+ */
+const MODULE_OF_PREFIX: Record<string, string> = {
+  ar: 'receivables', sales: 'receivables', ap: 'payables', purchase: 'payables', cash: 'cash', inventory: 'inventory',
+  manufacturing: 'manufacturing', assets: 'assets', payroll: 'payroll', projects: 'projects', budget: 'budgets', tax: 'tax',
+  consolidation: 'consolidation', integration: 'integrations',
+};
+
+/**
+ * Why a screen is not open, or null when it is (or access is unknown): 'off' with the module
+ * when every permission that opens it is in a module switched off, else 'denied'.
+ */
+export function screenBlocked(href: string, access: Access | null): { reason: 'off'; module: string } | { reason: 'denied' } | null {
+  if (canOpen(href, access)) return null;
+  const needed = SCREEN_PERMISSIONS[href] ?? [];
+  const modules = needed.map((p) => MODULE_OF_PREFIX[p.split('.')[0]!]);
+  const off = access?.modulesOff ?? [];
+  if (modules.length > 0 && modules.every((m) => m !== undefined && off.includes(m))) return { reason: 'off', module: modules[0]! };
+  return { reason: 'denied' };
+}
 
 type Fetch = typeof fetch;
 
@@ -230,12 +258,12 @@ export async function loadAccess(token: string, fetcher: Fetch = fetch): Promise
   const response = await fetcher('/api/v1/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
   if (!response.ok) throw new Error('Unable to load your access');
   const body = await response.json();
-  return { roles: body.roles ?? [], permissions: body.permissions ?? [] };
+  return { roles: body.roles ?? [], permissions: body.permissions ?? [], modulesOff: body.modulesOff ?? [] };
 }
 
 /** Whether two reads differ (to avoid re-rendering the menu when nothing changed). */
 export function sameAccess(a: Access | null, b: Access | null): boolean {
   if (!a || !b) return a === b;
-  const key = (x: Access) => `${[...x.roles].sort().join()}|${[...x.permissions].sort().join()}`;
+  const key = (x: Access) => `${[...x.roles].sort().join()}|${[...x.permissions].sort().join()}|${[...(x.modulesOff ?? [])].sort().join()}`;
   return key(a) === key(b);
 }

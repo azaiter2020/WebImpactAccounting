@@ -5,6 +5,7 @@ import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
 import { setDbActor } from '../plugins/database.js';
+import { moduleOfPermission } from '../services/modules.js';
 
 interface UserContext {
   userId: UUID;
@@ -12,6 +13,8 @@ interface UserContext {
   entityId: UUID | null;
   roles: string[];
   permissions: string[];
+  /** Modules switched off for the tenant (services/modules.ts); known once the request's access is checked. */
+  modulesOff?: string[];
   email: string;
   mfaVerified: boolean;
   /** An administrator reset the password: only PASSWORD_CHANGE_ROUTES answer until the user picks their own. */
@@ -48,15 +51,31 @@ interface JWTPayloadExtended extends JWTPayload {
  * request (tenant-context.ts). They replace the token's copy, which can be up to 15
  * minutes old: a role taken away stops working at once, a role given works at once.
  */
-const currentGrants = new WeakMap<FastifyRequest, { roles: string[]; permissions: string[] }>();
+type CurrentGrants = { roles: string[]; permissions: string[]; modulesOff?: string[] };
+const currentGrants = new WeakMap<FastifyRequest, CurrentGrants>();
 
-export function setCurrentGrants(request: FastifyRequest, grants: { roles: string[]; permissions: string[] }): void {
+export function setCurrentGrants(request: FastifyRequest, grants: CurrentGrants): void {
   currentGrants.set(request, grants);
   const user = (request as any).user as UserContext | undefined;
   if (user) {
     user.roles = grants.roles;
     user.permissions = grants.permissions;
+    user.modulesOff = grants.modulesOff ?? [];
   }
+}
+
+/**
+ * Refuses a request for permissions the user lacks: a module switched off for the tenant
+ * says so (module_switched_off), anything else is permission_denied.
+ */
+function refuseMissing(reply: FastifyReply, user: UserContext, permissions: string[]): never {
+  const off = permissions.map(moduleOfPermission).find((m) => m !== null && (user.modulesOff ?? []).includes(m));
+  if (off) {
+    reply.code(403).send(refusal('module_switched_off', `The ${off} module is switched off for this company`, { module: off }));
+  } else {
+    reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
+  }
+  throw new RequestAnswered('Forbidden');
 }
 
 let JWKS: ReturnType<typeof createRemoteJWKSet> | null = null;
@@ -115,6 +134,7 @@ export async function authenticateToken(
       entityId: payload.entity_id as UUID | null,
       roles: currentGrants.get(request)?.roles ?? payload.roles ?? [],
       permissions: currentGrants.get(request)?.permissions ?? payload.permissions ?? [],
+      ...(currentGrants.get(request)?.modulesOff ? { modulesOff: currentGrants.get(request)!.modulesOff } : {}),
       email: payload.email,
       mfaVerified: payload.mfa_verified || false,
       passwordChangeRequired: payload.pwd_change === true,
@@ -167,10 +187,7 @@ export function requirePermission(permission: string) {
   requiredPermissions.add(permission);
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
-    if (!user.permissions.includes(permission)) {
-      reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
-      throw new RequestAnswered('Forbidden');
-    }
+    if (!user.permissions.includes(permission)) refuseMissing(reply, user, [permission]);
   };
 }
 
@@ -179,10 +196,7 @@ export function requireAnyPermission(...permissions: string[]) {
   for (const p of permissions) requiredPermissions.add(p);
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
-    if (!permissions.some((p) => user.permissions.includes(p))) {
-      reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
-      throw new RequestAnswered('Forbidden');
-    }
+    if (!permissions.some((p) => user.permissions.includes(p))) refuseMissing(reply, user, permissions);
   };
 }
 

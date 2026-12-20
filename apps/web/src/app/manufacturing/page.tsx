@@ -12,7 +12,7 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
-import { can } from '../../lib/access';
+import { can, canOpen } from '../../lib/access';
 import { errorText } from '../../lib/api-error';
 import { formatAmount, sumAmounts } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
@@ -107,6 +107,18 @@ export default function ManufacturingPage() {
   const newButton = section === 'orders' && may.create && !adding
     ? <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setOpen(null); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {t('mf.order.new')}</button>
     : undefined;
+
+  // Not open (no role for it, or the module is switched off): the header says why, nothing else to show.
+  if (!canOpen('/manufacturing', access)) {
+    return (
+      <div className="shell">
+        <Sidebar active="manufacturing" />
+        <main className="main">
+          <PageHeader screen="manufacturing" title="Manufacturing" />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">

@@ -7,6 +7,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 import { recordAuthEvent } from '../../services/audit.js';
 import { sendInvitation } from '../identity/password-reset-link.js';
+import { MODULE_KEYS, MODULE_NEEDS, MODULE_SWITCHES, unmetNeeds, type ModuleKey } from '../../services/modules.js';
 
 /** The system tenant_admin role (migration seed). */
 const TENANT_ADMIN_ROLE_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002';
@@ -35,6 +36,38 @@ const UpdateTenantSchema = z.object({
 const TenantParamsSchema = z.object({
   id: z.guid(),
 });
+
+const ModulesSchema = z.object({
+  /** Every switchable module and whether it is on. */
+  modules: z.array(z.object({
+    key: z.string(),
+    on: z.boolean(),
+    /** The permission modules it covers ('ar', 'sales', ...). */
+    covers: z.array(z.string()),
+    /** Modules it cannot be on without. */
+    needs: z.array(z.string()),
+  })),
+});
+
+const SetModulesSchema = z.object({
+  /** Modules to switch on (true) or off (false); modules left out keep their setting. */
+  modules: z.partialRecord(z.enum(MODULE_KEYS as [ModuleKey, ...ModuleKey[]]), z.boolean()),
+});
+
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+
+/** Every switchable module of a tenant, on unless an entitlement row switches it off. */
+async function tenantModules(db: Queryable, tenantId: string): Promise<Record<ModuleKey, boolean>> {
+  const rows = await db.query('SELECT module, enabled FROM entitlement WHERE tenant_id = $1', [tenantId]);
+  const off = new Set(rows.rows.filter((r) => r.enabled === false).map((r) => r.module as string));
+  return Object.fromEntries(MODULE_KEYS.map((k) => [k, !off.has(k)])) as Record<ModuleKey, boolean>;
+}
+
+function modulesReply(on: Record<ModuleKey, boolean>) {
+  return {
+    modules: MODULE_KEYS.map((key) => ({ key, on: on[key], covers: [...MODULE_SWITCHES[key]], needs: [...(MODULE_NEEDS[key] ?? [])] })),
+  };
+}
 
 export async function platformRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
@@ -318,6 +351,73 @@ export async function platformRoutes(app: FastifyInstance) {
       settings: tenant.settings ?? {},
       updatedAt: tenant.updated_at,
     });
+  });
+
+  /**
+   * The tenant's modules (T-046, services/modules.ts): every one is on unless switched off
+   * here. A module switched off takes its permissions away from every member at once, so
+   * its screens and routes stop answering; its records stay as they are.
+   */
+  fastify.get<{ Params: z.infer<typeof TenantParamsSchema> }>('/:id/modules', {
+    schema: {
+      params: TenantParamsSchema,
+      response: { 200: ModulesSchema, 403: RefusalSchema, 404: RefusalSchema },
+      tags: ['Tenants'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requirePermission('platform.tenant.read')],
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const tenant = await fastify.pg.system.query('SELECT 1 FROM tenant WHERE id = $1', [id]);
+    if (tenant.rows.length === 0) {
+      reply.code(404).send(refusal('tenant_not_found', 'Tenant not found'));
+      return;
+    }
+    reply.send(modulesReply(await tenantModules(fastify.pg.system, id)));
+  });
+
+  /** Switches modules on or off; refused if a module switched on would need one that is off. */
+  fastify.put<{ Params: z.infer<typeof TenantParamsSchema>; Body: z.infer<typeof SetModulesSchema> }>('/:id/modules', {
+    schema: {
+      params: TenantParamsSchema,
+      body: SetModulesSchema,
+      response: { 200: ModulesSchema, 400: RefusalSchema, 403: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema },
+      tags: ['Tenants'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requirePermission('platform.tenant.configure')],
+  }, async (request, reply) => {
+    const { id } = request.params;
+    const changes = request.body.modules as Partial<Record<ModuleKey, boolean>>;
+    const tenant = await fastify.pg.system.query('SELECT status FROM tenant WHERE id = $1', [id]);
+    if (tenant.rows.length === 0) {
+      reply.code(404).send(refusal('tenant_not_found', 'Tenant not found'));
+      return;
+    }
+    if (tenant.rows[0].status === 'CANCELLED') {
+      reply.code(409).send(refusal('tenant_cancelled', 'The tenant is cancelled; a cancelled tenant does not change'));
+      return;
+    }
+    const keys = Object.keys(changes) as ModuleKey[];
+    if (keys.length === 0) {
+      reply.code(400).send(refusal('no_fields_to_update', 'No valid fields to update'));
+      return;
+    }
+    const on = { ...(await tenantModules(fastify.pg.system, id)), ...changes };
+    const unmet = unmetNeeds(on);
+    if (unmet.length > 0) {
+      const [module, needed] = unmet[0]!;
+      reply.code(409).send(refusal('module_needs_module', `The ${module} module cannot be on while the ${needed} module is off`, { module, requiredModule: needed }));
+      return;
+    }
+    await fastify.pg.system.query(
+      `INSERT INTO entitlement (tenant_id, module, enabled)
+       SELECT $1, k, v FROM unnest($2::text[], $3::boolean[]) AS c(k, v)
+       ON CONFLICT (tenant_id, module) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()
+       WHERE entitlement.enabled IS DISTINCT FROM EXCLUDED.enabled`,
+      [id, keys, keys.map((k) => changes[k])]
+    );
+    reply.send(modulesReply(await tenantModules(fastify.pg.system, id)));
   });
 
   /**

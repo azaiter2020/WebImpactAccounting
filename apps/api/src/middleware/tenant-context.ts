@@ -123,7 +123,7 @@ async function currentAccess(
   if (row.user_status !== 'ACTIVE') return { problem: refusal('user_account_inactive', 'Your account is not active') };
   if (row.password_change_required && !tokenRequiresChange) return { problem: refusal('password_reset_sign_in', 'Your password was reset: sign in again') };
   if (!row.session_live) return { problem: refusal('device_signed_out', 'You were signed out on this device') };
-  return { roles: row.roles, permissions: row.permissions };
+  return { roles: row.roles, permissions: row.permissions, modulesOff: row.modules_off };
 }
 
 /** @deprecated alias kept for existing imports; use requireTenantContext. */

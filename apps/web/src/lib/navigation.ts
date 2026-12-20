@@ -168,6 +168,11 @@ export function visibleSections(active: string, access: Access | null): NavSecti
     .filter((section) => section.links.length > 0);
 }
 
+/** The address of a screen in the menu, or null for screens outside it. */
+export function screenHref(key: string): string | null {
+  return SECTIONS.flatMap((s) => s.links).find((l) => l.key === key)?.href ?? null;
+}
+
 /** The screen's menu icon (screens outside the menu have their own). */
 export function screenIcon(key: SidebarKey): LucideIcon {
   if (key === 'notifications') return Bell;

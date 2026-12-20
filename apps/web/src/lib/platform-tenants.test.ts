@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   administratorFormProblem, createTenant, editTenantForm, inviteFirstAdministrator, needsFirstAdministrator, newAdministratorForm, filterTenants, lifecycleSteps, listTenants, newTenantForm, tenantChanges, tenantFormProblem,
-  tenantInput, updateTenant, type Tenant,
+  tenantInput, updateTenant, type Tenant, getTenantModules, moduleChanges, setTenantModules, toggleModule, unmetModuleNeed, type TenantModule,
 } from './platform-tenants';
 
 const tenant = (over: Partial<Tenant> = {}): Tenant => ({
@@ -90,5 +90,46 @@ describe('platform tenants', () => {
     const all = [tenant(), tenant({ id: 'c', name: 'Cedar', legalName: null, status: 'SUSPENDED' })];
     expect(filterTenants(all, 'sal', 'all').map((t) => t.name)).toEqual(['Harbour Traders']);
     expect(filterTenants(all, '', 'SUSPENDED').map((t) => t.name)).toEqual(['Cedar']);
+  });
+});
+
+describe('tenant modules', () => {
+  const current: TenantModule[] = [
+    { key: 'inventory', on: true, covers: ['inventory'], needs: [] },
+    { key: 'manufacturing', on: true, covers: ['manufacturing'], needs: ['inventory'] },
+    { key: 'payroll', on: false, covers: ['payroll'], needs: [] },
+  ];
+  const now = { inventory: true, manufacturing: true, payroll: false };
+
+  it('sends only the switches that change', () => {
+    expect(moduleChanges(current, now)).toEqual({});
+    expect(moduleChanges(current, { ...now, payroll: true })).toEqual({ payroll: true });
+    expect(moduleChanges(current, { ...now, manufacturing: false })).toEqual({ manufacturing: false });
+  });
+
+  it('switches off what needs a module switched off, and on what a module needs', () => {
+    expect(toggleModule(current, now, 'inventory', false)).toEqual({ inventory: false, manufacturing: false, payroll: false });
+    expect(toggleModule(current, { inventory: false, manufacturing: false, payroll: false }, 'manufacturing', true))
+      .toEqual({ inventory: true, manufacturing: true, payroll: false });
+    expect(toggleModule(current, now, 'payroll', true)).toEqual({ ...now, payroll: true });
+  });
+
+  it('finds a module wanted on without what it needs', () => {
+    expect(unmetModuleNeed(current, now)).toBeNull();
+    expect(unmetModuleNeed(current, { ...now, inventory: false })).toEqual(['manufacturing', 'inventory']);
+  });
+
+  it('reads and saves through the platform API', async () => {
+    const calls: Array<{ url: string; init: Parameters<typeof fetch>[1] }> = [];
+    const fetcher = (async (url: string, init?: Parameters<typeof fetch>[1]) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ modules: current }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await getTenantModules('tok', 't-1', fetcher)).toEqual(current);
+    await setTenantModules('tok', 't-1', { payroll: true }, fetcher);
+    expect(calls[1]!.url).toBe('/api/v1/platform/t-1/modules');
+    expect(calls[1]!.init).toMatchObject({ method: 'PUT', body: JSON.stringify({ modules: { payroll: true } }) });
+    const refused = (async () => new Response(JSON.stringify({ error: 'x', code: 'module_needs_module', details: { module: 'manufacturing', requiredModule: 'inventory' } }), { status: 409 })) as unknown as typeof fetch;
+    await expect(setTenantModules('tok', 't-1', { inventory: false }, refused)).rejects.toMatchObject({ code: 'module_needs_module' });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  breadcrumb, parseClosedGroups, screenIcon, searchScreens, sectionOf, SECTIONS, serializeClosedGroups, visibleSections, withActiveOpen,
+  breadcrumb, parseClosedGroups, screenHref, screenIcon, searchScreens, sectionOf, SECTIONS, serializeClosedGroups, visibleSections, withActiveOpen,
 } from './navigation';
 
 const labels = (matches: { link: { label: string } }[]) => matches.map((m) => m.link.label);
@@ -89,5 +89,13 @@ describe('screenIcon', () => {
     const journals = SECTIONS.flatMap((s) => s.links).find((l) => l.key === 'journals')!;
     expect(screenIcon('journals')).toBe(journals.icon);
     expect(screenIcon('notifications')).not.toBe(screenIcon('account'));
+  });
+});
+
+describe('screenHref', () => {
+  it('gives the address of a screen in the menu, and null for others', () => {
+    expect(screenHref('manufacturing')).toBe('/manufacturing');
+    expect(screenHref('platform-tenants')).toBe('/platform/tenants');
+    expect(screenHref('account')).toBeNull();
   });
 });

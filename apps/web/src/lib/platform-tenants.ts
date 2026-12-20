@@ -147,3 +147,53 @@ export function filterTenants(tenants: Tenant[], search: string, status: TenantS
   return tenants.filter((t) => (status === 'all' || t.status === status)
     && (!term || t.name.toLowerCase().includes(term) || (t.legalName ?? '').toLowerCase().includes(term)));
 }
+
+/**
+ * A tenant's modules (T-046, API services/modules.ts): every one is on unless an operator
+ * switches it off. Switched off, its permissions are taken from every member at once, so its
+ * screens are not offered and its routes refuse (module_switched_off); its records stay.
+ */
+export type TenantModule = { key: string; on: boolean; covers: string[]; needs: string[] };
+
+export async function getTenantModules(token: string, tenantId: string, fetcher: Fetch = fetch): Promise<TenantModule[]> {
+  const response = await fetcher(`/api/v1/platform/${encodeURIComponent(tenantId)}/modules`, { headers: headers(token) });
+  if (!response.ok) throw await failure(response, 'Unable to load the modules');
+  return ((await response.json()) as { modules: TenantModule[] }).modules;
+}
+
+export async function setTenantModules(
+  token: string, tenantId: string, changes: Record<string, boolean>, fetcher: Fetch = fetch,
+): Promise<TenantModule[]> {
+  const response = await fetcher(`/api/v1/platform/${encodeURIComponent(tenantId)}/modules`, {
+    method: 'PUT', headers: headers(token, true), body: JSON.stringify({ modules: changes }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to change the modules');
+  return ((await response.json()) as { modules: TenantModule[] }).modules;
+}
+
+/** The switches that differ from what the tenant has now. */
+export function moduleChanges(current: TenantModule[], wanted: Record<string, boolean>): Record<string, boolean> {
+  return Object.fromEntries(current.filter((m) => key(wanted, m.key) !== m.on).map((m) => [m.key, key(wanted, m.key)]));
+}
+const key = (wanted: Record<string, boolean>, k: string) => wanted[k] ?? true;
+
+/** A module wanted on whose need is wanted off, as [module, needed], or null. */
+export function unmetModuleNeed(current: TenantModule[], wanted: Record<string, boolean>): [string, string] | null {
+  for (const m of current) {
+    if (!key(wanted, m.key)) continue;
+    const missing = m.needs.find((n) => !key(wanted, n));
+    if (missing) return [m.key, missing];
+  }
+  return null;
+}
+
+/** Switching one module: turning one off also turns off what needs it; turning one on also turns on what it needs. */
+export function toggleModule(current: TenantModule[], wanted: Record<string, boolean>, which: string, on: boolean): Record<string, boolean> {
+  const next = { ...wanted, [which]: on };
+  if (on) {
+    for (const n of current.find((m) => m.key === which)?.needs ?? []) next[n] = true;
+  } else {
+    for (const m of current) if (m.needs.includes(which)) next[m.key] = false;
+  }
+  return next;
+}

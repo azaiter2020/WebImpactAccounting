@@ -64,6 +64,10 @@ describe('API errors', () => {
       .toBe('The accumulated depreciation account 6100 must be an asset account');
     expect(errorText(new ApiError('x', 'category_account_type', { role: 'accumulated_depreciation', account: '6100', needed: 'asset' }), ar, 'f'))
       .toBe('يجب أن يكون حساب مجمع الإهلاك 6100 من حسابات الأصول');
+    expect(errorText(new ApiError('x', 'module_needs_module', { module: 'manufacturing', requiredModule: 'inventory' }), ar, 'f'))
+      .toBe(translate('ar', 'err.module_needs_module', { module: 'التصنيع', requiredModule: 'المخزون' }));
+    expect(errorText(new ApiError('x', 'module_switched_off', { module: 'payroll' }), en, 'f'))
+      .toBe('The Payroll module is switched off for this company. A platform operator can switch it back on.');
   });
 
   it('falls back to the API words for an unknown code, and to the fallback when there are none', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ACTION_PERMISSIONS, SCREEN_PERMISSIONS, accessFromToken, can, canOpen, loadAccess, reopenDecisions, sameAccess } from './access';
+import { ACTION_PERMISSIONS, SCREEN_PERMISSIONS, accessFromToken, can, canOpen, loadAccess, reopenDecisions, sameAccess, screenBlocked } from './access';
 
 const tokenWith = (payload: object) =>
   `h.${globalThis.btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.s`;
@@ -33,7 +33,7 @@ describe('access', () => {
   it('loads the roles held now from /me', async () => {
     const fetcher = vi.fn().mockImplementation(async () =>
       new Response(JSON.stringify({ id: 'u', roles: ['auditor'], permissions: ['audit.read'] }), { status: 200 }));
-    expect(await loadAccess('tok', fetcher)).toEqual({ roles: ['auditor'], permissions: ['audit.read'] });
+    expect(await loadAccess('tok', fetcher)).toEqual({ roles: ['auditor'], permissions: ['audit.read'], modulesOff: [] });
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/me');
     expect(fetcher.mock.calls[0]![1].headers.Authorization).toBe('Bearer tok');
     const failing = vi.fn().mockImplementation(async () => new Response('', { status: 500 }));
@@ -71,5 +71,26 @@ describe('access', () => {
     expect(reopenDecisions(both, 'u1', { ...request, approvals: [{ approver: { id: 'u1' } }] }).approve).toEqual([]);
     expect(reopenDecisions(both, 'u9', { ...request, approvals: [{ approver: { id: 'u1' } }] }).approve).toEqual(['EXTERNAL_AUDITOR']);
     expect(reopenDecisions(null, 'u1', request)).toEqual({ approve: ['EXTERNAL_AUDITOR'], reject: true, cancel: true });
+  });
+});
+
+describe('screens not open', () => {
+  const base = { roles: ['tenant_admin'], permissions: ['inventory.item.read', 'accounting.report.view'] };
+  it('says a screen is switched off when its module is off, else not open', () => {
+    expect(screenBlocked('/inventory', base)).toBeNull();
+    expect(screenBlocked('/manufacturing', null)).toBeNull();
+    expect(screenBlocked('/manufacturing', { ...base, modulesOff: ['manufacturing'] })).toEqual({ reason: 'off', module: 'manufacturing' });
+    expect(screenBlocked('/manufacturing', { ...base, modulesOff: [] })).toEqual({ reason: 'denied' });
+    expect(screenBlocked('/manufacturing', base)).toEqual({ reason: 'denied' });
+    // The phase 4 screen opens with any of five modules: only "off" when all of them are.
+    expect(screenBlocked('/phase4', { ...base, modulesOff: ['payroll'] })).toEqual({ reason: 'denied' });
+    expect(screenBlocked('/phase4', { ...base, modulesOff: ['assets', 'projects', 'tax', 'payroll', 'budgets'] }))
+      .toEqual({ reason: 'off', module: 'assets' });
+  });
+
+  it('reads the modules switched off from /me, and notices when they change', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ roles: [], permissions: [], modulesOff: ['payroll'] }))) as unknown as typeof fetch;
+    expect((await loadAccess('tok', fetcher)).modulesOff).toEqual(['payroll']);
+    expect(sameAccess({ roles: [], permissions: [], modulesOff: [] }, { roles: [], permissions: [], modulesOff: ['payroll'] })).toBe(false);
   });
 });

@@ -44,7 +44,7 @@ export const hasMessage = (key: string): key is MessageKey => Object.prototype.h
 const LABELLED_DETAILS: Record<string, string> = {
   state: 'state.', journalStatus: 'jstatus.', fromStatus: 'jstatus.', toStatus: 'jstatus.', record: 'rec.',
   documentStatus: 'arap.status.', controlKind: 'ctl.', setupAccount: 'invacct.', needed: 'acctkind.',
-  role: 'acctrole.', capacity: 'cap.', reopenStatus: 'reostatus.', side: 'fxside.',
+  role: 'acctrole.', capacity: 'cap.', reopenStatus: 'reostatus.', side: 'fxside.', module: 'mod.', requiredModule: 'mod.',
 };
 
 /** Details that are a comma-separated list of names, each shown with its own label (a permission by what it allows). */

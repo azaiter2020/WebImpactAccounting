@@ -9,9 +9,10 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { can, canOpen } from '../../../lib/access';
 import {
-  PLANS, STEP_STATUS, administratorFormProblem, createTenant, editTenantForm, filterTenants, inviteFirstAdministrator, lifecycleSteps,
-  listTenants, needsFirstAdministrator, newAdministratorForm, newTenantForm, sortTenants, tenantChanges, tenantFormProblem, updateTenant,
-  type AdministratorForm, type LifecycleStep, type Tenant, type TenantForm, type TenantStatus,
+  PLANS, STEP_STATUS, administratorFormProblem, createTenant, editTenantForm, filterTenants, getTenantModules, inviteFirstAdministrator, lifecycleSteps,
+  listTenants, moduleChanges, needsFirstAdministrator, newAdministratorForm, newTenantForm, setTenantModules, sortTenants, tenantChanges,
+  tenantFormProblem, toggleModule, unmetModuleNeed, updateTenant,
+  type AdministratorForm, type LifecycleStep, type Tenant, type TenantForm, type TenantModule, type TenantStatus,
 } from '../../../lib/platform-tenants';
 
 const STATUS_TONE: Record<TenantStatus, string> = { ACTIVE: 'tone-success', SUSPENDED: 'tone-warning', CANCELLED: 'tone-neutral' };
@@ -32,6 +33,7 @@ export default function PlatformTenantsPage() {
   const [addSubmitted, setAddSubmitted] = useState(false);
   const [editing, setEditing] = useState<{ id: string; form: TenantForm; submitted: boolean } | null>(null);
   const [inviting, setInviting] = useState<{ id: string; form: AdministratorForm; submitted: boolean } | null>(null);
+  const [moduling, setModuling] = useState<{ id: string; current: TenantModule[] | null; wanted: Record<string, boolean> } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,7 @@ export default function PlatformTenantsPage() {
   const addProblem = tenantFormProblem(adding, locale);
   const editProblem = editing ? tenantFormProblem(editing.form, locale) : null;
   const inviteProblem = inviting ? administratorFormProblem(inviting.form, locale) : null;
-  const open = editing !== null || inviting !== null;
+  const open = editing !== null || inviting !== null || moduling !== null;
   const replace = (saved: Tenant) => setTenants((all) => sortTenants([...(all ?? []).filter((x) => x.id !== saved.id), saved]));
   const planLabel = (plan: string) => ((PLANS as readonly string[]).includes(plan) ? t(`ten.plan.${plan}` as 'ten.plan.STARTER') : plan);
   const statusLabel = (status: string) => t(`ten.status.${status}` as 'ten.status.ACTIVE');
@@ -102,6 +104,38 @@ export default function PlatformTenantsPage() {
       setNotice(t(sent.resent ? 'ten.inviteResent' : 'ten.inviteSent', { email: sent.email, name: tenant.name }));
     } catch (e) {
       setError(errorText(e, t, t('ten.inviteFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openModules(tenant: Tenant) {
+    setError('');
+    setNotice('');
+    setModuling({ id: tenant.id, current: null, wanted: {} });
+    try {
+      const current = await getTenantModules(token, tenant.id);
+      setModuling({ id: tenant.id, current, wanted: Object.fromEntries(current.map((m) => [m.key, m.on])) });
+    } catch (e) {
+      setModuling(null);
+      setError(errorText(e, t, t('ten.modulesLoadFailed')));
+    }
+  }
+
+  async function saveModules(event: FormEvent<HTMLFormElement>, tenant: Tenant) {
+    event.preventDefault();
+    if (!moduling?.current) return;
+    const changes = moduleChanges(moduling.current, moduling.wanted);
+    if (Object.keys(changes).length === 0) { setModuling(null); setNotice(t('ten.modulesUnchanged')); return; }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await setTenantModules(token, tenant.id, changes);
+      setModuling(null);
+      setNotice(t('ten.modulesSaved', { name: tenant.name }));
+    } catch (e) {
+      setError(errorText(e, t, t('ten.modulesFailed', { name: tenant.name })));
     } finally {
       setBusy(false);
     }
@@ -199,6 +233,17 @@ export default function PlatformTenantsPage() {
                           </tr>
                         );
                       }
+                      if (moduling?.id === x.id) {
+                        return (
+                          <tr key={x.id}>
+                            <td colSpan={6}>
+                              <ModulesForm tenant={x} state={moduling} mayEdit={mayEdit && x.status !== 'CANCELLED'} busy={busy}
+                                onChange={(wanted) => setModuling({ ...moduling, wanted })}
+                                onSubmit={(e) => void saveModules(e, x)} onCancel={() => setModuling(null)} />
+                            </td>
+                          </tr>
+                        );
+                      }
                       return editing?.id === x.id ? (
                         <tr key={x.id}>
                           <td colSpan={6}>
@@ -234,6 +279,8 @@ export default function PlatformTenantsPage() {
                                 <button className="button secondary" type="button" disabled={busy || open}
                                   onClick={() => setEditing({ id: x.id, form: editTenantForm(x), submitted: false })}>{t('ten.edit')}</button>
                               )}
+                              <button className="button secondary" type="button" disabled={busy || open}
+                                onClick={() => void openModules(x)}>{t('ten.modules')}</button>
                               {steps.map((s) => (
                                 <button key={s} className={s === 'cancel' ? 'button secondary tone-text-danger' : 'button secondary'} type="button"
                                   disabled={busy || open} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
@@ -251,6 +298,44 @@ export default function PlatformTenantsPage() {
         )}
       </main>
     </div>
+  );
+}
+
+function ModulesForm({ tenant, state, mayEdit, busy, onChange, onSubmit, onCancel }: {
+  tenant: Tenant;
+  state: { current: TenantModule[] | null; wanted: Record<string, boolean> };
+  mayEdit: boolean;
+  busy: boolean;
+  onChange: (wanted: Record<string, boolean>) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLocale();
+  const label = (key: string) => t(`mod.${key}` as 'mod.payroll');
+  if (!state.current) return <p className="empty">{t('ten.modulesLoading')}</p>;
+  const current = state.current;
+  const goingOff = current.filter((m) => m.on && state.wanted[m.key] === false).map((m) => label(m.key));
+  const unmet = unmetModuleNeed(current, state.wanted);
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      <p className="muted full-line">{t('ten.modulesIntro', { name: tenant.name })}</p>
+      <fieldset className="full-line module-switches" aria-label={t('ten.modules')}>
+        {current.map((m) => (
+          <label key={m.key} className="check-label">
+            <input type="checkbox" checked={state.wanted[m.key] ?? true} disabled={!mayEdit || busy}
+              onChange={(e) => onChange(toggleModule(current, state.wanted, m.key, e.target.checked))} />
+            <span>{label(m.key)}</span>
+            {m.needs.length > 0 && <span className="muted"> · {t('ten.moduleNeeds', { module: m.needs.map(label).join(t('per.sep')) })}</span>}
+          </label>
+        ))}
+      </fieldset>
+      {goingOff.length > 0 && <p className="warning-text full-line">{t('ten.modulesOffWarning', { modules: goingOff.join(t('per.sep')), name: tenant.name })}</p>}
+      {unmet && <p className="error full-line">{t('err.module_needs_module', { module: label(unmet[0]), requiredModule: label(unmet[1]) })}</p>}
+      <div className="actions">
+        {mayEdit && <button className="button" type="submit" disabled={busy || unmet !== null}>{t('ten.modulesSave')}</button>}
+        <button className="button secondary" type="button" onClick={onCancel}>{t('ten.cancelEdit')}</button>
+      </div>
+    </form>
   );
 }
 
