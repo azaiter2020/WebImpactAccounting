@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { invoiceEmail, quantity } from './invoice-email.js';
-import { deliverPendingEmails } from '../../services/email.js';
 
 describe('an invoice by email', () => {
   const input = {
@@ -114,9 +113,9 @@ describe.skipIf(!integrationEnabled)('emailing customer invoices', () => {
     expect(again.status).toBe(409);
     expect(again.body).toMatchObject({ code: 'invoice_email_pending', details: { email: 'c1@example.test' } });
 
-    const outbox: string[] = [];
-    expect((await deliverPendingEmails(app, { name: 'test', send: async (e) => { outbox.push(e.to); } }, { tenantId: T.tenantId })).cancelled).toBe(0);
-    expect(outbox).toContain('c1@example.test');
+    const delivered = await deliverTenantEmails(app, data.owner, T.tenantId);
+    expect(delivered.cancelled).toBe(0);
+    expect(delivered.sentTo).toContain('c1@example.test');
     const detail = (await call(app, 'GET', path(`ar-invoices/${inv.id}`), { token: auditor })).body;
     expect(detail.email).toMatchObject({ to: 'c1@example.test', status: 'SENT', language: 'ar' });
 

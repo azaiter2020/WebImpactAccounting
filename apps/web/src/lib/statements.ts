@@ -102,3 +102,40 @@ export async function getPartyStatement(token: string, entityId: string, side: S
   if (!response.ok) throw await readApiError(response, 'Unable to load the statement');
   return response.json();
 }
+
+// ---------- Emailing a customer's statement ----------
+
+/** A statement emailed to a customer: its period, currency and closing balance, to whom, by whom, and how that email stands. */
+export type StatementEmail = {
+  id: string; from: string; to: string; currency: string; closingBalance: string; language: 'en' | 'ar';
+  emailedTo: string; emailedAt: string; emailedBy: { id: string; name: string }; status: string | null;
+};
+
+const emailsUrl = (entityId: string, customerId: string) =>
+  `/api/v1/entities/${encodeURIComponent(entityId)}/customers/${encodeURIComponent(customerId)}/statement/emails`;
+
+/** The statements emailed to a customer, newest first. */
+export async function listStatementEmails(token: string, entityId: string, customerId: string, fetcher: Fetch = fetch): Promise<StatementEmail[]> {
+  const response = await fetcher(emailsUrl(entityId, customerId), { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to load the statements emailed');
+  return (await response.json()).emails;
+}
+
+/** Emails the customer's statement for the period and currency shown, in English or Arabic. */
+export async function emailStatement(
+  token: string, entityId: string, customerId: string, statement: Pick<PartyStatement, 'from' | 'to' | 'currency'>, language: 'en' | 'ar', fetcher: Fetch = fetch,
+): Promise<StatementEmail> {
+  const response = await fetcher(emailsUrl(entityId, customerId), {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: statement.from, to: statement.to, currency: statement.currency, language }),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to email the statement');
+  return response.json();
+}
+
+/** Whether the statement shown can be emailed: 'noAddress', 'pending' (the same one is waiting to go) or 'ready'. */
+export function statementEmailState(statement: Pick<PartyStatement, 'from' | 'to' | 'currency' | 'party'>, emails: StatementEmail[]): 'noAddress' | 'pending' | 'ready' {
+  if (!statement.party.email?.trim()) return 'noAddress';
+  const same = emails.some((e) => e.status === 'PENDING' && e.from === statement.from && e.to === statement.to && e.currency === statement.currency);
+  return same ? 'pending' : 'ready';
+}

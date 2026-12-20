@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../lib/api-error';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Mail, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -10,8 +10,10 @@ import { formatAmount } from '../lib/amounts';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { loadSeller, type PrintSeller } from '../lib/invoice-print';
 import { localToday } from '../lib/periods';
+import { can } from '../lib/access';
+import { emailStatusKey } from '../lib/payment-reminders';
 import {
-  AGE_BUCKETS, AGE_LABEL, getPartyStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref, takenOffTotal, addedTotal,
+  AGE_BUCKETS, AGE_LABEL, emailStatement, getPartyStatement, listStatementEmails, statementEmailState, type StatementEmail, isZeroAmount, rangeProblem, readStatementQuery, statementHref, takenOffTotal, addedTotal,
   type PartyStatement, type StatementRange, type StatementSide,
 } from '../lib/statements';
 
@@ -25,7 +27,7 @@ const SIDE_TEXT = {
 /** A customer's (ar) or supplier's (ap) statement of account for a date range: print it, or save it as a PDF from the print dialog. */
 export function StatementScreen({ side }: { side: StatementSide }) {
   const words = SIDE_TEXT[side];
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
   const { locale, t } = useLocale();
   const [partyId, setPartyId] = useState<string | null | undefined>(undefined);
   const [range, setRange] = useState<StatementRange | null>(null);
@@ -34,6 +36,12 @@ export function StatementScreen({ side }: { side: StatementSide }) {
   const [seller, setSeller] = useState<PrintSeller | null>(null);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [error, setError] = useState('');
+  const [emails, setEmails] = useState<StatementEmail[]>([]);
+  const [language, setLanguage] = useState<'en' | 'ar' | null>(null);
+  const [mailing, setMailing] = useState(false);
+  const [mailMessage, setMailMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  // Customers only: whoever sends payment reminders may email a statement.
+  const maySend = side === 'ar' && can(access, 'sendReminders');
 
   useEffect(() => {
     const read = readStatementQuery(globalThis.location.search, localToday(new Date()));
@@ -60,6 +68,28 @@ export function StatementScreen({ side }: { side: StatementSide }) {
     );
     return () => { current = false; };
   }, [token, entityId, side, partyId, range, t]);
+
+  useEffect(() => {
+    if (!token || !entityId || !partyId || side !== 'ar') return;
+    let current = true;
+    listStatementEmails(token, entityId, partyId).then((list) => { if (current) setEmails(list); }, () => { /* The history then stays empty. */ });
+    return () => { current = false; };
+  }, [token, entityId, side, partyId]);
+
+  async function sendEmail() {
+    if (!statement || !partyId) return;
+    setMailing(true);
+    setMailMessage(null);
+    try {
+      const sent = await emailStatement(token, entityId, partyId, statement, language ?? locale);
+      setEmails([sent, ...emails]);
+      setMailMessage({ ok: true, text: t('stmt.mail.queued', { email: sent.emailedTo }) });
+    } catch (e) {
+      setMailMessage({ ok: false, text: errorText(e, t, t('stmt.mail.failedSend')) });
+    } finally {
+      setMailing(false);
+    }
+  }
 
   const problem = draft ? rangeProblem(draft) : null;
   function apply() {
@@ -102,6 +132,41 @@ export function StatementScreen({ side }: { side: StatementSide }) {
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
       </div>
+
+      {statement && maySend && (() => {
+        const state = statementEmailState(statement, emails);
+        return (
+          <div className="print-toolbar no-print mail-bar statement-mail">
+            {state === 'ready' && (
+              <>
+                <label className="check-label" htmlFor="stmt-mail-language">{t('stmt.mail.language')}</label>
+                <select id="stmt-mail-language" value={language ?? locale} onChange={(e) => setLanguage(e.target.value as 'en' | 'ar')}>
+                  <option value="en">English</option>
+                  <option value="ar">العربية</option>
+                </select>
+                <button className="button secondary" type="button" disabled={mailing} onClick={() => void sendEmail()}>
+                  <Mail size={16} aria-hidden="true" /> {t('stmt.mail.send', { email: statement.party.email ?? '' })}
+                </button>
+              </>
+            )}
+            {state === 'noAddress' && <p className="muted">{t('stmt.mail.noAddress')}</p>}
+            {state === 'pending' && <p className="muted">{t('stmt.mail.pending')}</p>}
+            {mailMessage && <p className={mailMessage.ok ? 'success' : 'error'} role={mailMessage.ok ? 'status' : 'alert'}>{mailMessage.text}</p>}
+            {emails.length > 0 && (
+              <details className="statement-mail-history">
+                <summary>{t('stmt.mail.history', { count: emails.length })}</summary>
+                <ul>
+                  {emails.map((e) => (
+                    <li key={e.id}>
+                      {t('stmt.mail.item', { from: e.from, to: e.to, currency: e.currency, email: e.emailedTo, date: e.emailedAt.slice(0, 10), name: e.emailedBy.name, status: t(emailStatusKey(e.status)) })}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        );
+      })()}
 
       {problem && <p className="error no-print" role="alert">{t(problem)}</p>}
       {error && <p className="error" role="alert">{error}</p>}

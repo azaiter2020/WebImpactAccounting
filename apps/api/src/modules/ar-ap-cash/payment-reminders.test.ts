@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { nextLevel, totalsByCurrency } from './payment-reminders.js';
 import { amount, reminderEmail } from './reminder-email.js';
-import { deliverPendingEmails } from '../../services/email.js';
 
 describe('reminder levels', () => {
   it('goes up while the last reminder still has an open invoice, to a final notice, and starts again once it is paid', () => {
@@ -204,10 +203,9 @@ describe.skipIf(!integrationEnabled)('payment reminders', () => {
     expect(again.body).toMatchObject({ code: 'payment_reminder_emailed', details: { email: 'c3@example.test' } });
 
     // It goes out (not cancelled as an email about nothing).
-    const outbox: string[] = [];
-    const result = await deliverPendingEmails(app, { name: 'test', send: async (e) => { outbox.push(e.to); } }, { tenantId: T.tenantId });
-    expect(result.cancelled).toBe(0);
-    expect(outbox).toContain('c3@example.test');
+    const delivered = await deliverTenantEmails(app, data.owner, T.tenantId);
+    expect(delivered.cancelled).toBe(0);
+    expect(delivered.sentTo).toContain('c3@example.test');
     expect((await call(app, 'GET', path(`payment-reminders/${reminder.id}`), { token: clerk })).body.email.status).toBe('SENT');
 
     // Once failed, it may be sent again.

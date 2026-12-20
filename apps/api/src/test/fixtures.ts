@@ -81,6 +81,25 @@ export interface TestTenant {
   periodId: string;
 }
 
+/**
+ * Delivers a test tenant's waiting emails and says which went out. A running
+ * API (the dev server) shares the database and its mail worker may send some
+ * first, so this reads the outcome from email_message rather than from the
+ * transport: the addresses sent to, and how many were cancelled.
+ */
+export async function deliverTenantEmails(app: FastifyInstance, owner: pg.Pool, tenantId: string): Promise<{ sentTo: string[]; cancelled: number }> {
+  const { deliverPendingEmails } = await import('../services/email.js');
+  await deliverPendingEmails(app, { name: 'test', send: async () => {} }, { tenantId });
+  // A message another worker claimed stays PENDING until it is through.
+  for (let i = 0; i < 50; i++) {
+    const waiting = (await owner.query("SELECT count(*)::int AS n FROM email_message WHERE tenant_id = $1 AND status = 'PENDING' AND next_attempt_at > now()", [tenantId])).rows[0].n;
+    if (!waiting) break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  const rows = (await owner.query("SELECT to_address, status FROM email_message WHERE tenant_id = $1 AND status IN ('SENT', 'CANCELLED')", [tenantId])).rows;
+  return { sentTo: rows.filter((r) => r.status === 'SENT').map((r) => r.to_address), cancelled: rows.filter((r) => r.status === 'CANCELLED').length };
+}
+
 export class TestData {
   readonly owner: pg.Pool;
   private readonly stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -198,6 +217,7 @@ export class TestData {
         await this.owner.query('DELETE FROM depreciation_run WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // Allocations -> invoices don't cascade either: clear receipts and payments (and their allocations) first.
         await this.owner.query('DELETE FROM bank_statement WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        await this.owner.query('DELETE FROM ar_statement_email WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM ar_payment_reminder WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM ar_receipt WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM ap_payment_run WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);

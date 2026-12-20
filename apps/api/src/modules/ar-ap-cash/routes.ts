@@ -19,6 +19,7 @@ import { recurringInvoiceRoutes } from './recurring-invoice-routes.js';
 import { paymentRunRoutes } from './payment-runs.js';
 import { paymentReminderRoutes } from './payment-reminders.js';
 import { invoiceEmailRoutes } from './invoice-emails.js';
+import { statementEmailRoutes } from './statement-emails.js';
 import { cashForecastRoutes } from './cash-forecast.js';
 import { OVERRIDE_PERMISSION, creditExcess, creditLimitRoutes, customerCredit, overLimitRefusal } from './credit-limits.js';
 import { invoiceFunctional } from './document-fx.js';
@@ -147,6 +148,7 @@ export async function arApCashRoutes(fastify: any) {
   await paymentRunRoutes(fastify);
   await paymentReminderRoutes(fastify);
   await invoiceEmailRoutes(fastify);
+  await statementEmailRoutes(fastify);
   await cashForecastRoutes(fastify);
   await creditLimitRoutes(fastify);
 

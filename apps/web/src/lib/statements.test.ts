@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defaultRange, getPartyStatement, isZeroAmount, rangeProblem, readStatementQuery, statementHref } from './statements';
+import { defaultRange, emailStatement, getPartyStatement, listStatementEmails, statementEmailState, type StatementEmail, isZeroAmount, rangeProblem, readStatementQuery, statementHref } from './statements';
 
 describe('statement range', () => {
   it('defaults to the month so far', () => {
@@ -41,5 +41,31 @@ describe('getPartyStatement', () => {
     await expect(getPartyStatement('tok', 'e1', 'ap', 'c1', { from: '2026-12-31', to: '2026-12-01' }, fetcher))
       .rejects.toThrow('The statement must start on or before its last day');
     expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/suppliers/c1/statement?from=2026-12-31&to=2026-12-01');
+  });
+});
+
+describe('emailing a statement', () => {
+  const shown = { from: '2026-12-01', to: '2026-12-31', currency: 'USD', party: { id: 'c', code: 'C1', name: 'Acme', nameAr: null, taxId: null, email: 'a@example.test', phone: null } };
+  const sent = (over: Partial<StatementEmail>): StatementEmail => ({
+    id: 'e', from: '2026-12-01', to: '2026-12-31', currency: 'USD', closingBalance: '10.0000', language: 'en', emailedTo: 'a@example.test',
+    emailedAt: '2026-12-20T09:00:00Z', emailedBy: { id: 'u', name: 'Clerk' }, status: 'PENDING', ...over,
+  });
+
+  it('can be sent to a customer with an address, unless the same statement is waiting to go', () => {
+    expect(statementEmailState(shown, [])).toBe('ready');
+    expect(statementEmailState({ ...shown, party: { ...shown.party, email: ' ' } }, [])).toBe('noAddress');
+    expect(statementEmailState(shown, [sent({})])).toBe('pending');
+    expect(statementEmailState(shown, [sent({ status: 'SENT' }), sent({ from: '2026-11-01' }), sent({ currency: 'EUR' })])).toBe('ready');
+  });
+
+  it('posts the period and currency shown, and lists what was sent', async () => {
+    const fetcher = vi.fn(async (_url: string, init?: { method?: string }) =>
+      new Response(JSON.stringify(init?.method === 'POST' ? sent({}) : { emails: [sent({ status: 'SENT' })] }), { status: init?.method === 'POST' ? 201 : 200 }));
+    const email = await emailStatement('tok', 'e 1', 'c/1', shown, 'ar', fetcher as unknown as typeof fetch);
+    expect(email.status).toBe('PENDING');
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(url).toBe('/api/v1/entities/e%201/customers/c%2F1/statement/emails');
+    expect(JSON.parse(init.body)).toEqual({ from: '2026-12-01', to: '2026-12-31', currency: 'USD', language: 'ar' });
+    expect((await listStatementEmails('tok', 'e 1', 'c/1', fetcher as unknown as typeof fetch))[0]?.status).toBe('SENT');
   });
 });

@@ -19,14 +19,14 @@ import { appliedBySql } from './applications.js';
  * closing balance: open invoices by age, less cash not yet applied.
  */
 
-const Bounds = z.object({
+export const Bounds = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   currency: z.string().length(3).toUpperCase().optional(),
 });
 const Params = z.object({ entityId: z.string().uuid(), partyId: z.string().uuid() });
 
-type Side = 'customer' | 'supplier';
+export type Side = 'customer' | 'supplier';
 const SHAPE = {
   customer: {
     path: 'customers', party: 'customer', invoice: 'ar_invoice', partyColumn: 'customer_id', read: 'ar.invoice.read',
@@ -114,96 +114,108 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(Params, request.params);
         const bounds = parseRequest(Bounds, request.query ?? {});
-        const to = bounds.to ?? new Date().toISOString().slice(0, 10);
-        const from = bounds.from ?? monthStart(to);
-        if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return reply.code(400).send(refusal('date_invalid', 'Give real dates'));
-        if (from > to) return reply.code(400).send(refusal('statement_dates_order', 'The statement must start on or before its last day', { from, to }));
-
-        const party = (await fastify.pg.query(
-          `SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, e.base_currency
-           FROM ${s.party} p JOIN legal_entity e ON e.id = p.legal_entity_id
-           WHERE p.id = $1 AND p.legal_entity_id = $2`,
-          [partyId, entityId]
-        )).rows[0];
-        if (!party) return reply.code(404).send(refusal(`${side}_not_found`, `${side === 'customer' ? 'Customer' : 'Supplier'} not found`));
-        const currency: string = bounds.currency ?? party.currency ?? String(party.base_currency).trim();
-
-        const args = [partyId, entityId, currency, from, to];
-        const opening = (await fastify.pg.query(
-          `SELECT
-             COALESCE((SELECT SUM(total_amount) FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-                        AND status <> 'DRAFT' AND invoice_date < $4::date), 0)
-           - COALESCE((SELECT SUM(amount) FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-                        AND status = 'POSTED' AND ${s.date} < $4::date), 0)
-           - COALESCE((SELECT SUM(total_amount) FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-                        AND status = 'POSTED' AND credit_date < $4::date), 0)
-           + COALESCE((SELECT SUM(r.amount) FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
-                        WHERE r.${s.partyColumn} = $1 AND r.legal_entity_id = $2 AND t.currency = $3 AND t.transaction_date < $4::date), 0) AS opening`,
-          args.slice(0, 4)
-        )).rows[0].opening;
-        const invoices = (await fastify.pg.query(
-          `SELECT id, invoice_number AS number, invoice_date AS date, due_date, total_amount
-           FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-             AND status <> 'DRAFT' AND invoice_date BETWEEN $4::date AND $5::date`,
-          args
-        )).rows;
-        const settlements = (await fastify.pg.query(
-          `SELECT id, ${s.number} AS number, ${s.date} AS date, reference, amount
-           FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-             AND status = 'POSTED' AND ${s.date} BETWEEN $4::date AND $5::date`,
-          args
-        )).rows;
-        const credits = (await fastify.pg.query(
-          `SELECT id, credit_number AS number, credit_date AS date, reason, total_amount
-           FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
-             AND status = 'POSTED' AND credit_date BETWEEN $4::date AND $5::date`,
-          args
-        )).rows;
-        const refunds = (await fastify.pg.query(
-          `SELECT t.id, t.transaction_number AS number, t.transaction_date AS date, t.reference, r.amount
-           FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
-           WHERE r.${s.partyColumn} = $1 AND r.legal_entity_id = $2 AND t.currency = $3 AND t.transaction_date BETWEEN $4::date AND $5::date`,
-          args
-        )).rows;
-        // What each invoice still had open on the last day: allocations count from their receipt's or payment's date, or the day applied.
-        const open = (await fastify.pg.query(
-          `SELECT i.due_date, i.total_amount - ${appliedBySql(side === 'customer' ? 'ar' : 'ap', 'i', '$4::date')} AS open
-           FROM ${s.invoice} i WHERE i.${s.partyColumn} = $1 AND i.legal_entity_id = $2 AND i.currency = $3
-             AND i.status <> 'DRAFT' AND i.invoice_date <= $4::date`,
-          [partyId, entityId, currency, to]
-        )).rows.filter((r) => !Money.isZero(r.open));
-
-        const { entries, closing } = statementEntries(opening, [
-          ...invoices.map((r): StatementDocument => ({
-            type: 'INVOICE', id: r.id, number: r.number, date: day(r.date), dueDate: day(r.due_date), invoiced: r.total_amount, paid: 0,
-          })),
-          ...settlements.map((r): StatementDocument => ({
-            type: s.settlementType, id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: 0, paid: r.amount,
-          })),
-          ...credits.map((r): StatementDocument => ({
-            type: 'CREDIT_NOTE', id: r.id, number: r.number, date: day(r.date), reference: r.reason, invoiced: 0, paid: r.total_amount,
-          })),
-          ...refunds.map((r): StatementDocument => ({
-            type: 'REFUND', id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: r.amount, paid: 0,
-          })),
-        ]);
-        return {
-          party: { id: party.id, code: party.code, name: party.name, nameAr: party.name_ar, taxId: party.tax_id, email: party.email, phone: party.phone },
-          currency, from, to,
-          openingBalance: str(opening),
-          entries,
-          totals: {
-            invoiced: str(Money.sum(invoices.map((r) => r.total_amount))),
-            paid: str(Money.sum(settlements.map((r) => r.amount))),
-            credited: str(Money.sum(credits.map((r) => r.total_amount))),
-            refunded: str(Money.sum(refunds.map((r) => r.amount))),
-          },
-          closingBalance: closing,
-          ageing: ageing(open.map((r) => ({ dueDate: day(r.due_date), open: r.open })), closing, to),
-        };
+        const result = await readStatement(fastify.pg, side, entityId, partyId, bounds);
+        if ('refused' in result) return reply.code(result.refused.status).send(result.refused.body);
+        return result.statement;
       }
     );
   }
+}
+
+export type StatementBounds = z.infer<typeof Bounds>;
+type Query = { query: (sql: string, params: unknown[]) => Promise<{ rows: any[] }> };
+const refused = (status: number, body: ReturnType<typeof refusal>) => ({ refused: { status, body } });
+
+/** A customer's or supplier's statement for the bounds (default: this month to today, in the party's currency), or why not. */
+export async function readStatement(pg: Query, side: Side, entityId: string, partyId: string, bounds: StatementBounds) {
+  const s = SHAPE[side];
+  const to = bounds.to ?? new Date().toISOString().slice(0, 10);
+  const from = bounds.from ?? monthStart(to);
+  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return refused(400, refusal('date_invalid', 'Give real dates'));
+  if (from > to) return refused(400, refusal('statement_dates_order', 'The statement must start on or before its last day', { from, to }));
+
+  const party = (await pg.query(
+    `SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, e.base_currency
+     FROM ${s.party} p JOIN legal_entity e ON e.id = p.legal_entity_id
+     WHERE p.id = $1 AND p.legal_entity_id = $2`,
+    [partyId, entityId]
+  )).rows[0];
+  if (!party) return refused(404, refusal(`${side}_not_found`, `${side === 'customer' ? 'Customer' : 'Supplier'} not found`));
+  const currency: string = bounds.currency ?? party.currency ?? String(party.base_currency).trim();
+
+  const args = [partyId, entityId, currency, from, to];
+  const opening = (await pg.query(
+    `SELECT
+       COALESCE((SELECT SUM(total_amount) FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                  AND status <> 'DRAFT' AND invoice_date < $4::date), 0)
+     - COALESCE((SELECT SUM(amount) FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                  AND status = 'POSTED' AND ${s.date} < $4::date), 0)
+     - COALESCE((SELECT SUM(total_amount) FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                  AND status = 'POSTED' AND credit_date < $4::date), 0)
+     + COALESCE((SELECT SUM(r.amount) FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
+                  WHERE r.${s.partyColumn} = $1 AND r.legal_entity_id = $2 AND t.currency = $3 AND t.transaction_date < $4::date), 0) AS opening`,
+    args.slice(0, 4)
+  )).rows[0].opening;
+  const invoices = (await pg.query(
+    `SELECT id, invoice_number AS number, invoice_date AS date, due_date, total_amount
+     FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+       AND status <> 'DRAFT' AND invoice_date BETWEEN $4::date AND $5::date`,
+    args
+  )).rows;
+  const settlements = (await pg.query(
+    `SELECT id, ${s.number} AS number, ${s.date} AS date, reference, amount
+     FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+       AND status = 'POSTED' AND ${s.date} BETWEEN $4::date AND $5::date`,
+    args
+  )).rows;
+  const credits = (await pg.query(
+    `SELECT id, credit_number AS number, credit_date AS date, reason, total_amount
+     FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+       AND status = 'POSTED' AND credit_date BETWEEN $4::date AND $5::date`,
+    args
+  )).rows;
+  const refunds = (await pg.query(
+    `SELECT t.id, t.transaction_number AS number, t.transaction_date AS date, t.reference, r.amount
+     FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
+     WHERE r.${s.partyColumn} = $1 AND r.legal_entity_id = $2 AND t.currency = $3 AND t.transaction_date BETWEEN $4::date AND $5::date`,
+    args
+  )).rows;
+  // What each invoice still had open on the last day: allocations count from their receipt's or payment's date, or the day applied.
+  const open = (await pg.query(
+    `SELECT i.due_date, i.total_amount - ${appliedBySql(side === 'customer' ? 'ar' : 'ap', 'i', '$4::date')} AS open
+     FROM ${s.invoice} i WHERE i.${s.partyColumn} = $1 AND i.legal_entity_id = $2 AND i.currency = $3
+       AND i.status <> 'DRAFT' AND i.invoice_date <= $4::date`,
+    [partyId, entityId, currency, to]
+  )).rows.filter((r) => !Money.isZero(r.open));
+
+  const { entries, closing } = statementEntries(opening, [
+    ...invoices.map((r): StatementDocument => ({
+      type: 'INVOICE', id: r.id, number: r.number, date: day(r.date), dueDate: day(r.due_date), invoiced: r.total_amount, paid: 0,
+    })),
+    ...settlements.map((r): StatementDocument => ({
+      type: s.settlementType, id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: 0, paid: r.amount,
+    })),
+    ...credits.map((r): StatementDocument => ({
+      type: 'CREDIT_NOTE', id: r.id, number: r.number, date: day(r.date), reference: r.reason, invoiced: 0, paid: r.total_amount,
+    })),
+    ...refunds.map((r): StatementDocument => ({
+      type: 'REFUND', id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: r.amount, paid: 0,
+    })),
+  ]);
+  return { statement: {
+    party: { id: party.id, code: party.code, name: party.name, nameAr: party.name_ar, taxId: party.tax_id, email: party.email, phone: party.phone },
+    currency, from, to,
+    openingBalance: str(opening),
+    entries,
+    totals: {
+      invoiced: str(Money.sum(invoices.map((r) => r.total_amount))),
+      paid: str(Money.sum(settlements.map((r) => r.amount))),
+      credited: str(Money.sum(credits.map((r) => r.total_amount))),
+      refunded: str(Money.sum(refunds.map((r) => r.amount))),
+    },
+    closingBalance: closing,
+    ageing: ageing(open.map((r) => ({ dueDate: day(r.due_date), open: r.open })), closing, to),
+  } };
 }
 
 // ==================== AGE BANDS (the ageing report) ====================

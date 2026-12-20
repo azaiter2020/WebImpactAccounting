@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { accountEnding, paymentAdviceEmail } from './payment-advice-email.js';
-import { deliverPendingEmails } from '../../services/email.js';
 
 describe('a payment advice by email', () => {
   it('says what was paid, how, to which account, and for which invoices', () => {
@@ -331,9 +330,9 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     expect(message.body_text).toContain('40.00 USD');
 
     expect((await advise('en')).body).toMatchObject({ queued: 0, alreadySent: 1, noAddress: ['S1'] });
-    const outbox: string[] = [];
-    expect((await deliverPendingEmails(app, { name: 'test', send: async (e) => { outbox.push(e.to); } }, { tenantId: T.tenantId })).cancelled).toBe(0);
-    expect(outbox).toContain('s5@example.test');
+    const delivered = await deliverTenantEmails(app, data.owner, T.tenantId);
+    expect(delivered.cancelled).toBe(0);
+    expect(delivered.sentTo).toContain('s5@example.test');
     const later = (await call(app, 'GET', path(`ap-payment-runs/${run.id}`), { token: cashier })).body;
     expect(later.payees.find((p: { supplier: { code: string } }) => p.supplier.code === 'S5').advice.status).toBe('SENT');
     expect((await call(app, 'POST', path(`ap-payment-runs/${randomUUID()}/advice-emails`), { token: clerk, body: {} })).status).toBe(404);
