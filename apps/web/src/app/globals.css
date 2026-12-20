@@ -804,6 +804,10 @@ tr.drill-row > td { padding: 4px 14px 14px 44px; }
 tr.drill-opening td { color: var(--text-muted); font-style: italic; }
 /* General ledger: one block per account. */
 .gl-summary { margin: 0 0 8px; }
+/* Fixed asset movement schedule: the notes' layout, a column per category. */
+.schedule-table th[scope=row] { font-weight: 400; padding-inline-start: 22px; white-space: nowrap; }
+.schedule-table tr.schedule-heading th { text-align: start; font-weight: 600; padding-top: 14px; }
+.schedule-table tr.schedule-total th, .schedule-table tr.schedule-total td { font-weight: 600; border-top: 1px solid var(--border); }
 .gl-table td:first-child, .gl-table td:nth-child(2) { white-space: nowrap; }
 .gl-table tr.gl-account-head th { text-align: start; padding-top: 18px; font-weight: 600; border-bottom: 1px solid var(--border); }
 .gl-table tbody.gl-account:first-of-type tr.gl-account-head th { padding-top: 8px; }

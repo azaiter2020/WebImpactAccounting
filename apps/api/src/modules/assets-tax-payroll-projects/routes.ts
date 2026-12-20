@@ -10,6 +10,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
 import { reconcileAssets } from './asset-reconciliation.js';
+import { assetScheduleRoutes } from './asset-schedule.js';
 import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
 import { refusal } from '../../utils/refusal.js';
@@ -387,6 +388,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await taxRoutes(fastify);
   await payrollRoutes(fastify);
   await assetDisposalRoutes(fastify);
+  await assetScheduleRoutes(fastify);
   await budgetRoutes(fastify);
   await projectRoutes(fastify);
 }

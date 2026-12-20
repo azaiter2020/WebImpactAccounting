@@ -176,3 +176,48 @@ export async function disposeAsset(
   if (!response.ok) throw await failure(response, 'Unable to dispose of the asset');
   return response.json();
 }
+
+// ---------- Movement schedule (GET /entities/:entityId/asset-schedule) ----------
+
+export type ScheduleFigures = Record<
+  'costOpening' | 'additions' | 'costDisposals' | 'costClosing' | 'depreciationOpening' | 'charge' | 'depreciationDisposals'
+  | 'depreciationClosing' | 'netBookValueOpening' | 'netBookValueClosing', string>;
+export type ScheduleAsset = ScheduleFigures & { assetId: string; assetNumber: string; name: string; acquisitionDate: string; disposalDate: string | null };
+export type ScheduleCategory = ScheduleFigures & { categoryId: string; code: string; name: string; assets: ScheduleAsset[] };
+export type AssetSchedule = { fromDate: string; toDate: string; currency: string; categories: ScheduleCategory[]; totals: ScheduleFigures };
+
+/** The note's rows, in order: [label key, figure] under the cost, depreciation and carrying amount headings. */
+export const SCHEDULE_ROWS = [
+  ['p4.sch.cost', null],
+  ['p4.sch.atStart', 'costOpening'],
+  ['p4.sch.additions', 'additions'],
+  ['p4.sch.disposals', 'costDisposals'],
+  ['p4.sch.atEnd', 'costClosing'],
+  ['p4.sch.accumulated', null],
+  ['p4.sch.atStart', 'depreciationOpening'],
+  ['p4.sch.charge', 'charge'],
+  ['p4.sch.disposals', 'depreciationDisposals'],
+  ['p4.sch.atEnd', 'depreciationClosing'],
+  ['p4.sch.carrying', null],
+  ['p4.sch.atStart', 'netBookValueOpening'],
+  ['p4.sch.atEnd', 'netBookValueClosing'],
+] as const satisfies ReadonlyArray<readonly [string, keyof ScheduleFigures | null]>;
+
+export async function loadAssetSchedule(
+  token: string | null, entityId: string, fromDate: string, toDate: string, fetcher: Fetch = fetch
+): Promise<AssetSchedule> {
+  const q = new globalThis.URLSearchParams({ fromDate, toDate });
+  const response = await fetcher(`${base(entityId)}/asset-schedule?${q.toString()}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the asset schedule');
+  return response.json();
+}
+
+/** The schedule as a spreadsheet: the note's rows, a column per category and the total. `label` names each row. */
+export function assetScheduleCsv(s: AssetSchedule, label: (key: (typeof SCHEDULE_ROWS)[number][0]) => string, totalLabel: string): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const rows: string[][] = [['', ...s.categories.map((c) => `${c.code} ${c.name}`), totalLabel]];
+  for (const [key, figure] of SCHEDULE_ROWS) {
+    rows.push(figure ? [label(key), ...s.categories.map((c) => c[figure]), s.totals[figure]] : [label(key)]);
+  }
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}

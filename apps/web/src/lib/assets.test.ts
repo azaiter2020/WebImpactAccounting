@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assetSideState, blankCategory, categoryRequest, disposalGainLoss, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
+  assetScheduleCsv, assetSideState, blankCategory, loadAssetSchedule, type AssetSchedule, type ScheduleFigures, categoryRequest, disposalGainLoss, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
   type AssetReconciliationSide, type CategoryForm,
 } from './assets';
 
@@ -70,5 +70,33 @@ describe('asset disposals', () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'c1', disposal_account_id: 'gl' }), { status: 200 }));
     await setCategoryDisposalAccount('t', 'ent', 'c1', 'gl', fetcher);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/ent/asset-categories/c1', expect.objectContaining({ method: 'PATCH', body: '{"disposalAccountId":"gl"}' }));
+  });
+});
+
+describe('asset movement schedule', () => {
+  const f = (over: Partial<ScheduleFigures> = {}): ScheduleFigures => ({
+    costOpening: '0', additions: '0', costDisposals: '0', costClosing: '0', depreciationOpening: '0', charge: '0',
+    depreciationDisposals: '0', depreciationClosing: '0', netBookValueOpening: '0', netBookValueClosing: '0', ...over,
+  });
+  const schedule: AssetSchedule = {
+    fromDate: '2026-01-01', toDate: '2026-12-31', currency: 'USD',
+    categories: [{ ...f({ additions: '1200', costClosing: '1200', charge: '100', depreciationClosing: '100', netBookValueClosing: '1100' }), categoryId: 'c', code: 'EQ', name: 'Equipment, office', assets: [] }],
+    totals: f({ additions: '1200', costClosing: '1200', charge: '100', depreciationClosing: '100', netBookValueClosing: '1100' }),
+  };
+
+  it('exports the note: a row per movement, a column per category and the total', () => {
+    const rows = assetScheduleCsv(schedule, (key) => key.replace('p4.sch.', ''), 'Total').split('\r\n');
+    expect(rows[0]).toBe(',"EQ Equipment, office",Total');
+    expect(rows.slice(1, 6)).toEqual(['cost', 'atStart,0,0', 'additions,1200,1200', 'disposals,0,0', 'atEnd,1200,1200']);
+    expect(rows).toContain('charge,100,100');
+    expect(rows.at(-1)).toBe('atEnd,1100,1100');
+  });
+
+  it('asks for the window and passes a refusal on', async () => {
+    const ok = vi.fn().mockResolvedValue(new Response(JSON.stringify(schedule), { status: 200 }));
+    await loadAssetSchedule('tok', 'ent', '2026-01-01', '2026-12-31', ok);
+    expect(ok).toHaveBeenCalledWith('/api/v1/entities/ent/asset-schedule?fromDate=2026-01-01&toDate=2026-12-31', expect.objectContaining({ headers: { Authorization: 'Bearer tok' } }));
+    const refused = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'The end date must not be before the start date', code: 'dates_reversed' }), { status: 400 }));
+    await expect(loadAssetSchedule('tok', 'ent', '2026-12-31', '2026-01-01', refused)).rejects.toMatchObject({ code: 'dates_reversed' });
   });
 });

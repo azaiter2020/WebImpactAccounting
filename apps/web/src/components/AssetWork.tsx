@@ -1,12 +1,13 @@
 'use client';
 
-import { Plus } from 'lucide-react';
-import { FormEvent, useState, type ReactNode } from 'react';
-import { formatAmount } from '../lib/amounts';
+import { Download, Plus } from 'lucide-react';
+import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import { formatAmount, subtractAmounts } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
   CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, DISPOSAL_ACCOUNT_TYPES, assetSideState, blankCategory, categoryRequest, createCategory,
-  disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount,
+  disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount, SCHEDULE_ROWS, assetScheduleCsv, loadAssetSchedule,
+  type AssetSchedule, type ScheduleFigures,
   type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm, type DisposalForm,
 } from '../lib/assets';
 import { today } from '../lib/reconciliation';
@@ -317,6 +318,109 @@ export function AssetLedgerPanel({ r, controls }: { r: AssetReconciliation | nul
       <SideTable title={t('p4.rec.cost')} side={r.cost} />
       <SideTable title={t('p4.rec.accumulated')} side={r.accumulated} />
       <p className="muted">{t('p4.rec.nbv', { register: formatAmount(r.netBookValue.register), ledger: formatAmount(r.netBookValue.ledger) })}</p>
+      </>}
+    </section>
+  );
+}
+
+/**
+ * The movement schedule for a window: cost and accumulated depreciation from
+ * the start to the end, by category, as the notes to the accounts show it.
+ */
+export function AssetSchedulePanel({ token, entityId }: { token: string | null; entityId: string }) {
+  const { t } = useLocale();
+  const [fromDate, setFromDate] = useState(() => `${today().slice(0, 4)}-01-01`);
+  const [toDate, setToDate] = useState(() => today());
+  const [schedule, setSchedule] = useState<AssetSchedule | null>(null);
+  const [error, setError] = useState('');
+  const [showAssets, setShowAssets] = useState(false);
+
+  useEffect(() => {
+    if (!fromDate || !toDate) return;
+    let current = true;
+    loadAssetSchedule(token, entityId, fromDate, toDate).then(
+      (loaded) => { if (current) { setSchedule(loaded); setError(''); } },
+      (e: unknown) => { if (current) { setSchedule(null); setError(errorText(e, t, 'Unable to load the asset schedule')); } },
+    );
+    return () => { current = false; };
+  }, [token, entityId, fromDate, toDate, t]);
+
+  function exportCsv() {
+    if (!schedule) return;
+    const csv = assetScheduleCsv(schedule, (key) => t(key), t('p4.sch.total'));
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), csv], { type: 'text/csv;charset=utf-8' });
+    const url = globalThis.URL.createObjectURL(blob);
+    const link = globalThis.document.createElement('a');
+    link.href = url;
+    link.download = `asset-schedule_${schedule.fromDate}_${schedule.toDate}.csv`;
+    link.click();
+    globalThis.URL.revokeObjectURL(url);
+  }
+
+  const columns = schedule ? [...schedule.categories.map((c) => ({ key: c.categoryId, head: c.name || c.code, figures: c as ScheduleFigures })), { key: 'total', head: t('p4.sch.total'), figures: schedule.totals }] : [];
+  return (
+    <section className="panel asset-schedule">
+      <div className="panel-head">
+        <h2>{t('p4.sch.title')}</h2>
+        <div className="inline-form">
+          <label htmlFor="sch-from">{t('rep.from')}</label>
+          <input id="sch-from" type="date" required value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+          <label htmlFor="sch-to">{t('rep.to')}</label>
+          <input id="sch-to" type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          <button type="button" className="button secondary" disabled={!schedule} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {schedule && <>
+        <p className="muted">{t('p4.sch.intro')} {t('cash.currency', { currency: schedule.currency })}</p>
+        {schedule.categories.length === 0 ? <p className="empty">{t('p4.sch.empty')}</p> : <>
+          <div className="table-wrap">
+            <table className="schedule-table">
+              <thead>
+                <tr><th />{columns.map((c) => <th key={c.key} className="number">{c.head}</th>)}</tr>
+              </thead>
+              <tbody>
+                {SCHEDULE_ROWS.map(([key, figure], i) => figure === null ? (
+                  <tr key={i} className="schedule-heading"><th colSpan={columns.length + 1} scope="rowgroup">{t(key)}</th></tr>
+                ) : (
+                  <tr key={i} className={key === 'p4.sch.atEnd' ? 'schedule-total' : undefined}>
+                    <th scope="row">{t(key)}</th>
+                    {columns.map((c) => <td key={c.key} className="number">{formatAmount(c.figures[figure])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button type="button" className="link-button" aria-expanded={showAssets} onClick={() => setShowAssets((v) => !v)}>
+            {t(showAssets ? 'p4.sch.hideAssets' : 'p4.sch.showAssets')}
+          </button>
+          {showAssets && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('p4.sch.asset')}</th>
+                    <th className="number">{t('p4.sch.carryingStart')}</th><th className="number">{t('p4.sch.additions')}</th>
+                    <th className="number">{t('p4.sch.charge')}</th><th className="number">{t('p4.sch.disposedValue')}</th>
+                    <th className="number">{t('p4.sch.carryingEnd')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {schedule.categories.flatMap((c) => c.assets.map((a) => (
+                    <tr key={a.assetId}>
+                      <td><span className="account-code">{a.assetNumber}</span> {a.name}{a.disposalDate && <span className="tag">{t('p4.sch.disposedOn', { day: a.disposalDate })}</span>}</td>
+                      <td className="number">{formatAmount(a.netBookValueOpening)}</td>
+                      <td className="number">{formatAmount(a.additions)}</td>
+                      <td className="number">{formatAmount(a.charge)}</td>
+                      <td className="number">{formatAmount(subtractAmounts(a.costDisposals, a.depreciationDisposals))}</td>
+                      <td className="number">{formatAmount(a.netBookValueClosing)}</td>
+                    </tr>
+                  )))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>}
       </>}
     </section>
   );

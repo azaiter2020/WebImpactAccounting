@@ -2,7 +2,7 @@
 
 import { Building, CircleDollarSign, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { AssetLedgerPanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
+import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
@@ -347,6 +347,7 @@ export default function PhaseFourPage() {
                 </div>
               } />
             )}
+            {entityId && <AssetSchedulePanel token={token} entityId={entityId} />}
           </>
         )}
 
