@@ -13,6 +13,7 @@ import {
   listCreditNotes, listReturnsToCredit, newCreditNoteForm, postCreditNote, returnCreditLine, type CreditNote, type CreditNoteForm, type CreditLineForm, type ReturnsToCredit,
 } from '../lib/credit-notes';
 import type { Account } from '../lib/fx-revaluation';
+import { activeChoices, itemLabel, type StructureItem } from '../lib/structure';
 import { localToday } from '../lib/periods';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -22,7 +23,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Ma
  * against a posted invoice with something open, posted by someone other than
  * the writer, and (customer notes) printed.
  */
-export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, canRefund = false, baseCurrency = '', onChanged }: {
+export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, canRefund = false, baseCurrency = '', projects = [], onChanged }: {
   kind: Kind;
   token: string;
   entityId: string;
@@ -35,6 +36,8 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   /** May pay back (take back) a posted note's credit left on the account: records receipts (payments). */
   canRefund?: boolean;
   baseCurrency?: string;
+  /** Projects a line can take income or cost back from (none: no project column unless a line has one). */
+  projects?: StructureItem[];
   /** After posting: the invoice's open amount has changed. */
   onChanged: () => Promise<void> | void;
 }) {
@@ -75,6 +78,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
     const g = toCredit.grniAccount;
     return g && g.id === id ? `${g.code} ${locale === 'ar' && g.nameAr ? g.nameAr : g.nameEn}` : id;
   };
+  const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
   const creditableLeft = creditableAmount(invoice, notes ?? []);
   const creditable = notes !== null && (invoice.status === 'POSTED' || invoice.status === 'PAID') && Number(creditableLeft) > 0;
   const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }) : null;
@@ -231,7 +235,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
           <div className="table-wrap full-line">
             <table>
               <thead>
-                <tr><th>{t('inv.description')}</th><th>{t('inv.account')}</th><th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
+                <tr><th>{t('inv.description')}</th><th>{t('inv.account')}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
               </thead>
               <tbody>
                 {form.lines.map((l, i) => (
@@ -245,6 +249,14 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                         {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                       </select>
                     </td>
+                    {tagging && (
+                      <td>
+                        <select aria-label={t('inv.lineField', { n: i + 1, field: t('jr.dim.projects') })} value={l.projectId ?? ''} onChange={(e) => setLine(i, { projectId: e.target.value })}>
+                          <option value="">—</option>
+                          {activeChoices(projects, l.projectId ?? '').map((p) => <option key={p.id} value={p.id}>{itemLabel(p, locale)}{p.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>)}
+                        </select>
+                      </td>
+                    )}
                     <td><input className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} readOnly={!!l.goodsReturnId} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
                     <td><input className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
                     <td><input className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
@@ -260,7 +272,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
             </table>
           </div>
           <div className="actions full-line">
-            <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '')] })}>
+            <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '', form.lines[0]?.projectId ?? '')] })}>
               <Plus size={16} aria-hidden="true" /> {t('cn.addLine')}
             </button>
             <span className="muted">{t('cn.formTotal', { amount: total === null ? '—' : formatAmount(amountString(total)), currency: invoice.currency })}</span>

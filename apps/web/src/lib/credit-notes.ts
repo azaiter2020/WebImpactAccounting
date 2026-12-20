@@ -45,7 +45,7 @@ export type CreditNote = {
 };
 
 export type CreditNoteDetail = CreditNote & {
-  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string }>;
+  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string; projectId?: string }>;
 };
 
 const path = (entityId: string, kind: Kind) => `/api/v1/entities/${encodeURIComponent(entityId)}/${kind}-credit-notes`;
@@ -137,23 +137,25 @@ export type CreditLineForm = {
   description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string;
   /** Supplier notes: the goods sent back this line credits (its account and quantity then fixed). */
   goodsReturnId?: string; goodsReturnNumber?: string;
+  /** The project whose income or cost the line takes back ('' or absent: none). */
+  projectId?: string;
 };
 export type CreditNoteForm = { creditNumber: string; creditDate: string; reason: string; supplierReference: string; lines: CreditLineForm[] };
 export type CreditNoteRequest = {
   invoiceId: string; creditNumber: string; creditDate: string; reason: string; supplierReference?: string; idempotencyKey: string;
   /** Decimal strings, exact (gap G-14). */
-  lines: Array<{ description?: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReturnId?: string }>;
+  lines: Array<{ description?: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReturnId?: string; projectId?: string }>;
 };
 
-/** A new note for the invoice: dated today (or the invoice's date if later), one line on the invoice's first line's account. */
+/** A new note for the invoice: dated today (or the invoice's date if later), one line on the invoice's first line's account and project. */
 export function newCreditNoteForm(invoice: InvoiceDetail, today: string): CreditNoteForm {
   return {
     creditNumber: '', creditDate: today < invoice.invoiceDate ? invoice.invoiceDate : today, reason: '', supplierReference: '',
-    lines: [emptyCreditLine(invoice.lines[0]?.accountId ?? '')],
+    lines: [emptyCreditLine(invoice.lines[0]?.accountId ?? '', invoice.lines[0]?.projectId ?? '')],
   };
 }
 
-export const emptyCreditLine = (accountId = ''): CreditLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '0', accountId });
+export const emptyCreditLine = (accountId = '', projectId = ''): CreditLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '0', accountId, ...(projectId ? { projectId } : {}) });
 
 const SCALE = BigInt(10000);
 const HALF = BigInt(5000);
@@ -222,6 +224,7 @@ export function creditNoteRequest(form: CreditNoteForm, invoiceId: string, kind:
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
       quantity: amountString(parseAmount(l.quantity) ?? BigInt(0)), unitPrice: amountString(parseAmount(l.unitPrice) ?? BigInt(0)), taxAmount: amountString(parseAmount(l.taxAmount) ?? BigInt(0)), accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReturnId ? { goodsReturnId: l.goodsReturnId } : {}),
+      ...(l.projectId ? { projectId: l.projectId } : {}),
     })),
   };
 }

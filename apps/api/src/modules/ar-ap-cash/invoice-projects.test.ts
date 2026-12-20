@@ -18,6 +18,7 @@ describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () =
   let supplierId: string;
   let project: string;
   let foreignProject: string;
+  let saleId: string;
 
   const path = (p: string) => `/entities/${T.entityId}/${p}`;
   const draft = (kind: 'ar' | 'ap', lines: Array<Record<string, unknown>>) => call(app, 'POST', path(`${kind}-invoices`), {
@@ -66,6 +67,7 @@ describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () =
       { unitPrice: 200, accountId: accounts['4000'] },
     ]);
     expect(sale.status).toBe(201);
+    saleId = sale.body.id;
     const read = await call(app, 'GET', path(`ar-invoices/${sale.body.id}`), { token: clerk });
     expect(read.body.lines.map((l: { projectId?: string }) => l.projectId ?? null)).toEqual([project, null]);
     const posted = await call(app, 'POST', path(`ar-invoices/${sale.body.id}/post`), { token: director, body: {} });
@@ -88,6 +90,30 @@ describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () =
     expect(Number(pl.body.netProfit)).toBe(700);
     const whole = await call(app, 'GET', path(`reports/profit-and-loss?periodId=${T.periodId}`), { token: clerk });
     expect(Number(whole.body.netProfit)).toBe(900);
+  });
+
+  it("takes a credit note's line off its project, not the receivable or the whole company", async () => {
+    const credit = (lines: Array<Record<string, unknown>>) => call(app, 'POST', path('ar-credit-notes'), {
+      token: clerk,
+      body: { invoiceId: saleId, creditNumber: `PC-${randomUUID().slice(0, 8)}`, creditDate: '2026-12-11', reason: 'Price agreed down', lines, idempotencyKey: randomUUID() },
+    });
+    const refused = await credit([{ unitPrice: 10, accountId: accounts['4000'], projectId: foreignProject }]);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/project/i);
+
+    const note = await credit([{ unitPrice: 100, accountId: accounts['4000'], projectId: project }, { unitPrice: 20, accountId: accounts['4000'] }]);
+    expect(note.status).toBe(201);
+    const read = await call(app, 'GET', path(`ar-credit-notes/${note.body.id}`), { token: clerk });
+    expect(read.body.lines.map((l: { projectId?: string }) => l.projectId ?? null)).toEqual([project, null]);
+    const posted = await call(app, 'POST', path(`ar-credit-notes/${note.body.id}/post`), { token: director, body: {} });
+    expect(posted.status).toBe(200);
+    expect(await projectLines(posted.body.journalId)).toEqual([
+      { code: '4000', debit: '100.0000', credit: '0.0000', project_id: project },
+      { code: '4000', debit: '20.0000', credit: '0.0000', project_id: null },
+      { code: '1100', debit: '0.0000', credit: '120.0000', project_id: null },
+    ]);
+    const pl = await call(app, 'GET', path(`reports/profit-and-loss?periodId=${T.periodId}&projectId=${project}`), { token: clerk });
+    expect(Number(pl.body.netProfit)).toBe(600);
   });
 
   it("refuses another company's project", async () => {

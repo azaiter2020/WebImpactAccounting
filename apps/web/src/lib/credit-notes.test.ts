@@ -38,6 +38,15 @@ describe('credit note form', () => {
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '10', accountId: 'rev' }] }), invoice)).toBeNull();
   });
 
+  it("starts on the invoice's first line's project and sends a line's project only when chosen", () => {
+    const tagged = { ...invoice, lines: [{ accountId: 'rev', projectId: 'p1' }] } as unknown as InvoiceDetail;
+    expect(newCreditNoteForm(tagged, '2026-12-15').lines[0]).toMatchObject({ accountId: 'rev', projectId: 'p1' });
+    expect(newCreditNoteForm(invoice, '2026-12-15').lines[0]).not.toHaveProperty('projectId');
+    const sent = creditNoteRequest(form({ lines: [{ ...form().lines[0]!, projectId: 'p1' }, { ...form().lines[0]!, projectId: '' }] }), 'inv-1', 'ar', 'k1');
+    expect(sent.lines[0]).toMatchObject({ projectId: 'p1' });
+    expect(sent.lines[1]).not.toHaveProperty('projectId');
+  });
+
   it('sends decimal strings, the supplier reference only for supplier notes, and the key it was given', () => {
     const ar = creditNoteRequest(form({ supplierReference: 'S-1' }), 'inv-1', 'ar', 'k1');
     expect(ar).toEqual({
