@@ -12,7 +12,7 @@ import { readCsvTable } from '../../utils/csv-table.js';
 /** The CSV columns, in order. Import matches them by name (English or Arabic), in any order. */
 export const JOURNAL_CSV_COLUMNS = [
   'journal', 'date', 'description', 'account', 'debit', 'credit', 'line_description', 'currency', 'rate',
-  'branch', 'department', 'cost_center', 'profit_center',
+  'branch', 'department', 'cost_center', 'profit_center', 'project',
 ] as const;
 export type JournalCsvColumn = (typeof JOURNAL_CSV_COLUMNS)[number];
 const REQUIRED: JournalCsvColumn[] = ['journal', 'date', 'account', 'debit', 'credit'];
@@ -27,6 +27,7 @@ const ALIASES: Record<string, JournalCsvColumn> = {
   'بيان_السطر': 'line_description', 'memo': 'line_description',
   'العملة': 'currency', 'السعر': 'rate', 'سعر_الصرف': 'rate', 'exchange_rate': 'rate',
   'الفرع': 'branch', 'القسم': 'department', 'مركز_التكلفة': 'cost_center', 'مركز_الربح': 'profit_center',
+  'المشروع': 'project',
 };
 
 export const MAX_JOURNAL_ROWS = 5000;
@@ -37,6 +38,8 @@ export type ImportProblem = { line: number; journal: string; code: string; messa
 export type ImportLine = {
   line: number; account: string; debit: string; credit: string; description: string;
   branch: string; department: string; costCenter: string; profitCenter: string;
+  /** The project's code ('' for none). */
+  project: string;
 };
 
 export type ImportJournal = {
@@ -122,7 +125,7 @@ export function journalsFromCsv(text: string): { journals: ImportJournal[]; prob
     }
     journal.lines.push({
       line, account: get('account'), debit, credit, description: get('line_description'),
-      branch: get('branch'), department: get('department'), costCenter: get('cost_center'), profitCenter: get('profit_center'),
+      branch: get('branch'), department: get('department'), costCenter: get('cost_center'), profitCenter: get('profit_center'), project: get('project'),
     });
   });
 
@@ -147,7 +150,7 @@ export function derivedKey(text: string): string {
 export function sampleCsv(): string {
   return [
     JOURNAL_CSV_COLUMNS.join(','),
-    'OB-1,2026-01-01,Opening balances,1010,1000.00,,Cash,,,,,,',
-    'OB-1,2026-01-01,,3010,,1000.00,Capital,,,,,,',
+    'OB-1,2026-01-01,Opening balances,1010,1000.00,,Cash,,,,,,,',
+    'OB-1,2026-01-01,,3010,,1000.00,Capital,,,,,,,',
   ].join('\r\n') + '\r\n';
 }

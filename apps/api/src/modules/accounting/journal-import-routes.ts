@@ -66,6 +66,7 @@ async function lookups(pg: Pg, entityId: string) {
     departments: await map('SELECT id, code AS key FROM department WHERE legal_entity_id = $1'),
     costCenters: await map('SELECT id, code AS key FROM cost_center WHERE legal_entity_id = $1'),
     profitCenters: await map('SELECT id, code AS key FROM profit_center WHERE legal_entity_id = $1'),
+    projects: await map('SELECT id, code AS key FROM project WHERE legal_entity_id = $1'),
   };
 }
 type Lookups = Awaited<ReturnType<typeof lookups>>;
@@ -95,7 +96,8 @@ function toDraft(j: ImportJournal, found: Lookups): { draft: JournalDraft } | { 
     const departmentId = record(l.department, found.departments, 'department');
     const costCenterId = record(l.costCenter, found.costCenters, 'costCenter');
     const profitCenterId = record(l.profitCenter, found.profitCenters, 'profitCenter');
-    if ([branchId, departmentId, costCenterId, profitCenterId].includes(null)) continue;
+    const projectId = record(l.project, found.projects, 'project');
+    if ([branchId, departmentId, costCenterId, profitCenterId, projectId].includes(null)) continue;
     const debit = Number(l.debit) > 0;
     const amount = debit ? l.debit : l.credit;
     const func = foreign ? functionalAmount(amount, rate) : amount;
@@ -105,6 +107,7 @@ function toDraft(j: ImportJournal, found: Lookups): { draft: JournalDraft } | { 
       description: l.description || j.description || j.reference,
       ...(branchId ? { branchId } : {}), ...(departmentId ? { departmentId } : {}),
       ...(costCenterId ? { costCenterId } : {}), ...(profitCenterId ? { profitCenterId } : {}),
+      ...(projectId ? { projectId } : {}),
       sourceLineReference: `${j.reference}:${l.line}`,
     });
   }

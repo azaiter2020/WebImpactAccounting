@@ -35,6 +35,7 @@ describe('reading journals from CSV', () => {
     const { journals, problems } = journalsFromCsv('القيد,التاريخ,البيان,الحساب,مدين,دائن\nA,2026-12-01,افتتاحي,1000,5,\nA,2026-12-01,,3000,,5\n');
     expect(problems).toEqual([]);
     expect(journals[0]).toMatchObject({ reference: 'A', description: 'افتتاحي' });
+    expect(journalsFromCsv('القيد,التاريخ,الحساب,مدين,دائن,المشروع\nA,2026-12-01,1000,5,,FIT\nA,2026-12-01,3000,,5,\n').journals[0]!.lines[0]).toMatchObject({ project: 'FIT' });
   });
 
   it('says which line is wrong and why, with a code for any language', () => {
@@ -108,6 +109,7 @@ describe.skipIf(!integrationEnabled)('journal import', () => {
       );
     }
     await data.owner.query(`INSERT INTO department (legal_entity_id, code, name, name_ar) VALUES ($1, 'ADM', 'Admin', 'Admin')`, [T.entityId]);
+    await data.owner.query(`INSERT INTO project (legal_entity_id, code, name) VALUES ($1, 'FIT', 'Fit-out')`, [T.entityId]);
   });
 
   afterAll(async () => {
@@ -116,11 +118,11 @@ describe.skipIf(!integrationEnabled)('journal import', () => {
   });
 
   const good = [
-    'journal,date,description,account,debit,credit,line_description,currency,rate,department',
-    'OB-1,2026-12-01,Opening balances,1000,"1,500.00",,Cash,,,ADM',
-    'OB-1,2026-12-01,,3000,,1500,Capital,,,',
-    'FX-1,2026-12-02,Euro account,1100,100,,,EUR,1.1,',
-    'FX-1,2026-12-02,,3000,,100,,EUR,1.1,',
+    'journal,date,description,account,debit,credit,line_description,currency,rate,department,project',
+    'OB-1,2026-12-01,Opening balances,1000,"1,500.00",,Cash,,,ADM,fit',
+    'OB-1,2026-12-01,,3000,,1500,Capital,,,,',
+    'FX-1,2026-12-02,Euro account,1100,100,,,EUR,1.1,,',
+    'FX-1,2026-12-02,,3000,,100,,EUR,1.1,,',
   ].join('\n');
 
   it('checks a file without saving anything', async () => {
@@ -134,6 +136,11 @@ describe.skipIf(!integrationEnabled)('journal import', () => {
     ]);
     const after = await data.owner.query('SELECT count(*)::int AS n FROM journal_header WHERE legal_entity_id = $1', [T.entityId]);
     expect(after.rows[0].n).toBe(before.rows[0].n);
+  });
+
+  it("refuses a project code the company does not have, by its line", async () => {
+    const refused = await send(preparer.token, 'journal,date,description,account,debit,credit,project\nP,2026-12-01,Fees,1000,5,,NOPE\nP,2026-12-01,,3000,,5,\n', { dryRun: true });
+    expect(refused.body.problems).toEqual([expect.objectContaining({ line: 2, journal: 'P', code: 'journal_import_record', details: { kind: 'project', value: 'NOPE' } })]);
   });
 
   it('refuses the whole file when any journal fails the journal checks', async () => {
@@ -176,14 +183,16 @@ describe.skipIf(!integrationEnabled)('journal import', () => {
 
     const rows = await data.owner.query(
       `SELECT h.status, h.created_by, h.source, h.document_reference, h.transaction_currency, h.exchange_rate::text,
-              l.line_number, l.debit_txn::text, l.debit_func::text, l.credit_func::text, l.department_id IS NOT NULL AS has_department
+              l.line_number, l.debit_txn::text, l.debit_func::text, l.credit_func::text, l.department_id IS NOT NULL AS has_department,
+              l.project_id IS NOT NULL AS has_project
        FROM journal_header h JOIN journal_line l ON l.journal_id = h.id WHERE h.id = ANY($1) ORDER BY h.journal_number, l.line_number`,
       [[ob.journal.id, fx.journal.id]]
     );
     expect(rows.rows[0]).toMatchObject({
-      status: 'DRAFT', created_by: preparer.id, source: 'MANUAL', debit_func: '1500.0000', has_department: true,
+      status: 'DRAFT', created_by: preparer.id, source: 'MANUAL', debit_func: '1500.0000', has_department: true, has_project: true,
       document_reference: { type: 'JOURNAL_IMPORT', importId: saved.body.importId, reference: 'OB-1', fileName: 'opening.csv' },
     });
+    expect(rows.rows[1]).toMatchObject({ has_project: false });
     expect(rows.rows[2]).toMatchObject({ transaction_currency: 'EUR', debit_txn: '100.000000', debit_func: '110.0000' });
     expect(rows.rows[3]).toMatchObject({ credit_func: '110.0000' });
 
