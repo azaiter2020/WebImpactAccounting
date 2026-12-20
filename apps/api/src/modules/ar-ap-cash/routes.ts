@@ -1,4 +1,5 @@
 import { FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -120,14 +121,17 @@ const PaymentSchema = z.object({
  * uses (masterdata/currencies-in-use.ts). Documents, parties and cash accounts
  * are created only in the company's currencies; what was recorded stays.
  */
-async function refuseCurrencyNotInUse(fastify: FastifyInstance, request: any, reply: any, codes: Array<string | undefined>): Promise<boolean> {
+/** The route's path ids (each route checks them, with requireEntityContext or a params schema). */
+const paramsOf = (request: FastifyRequest) => request.params as { entityId: string; id: string };
+
+async function refuseCurrencyNotInUse(fastify: FastifyInstance, request: FastifyRequest, reply: FastifyReply, codes: Array<string | undefined>): Promise<boolean> {
   const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, codes.filter((c): c is string => Boolean(c)));
   if (notInUse.length === 0) return false;
   reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
   return true;
 }
 
-export async function arApCashRoutes(fastify: any) {
+export async function arApCashRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -158,12 +162,12 @@ export async function arApCashRoutes(fastify: any) {
     async (request, reply) => {
       const body = parseRequest(CashAccountSchema, request.body);
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-      const foreign = await foreignRecordProblem(fastify.pg, request.params.entityId, [['account', body.glAccountId]]);
+      const foreign = await foreignRecordProblem(fastify.pg, paramsOf(request).entityId, [['account', body.glAccountId]]);
       if (foreign) return reply.code(400).send(foreign);
       const ledger = await cashLedgerProblem(fastify.pg, body.glAccountId, body.currency);
       if (ledger) return reply.code(400).send(ledger);
       const taken = () => reply.code(409).send(refusal('cash_account_code_taken', `A cash account with code ${body.code} already exists`, { code: body.code }));
-      if ((await fastify.pg.query('SELECT 1 FROM cash_account WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code])).rows.length > 0) {
+      if ((await fastify.pg.query('SELECT 1 FROM cash_account WHERE legal_entity_id = $1 AND code = $2', [paramsOf(request).entityId, body.code])).rows.length > 0) {
         return taken();
       }
       const result = await fastify.pg.query(
@@ -173,7 +177,7 @@ export async function arApCashRoutes(fastify: any) {
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
         RETURNING id, code, name, account_type, currency, is_active, created_at`,
         [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, paramsOf(request).entityId, body.code, body.name,
           body.accountType, body.currency, body.glAccountId, body.bankName || null, body.iban || null,
         ]
       ).catch((error: { code?: string; constraint?: string }) => {
@@ -211,14 +215,15 @@ export async function arApCashRoutes(fastify: any) {
   );
 
   /** Runs `work`; a Refusal it throws (rolling back its transaction) becomes the reply. */
-  async function refusing(reply: any, work: () => Promise<unknown>) {
+  async function refusing(reply: FastifyReply, work: () => Promise<unknown>) {
     try {
       return await work();
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
       // A number the entity already used (the database's unique keys decide).
-      const constraint = String((error as any)?.constraint ?? '');
-      if ((error as any)?.code === '23505' && /(invoice|receipt|payment)_number/.test(constraint)) {
+      const failure = error as { code?: string; constraint?: string } | null;
+      const constraint = String(failure?.constraint ?? '');
+      if (failure?.code === '23505' && /(invoice|receipt|payment)_number/.test(constraint)) {
         const what = constraint.includes('invoice') ? 'invoice' : constraint.includes('receipt') ? 'receipt' : 'payment';
         return reply.code(409).send(refusal(`${what}_number_used`, `That ${what} number is already used`));
       }
@@ -236,11 +241,11 @@ export async function arApCashRoutes(fastify: any) {
   const PostInvoiceSchema = z.object({ ...RateFields, overrideCreditLimit: z.boolean().optional() }).default({});
 
   /** Locks a draft invoice for a change, or refuses: not found (404), or no longer a draft (409). */
-  async function lockDraftInvoice(client: any, kind: 'ar' | 'ap', request: any) {
+  async function lockDraftInvoice(client: PoolClient, kind: 'ar' | 'ap', request: FastifyRequest) {
     const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
     const current = (await client.query(
       `SELECT id, invoice_number, status, journal_id FROM ${table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
-      [request.params.id, request.params.entityId]
+      [paramsOf(request).id, paramsOf(request).entityId]
     )).rows[0];
     if (!current) throw new Refusal(404, refusal('invoice_not_found', 'Invoice not found'));
     if (current.status !== 'DRAFT' || current.journal_id) {
@@ -250,11 +255,11 @@ export async function arApCashRoutes(fastify: any) {
     return current;
   }
 
-  async function createInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function createInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     const body = parseRequest(kind === 'ar' ? ArInvoiceSchema : ApInvoiceSchema, request.body) as InvoiceDraft & { idempotencyKey: string };
     return refusing(reply, async () => {
       const invoice = await createInvoiceDraft(fastify, kind,
-        { tenantId: request.tenantContext!.tenantId, entityId: request.params.entityId, userId: request.tenantContext!.userId }, body);
+        { tenantId: request.tenantContext!.tenantId, entityId: paramsOf(request).entityId, userId: request.tenantContext!.userId }, body);
       reply.code(201).send({ id: invoice.id, invoice_number: invoice.invoice_number, status: invoice.status, exchangeRate: invoice.exchange_rate });
     });
   }
@@ -263,18 +268,18 @@ export async function arApCashRoutes(fastify: any) {
    * Replaces a draft invoice: header and lines, as on create. The editor is
    * recorded (last_edited_by) and can't post it afterwards.
    */
-  async function editInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function editInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     parseRequest(InvoiceParams, request.params);
     const body = parseRequest(kind === 'ar' ? EditArInvoiceSchema : EditApInvoiceSchema, request.body) as InvoiceDraft;
     return refusing(reply, async () => {
-      await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, request.params.entityId, body);
-      const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
+      await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, paramsOf(request).entityId, body);
+      const rate = await documentRate(fastify, paramsOf(request).entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-      await fastify.pg.transaction(async (client: any) => {
+      await fastify.pg.transaction(async (client: PoolClient) => {
         await lockDraftInvoice(client, kind, request);
-        await lockReceipts(client, request.params.entityId, request.params.id, receiptIds(body.lines));
-        if (kind === 'ar') await lockSalesOrderLines(client, request.params.entityId, request.params.id, body.customerId, body.currency, body.lines);
+        await lockReceipts(client, paramsOf(request).entityId, paramsOf(request).id, receiptIds(body.lines));
+        if (kind === 'ar') await lockSalesOrderLines(client, paramsOf(request).entityId, paramsOf(request).id, body.customerId, body.currency, body.lines);
         await client.query(
           `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = $3, invoice_date = $4, due_date = $5,
              currency = $6, subtotal = $7, tax_amount = $8, total_amount = $9, tax_account_id = $10,
@@ -282,35 +287,35 @@ export async function arApCashRoutes(fastify: any) {
              ${kind === 'ap' ? ', supplier_reference = $14' : ''}
            WHERE id = $1`,
           [
-            request.params.id, kind === 'ar' ? body.customerId : body.supplierId, body.invoiceNumber, body.invoiceDate, body.dueDate,
+            paramsOf(request).id, kind === 'ar' ? body.customerId : body.supplierId, body.invoiceNumber, body.invoiceDate, body.dueDate,
             body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
             rate.rate, rate.rateId, request.tenantContext!.userId,
             ...(kind === 'ap' ? [body.supplierReference || null] : []),
           ]
         );
-        await client.query(`DELETE FROM ${table}_line WHERE invoice_id = $1`, [request.params.id]);
-        await insertInvoiceLines(client, kind, request.params.id, body.lines, lineAmounts);
+        await client.query(`DELETE FROM ${table}_line WHERE invoice_id = $1`, [paramsOf(request).id]);
+        await insertInvoiceLines(client, kind, paramsOf(request).id, body.lines, lineAmounts);
       });
-      reply.send({ id: request.params.id, invoice_number: body.invoiceNumber, status: 'DRAFT', exchangeRate: rate.rate });
+      reply.send({ id: paramsOf(request).id, invoice_number: body.invoiceNumber, status: 'DRAFT', exchangeRate: rate.rate });
     });
   }
 
   /** Deletes a draft invoice and its lines (the audit log keeps them). */
-  async function deleteInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function deleteInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     parseRequest(InvoiceParams, request.params);
     return refusing(reply, async () => {
-      const removeFiles = await fastify.pg.transaction(async (client: any) => {
+      const removeFiles = await fastify.pg.transaction(async (client: PoolClient) => {
         await lockDraftInvoice(client, kind, request);
-        await client.query(`DELETE FROM ${kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} WHERE id = $1`, [request.params.id]);
+        await client.query(`DELETE FROM ${kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} WHERE id = $1`, [paramsOf(request).id]);
         // Its attached files go with it.
-        return dropAttachments(client, kind === 'ar' ? 'ar_invoice' : 'ap_invoice', request.params.id);
+        return dropAttachments(client, kind === 'ar' ? 'ar_invoice' : 'ap_invoice', paramsOf(request).id);
       });
       await removeFiles();
       reply.code(204).send();
     });
   }
 
-  async function postInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function postInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
     const given = parseRequest(PostInvoiceSchema, request.body ?? {});
     const invoiceResult = await fastify.pg.query(
@@ -319,7 +324,7 @@ export async function arApCashRoutes(fastify: any) {
            FROM ar_invoice i JOIN customer c ON c.id = i.customer_id WHERE i.id = $1 AND i.legal_entity_id = $2`
         : `SELECT i.*, i.exchange_rate::text AS rate_text, i.updated_at::text AS version, s.account_id AS party_account_id
            FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id WHERE i.id = $1 AND i.legal_entity_id = $2`,
-      [request.params.id, request.params.entityId]
+      [paramsOf(request).id, paramsOf(request).entityId]
     );
     if (invoiceResult.rows.length === 0) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
     const invoice = invoiceResult.rows[0];
@@ -327,10 +332,10 @@ export async function arApCashRoutes(fastify: any) {
       return reply.send({ id: invoice.id, status: invoice.status, journalId: invoice.journal_id, exchangeRate: invoice.rate_text });
     }
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
-    if (invoice.created_by === request.user.userId) {
+    if (invoice.created_by === request.user!.userId) {
       return reply.code(403).send(refusal('sod_own_invoice', 'Segregation of duties: you cannot approve an invoice you created'));
     }
-    if (invoice.last_edited_by === request.user.userId) {
+    if (invoice.last_edited_by === request.user!.userId) {
       return reply.code(403).send(refusal('sod_edited_invoice', 'Segregation of duties: you cannot approve an invoice you last edited'));
     }
 
@@ -339,7 +344,7 @@ export async function arApCashRoutes(fastify: any) {
       const stated = invoice.rate_text !== null;
       const givenNow = given.exchangeRate !== undefined || given.exchangeRateId !== undefined;
       const rate = await documentRate(
-        fastify, request.params.entityId, invoice.currency.trim(), invoice.invoice_date,
+        fastify, paramsOf(request).entityId, invoice.currency.trim(), invoice.invoice_date,
         stated && !givenNow ? { exchangeRate: invoice.rate_text, exchangeRateId: invoice.exchange_rate_id } : given, true
       );
       if (stated && givenNow && rate.rate !== invoice.rate_text) {
@@ -354,7 +359,7 @@ export async function arApCashRoutes(fastify: any) {
         [invoice.id]
       )).rows;
       // The income/expense side: each line's net amount, then the tax.
-      const amounts: Array<{ accountId: string; txn: string }> = lines.map((l: any) => ({
+      const amounts: Array<{ accountId: string; txn: string }> = (lines as Array<{ account_id: string; line_total: string; tax_amount: string }>).map((l) => ({
         accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)),
       }));
       if (Money.isPositive(invoice.tax_amount) && (invoice.tax_account_id || lines.length > 0)) {
@@ -371,7 +376,7 @@ export async function arApCashRoutes(fastify: any) {
       }));
       if (kind === 'ap') {
         // A line matched to a goods receipt clears GRNI at the value received; the rest is price variance.
-        const matched = await matchedReceipts(fastify.pg, request.params.entityId, invoice.id);
+        const matched = await matchedReceipts(fastify.pg, paramsOf(request).entityId, invoice.id);
         if (matched.byLine.size > 0) {
           others = others.flatMap((line, index) => {
             const received = index < lines.length ? matched.byLine.get(lines[index].line_number) : undefined;
@@ -390,22 +395,22 @@ export async function arApCashRoutes(fastify: any) {
         // A customer's credit limit: checked with the customer locked, so two invoices posted at once can't both pass.
         let creditOverride: Record<string, unknown> | null = null;
         if (kind === 'ar') {
-          const credit = await customerCredit(fastify.pg, request.params.entityId, invoice.customer_id, { lock: true });
+          const credit = await customerCredit(fastify.pg, paramsOf(request).entityId, invoice.customer_id, { lock: true });
           const excess = credit ? creditExcess(credit, valued.total) : null;
           if (credit && excess?.over) {
             const over = { after: excess.after, over: excess.over };
             if (!given.overrideCreditLimit) throw new Refusal(422, overLimitRefusal(credit.name, credit, Money.toString(valued.total), over));
-            if (!request.user.permissions.includes(OVERRIDE_PERMISSION)) {
+            if (!request.user!.permissions.includes(OVERRIDE_PERMISSION)) {
               throw new Refusal(403, refusal('credit_override_not_allowed', 'You may not post an invoice over a customer\'s credit limit'));
             }
             creditOverride = {
-              by: request.user.userId, at: new Date().toISOString(), currency: credit.currency, limit: credit.limit, owed: credit.owed,
+              by: request.user!.userId, at: new Date().toISOString(), currency: credit.currency, limit: credit.limit, owed: credit.owed,
               invoice: Money.toString(valued.total), ...over,
             };
           }
         }
         const created = await createPostedJournal(fastify, request, {
-          entityId: request.params.entityId,
+          entityId: paramsOf(request).entityId,
           accountingDate: invoice.invoice_date,
           transactionCurrency: invoice.currency.trim(),
           exchangeRate: docRate,
@@ -485,11 +490,11 @@ export async function arApCashRoutes(fastify: any) {
   // is relieved at that invoice's rate; the difference from the document's rate
   // is a realized FX gain or loss (document-fx.ts settle).
 
-  async function settleDocument(kind: 'receipt' | 'payment', request: any, reply: any) {
+  async function settleDocument(kind: 'receipt' | 'payment', request: FastifyRequest, reply: FastifyReply) {
     const ar = kind === 'receipt';
-    const body = parseRequest(ar ? ReceiptSchema : PaymentSchema, request.body) as any;
+    const body = parseRequest(ar ? ReceiptSchema : PaymentSchema, request.body) as z.infer<typeof ReceiptSchema> & z.infer<typeof PaymentSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-    const entityId: string = request.params.entityId;
+    const entityId: string = paramsOf(request).entityId;
     return refusing(reply, async () => {
       const party = await settlementParty(fastify, kind, entityId, ar ? body.customerId : body.supplierId);
       const cashAccount = await settlementCashAccount(fastify, entityId, body.cashAccountId, body.currency);
@@ -526,7 +531,7 @@ export async function arApCashRoutes(fastify: any) {
     { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
     async (request) => {
       const { asOfDate } = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {});
-      return reconcileReceivablesAndPayables(fastify.pg, request.params.entityId, asOfDate ?? new Date().toISOString().slice(0, 10));
+      return reconcileReceivablesAndPayables(fastify.pg, paramsOf(request).entityId, asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );
 }
