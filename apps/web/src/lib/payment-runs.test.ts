@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bySupplier, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
+  bySupplier, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, onAccountPaid, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
   type PaymentRun, type PaymentRunDetail, type ProposedInvoice, type RunLine,
 } from './payment-runs';
 
@@ -110,5 +110,19 @@ describe('changing a draft run', () => {
   it('refuses more than is open now, and dropping every invoice', () => {
     expect(changeProblem({ ...changeForm(detail), amounts: { a: '100', b: '50.01' } }, detail)).toMatch(/INV-b is more than is open/);
     expect(changeProblem({ ...changeForm(detail), amounts: { a: '0', b: '' } }, detail)).toMatch(/at least one invoice/);
+  });
+});
+
+describe('money on account', () => {
+  it('is named only for suppliers the run would pay', () => {
+    const onAccount = [
+      { supplier: supplier('S1'), total: '30.0000', documents: [{ type: 'PAYMENT' as const, id: 'p1', number: 'PAY-1', date: '2026-12-18', available: '30.0000' }] },
+      { supplier: supplier('S2'), total: '5.0000', documents: [{ type: 'CREDIT_NOTE' as const, id: 'c1', number: 'CN-1', date: '2026-12-18', available: '5.0000' }] },
+    ];
+    const proposalWith = { currency: 'USD', invoices: proposal, inOtherRuns: 0, onAccount };
+    const form = { ...newRunForm('2026-12-20'), cashAccountId: 'b', picks: { a: '100' } };
+    expect(onAccountPaid(proposalWith, form).map((o) => o.supplier.code)).toEqual(['S1']);
+    expect(onAccountPaid(proposalWith, { ...form, picks: pickAll(proposal) }).map((o) => o.supplier.code)).toEqual(['S1', 'S2']);
+    expect(onAccountPaid({ currency: 'USD', invoices: proposal, inOtherRuns: 0 }, form)).toEqual([]);
   });
 });

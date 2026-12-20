@@ -16,7 +16,7 @@ import { formatAmount } from '../lib/amounts';
 import { PAYMENT_METHODS, listCashAccounts, noRate, paymentMethodLabel, rateProblem, statedRate, type CashAccount, type RateField as Rate } from '../lib/ar-ap';
 import type { MessageKey } from '../lib/i18n';
 import {
-  bySupplier, cancelPaymentRun, changeForm, changeProblem, changeRequest, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, pickAll, pickedTotals,
+  bySupplier, cancelPaymentRun, changeForm, changeProblem, changeRequest, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, onAccountPaid, pickAll, pickedTotals,
   releasePaymentRun, runActions, runFormProblem, runRequest, updatePaymentRun,
   type ChangeForm, type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
 } from '../lib/payment-runs';
@@ -252,6 +252,15 @@ export function PaymentRunsScreen() {
               {proposal && (
                 <div className="full-line">
                   {proposal.inOtherRuns > 0 && <p className="muted" role="note">{t('prun.inOtherRuns', { count: proposal.inOtherRuns })}</p>}
+                  {onAccountPaid(proposal, form).map((o) => (
+                    <p key={o.supplier.id} className="warning-text" role="note">
+                      {t('prun.onAccount', {
+                        supplier: `${o.supplier.code} ${o.supplier.name}`, amount: formatAmount(o.total), currency: proposal.currency,
+                        documents: o.documents.map((d) => d.number).join(t('per.sep')),
+                      })}{' '}
+                      <Link href="/ap/invoices">{t('prun.applyThere')}</Link>
+                    </p>
+                  ))}
                   {proposal.invoices.length === 0 ? <p className="empty">{t('prun.noneDue', { date: form.dueBy, currency: proposal.currency })}</p> : (
                     <>
                       <div className="actions">

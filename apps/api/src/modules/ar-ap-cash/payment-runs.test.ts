@@ -210,6 +210,25 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     expect((await call(app, 'GET', path(`ap-payment-runs/${run.id}`), { token: cashier })).body.status).toBe('DRAFT');
   });
 
+  it('says what a proposed supplier already has on account in the run\'s currency', async () => {
+    const due = await invoice('S3', '2026-12-08', 12);
+    const onAccount = await call(app, 'POST', path('ap-payments'), {
+      token: clerk,
+      body: {
+        supplierId: suppliers.S3, paymentNumber: `OA-${randomUUID().slice(0, 6)}`, paymentDate: '2026-12-18', currency: 'USD', amount: 30,
+        paymentMethod: 'BANK_TRANSFER', cashAccountId: banks.USD, allocations: [], idempotencyKey: randomUUID(),
+      },
+    });
+    expect(onAccount.status, JSON.stringify(onAccount.body)).toBe(201);
+    const proposal = (await call(app, 'GET', path(`ap-payment-runs/proposal?cashAccountId=${banks.USD}&dueBy=2026-12-20`), { token: clerk })).body;
+    expect(proposal.invoices.map((i: { invoiceId: string }) => i.invoiceId)).toContain(due);
+    const s3 = proposal.onAccount.find((o: { supplier: { code: string } }) => o.supplier.code === 'S3');
+    expect(s3).toMatchObject({ total: '30.0000', documents: [{ type: 'PAYMENT', id: onAccount.body.id, available: '30.0000' }] });
+    // Nothing on account in another currency's run.
+    const euro = (await call(app, 'GET', path(`ap-payment-runs/proposal?cashAccountId=${banks.EUR}&dueBy=2026-12-20`), { token: clerk })).body;
+    expect(euro.onAccount.find((o: { supplier: { code: string } }) => o.supplier.code === 'S3')).toBeUndefined();
+  });
+
   it('releases a foreign-currency run at the rate the releaser states', async () => {
     const id = await invoice('S1', '2026-12-10', 100, 'EUR', 1.1);
     const run = (await createRun([{ invoiceId: id, amount: 100 }], { cashAccountId: banks.EUR })).body;

@@ -9,6 +9,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal } from './document-posting.js';
+import { creditsOf } from './applications.js';
 import { RateFields } from './invoice-drafts.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
 
@@ -83,6 +84,14 @@ const ProposalSchema = z.object({
   })),
   /** Invoices due by then that are already in another draft run, left out. */
   inOtherRuns: z.number().int(),
+  /**
+   * What the proposed suppliers already have on account in the run's currency (payments not
+   * all applied, credit notes not used): better applied to their invoices than paid again.
+   */
+  onAccount: z.array(z.object({
+    supplier: Party, total: z.string(),
+    documents: z.array(z.object({ type: z.enum(['PAYMENT', 'CREDIT_NOTE']), id: z.guid(), number: z.string(), date: z.string(), available: z.string() })),
+  })),
 });
 
 const NAME = (alias: string) =>
@@ -280,9 +289,24 @@ export async function paymentRunRoutes(app: FastifyInstance) {
     if (cash.rows.length === 0) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
     const currency = String(cash.rows[0].currency).trim();
     const rows = (await fastify.pg.query(OPEN_INVOICES, [entityId, currency, request.query.dueBy])).rows as OpenRow[];
+    const proposed = rows.filter((r) => !r.in_run);
+    const supplierOf = new Map(proposed.map((r) => [r.supplier_id, { id: r.supplier_id, code: r.supplier_code, name: r.supplier_name }]));
+    const onAccount = new Map<string, { supplier: { id: string; code: string; name: string }; total: string; documents: Array<{ type: 'PAYMENT' | 'CREDIT_NOTE'; id: string; number: string; date: string; available: string }> }>();
+    for (const credit of await creditsOf(fastify.pg, 'ap', entityId, { currency })) {
+      const supplier = supplierOf.get(credit.partyId);
+      if (!supplier) continue;
+      const entry = onAccount.get(supplier.id) ?? { supplier, total: '0', documents: [] };
+      entry.total = Money.toString(Money.add(entry.total, credit.available));
+      entry.documents.push({
+        type: credit.type === 'SETTLEMENT' ? 'PAYMENT' : 'CREDIT_NOTE', id: credit.id, number: credit.number, date: credit.date,
+        available: Money.toString(credit.available),
+      });
+      onAccount.set(supplier.id, entry);
+    }
     return {
+      onAccount: [...onAccount.values()],
       currency,
-      invoices: rows.filter((r) => !r.in_run).map((r) => ({
+      invoices: proposed.map((r) => ({
         invoiceId: r.id, invoiceNumber: r.invoice_number, invoiceDate: r.invoice_date, dueDate: r.due_date,
         supplier: { id: r.supplier_id, code: r.supplier_code, name: r.supplier_name },
         total: Money.toString(r.total), open: Money.toString(r.open),

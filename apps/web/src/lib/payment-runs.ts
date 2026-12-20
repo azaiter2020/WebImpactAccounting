@@ -33,7 +33,18 @@ export type PaymentRunDetail = PaymentRun & { lines: RunLine[] };
 export type ProposedInvoice = {
   invoiceId: string; invoiceNumber: string; invoiceDate: string; dueDate: string; supplier: Supplier; total: string; open: string;
 };
-export type Proposal = { currency: string; invoices: ProposedInvoice[]; inOtherRuns: number };
+/** A supplier's payments not all applied and credit notes not used, in the run's currency. */
+export type OnAccount = {
+  supplier: Supplier; total: string;
+  documents: Array<{ type: 'PAYMENT' | 'CREDIT_NOTE'; id: string; number: string; date: string; available: string }>;
+};
+export type Proposal = { currency: string; invoices: ProposedInvoice[]; inOtherRuns: number; onAccount?: OnAccount[] };
+
+/** The suppliers with something on account that the run would pay (older APIs send none). */
+export function onAccountPaid(proposal: Proposal, form: RunForm): OnAccount[] {
+  const paid = new Set(pickedLines(form, proposal.invoices).map((l) => proposal.invoices.find((i) => i.invoiceId === l.invoiceId)?.supplier.id));
+  return (proposal.onAccount ?? []).filter((o) => paid.has(o.supplier.id));
+}
 
 type Fetch = typeof fetch;
 const headers = (token: string, json = false): Record<string, string> => ({
