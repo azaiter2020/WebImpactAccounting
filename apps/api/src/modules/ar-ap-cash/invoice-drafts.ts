@@ -1,0 +1,211 @@
+/**
+ * Customer and supplier invoices as drafts: what one is (the shape the invoice form sends), the
+ * checks it must pass, and saving a new one. Used by the invoice routes (routes.ts) and by
+ * recurring invoices (recurring-invoices.ts), so an invoice made from a template passes exactly
+ * the checks of one typed in. Problems are thrown as Refusal (status and body).
+ */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { Money, type MoneyInput } from '@impact-erp/domain';
+import { decimal } from '../../utils/decimal.js';
+import { refusal } from '../../utils/refusal.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
+import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
+import { Refusal, documentRate } from './document-posting.js';
+import { goodsReceiptProblem, lockReceipts } from './goods-receipt-matching.js';
+import { lockSalesOrderLines } from './sales-order-invoicing.js';
+
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
+export const RateFields = {
+  exchangeRate: decimal('positive').optional(),
+  exchangeRateId: z.string().uuid().optional(),
+};
+
+export const InvoiceLineSchema = z.object({
+  description: z.string().optional(),
+  quantity: decimal('positive').default('1'),
+  unitPrice: decimal('nonnegative'),
+  taxCodeId: z.string().uuid().optional(),
+  taxAmount: decimal('nonnegative').default('0'),
+  accountId: z.string().uuid(),
+  /** A supplier invoice line: the goods receipt it invoices, in full (its account is then goods received not invoiced). */
+  goodsReceiptId: z.string().uuid().optional(),
+  /** A customer invoice line: the sales order line it bills (see sales-order-invoicing.ts). */
+  salesOrderLineId: z.string().uuid().optional(),
+});
+
+export const ArInvoiceSchema = z.object({
+  customerId: z.string().uuid(),
+  invoiceNumber: z.string().min(1).max(100),
+  invoiceDate: dateSchema,
+  dueDate: dateSchema,
+  currency: z.string().length(3).toUpperCase(),
+  ...RateFields,
+  lines: z.array(InvoiceLineSchema).min(1),
+  arAccountId: z.string().uuid(),
+  taxAccountId: z.string().uuid().optional(),
+  idempotencyKey: z.string().min(1).max(255),
+});
+
+export const ApInvoiceSchema = z.object({
+  supplierId: z.string().uuid(),
+  invoiceNumber: z.string().min(1).max(100),
+  supplierReference: z.string().max(255).optional(),
+  invoiceDate: dateSchema,
+  dueDate: dateSchema,
+  currency: z.string().length(3).toUpperCase(),
+  ...RateFields,
+  lines: z.array(InvoiceLineSchema).min(1),
+  apAccountId: z.string().uuid(),
+  taxAccountId: z.string().uuid().optional(),
+  idempotencyKey: z.string().min(1).max(255),
+});
+
+/** Editing a draft: the whole invoice again, as on create (no idempotency key). */
+export const EditArInvoiceSchema = ArInvoiceSchema.omit({ idempotencyKey: true });
+export const EditApInvoiceSchema = ApInvoiceSchema.omit({ idempotencyKey: true });
+
+export type InvoiceKind = 'ar' | 'ap';
+export type InvoiceLine = z.infer<typeof InvoiceLineSchema>;
+/** A draft of either kind: the customer's or the supplier's fields, as sent. */
+export type InvoiceDraft = z.infer<typeof EditArInvoiceSchema> & z.infer<typeof EditApInvoiceSchema>;
+type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+
+/**
+ * Invoice totals in exact decimal arithmetic. Each line's net amount
+ * (quantity x unit price) and tax are rounded to storage precision first, so
+ * the header totals equal the sum of the stored line totals to the last digit.
+ */
+export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; taxAmount: MoneyInput }>) {
+  const lineAmounts = lines.map((line) => {
+    const net = Money.round(Money.mul(line.quantity, line.unitPrice));
+    const tax = Money.round(line.taxAmount);
+    return { net, tax, total: Money.add(net, tax) };
+  });
+  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
+  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
+  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
+}
+
+/**
+ * Throws Refusal when the draft can't be saved: a currency the company does not use, a customer or
+ * supplier missing (404) or inactive, an account or tax code not the company's or a tax code not
+ * in effect on the invoice date, a line naming a goods receipt or sales order line it can't.
+ */
+export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceKind, tenantId: string, entityId: string, body: InvoiceDraft): Promise<void> {
+  const notInUse = await currenciesNotInUse(fastify.pg, tenantId, [body.currency]);
+  if (notInUse.length > 0) throw new Refusal(400, refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
+
+  const partyId = kind === 'ar' ? body.customerId : body.supplierId;
+  const party = (await fastify.pg.query(
+    `SELECT name, is_active FROM ${kind === 'ar' ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`, [partyId, entityId]
+  )).rows[0];
+  if (!party) throw new Refusal(404, refusal(`${kind === 'ar' ? 'customer' : 'supplier'}_not_found`, kind === 'ar' ? 'Customer not found' : 'Supplier not found'));
+  if (!party.is_active) throw new Refusal(400, refusal('party_inactive', `${party.name} is inactive`, { name: party.name }));
+
+  const records = await foreignRecordProblem(fastify.pg, entityId, [
+    ['account', kind === 'ar' ? body.arAccountId : body.apAccountId],
+    ['account', body.taxAccountId],
+    ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId]]),
+  ]) ?? await taxCodeDateProblem(fastify.pg, entityId, body.lines.map((line) => line.taxCodeId), body.invoiceDate);
+  if (records) throw new Refusal(400, records as unknown as Record<string, unknown>);
+
+  const lines = body.lines;
+  const linked = kind === 'ar'
+    ? (lines.some((l) => l.goodsReceiptId) ? refusal('goods_receipt_supplier_only', 'Only a supplier invoice line can name a goods receipt') : null)
+    : lines.some((l) => l.salesOrderLineId)
+      ? refusal('sales_order_customer_only', 'Only a customer invoice line can name a sales order line')
+      : await goodsReceiptProblem(fastify.pg, entityId, lines, body.supplierId);
+  if (linked) throw new Refusal(400, linked as unknown as Record<string, unknown>);
+}
+
+export const receiptIds = (lines: Array<{ goodsReceiptId?: string | undefined }>) => lines.flatMap((l) => (l.goodsReceiptId ? [l.goodsReceiptId] : []));
+
+export async function insertInvoiceLines(
+  client: Client, kind: InvoiceKind, invoiceId: string, lines: InvoiceLine[], lineAmounts: ReturnType<typeof invoiceTotals>['lineAmounts'],
+) {
+  const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    await client.query(
+      `INSERT INTO ${table}_line (
+        invoice_id, line_number, description, quantity, unit_price,
+        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [
+        invoiceId, index + 1, line.description || null, line.quantity,
+        line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
+        Money.toString(lineAmounts[index]!.total), line.accountId,
+        kind === 'ar' ? line.salesOrderLineId ?? null : line.goodsReceiptId ?? null,
+      ]
+    );
+  }
+}
+
+export type SavedInvoice = { id: string; invoice_number: string; status: string; exchange_rate: string | null };
+
+/**
+ * Saves a new invoice as a DRAFT prepared by `userId` after the checks above, or finds the one
+ * saved with the idempotency key. A foreign-currency invoice states its rate now or, at the latest,
+ * when the approver posts it: none is looked up. Throws Refusal (an invoice number already used: 409).
+ */
+export async function createInvoiceDraft(
+  fastify: FastifyInstance, kind: InvoiceKind, context: { tenantId: string; entityId: string; userId: string },
+  body: InvoiceDraft & { idempotencyKey: string },
+): Promise<SavedInvoice> {
+  const { tenantId, entityId, userId } = context;
+  await checkInvoiceDraft(fastify, kind, tenantId, entityId, body);
+  const rate = await documentRate(fastify, entityId, body.currency, body.invoiceDate, body, false);
+  const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
+  const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
+  try {
+    return await fastify.pg.transaction(async (client: Client) => {
+      await lockIdempotencyKey(client, table, entityId, body.idempotencyKey);
+      const existing = await client.query(
+        `SELECT id, invoice_number, status, exchange_rate::text AS exchange_rate FROM ${table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
+        [entityId, body.idempotencyKey]
+      );
+      if (existing.rows.length > 0) return existing.rows[0] as SavedInvoice;
+      await lockReceipts(client, entityId, null, receiptIds(body.lines));
+      if (kind === 'ar') await lockSalesOrderLines(client, entityId, null, body.customerId, body.currency, body.lines);
+      const header = kind === 'ar'
+        ? await client.query(
+          `INSERT INTO ar_invoice (
+            tenant_id, legal_entity_id, customer_id, invoice_number, invoice_date, due_date,
+            currency, subtotal, tax_amount, total_amount, status, tax_account_id, idempotency_key, created_by,
+            exchange_rate, exchange_rate_id
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'DRAFT',$11,$12,$13,$14,$15)
+          RETURNING id, invoice_number, status, exchange_rate::text AS exchange_rate`,
+          [
+            tenantId, entityId, body.customerId, body.invoiceNumber, body.invoiceDate, body.dueDate, body.currency,
+            Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
+            body.idempotencyKey, userId, rate.rate, rate.rateId,
+          ]
+        )
+        : await client.query(
+          `INSERT INTO ap_invoice (
+            tenant_id, legal_entity_id, supplier_id, invoice_number, supplier_reference,
+            invoice_date, due_date, currency, subtotal, tax_amount, total_amount,
+            status, tax_account_id, idempotency_key, created_by, exchange_rate, exchange_rate_id
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'DRAFT',$12,$13,$14,$15,$16)
+          RETURNING id, invoice_number, status, exchange_rate::text AS exchange_rate`,
+          [
+            tenantId, entityId, body.supplierId, body.invoiceNumber, body.supplierReference || null, body.invoiceDate, body.dueDate,
+            body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total),
+            body.taxAccountId || null, body.idempotencyKey, userId, rate.rate, rate.rateId,
+          ]
+        );
+      await insertInvoiceLines(client, kind, header.rows[0].id, body.lines, lineAmounts);
+      return header.rows[0] as SavedInvoice;
+    });
+  } catch (error) {
+    // A number the company already used (the database's unique key decides).
+    if ((error as { code?: string })?.code === '23505' && /invoice_number/.test(String((error as { constraint?: string })?.constraint ?? ''))) {
+      throw new Refusal(409, refusal('invoice_number_used', 'That invoice number is already used'));
+    }
+    throw error;
+  }
+}
