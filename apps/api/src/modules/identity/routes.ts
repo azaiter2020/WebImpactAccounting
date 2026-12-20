@@ -18,6 +18,8 @@ import {
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
 import { sodRuleRoutes } from './sod-rules.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import type { PoolClient, QueryResult } from 'pg';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
@@ -137,8 +139,10 @@ function toIso(value: unknown): string {
 }
 
 /** Names, language and timezone live in the profile JSONB column. */
-function profileFields(profile: any) {
-  const p = profile || {};
+function profileFields(profile: unknown) {
+  const p = (profile || {}) as {
+    firstName?: string; lastName?: string; firstNameAr?: string | null; lastNameAr?: string | null; language?: string; timezone?: string;
+  };
   return {
     firstName: p.firstName ?? '',
     lastName: p.lastName ?? '',
@@ -158,6 +162,11 @@ function profilePatch(updates: Record<string, unknown>): Record<string, unknown>
   return patch;
 }
 
+/** Something to query: the pool (RLS or system) or a transaction client. */
+type Db = { query: (text: string, params?: unknown[]) => Promise<QueryResult> };
+/** A second factor in user.mfa_methods (an authenticator app here; keys are in webauthn.ts). */
+type MfaMethod = { type: string; confirmed?: boolean; secret: string; [key: string]: unknown };
+
 interface SessionClaims {
   tenantId: string;
   roles: string[];
@@ -174,7 +183,7 @@ interface SessionClaims {
  * entity-scoped) grants can't be expressed in a flat permission list, so they
  * are left out rather than widened to the whole tenant.
  */
-async function resolveSessionClaims(pg: any, userId: string, requestedTenantId?: string): Promise<SessionClaims | null> {
+async function resolveSessionClaims(pg: Db, userId: string, requestedTenantId?: string): Promise<SessionClaims | null> {
   const membership = await pg.query(
     `SELECT m.tenant_id
      FROM membership m JOIN tenant t ON t.id = m.tenant_id
@@ -245,24 +254,24 @@ async function issueTokens(
  * or system roles. platform_operator can only be granted by a platform operator;
  * external_auditor only through /external-auditors (it needs an end date).
  */
-async function validateAssignableRoles(pg: any, roleIds: string[], tenantId: string, grantorRoles: string[]): Promise<RefusalBody | null> {
+async function validateAssignableRoles(pg: Db, roleIds: string[], tenantId: string, grantorRoles: string[]): Promise<RefusalBody | null> {
   if (roleIds.length === 0) return null;
   const result = await pg.query(
     'SELECT id, name FROM role WHERE id = ANY($1::uuid[]) AND (tenant_id = $2 OR tenant_id IS NULL)',
     [roleIds, tenantId]
   );
   if (result.rows.length !== new Set(roleIds).size) return refusal('role_unknown', 'Unknown role');
-  if (result.rows.some((r: any) => r.name === PLATFORM_OPERATOR) && !grantorRoles.includes(PLATFORM_OPERATOR)) {
+  if (result.rows.some((r: { name: string }) => r.name === PLATFORM_OPERATOR) && !grantorRoles.includes(PLATFORM_OPERATOR)) {
     return refusal('role_operator_only', 'Only platform operators can grant platform_operator');
   }
-  if (result.rows.some((r: any) => r.name === EXTERNAL_AUDITOR_ROLE)) {
+  if (result.rows.some((r: { name: string }) => r.name === EXTERNAL_AUDITOR_ROLE)) {
     return refusal('role_auditor_separate', 'Assign external auditors through /external-auditors');
   }
   return null;
 }
 
 /** Replaces the user's tenant-wide roles, except an external auditor assignment (managed by /external-auditors). */
-async function replaceTenantRoles(client: any, userId: string, tenantId: string, roleIds: string[], grantedBy: string) {
+async function replaceTenantRoles(client: PoolClient, userId: string, tenantId: string, roleIds: string[], grantedBy: string) {
   await client.query(
     `DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2 AND scope_type = 'TENANT' AND role_id <> $3`,
     [userId, tenantId, EXTERNAL_AUDITOR_ROLE_ID]
@@ -277,7 +286,7 @@ async function replaceTenantRoles(client: any, userId: string, tenantId: string,
   }
 }
 
-function canAssignRoles(user: any): boolean {
+function canAssignRoles(user: { permissions: string[]; roles: string[] }): boolean {
   return user.permissions.includes('identity.role.assign') || user.roles.includes(PLATFORM_OPERATOR);
 }
 
@@ -296,7 +305,8 @@ function deliverTokens(
   return { accessToken: tokens.accessToken };
 }
 
-export async function identityRoutes(fastify: any) {
+export async function identityRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   /** Whether the password is the user's own (asked again before second factors change). */
   const passwordMatches = async (userId: string, password: string | undefined) => {
     if (!password) return false;
@@ -421,7 +431,7 @@ export async function identityRoutes(fastify: any) {
           [hash, user.id]
         );
       } else if (mfaCode) {
-        const totpMethod = (user.mfa_methods || []).find((m: any) => m.type === 'totp' && m.confirmed);
+        const totpMethod = ((user.mfa_methods || []) as MfaMethod[]).find((m) => m.type === 'totp' && m.confirmed);
         if (!totpMethod || !verifyTotp(totpMethod.secret, mfaCode)) {
           await recordFailure();
           await loginFailed('INVALID_MFA_CODE');
@@ -587,7 +597,7 @@ export async function identityRoutes(fastify: any) {
     },
     preHandler: [authenticateToken],
   }, async (request, reply) => {
-    const user = (request as any).user;
+    const user = request.user!;
     // This device only: other signed-in devices carry on (Security › Signed-in devices ends them).
     if (user.sessionId) await endSessions(fastify.pg.system, user.userId, 'signed_out', { only: user.sessionId });
     await recordAuthEvent(fastify, request, {
@@ -605,7 +615,8 @@ export async function identityRoutes(fastify: any) {
 
   // ==================== Protected routes ====================
   // Registered in a child scope so the auth hook doesn't apply to the public routes above.
-  await fastify.register(async (fastify: any) => {
+  await fastify.register(async (scope: FastifyInstance) => {
+    const fastify = scope.withTypeProvider<ZodTypeProvider>();
     fastify.addHook('preHandler', async (request, reply) => {
       await fastify.authenticateToken(request, reply);
       await fastify.requireTenantContext(request, reply);
@@ -669,8 +680,8 @@ export async function identityRoutes(fastify: any) {
         tenantId,
         roles: u.roles,
         // Current grants (middleware/tenant-context.ts), not the token's copy.
-        permissions: (request as any).user.permissions,
-        modulesOff: (request as any).user.modulesOff ?? [],
+        permissions: request.user!.permissions,
+        modulesOff: request.user!.modulesOff ?? [],
         createdAt: toIso(u.created_at),
       });
     });
@@ -787,7 +798,7 @@ export async function identityRoutes(fastify: any) {
           ORDER BY t.name, m.created_at`,
         [userId]
       );
-      reply.send({ tenants: result.rows.map((t: any) => ({ id: t.id, name: t.name, current: t.id === tenantId })) });
+      reply.send({ tenants: result.rows.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name, current: t.id === tenantId })) });
     });
 
     // Switch to another company the user belongs to: new tokens for it (the
@@ -818,7 +829,7 @@ export async function identityRoutes(fastify: any) {
         security: [{ bearerAuth: [] }],
       },
     }, async (request, reply) => {
-      const current = (request as any).user;
+      const current = request.user!;
       const { tenantId } = request.body;
       const claims = await resolveSessionClaims(fastify.pg.system, current.userId, tenantId);
       if (!claims) {
@@ -878,7 +889,7 @@ export async function identityRoutes(fastify: any) {
       },
     }, async (request, reply) => {
       const { type, password } = request.body;
-      const user = (request as any).user;
+      const user = request.user!;
 
       if (type === 'webauthn') {
         reply.code(400).send(refusal('security_key_add_first', 'Add a security key with POST /me/mfa/webauthn/options, then POST /me/mfa/webauthn'));
@@ -920,7 +931,7 @@ export async function identityRoutes(fastify: any) {
     }, async (request, reply) => {
       const userId = request.tenantContext!.userId;
       const result = await fastify.pg.query('SELECT mfa_methods FROM "user" WHERE id = $1', [userId]);
-      const methods: any[] = result.rows[0]?.mfa_methods || [];
+      const methods: MfaMethod[] = result.rows[0]?.mfa_methods || [];
       const pending = [...methods].reverse().find((m) => m.type === 'totp' && !m.confirmed);
 
       if (!pending || !verifyTotp(pending.secret, request.body.code)) {
@@ -1138,7 +1149,7 @@ export async function identityRoutes(fastify: any) {
     }, async (request, reply) => {
       const { email, password, firstName, lastName, firstNameAr, lastNameAr, language, timezone, roles } = request.body;
       const { tenantId, userId: actorId } = request.tenantContext!;
-      const actor = (request as any).user;
+      const actor = request.user!;
 
       if (roles && roles.length > 0) {
         if (!canAssignRoles(actor)) {
@@ -1174,7 +1185,7 @@ export async function identityRoutes(fastify: any) {
 
       const passwordHash = password ? await argon2.hash(password) : null;
 
-      const created = await fastify.pg.system.transaction(async (client: any) => {
+      const created = await fastify.pg.system.transaction(async (client: PoolClient) => {
         const result = await client.query(
           `INSERT INTO "user" (email, email_verified, password_hash, profile, status, created_at, updated_at)
            VALUES ($1, false, $2, $3, 'ACTIVE', NOW(), NOW())
@@ -1266,7 +1277,7 @@ export async function identityRoutes(fastify: any) {
       const nextCursor = result.rows.length > limit ? users[users.length - 1].id : null;
 
       reply.send({
-        users: users.map((u: any) => {
+        users: users.map((u) => {
           const p = profileFields(u.profile);
           return {
             id: u.id,
@@ -1311,7 +1322,7 @@ export async function identityRoutes(fastify: any) {
         [request.tenantContext!.tenantId]
       );
       reply.send({
-        users: result.rows.map((u: any) => {
+        users: result.rows.map((u) => {
           const { firstName, lastName } = profileFields(u.profile);
           return { id: u.id, email: u.email, firstName, lastName, removedAt: toIso(u.removed_at) };
         }),
@@ -1346,7 +1357,7 @@ export async function identityRoutes(fastify: any) {
       const { id } = request.params;
       const { roles } = request.body;
       const { tenantId, userId: actorId } = request.tenantContext!;
-      const actor = (request as any).user;
+      const actor = request.user!;
 
       if (roles.length > 0) {
         if (!canAssignRoles(actor)) {
@@ -1360,7 +1371,7 @@ export async function identityRoutes(fastify: any) {
         }
       }
 
-      const restored = await fastify.pg.transaction(async (client: any) => {
+      const restored = await fastify.pg.transaction(async (client: PoolClient) => {
         const membership = await client.query(
           `UPDATE membership SET status = 'ACTIVE', expires_at = NULL, invited_by = $3, invited_at = NOW(),
              accepted_at = NOW(), updated_at = NOW()
@@ -1464,7 +1475,7 @@ export async function identityRoutes(fastify: any) {
       const { id } = request.params;
       const updates = request.body;
       const { tenantId, userId: actorId } = request.tenantContext!;
-      const actor = (request as any).user;
+      const actor = request.user!;
 
       const patch = profilePatch(updates);
       if (Object.keys(patch).length === 0 && updates.status === undefined && updates.roles === undefined) {
@@ -1488,7 +1499,7 @@ export async function identityRoutes(fastify: any) {
         }
       }
 
-      const updated = await fastify.pg.transaction(async (client: any) => {
+      const updated = await fastify.pg.transaction(async (client: PoolClient) => {
         const result = await client.query(
           `UPDATE "user" SET
              profile = COALESCE(profile, '{}'::jsonb) || $1::jsonb,
@@ -1666,7 +1677,7 @@ export async function identityRoutes(fastify: any) {
         return;
       }
 
-      const outcome = await fastify.pg.transaction(async (client: any) => {
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         const target = await client.query(
           `SELECT m.id FROM membership m WHERE m.user_id = $1 AND m.tenant_id = $2 AND m.status <> '${REMOVED}' FOR UPDATE`,
           [id, tenantId]
@@ -1689,7 +1700,7 @@ export async function identityRoutes(fastify: any) {
            FOR SHARE OF m`,
           [tenantId]
         );
-        const adminIds = new Set<string>(admins.rows.map((r: any) => r.user_id));
+        const adminIds = new Set<string>(admins.rows.map((r: { user_id: string }) => r.user_id));
         if (adminIds.has(id) && adminIds.size === 1) return 'last_admin' as const;
 
         await client.query('DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2', [id, tenantId]);
@@ -1740,7 +1751,7 @@ export async function identityRoutes(fastify: any) {
       );
 
       reply.send({
-        roles: result.rows.map((r: any) => ({
+        roles: result.rows.map((r) => ({
           id: r.id,
           name: r.name,
           description: r.description,
@@ -1796,7 +1807,7 @@ export async function identityRoutes(fastify: any) {
     }, async (_request, reply) => {
       const result = await fastify.pg.query('SELECT id, module, action, description FROM permission ORDER BY module, action');
       reply.send({
-        permissions: result.rows.map((p: any) => ({
+        permissions: result.rows.map((p) => ({
           id: p.id,
           module: p.module,
           action: p.action,
