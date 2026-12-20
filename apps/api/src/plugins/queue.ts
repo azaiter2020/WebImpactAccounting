@@ -11,6 +11,7 @@ import { runPeriodCloseReminders } from '../modules/notifications/period-close-r
 import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
 import { createEmailTransport, deliverPendingEmails, mailTransportSetting } from '../services/email.js';
+import { runDueRecurringJournals } from '../modules/accounting/recurring-journals.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -46,6 +47,7 @@ async function queuePlugin(fastify: FastifyInstance) {
     'email_delivery',
     'report_run',
     'report_schedule_tick',
+    'recurring_journals',
     'webhook_delivery',
     'data_import',
     'data_export',
@@ -115,6 +117,13 @@ async function queuePlugin(fastify: FastifyInstance) {
     await emailScheduledRun(fastify, data.reportRunId, data.tenantId);
   }));
 
+  // Each morning: makes the draft journals recurring journals are due to make (recurring-journals.ts).
+  boss.work('recurring_journals', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const results = await runDueRecurringJournals(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Recurring journals done');
+  }));
+
   // Each minute: queues a run of every report schedule that is due.
   boss.work('report_schedule_tick', eachJob(async () => {
     const results = await runDueSchedules(fastify);
@@ -162,6 +171,7 @@ async function queuePlugin(fastify: FastifyInstance) {
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});
   await boss.schedule('report_schedule_tick', '* * * * *', {});
+  await boss.schedule('recurring_journals', '30 1 * * *', {});
   await boss.schedule('webhook_delivery', '* * * * *', {});
 
   fastify.decorate('queue', boss);

@@ -101,6 +101,8 @@ export type Journal = {
   reversalJournalId: string | null;
   reversalReason: string | null;
   reversesJournalId: string | null;
+  /** The recurring journal it was made from (lib/recurring-journals.ts); absent from older replies. */
+  recurringJournal?: { id: string; code: string; occurrence: string } | null;
   rejectedBy: string | null;
   rejectedAt: string | null;
   rejectionReason: string | null;

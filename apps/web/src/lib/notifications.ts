@@ -84,6 +84,7 @@ const KIND_LABELS: Record<string, string> = {
   period_close_reminder: 'Period close',
   period_reopen_request: 'Reopen approval',
   period_reopen_decision: 'Reopen request',
+  recurring_journal_paused: 'Recurring journal',
 };
 
 export function kindLabel(kind: string): string {
@@ -94,6 +95,10 @@ const PERIOD_KINDS = ['period_close_reminder', 'period_reopen_request', 'period_
 
 /** Where a notification leads in the app, if anywhere. */
 export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href: string; label: string } | null {
+  const templateId = n.data['recurringJournalId'];
+  if (n.kind === 'recurring_journal_paused' && typeof templateId === 'string' && /^[0-9a-f-]{36}$/i.test(templateId)) {
+    return { href: `/journals/recurring?id=${templateId}`, label: 'Open recurring journal' };
+  }
   const periodId = n.data['periodId'];
   if (!PERIOD_KINDS.includes(n.kind) || typeof periodId !== 'string' || !/^[0-9a-f-]{36}$/i.test(periodId)) return null;
   return { href: `/periods#period-${periodId}`, label: n.kind === 'period_reopen_request' ? 'Review request' : 'View period' };
