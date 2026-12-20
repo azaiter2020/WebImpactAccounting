@@ -1,9 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { constraintRefusal } from './calendar-conflicts.js';
-import { refusal as coded, refusalOf } from '../../utils/refusal.js';
+import { RefusalSchema, refusal as coded, refusalOf } from '../../utils/refusal.js';
 import { loadChecklist } from './close-checklist.js';
 
 /**
@@ -71,7 +73,14 @@ export const PERIOD_GROUP = 'GROUP BY p.id, fc.year, fc.name';
 
 const iso = (value: Date | string | null) => (value === null ? null : new Date(value).toISOString());
 
-export function toPeriod(row: any): z.infer<typeof PeriodSchema> {
+/** A row of PERIOD_SELECT. */
+export type PeriodRow = {
+  id: string; period_number: number; name: string | null; start_date: string; end_date: string; state: string;
+  closed_at: Date | string | null; locked_at: Date | string | null; reopened_at: Date | string | null; reopen_reason: string | null;
+  fiscal_year: number; calendar_name: string; draft: number; submitted: number; approved: number;
+};
+
+export function toPeriod(row: PeriodRow): z.infer<typeof PeriodSchema> {
   return {
     id: row.id,
     periodNumber: row.period_number,
@@ -103,10 +112,10 @@ async function transition(
   fastify: FastifyInstance,
   id: string,
   from: string[],
-  update: (client: any) => Promise<void>,
-  guard?: (period: z.infer<typeof PeriodSchema>, client: any) => Promise<({ error: string } & Record<string, unknown>) | null>
+  update: (client: PoolClient) => Promise<unknown>,
+  guard?: (period: z.infer<typeof PeriodSchema>, client: PoolClient) => Promise<({ error: string } & Record<string, unknown>) | null>
 ): Promise<Transition> {
-  return fastify.pg.transaction(async (client: any) => {
+  return fastify.pg.transaction(async (client) => {
     const locked = await client.query('SELECT state FROM period WHERE id = $1 FOR UPDATE', [id]);
     if (locked.rows.length === 0) return { kind: 'not-found' };
     if (!from.includes(locked.rows[0].state)) return { kind: 'wrong-state', state: locked.rows[0].state };
@@ -123,7 +132,7 @@ function unposted(period: z.infer<typeof PeriodSchema>): number {
   return draft + submitted + approved;
 }
 
-function answer(reply: any, outcome: Transition, action: string) {
+function answer(reply: FastifyReply, outcome: Transition, action: string) {
   if (outcome.kind === 'not-found') return reply.code(404).send(coded('period_not_found', 'Period not found'));
   if (outcome.kind === 'wrong-state') return reply.code(409).send(coded('period_wrong_state', `Cannot ${action} a period that is ${outcome.state}`, { state: outcome.state }));
   if (outcome.kind === 'refused') return reply.code(409).send(outcome.body);
@@ -139,33 +148,35 @@ const transitionSchema = (body?: z.ZodTypeAny) => ({
 });
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
-export async function periodRoutes(fastify: FastifyInstance) {
+export async function periodRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.post('/entities/:entityId/periods', {
     schema: {
       params: EntityIdParamsSchema,
       body: CreatePeriodSchema,
       response: {
         201: z.object({ id: z.string().uuid(), periodNumber: z.number(), startDate: z.string(), endDate: z.string(), state: z.string() }),
+        400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema,
       },
       tags: ['Periods'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('organization.period.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
     const { fiscalCalendarId, periodNumber, name, startDate, endDate } = request.body;
     if (endDate < startDate) return reply.code(400).send(coded('dates_reversed', 'endDate must not be before startDate'));
     try {
-      const outcome = await fastify.pg.transaction(async (client: any) => {
+      const outcome = await fastify.pg.transaction(async (client) => {
         // Lock the fiscal year: periods are added to it one at a time.
         const year = await client.query(
           'SELECT name, start_date, end_date FROM fiscal_calendar WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
           [fiscalCalendarId, entityId]
         );
-        if (year.rows.length === 0) return { status: 404, error: 'Fiscal calendar not found for this entity', code: 'fiscal_year_not_found' };
+        if (year.rows.length === 0) return { status: 404 as const, error: 'Fiscal calendar not found for this entity', code: 'fiscal_year_not_found' };
         const fy = year.rows[0];
         if (startDate < fy.start_date || endDate > fy.end_date) {
-          return { status: 409, ...coded('period_outside_year', `The period must lie within ${fy.name} (${fy.start_date} to ${fy.end_date})`, { year: fy.name, from: fy.start_date, to: fy.end_date }) };
+          return { status: 409 as const, ...coded('period_outside_year', `The period must lie within ${fy.name} (${fy.start_date} to ${fy.end_date})`, { year: fy.name, from: fy.start_date, to: fy.end_date }) };
         }
         const clash = await client.query(
           `SELECT period_number, start_date, end_date FROM period
@@ -176,7 +187,7 @@ export async function periodRoutes(fastify: FastifyInstance) {
         if (clash.rows.length > 0) {
           const c = clash.rows[0];
           return {
-            status: 409,
+            status: 409 as const,
             ...(c.period_number === periodNumber
               ? coded('period_number_exists', `Period ${periodNumber} already exists in ${fy.name}`, { number: periodNumber, year: fy.name })
               : coded('period_overlaps', `The period overlaps period ${c.period_number} (${c.start_date} to ${c.end_date})`, { number: c.period_number, from: c.start_date, to: c.end_date })),
@@ -188,9 +199,10 @@ export async function periodRoutes(fastify: FastifyInstance) {
            RETURNING id, period_number, start_date, end_date, state`,
           [fiscalCalendarId, periodNumber, name || null, startDate, endDate]
         );
-        return { status: 201, period: inserted.rows[0] };
+        return { status: 201 as const, period: inserted.rows[0] };
       });
-      if (outcome.status !== 201) return reply.code(outcome.status).send(refusalOf(outcome));
+      if (outcome.status === 404) return reply.code(404).send(refusalOf(outcome));
+      if (outcome.status === 409) return reply.code(409).send(refusalOf(outcome));
       const period = outcome.period;
       return reply.code(201).send({
         id: period.id, periodNumber: period.period_number, startDate: period.start_date, endDate: period.end_date, state: period.state,
@@ -211,7 +223,7 @@ export async function periodRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('organization.period.read')],
-  }, async (request: any) => {
+  }, async (request) => {
     const result = await fastify.pg.query(
       `${PERIOD_SELECT} WHERE fc.legal_entity_id = $1 ${PERIOD_GROUP} ORDER BY p.start_date, p.period_number`,
       [request.params.entityId]
@@ -222,10 +234,10 @@ export async function periodRoutes(fastify: FastifyInstance) {
   fastify.post('/periods/:id/open', {
     schema: transitionSchema(),
     preHandler: [requirePermission('organization.period.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const outcome = await transition(fastify, request.params.id, ['FUTURE'], (client) => client.query(
       `UPDATE period SET state = 'OPEN', opened_at = now(), opened_by = $2 WHERE id = $1`,
-      [request.params.id, request.tenantContext.userId]
+      [request.params.id, (request.tenantContext as { userId: string }).userId]
     ));
     return answer(reply, outcome, 'open');
   });
@@ -233,7 +245,7 @@ export async function periodRoutes(fastify: FastifyInstance) {
   fastify.post('/periods/:id/soft-close', {
     schema: transitionSchema(),
     preHandler: [requirePermission('organization.period.close')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const outcome = await transition(fastify, request.params.id, ['OPEN'], (client) => client.query(
       `UPDATE period SET state = 'SOFT_CLOSE' WHERE id = $1`, [request.params.id]
     ));
@@ -243,13 +255,13 @@ export async function periodRoutes(fastify: FastifyInstance) {
   fastify.post('/periods/:id/close', {
     schema: transitionSchema(ClosePeriodSchema),
     preHandler: [requirePermission('organization.period.close')],
-  }, async (request: any, reply: any) => {
-    const force: boolean = request.body?.force ?? false;
+  }, async (request, reply) => {
+    const force = (request.body as z.infer<typeof ClosePeriodSchema> | undefined)?.force ?? false;
     const outcome = await transition(
       fastify, request.params.id, ['OPEN', 'SOFT_CLOSE'],
       (client) => client.query(
         `UPDATE period SET state = 'CLOSED', closed_at = now(), closed_by = $2 WHERE id = $1`,
-        [request.params.id, request.tenantContext.userId]
+        [request.params.id, (request.tenantContext as { userId: string }).userId]
       ),
       async (period, client) => {
         // Step 10 of the close checklist is this close: steps 1-9 must be complete first.
@@ -276,12 +288,12 @@ export async function periodRoutes(fastify: FastifyInstance) {
   fastify.post('/periods/:id/lock', {
     schema: transitionSchema(),
     preHandler: [requirePermission('organization.period.lock')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const outcome = await transition(
       fastify, request.params.id, ['CLOSED'],
       (client) => client.query(
         `UPDATE period SET state = 'LOCKED', locked_at = now(), locked_by = $2 WHERE id = $1`,
-        [request.params.id, request.tenantContext.userId]
+        [request.params.id, (request.tenantContext as { userId: string }).userId]
       ),
       async (period, client) => {
         const earlier = await client.query(
@@ -300,7 +312,7 @@ export async function periodRoutes(fastify: FastifyInstance) {
           return {
             ...coded('periods_lock_order', `Periods lock in order: lock ${first.name ?? `period ${first.period_number}`} ${first.year} (now ${first.state})` +
               `${others > 0 ? ` and ${others} other earlier period(s)` : ''} first`, { period: `${first.name ?? `period ${first.period_number}`} ${first.year}`, state: first.state, others }),
-            unlockedEarlierPeriods: earlier.rows.map((r: any) => r.id),
+            unlockedEarlierPeriods: earlier.rows.map((r) => r.id),
           };
         }
         const pending = await client.query(

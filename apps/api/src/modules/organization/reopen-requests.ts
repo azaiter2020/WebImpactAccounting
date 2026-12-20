@@ -1,9 +1,13 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import type { PoolClient, QueryResult } from 'pg';
 import { z } from 'zod';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { refusal, refusalOf, type RefusalDetails } from '../../utils/refusal.js';
 import { notify, usersWithPermission, withdraw } from '../notifications/notify.js';
+
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<QueryResult> };
 
 /**
  * Reopening a period with approvals (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7.3).
@@ -103,14 +107,23 @@ const REQUEST_SELECT = `
   LEFT JOIN "user" ru ON ru.id = r.requested_by
   LEFT JOIN "user" xu ON xu.id = r.resolved_by`;
 
-function toRequest(row: any): ReopenRequest {
-  const approvals = (row.approvals as any[]).map((a) => ({
-    capacity: a.capacity as Capacity,
+/** A row of REQUEST_SELECT. */
+type RequestRow = {
+  id: string; period_id: string; period_name: string | null; period_number: number; fiscal_year: number; legal_entity_id: string;
+  from_state: string; to_state: string; reason: string; evidence: string | null; status: ReopenRequest['status'];
+  required_capacities: Capacity[]; requested_by: string; requested_by_email: string | null; requested_at: Date | string;
+  resolved_by: string | null; resolved_by_email: string | null; resolved_at: Date | string | null; resolution_note: string | null;
+  approvals: Array<{ capacity: Capacity; approverId: string; email: string | null; note: string | null; approvedAt: string }>;
+};
+
+function toRequest(row: RequestRow): ReopenRequest {
+  const approvals = row.approvals.map((a) => ({
+    capacity: a.capacity,
     approver: { id: a.approverId, email: a.email ?? null },
     note: a.note ?? null,
     approvedAt: iso(a.approvedAt)!,
   }));
-  const required = row.required_capacities as Capacity[];
+  const required = row.required_capacities;
   return {
     id: row.id,
     periodId: row.period_id,
@@ -133,7 +146,7 @@ function toRequest(row: any): ReopenRequest {
   };
 }
 
-async function loadRequest(db: any, id: string): Promise<ReopenRequest | null> {
+async function loadRequest(db: Queryable, id: string): Promise<ReopenRequest | null> {
   const result = await db.query(`${REQUEST_SELECT} WHERE r.id = $1`, [id]);
   return result.rows.length ? toRequest(result.rows[0]) : null;
 }
@@ -153,7 +166,7 @@ const labels = (capacities: Capacity[]) => capacities.map((c) => CAPACITIES[c].l
 const requestKey = (id: string) => `reopen-request:${id}`;
 
 /** Tells whoever can still approve (but did not ask) that the request waits for them; withdraws it from the rest. */
-async function notifyApprovers(fastify: FastifyInstance, db: any, tenantId: string, request: ReopenRequest): Promise<void> {
+async function notifyApprovers(fastify: FastifyInstance, db: Queryable, tenantId: string, request: ReopenRequest): Promise<void> {
   const open = request.outstandingCapacities;
   const already = new Set([request.requestedBy.id, ...request.approvals.map((a) => a.approver.id)]);
   const users = (await usersWithPermission(fastify, tenantId, open.map((c) => CAPACITIES[c].permission))).filter((u) => !already.has(u));
@@ -170,7 +183,7 @@ async function notifyApprovers(fastify: FastifyInstance, db: any, tenantId: stri
 }
 
 /** Ends the approvers' notifications and tells the requester the outcome (unless they cancelled). */
-async function notifyOutcome(db: any, tenantId: string, request: ReopenRequest): Promise<void> {
+async function notifyOutcome(db: Queryable, tenantId: string, request: ReopenRequest): Promise<void> {
   await withdraw(db, requestKey(request.id));
   if (request.status === 'CANCELLED' && request.resolvedBy?.id === request.requestedBy.id) return;
   const outcome = request.status === 'APPROVED'
@@ -198,21 +211,24 @@ const ApproveSchema = z.object({ capacity: z.enum(CAPACITY_CODES).optional(), no
 const RejectSchema = z.object({ note: z.string().trim().min(1, 'Say why the request is rejected').max(2000) });
 const ListQuerySchema = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional() });
 const security = [{ bearerAuth: [] }];
+/** The signed-in user and tenant (set by the hook that registers these routes). */
+const actor = (request: { tenantContext?: unknown }) => request.tenantContext as { tenantId: string; userId: string };
 
 type Outcome = { status: number; error?: string; code?: string; details?: RefusalDetails; request?: ReopenRequest };
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
-export async function reopenRequestRoutes(fastify: FastifyInstance) {
-  const send = (reply: any, outcome: Outcome) =>
+export async function reopenRequestRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  const send = (reply: FastifyReply, outcome: Outcome) =>
     outcome.error ? reply.code(outcome.status).send(refusalOf(outcome)) : reply.code(outcome.status).send(outcome.request);
 
   fastify.post('/periods/:id/reopen-requests', {
     schema: { params: PeriodParamsSchema, body: CreateSchema, response: { 201: RequestSchema }, tags: ['Periods'], security },
     preHandler: [requirePermission('organization.period.reopen')],
-  }, async (request: any, reply: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request, reply) => {
+    const { tenantId, userId } = actor(request);
     const { reason, evidence } = request.body;
-    const outcome: Outcome = await fastify.pg.transaction(async (client: any) => {
+    const outcome: Outcome = await fastify.pg.transaction(async (client) => {
       const period = await client.query(
         `SELECT p.state, fc.legal_entity_id FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
          WHERE p.id = $1 FOR UPDATE OF p`,
@@ -241,7 +257,7 @@ export async function reopenRequestRoutes(fastify: FastifyInstance) {
   fastify.get('/periods/:id/reopen-requests', {
     schema: { params: PeriodParamsSchema, response: { 200: z.object({ requests: z.array(RequestSchema) }) }, tags: ['Periods'], security },
     preHandler: [requirePermission('organization.period.read')],
-  }, async (request: any) => {
+  }, async (request) => {
     const result = await fastify.pg.query(`${REQUEST_SELECT} WHERE r.period_id = $1 ORDER BY r.requested_at DESC`, [request.params.id]);
     return { requests: result.rows.map(toRequest) };
   });
@@ -252,7 +268,7 @@ export async function reopenRequestRoutes(fastify: FastifyInstance) {
       response: { 200: z.object({ requests: z.array(RequestSchema) }) }, tags: ['Periods'], security,
     },
     preHandler: [requireEntityContext, requirePermission('organization.period.read')],
-  }, async (request: any) => {
+  }, async (request) => {
     const result = await fastify.pg.query(
       `${REQUEST_SELECT} WHERE r.legal_entity_id = $1 AND ($2::text IS NULL OR r.status = $2) ORDER BY r.requested_at DESC`,
       [request.params.entityId, request.query.status ?? null]
@@ -261,8 +277,8 @@ export async function reopenRequestRoutes(fastify: FastifyInstance) {
   });
 
   // Locks the request (and its period), checks it is pending and still applies, then runs `work`.
-  async function onPending(id: string, tenantId: string, work: (client: any, req: ReopenRequest) => Promise<Outcome>): Promise<Outcome> {
-    return fastify.pg.transaction(async (client: any) => {
+  async function onPending(id: string, tenantId: string, work: (client: PoolClient, req: ReopenRequest) => Promise<Outcome>): Promise<Outcome> {
+    return fastify.pg.transaction(async (client) => {
       const row = await client.query('SELECT period_id FROM period_reopen_request WHERE id = $1', [id]);
       if (row.rows.length === 0) return { status: 404, ...refusal('reopen_request_not_found', 'Reopen request not found') };
       const period = await client.query('SELECT state FROM period WHERE id = $1 FOR UPDATE', [row.rows[0].period_id]);
@@ -284,8 +300,8 @@ export async function reopenRequestRoutes(fastify: FastifyInstance) {
 
   fastify.post('/reopen-requests/:id/approve', {
     schema: { params: PeriodParamsSchema, body: ApproveSchema, response: { 200: RequestSchema }, tags: ['Periods'], security },
-  }, async (request: any, reply: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request, reply) => {
+    const { tenantId, userId } = actor(request);
     // The token's permissions, narrowed to grants still in force (an external
     // auditor's engagement may have ended or been withdrawn since sign-in).
     const current = await permissionsHeldNow(fastify, tenantId, userId, heldCapacities(request.user?.permissions ?? []));
@@ -327,8 +343,8 @@ export async function reopenRequestRoutes(fastify: FastifyInstance) {
 
   fastify.post('/reopen-requests/:id/reject', {
     schema: { params: PeriodParamsSchema, body: RejectSchema, response: { 200: RequestSchema }, tags: ['Periods'], security },
-  }, async (request: any, reply: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request, reply) => {
+    const { tenantId, userId } = actor(request);
     // The token's permissions, narrowed to grants still in force (an external
     // auditor's engagement may have ended or been withdrawn since sign-in).
     const current = await permissionsHeldNow(fastify, tenantId, userId, heldCapacities(request.user?.permissions ?? []));
@@ -349,8 +365,8 @@ export async function reopenRequestRoutes(fastify: FastifyInstance) {
 
   fastify.post('/reopen-requests/:id/cancel', {
     schema: { params: PeriodParamsSchema, response: { 200: RequestSchema }, tags: ['Periods'], security },
-  }, async (request: any, reply: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request, reply) => {
+    const { tenantId, userId } = actor(request);
     const outcome = await onPending(request.params.id, tenantId, async (client, req) => {
       if (req.requestedBy.id !== userId) return { status: 403, ...refusal('reopen_cancel_not_owner', 'Only the user who asked can cancel a reopen request') };
       await client.query(
