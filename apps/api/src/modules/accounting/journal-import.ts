@@ -7,7 +7,7 @@
  * runs each journal through the journal form's checks and saves them all or none.
  */
 import { createHash } from 'node:crypto';
-import { parseCsvRecords } from './coa-transfer.js';
+import { readCsvTable } from '../../utils/csv-table.js';
 
 /** The CSV columns, in order. Import matches them by name (English or Arabic), in any order. */
 export const JOURNAL_CSV_COLUMNS = [
@@ -46,11 +46,6 @@ export type ImportJournal = {
   lines: ImportLine[];
 };
 
-const columnOf = (name: string): string => {
-  const key = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
-  return ALIASES[key] ?? key;
-};
-
 /** An amount as written in a spreadsheet: thousands separators and spaces allowed, no sign. Empty is zero. */
 export function readAmount(value: string): string | null {
   const plain = value.replace(/[\s,\u066c]/g, '').replace(/\u066b/g, '.');
@@ -80,40 +75,16 @@ const isZero = (amount: string) => /^0*(\.0*)?$/.test(amount);
  * problems of the rows it could not (nothing is saved unless there are none).
  */
 export function journalsFromCsv(text: string): { journals: ImportJournal[]; problems: ImportProblem[] } {
-  const records = parseCsvRecords(text);
-  const problems: ImportProblem[] = [];
+  const table = readCsvTable(text, { prefix: 'journal_import', columns: JOURNAL_CSV_COLUMNS, required: REQUIRED, aliases: ALIASES, maxRows: MAX_JOURNAL_ROWS });
+  const problems: ImportProblem[] = table.problems.map((p) => ({ ...p, journal: '' }));
   const fail = (line: number, journal: string, code: string, message: string, details?: Record<string, string | number>) => {
     problems.push({ line, journal, code, message, ...(details ? { details } : {}) });
   };
-  if (records.length < 2) {
-    fail(1, '', 'journal_import_empty', 'The file has no journal lines');
-    return { journals: [], problems };
-  }
-  const header = records[0]!.map(columnOf);
-  const unknown = header.filter((h) => !(JOURNAL_CSV_COLUMNS as readonly string[]).includes(h));
-  const missing = REQUIRED.filter((c) => !header.includes(c));
-  const repeated = header.filter((h, i) => header.indexOf(h) !== i);
-  if (unknown.length > 0 || missing.length > 0 || repeated.length > 0) {
-    fail(1, '', 'journal_import_header',
-      `The header has${unknown.length ? ` unknown columns ${unknown.join(', ')}` : ''}${missing.length ? ` missing columns ${missing.join(', ')}` : ''}${repeated.length ? ` repeated columns ${repeated.join(', ')}` : ''}. Columns: ${JOURNAL_CSV_COLUMNS.join(', ')}`,
-      { unknown: unknown.join(', ') || '—', missing: missing.join(', ') || '—', columns: JOURNAL_CSV_COLUMNS.join(', ') });
-    return { journals: [], problems };
-  }
-  if (records.length - 1 > MAX_JOURNAL_ROWS) {
-    fail(1, '', 'journal_import_too_many', `At most ${MAX_JOURNAL_ROWS} lines per file; this one has ${records.length - 1}`,
-      { max: MAX_JOURNAL_ROWS, count: records.length - 1 });
-    return { journals: [], problems };
-  }
+  if (table.rows.length === 0 && problems.length === 0) fail(1, '', 'journal_import_empty', 'The file has no journal lines');
 
   const byReference = new Map<string, ImportJournal>();
-  records.slice(1).forEach((record, index) => {
-    const line = index + 2;
-    const get = (column: JournalCsvColumn) => (header.includes(column) ? (record[header.indexOf(column)] ?? '').trim() : '');
+  table.rows.forEach(({ line, get }) => {
     const reference = get('journal');
-    if (record.length > header.length) {
-      return fail(line, reference, 'journal_import_fields', `${record.length} fields, but the header has ${header.length}`,
-        { count: record.length, expected: header.length });
-    }
     for (const column of ['journal', 'date', 'account'] as const) {
       if (!get(column)) return fail(line, reference, 'journal_import_required', `${column} is empty`, { column });
     }

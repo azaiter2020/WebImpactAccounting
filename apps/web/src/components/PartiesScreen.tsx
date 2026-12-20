@@ -176,7 +176,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
             onCancel={() => setImporting(false)}
             onDone={(result) => {
               setImporting(false);
-              setMessage({ ok: true, text: t(result.existed ? 'pimp.addedBefore' : result.parties.length === 1 ? `pimp.${kind}.addedOne` : `pimp.${kind}.addedMany`, { n: result.parties.length }) });
+              setMessage({ ok: true, text: t(result.existed ? 'pimp.addedBefore' : result.rows.length === 1 ? `pimp.${kind}.addedOne` : `pimp.${kind}.addedMany`, { n: result.rows.length }) });
               void load();
             }} />
         )}

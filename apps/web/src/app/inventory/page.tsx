@@ -1,8 +1,9 @@
 'use client';
 
-import { Archive, ArchiveRestore, Boxes, Hash, Package, Pencil, Plus, RefreshCw, Search, Warehouse } from 'lucide-react';
+import { Archive, ArchiveRestore, Boxes, Hash, Package, Pencil, Plus, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, StockPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
@@ -20,6 +21,7 @@ import {
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
   type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
+import { importItems, sampleItemCsv, type ImportedItem } from '../../lib/item-import';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
 import { listEntities } from '../../lib/session';
@@ -41,6 +43,7 @@ export default function InventoryPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [query, setQuery] = useState('');
   const [warehouses, setWarehouses] = useState<WarehouseRecord[] | null>(null);
   const [movements, setMovements] = useState<Movement[] | null>(null);
@@ -182,8 +185,13 @@ export default function InventoryPage() {
 
   const needle = query.trim().toLowerCase();
   const shown = (items ?? []).filter((i) => !needle || i.code.toLowerCase().includes(needle) || i.name.toLowerCase().includes(needle));
-  const newButton = mayCreate && !adding
-    ? <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {t('stk.new')}</button>
+  const newButton = mayCreate && !adding && !importing
+    ? (
+      <>
+        <button className="button secondary" type="button" disabled={!entityId} onClick={() => { setImporting(true); setMessage(null); }}><Upload size={16} aria-hidden="true" /> {t('jimp.open')}</button>
+        <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {t('stk.new')}</button>
+      </>
+    )
     : undefined;
   const r = reconciliation;
 
@@ -208,6 +216,31 @@ export default function InventoryPage() {
           <StatTile label={t('stk.onHand')} icon={<Hash size={16} />} value={r ? formatAmount(r.onHandQuantity, 0) : '—'} foot={<span className="muted">{t('stk.onHandFoot')}</span>} />
           <StatTile label={t('stk.value')} icon={<Warehouse size={16} />} value={r ? formatAmount(r.stockValue) : '—'} foot={<span className="muted">{t('stk.valueFoot')}</span>} />
         </section>
+
+        {mayCreate && importing && entityId && (
+          <CsvImportPanel<ImportedItem> id="iimp" t={t} title={t('iimp.title')} sub={t('iimp.sub')} columns={t('iimp.columns')}
+            run={(file, dryRun) => importItems(token, entityId, file, dryRun)}
+            sample={() => sampleItemCsv(token, entityId)} sampleName="items-sample.csv"
+            head={<tr><th>{t('stk.code')}</th><th>{t('stk.name')}</th><th>{t('iimp.type')}</th><th>{t('iimp.unit')}</th><th>{t('stk.role')}</th></tr>}
+            rowKey={(i) => i.code}
+            row={(i) => (
+              <>
+                <td><span className="account-code">{i.code}</span></td>
+                <td>{locale === 'ar' && i.nameAr ? i.nameAr : i.name}</td>
+                <td>{t(`stk.type.${i.itemType as 'STOCK' | 'NON_STOCK' | 'SERVICE'}`)}</td>
+                <td>{i.unit}{i.newUnit && <span className="tag">{t('iimp.newUnit')}</span>}</td>
+                <td>{i.productionRole ? t(`stk.role.${i.productionRole as 'RAW_MATERIAL' | 'FINISHED_GOOD'}`) : '—'}</td>
+              </>
+            )}
+            summary={(n) => t(n === 1 ? 'iimp.readyOne' : 'iimp.readyMany', { n })}
+            saveLabel={(n) => t(n === 1 ? 'iimp.saveOne' : 'iimp.saveMany', { n })}
+            onCancel={() => setImporting(false)}
+            onDone={(outcome) => {
+              setImporting(false);
+              setMessage({ ok: true, text: outcome.existed ? t('pimp.addedBefore') : t(outcome.rows.length === 1 ? 'iimp.addedOne' : 'iimp.addedMany', { n: outcome.rows.length }) });
+              void loadInventory();
+            }} />
+        )}
 
         {mayCreate && adding && (
           <section className="panel">

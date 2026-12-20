@@ -3,6 +3,7 @@
  * reads and what an export writes. One row per account, its parent by code.
  * Pure: the routes (coa-transfer-routes.ts) read and write the database.
  */
+import { parseCsvRecords } from '../../utils/csv-table.js';
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS } from './cash-flow.js';
 import {
   EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS, OCI_CLASSIFICATIONS, ociClassificationFits, plClassificationFits,
@@ -44,36 +45,7 @@ export const defaultNormalBalance = (type: AccountType): 'DEBIT' | 'CREDIT' => (
 
 // ── CSV ─────────────────────────────────────────────────────────────────
 
-/** Splits CSV text into records (RFC 4180: quoted fields may hold commas, quotes as "" and line breaks). */
-export function parseCsvRecords(text: string): string[][] {
-  const records: string[][] = [];
-  let field = '';
-  let record: string[] = [];
-  let quoted = false;
-  // A byte order mark (Excel writes one) is not part of the first column's name.
-  const input = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i]!;
-    if (quoted) {
-      if (c === '"' && input[i + 1] === '"') { field += '"'; i++; }
-      else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"' && field === '') {
-      quoted = true;
-    } else if (c === ',') {
-      record.push(field); field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && input[i + 1] === '\n') i++;
-      record.push(field); field = '';
-      records.push(record); record = [];
-    } else {
-      field += c;
-    }
-  }
-  if (field !== '' || record.length > 0) { record.push(field); records.push(record); }
-  // Blank lines carry nothing.
-  return records.filter((r) => r.some((f) => f.trim() !== ''));
-}
+export { parseCsvRecords };
 
 const csvField = (value: string) => (/[",\r\n]/.test(value) || /^\s|\s$/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
 const flag = (value: boolean) => (value ? 'yes' : '');

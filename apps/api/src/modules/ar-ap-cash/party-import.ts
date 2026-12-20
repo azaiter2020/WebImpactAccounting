@@ -3,7 +3,7 @@
  * party per row. Reading the file is here (pure); the route in parties.ts checks the codes,
  * currencies and accounts against the company and adds them all or none.
  */
-import { parseCsvRecords } from '../accounting/coa-transfer.js';
+import { plainNumber as number, readCsvTable } from '../../utils/csv-table.js';
 
 export type PartyKind = 'customer' | 'supplier';
 
@@ -33,41 +33,17 @@ export type PartyProblem = { line: number; party: string; code: string; message:
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LIMITS: Record<string, number> = { name: 255, name_ar: 255, tax_id: 100, phone: 50, code: 50 };
 
-const number = (value: string) => value.replace(/[\s,\u066c]/g, '').replace(/\u066b/g, '.');
-
 export function partiesFromCsv(kind: PartyKind, text: string): { rows: PartyRow[]; problems: PartyProblem[] } {
   const columns = PARTY_CSV_COLUMNS[kind] as readonly string[];
-  const records = parseCsvRecords(text);
-  const problems: PartyProblem[] = [];
+  const table = readCsvTable(text, { prefix: 'party_import', columns, required: ['code', 'name'], aliases: ALIASES, maxRows: MAX_PARTY_ROWS });
+  const problems: PartyProblem[] = table.problems.map((p) => ({ ...p, party: '' }));
   const fail = (line: number, party: string, code: string, message: string, details?: Record<string, string | number>) => {
     problems.push({ line, party, code, message, ...(details ? { details } : {}) });
   };
-  if (records.length < 2) {
-    fail(1, '', 'party_import_empty', 'The file has no rows');
-    return { rows: [], problems };
-  }
-  const header = records[0]!.map((h) => { const key = h.trim().toLowerCase().replace(/[\s-]+/g, '_'); return ALIASES[key] ?? key; });
-  const unknown = header.filter((h) => !columns.includes(h));
-  const missing = ['code', 'name'].filter((c) => !header.includes(c));
-  if (unknown.length > 0 || missing.length > 0) {
-    fail(1, '', 'party_import_header', `The header has${unknown.length ? ` unknown columns ${unknown.join(', ')}` : ''}${missing.length ? ` missing columns ${missing.join(', ')}` : ''}. Columns: ${columns.join(', ')}`,
-      { unknown: unknown.join(', ') || '—', missing: missing.join(', ') || '—', columns: columns.join(', ') });
-    return { rows: [], problems };
-  }
-  if (records.length - 1 > MAX_PARTY_ROWS) {
-    fail(1, '', 'party_import_too_many', `At most ${MAX_PARTY_ROWS} rows per file; this one has ${records.length - 1}`, { max: MAX_PARTY_ROWS, count: records.length - 1 });
-    return { rows: [], problems };
-  }
-
   const rows: PartyRow[] = [];
   const seen = new Map<string, number>();
-  records.slice(1).forEach((record, index) => {
-    const line = index + 2;
-    const get = (column: string) => (header.includes(column) ? (record[header.indexOf(column)] ?? '').trim() : '');
+  table.rows.forEach(({ line, get }) => {
     const code = get('code');
-    if (record.length > header.length) {
-      return fail(line, code, 'party_import_fields', `${record.length} fields, but the header has ${header.length}`, { count: record.length, expected: header.length });
-    }
     for (const column of ['code', 'name']) {
       if (!get(column)) return fail(line, code, 'party_import_required', `${column} is empty`, { column });
     }
@@ -97,6 +73,7 @@ export function partiesFromCsv(kind: PartyKind, text: string): { rows: PartyRow[
       creditLimit: credit, withholdingTaxRate: withholding,
     });
   });
+  problems.sort((a, b) => a.line - b.line);
   return { rows, problems };
 }
 

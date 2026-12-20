@@ -8,6 +8,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
+import { itemImportRoutes } from './item-import-routes.js';
 import { productionRoutes } from './production-routes.js';
 import { orderRoutes } from './orders.js';
 
@@ -278,5 +279,6 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
 
   await orderRoutes(fastify);
   await inventoryRoutes(fastify);
+  await itemImportRoutes(fastify);
   await productionRoutes(fastify);
 }
