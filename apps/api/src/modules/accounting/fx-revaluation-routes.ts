@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -6,6 +7,10 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RATE_TYPES, REVALUABLE_ACCOUNT_TYPES, loadRun, runFxRevaluation, type FxRevaluationRun } from './fx-revaluation.js';
 
 const ErrorSchema = RefusalSchema;
+type Pg = FastifyInstance['pg'];
+type AccountRow = { id: string; code: string; account_type: string; is_active: boolean };
+/** Who is asking (requireEntityContext has set it). */
+const userOf = (request: FastifyRequest) => request.tenantContext as { tenantId: string; userId: string };
 const EntityParams = z.object({ entityId: z.guid() });
 
 const PolicySchema = z.object({
@@ -35,7 +40,7 @@ const RunSchema = z.object({
   lines: z.array(LineSchema),
 });
 
-async function readPolicy(pg: any, entityId: string) {
+async function readPolicy(pg: Pg, entityId: string) {
   const row = (await pg.query('SELECT * FROM fx_revaluation_policy WHERE legal_entity_id = $1', [entityId])).rows[0];
   if (!row) return null;
   const accounts = await pg.query(
@@ -46,7 +51,7 @@ async function readPolicy(pg: any, entityId: string) {
   return {
     rateType: row.rate_type, rateSource: row.rate_source, officialRatesOnly: row.official_rates_only,
     unrealizedGainAccountId: row.unrealized_gain_account_id, unrealizedLossAccountId: row.unrealized_loss_account_id,
-    accountIds: accounts.rows.map((a: any) => a.id), approvalReference: row.approval_reference,
+    accountIds: accounts.rows.map((a: { id: string }) => a.id), approvalReference: row.approval_reference,
     updatedBy: row.updated_by, updatedAt: new Date(row.updated_at).toISOString(),
   };
 }
@@ -60,13 +65,14 @@ const RealizedAccountsSchema = z.object({
 const RealizedAccountsResponse = RealizedAccountsSchema.extend({ updatedBy: z.guid(), updatedAt: z.string() });
 const PROFIT_AND_LOSS_TYPES = ['REVENUE', 'EXPENSE'];
 
-async function readRealizedAccounts(pg: any, entityId: string) {
+async function readRealizedAccounts(pg: Pg, entityId: string) {
   const row = (await pg.query('SELECT * FROM fx_realized_accounts WHERE legal_entity_id = $1', [entityId])).rows[0];
   if (!row) return null;
   return { gainAccountId: row.gain_account_id, lossAccountId: row.loss_account_id, updatedBy: row.updated_by, updatedAt: new Date(row.updated_at).toISOString() };
 }
 
-export async function fxRevaluationRoutes(fastify: FastifyInstance) {
+export async function fxRevaluationRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   // Realized FX: the accounts a settlement at another rate than the invoice's posts its difference to.
   // Arithmetic, not a policy choice (the rates are the documents'), so no approval reference.
   fastify.get('/entities/:entityId/fx-realized-accounts', {
@@ -76,7 +82,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const accounts = await readRealizedAccounts(fastify.pg, request.params.entityId);
     if (!accounts) return reply.code(404).send(refusal('fx_realized_accounts_missing', 'This entity has no realized FX accounts yet'));
     return accounts;
@@ -90,16 +96,16 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.fx.policy')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
-    const body = request.body as z.infer<typeof RealizedAccountsSchema>;
-    const { tenantId, userId } = request.tenantContext!;
+    const body = request.body;
+    const { tenantId, userId } = userOf(request);
     const found = await fastify.pg.query(
       `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
        WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
       [entityId, [body.gainAccountId, body.lossAccountId]]
     );
-    const accounts = new Map<string, any>(found.rows.map((a: any) => [a.id, a]));
+    const accounts = new Map<string, AccountRow>((found.rows as AccountRow[]).map((a) => [a.id, a]));
     for (const [field, id] of [['gain', body.gainAccountId], ['loss', body.lossAccountId]] as const) {
       const account = accounts.get(id);
       const side = `realized_${field}`;
@@ -119,7 +125,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
          loss_account_id = EXCLUDED.loss_account_id, updated_by = EXCLUDED.updated_by, updated_at = now()`,
       [entityId, tenantId, body.gainAccountId, body.lossAccountId, userId]
     );
-    return readRealizedAccounts(fastify.pg, entityId);
+    return (await readRealizedAccounts(fastify.pg, entityId))!;
   });
 
   fastify.get('/entities/:entityId/fx-revaluation-policy', {
@@ -129,7 +135,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const policy = await readPolicy(fastify.pg, request.params.entityId);
     if (!policy) return reply.code(404).send(refusal('fx_policy_missing', 'This entity has no FX revaluation policy yet'));
     return policy;
@@ -144,10 +150,10 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.fx.policy')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
-    const body = request.body as z.infer<typeof PolicySchema>;
-    const { tenantId, userId } = request.tenantContext!;
+    const body = request.body;
+    const { tenantId, userId } = userOf(request);
 
     const ids = [...new Set([...body.accountIds, body.unrealizedGainAccountId, body.unrealizedLossAccountId])];
     const found = await fastify.pg.query(
@@ -155,18 +161,18 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
        WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
       [entityId, ids]
     );
-    const accounts = new Map<string, any>(found.rows.map((a: any) => [a.id, a]));
+    const accounts = new Map<string, AccountRow>((found.rows as AccountRow[]).map((a) => [a.id, a]));
     const unknown = ids.filter((id) => !accounts.has(id));
     if (unknown.length > 0) return reply.code(400).send(refusal('accounts_other_company', `Not an account of this entity: ${unknown.join(', ')}`, { count: unknown.length }));
-    const notBalanceSheet = body.accountIds.filter((id) => !REVALUABLE_ACCOUNT_TYPES.includes(accounts.get(id).account_type));
+    const notBalanceSheet = body.accountIds.filter((id) => !REVALUABLE_ACCOUNT_TYPES.includes(accounts.get(id)!.account_type));
     if (notBalanceSheet.length > 0) {
-      const codes = notBalanceSheet.map((id) => accounts.get(id).code).join(', ');
+      const codes = notBalanceSheet.map((id) => accounts.get(id)!.code).join(', ');
       return reply.code(400).send(refusal('fx_accounts_not_balance_sheet', `Only asset and liability accounts are revalued: ${codes}`, { accounts: codes }));
     }
     for (const [field, id, side] of [
       ['unrealized gain', body.unrealizedGainAccountId, 'unrealized_gain'], ['unrealized loss', body.unrealizedLossAccountId, 'unrealized_loss'],
     ] as const) {
-      const account = accounts.get(id);
+      const account = accounts.get(id)!;
       if (!account.is_active) {
         return reply.code(400).send(refusal('fx_account_inactive', `The ${field} account ${account.code} is not active`, { side, account: account.code }));
       }
@@ -175,7 +181,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       }
     }
 
-    await fastify.pg.transaction(async (client: any) => {
+    await fastify.pg.transaction(async (client) => {
       await client.query(
         `INSERT INTO fx_revaluation_policy (legal_entity_id, tenant_id, rate_type, rate_source, official_rates_only,
            unrealized_gain_account_id, unrealized_loss_account_id, approval_reference, updated_by)
@@ -194,7 +200,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
         [entityId, body.accountIds]
       );
     });
-    return readPolicy(fastify.pg, entityId);
+    return (await readPolicy(fastify.pg, entityId))!;
   });
 
   // Revalues the entity's foreign-currency balances at the period's end: drafts a journal for approval.
@@ -205,14 +211,14 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       response: {
         200: z.object({ run: RunSchema.nullable(), message: z.string().optional() }),
         201: z.object({ run: RunSchema }),
-        404: ErrorSchema, 409: ErrorSchema,
+        400: ErrorSchema, 404: ErrorSchema, 409: ErrorSchema,
         422: RefusalSchema.extend({ missingRates: z.array(z.string()) }),
       },
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.fx.revalue')],
-  }, async (request: any, reply: any) => {
-    const { tenantId, userId } = request.tenantContext!;
+  }, async (request, reply) => {
+    const { tenantId, userId } = userOf(request);
     const outcome = await runFxRevaluation(fastify, {
       tenantId, entityId: request.params.entityId, periodId: request.body.periodId, actorId: userId,
       idempotencyKey: request.body.idempotencyKey ?? `fx-revaluation:${request.body.periodId}:${request.id}`,
@@ -239,7 +245,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any) => {
+  }, async (request) => {
     const ids = await fastify.pg.query(
       `SELECT id FROM fx_revaluation_run WHERE legal_entity_id = $1 AND ($2::uuid IS NULL OR period_id = $2::uuid)
        ORDER BY revaluation_date DESC, created_at DESC LIMIT 100`,
@@ -260,7 +266,7 @@ export async function fxRevaluationRoutes(fastify: FastifyInstance) {
       tags: ['Accounting'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const run = await loadRun(fastify.pg, request.params.runId);
     if (!run) return reply.code(404).send(refusal('fx_run_not_found', 'Revaluation run not found'));
     const owner = await fastify.pg.query('SELECT 1 FROM fx_revaluation_run WHERE id = $1 AND legal_entity_id = $2', [run.id, request.params.entityId]);
