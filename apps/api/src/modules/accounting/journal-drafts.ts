@@ -232,32 +232,44 @@ export async function createManualJournal(pg: Pg, input: {
     );
     if (again.rows.length > 0) return { ...again.rows[0], existed: true };
 
-    // Next JE number for the entity. The lock (held until commit) stops two
-    // concurrent creates taking the same number; only JE-<digits> numbers
-    // count, so REV-, AR_INVOICE- etc. journals don't break the sequence.
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext('journal_number:' || $1))`, [entityId]);
-    const next = await client.query(
-      `SELECT COALESCE(MAX(substring(journal_number FROM 4)::bigint), 0) + 1 AS next_number
-       FROM journal_header
-       WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]+$'`,
-      [entityId]
-    );
-    const journalNumber = `JE-${String(next.rows[0].next_number).padStart(6, '0')}`;
-
-    const header = await client.query(
-      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
-       VALUES ($1, $2, $3, 'MANUAL', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'DRAFT', $14, $15, $16, NOW())
-       RETURNING id, journal_number, status, accounting_date, version`,
-      [
-        tenantId, entityId, journalNumber,
-        input.documentReference ? JSON.stringify(input.documentReference) : null,
-        draft.accountingDate, draft.documentDate || draft.accountingDate, periodId,
-        draft.transactionCurrency, draft.exchangeRate, functionalCurrency,
-        draft.description, draft.descriptionAr || null, draft.attachmentIds || [],
-        draft.postingRuleVersion || '1.0.0', idempotencyKey, userId,
-      ]
-    );
-    await insertJournalLines(client, header.rows[0].id, draft.lines, amounts);
-    return header.rows[0] as SavedJournal;
+    return insertManualJournal(client, { tenantId, entityId, userId, draft, idempotencyKey, functionalCurrency, amounts, periodId, documentReference: input.documentReference });
   });
+}
+
+/**
+ * Inserts a checked manual journal as a DRAFT numbered JE-n, on the caller's connection and in its
+ * transaction (several journals can be saved all or none). The draft must have passed checkJournalDraft.
+ */
+export async function insertManualJournal(client: Client, input: {
+  tenantId: string; entityId: string; userId: string; draft: JournalDraft; idempotencyKey: string; functionalCurrency: string;
+  amounts: Array<{ debitFunc: Money; creditFunc: Money }>; periodId: string; documentReference?: Record<string, unknown> | undefined;
+}): Promise<SavedJournal> {
+  const { tenantId, entityId, userId, draft, idempotencyKey, functionalCurrency, amounts, periodId } = input;
+  // Next JE number for the entity. The lock (held until commit) stops two
+  // concurrent creates taking the same number; only JE-<digits> numbers
+  // count, so REV-, AR_INVOICE- etc. journals don't break the sequence.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext('journal_number:' || $1))`, [entityId]);
+  const next = await client.query(
+    `SELECT COALESCE(MAX(substring(journal_number FROM 4)::bigint), 0) + 1 AS next_number
+     FROM journal_header
+     WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]+$'`,
+    [entityId]
+  );
+  const journalNumber = `JE-${String(next.rows[0].next_number).padStart(6, '0')}`;
+
+  const header = await client.query(
+    `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
+     VALUES ($1, $2, $3, 'MANUAL', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'DRAFT', $14, $15, $16, NOW())
+     RETURNING id, journal_number, status, accounting_date, version`,
+    [
+      tenantId, entityId, journalNumber,
+      input.documentReference ? JSON.stringify(input.documentReference) : null,
+      draft.accountingDate, draft.documentDate || draft.accountingDate, periodId,
+      draft.transactionCurrency, draft.exchangeRate, functionalCurrency,
+      draft.description, draft.descriptionAr || null, draft.attachmentIds || [],
+      draft.postingRuleVersion || '1.0.0', idempotencyKey, userId,
+    ]
+  );
+  await insertJournalLines(client, header.rows[0].id, draft.lines, amounts);
+  return header.rows[0] as SavedJournal;
 }

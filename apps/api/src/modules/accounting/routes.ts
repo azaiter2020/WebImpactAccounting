@@ -21,6 +21,7 @@ import { statementLayoutRoutes } from './statement-layout-routes.js';
 import { statementRunRoutes } from './statement-run-routes.js';
 import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
 import { recurringJournalRoutes } from './recurring-journal-routes.js';
+import { journalImportRoutes } from './journal-import-routes.js';
 import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
@@ -838,6 +839,7 @@ export async function accountingRoutes(fastify: any) {
           reversesJournalId: z.string().uuid().nullable(),
           /** The recurring journal it was made from (recurring-journals.ts), if any. */
           recurringJournal: z.object({ id: z.guid(), code: z.string(), occurrence: z.string() }).nullable(),
+          journalImport: z.object({ id: z.guid(), fileName: z.string(), reference: z.string() }).nullable(),
           rejectedBy: z.guid().nullable(),
           rejectedAt: z.string().nullable(),
           rejectionReason: z.string().nullable(),
@@ -939,6 +941,9 @@ export async function accountingRoutes(fastify: any) {
       reversesJournalId: header.reverses_journal_id,
       recurringJournal: header.document_reference?.type === 'RECURRING_JOURNAL'
         ? { id: header.document_reference.recurringJournalId, code: header.document_reference.code, occurrence: header.document_reference.occurrence }
+        : null,
+      journalImport: header.document_reference?.type === 'JOURNAL_IMPORT'
+        ? { id: header.document_reference.importId, fileName: header.document_reference.fileName, reference: header.document_reference.reference }
         : null,
       rejectedBy: header.rejected_by,
       rejectedAt: header.rejected_at,
@@ -2097,6 +2102,7 @@ export async function accountingRoutes(fastify: any) {
   await statementRunRoutes(fastify);
   await fxRevaluationRoutes(fastify);
   await recurringJournalRoutes(fastify);
+  await journalImportRoutes(fastify);
   await accountRoutes(fastify);
   await coaTransferRoutes(fastify);
 }

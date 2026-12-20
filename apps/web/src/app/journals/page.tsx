@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus } from 'lucide-react';
+import { Plus, Upload } from 'lucide-react';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
@@ -28,6 +28,8 @@ type Dimensions = TagLists;
 
 import { errorText } from '../../lib/api-error';
 import { JournalEditor, accountName } from '../../components/JournalEditor';
+import { JournalImportPanel } from '../../components/JournalImportPanel';
+import type { JournalImportResult } from '../../lib/journal-import';
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** The journal id in the address (/journals?id=...), so other screens can link to one journal. */
@@ -61,6 +63,7 @@ export default function JournalsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     if (!entityId) return;
@@ -131,6 +134,13 @@ export default function JournalsPage() {
     } catch (e) {
       setError(errorText(e, t, 'Unable to load the journal'));
     }
+  }
+
+  async function imported(result: JournalImportResult) {
+    setImporting(false);
+    const numbers = result.journals.map((j) => j.journal?.number).filter(Boolean).join(', ');
+    setNotice(t(result.existed ? 'jimp.savedBefore' : result.journals.length === 1 ? 'jimp.savedOne' : 'jimp.savedMany', { n: result.journals.length, numbers }));
+    try { await reloadList(); } catch (e) { setError(errorText(e, t, 'Unable to load the journals')); }
   }
 
   function close() {
@@ -233,13 +243,25 @@ export default function JournalsPage() {
       <Sidebar active="journals" />
       <main className="main">
         <PageHeader screen="journals" title="Journals"
-          actions={can(access, 'createJournal') && !editor
-            ? <button className="button" type="button" disabled={!token || !entityId || busy} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('jr.new')}</button>
+          actions={can(access, 'createJournal') && !editor && !importing
+            ? (
+              <>
+                <button className="button secondary" type="button" disabled={!token || !entityId || busy} onClick={() => { setNotice(''); setError(''); setImporting(true); }}>
+                  <Upload size={16} aria-hidden="true" /> {t('jimp.open')}
+                </button>
+                <button className="button" type="button" disabled={!token || !entityId || busy} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('jr.new')}</button>
+              </>
+            )
             : undefined} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
+
+        {importing && entityId && (
+          <JournalImportPanel token={token} entityId={entityId} locale={locale} t={t}
+            onCancel={() => setImporting(false)} onDone={(result) => void imported(result)} />
+        )}
 
         {editor && accounts && currency && currencies && dimensions && (
           <section className="panel">
@@ -395,6 +417,9 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
         {journal.recurringJournal && (
           <><dt>{t('jr.fromRecurring')}</dt><dd><a href={`/journals/recurring?id=${encodeURIComponent(journal.recurringJournal.id)}`}>
             {t('jr.fromRecurringValue', { code: journal.recurringJournal.code, date: journal.recurringJournal.occurrence })}</a></dd></>
+        )}
+        {journal.journalImport && (
+          <><dt>{t('jimp.from')}</dt><dd>{t('jimp.fromValue', { file: journal.journalImport.fileName, reference: journal.journalImport.reference })}</dd></>
         )}
         {journal.reversesJournalId && (
           <><dt>{t('jr.reverses')}</dt><dd><button className="link" type="button" onClick={() => onOpen(journal.reversesJournalId!)}>{t('jr.original')}</button></dd></>
