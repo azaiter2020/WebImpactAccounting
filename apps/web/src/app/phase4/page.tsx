@@ -9,7 +9,7 @@ import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
 import { PayItemsPanel, RemittancesPanel } from '../../components/PayrollSetup';
 import { EmptyState } from '../../components/EmptyState';
-import { ProjectsPanel } from '../../components/ProjectWork';
+import { ProjectProfitPanel, ProjectsPanel } from '../../components/ProjectWork';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -448,6 +448,7 @@ export default function PhaseFourPage() {
             <ProjectsPanel projects={projects} token={token} entityId={entityId ?? ''} manage={mayManageProjects}
               addAction={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}
               onChanged={loadData} notify={notify} />
+            {entityId && <ProjectProfitPanel token={token} entityId={entityId} />}
             {mayManageProjects && projects.some((p) => p.status === 'ACTIVE') && (
               <section className="panel">
                 <h2>{t('p4.recordCost')}</h2>

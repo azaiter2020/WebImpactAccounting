@@ -133,6 +133,20 @@ describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () =
     expect(invoice.body.lines[0].projectId).toBe(project);
   });
 
+  it("sums each project's posted income and costs over the dates, with its budget left", async () => {
+    const report = async (fromDate: string, toDate: string) => call(app, 'GET', path(`project-profit?fromDate=${fromDate}&toDate=${toDate}`), { token: clerk });
+    const december = await report('2026-12-01', '2026-12-31');
+    expect(december.status).toBe(200);
+    // Sale 1000 less the 100 credited back; the 300 purchase; the recurring invoice is still a draft.
+    expect(december.body.projects.find((p: { code: string }) => p.code === 'P1')).toMatchObject({
+      income: '900.0000', costs: '300.0000', profit: '600.0000', budget: '0.0000', costsToDate: '300.0000', budgetLeft: '-300.0000',
+    });
+    expect(december.body.totals).toEqual({ income: '900.0000', costs: '300.0000', profit: '600.0000' });
+    // From the 11th only the credit note falls in; the costs to date still count from the start.
+    expect((await report('2026-12-11', '2026-12-31')).body.projects[0]).toMatchObject({ income: '-100.0000', costs: '0.0000', costsToDate: '300.0000' });
+    expect((await report('2026-12-31', '2026-12-01')).body.code).toBe('dates_reversed');
+  });
+
   it("refuses another company's project", async () => {
     const res = await draft('ar', [{ unitPrice: 50, accountId: accounts['4000'], projectId: foreignProject }]);
     expect(res.status).toBe(400);

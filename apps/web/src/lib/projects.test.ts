@@ -1,9 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
-import { budgetUse, changeProject, listProjectCosts, projectName } from './projects';
+import { budgetUse, changeProject, listProjectCosts, loadProjectProfit, projectName, projectProfitCsv, type ProjectProfit } from './projects';
 
 const reply = (body: unknown, status = 200) => vi.fn(async () => new globalThis.Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 
 describe('projects', () => {
+  it('loads the project profit for the dates, and writes it as a spreadsheet', async () => {
+    const report: ProjectProfit = {
+      fromDate: '2026-01-01', toDate: '2026-12-31', currency: 'USD',
+      projects: [{ projectId: 'p', code: 'FIT', name: 'Fit-out, phase 1', nameAr: 'تجهيز', status: 'ACTIVE', income: '900.0000', costs: '300.0000', profit: '600.0000', budget: '250.0000', costsToDate: '300.0000', budgetLeft: '-50.0000' }],
+      totals: { income: '900.0000', costs: '300.0000', profit: '600.0000' },
+    };
+    const fetcher = reply(report);
+    expect(await loadProjectProfit('tok', 'e1', '2026-01-01', '2026-12-31', fetcher as unknown as typeof fetch)).toEqual(report);
+    expect(String((fetcher.mock.calls[0] as unknown[])[0])).toBe('/api/v1/entities/e1/project-profit?fromDate=2026-01-01&toDate=2026-12-31');
+    const csv = projectProfitCsv(report, (k) => k, 'en').split('\r\n');
+    expect(csv[1]).toBe('FIT,"Fit-out, phase 1",900.0000,300.0000,600.0000,250.0000,300.0000,-50.0000');
+    expect(csv[2]).toBe('p4.sch.total,,900.0000,300.0000,600.0000,,,');
+    expect(projectProfitCsv(report, (k) => k, 'ar').split('\r\n')[1]).toContain('تجهيز');
+  });
+
   it('works out what is left of the budget', () => {
     expect(budgetUse({ budget_amount: '1000.0000', actual_cost: '250.5' })).toEqual({ remaining: 749.5, usedPercent: 25 });
     expect(budgetUse({ budget_amount: '100', actual_cost: '130' })).toEqual({ remaining: -30, usedPercent: 130 });

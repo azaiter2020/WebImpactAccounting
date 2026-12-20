@@ -1,10 +1,13 @@
 'use client';
 
-import { FolderKanban } from 'lucide-react';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Download, FolderKanban } from 'lucide-react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
-import { budgetUse, changeProject, listProjectCosts, projectName, type Project, type ProjectCost } from '../lib/projects';
+import {
+  PROFIT_COLUMNS, budgetUse, changeProject, listProjectCosts, loadProjectProfit, projectName, projectProfitCsv, type Project, type ProjectCost, type ProjectProfit,
+} from '../lib/projects';
+import { localToday } from '../lib/periods';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 
@@ -112,6 +115,85 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
           </table>
         </div>
       )}
+    </section>
+  );
+}
+
+/** Each project's income, costs and profit over a window of dates, from the ledger, beside its budget. */
+export function ProjectProfitPanel({ token, entityId }: { token: string | null; entityId: string }) {
+  const { t, locale } = useLocale();
+  const [fromDate, setFromDate] = useState(() => `${localToday(new Date()).slice(0, 4)}-01-01`);
+  const [toDate, setToDate] = useState(() => localToday(new Date()));
+  const [report, setReport] = useState<ProjectProfit | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!fromDate || !toDate || !entityId) return;
+    let current = true;
+    loadProjectProfit(token, entityId, fromDate, toDate).then(
+      (loaded) => { if (current) { setReport(loaded); setError(''); } },
+      (e: unknown) => { if (current) { setReport(null); setError(errorText(e, t, 'Unable to load the project profit')); } },
+    );
+    return () => { current = false; };
+  }, [token, entityId, fromDate, toDate, t]);
+
+  function exportCsv() {
+    if (!report) return;
+    const csv = projectProfitCsv(report, (key) => t(key), locale);
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), csv], { type: 'text/csv;charset=utf-8' });
+    const url = globalThis.URL.createObjectURL(blob);
+    const link = globalThis.document.createElement('a');
+    link.href = url;
+    link.download = `project-profit_${report.fromDate}_${report.toDate}.csv`;
+    link.click();
+    globalThis.URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>{t('p4.pp.title')}</h2>
+        <div className="inline-form">
+          <label htmlFor="pp-from">{t('rep.from')}</label>
+          <input id="pp-from" type="date" required value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+          <label htmlFor="pp-to">{t('rep.to')}</label>
+          <input id="pp-to" type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          <button type="button" className="button secondary" disabled={!report} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {report && <>
+        <p className="muted">{t('p4.pp.intro')} {t('cash.currency', { currency: report.currency })}</p>
+        {report.projects.length === 0 ? <p className="empty">{t('p4.pp.empty')}</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>{t('p4.pp.project')}</th>{PROFIT_COLUMNS.map(([key]) => <th key={key} className="number">{t(key)}</th>)}</tr>
+              </thead>
+              <tbody>
+                {report.projects.map((r) => (
+                  <tr key={r.projectId}>
+                    <td>
+                      <span className="account-code">{r.code}</span> {locale === 'ar' && r.nameAr ? r.nameAr : r.name}
+                      {r.status === 'CLOSED' && <span className="tag">{t('p4.pp.closed')}</span>}
+                    </td>
+                    {PROFIT_COLUMNS.map(([key, f]) => <td key={key} className="number">{formatAmount(r[f])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">{t('p4.sch.total')}</th>
+                  <td className="number">{formatAmount(report.totals.income)}</td>
+                  <td className="number">{formatAmount(report.totals.costs)}</td>
+                  <td className="number">{formatAmount(report.totals.profit)}</td>
+                  <td /><td /><td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </>}
     </section>
   );
 }

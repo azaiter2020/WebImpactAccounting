@@ -16,6 +16,7 @@ import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
+import { projectProfitRoutes } from './project-profit.js';
 import { taxRoutes } from './tax.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -391,4 +392,5 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await assetScheduleRoutes(fastify);
   await budgetRoutes(fastify);
   await projectRoutes(fastify);
+  await projectProfitRoutes(fastify);
 }

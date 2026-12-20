@@ -50,6 +50,40 @@ export async function changeProject(token: string | null, entityId: string, proj
   return response.json();
 }
 
+/** One project's profit over a window of dates, from posted journals tagged with it (company currency, exact decimal strings). */
+export type ProjectProfitRow = {
+  projectId: string; code: string; name: string; nameAr: string | null; status: ProjectStatus;
+  income: string; costs: string; profit: string;
+  /** The budget, the costs posted from the start up to the window's last day, and what is left (negative when overspent). */
+  budget: string; costsToDate: string; budgetLeft: string;
+};
+export type ProjectProfit = {
+  fromDate: string; toDate: string; currency: string; projects: ProjectProfitRow[];
+  totals: { income: string; costs: string; profit: string };
+};
+
+export async function loadProjectProfit(token: string | null, entityId: string, fromDate: string, toDate: string, fetcher: Fetch = fetch): Promise<ProjectProfit> {
+  const q = new globalThis.URLSearchParams({ fromDate, toDate });
+  const response = await fetcher(`${base(entityId)}/project-profit?${q.toString()}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to load the project profit');
+  return response.json();
+}
+
+/** The columns of the profit table and its spreadsheet, by label key. */
+export const PROFIT_COLUMNS = [
+  ['p4.pp.income', 'income'], ['p4.pp.costs', 'costs'], ['p4.pp.profit', 'profit'],
+  ['p4.budget', 'budget'], ['p4.pp.costsToDate', 'costsToDate'], ['p4.pp.budgetLeft', 'budgetLeft'],
+] as const;
+
+/** The report as a spreadsheet: a row per project (code, name, then the figures) and the totals. */
+export function projectProfitCsv(p: ProjectProfit, label: (key: (typeof PROFIT_COLUMNS)[number][0] | 'p4.pp.project' | 'p4.sch.total') => string, locale: string): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const rows: string[][] = [[label('p4.pp.project'), '', ...PROFIT_COLUMNS.map(([key]) => label(key))]];
+  for (const r of p.projects) rows.push([r.code, locale === 'ar' && r.nameAr ? r.nameAr : r.name, ...PROFIT_COLUMNS.map(([, f]) => r[f])]);
+  rows.push([label('p4.sch.total'), '', p.totals.income, p.totals.costs, p.totals.profit, '', '', '']);
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
 /** Budget left (negative when overspent), and the share used in whole percent (null without a budget). */
 export function budgetUse(project: Pick<Project, 'budget_amount' | 'actual_cost'>): { remaining: number; usedPercent: number | null } {
   const budget = Number(project.budget_amount ?? 0);
