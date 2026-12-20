@@ -52,7 +52,11 @@ const ErrorSchema = RefusalSchema;
 const Problem = z.object({ index: z.number().int(), error: z.string() });
 
 const COLUMNS = 'id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at';
-const rateOut = (r: any) => ({
+type RateRow = {
+  id: string; from_currency: string; to_currency: string; rate_type: string; rate: string; effective_at: Date | string;
+  source: string; source_reference: string | null; is_official: boolean; created_at: Date | string;
+};
+const rateOut = (r: RateRow) => ({
   id: r.id,
   fromCurrency: r.from_currency.trim(),
   toCurrency: r.to_currency.trim(),
@@ -66,8 +70,8 @@ const rateOut = (r: any) => ({
 });
 
 class Refused extends Error {
-  constructor(readonly status: number, readonly body: Record<string, unknown>) {
-    super(String(body['error']));
+  constructor(readonly status: 409, readonly body: z.infer<typeof RefusalSchema> & { problems: z.infer<typeof Problem>[] }) {
+    super(body.error);
   }
 }
 
@@ -77,7 +81,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
-    if (!(request as any).user.roles.includes('platform_operator')) {
+    if (!request.user!.roles.includes('platform_operator')) {
       reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');
     }
@@ -101,7 +105,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.exchangerate.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { rates, source, sourceReference, isOfficial } = request.body as z.infer<typeof LoadSchema>;
 
     const problems = await sharedRateProblems(fastify.pg.system, rates);
@@ -113,7 +117,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
     try {
       const outcome = await fastify.pg.system.transaction(async (client) => {
         const { created, unchanged, conflicts } = await insertSharedRates(client, rates, {
-          source, sourceReference: sourceReference || null, isOfficial, createdBy: request.user.userId,
+          source, sourceReference: sourceReference || null, isOfficial, createdBy: request.user!.userId,
         });
         if (conflicts.length > 0) {
           throw new Refused(409, { ...refusal('shared_rates_conflict', `${conflicts.length} rate(s) differ from the shared rates on file; nothing was loaded`, { count: conflicts.length }), problems: conflicts });
@@ -144,7 +148,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.exchangerate.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { fromCurrency, toCurrency, rateType, limit, cursor } = request.query;
     const params: unknown[] = [];
     let sql = `SELECT ${COLUMNS} FROM exchange_rate WHERE tenant_id IS NULL`;
@@ -172,7 +176,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.exchangerate.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { id } = request.params;
     const outcome = await fastify.pg.system.transaction(async (client) => {
       const found = await client.query('SELECT id FROM exchange_rate WHERE id = $1 AND tenant_id IS NULL FOR UPDATE', [id]);

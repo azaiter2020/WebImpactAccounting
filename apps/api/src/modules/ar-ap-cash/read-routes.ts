@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
@@ -42,7 +43,24 @@ const SHAPE = {
   },
 } as const;
 
-function invoiceOut(row: any) {
+/** An invoice row as the list and detail queries select it. */
+type InvoiceRow = {
+  id: string; invoice_number: string; party_id: string; party_name: string; supplier_reference?: string | null;
+  invoice_date: unknown; due_date: unknown; currency: string; subtotal: unknown; tax_amount: unknown; total_amount: unknown;
+  paid_amount: unknown; open_amount: unknown; status: string; exchange_rate: unknown; exchange_rate_id: string | null; total_func: unknown;
+  journal_id: string | null; tax_account_id: string | null; created_by: string; created_at: Date | string;
+  last_edited_by?: string | null; last_edited_at?: Date | string | null; credit_override?: Record<string, unknown> | null;
+};
+/** A receipt or payment row as the queries select it. */
+type SettlementRow = {
+  id: string; number: string; party_id: string; party_name: string; date: unknown; currency: string; amount: unknown;
+  unapplied_amount: unknown; payment_method: string; reference: string | null; cash_account_id: string | null; cash_account_code?: string;
+  cash_account_name?: string; cash_account_bank?: string | null; exchange_rate: unknown; realized_fx: unknown; journal_id: string | null;
+  created_by: string; created_at: Date | string;
+  allocations?: Array<{ invoiceId: string; invoiceNumber: string; amount: unknown; realizedFx: unknown }> | null;
+};
+
+function invoiceOut(row: InvoiceRow) {
   return {
     id: row.id,
     invoiceNumber: row.invoice_number,
@@ -72,7 +90,7 @@ function invoiceOut(row: any) {
   };
 }
 
-function settlementOut(row: any) {
+function settlementOut(row: SettlementRow) {
   return {
     id: row.id,
     number: row.number,
@@ -93,25 +111,26 @@ function settlementOut(row: any) {
     journalId: row.journal_id,
     createdBy: row.created_by,
     createdAt: new Date(row.created_at).toISOString(),
-    allocations: (row.allocations ?? []).map((a: any) => ({
+    allocations: (row.allocations ?? []).map((a) => ({
       invoiceId: a.invoiceId, invoiceNumber: a.invoiceNumber, amount: text(a.amount), realizedFx: text(a.realizedFx),
     })),
   };
 }
 
-export async function arApReadRoutes(fastify: FastifyInstance) {
+export async function arApReadRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   // Cash and bank accounts: whoever enters receipts or payments picks one.
-  fastify.get(
+  fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/cash-accounts',
     { preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'ar.receipt.create', 'ap.payment.create', 'accounting.reconcile')] },
-    async (request: any) => {
+    async (request) => {
       const rows = (await fastify.pg.query(
         `SELECT id, code, name, account_type, currency, gl_account_id, bank_name, iban, is_active
          FROM cash_account WHERE legal_entity_id = $1 ORDER BY code`,
         [request.params.entityId]
       )).rows;
       return {
-        cashAccounts: rows.map((r: any) => ({
+        cashAccounts: rows.map((r) => ({
           id: r.id, code: r.code, name: r.name, accountType: r.account_type, currency: String(r.currency).trim(),
           glAccountId: r.gl_account_id, bankName: r.bank_name, iban: r.iban, isActive: r.is_active,
         })),
@@ -215,10 +234,10 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
       FROM ${s.invoice} i JOIN ${s.party} p ON p.id = i.${s.partyColumn}`;
 
     // Newest first (invoice date, then entry), paged by the last invoice's id.
-    fastify.get(
+    fastify.get<{ Params: { entityId: string } }>(
       `/entities/:entityId/${kind}-invoices`,
       { preHandler: [requireEntityContext, requirePermission(s.read)] },
-      async (request: any) => {
+      async (request) => {
         const query = parseRequest(ListQuery, request.query ?? {});
         const params: unknown[] = [request.params.entityId];
         const where = ['i.legal_entity_id = $1'];
@@ -244,7 +263,7 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
     fastify.get(
       `/entities/:entityId/${kind}-invoices/:id`,
       { preHandler: [requireEntityContext, requirePermission(s.read)] },
-      async (request: any, reply: any) => {
+      async (request, reply) => {
         const { entityId, id } = parseRequest(DocumentParams, request.params);
         const found = await fastify.pg.query(`${invoiceSelect} WHERE i.id = $1 AND i.legal_entity_id = $2`, [id, entityId]);
         if (found.rows.length === 0) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
@@ -284,13 +303,13 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
           ...invoiceOut(found.rows[0]),
           ...(kind === 'ar' ? { email } : {}),
           ...(recurring ? { recurringInvoice: { id: recurring.id, code: recurring.code, name: recurring.name, date: recurring.date } } : {}),
-          lines: lines.map((l: any) => ({
+          lines: lines.map((l) => ({
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),
             taxAmount: text(l.tax_amount), lineTotal: text(l.line_total), accountId: l.account_id,
             ...(l.goods_receipt_id ? { goodsReceiptId: l.goods_receipt_id, goodsReceiptNumber: l.goods_receipt_number } : {}),
             ...(l.sales_order_line_id ? { salesOrderLineId: l.sales_order_line_id, salesOrderNumber: l.sales_order_number } : {}),
           })),
-          settlements: settlements.map((d: any) => ({
+          settlements: settlements.map((d) => ({
             id: d.id, number: d.number, date: day(d.date), amount: text(d.amount), settledFunc: text(d.settled_func), realizedFx: text(d.realized_fx), type: d.type,
           })),
         };
@@ -322,10 +341,10 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
     );
 
     // Receipts (ar) or payments (ap), newest first, with their allocations.
-    fastify.get(
+    fastify.get<{ Params: { entityId: string } }>(
       `/entities/:entityId/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}`,
       { preHandler: [requireEntityContext, requirePermission(s.read)] },
-      async (request: any) => {
+      async (request) => {
         const query = parseRequest(ListQuery, request.query ?? {});
         const params: unknown[] = [request.params.entityId];
         const where = ['d.legal_entity_id = $1'];

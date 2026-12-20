@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { refusal } from '../../utils/refusal.js';
 import { z } from 'zod';
 
@@ -25,8 +26,9 @@ const IdParamsSchema = z.object({ id: z.guid() });
 
 const iso = (value: Date | string | null) => (value === null ? null : new Date(value).toISOString());
 
-export async function notificationRoutes(fastify: FastifyInstance) {
-  fastify.addHook('preHandler', async (request: any, reply: any) => {
+export async function notificationRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
   });
@@ -39,8 +41,8 @@ export async function notificationRoutes(fastify: FastifyInstance) {
       tags: ['Notifications'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request) => {
+    const { tenantId, userId } = request.tenantContext!;
     const { unread, limit } = request.query;
     const rows = await fastify.pg.query(
       `SELECT id, kind, title, body, data, legal_entity_id, read_at, created_at, updated_at
@@ -55,7 +57,7 @@ export async function notificationRoutes(fastify: FastifyInstance) {
       [tenantId, userId]
     );
     return {
-      notifications: rows.rows.map((n: any) => ({
+      notifications: rows.rows.map((n) => ({
         id: n.id,
         kind: n.kind,
         title: n.title,
@@ -63,8 +65,8 @@ export async function notificationRoutes(fastify: FastifyInstance) {
         data: n.data,
         legalEntityId: n.legal_entity_id,
         readAt: iso(n.read_at),
-        createdAt: iso(n.created_at),
-        updatedAt: iso(n.updated_at),
+        createdAt: new Date(n.created_at).toISOString(),
+        updatedAt: new Date(n.updated_at).toISOString(),
       })),
       unreadCount: count.rows[0].n,
     };
@@ -72,8 +74,8 @@ export async function notificationRoutes(fastify: FastifyInstance) {
 
   fastify.post('/notifications/:id/read', {
     schema: { params: IdParamsSchema, tags: ['Notifications'], security: [{ bearerAuth: [] }] },
-  }, async (request: any, reply: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request, reply) => {
+    const { tenantId, userId } = request.tenantContext!;
     const result = await fastify.pg.query(
       `UPDATE notification SET read_at = COALESCE(read_at, now())
        WHERE id = $1 AND tenant_id = $2 AND user_id = $3 RETURNING id`,
@@ -92,8 +94,8 @@ export async function notificationRoutes(fastify: FastifyInstance) {
       tags: ['Notifications'],
       security: [{ bearerAuth: [] }],
     },
-  }, async (request: any) => {
-    const { tenantId, userId } = request.tenantContext;
+  }, async (request) => {
+    const { tenantId, userId } = request.tenantContext!;
     const result = await fastify.pg.query(
       'UPDATE notification SET read_at = now() WHERE tenant_id = $1 AND user_id = $2 AND read_at IS NULL',
       [tenantId, userId]

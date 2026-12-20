@@ -58,7 +58,11 @@ const SELECT = `
             UNION SELECT tenant_id FROM legal_entity WHERE base_currency = c.code) users)::int AS companies,
          (SELECT count(*) FROM legal_entity WHERE base_currency = c.code)::int AS entities
   FROM currency c`;
-const out = (c: any) => ({
+type CurrencyRow = {
+  code: string; name_en: string; name_ar: string | null; symbol: string | null; minor_units: number; precision: number;
+  is_active: boolean; companies: number; entities: number;
+};
+const out = (c: CurrencyRow) => ({
   code: c.code.trim(),
   nameEn: c.name_en,
   nameAr: c.name_ar,
@@ -76,7 +80,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
-    if (!(request as any).user.roles.includes('platform_operator')) {
+    if (!request.user!.roles.includes('platform_operator')) {
       reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');
     }
@@ -90,7 +94,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.currency.manage')],
-  }, async (_request: any, reply: any) => {
+  }, async (_request, reply) => {
     reply.send({ currencies: (await fastify.pg.system.query(`${SELECT} ORDER BY c.code`)).rows.map(out) });
   });
 
@@ -102,7 +106,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.currency.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { code, nameEn, nameAr, symbol, minorUnits, precision, isActive } = request.body as z.infer<typeof CreateSchema>;
     const created = await fastify.pg.system.transaction(async (client) => {
       const inserted = await client.query(
@@ -136,7 +140,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.currency.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { code } = request.params;
     const body = request.body as z.infer<typeof UpdateSchema>;
     const fields: Array<[string, unknown]> = [];

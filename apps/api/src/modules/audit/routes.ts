@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Buffer } from 'node:buffer';
 import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
@@ -58,7 +59,16 @@ const ACTOR_JOIN = 'LEFT JOIN "user" u ON u.id = e.actor_id';
 
 const hex = (value: Buffer | null) => (value ? value.toString('hex') : null);
 
-function toSummary(e: any) {
+/** An audit_event row with its actor (ACTOR_JOIN). */
+type EventRow = {
+  id: string; seq: string | number; timestamp: string; correlation_id: string | null; actor_type: string; actor_id: string | null;
+  actor_ip: string | null; action: string; subject_type: string; subject_id: string | null; tenant_id: string; legal_entity_id: string | null;
+  result: string; error_code: string | null; actor_email?: string | null; actor_profile?: { firstName?: string; lastName?: string } | null;
+  actor_user_agent: string | null; before_state: Record<string, unknown> | null; after_state: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null; previous_hash: Buffer | null; row_hash: Buffer | null;
+};
+
+function toSummary(e: EventRow) {
   return {
     id: e.id,
     sequence: Number(e.seq),
@@ -79,7 +89,7 @@ function toSummary(e: any) {
   };
 }
 
-function toDetail(e: any) {
+function toDetail(e: EventRow) {
   return {
     ...toSummary(e),
     actorUserAgent: e.actor_user_agent,
@@ -97,8 +107,9 @@ function csvCell(value: unknown): string {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export async function auditRoutes(fastify: FastifyInstance) {
-  fastify.addHook('preHandler', async (request: any, reply: any) => {
+export async function auditRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
   });
@@ -114,7 +125,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('audit.read')],
-  }, async (request: any) => {
+  }, async (request) => {
     const q = request.query as z.infer<typeof AuditQuerySchema>;
     const params: unknown[] = [request.tenantContext!.tenantId];
     let where = 'tenant_id = $1';
@@ -160,7 +171,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('audit.read')],
-  }, async (request: any) => {
+  }, async (request) => {
     const result = await fastify.pg.query(
       'SELECT checked, first_invalid_id FROM verify_audit_chain($1)',
       [request.tenantContext!.tenantId]
@@ -184,7 +195,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('audit.export')],
-  }, async (request: any) => {
+  }, async (request) => {
     const { fromDate, toDate, format } = request.query;
     const result = await fastify.pg.query(
       `SELECT e.*, host(e.actor_ip) AS actor_ip, u.email AS actor_email, u.profile AS actor_profile FROM audit_event e ${ACTOR_JOIN}
@@ -197,7 +208,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
     let data: string;
     if (format === 'csv') {
       const columns = Object.keys(AuditDetailSchema.shape) as (keyof ReturnType<typeof toDetail>)[];
-      data = [columns.join(','), ...events.map((e: any) => columns.map((c) => csvCell(e[c])).join(','))].join('\n');
+      data = [columns.join(','), ...events.map((e) => columns.map((c) => csvCell(e[c])).join(','))].join('\n');
     } else {
       data = JSON.stringify(events, null, 2);
     }
@@ -218,7 +229,7 @@ export async function auditRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('audit.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(
       `SELECT e.*, host(e.actor_ip) AS actor_ip, u.email AS actor_email, u.profile AS actor_profile
        FROM audit_event e ${ACTOR_JOIN} WHERE e.id = $1 AND e.tenant_id = $2`,

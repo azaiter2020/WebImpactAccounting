@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { decimal } from '../../utils/decimal.js';
@@ -57,16 +58,17 @@ const WarehouseChangeSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) {
-  fastify.addHook('preHandler', async (request: any, reply: any) => {
+export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
   });
 
-  fastify.post(
+  fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
     { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
-    async (request: any, reply: any) => {
+    async (request, reply) => {
       const body = parseRequest(ItemSchema, request.body);
       const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
       if (accountProblem) return reply.code(400).send(accountProblem);
@@ -83,7 +85,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
         const created = await fastify.pg.query(
           `INSERT INTO uom (tenant_id, legal_entity_id, code, name)
            VALUES ($1,$2,$3,$3) RETURNING id`,
-          [request.tenantContext.tenantId, request.params.entityId, body.baseUomCode]
+          [request.tenantContext!.tenantId, request.params.entityId, body.baseUomCode]
         );
         uomId = created.rows[0].id;
       }
@@ -98,7 +100,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14)
         RETURNING id, code, name, item_type, valuation_method, is_active, production_role, created_at`,
         [
-          request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
           body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
           uomId, body.salesAccountId || null, body.cogsAccountId || null,
           body.inventoryAccountId || null, body.standardCost,
@@ -114,10 +116,10 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     }
   );
 
-  fastify.get(
+  fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
     { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
-    async (request: any) => {
+    async (request) => {
       const result = await fastify.pg.query(
         `SELECT i.id, i.code, i.name, i.name_ar, i.item_type, i.valuation_method,
                 i.standard_cost, i.is_active, i.production_role, u.code AS base_uom,
@@ -131,10 +133,10 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     }
   );
 
-  fastify.post(
+  fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
     { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
-    async (request: any, reply: any) => {
+    async (request, reply) => {
       const body = parseRequest(WarehouseSchema, request.body);
       if (body.allowNegativeStock) {
         return reply.code(400).send(refusal('negative_stock_unsupported', 'Stock cannot go below zero in any warehouse: issues are costed at the average of what is on hand'));
@@ -152,7 +154,7 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,true)
         RETURNING id, code, name, name_ar, branch_id, allow_negative_stock, is_active, created_at`,
         [
-          request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
           body.nameAr || null, body.branchId || null, body.allowNegativeStock,
         ]
       ).catch((error: { code?: string; constraint?: string }) => {
@@ -264,10 +266,10 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     }
   );
 
-  fastify.get(
+  fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
     { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
-    async (request: any) => {
+    async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, name_ar, branch_id, allow_negative_stock, is_active
          FROM warehouse WHERE legal_entity_id = $1 ORDER BY is_active DESC, code`,
