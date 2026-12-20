@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+
+/**
+ * Invoice lines tagged with a project. Before this, only manual journals could
+ * carry a project, so a project's profit left out its sales and purchases.
+ */
+describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let clerk: string;
+  let director: string;
+  const accounts: Record<string, string> = {};
+  let customerId: string;
+  let supplierId: string;
+  let project: string;
+  let foreignProject: string;
+
+  const path = (p: string) => `/entities/${T.entityId}/${p}`;
+  const draft = (kind: 'ar' | 'ap', lines: Array<Record<string, unknown>>) => call(app, 'POST', path(`${kind}-invoices`), {
+    token: clerk,
+    body: {
+      ...(kind === 'ar' ? { customerId, arAccountId: accounts['1100'] } : { supplierId, apAccountId: accounts['2100'] }),
+      invoiceNumber: `PJ-${randomUUID().slice(0, 8)}`, invoiceDate: '2026-12-10', dueDate: '2027-01-09', currency: 'USD',
+      lines, idempotencyKey: randomUUID(),
+    },
+  });
+  const projectLines = async (journalId: string) => (await data.owner.query(
+    `SELECT a.code, l.debit_func::text AS debit, l.credit_func::text AS credit, l.project_id
+     FROM journal_line l JOIN account a ON a.id = l.account_id WHERE l.journal_id = $1 ORDER BY l.line_number`, [journalId]
+  )).rows;
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('invoice-projects');
+    const other = await data.tenant('invoice-projects-other');
+    clerk = (await login(app, (await data.user('ip-clerk', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    director = (await login(app, (await data.user('ip-director', { tenant: T, role: 'finance_director' })).email)).accessToken;
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Projects') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [code, type, balance] of [
+      ['1100', 'ASSET', 'DEBIT'], ['2100', 'LIABILITY', 'CREDIT'], ['4000', 'REVENUE', 'CREDIT'], ['6000', 'EXPENSE', 'DEBIT'],
+    ] as const) {
+      accounts[code] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, balance]
+      )).rows[0].id;
+    }
+    customerId = (await call(app, 'POST', path('customers'), { token: clerk, body: { code: 'C1', name: 'Customer', accountId: accounts['1100'] } })).body.id;
+    supplierId = (await call(app, 'POST', path('suppliers'), { token: clerk, body: { code: 'S1', name: 'Supplier', accountId: accounts['2100'] } })).body.id;
+    project = (await data.owner.query(`INSERT INTO project (legal_entity_id, code, name) VALUES ($1, 'P1', 'Fit-out') RETURNING id`, [T.entityId])).rows[0].id;
+    foreignProject = (await data.owner.query(`INSERT INTO project (legal_entity_id, code, name) VALUES ($1, 'X1', 'Elsewhere') RETURNING id`, [other.entityId])).rows[0].id;
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('keeps the project on the line, and posting carries it to the income and cost lines only', async () => {
+    const sale = await draft('ar', [
+      { unitPrice: 1000, accountId: accounts['4000'], projectId: project },
+      { unitPrice: 200, accountId: accounts['4000'] },
+    ]);
+    expect(sale.status).toBe(201);
+    const read = await call(app, 'GET', path(`ar-invoices/${sale.body.id}`), { token: clerk });
+    expect(read.body.lines.map((l: { projectId?: string }) => l.projectId ?? null)).toEqual([project, null]);
+    const posted = await call(app, 'POST', path(`ar-invoices/${sale.body.id}/post`), { token: director, body: {} });
+    expect(posted.status).toBe(200);
+    const journalId = (await data.owner.query('SELECT journal_id FROM ar_invoice WHERE id = $1', [sale.body.id])).rows[0].journal_id;
+    expect(await projectLines(journalId)).toEqual([
+      { code: '1100', debit: '1200.0000', credit: '0.0000', project_id: null },
+      { code: '4000', debit: '0.0000', credit: '1000.0000', project_id: project },
+      { code: '4000', debit: '0.0000', credit: '200.0000', project_id: null },
+    ]);
+
+    const purchase = await draft('ap', [{ unitPrice: 300, accountId: accounts['6000'], projectId: project }]);
+    expect(purchase.status).toBe(201);
+    expect((await call(app, 'POST', path(`ap-invoices/${purchase.body.id}/post`), { token: director, body: {} })).status).toBe(200);
+  });
+
+  it("makes the project's profit: its sales less its purchases", async () => {
+    const pl = await call(app, 'GET', path(`reports/profit-and-loss?periodId=${T.periodId}&projectId=${project}`), { token: clerk });
+    expect(pl.status).toBe(200);
+    expect(Number(pl.body.netProfit)).toBe(700);
+    const whole = await call(app, 'GET', path(`reports/profit-and-loss?periodId=${T.periodId}`), { token: clerk });
+    expect(Number(whole.body.netProfit)).toBe(900);
+  });
+
+  it("refuses another company's project", async () => {
+    const res = await draft('ar', [{ unitPrice: 50, accountId: accounts['4000'], projectId: foreignProject }]);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/project/i);
+  });
+});

@@ -35,6 +35,8 @@ export const InvoiceLineSchema = z.object({
   goodsReceiptId: z.string().uuid().optional(),
   /** A customer invoice line: the sales order line it bills (see sales-order-invoicing.ts). */
   salesOrderLineId: z.string().uuid().optional(),
+  /** The company's project the line is income or cost of; posting carries it onto the journal line. */
+  projectId: z.string().uuid().optional(),
 });
 
 export const ArInvoiceSchema = z.object({
@@ -109,7 +111,7 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   const records = await foreignRecordProblem(fastify.pg, entityId, [
     ['account', kind === 'ar' ? body.arAccountId : body.apAccountId],
     ['account', body.taxAccountId],
-    ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId]]),
+    ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId], ['project', line.projectId]]),
   ]) ?? await taxCodeDateProblem(fastify.pg, entityId, body.lines.map((line) => line.taxCodeId), body.invoiceDate);
   if (records) throw new Refusal(400, records as unknown as Record<string, unknown>);
 
@@ -133,13 +135,14 @@ export async function insertInvoiceLines(
     await client.query(
       `INSERT INTO ${table}_line (
         invoice_id, line_number, description, quantity, unit_price,
-        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}, project_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [
         invoiceId, index + 1, line.description || null, line.quantity,
         line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
         Money.toString(lineAmounts[index]!.total), line.accountId,
         kind === 'ar' ? line.salesOrderLineId ?? null : line.goodsReceiptId ?? null,
+        line.projectId ?? null,
       ]
     );
   }

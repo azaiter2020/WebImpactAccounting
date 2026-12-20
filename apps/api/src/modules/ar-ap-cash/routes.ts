@@ -355,12 +355,12 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
       const accountColumn = kind === 'ar' ? 'revenue_account_id' : 'expense_account_id';
       const lines = (await fastify.pg.query(
-        `SELECT line_number, ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
+        `SELECT line_number, ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount, project_id FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
         [invoice.id]
       )).rows;
       // The income/expense side: each line's net amount, then the tax.
-      const amounts: Array<{ accountId: string; txn: string }> = (lines as Array<{ account_id: string; line_total: string; tax_amount: string }>).map((l) => ({
-        accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)),
+      const amounts: Array<{ accountId: string; txn: string; projectId?: string }> = (lines as Array<{ account_id: string; line_total: string; tax_amount: string; project_id: string | null }>).map((l) => ({
+        accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)), ...(l.project_id ? { projectId: l.project_id } : {}),
       }));
       if (Money.isPositive(invoice.tax_amount) && (invoice.tax_account_id || lines.length > 0)) {
         amounts.push({ accountId: invoice.tax_account_id || lines[0].account_id, txn: Money.toString(invoice.tax_amount) });
@@ -373,6 +373,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
       };
       let others: PostingLine[] = amounts.map((a, index) => ({
         accountId: a.accountId, side: kind === 'ar' ? 'credit' : 'debit', txn: a.txn, func: valued.lines[index]!, ...party,
+        ...(a.projectId ? { projectId: a.projectId } : {}),
       }));
       if (kind === 'ap') {
         // A line matched to a goods receipt clears GRNI at the value received; the rest is price variance.
@@ -384,7 +385,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
             return matchedLinePosting({
               txn: String(line.txn), func: line.func, receiptValue: received, grniAccountId: line.accountId,
               varianceAccountId: matched.varianceAccountId, supplierId: invoice.supplier_id,
-            });
+            }).map((m) => (line.projectId ? { ...m, projectId: line.projectId } : m));
           });
         }
       }

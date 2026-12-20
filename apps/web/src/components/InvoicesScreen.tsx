@@ -25,6 +25,7 @@ import { invoicePrintHref } from '../lib/invoice-print';
 import { emailStatusKey } from '../lib/payment-reminders';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
+import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '../lib/structure';
 import { listEntities } from '../lib/session';
 import { RateField } from './RateField';
 import { SessionNotice } from './SessionNotice';
@@ -92,6 +93,17 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     }, (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the order')); });
     return () => { current = false; };
   }, [kind, token, entityId, allowed.create, tr]);
+
+  // Projects a line can be income or cost of (none offered to someone who may not read projects).
+  const [projects, setProjects] = useState<StructureItem[]>([]);
+  const mayReadProjects = can(access, 'readProjects');
+  useEffect(() => {
+    if (!token || !entityId || !mayReadProjects) return;
+    let current = true;
+    listProjectTags(token, entityId).then((p) => { if (current) setProjects(p); }, () => { /* Then lines are not tagged. */ });
+    return () => { current = false; };
+  }, [token, entityId, mayReadProjects]);
+  const projectName = (id: string) => { const p = projects.find((x) => x.id === id); return p ? itemLabel(p, locale) : '…'; };
 
   // A customer invoice waiting to be posted: what the customer owes against their limit.
   const creditFor = kind === 'ar' && selected?.status === 'DRAFT' ? selected.partyId : null;
@@ -294,6 +306,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const supplierReceipts = form ? receiptsForSupplier(receipts, form.partyId) : receipts;
   const detailReceipts = !!selected?.lines.some((l) => l.goodsReceiptNumber);
   const detailOrders = !!selected?.lines.some((l) => l.salesOrderNumber);
+  const detailProjects = !!selected?.lines.some((l) => l.projectId);
+  const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
 
   return (
     <div className="shell">
@@ -372,7 +386,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                     <tr>
                       {matching && <th>{tr('inv.receipt')}</th>}
                       <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th>
-                      <th>{tr(`inv.${kind}.lineAccount`)}</th><th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
+                      <th>{tr(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{tr('jr.dim.projects')}</th>}<th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
                     </tr>
                   </thead>
                   <tbody>
@@ -399,6 +413,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                               {postableAccounts(lineAccounts, form.invoiceDate, line.accountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                             </select>
                           </td>
+                          {tagging && (
+                            <td>
+                              <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('jr.dim.projects') })} value={line.projectId ?? ''} onChange={(e) => editLine(index, { projectId: e.target.value })}>
+                                <option value="">—</option>
+                                {activeChoices(projects, line.projectId ?? '').map((p) => <option key={p.id} value={p.id}>{itemLabel(p, locale)}{p.isActive ? '' : ` (${tr('jr.dim.retired')})`}</option>)}
+                              </select>
+                            </td>
+                          )}
                           <td className="number">{amounts ? formatAmount(amountString(amounts.net + amounts.tax)) : '-'}</td>
                           <td className="row-actions">
                             {form.lines.length > 1 && (
@@ -500,13 +522,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
                       <td>{l.lineNumber}</td><td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
                       <td className="number">{formatAmount(l.unitPrice)}</td><td className="number">{formatAmount(l.taxAmount)}</td>
-                      <td>{accountName(l.accountId)}</td>{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
+                      <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                     </tr>
                   ))}
                 </tbody>

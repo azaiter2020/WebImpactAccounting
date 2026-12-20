@@ -57,6 +57,16 @@ describe('invoices', () => {
       .toBe('Line 1: choose the expense account.');
   });
 
+  it('sends a line\'s project only when one is chosen, and keeps it through editing', () => {
+    const form = filled();
+    form.lines = [{ ...form.lines[0]!, projectId: 'p1' }, { ...form.lines[1]!, projectId: '' }];
+    const lines = invoiceRequest(form, 'ap', parties, 'USD', null).lines;
+    expect(lines[0]).toMatchObject({ projectId: 'p1' });
+    expect(lines[1]).not.toHaveProperty('projectId');
+    const detail = { lines: [{ lineNumber: 1, description: null, quantity: '1', unitPrice: '5', taxAmount: '0', lineTotal: '5', accountId: 'rev', projectId: 'p1' }] };
+    expect(invoiceEditForm({ ...detail } as never).lines[0]!.projectId).toBe('p1');
+  });
+
   it('builds the request with the stated rate, and the recorded rate id only when left as offered', () => {
     const offered = { rate: '1.08', rateId: 'rate-1', recordedRate: '1.08' };
     const body = invoiceRequest(filled({ rate: offered }), 'ar', parties, 'USD', 'key-1');

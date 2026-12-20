@@ -81,7 +81,9 @@ export type InvoiceDetail = Invoice & {
     /** A supplier invoice line matched to a goods receipt. */
     goodsReceiptId?: string; goodsReceiptNumber?: string | null;
     /** A customer invoice line billing a sales order line. */
-    salesOrderLineId?: string; salesOrderNumber?: string | null }>;
+    salesOrderLineId?: string; salesOrderNumber?: string | null;
+    /** The project the line is income or cost of. */
+    projectId?: string }>;
   /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
   /** A customer invoice made from a recurring invoice: which, and for which date. */
   recurringInvoice?: { id: string; code: string; name: string; date: string };
@@ -390,6 +392,8 @@ export function rateProblem(field: RateField, currency: string, baseCurrency: st
  */
 export type InvoiceLineForm = {
   description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string; salesOrderLineId?: string;
+  /** The project the line is income or cost of ('' or left out for none). */
+  projectId?: string;
 };
 export type InvoiceForm = {
   partyId: string;
@@ -516,6 +520,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       accountId: l.accountId,
       goodsReceiptId: l.goodsReceiptId ?? '',
       ...(l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
+      ...(l.projectId ? { projectId: l.projectId } : {}),
     })),
   };
 }
@@ -546,6 +551,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
       ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
+      ...(l.projectId ? { projectId: l.projectId } : {}),
     })),
     ...statedRate(form.rate, form.currency, baseCurrency),
   };
