@@ -42,9 +42,9 @@ export const MAX_ATTEMPTS = 5;
  * whoever sent it, so it is cancelled if they leave before it goes), a payment
  * advice to a supplier (ar-ap-cash/payment-runs.ts, likewise).
  */
-export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation', 'payment_reminder', 'payment_advice', 'customer_invoice', 'customer_statement', 'customer_receipt'];
-/** Kinds whose text holds a secret (a link to set a password): it is blanked once the email is sent or given up on. */
-export const SECRET_EMAIL_KINDS = ['password_reset', 'user_invitation'];
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation', 'payment_reminder', 'payment_advice', 'customer_invoice', 'customer_statement', 'customer_receipt', 'email_confirmation'];
+/** Kinds whose text holds a secret (a link to set a password or confirm an address): it is blanked once the email is sent or given up on. */
+export const SECRET_EMAIL_KINDS = ['password_reset', 'user_invitation', 'email_confirmation'];
 const BLANKED = '[removed once sent]';
 /** Minutes to wait after the nth failed attempt. */
 const RETRY_MINUTES = [5, 15, 60, 240];

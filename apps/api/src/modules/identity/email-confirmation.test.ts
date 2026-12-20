@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { PASSWORD, TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { PASSWORD, TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { CONFIRM_LINK_INVALID, MAX_PER_HOUR, confirmLink, confirmationEmail } from './email-confirmation.js';
 import { requestPasswordReset } from './password-reset-link.js';
 
@@ -129,5 +129,17 @@ describe.skipIf(!integrationEnabled)('confirming an email address', () => {
     const reset = /#token=([A-Za-z0-9_-]+)/.exec(row.body_text)![1]!;
     expect((await call(app, 'POST', '/password/reset', { body: { token: reset, newPassword: 'Brand-new-password-9' } })).status).toBe(200);
     expect((await data.owner.query('SELECT email_verified FROM "user" WHERE id = $1', [user.id])).rows[0].email_verified).toBe(true);
+  });
+
+  it('is delivered, not cancelled, and the link is blanked once it is sent', async () => {
+    const user = await data.user('confirm-sent', { tenant: T, role: 'cashier' });
+    const token = (await login(app, user.email)).accessToken;
+    expect((await ask(token)).status).toBe(202);
+    const delivered = await deliverTenantEmails(app, data.owner, T.tenantId);
+    expect(delivered.sentTo).toContain(user.email);
+    const row = (await data.owner.query(
+      `SELECT status, body_text FROM email_message WHERE user_id = $1 AND kind = 'email_confirmation'`, [user.id]
+    )).rows[0];
+    expect(row).toEqual({ status: 'SENT', body_text: '[removed once sent]' });
   });
 });
