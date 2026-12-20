@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { translate } from './i18n';
-import { getDueReminders, letterKey, levelKey, parseMinDays, readReminderId, recordReminder, reminderPrintHref } from './payment-reminders';
+import { emailReminder, emailState, emailStatusKey, getDueReminders, letterKey, levelKey, parseMinDays, readReminderId, recordReminder, reminderPrintHref } from './payment-reminders';
 
 describe('payment reminders', () => {
   it('names each level and its letter, in both languages', () => {
@@ -31,5 +31,30 @@ describe('payment reminders', () => {
     const [url, init] = post.mock.calls[0] as unknown as [string, { method: string; body: string }];
     expect(url).toBe('/api/v1/entities/e1/payment-reminders');
     expect([init.method, JSON.parse(init.body)]).toEqual(['POST', { customerId: 'c1', asOf: '2026-12-20', minDays: 10 }]);
+  });
+});
+
+describe('emailing a reminder', () => {
+  const reminder = (email: string | null, sent: { status: string } | null = null) => ({
+    id: 'r1', date: '2026-12-20', level: 1, invoices: [], totals: [], createdBy: { id: 'u', name: 'U' }, createdAt: '2026-12-20T10:00:00Z',
+    customer: { id: 'c', code: 'C', name: 'C', nameAr: null, email, phone: null, taxId: null },
+    email: sent ? { to: 'c@x.test', at: '2026-12-20T10:00:00Z', by: { id: 'u', name: 'U' }, language: 'en' as const, status: sent.status } : null,
+  });
+
+  it('says whether it can go now', () => {
+    expect(emailState(reminder('c@x.test'))).toBe('ready');
+    expect(emailState(reminder(' '))).toBe('noAddress');
+    expect(emailState(reminder('c@x.test', { status: 'PENDING' }))).toBe('emailed');
+    expect(emailState(reminder('c@x.test', { status: 'SENT' }))).toBe('emailed');
+    expect(emailState(reminder('c@x.test', { status: 'FAILED' }))).toBe('ready');
+    expect(emailState(reminder(null, { status: 'CANCELLED' }))).toBe('noAddress');
+    expect(['SENT', 'PENDING', 'FAILED', 'CANCELLED', null].map((x) => translate('en', emailStatusKey(x))))
+      .toEqual(['sent', 'waiting to go', 'could not be sent, you may send it again', 'cancelled, you may send it again', 'cancelled, you may send it again']);
+  });
+
+  it('asks the API to send it in the language chosen', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(reminder('c@x.test', { status: 'PENDING' })), { status: 200 }));
+    await emailReminder('tok', 'e1', 'r1', 'ar', fetcher as unknown as typeof fetch);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/payment-reminders/r1/email', expect.objectContaining({ method: 'POST', body: JSON.stringify({ language: 'ar' }) }));
   });
 });

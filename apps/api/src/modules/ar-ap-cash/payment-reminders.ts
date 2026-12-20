@@ -6,12 +6,14 @@ import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { reminderEmail } from './reminder-email.js';
 
 /**
  * Payment reminders: the customers with posted invoices past due by at least
  * some days, and a recorded reminder letter per customer (first, second, final
  * notice) that keeps the overdue invoices as they stood, so it prints the same
- * later. Nothing is sent from here: the letter is printed or saved as a PDF.
+ * later. The letter is printed or saved as a PDF, or emailed once to the
+ * customer's address through the email outbox (reminder-email.ts).
  */
 
 export const SEND_PERMISSION = 'ar.reminder.send';
@@ -51,10 +53,18 @@ const DueSchema = z.object({
   })),
 });
 
+const Person = z.object({ id: z.guid(), name: z.string() });
+const EmailSent = z.object({
+  to: z.string(), at: z.string(), by: Person, language: z.enum(['en', 'ar']),
+  /** The outbox's: PENDING (queued), SENT, FAILED or CANCELLED (may be sent again); null if the outbox row is gone. */
+  status: z.string().nullable(),
+});
 const ReminderSchema = z.object({
   id: z.guid(), date: z.string(), level: z.number().int(), customer: Customer, invoices: z.array(Invoice), totals: Totals,
-  createdBy: z.object({ id: z.guid(), name: z.string() }), createdAt: z.string(),
+  createdBy: Person, createdAt: z.string(),
+  email: EmailSent.nullable(),
 });
+const EmailBody = z.object({ language: z.enum(['en', 'ar']).default('en') });
 
 type InvoiceOut = z.infer<typeof Invoice>;
 type CustomerOut = z.infer<typeof Customer>;
@@ -65,6 +75,8 @@ interface OverdueRow {
 }
 interface ReminderRow {
   id: string; reminder_date: string; level: number; invoices: InvoiceOut[]; created_by: string; created_name: string; created_at: Date | string;
+  emailed_to: string | null; emailed_at: Date | string | null; emailed_by: string | null; emailed_name: string | null; email_language: 'en' | 'ar' | null;
+  email_status: string | null;
   customer_id: string; code: string; name: string; name_ar: string | null; email: string | null; phone: string | null; tax_id: string | null;
 }
 interface LastRow { customer_id: string; id: string; reminder_date: string; level: number; still_open: boolean }
@@ -98,13 +110,24 @@ const invoiceOut = (r: OverdueRow): InvoiceOut => ({
 const NAME = `COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email)`;
 const SELECT_REMINDER = `
   SELECT r.id, r.reminder_date::text AS reminder_date, r.level, r.invoices, r.created_by, r.created_at, ${NAME} AS created_name,
-         c.id AS customer_id, c.code, c.name, c.name_ar, c.email, c.phone, c.tax_id
-  FROM ar_payment_reminder r JOIN customer c ON c.id = r.customer_id JOIN "user" u ON u.id = r.created_by`;
+         c.id AS customer_id, c.code, c.name, c.name_ar, c.email, c.phone, c.tax_id,
+         r.emailed_to, r.emailed_at, r.emailed_by, r.email_language, em.status AS email_status,
+         COALESCE(NULLIF(trim(concat_ws(' ', eu.profile->>'firstName', eu.profile->>'lastName')), ''), eu.email) AS emailed_name
+  FROM ar_payment_reminder r JOIN customer c ON c.id = r.customer_id JOIN "user" u ON u.id = r.created_by
+  LEFT JOIN email_message em ON em.id = r.email_message_id
+  LEFT JOIN "user" eu ON eu.id = r.emailed_by`;
 
+const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : String(v));
 const reminderOut = (r: ReminderRow) => ({
   id: r.id, date: r.reminder_date, level: r.level, customer: customerOf(r), invoices: r.invoices, totals: totalsByCurrency(r.invoices),
-  createdBy: { id: r.created_by, name: r.created_name }, createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+  createdBy: { id: r.created_by, name: r.created_name }, createdAt: iso(r.created_at),
+  email: r.emailed_to && r.emailed_at && r.emailed_by
+    ? { to: r.emailed_to, at: iso(r.emailed_at), by: { id: r.emailed_by, name: r.emailed_name ?? '' }, language: r.email_language ?? 'en' as const, status: r.email_status }
+    : null,
 });
+
+/** An email still on its way or delivered: the reminder is not emailed again. */
+export const EMAIL_STANDS = ['PENDING', 'SENT'];
 
 /** Each customer's last reminder on or before a date, and whether any invoice in it is still open. */
 async function lastReminders(pg: FastifyInstance['pg'], entityId: string, asOf: string, customerIds: string[]): Promise<Map<string, LastRow>> {
@@ -217,5 +240,44 @@ export async function paymentReminderRoutes(app: FastifyInstance) {
     }
     reply.code(outcome.created ? 201 : 200);
     return reminderOut((await readOne(entityId, outcome.id))!);
+  });
+
+  /**
+   * Emails a recorded reminder to the customer's address (no other), in English
+   * or Arabic. Once only, unless that email failed or was cancelled.
+   */
+  fastify.post(`${base}/:id/email`, {
+    schema: { params: ItemParams, body: EmailBody, response: { 200: ReminderSchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema }, tags, security },
+    preHandler: [requireEntityContext, requirePermission(SEND_PERMISSION)],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const { tenantId, userId } = user(request);
+    const outcome = await fastify.pg.transaction(async () => {
+      await lockIdempotencyKey(fastify.pg, 'ar_payment_reminder_email', entityId, id);
+      const row = await readOne(entityId, id);
+      if (!row) return { status: 404 as const, body: refusal('payment_reminder_not_found', 'Payment reminder not found') };
+      if (row.emailed_to && row.email_status && EMAIL_STANDS.includes(row.email_status)) {
+        return { status: 409 as const, body: refusal('payment_reminder_emailed', `This reminder was already emailed to ${row.emailed_to}`, { email: row.emailed_to }) };
+      }
+      const to = row.email?.trim();
+      if (!to) return { status: 400 as const, body: refusal('customer_no_email', `${row.name} has no email address: add one on the customer first`, { name: row.name }) };
+      const seller = (await fastify.pg.query("SELECT COALESCE(NULLIF(legal_name, ''), name) AS name FROM legal_entity WHERE id = $1", [entityId])).rows[0] as { name: string };
+      const out = reminderOut(row);
+      const email = reminderEmail({
+        language: request.body.language, level: row.level, date: row.reminder_date, seller: seller.name,
+        customer: { code: row.code, name: row.name, nameAr: row.name_ar }, invoices: out.invoices, totals: out.totals,
+      });
+      const message = await fastify.pg.query(
+        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'payment_reminder', $3, $4, $5) RETURNING id`,
+        [tenantId, userId, to, email.subject, email.text]
+      );
+      await fastify.pg.query(
+        'UPDATE ar_payment_reminder SET email_message_id = $2, emailed_to = $3, emailed_at = now(), emailed_by = $4, email_language = $5 WHERE id = $1',
+        [id, message.rows[0].id, to, userId, request.body.language]
+      );
+      return null;
+    });
+    if (outcome) return reply.code(outcome.status).send(outcome.body);
+    return reminderOut((await readOne(entityId, id))!);
   });
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Mail, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -8,16 +8,36 @@ import { useSession } from './SessionProvider';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { loadSeller, type PrintSeller } from '../lib/invoice-print';
-import { getReminder, letterKey, levelKey, readReminderId, type Reminder } from '../lib/payment-reminders';
+import { can } from '../lib/access';
+import { emailReminder, emailState, emailStatusKey, getReminder, letterKey, levelKey, readReminderId, type Reminder } from '../lib/payment-reminders';
 
 /** A recorded payment reminder as a letter: print it, or save it as a PDF from the print dialog. */
 export function ReminderLetter() {
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
   const { locale, t } = useLocale();
   const [id, setId] = useState<string | null | undefined>(undefined);
   const [reminder, setReminder] = useState<Reminder | null>(null);
   const [seller, setSeller] = useState<PrintSeller | null>(null);
   const [error, setError] = useState('');
+  const [language, setLanguage] = useState<'en' | 'ar' | null>(null);
+  const [mailing, setMailing] = useState(false);
+  const [mailMessage, setMailMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const maySend = can(access, 'sendReminders');
+
+  async function sendEmail(r: Reminder) {
+    if (!token || !entityId) return;
+    setMailing(true);
+    setMailMessage(null);
+    try {
+      const updated = await emailReminder(token, entityId, r.id, language ?? locale);
+      setReminder(updated);
+      setMailMessage({ ok: true, text: t('rem.mail.queued', { email: updated.email?.to ?? '' }) });
+    } catch (e) {
+      setMailMessage({ ok: false, text: errorText(e, t, t('rem.mail.failedSend')) });
+    } finally {
+      setMailing(false);
+    }
+  }
 
   useEffect(() => { setId(readReminderId(globalThis.location.search)); }, []);
 
@@ -43,6 +63,30 @@ export function ReminderLetter() {
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
       </div>
+
+      {reminder && maySend && (
+        <div className="print-toolbar no-print mail-bar">
+          {emailState(reminder) === 'ready' && (
+            <>
+              <label className="check-label" htmlFor="rem-mail-language">{t('rem.mail.language')}</label>
+              <select id="rem-mail-language" value={language ?? locale} onChange={(e) => setLanguage(e.target.value as 'en' | 'ar')}>
+                <option value="en">English</option>
+                <option value="ar">العربية</option>
+              </select>
+              <button className="button secondary" type="button" disabled={mailing} onClick={() => void sendEmail(reminder)}>
+                <Mail size={16} aria-hidden="true" /> {t('rem.mail.send', { email: reminder.customer.email ?? '' })}
+              </button>
+            </>
+          )}
+          {emailState(reminder) === 'noAddress' && <p className="muted">{t('rem.mail.noAddress')}</p>}
+          {reminder.email && (
+            <p className="muted" role="status">
+              {t('rem.mail.state', { email: reminder.email.to, date: reminder.email.at.slice(0, 10), name: reminder.email.by.name, status: t(emailStatusKey(reminder.email.status)) })}
+            </p>
+          )}
+          {mailMessage && <p className={mailMessage.ok ? 'success' : 'error'} role={mailMessage.ok ? 'status' : 'alert'}>{mailMessage.text}</p>}
+        </div>
+      )}
 
       {id === null && <p className="muted">{t('rem.noReminder')}</p>}
       {error && <p className="error" role="alert">{error}</p>}

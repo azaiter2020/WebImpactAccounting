@@ -37,9 +37,11 @@ export const MAX_ATTEMPTS = 5;
 /**
  * Kinds of email that are not about an in-app notification (so having none is
  * no reason to cancel them): a scheduled report run (report-schedules.ts), a
- * password reset link or an invitation (identity/password-reset-link.ts).
+ * password reset link or an invitation (identity/password-reset-link.ts), a
+ * payment reminder to a customer (ar-ap-cash/payment-reminders.ts: user_id is
+ * whoever sent it, so it is cancelled if they leave before it goes).
  */
-export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation'];
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation', 'payment_reminder'];
 /** Kinds whose text holds a secret (a link to set a password): it is blanked once the email is sent or given up on. */
 export const SECRET_EMAIL_KINDS = ['password_reset', 'user_invitation'];
 const BLANKED = '[removed once sent]';

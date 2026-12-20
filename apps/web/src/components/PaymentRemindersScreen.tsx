@@ -15,7 +15,7 @@ import { formatAmount } from '../lib/amounts';
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 import {
-  getDueReminders, levelKey, listReminders, parseMinDays, recordReminder, reminderPrintHref,
+  emailStatusKey, getDueReminders, levelKey, listReminders, parseMinDays, recordReminder, reminderPrintHref,
   type CurrencyTotal, type DueList, type Reminder,
 } from '../lib/payment-reminders';
 
@@ -165,7 +165,10 @@ export function PaymentRemindersScreen() {
                       <td><bdi>{r.customer.code}</bdi> {name(r.customer)}</td>
                       <td>{level(r.level)}</td>
                       <td className="number nowrap"><bdi dir="ltr">{totals(r.totals)}</bdi></td>
-                      <td>{r.createdBy.name}</td>
+                      <td>
+                        {r.createdBy.name}
+                        {r.email && <div><span className={r.email.status === 'FAILED' || r.email.status === 'CANCELLED' ? 'tag warn' : 'tag'}>{t('rem.mail.tag', { status: t(emailStatusKey(r.email.status)) })}</span></div>}
+                      </td>
                       <td className="row-actions">
                         <Link className="button secondary" href={reminderPrintHref(r.id)} target="_blank"><Printer size={16} aria-hidden="true" /> {t('rem.print')}</Link>
                       </td>

@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { nextLevel, totalsByCurrency } from './payment-reminders.js';
+import { amount, reminderEmail } from './reminder-email.js';
+import { deliverPendingEmails } from '../../services/email.js';
 
 describe('reminder levels', () => {
   it('goes up while the last reminder still has an open invoice, to a final notice, and starts again once it is paid', () => {
@@ -15,6 +17,30 @@ describe('reminder levels', () => {
   it('adds what is open per currency', () => {
     expect(totalsByCurrency([{ currency: 'USD', open: '10.5' }, { currency: 'EUR', open: '3' }, { currency: 'USD', open: '0.5' }]))
       .toEqual([{ currency: 'USD', amount: '11.0000' }, { currency: 'EUR', amount: '3.0000' }]);
+  });
+});
+
+describe('a reminder by email', () => {
+  const input = {
+    level: 3, date: '2027-01-03', seller: 'Cedar Trading SAL', customer: { code: 'C1', name: 'Acme', nameAr: 'أكمي' },
+    invoices: [{ invoiceNumber: 'INV-1', invoiceDate: '2026-11-01', dueDate: '2026-12-01', currency: 'USD', open: '1234.5', daysOverdue: 33 }],
+    totals: [{ currency: 'USD', amount: '1234.5' }, { currency: 'EUR', amount: '10' }],
+  };
+  it('says what the printed letter says, in English or Arabic', () => {
+    const en = reminderEmail({ ...input, language: 'en' });
+    expect(en.subject).toBe('Final notice from Cedar Trading SAL');
+    expect(en.text.split('\n')).toEqual([
+      'Final notice', 'Account C1, 2027-01-03', '', 'Dear Acme,', '',
+      'Despite our earlier reminders, the invoices below remain unpaid. Please pay the amount due within seven days of this notice, or contact us without delay.', '',
+      '- INV-1, dated 2026-11-01, due 2026-12-01 (33 days late): 1,234.50 USD', '',
+      'Total due: 1,234.50 USD + 10.00 EUR', '',
+      'If you have paid in the meantime, please disregard this letter, and thank you.', '', 'Yours faithfully,', 'Cedar Trading SAL',
+    ]);
+    const ar = reminderEmail({ ...input, language: 'ar', level: 1 });
+    expect(ar.subject).toBe('تذكير بالدفع من Cedar Trading SAL');
+    expect(ar.text).toContain('السادة أكمي المحترمين،');
+    expect(ar.text).toContain('إجمالي المستحق: 1,234.50 USD + 10.00 EUR');
+    expect([amount('0'), amount('-1234567.891'), amount('5.1')]).toEqual(['0.00', '-1,234,567.89', '5.10']);
   });
 });
 
@@ -153,5 +179,49 @@ describe.skipIf(!integrationEnabled)('payment reminders', () => {
     expect(nothing.body.code).toBe('no_overdue_invoices');
     expect((await remind('C1', '2026-12-21', director)).status).toBe(403);
     expect((await call(app, 'GET', path(`payment-reminders/${randomUUID()}`), { token: clerk })).body.code).toBe('payment_reminder_not_found');
+  });
+
+  it('emails a reminder to the customer once, in the language asked, unless that email failed', async () => {
+    await invoice('C3', '2026-12-01', 75);
+    const reminder = (await remind('C3', '2026-12-22')).body;
+    expect(reminder.email).toBeNull();
+    const send = (language?: string, token = clerk, id = reminder.id) =>
+      call(app, 'POST', path(`payment-reminders/${id}/email`), { token, body: language ? { language } : {} });
+
+    expect((await send('ar', director)).status).toBe(403);
+    const sent = await send('ar');
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(sent.body.email).toMatchObject({ to: 'c3@example.test', language: 'ar', status: 'PENDING', by: { name: expect.any(String) } });
+    const message = (await data.owner.query(
+      'SELECT m.kind, m.subject, m.body_text, m.status FROM email_message m JOIN ar_payment_reminder r ON r.email_message_id = m.id WHERE r.id = $1', [reminder.id]
+    )).rows[0];
+    expect(message).toMatchObject({ kind: 'payment_reminder', status: 'PENDING', subject: expect.stringContaining('تذكير بالدفع') });
+    expect(message.body_text).toContain('السادة عميل C3 المحترمين،');
+    expect(message.body_text).toContain('75.00 USD');
+
+    const again = await send('en');
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'payment_reminder_emailed', details: { email: 'c3@example.test' } });
+
+    // It goes out (not cancelled as an email about nothing).
+    const outbox: string[] = [];
+    const result = await deliverPendingEmails(app, { name: 'test', send: async (e) => { outbox.push(e.to); } }, { tenantId: T.tenantId });
+    expect(result.cancelled).toBe(0);
+    expect(outbox).toContain('c3@example.test');
+    expect((await call(app, 'GET', path(`payment-reminders/${reminder.id}`), { token: clerk })).body.email.status).toBe('SENT');
+
+    // Once failed, it may be sent again.
+    await data.owner.query("UPDATE email_message SET status = 'FAILED' WHERE id = (SELECT email_message_id FROM ar_payment_reminder WHERE id = $1)", [reminder.id]);
+    const retried = await send();
+    expect(retried.status).toBe(200);
+    expect(retried.body.email).toMatchObject({ language: 'en', status: 'PENDING' });
+
+    // No address, no email; an unknown reminder is not found.
+    await data.owner.query('UPDATE customer SET email = NULL WHERE id = $1', [customers.C1]);
+    const c1 = (await call(app, 'GET', path(`payment-reminders?customerId=${customers.C1}`), { token: clerk })).body.reminders[0];
+    const none = await send('en', clerk, c1.id);
+    expect(none.status).toBe(400);
+    expect(none.body).toMatchObject({ code: 'customer_no_email', details: { name: 'C1' } });
+    expect((await send('en', clerk, randomUUID())).status).toBe(404);
   });
 });
