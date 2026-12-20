@@ -140,7 +140,7 @@ describe.skipIf(!integrationEnabled)('journal import', () => {
 
   it("refuses a project code the company does not have, by its line", async () => {
     const refused = await send(preparer.token, 'journal,date,description,account,debit,credit,project\nP,2026-12-01,Fees,1000,5,,NOPE\nP,2026-12-01,,3000,,5,\n', { dryRun: true });
-    expect(refused.body.problems).toEqual([expect.objectContaining({ line: 2, journal: 'P', code: 'journal_import_record', details: { kind: 'project', value: 'NOPE' } })]);
+    expect(refused.body.problems).toEqual([expect.objectContaining({ line: 2, journal: 'P', code: 'journal_import_record', details: { record: 'project', value: 'NOPE' } })]);
   });
 
   it('refuses the whole file when any journal fails the journal checks', async () => {

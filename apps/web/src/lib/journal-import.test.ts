@@ -18,6 +18,9 @@ describe('journal import', () => {
     expect(problemText(problem, en)).toBe("No account 9 in this company's chart.");
     expect(problemText(problem, ar)).toContain('9');
     expect(problemText(problem, ar)).not.toBe(problemText(problem, en));
+    const missing = { line: 3, journal: 'A', code: 'journal_import_record', message: 'No cost center X in this company', details: { record: 'cost_center', value: 'X' } };
+    expect(problemText(missing, en)).toBe('No cost centre X in this company.');
+    expect(problemText(missing, ar)).toContain('مركز التكلفة');
     expect(problemText({ ...problem, code: 'something_new' }, en)).toBe('No account 9 in this company chart');
   });
 

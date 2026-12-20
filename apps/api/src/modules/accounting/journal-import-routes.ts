@@ -86,16 +86,17 @@ function toDraft(j: ImportJournal, found: Lookups): { draft: JournalDraft } | { 
   for (const l of j.lines) {
     const accountId = found.accounts.get(l.account.toLowerCase());
     if (!accountId) { fail(l.line, 'journal_import_account', `No account ${l.account} in this company's chart`, { account: l.account }); continue; }
-    const record = (value: string, map: Lookup, kind: string): string | undefined | null => {
+    // record: the kind as the rec.* labels name it (the screen shows it in the reader's language).
+    const record = (value: string, map: Lookup, kind: 'branch' | 'department' | 'cost_center' | 'profit_center' | 'project'): string | undefined | null => {
       if (!value) return undefined;
       const id = map.get(value.toLowerCase());
-      if (!id) { fail(l.line, 'journal_import_record', `No ${kind} ${value} in this company`, { kind, value }); return null; }
+      if (!id) { fail(l.line, 'journal_import_record', `No ${kind.replace('_', ' ')} ${value} in this company`, { record: kind, value }); return null; }
       return id;
     };
     const branchId = record(l.branch, found.branches, 'branch');
     const departmentId = record(l.department, found.departments, 'department');
-    const costCenterId = record(l.costCenter, found.costCenters, 'costCenter');
-    const profitCenterId = record(l.profitCenter, found.profitCenters, 'profitCenter');
+    const costCenterId = record(l.costCenter, found.costCenters, 'cost_center');
+    const profitCenterId = record(l.profitCenter, found.profitCenters, 'profit_center');
     const projectId = record(l.project, found.projects, 'project');
     if ([branchId, departmentId, costCenterId, profitCenterId, projectId].includes(null)) continue;
     const debit = Number(l.debit) > 0;
