@@ -1,0 +1,185 @@
+/**
+ * Supplier payment runs (API: /api/v1/entities/:entityId/ap-payment-runs): someone who records
+ * supplier payments lists the invoices to pay from one cash or bank account on one date, usually
+ * those due by a date; someone else with "Release payments" releases the run, which records one
+ * posted payment per supplier (numbered <run>-1, <run>-2, ...). All are paid or none. A run in a
+ * foreign currency is released at the rate the releaser states.
+ */
+import { readApiError } from './api-error';
+import { amountString, parseAmount, scaledAmount } from './amounts';
+import { translate, type Locale } from './i18n';
+
+export type RunStatus = 'DRAFT' | 'RELEASED' | 'CANCELLED';
+type Person = { id: string; name: string };
+type Supplier = { id: string; code: string; name: string };
+
+export type PaymentRun = {
+  id: string; runNumber: string; paymentDate: string; dueBy: string | null;
+  cashAccount: { id: string; code: string; name: string };
+  currency: string; paymentMethod: string; note: string | null; status: RunStatus;
+  total: string; invoiceCount: number; supplierCount: number;
+  preparedBy: Person; updatedBy: Person | null; releasedBy: Person | null; cancelledBy: Person | null;
+  createdAt: string; releasedAt: string | null; cancelledAt: string | null;
+  exchangeRate: string | null; version: number;
+};
+
+export type RunLine = {
+  invoiceId: string; invoiceNumber: string; invoiceDate: string; dueDate: string; supplier: Supplier;
+  amount: string; open: string; invoiceStatus: string; payment: { id: string; number: string } | null;
+};
+
+export type PaymentRunDetail = PaymentRun & { lines: RunLine[] };
+
+export type ProposedInvoice = {
+  invoiceId: string; invoiceNumber: string; invoiceDate: string; dueDate: string; supplier: Supplier; total: string; open: string;
+};
+export type Proposal = { currency: string; invoices: ProposedInvoice[]; inOtherRuns: number };
+
+type Fetch = typeof fetch;
+const headers = (token: string, json = false): Record<string, string> => ({
+  ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}),
+});
+const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/ap-payment-runs`;
+
+async function send<T>(fetcher: Fetch, url: string, init: NonNullable<Parameters<Fetch>[1]>, fallback: string): Promise<T> {
+  const response = await fetcher(url, { cache: 'no-store', ...init });
+  if (!response.ok) throw await readApiError(response, fallback);
+  return response.json() as Promise<T>;
+}
+
+export const listPaymentRuns = async (token: string, entityId: string, fetcher: Fetch = fetch) =>
+  (await send<{ runs: PaymentRun[] }>(fetcher, base(entityId), { headers: headers(token) }, 'Unable to load the payment runs')).runs;
+
+export const getPaymentRun = (token: string, entityId: string, id: string, fetcher: Fetch = fetch) =>
+  send<PaymentRunDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}`, { headers: headers(token) }, 'Unable to load the payment run');
+
+export const getProposal = (token: string, entityId: string, cashAccountId: string, dueBy: string, fetcher: Fetch = fetch) =>
+  send<Proposal>(fetcher, `${base(entityId)}/proposal?cashAccountId=${encodeURIComponent(cashAccountId)}&dueBy=${encodeURIComponent(dueBy)}`, { headers: headers(token) },
+    'Unable to load the invoices due');
+
+export type RunRequest = {
+  runNumber: string; paymentDate: string; dueBy: string; cashAccountId: string; paymentMethod: string; note?: string;
+  lines: Array<{ invoiceId: string; amount: string }>; idempotencyKey: string;
+};
+
+export const createPaymentRun = (token: string, entityId: string, body: RunRequest, fetcher: Fetch = fetch) =>
+  send<PaymentRunDetail>(fetcher, base(entityId), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) }, 'Unable to save the payment run');
+
+/** Changes a draft run: its date, method, note or the amounts to pay (a line left out is dropped). */
+export const updatePaymentRun = (
+  token: string, entityId: string, run: PaymentRun,
+  change: { paymentDate?: string; paymentMethod?: string; note?: string | null; lines?: Array<{ invoiceId: string; amount: string }> },
+  fetcher: Fetch = fetch,
+) => send<PaymentRunDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(run.id)}`,
+  { method: 'PATCH', headers: headers(token, true), body: JSON.stringify({ expectedVersion: run.version, ...change }) }, 'Unable to save the payment run');
+
+export const releasePaymentRun = (token: string, entityId: string, run: PaymentRun, rate: { exchangeRate?: string; exchangeRateId?: string }, fetcher: Fetch = fetch) =>
+  send<PaymentRunDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(run.id)}/release`,
+    { method: 'POST', headers: headers(token, true), body: JSON.stringify({ expectedVersion: run.version, ...rate }) }, 'Unable to release the payment run');
+
+export const cancelPaymentRun = (token: string, entityId: string, run: PaymentRun, fetcher: Fetch = fetch) =>
+  send<PaymentRunDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(run.id)}/cancel`,
+    { method: 'POST', headers: headers(token, true), body: JSON.stringify({ expectedVersion: run.version }) }, 'Unable to cancel the payment run');
+
+// ---------- The new-run form ----------
+
+export type RunForm = {
+  runNumber: string; paymentDate: string; dueBy: string; cashAccountId: string; paymentMethod: string; note: string;
+  /** Amount to pay per invoice id, as typed; an invoice not here (or blank) is not paid. */
+  picks: Record<string, string>;
+};
+
+export const newRunForm = (today: string): RunForm => ({
+  runNumber: `PR-${today}`, paymentDate: today, dueBy: today, cashAccountId: '', paymentMethod: 'BANK_TRANSFER', note: '', picks: {},
+});
+
+/** Every proposed invoice picked, for what is open on it. */
+export const pickAll = (invoices: ProposedInvoice[]): Record<string, string> =>
+  Object.fromEntries(invoices.map((i) => [i.invoiceId, amountString(scaledAmount(i.open))]));
+
+/** The picked invoices with a positive amount, in the proposal's order. */
+export function pickedLines(form: RunForm, invoices: ProposedInvoice[]): Array<{ invoiceId: string; amount: string }> {
+  return invoices
+    .map((i) => ({ invoiceId: i.invoiceId, amount: parseAmount(form.picks[i.invoiceId] ?? '') }))
+    .filter((l): l is { invoiceId: string; amount: bigint } => l.amount !== null && l.amount > BigInt(0))
+    .map((l) => ({ invoiceId: l.invoiceId, amount: amountString(l.amount) }));
+}
+
+/** The total picked and how many suppliers it pays. */
+export function pickedTotals(form: RunForm, invoices: ProposedInvoice[]): { total: string; invoices: number; suppliers: number } {
+  const lines = pickedLines(form, invoices);
+  const supplierOf = new Map(invoices.map((i) => [i.invoiceId, i.supplier.id]));
+  return {
+    total: amountString(lines.reduce((sum, l) => sum + scaledAmount(l.amount), BigInt(0))),
+    invoices: lines.length,
+    suppliers: new Set(lines.map((l) => supplierOf.get(l.invoiceId))).size,
+  };
+}
+
+/** What stops the run being saved, in words; null when it can be. */
+export function runFormProblem(form: RunForm, invoices: ProposedInvoice[] | null, locale: Locale = 'en'): string | null {
+  const tr = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) => translate(locale, key, values);
+  if (!form.runNumber.trim()) return tr('prun.problem.number');
+  if (!form.cashAccountId) return tr('prun.problem.account');
+  if (!form.paymentDate) return tr('prun.problem.date');
+  if (!invoices) return tr('prun.problem.list');
+  for (const invoice of invoices) {
+    const typed = (form.picks[invoice.invoiceId] ?? '').trim();
+    if (!typed) continue;
+    const amount = parseAmount(typed);
+    if (amount === null || amount < BigInt(0)) return tr('prun.problem.amount', { invoice: invoice.invoiceNumber });
+    if (amount > scaledAmount(invoice.open)) return tr('prun.problem.overOpen', { invoice: invoice.invoiceNumber });
+  }
+  if (pickedLines(form, invoices).length === 0) return tr('prun.problem.none');
+  return null;
+}
+
+export function runRequest(form: RunForm, invoices: ProposedInvoice[], idempotencyKey: string): RunRequest {
+  return {
+    runNumber: form.runNumber.trim(), paymentDate: form.paymentDate, dueBy: form.dueBy, cashAccountId: form.cashAccountId,
+    paymentMethod: form.paymentMethod, ...(form.note.trim() ? { note: form.note.trim() } : {}),
+    lines: pickedLines(form, invoices), idempotencyKey,
+  };
+}
+
+// ---------- A run's view ----------
+
+/** The run's lines by supplier, each with its total: one payment per supplier when released. */
+export function bySupplier(lines: RunLine[]): Array<{ supplier: Supplier; lines: RunLine[]; total: string; payment: RunLine['payment'] }> {
+  const groups = new Map<string, { supplier: Supplier; lines: RunLine[] }>();
+  for (const line of lines) {
+    const group = groups.get(line.supplier.id) ?? { supplier: line.supplier, lines: [] };
+    group.lines.push(line);
+    groups.set(line.supplier.id, group);
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    total: amountString(g.lines.reduce((sum, l) => sum + scaledAmount(l.amount), BigInt(0))),
+    payment: g.lines[0]?.payment ?? null,
+  }));
+}
+
+export type RunAction = 'release' | 'cancel';
+
+/**
+ * What the signed-in user may do with a run, and why release is held back when it is
+ * (the preparer or last editor never releases; the API refuses it too).
+ */
+export function runActions(run: PaymentRun, userId: string | null, mayPrepare: boolean, mayRelease: boolean): { actions: RunAction[]; releaseBlocked: 'own' | 'edited' | null } {
+  if (run.status !== 'DRAFT') return { actions: [], releaseBlocked: null };
+  const actions: RunAction[] = [];
+  let releaseBlocked: 'own' | 'edited' | null = null;
+  if (mayRelease) {
+    if (userId && run.preparedBy.id === userId) releaseBlocked = 'own';
+    else if (userId && run.updatedBy?.id === userId) releaseBlocked = 'edited';
+    else actions.push('release');
+  }
+  if (mayPrepare || mayRelease) actions.push('cancel');
+  return { actions, releaseBlocked };
+}
+
+/** Days past due on a date (0 when not yet due). */
+export function daysOverdue(dueDate: string, on: string): number {
+  const days = Math.round((Date.parse(`${on}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) / 86_400_000);
+  return Number.isFinite(days) && days > 0 ? days : 0;
+}

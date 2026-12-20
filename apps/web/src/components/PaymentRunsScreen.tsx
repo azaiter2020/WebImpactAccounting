@@ -1,0 +1,383 @@
+'use client';
+
+import { ListChecks, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { EmptyState } from './EmptyState';
+import { useLocale } from './LocaleProvider';
+import { PageHeader } from './PageHeader';
+import { RateField } from './RateField';
+import { Sidebar } from './Sidebar';
+import { useSession } from './SessionProvider';
+import { SessionNotice } from './SessionNotice';
+import { errorText } from '../lib/api-error';
+import { can, canOpen } from '../lib/access';
+import { formatAmount } from '../lib/amounts';
+import { PAYMENT_METHODS, listCashAccounts, noRate, paymentMethodLabel, rateProblem, statedRate, type CashAccount, type RateField as Rate } from '../lib/ar-ap';
+import type { MessageKey } from '../lib/i18n';
+import {
+  bySupplier, cancelPaymentRun, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, pickAll, pickedTotals,
+  releasePaymentRun, runActions, runFormProblem, runRequest,
+  type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
+} from '../lib/payment-runs';
+import { localToday } from '../lib/periods';
+import { listEntities } from '../lib/session';
+
+const STATUS_TONE: Record<RunStatus, string> = { DRAFT: 'tone-warning', RELEASED: 'tone-success', CANCELLED: 'tone-neutral' };
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `run-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Supplier payment runs: list the invoices due, have someone else release them as one payment per supplier. */
+export function PaymentRunsScreen() {
+  const { token, entityId, access, session } = useSession();
+  const { locale, t } = useLocale();
+  const userId = session?.user?.id ?? null;
+  const mayPrepare = can(access, 'createPayment');
+  const mayRelease = can(access, 'releasePayments');
+  const [list, setList] = useState<PaymentRun[] | null>(null);
+  const [selected, setSelected] = useState<PaymentRunDetail | null>(null);
+  const [form, setForm] = useState<RunForm | null>(null);
+  const [formKey, setFormKey] = useState(newKey);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [cashAccounts, setCashAccounts] = useState<CashAccount[] | null>(null);
+  const [baseCurrency, setBaseCurrency] = useState<string | null>(null);
+  const [rate, setRate] = useState<Rate>(noRate);
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!entityId) return;
+    setList(await listPaymentRuns(token, entityId));
+  }, [token, entityId]);
+
+  useEffect(() => {
+    if (!entityId || !canOpen('/ap/payment-runs', access)) return;
+    reload().catch((e: unknown) => setError(errorText(e, t, t('prun.loadFailed'))));
+    listEntities(token).then((all) => setBaseCurrency(all.find((e) => e.id === entityId)?.baseCurrency ?? null), () => { /* Rates then stay hidden. */ });
+  }, [entityId, access, token, reload, t]);
+
+  // A run named in the address (from a payment or a link) opens on load.
+  useEffect(() => {
+    const id = new URL(globalThis.location.href).searchParams.get('id');
+    if (!entityId || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+    getPaymentRun(token, entityId, id).then(setSelected, () => { /* Then the list shows. */ });
+  }, [entityId, token]);
+
+  async function open(id: string) {
+    setError('');
+    setNotice('');
+    setForm(null);
+    setRate(noRate());
+    try {
+      setSelected(await getPaymentRun(token, entityId, id));
+    } catch (e) {
+      setError(errorText(e, t, t('prun.loadFailed')));
+    }
+  }
+
+  async function startNew() {
+    setError('');
+    setNotice('');
+    setSelected(null);
+    setProposal(null);
+    setSubmitted(false);
+    try {
+      const accounts = cashAccounts ?? await listCashAccounts(token, entityId);
+      setCashAccounts(accounts);
+      const active = accounts.filter((a) => a.isActive);
+      setForm({ ...newRunForm(localToday(new Date())), cashAccountId: active.length === 1 ? active[0]!.id : '' });
+      setFormKey(newKey());
+    } catch (e) {
+      setError(errorText(e, t, t('prun.loadFailed')));
+    }
+  }
+
+  async function loadProposal(f: RunForm) {
+    if (!f.cashAccountId || !f.dueBy) return;
+    setError('');
+    try {
+      const found = await getProposal(token, entityId, f.cashAccountId, f.dueBy);
+      setProposal(found);
+      setForm({ ...f, picks: pickAll(found.invoices) });
+    } catch (e) {
+      setError(errorText(e, t, t('prun.proposalFailed')));
+    }
+  }
+
+  const problem = form ? runFormProblem(form, proposal?.invoices ?? null, locale) : null;
+
+  async function save() {
+    setSubmitted(true);
+    if (!form || !proposal || problem) return;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await createPaymentRun(token, entityId, runRequest(form, proposal.invoices, formKey));
+      setForm(null);
+      setProposal(null);
+      setSelected(saved);
+      setNotice(t('prun.saved', { number: saved.runNumber }));
+      await reload();
+    } catch (e) {
+      setError(errorText(e, t, t('prun.saveFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const foreign = selected && baseCurrency ? selected.currency !== baseCurrency : false;
+  const rateIssue = selected && baseCurrency ? rateProblem(rate, selected.currency, baseCurrency, true, locale) : null;
+
+  async function act(run: PaymentRunDetail, which: 'release' | 'cancel') {
+    if (which === 'release' && rateIssue) { setError(rateIssue); return; }
+    const question = which === 'release'
+      ? t('prun.confirmRelease', { number: run.runNumber, total: formatAmount(run.total), currency: run.currency, suppliers: run.supplierCount })
+      : t('prun.confirmCancel', { number: run.runNumber });
+    if (!globalThis.confirm(question)) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const after = which === 'release'
+        ? await releasePaymentRun(token, entityId, run, baseCurrency ? statedRate(rate, run.currency, baseCurrency) : {})
+        : await cancelPaymentRun(token, entityId, run);
+      setSelected(after);
+      setNotice(t(which === 'release' ? 'prun.released' : 'prun.cancelled', { number: run.runNumber, suppliers: after.supplierCount }));
+      await reload();
+    } catch (e) {
+      setError(errorText(e, t, t('prun.actFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const statusLabel = (s: RunStatus) => t(`prun.status.${s}` as MessageKey);
+  const newButton = mayPrepare && !form
+    ? <button className="button" type="button" disabled={!entityId} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('prun.new')}</button>
+    : undefined;
+
+  if (!canOpen('/ap/payment-runs', access)) {
+    return (
+      <div className="shell">
+        <Sidebar active="ap-payment-runs" />
+        <main className="main"><PageHeader screen="ap-payment-runs" title="Payment runs" /></main>
+      </div>
+    );
+  }
+
+  const totals = form && proposal ? pickedTotals(form, proposal.invoices) : null;
+  const edit = (change: Partial<RunForm>) => form && setForm({ ...form, ...change });
+  const today = localToday(new Date());
+  const view = selected ? runActions(selected, userId, mayPrepare, mayRelease) : null;
+
+  return (
+    <div className="shell">
+      <Sidebar active="ap-payment-runs" />
+      <main className="main">
+        <PageHeader screen="ap-payment-runs" title="Payment runs" actions={<>
+          <Link className="button secondary" href="/ap/payments">{t('prun.payments')}</Link>
+          {newButton}
+        </>} />
+        <SessionNotice />
+        {error && <p className="error" role="alert">{error}</p>}
+        {notice && <p className="success" role="status">{notice}</p>}
+
+        {form && cashAccounts && (
+          <section className="panel">
+            <h2>{t('prun.newTitle')}</h2>
+            <p className="muted">{t('prun.formIntro')}</p>
+            <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+              <div className="field">
+                <label htmlFor="prun-number">{t('prun.col.number')}</label>
+                <input id="prun-number" required maxLength={50} value={form.runNumber} onChange={(e) => edit({ runNumber: e.target.value })} />
+                <span className="muted">{t('prun.numberHint', { example: `${form.runNumber.trim() || 'PR'}-1` })}</span>
+              </div>
+              <div className="field">
+                <label htmlFor="prun-account">{t('prun.account')}</label>
+                <select id="prun-account" required value={form.cashAccountId} onChange={(e) => { setProposal(null); edit({ cashAccountId: e.target.value, picks: {} }); }}>
+                  <option value="">{t('prun.chooseAccount')}</option>
+                  {cashAccounts.filter((a) => a.isActive).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="prun-date">{t('prun.col.date')}</label>
+                <input id="prun-date" type="date" required value={form.paymentDate} onChange={(e) => edit({ paymentDate: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="prun-method">{t('prun.method')}</label>
+                <select id="prun-method" value={form.paymentMethod} onChange={(e) => edit({ paymentMethod: e.target.value })}>
+                  {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m, locale)}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="prun-due">{t('prun.dueBy')}</label>
+                <span className="inline-form">
+                  <input id="prun-due" type="date" required value={form.dueBy} onChange={(e) => { setProposal(null); edit({ dueBy: e.target.value, picks: {} }); }} />
+                  <button className="button secondary" type="button" disabled={!form.cashAccountId || !form.dueBy} onClick={() => void loadProposal(form)}>
+                    {t('prun.showDue')}
+                  </button>
+                </span>
+              </div>
+              <div className="field">
+                <label htmlFor="prun-note">{t('prun.note')}</label>
+                <input id="prun-note" maxLength={500} value={form.note} onChange={(e) => edit({ note: e.target.value })} />
+              </div>
+
+              {proposal && (
+                <div className="full-line">
+                  {proposal.inOtherRuns > 0 && <p className="muted" role="note">{t('prun.inOtherRuns', { count: proposal.inOtherRuns })}</p>}
+                  {proposal.invoices.length === 0 ? <p className="empty">{t('prun.noneDue', { date: form.dueBy, currency: proposal.currency })}</p> : (
+                    <>
+                      <div className="actions">
+                        <button className="button secondary" type="button" onClick={() => edit({ picks: pickAll(proposal.invoices) })}>{t('prun.pickAll')}</button>
+                        <button className="button secondary" type="button" onClick={() => edit({ picks: {} })}>{t('prun.pickNone')}</button>
+                      </div>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>{t('prun.col.supplier')}</th><th>{t('prun.col.invoice')}</th><th>{t('prun.col.due')}</th>
+                              <th className="number">{t('prun.col.open')}</th><th className="number">{t('prun.col.pay')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {proposal.invoices.map((i) => {
+                              const late = daysOverdue(i.dueDate, form.paymentDate || today);
+                              return (
+                                <tr key={i.invoiceId}>
+                                  <td>{i.supplier.code} {i.supplier.name}</td>
+                                  <td>{i.invoiceNumber}</td>
+                                  <td className="nowrap">{i.dueDate}{late > 0 && <span className="muted"> · {t('prun.late', { days: late })}</span>}</td>
+                                  <td className="number nowrap">{formatAmount(i.open)}</td>
+                                  <td className="number">
+                                    <input aria-label={t('prun.payOn', { invoice: i.invoiceNumber })} className="number" inputMode="decimal"
+                                      value={form.picks[i.invoiceId] ?? ''} onChange={(e) => edit({ picks: { ...form.picks, [i.invoiceId]: e.target.value } })} />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      {totals && (
+                        <p><strong>{t('prun.totals', { total: formatAmount(totals.total), currency: proposal.currency, invoices: totals.invoices, suppliers: totals.suppliers })}</strong></p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              {!proposal && <p className="muted full-line">{t('prun.pickFirst')}</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <div className="actions full-line">
+                <button className="button" type="submit" disabled={busy || !proposal}>{t('prun.save')}</button>
+                <button className="button secondary" type="button" onClick={() => { setForm(null); setProposal(null); }}>{t('prun.close')}</button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {selected && !form && view && (
+          <section className="panel run-view">
+            <div className="panel-head">
+              <h2>{t('prun.runTitle', { number: selected.runNumber })}</h2>
+              <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
+            </div>
+            <dl className="facts">
+              <div><dt>{t('prun.account')}</dt><dd>{selected.cashAccount.code} {selected.cashAccount.name}</dd></div>
+              <div><dt>{t('prun.col.date')}</dt><dd>{selected.paymentDate}</dd></div>
+              <div><dt>{t('prun.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd></div>
+              <div><dt>{t('prun.col.total')}</dt><dd className="number">{formatAmount(selected.total)} {selected.currency}</dd></div>
+              {selected.dueBy && <div><dt>{t('prun.dueBy')}</dt><dd>{selected.dueBy}</dd></div>}
+              <div><dt>{t('prun.preparedBy')}</dt><dd>{selected.preparedBy.name}</dd></div>
+              {selected.updatedBy && <div><dt>{t('prun.changedBy')}</dt><dd>{selected.updatedBy.name}</dd></div>}
+              {selected.releasedBy && <div><dt>{t('prun.releasedBy')}</dt><dd>{selected.releasedBy.name} · {selected.releasedAt?.slice(0, 10)}</dd></div>}
+              {selected.cancelledBy && <div><dt>{t('prun.cancelledBy')}</dt><dd>{selected.cancelledBy.name} · {selected.cancelledAt?.slice(0, 10)}</dd></div>}
+              {selected.status === 'RELEASED' && foreign && selected.exchangeRate && <div><dt>{t('prun.rate')}</dt><dd>{selected.exchangeRate}</dd></div>}
+              {selected.note && <div><dt>{t('prun.note')}</dt><dd>{selected.note}</dd></div>}
+            </dl>
+            {selected.status === 'DRAFT' && <p className="muted">{t('prun.releaseNote')}</p>}
+            {view.releaseBlocked && <p className="warning-text" role="note">{t(view.releaseBlocked === 'own' ? 'prun.blockedOwn' : 'prun.blockedEdited')}</p>}
+            {view.actions.includes('release') && foreign && baseCurrency && (
+              <div className="form">
+                <RateField id="prun-rate" token={token} currency={selected.currency} baseCurrency={baseCurrency} date={selected.paymentDate}
+                  value={rate} onChange={setRate} required />
+              </div>
+            )}
+            <div className="actions">
+              {view.actions.includes('release') && (
+                <button className="button" type="button" disabled={busy} onClick={() => void act(selected, 'release')}>{t('prun.release')}</button>
+              )}
+              {view.actions.includes('cancel') && (
+                <button className="button secondary" type="button" disabled={busy} onClick={() => void act(selected, 'cancel')}>{t('prun.cancel')}</button>
+              )}
+              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('prun.close')}</button>
+            </div>
+            {bySupplier(selected.lines).map((group) => (
+              <div key={group.supplier.id}>
+                <h3>
+                  {group.supplier.code} {group.supplier.name} · {formatAmount(group.total)} {selected.currency}
+                  {group.payment && <> · <Link href={`/ap/payments?id=${encodeURIComponent(group.payment.id)}`}>{group.payment.number}</Link></>}
+                </h3>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('prun.col.invoice')}</th><th>{t('prun.col.due')}</th>
+                        <th className="number">{t('prun.col.pay')}</th><th className="number">{t('prun.col.openNow')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.lines.map((l) => (
+                        <tr key={l.invoiceId}>
+                          <td><Link href={`/ap/invoices?id=${encodeURIComponent(l.invoiceId)}`}>{l.invoiceNumber}</Link></td>
+                          <td className="nowrap">{l.dueDate}</td>
+                          <td className="number nowrap">{formatAmount(l.amount)}</td>
+                          <td className="number nowrap">{formatAmount(l.open)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <section className="panel">
+          <h2>{t('prun.listTitle')} {list && <span className="tab-count">{list.length}</span>}</h2>
+          {!list && entityId && !error && <p className="empty">{t('prun.loading')}</p>}
+          {list && list.length === 0 && (
+            <EmptyState icon={ListChecks} title={t('prun.emptyTitle')} action={newButton}>{t('prun.emptyBody')}</EmptyState>
+          )}
+          {list && list.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('prun.col.number')}</th><th>{t('prun.col.date')}</th><th>{t('prun.account')}</th>
+                    <th className="number">{t('prun.col.total')}</th><th className="number">{t('prun.col.suppliers')}</th>
+                    <th>{t('prun.preparedBy')}</th><th>{t('prun.col.status')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((r) => (
+                    <tr key={r.id} className={selected?.id === r.id ? 'selected' : undefined}>
+                      <td><button className="link-button" type="button" onClick={() => void open(r.id)}>{r.runNumber}</button></td>
+                      <td className="nowrap">{r.paymentDate}</td>
+                      <td>{r.cashAccount.code}</td>
+                      <td className="number nowrap">{formatAmount(r.total)} {r.currency}</td>
+                      <td className="number">{r.supplierCount}</td>
+                      <td>{r.preparedBy.name}</td>
+                      <td><span className={`state ${STATUS_TONE[r.status]}`}>{statusLabel(r.status)}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

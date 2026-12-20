@@ -199,6 +199,7 @@ export class TestData {
         // Allocations -> invoices don't cascade either: clear receipts and payments (and their allocations) first.
         await this.owner.query('DELETE FROM bank_statement WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM ar_receipt WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        await this.owner.query('DELETE FROM ap_payment_run WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM ap_payment WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM cash_transaction WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // payroll_line -> payroll_employee does not cascade: clear the runs (and their lines) first.

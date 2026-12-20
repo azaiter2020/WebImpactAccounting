@@ -1,0 +1,225 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+
+/**
+ * Supplier payment runs: an AP clerk lists the invoices to pay, a cashier
+ * releases them as one payment per supplier. Released runs pay every invoice or
+ * none; the preparer or last editor never releases; an invoice is in one draft
+ * run at a time.
+ */
+describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let admin: string;
+  let otherAdmin: string;
+  let clerk: string;
+  let cashier: string;
+  let cashierId: string;
+  const acc: Record<string, string> = {};
+  const banks: Record<string, string> = {};
+  const suppliers: Record<string, string> = {};
+
+  const path = (p: string) => `/entities/${T.entityId}/${p}`;
+  const invoice = async (supplier: string, dueDate: string, amount: number, currency = 'USD', rate?: number) => {
+    const created = await call(app, 'POST', path('ap-invoices'), {
+      token: admin,
+      body: {
+        supplierId: suppliers[supplier], apAccountId: acc.payable, invoiceNumber: `PR-${randomUUID().slice(0, 8)}`, invoiceDate: '2026-12-01', dueDate,
+        currency, ...(rate ? { exchangeRate: rate } : {}), idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: amount, accountId: acc.expense }],
+      },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect((await call(app, 'POST', path(`ap-invoices/${created.body.id}/post`), { token: otherAdmin, body: {} })).status).toBe(200);
+    return created.body.id as string;
+  };
+  const createRun = (lines: Array<{ invoiceId: string; amount: number }>, extra: Record<string, unknown> = {}, token = clerk) =>
+    call(app, 'POST', path('ap-payment-runs'), {
+      token,
+      body: {
+        runNumber: `RUN-${randomUUID().slice(0, 6)}`, paymentDate: '2026-12-20', dueBy: '2026-12-20', cashAccountId: banks.USD,
+        paymentMethod: 'BANK_TRANSFER', lines, idempotencyKey: randomUUID(), ...extra,
+      },
+    });
+  const release = (run: { id: string; version: number }, token = cashier, extra: Record<string, unknown> = {}) =>
+    call(app, 'POST', path(`ap-payment-runs/${run.id}/release`), { token, body: { expectedVersion: run.version, ...extra } });
+  const invoiceRow = async (id: string) =>
+    (await data.owner.query('SELECT status, paid_amount::text AS paid FROM ap_invoice WHERE id = $1', [id])).rows[0];
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('payment-runs');
+    await data.currencies(T, 'EUR');
+    admin = (await login(app, (await data.user('pr-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    otherAdmin = (await login(app, (await data.user('pr-admin2', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    clerk = (await login(app, (await data.user('pr-clerk', { tenant: T, role: 'ap_clerk' })).email)).accessToken;
+    const c = await data.user('pr-cashier', { tenant: T, role: 'cashier' });
+    cashierId = c.id;
+    cashier = (await login(app, c.email)).accessToken;
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Payment runs test') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [key, code, type, normal] of [
+      ['bank', '1000', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'], ['expense', '6000', 'EXPENSE', 'DEBIT'],
+      ['fxGain', '7900', 'REVENUE', 'CREDIT'], ['fxLoss', '8900', 'EXPENSE', 'DEBIT'],
+    ] as const) {
+      acc[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
+      )).rows[0].id;
+    }
+    for (const code of ['S1', 'S2', 'S3']) {
+      suppliers[code] = (await data.owner.query(
+        `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, $3, $3, $4) RETURNING id`, [T.tenantId, T.entityId, code, acc.payable]
+      )).rows[0].id;
+    }
+    await data.owner.query(
+      `INSERT INTO fx_realized_accounts (legal_entity_id, tenant_id, gain_account_id, loss_account_id, updated_by)
+       SELECT $1, $2, $3, $4, id FROM "user" WHERE id = $5`,
+      [T.entityId, T.tenantId, acc.fxGain, acc.fxLoss, cashierId]
+    );
+    for (const currency of ['USD', 'EUR']) {
+      banks[currency] = (await call(app, 'POST', path('cash-accounts'), {
+        token: admin, body: { code: `B-${currency}`, name: currency, accountType: 'BANK', currency, glAccountId: acc.bank },
+      })).body.id;
+    }
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('proposes the open invoices due by a date in the bank account\'s currency, oldest due first', async () => {
+    const late = await invoice('S2', '2026-12-18', 70);
+    const early = await invoice('S1', '2026-12-05', 40);
+    const notDue = await invoice('S1', '2027-01-15', 10);
+    const euro = await invoice('S1', '2026-12-05', 10, 'EUR', 1.1);
+    const proposal = await call(app, 'GET', path(`ap-payment-runs/proposal?cashAccountId=${banks.USD}&dueBy=2026-12-20`), { token: clerk });
+    expect(proposal.status).toBe(200);
+    const ids = proposal.body.invoices.map((i: { invoiceId: string }) => i.invoiceId);
+    expect(proposal.body.currency).toBe('USD');
+    expect(ids.indexOf(early)).toBeLessThan(ids.indexOf(late));
+    expect(ids).not.toContain(notDue);
+    expect(ids).not.toContain(euro);
+    expect(proposal.body.invoices.find((i: { invoiceId: string }) => i.invoiceId === late)).toMatchObject({ open: '70.0000', supplier: { code: 'S2' } });
+    // Releasers do not prepare.
+    expect((await call(app, 'GET', path(`ap-payment-runs/proposal?cashAccountId=${banks.USD}&dueBy=2026-12-20`), { token: cashier })).status).toBe(403);
+  });
+
+  it('releases a run as one payment per supplier, by someone other than its preparer', async () => {
+    const a = await invoice('S1', '2026-12-10', 100);
+    const b = await invoice('S1', '2026-12-12', 50);
+    const c = await invoice('S2', '2026-12-15', 80);
+    const created = await createRun([{ invoiceId: a, amount: 100 }, { invoiceId: b, amount: 20 }, { invoiceId: c, amount: 80 }]);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const run = created.body;
+    expect(run).toMatchObject({ status: 'DRAFT', currency: 'USD', total: '200.0000', invoiceCount: 3, supplierCount: 2 });
+    // Nothing is paid yet.
+    expect(await invoiceRow(a)).toEqual({ status: 'POSTED', paid: '0.0000' });
+
+    // The clerk may not release at all; an admin who prepared may not release their own.
+    expect((await release(run, clerk)).status).toBe(403);
+    const own = await createRun([{ invoiceId: (await invoice('S3', '2026-12-10', 5)), amount: 5 }], {}, admin);
+    const refused = await release(own.body, admin);
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('sod_own_payment_run');
+
+    const released = await release(run);
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
+    expect(released.body).toMatchObject({ status: 'RELEASED', releasedBy: { id: cashierId }, exchangeRate: '1.00000000' });
+    const numbers = [...new Set(released.body.lines.map((l: { payment: { number: string } | null }) => l.payment?.number))];
+    expect(numbers).toEqual([`${run.runNumber}-1`, `${run.runNumber}-2`]);
+
+    expect(await invoiceRow(a)).toEqual({ status: 'PAID', paid: '100.0000' });
+    expect(await invoiceRow(b)).toEqual({ status: 'POSTED', paid: '20.0000' });
+    expect(await invoiceRow(c)).toEqual({ status: 'PAID', paid: '80.0000' });
+    const payments = (await data.owner.query(
+      `SELECT p.payment_number, p.amount::text AS amount, p.created_by, p.reference, h.status AS journal_status
+       FROM ap_payment p JOIN journal_header h ON h.id = p.journal_id WHERE p.payment_number LIKE $1 ORDER BY p.payment_number`,
+      [`${run.runNumber}-%`]
+    )).rows;
+    expect(payments).toEqual([
+      { payment_number: `${run.runNumber}-1`, amount: '120.0000', created_by: cashierId, reference: `Payment run ${run.runNumber}`, journal_status: 'POSTED' },
+      { payment_number: `${run.runNumber}-2`, amount: '80.0000', created_by: cashierId, reference: `Payment run ${run.runNumber}`, journal_status: 'POSTED' },
+    ]);
+
+    // Released once only.
+    const again = await release(released.body);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('payment_run_not_draft');
+    const reconciled = await call(app, 'GET', path('ar-ap-reconciliation?asOfDate=2026-12-31'), { token: admin });
+    expect(reconciled.body.ap).toMatchObject({ difference: '0.0000', unexplained: '0.0000' });
+  });
+
+  it('keeps an invoice in one draft run at a time until that run is cancelled', async () => {
+    const id = await invoice('S2', '2026-12-08', 30);
+    const first = (await createRun([{ invoiceId: id, amount: 30 }])).body;
+    const proposal = await call(app, 'GET', path(`ap-payment-runs/proposal?cashAccountId=${banks.USD}&dueBy=2026-12-20`), { token: clerk });
+    expect(proposal.body.invoices.map((i: { invoiceId: string }) => i.invoiceId)).not.toContain(id);
+    expect(proposal.body.inOtherRuns).toBeGreaterThan(0);
+
+    const second = await createRun([{ invoiceId: id, amount: 30 }]);
+    expect(second.status).toBe(409);
+    expect(second.body).toMatchObject({ code: 'invoice_in_payment_run', details: { run: first.runNumber } });
+
+    expect((await call(app, 'POST', path(`ap-payment-runs/${first.id}/cancel`), { token: clerk, body: { expectedVersion: first.version + 1 } })).body.code)
+      .toBe('payment_run_changed');
+    const cancelled = await call(app, 'POST', path(`ap-payment-runs/${first.id}/cancel`), { token: clerk, body: { expectedVersion: first.version } });
+    expect(cancelled.body.status).toBe('CANCELLED');
+    expect((await createRun([{ invoiceId: id, amount: 30 }])).status).toBe(201);
+  });
+
+  it('refuses a release by whoever last changed the run, in the API and the database', async () => {
+    const id = await invoice('S3', '2026-12-09', 25);
+    const run = (await createRun([{ invoiceId: id, amount: 25 }])).body;
+    const changed = await call(app, 'PATCH', path(`ap-payment-runs/${run.id}`), {
+      token: otherAdmin, body: { expectedVersion: run.version, lines: [{ invoiceId: id, amount: 10 }], note: 'Part only' },
+    });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body).toMatchObject({ total: '10.0000', note: 'Part only', updatedBy: { name: expect.any(String) } });
+    const refused = await release(changed.body, otherAdmin);
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('sod_edited_payment_run');
+
+    const updatedBy = (await data.owner.query('SELECT updated_by FROM ap_payment_run WHERE id = $1', [run.id])).rows[0].updated_by;
+    await expect(data.owner.query(
+      `UPDATE ap_payment_run SET status = 'RELEASED', released_by = $2, released_at = now() WHERE id = $1`, [run.id, updatedBy]
+    )).rejects.toThrow(/ap_payment_run_released_by_other/);
+    expect((await release(changed.body)).status).toBe(200);
+    expect(await invoiceRow(id)).toEqual({ status: 'POSTED', paid: '10.0000' });
+  });
+
+  it('pays all or nothing: an invoice paid since the run was prepared stops the release', async () => {
+    const paidMeanwhile = await invoice('S1', '2026-12-11', 60);
+    const other = await invoice('S2', '2026-12-11', 15);
+    const run = (await createRun([{ invoiceId: other, amount: 15 }, { invoiceId: paidMeanwhile, amount: 60 }])).body;
+    const direct = await call(app, 'POST', path('ap-payments'), {
+      token: clerk,
+      body: {
+        supplierId: suppliers.S1, paymentNumber: `P-${randomUUID().slice(0, 6)}`, paymentDate: '2026-12-19', currency: 'USD', amount: 60,
+        paymentMethod: 'CHEQUE', cashAccountId: banks.USD, allocations: [{ invoiceId: paidMeanwhile, amount: 60 }], idempotencyKey: randomUUID(),
+      },
+    });
+    expect(direct.status, JSON.stringify(direct.body)).toBe(201);
+    const refused = await release(run);
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('invoice_not_open');
+    expect(await invoiceRow(other)).toEqual({ status: 'POSTED', paid: '0.0000' });
+    expect((await call(app, 'GET', path(`ap-payment-runs/${run.id}`), { token: cashier })).body.status).toBe('DRAFT');
+  });
+
+  it('releases a foreign-currency run at the rate the releaser states', async () => {
+    const id = await invoice('S1', '2026-12-10', 100, 'EUR', 1.1);
+    const run = (await createRun([{ invoiceId: id, amount: 100 }], { cashAccountId: banks.EUR })).body;
+    expect(run.currency).toBe('EUR');
+    const noRate = await release(run);
+    expect(noRate.status).toBe(422);
+    expect(noRate.body.code).toBe('missing_rate');
+    const released = await release(run, cashier, { exchangeRate: 1.2 });
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
+    expect(released.body.exchangeRate).toBe('1.20000000');
+    expect(await invoiceRow(id)).toEqual({ status: 'PAID', paid: '100.0000' });
+  });
+});
