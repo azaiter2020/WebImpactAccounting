@@ -37,6 +37,15 @@ describe('recurring invoice form', () => {
     });
   });
 
+  it('keeps a line\'s project from the template to the form and back', () => {
+    const tagged: RecurringInvoice = { ...saved, template: { ...saved.template, lines: [{ ...saved.template.lines[0]!, projectId: 'p1' }, saved.template.lines[1]!] } };
+    const form = templateInvoiceForm(tagged);
+    expect(form.lines.map((l) => l.projectId ?? null)).toEqual(['p1', null]);
+    const lines = invoiceTemplateRequest('ar', form, parties, 'USD').lines;
+    expect(lines[0]).toMatchObject({ projectId: 'p1' });
+    expect(lines[1]).not.toHaveProperty('projectId');
+  });
+
   it('says what stops it being saved', () => {
     const schedule = { ...newInvoiceScheduleForm('2026-12-20'), code: 'RENT', name: 'Rent' };
     const form = { ...newTemplateForm('2026-12-20', 'USD'), partyId: 'c1', lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '', accountId: 'rev', goodsReceiptId: '' }] };

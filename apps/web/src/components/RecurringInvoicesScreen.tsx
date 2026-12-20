@@ -27,6 +27,7 @@ import {
   type InvoiceScheduleForm, type RecurringInvoice, type RecurringInvoiceDetail,
 } from '../lib/recurring-invoices';
 import { listEntities } from '../lib/session';
+import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '../lib/structure';
 
 const STATUS_TONE: Record<RecurringStatus, string> = { ACTIVE: 'tone-success', PAUSED: 'tone-warning', ENDED: 'tone-neutral' };
 const TAX_TYPES = ['LIABILITY', 'ASSET'];
@@ -55,6 +56,15 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // Projects a line can be income or cost of (none offered to someone who may not read projects).
+  const [projects, setProjects] = useState<StructureItem[]>([]);
+  const mayReadProjects = can(access, 'readProjects');
+  useEffect(() => {
+    if (!token || !entityId || !mayReadProjects) return;
+    let current = true;
+    listProjectTags(token, entityId).then((p) => { if (current) setProjects(p); }, () => { /* Then lines are not tagged. */ });
+    return () => { current = false; };
+  }, [token, entityId, mayReadProjects]);
 
   const reload = useCallback(async () => {
     if (!entityId) return;
@@ -206,7 +216,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
           <section className="panel">
             <h2>{editor.kind === 'new' ? t(`ri.${kind}.newTitle`) : t('ri.editTitle', { code: editor.t.code })}</h2>
             <p className="muted">{t(`ri.${kind}.formIntro`)}</p>
-            <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency}
+            <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects}
               busy={busy} onChange={setEditor} onSave={() => void save()} onCancel={() => setEditor(null)} />
             {submitted && problem && <p className="error">{problem}</p>}
           </section>
@@ -318,8 +328,8 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
 }
 
 /** The template: customer or supplier, schedule and the invoice's currency, lines and tax account. */
-function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurrency, busy, onChange, onSave, onCancel }: {
-  kind: Kind; editor: Editor; parties: Party[]; accounts: Account[]; currencies: Currency[]; baseCurrency: string; busy: boolean;
+function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurrency, projects, busy, onChange, onSave, onCancel }: {
+  kind: Kind; editor: Editor; parties: Party[]; accounts: Account[]; currencies: Currency[]; baseCurrency: string; projects: StructureItem[]; busy: boolean;
   onChange: (editor: Editor) => void; onSave: () => void; onCancel: () => void;
 }) {
   const { locale, t } = useLocale();
@@ -331,6 +341,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
   const editLine = (index: number, change: Partial<InvoiceLineForm>) =>
     edit({ lines: form.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
   const totals = invoiceTotals(form);
+  const tagging = projects.some((p) => p.isActive) || form.lines.some((l) => l.projectId);
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const lineAccounts = accounts.filter((a) => LINE_TYPES[kind].includes(a.accountType));
   const taxAccounts = accounts.filter((a) => TAX_TYPES.includes(a.accountType));
@@ -403,7 +414,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
           <thead>
             <tr>
               <th>{t('inv.description')}</th><th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th>
-              <th>{t(`inv.${kind}.lineAccount`)}</th><th className="number">{t('inv.lineTotal')}</th><th aria-label={t('inv.actions')} />
+              <th>{t(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.lineTotal')}</th><th aria-label={t('inv.actions')} />
             </tr>
           </thead>
           <tbody>
@@ -422,6 +433,14 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
                       {postableAccounts(lineAccounts, form.invoiceDate, line.accountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                     </select>
                   </td>
+                  {tagging && (
+                    <td>
+                      <select aria-label={label('jr.dim.projects')} value={line.projectId ?? ''} onChange={(e) => editLine(index, { projectId: e.target.value })}>
+                        <option value="">—</option>
+                        {activeChoices(projects, line.projectId ?? '').map((p) => <option key={p.id} value={p.id}>{itemLabel(p, locale)}{p.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td className="number">{amounts ? formatAmount(amountString(amounts.net + amounts.tax)) : '-'}</td>
                   <td className="row-actions">
                     {form.lines.length > 1 && (

@@ -17,6 +17,8 @@ export { FREQUENCIES, describeSchedule, recurringActions } from './recurring-jou
 
 export type InvoiceTemplateLine = {
   description?: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; taxCodeId?: string;
+  /** The project each invoice made takes this line's income or cost to. */
+  projectId?: string;
 };
 /** The invoice a template makes: the receivable (customers) or payable (suppliers) account goes with it. */
 export type InvoiceTemplate = { currency: string; arAccountId?: string; apAccountId?: string; taxAccountId?: string; lines: InvoiceTemplateLine[] };
@@ -132,7 +134,7 @@ export function templateInvoiceForm(t: RecurringInvoice): InvoiceForm {
     currency: t.template.currency, rate: noRate(), taxAccountId: t.template.taxAccountId ?? '',
     lines: t.template.lines.map((l) => ({
       description: l.description ?? '', quantity: typed(l.quantity), unitPrice: typed(l.unitPrice), taxAmount: typed(l.taxAmount, true),
-      accountId: l.accountId, goodsReceiptId: '',
+      accountId: l.accountId, goodsReceiptId: '', ...(l.projectId ? { projectId: l.projectId } : {}),
     })),
   };
 }
@@ -151,6 +153,7 @@ export function invoiceTemplateRequest(kind: Kind, form: InvoiceForm, parties: P
     ...(request.taxAccountId ? { taxAccountId: request.taxAccountId } : {}),
     lines: request.lines.map((l) => ({
       ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPrice: l.unitPrice, taxAmount: l.taxAmount, accountId: l.accountId,
+      ...(l.projectId ? { projectId: l.projectId } : {}),
     })),
   };
 }

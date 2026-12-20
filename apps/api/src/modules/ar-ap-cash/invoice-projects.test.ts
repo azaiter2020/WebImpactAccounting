@@ -116,6 +116,23 @@ describe.skipIf(!integrationEnabled)('invoice lines tagged with a project', () =
     expect(Number(pl.body.netProfit)).toBe(600);
   });
 
+  it('keeps a recurring template line on its project, and each invoice it makes carries it', async () => {
+    const template = (projectId: string) => ({
+      code: `PRJ${randomUUID().slice(0, 4)}`, name: 'Monthly fit-out support', partyId: customerId, frequency: 'MONTHLY', dayOfMonth: 10, dueDays: 30,
+      startDate: '2026-12-01', template: { currency: 'USD', arAccountId: accounts['1100'], lines: [{ unitPrice: 50, accountId: accounts['4000'], projectId }] },
+    });
+    const refused = await call(app, 'POST', path('recurring-invoices'), { token: clerk, body: template(foreignProject) });
+    expect(refused.status).toBe(400);
+    const created = await call(app, 'POST', path('recurring-invoices'), { token: clerk, body: template(project) });
+    expect(created.status).toBe(201);
+    expect(created.body.template.lines[0].projectId).toBe(project);
+    const run = await call(app, 'POST', path(`recurring-invoices/${created.body.id}/run`), { token: clerk, body: { expectedVersion: created.body.version } });
+    expect(run.status).toBe(200);
+    const made = (await call(app, 'GET', path(`recurring-invoices/${created.body.id}`), { token: clerk })).body.occurrences[0].invoice.id;
+    const invoice = await call(app, 'GET', path(`ar-invoices/${made}`), { token: clerk });
+    expect(invoice.body.lines[0].projectId).toBe(project);
+  });
+
   it("refuses another company's project", async () => {
     const res = await draft('ar', [{ unitPrice: 50, accountId: accounts['4000'], projectId: foreignProject }]);
     expect(res.status).toBe(400);
