@@ -5,6 +5,8 @@ import { Money } from '@impact-erp/domain';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { upcoming, type Frequency } from '../accounting/recurring-journals.js';
+import { invoiceTotals, type InvoiceLine } from './invoice-drafts.js';
 
 /**
  * Cash forecast in one currency: the cash and bank accounts' ledger balance on a
@@ -12,9 +14,16 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
  * date) and out (open supplier invoices by due date; those in a draft payment
  * run on the run's date instead), with the running balance. Past-due amounts
  * come first, as expected now. Nothing is converted: other currencies have
- * their own forecast. A forecast from documents only: no orders, payroll or
- * recurring items.
+ * their own forecast.
+ *
+ * Recurring invoices count too, marked as such: the draft invoices their
+ * templates have made (not yet posted), and the invoices active templates will
+ * make whose due date falls within the weeks shown (none are projected beyond
+ * them). Paused templates are left out until they run again. No orders or payroll.
  */
+
+/** At most this many future invoices are projected from one template (a weekly horizon of 52 weeks needs 13 quarterly or 12 monthly). */
+const MAX_PROJECTED = 60;
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const Query = z.object({
@@ -31,6 +40,8 @@ const Bucket = z.object({
   receipts: z.string(), payments: z.string(),
   /** Of the payments, those in draft payment runs. */
   paymentRuns: z.string(),
+  /** Of the receipts and payments, those from recurring invoices not yet posted (drafts made, or still to be made). */
+  recurringReceipts: z.string(), recurringPayments: z.string(),
   net: z.string(), closing: z.string(),
   receiptCount: z.number().int(), paymentCount: z.number().int(),
 });
@@ -48,7 +59,24 @@ const ForecastSchema = z.object({
   lowest: z.object({ closing: z.string(), from: z.string().nullable() }),
 });
 
-export type ForecastItem = { date: string; amount: string; direction: 'in' | 'out'; run?: boolean };
+export type ForecastItem = { date: string; amount: string; direction: 'in' | 'out'; run?: boolean; recurring?: boolean };
+
+export type RecurringTemplate = {
+  kind: 'AR' | 'AP'; frequency: Frequency; day_of_month: number; due_days: number; next_date: string | null; end_date: string | null;
+  lines: Array<Pick<InvoiceLine, 'quantity' | 'unitPrice' | 'taxAmount'>>;
+};
+
+/** The invoices an active template will make whose due date is on or before `horizon`: each its due date and total. */
+export function projectedInvoices(t: RecurringTemplate, horizon: string): ForecastItem[] {
+  // Saved as the form sent them: a line may leave out its quantity (1) or tax (0).
+  const lines = (t.lines ?? []).map((l) => ({ quantity: l.quantity ?? '1', unitPrice: l.unitPrice, taxAmount: l.taxAmount ?? '0' }));
+  const total = Money.toString(invoiceTotals(lines).total);
+  if (!Money.gt(total, '0')) return [];
+  return upcoming(t.next_date, t.frequency, t.day_of_month, t.end_date, MAX_PROJECTED)
+    .map((date) => addDays(date, t.due_days))
+    .filter((due) => due <= horizon)
+    .map((due) => ({ date: due, amount: total, direction: t.kind === 'AR' ? 'in' as const : 'out' as const, recurring: true }));
+}
 export type ForecastBucket = z.infer<typeof Bucket>;
 
 export function addDays(date: string, days: number): string {
@@ -73,6 +101,8 @@ export function forecastBuckets(opening: string, asOf: string, weeks: number, it
     return {
       ...range,
       receipts: Money.toString(receipts), payments: Money.toString(payments), paymentRuns: Money.toString(sum(own.filter((i) => i.run))),
+      recurringReceipts: Money.toString(sum(own.filter((i) => i.recurring && i.direction === 'in'))),
+      recurringPayments: Money.toString(sum(own.filter((i) => i.recurring && i.direction === 'out'))),
       net: Money.toString(net), closing: Money.toString(running),
       receiptCount: own.filter((i) => i.direction === 'in').length, paymentCount: own.filter((i) => i.direction === 'out').length,
     };
@@ -135,12 +165,33 @@ export async function cashForecastRoutes(app: FastifyInstance) {
       [entityId, currency]
     )).rows as ForecastItem[];
 
+    // Drafts made by recurring templates, by due date, until someone posts them.
+    const drafts = (await fastify.pg.query(
+      `SELECT i.due_date::text AS date, i.total_amount::text AS amount, 'in' AS direction, true AS recurring
+       FROM ar_invoice i JOIN recurring_invoice_occurrence o ON o.invoice_id = i.id AND o.outcome = 'CREATED'
+       WHERE i.legal_entity_id = $1 AND trim(i.currency) = $2 AND i.status = 'DRAFT' AND i.total_amount > 0
+       UNION ALL
+       SELECT i.due_date::text, i.total_amount::text, 'out', true
+       FROM ap_invoice i JOIN recurring_invoice_occurrence o ON o.invoice_id = i.id AND o.outcome = 'CREATED'
+       WHERE i.legal_entity_id = $1 AND trim(i.currency) = $2 AND i.status = 'DRAFT' AND i.total_amount > 0`,
+      [entityId, currency]
+    )).rows as ForecastItem[];
+    // And those active templates are still to make, within the weeks shown.
+    const templates = (await fastify.pg.query(
+      `SELECT kind, frequency, day_of_month, due_days, next_date::text AS next_date, end_date::text AS end_date, template->'lines' AS lines
+       FROM recurring_invoice WHERE legal_entity_id = $1 AND status = 'ACTIVE' AND upper(template->>'currency') = $2`,
+      [entityId, currency]
+    )).rows as RecurringTemplate[];
+    const horizon = addDays(asOf, 7 * weeks - 1);
+    items.push(...drafts, ...templates.flatMap((t) => projectedInvoices(t, horizon)));
+
     const buckets = forecastBuckets(opening, asOf, weeks, items);
     const currencies = (await fastify.pg.query(
       `SELECT DISTINCT trim(currency) AS c FROM (
          SELECT currency FROM cash_account WHERE legal_entity_id = $1 AND is_active
          UNION SELECT currency FROM ar_invoice WHERE legal_entity_id = $1 AND status = 'POSTED' AND total_amount > paid_amount
          UNION SELECT currency FROM ap_invoice WHERE legal_entity_id = $1 AND status = 'POSTED' AND total_amount > paid_amount
+         UNION SELECT upper(template->>'currency') FROM recurring_invoice WHERE legal_entity_id = $1 AND status = 'ACTIVE'
        ) x ORDER BY 1`,
       [entityId]
     )).rows.map((r: { c: string }) => r.c);

@@ -10,7 +10,7 @@ import { SessionNotice } from './SessionNotice';
 import { errorText } from '../lib/api-error';
 import { canOpen } from '../lib/access';
 import { formatAmount, isNegativeAmount } from '../lib/amounts';
-import { FORECAST_WEEKS, getCashForecast, goesNegative, isQuiet, type CashForecast, type ForecastBucket } from '../lib/cash-forecast';
+import { FORECAST_WEEKS, getCashForecast, goesNegative, hasRecurring, isQuiet, type CashForecast, type ForecastBucket } from '../lib/cash-forecast';
 import { localToday } from '../lib/periods';
 
 /** What comes in and goes out of the cash and bank accounts, week by week, from open invoices and draft payment runs. */
@@ -111,8 +111,14 @@ export function CashForecastScreen() {
                     {forecast.buckets.map((b) => (
                       <tr key={`${b.kind}-${b.from ?? ''}`} className={isQuiet(b) ? 'muted' : undefined}>
                         <td className="nowrap">{period(b)}</td>
-                        <td className="number">{money(b.receipts)}{b.receiptCount > 0 && <span className="muted"> ({b.receiptCount})</span>}</td>
-                        <td className="number">{money(b.payments)}{b.paymentCount > 0 && <span className="muted"> ({b.paymentCount})</span>}</td>
+                        <td className="number">
+                          {money(b.receipts)}{b.receiptCount > 0 && <span className="muted"> ({b.receiptCount})</span>}
+                          {hasRecurring(b.recurringReceipts) && <div className="muted cell-note">{t('cf.ofRecurring', { amount: formatAmount(b.recurringReceipts!) })}</div>}
+                        </td>
+                        <td className="number">
+                          {money(b.payments)}{b.paymentCount > 0 && <span className="muted"> ({b.paymentCount})</span>}
+                          {hasRecurring(b.recurringPayments) && <div className="muted cell-note">{t('cf.ofRecurring', { amount: formatAmount(b.recurringPayments!) })}</div>}
+                        </td>
                         <td className="number">{money(b.paymentRuns)}</td>
                         <td className="number">{money(b.net)}</td>
                         <td className="number"><strong>{money(b.closing)}</strong></td>

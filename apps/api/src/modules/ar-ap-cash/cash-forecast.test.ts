@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { forecastBuckets, lowestPoint } from './cash-forecast.js';
+import { forecastBuckets, lowestPoint, projectedInvoices } from './cash-forecast.js';
 
 describe('forecast buckets', () => {
   it('puts past-due first, then each week, then later, with the running balance', () => {
@@ -21,6 +21,23 @@ describe('forecast buckets', () => {
     ]);
     expect(lowestPoint('100', buckets)).toEqual({ closing: '-135.0000', from: '2026-12-27' });
     expect(lowestPoint('-5', [])).toEqual({ closing: '-5.0000', from: null });
+  });
+});
+
+describe('recurring invoices still to be made', () => {
+  const template = { kind: 'AR' as const, frequency: 'MONTHLY' as const, day_of_month: 31, due_days: 10, next_date: '2027-01-31', end_date: null,
+    lines: [{ quantity: '2', unitPrice: '100', taxAmount: '11' }] };
+  it('projects each invoice to its due date within the horizon, at the template total', () => {
+    expect(projectedInvoices(template, '2027-04-30')).toEqual([
+      { date: '2027-02-10', amount: '211.0000', direction: 'in', recurring: true },
+      { date: '2027-03-10', amount: '211.0000', direction: 'in', recurring: true },
+      { date: '2027-04-10', amount: '211.0000', direction: 'in', recurring: true },
+    ]);
+    // A schedule that ends, a supplier invoice, a line saved without quantity or tax.
+    expect(projectedInvoices({ ...template, kind: 'AP', end_date: '2027-02-28', lines: [{ unitPrice: 50 }] as never }, '2027-12-31'))
+      .toEqual([{ date: '2027-02-10', amount: '50.0000', direction: 'out', recurring: true }, { date: '2027-03-10', amount: '50.0000', direction: 'out', recurring: true }]);
+    expect(projectedInvoices({ ...template, next_date: null }, '2027-12-31')).toEqual([]);
+    expect(projectedInvoices({ ...template, lines: [] }, '2027-12-31')).toEqual([]);
   });
 });
 
@@ -80,6 +97,7 @@ describe.skipIf(!integrationEnabled)('cash forecast', () => {
   });
 
   afterAll(async () => {
+    await data?.owner.query('DELETE FROM recurring_invoice WHERE legal_entity_id = $1', [T?.entityId]);
     await data?.cleanup();
     await app?.close();
   });
@@ -129,5 +147,48 @@ describe.skipIf(!integrationEnabled)('cash forecast', () => {
     expect((await call(app, 'GET', path('reports/cash-forecast?asOf=2026-12-20&currency=eur'), { token: admin })).body)
       .toMatchObject({ currency: 'EUR', opening: { total: '0.0000', accounts: [] } });
     expect((await call(app, 'GET', path('reports/cash-forecast?asOf=2026-12-20'), { token: clerk })).status).toBe(403);
+  });
+
+  it('counts recurring invoices: drafts made and invoices active templates will make, within the weeks shown', async () => {
+    await data.currencies(T, 'EUR');
+    const template = async (kind: 'ar' | 'ap', body: Record<string, unknown>) => {
+      const created = await call(app, 'POST', path(kind === 'ar' ? 'recurring-invoices' : 'recurring-supplier-invoices'), {
+        token: admin,
+        body: {
+          code: `CF-${kind}-${randomUUID().slice(0, 4)}`, name: 'Forecast', partyId: kind === 'ar' ? customerId : supplierId, startDate: '2027-01-01', ...body,
+        },
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      return created.body as { id: string; version: number };
+    };
+    const rent = await template('ar', {
+      frequency: 'MONTHLY', dayOfMonth: 5, dueDays: 10,
+      template: { currency: 'EUR', arAccountId: acc.receivable, lines: [{ quantity: 2, unitPrice: 100, taxAmount: 11, accountId: acc.revenue }] },
+    });
+    await template('ap', {
+      frequency: 'QUARTERLY', dayOfMonth: 15, dueDays: 0,
+      template: { currency: 'EUR', apAccountId: acc.payable, lines: [{ unitPrice: 500, accountId: acc.expense }] },
+    });
+    const paused = await template('ap', {
+      frequency: 'MONTHLY', dayOfMonth: 1, dueDays: 0,
+      template: { currency: 'EUR', apAccountId: acc.payable, lines: [{ unitPrice: 9999, accountId: acc.expense }] },
+    });
+    expect((await call(app, 'POST', path(`recurring-supplier-invoices/${paused.id}/pause`), { token: admin, body: { expectedVersion: paused.version } })).status).toBe(200);
+    // January's invoice is made now: a draft, due 15 January; the template moves on to February.
+    const made = await call(app, 'POST', path(`recurring-invoices/${rent.id}/run`), { token: admin, body: { expectedVersion: rent.version } });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+
+    const f = (await call(app, 'GET', path('reports/cash-forecast?asOf=2027-01-01&weeks=8&currency=EUR'), { token: admin })).body;
+    const moving = f.buckets.filter((b: { receipts: string; payments: string }) => b.receipts !== '0.0000' || b.payments !== '0.0000')
+      .map((b: { from: string; receipts: string; payments: string; recurringReceipts: string; recurringPayments: string }) =>
+        [b.from, b.receipts, b.recurringReceipts, b.payments, b.recurringPayments]);
+    expect(moving).toEqual([
+      // The draft (due 15 January) and the quarterly supplier invoice of 15 January.
+      ['2027-01-15', '211.0000', '211.0000', '500.0000', '500.0000'],
+      // February's, still to be made; March's (due 15 March) and April's supplier invoice fall after the 8 weeks.
+      ['2027-02-12', '211.0000', '211.0000', '0.0000', '0.0000'],
+    ]);
+    expect(f.currencies).toContain('EUR');
+    expect((await call(app, 'GET', path('reports/cash-forecast?asOf=2027-01-01&currency=USD'), { token: admin })).body.currencies).toEqual(['EUR', 'USD']);
   });
 });

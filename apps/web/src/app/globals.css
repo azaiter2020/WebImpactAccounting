@@ -1146,3 +1146,4 @@ td .link-button { margin-top: 0; font-size: inherit; }
 .payslip-net th { text-align: start; }
 @media (max-width: 600px) { .bracket-row { grid-template-columns: auto 1fr; } }
 .transfer-list { display: grid; gap: 8px; margin-bottom: 16px; }
+.cell-note { font-size: 12px; font-weight: 400; }

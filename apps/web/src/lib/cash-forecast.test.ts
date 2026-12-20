@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getCashForecast, goesNegative, isQuiet, type CashForecast, type ForecastBucket } from './cash-forecast';
+import { getCashForecast, goesNegative, hasRecurring, isQuiet, type CashForecast, type ForecastBucket } from './cash-forecast';
 
 const bucket = (over: Partial<ForecastBucket> = {}): ForecastBucket => ({
   kind: 'week', from: '2026-12-20', to: '2026-12-26', receipts: '0.0000', payments: '0.0000', paymentRuns: '0.0000', net: '0.0000', closing: '0.0000',
@@ -16,6 +16,12 @@ describe('cash forecast', () => {
     expect(goesNegative(forecast('0.0000'))).toBe(false);
     expect(isQuiet(bucket())).toBe(true);
     expect(isQuiet(bucket({ paymentCount: 1 }))).toBe(false);
+  });
+
+  it('shows the recurring part only when there is one', () => {
+    expect(hasRecurring('211.0000')).toBe(true);
+    expect(hasRecurring('0.0000')).toBe(false);
+    expect(hasRecurring(undefined)).toBe(false);
   });
 
   it('asks for the date, weeks and currency', async () => {
