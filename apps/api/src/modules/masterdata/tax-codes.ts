@@ -36,7 +36,7 @@ const LABELS: Record<(typeof LOCKED_WHEN_USED)[number], string> = {
 };
 
 /** The locked fields a change would alter, as words for the refusal (empty: none). */
-export function lockedChanges(current: TaxCodeFields, change: Partial<TaxCodeFields>): string[] {
+export function lockedChanges(current: TaxCodeFields, change: { [K in keyof TaxCodeFields]?: TaxCodeFields[K] | undefined }): string[] {
   return LOCKED_WHEN_USED.filter((field) => {
     if (!(field in change) || change[field] === undefined) return false;
     const next = change[field];

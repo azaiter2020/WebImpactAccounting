@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -122,6 +122,11 @@ class Refused extends Error {
   constructor(readonly status: number, message: string, readonly code?: string, readonly details?: RefusalDetails) { super(message); }
 }
 
+/** A customer's or a supplier's fields (each route parses its own kind's schema). */
+type CreateBody = z.infer<typeof CreateSchema.customer> & z.infer<typeof CreateSchema.supplier>;
+type UpdateBody = z.infer<typeof UpdateSchema.customer> & z.infer<typeof UpdateSchema.supplier>;
+type EntityRoute = { Params: { entityId: string } };
+
 export async function partyRoutes(fastify: FastifyInstance) {
   /** Refuses an account that is not the entity's active control account of the right type. */
   async function checkAccount(kind: Kind, entityId: string, accountId: string) {
@@ -140,18 +145,18 @@ export async function partyRoutes(fastify: FastifyInstance) {
     }
   }
 
-  async function checkCurrency(request: any, currency: string | null | undefined) {
+  async function checkCurrency(request: FastifyRequest, currency: string | null | undefined) {
     if (!currency) return;
     const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [currency]);
     if (notInUse.length > 0) throw new Refused(400, `Not a currency this company uses: ${notInUse.join(', ')}`, 'currency_not_used', { currencies: notInUse.join(', ') });
   }
 
-  async function refusing(reply: any, kind: Kind, work: () => Promise<unknown>) {
+  async function refusing(reply: FastifyReply, kind: Kind, work: () => Promise<unknown>) {
     try {
       return await work();
     } catch (error) {
       if (error instanceof Refused) return reply.code(error.status).send(error.code ? refusal(error.code, error.message, error.details) : { error: error.message });
-      if ((error as any)?.code === '23505') return reply.code(409).send(refusal(`${kind}_code_used`, `That ${kind} code is already used`));
+      if ((error as { code?: string } | null)?.code === '23505') return reply.code(409).send(refusal(`${kind}_code_used`, `That ${kind} code is already used`));
       throw error;
     }
   }
@@ -174,11 +179,11 @@ export async function partyRoutes(fastify: FastifyInstance) {
   for (const kind of ['customer', 'supplier'] as Kind[]) {
     const s = SHAPE[kind];
 
-    fastify.post(
+    fastify.post<EntityRoute>(
       `/entities/:entityId/${s.path}`,
       { preHandler: [requireEntityContext, requirePermission(s.create)] },
-      async (request: any, reply: any) => {
-        const body = parseRequest(CreateSchema[kind], request.body) as any;
+      async (request, reply) => {
+        const body = parseRequest(CreateSchema[kind], request.body) as CreateBody;
         return refusing(reply, kind, async () => {
           await checkCurrency(request, body.currency);
           if (body.accountId) await checkAccount(kind, request.params.entityId, body.accountId);
@@ -209,10 +214,10 @@ export async function partyRoutes(fastify: FastifyInstance) {
       }
     );
 
-    fastify.get(
+    fastify.get<EntityRoute>(
       `/entities/:entityId/${s.path}`,
       { preHandler: [requireEntityContext, requirePermission(s.read)] },
-      async (request: any) => {
+      async (request) => {
         const result = await fastify.pg.query(`${listSelect(kind)} WHERE p.legal_entity_id = $1 ORDER BY p.name`, [request.params.entityId]);
         return { [s.path]: result.rows };
       }
@@ -221,10 +226,10 @@ export async function partyRoutes(fastify: FastifyInstance) {
     // Backfill: parties created before a control account was required have none,
     // and can't take documents. The user chooses the account; it is set only
     // where none is (an account already set is never replaced here).
-    fastify.post(
+    fastify.post<EntityRoute>(
       `/entities/:entityId/${s.path}/assign-account`,
       { preHandler: [requireEntityContext, requirePermission(s.update)] },
-      async (request: any, reply: any) => {
+      async (request, reply) => {
         const body = parseRequest(AssignAccountSchema, request.body);
         const entityId = request.params.entityId;
         return refusing(reply, kind, async () => {
@@ -238,7 +243,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
           const remaining = (await fastify.pg.query(
             `SELECT count(*)::int AS n FROM ${s.table} WHERE legal_entity_id = $1 AND account_id IS NULL`, [entityId]
           )).rows[0].n;
-          return { updated: updated.rows.length, codes: updated.rows.map((r: any) => r.code).sort(), remaining };
+          return { updated: updated.rows.length, codes: updated.rows.map((r: { code: string }) => r.code).sort(), remaining };
         });
       }
     );
@@ -246,9 +251,9 @@ export async function partyRoutes(fastify: FastifyInstance) {
     fastify.patch(
       `/entities/:entityId/${s.path}/:partyId`,
       { preHandler: [requireEntityContext, requirePermission(s.update)] },
-      async (request: any, reply: any) => {
+      async (request, reply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params);
-        const body = parseRequest(UpdateSchema[kind], request.body ?? {}) as any;
+        const body = parseRequest(UpdateSchema[kind], request.body ?? {}) as UpdateBody;
         return refusing(reply, kind, async () => {
           const current = (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1 AND p.legal_entity_id = $2`, [partyId, entityId])).rows[0];
           if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`, `${kind}_not_found`);

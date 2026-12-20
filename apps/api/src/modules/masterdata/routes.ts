@@ -1,3 +1,5 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -97,7 +99,17 @@ const TaxCodeQuerySchema = z.object({
   cursor: z.string().uuid().optional(),
 });
 
-export async function masterdataRoutes(fastify: any) {
+type CurrencyRow = {
+  code: string; name_en: string; name_ar: string | null; symbol: string | null; minor_units: number; precision: number; is_active: boolean;
+  enabled: boolean; entity_currency: boolean; restricted_accounts: number; cash_accounts: number; consolidation_groups: number;
+};
+type RateRow = {
+  id: string; from_currency: string; to_currency: string; rate_type: string; rate: string; effective_at: Date | string; source: string;
+  source_reference: string | null; is_official: boolean; shared: boolean; created_at: Date | string;
+};
+
+export async function masterdataRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -139,7 +151,7 @@ export async function masterdataRoutes(fastify: any) {
            (SELECT count(*) FROM consolidation_group g
             WHERE g.tenant_id = ${tenant} AND g.functional_currency = c.code AND g.status = 'ACTIVE')::int AS consolidation_groups
     FROM currency c`;
-  const currencyOut = (c: any) => ({
+  const currencyOut = (c: CurrencyRow) => ({
     code: c.code.trim(),
     nameEn: c.name_en,
     nameAr: c.name_ar,
@@ -167,7 +179,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { enabled, limit, cursor } = request.query;
     const params: unknown[] = [request.tenantContext!.tenantId];
     let query = `SELECT * FROM (${currencySelect('$1')} WHERE c.is_active) listed WHERE true`;
@@ -194,7 +206,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [request.tenantContext!.tenantId, request.params.code.toUpperCase()]);
     if (result.rows.length === 0) {
       reply.code(404).send(refusal('currency_not_found', 'Currency not found'));
@@ -216,7 +228,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.update')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const tenantId = request.tenantContext!.tenantId;
     const code = request.params.code.toUpperCase();
     const current = (await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [tenantId, code])).rows[0];
@@ -231,7 +243,7 @@ export async function masterdataRoutes(fastify: any) {
       }
       await fastify.pg.query(
         'INSERT INTO tenant_currency (tenant_id, currency_code, enabled_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-        [tenantId, code, request.user.userId]
+        [tenantId, code, request.user!.userId]
       );
     } else {
       if (current.entity_currency) {
@@ -300,7 +312,7 @@ export async function masterdataRoutes(fastify: any) {
   });
   const RATE_COLUMNS = `id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official,
     tenant_id IS NULL AS shared, created_at`;
-  const rateOut = (r: any) => ({
+  const rateOut = (r: RateRow) => ({
     id: r.id,
     fromCurrency: r.from_currency,
     toCurrency: r.to_currency,
@@ -323,7 +335,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.create')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference, isOfficial } = request.body;
     if (fromCurrency === toCurrency) {
       reply.code(400).send(refusal('rate_same_currency', 'A rate is between two different currencies'));
@@ -342,11 +354,11 @@ export async function masterdataRoutes(fastify: any) {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
          RETURNING ${RATE_COLUMNS}`,
         [request.tenantContext!.tenantId, fromCurrency, toCurrency, rateType, rate, effectiveAt, source,
-          sourceReference?.trim() || null, isOfficial, request.user.userId]
+          sourceReference?.trim() || null, isOfficial, request.user!.userId]
       );
       reply.code(201).send(rateOut(result.rows[0]));
-    } catch (error: any) {
-      if (error?.code === '23505') {
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === '23505') {
         reply.code(409).send(refusal('rate_exists', `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}`, { from: fromCurrency, to: toCurrency, at: String(effectiveAt) }));
         return;
       }
@@ -362,7 +374,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { fromCurrency, toCurrency, rateType, effectiveFrom, effectiveTo, limit, cursor } = request.query;
     // Row-level security limits this to the tenant's own and the shared rates.
     let query = `SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE true`;
@@ -401,7 +413,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(`SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE id = $1`, [request.params.id]);
     if (result.rows.length === 0) {
       reply.code(404).send(refusal('rate_not_found', 'Exchange rate not found'));
@@ -419,7 +431,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.update')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const found = await fastify.pg.query('SELECT tenant_id IS NULL AS shared FROM exchange_rate WHERE id = $1', [request.params.id]);
     if (found.rows.length === 0) {
       reply.code(404).send(refusal('rate_not_found', 'Exchange rate not found'));
@@ -453,6 +465,9 @@ export async function masterdataRoutes(fastify: any) {
           rate: z.number(),
           type: z.string(),
         }),
+        400: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Tax Codes'],
       security: [{ bearerAuth: [] }],
