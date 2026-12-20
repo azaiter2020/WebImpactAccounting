@@ -6,6 +6,7 @@
  * adjustment account. A supplier invoice line matched to a receipt clears GRNI at
  * the value received; a price difference goes to the purchase price variance account.
  */
+import { formatAmount } from './amounts';
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
 
@@ -363,4 +364,38 @@ export async function recordMovement(token: string | null, entityId: string, bod
 /** Items stock can move for: active stock items costed by weighted average. */
 export function movableItems(items: Item[]): Item[] {
   return items.filter((i) => i.is_active && i.item_type === 'STOCK' && i.valuation_method === 'WEIGHTED_AVERAGE');
+}
+
+// ---------- Stock valuation (GET /entities/:entityId/stock-valuation) ----------
+
+type ValueFigures = { openingValue: string; inValue: string; outValue: string; closingValue: string };
+export type StockValuationItem = ValueFigures & {
+  itemId: string; code: string; name: string; nameAr: string | null; averageCost: string | null;
+  openingQuantity: string; inQuantity: string; outQuantity: string; closingQuantity: string;
+};
+export type StockValuationAccount = ValueFigures & { accountId: string | null; code: string | null; name: string | null; items: StockValuationItem[] };
+export type StockValuation = { fromDate: string; toDate: string; currency: string; accounts: StockValuationAccount[]; totals: ValueFigures };
+
+/** A quantity with thousands separators and only the decimals it has (up to six): 1,250 or 2.5. */
+export function quantityText(quantity: string): string {
+  const fraction = /\.(\d*?)0*$/.exec(quantity.trim())?.[1] ?? '';
+  return formatAmount(quantity, Math.min(fraction.length, 6));
+}
+
+export async function loadStockValuation(token: string | null, entityId: string, fromDate: string, toDate: string, fetcher: Fetch = fetch): Promise<StockValuation> {
+  const q = new globalThis.URLSearchParams({ fromDate, toDate });
+  return read<StockValuation>(fetcher, `${base(entityId)}/stock-valuation?${q.toString()}`, token, 'Unable to load the stock valuation');
+}
+
+/** The valuation as a spreadsheet: a row per item, its account first, then a total row. `head` gives the column names. */
+export function stockValuationCsv(v: StockValuation, head: string[], itemName: (i: StockValuationItem) => string, totalLabel: string): string {
+  const cell = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const rows: string[][] = [head];
+  for (const a of v.accounts) {
+    for (const i of a.items) {
+      rows.push([a.code ?? '', i.code, itemName(i), i.openingQuantity, i.openingValue, i.inQuantity, i.inValue, i.outQuantity, i.outValue, i.closingQuantity, i.closingValue, i.averageCost ?? '']);
+    }
+  }
+  rows.push(['', '', totalLabel, '', v.totals.openingValue, '', v.totals.inValue, '', v.totals.outValue, '', v.totals.closingValue, '']);
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }

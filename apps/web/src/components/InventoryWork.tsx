@@ -1,12 +1,13 @@
 'use client';
 
-import { ArrowRightLeft, Plus } from 'lucide-react';
+import { ArrowRightLeft, Download, Plus } from 'lucide-react';
 import { errorText } from '../lib/api-error';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, unitCostField, updateItem, updateItemAccounts,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
+  type StockValuation, type StockValuationItem,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
@@ -464,6 +465,116 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
           <button className="button secondary" type="button" onClick={() => void onDone(false)}>{t('stk.cancel')}</button>
         </div>
       </form>
+    </section>
+  );
+}
+
+/**
+ * The company's stock for a window: each item's opening, what came in and
+ * went out, and what was left, at weighted average cost, by inventory account.
+ */
+export function StockValuationPanel({ token, entityId }: { token: string | null; entityId: string }) {
+  const { locale, t } = useLocale();
+  const [fromDate, setFromDate] = useState(() => `${today().slice(0, 7)}-01`);
+  const [toDate, setToDate] = useState(() => today());
+  const [valuation, setValuation] = useState<StockValuation | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!fromDate || !toDate) return;
+    let current = true;
+    loadStockValuation(token, entityId, fromDate, toDate).then(
+      (loaded) => { if (current) { setValuation(loaded); setError(''); } },
+      (e: unknown) => { if (current) { setValuation(null); setError(errorText(e, t, 'Unable to load the stock valuation')); } },
+    );
+    return () => { current = false; };
+  }, [token, entityId, fromDate, toDate, t]);
+
+  const itemName = (i: StockValuationItem) => (locale === 'ar' ? i.nameAr || i.name : i.name);
+  function exportCsv() {
+    if (!valuation) return;
+    const head = [t('stk.val.account'), t('stk.val.code'), t('stk.mv.item'), t('stk.val.openingQty'), t('stk.val.openingValue'), t('stk.val.inQty'), t('stk.val.inValue'),
+      t('stk.val.outQty'), t('stk.val.outValue'), t('stk.val.closingQty'), t('stk.val.closingValue'), t('stk.st.average')];
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), stockValuationCsv(valuation, head, itemName, t('rep.total'))], { type: 'text/csv;charset=utf-8' });
+    const url = globalThis.URL.createObjectURL(blob);
+    const link = globalThis.document.createElement('a');
+    link.href = url;
+    link.download = `stock-valuation_${valuation.fromDate}_${valuation.toDate}.csv`;
+    link.click();
+    globalThis.URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section className="panel stock-valuation">
+      <div className="panel-head">
+        <h2>{t('stk.val.title')}</h2>
+        <div className="inline-form">
+          <label htmlFor="sv-from">{t('rep.from')}</label>
+          <input id="sv-from" type="date" required value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+          <label htmlFor="sv-to">{t('rep.to')}</label>
+          <input id="sv-to" type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          <button type="button" className="button secondary" disabled={!valuation} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {valuation && <>
+        <p className="muted">{t('stk.val.intro')} {t('cash.currency', { currency: valuation.currency })}</p>
+        {valuation.accounts.length === 0 ? <p className="empty">{t('stk.val.empty')}</p> : (
+          <div className="table-wrap">
+            <table className="valuation-table">
+              <thead>
+                <tr className="group-head">
+                  <th />
+                  <th colSpan={2} className="center">{t('stk.val.opening')}</th>
+                  <th colSpan={2} className="center">{t('stk.val.in')}</th>
+                  <th colSpan={2} className="center">{t('stk.val.out')}</th>
+                  <th colSpan={3} className="center">{t('stk.val.closing')}</th>
+                </tr>
+                <tr>
+                  <th>{t('stk.mv.item')}</th>
+                  <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th>
+                  <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th>
+                  <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th>
+                  <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.st.average')}</th><th className="number">{t('stk.mv.colValue')}</th>
+                </tr>
+              </thead>
+              {valuation.accounts.map((a) => (
+                <tbody key={a.accountId ?? 'none'}>
+                  <tr className="valuation-account">
+                    <th colSpan={10} scope="rowgroup">{a.code ? <><span className="account-code">{a.code}</span> {a.name}</> : t('stk.val.noAccount')}</th>
+                  </tr>
+                  {a.items.map((i) => (
+                    <tr key={i.itemId}>
+                      <td><span className="account-code">{i.code}</span> {itemName(i)}</td>
+                      <td className="number">{quantityText(i.openingQuantity)}</td><td className="number">{formatAmount(i.openingValue)}</td>
+                      <td className="number">{quantityText(i.inQuantity)}</td><td className="number">{formatAmount(i.inValue)}</td>
+                      <td className="number">{quantityText(i.outQuantity)}</td><td className="number">{formatAmount(i.outValue)}</td>
+                      <td className="number">{quantityText(i.closingQuantity)}</td><td className="number">{i.averageCost ? formatAmount(i.averageCost) : '—'}</td>
+                      <td className="number strong">{formatAmount(i.closingValue)}</td>
+                    </tr>
+                  ))}
+                  <tr className="valuation-subtotal">
+                    <td>{t('stk.val.accountTotal')}</td>
+                    <td /><td className="number">{formatAmount(a.openingValue)}</td>
+                    <td /><td className="number">{formatAmount(a.inValue)}</td>
+                    <td /><td className="number">{formatAmount(a.outValue)}</td>
+                    <td /><td /><td className="number strong">{formatAmount(a.closingValue)}</td>
+                  </tr>
+                </tbody>
+              ))}
+              <tfoot>
+                <tr>
+                  <th>{t('rep.total')}</th>
+                  <th /><th className="number">{formatAmount(valuation.totals.openingValue)}</th>
+                  <th /><th className="number">{formatAmount(valuation.totals.inValue)}</th>
+                  <th /><th className="number">{formatAmount(valuation.totals.outValue)}</th>
+                  <th /><th /><th className="number">{formatAmount(valuation.totals.closingValue)}</th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </>}
     </section>
   );
 }

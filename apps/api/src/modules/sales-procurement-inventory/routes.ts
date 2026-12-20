@@ -11,6 +11,7 @@ import { foreignRecordProblem } from '../../services/company-records.js';
 import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
 import { itemImportRoutes } from './item-import-routes.js';
 import { productionRoutes } from './production-routes.js';
+import { stockValuationRoutes } from './stock-valuation.js';
 import { orderRoutes } from './orders.js';
 
 
@@ -283,4 +284,5 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   await inventoryRoutes(fastify);
   await itemImportRoutes(fastify);
   await productionRoutes(fastify);
+  await stockValuationRoutes(fastify);
 }

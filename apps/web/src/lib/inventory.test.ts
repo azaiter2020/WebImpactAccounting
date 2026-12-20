@@ -4,6 +4,7 @@ import {
   type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver, returnOrderLine, type OrderLineToReturn,
   returnToSupplier, type ReturnableReceipt, listReturnableReceipts,
 } from './inventory';
+import { loadStockValuation, quantityText, stockValuationCsv, type StockValuation } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
   asOfDate: '2026-12-31', currency: 'USD', onHandQuantity: '0', stockValue: '0', ledgerBalance: '0', difference: '0.0000',
@@ -144,5 +145,32 @@ describe('recording a movement', () => {
   it('offers only active stock items costed by weighted average', () => {
     const item = (over: Partial<Item>): Item => ({ id: 'x', code: 'X', name: 'X', item_type: 'STOCK', valuation_method: 'WEIGHTED_AVERAGE', standard_cost: 0, is_active: true, base_uom: 'EA', ...over });
     expect(movableItems([item({ id: 'a' }), item({ id: 'b', valuation_method: 'FIFO' }), item({ id: 'c', item_type: 'SERVICE' }), item({ id: 'd', is_active: false })]).map((i) => i.id)).toEqual(['a']);
+  });
+});
+
+describe('stock valuation', () => {
+  const v: StockValuation = {
+    fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD',
+    accounts: [{ accountId: 'a', code: '1300', name: 'Stock', openingValue: '360', inValue: '0', outValue: '84', closingValue: '276', items: [{
+      itemId: 'i', code: 'BOLT', name: 'Bolt, steel', nameAr: 'برغي', averageCost: '12.0000', openingQuantity: '30.000000', openingValue: '360',
+      inQuantity: '0.000000', inValue: '0', outQuantity: '7.000000', outValue: '84', closingQuantity: '23.000000', closingValue: '276' }] }],
+    totals: { openingValue: '360', inValue: '0', outValue: '84', closingValue: '276' },
+  };
+
+  it('shows quantities with only the decimals they have', () => {
+    expect(quantityText('1250.000000')).toBe('1,250');
+    expect(quantityText('2.500000')).toBe('2.5');
+    expect(quantityText('0.000001')).toBe('0.000001');
+  });
+
+  it('exports a row per item and a total', () => {
+    const rows = stockValuationCsv(v, ['h1', 'h2'], (i) => i.nameAr ?? i.name, 'Total').split('\r\n');
+    expect(rows).toEqual(['h1,h2', '1300,BOLT,برغي,30.000000,360,0.000000,0,7.000000,84,23.000000,276,12.0000', ',,Total,,360,,0,,84,,276,']);
+  });
+
+  it('asks for the window', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(v), { status: 200 }));
+    await loadStockValuation('tok', 'e 1', '2026-12-01', '2026-12-31', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e%201/stock-valuation?fromDate=2026-12-01&toDate=2026-12-31', expect.anything());
   });
 });

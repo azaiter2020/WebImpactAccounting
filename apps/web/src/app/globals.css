@@ -804,6 +804,9 @@ tr.drill-row > td { padding: 4px 14px 14px 44px; }
 tr.drill-opening td { color: var(--text-muted); font-style: italic; }
 /* General ledger: one block per account. */
 .gl-summary { margin: 0 0 8px; }
+/* Stock valuation: items grouped by inventory account. */
+.valuation-table tr.valuation-account th { text-align: start; font-weight: 600; padding-top: 14px; }
+.valuation-table tr.valuation-subtotal td { font-weight: 600; border-top: 1px solid var(--border); }
 /* Fixed asset movement schedule: the notes' layout, a column per category. */
 .schedule-table th[scope=row] { font-weight: 400; padding-inline-start: 22px; white-space: nowrap; }
 .schedule-table tr.schedule-heading th { text-align: start; font-weight: 600; padding-top: 14px; }
