@@ -41,7 +41,7 @@ describe('searchScreens', () => {
     expect(labels(searchScreens(SECTIONS, 'pay'))).toEqual(['Payments', 'Payables ageing', 'Assets, payroll & projects', 'Receipts', 'Suppliers']);
     // "Balance sheet" starts with it; "Trial balance" has a word that does.
     expect(labels(searchScreens(SECTIONS, 'balance'))).toEqual(['Balance sheet', 'Trial balance']);
-    expect(labels(searchScreens(SECTIONS, 'invoices'))).toEqual(['Customer invoices', 'Supplier invoices']);
+    expect(labels(searchScreens(SECTIONS, 'invoices'))).toEqual(['Customer invoices', 'Recurring invoices', 'Supplier invoices']);
     expect(labels(searchScreens(SECTIONS, 'p&l'))).toEqual(['Profit and loss']);
   });
 

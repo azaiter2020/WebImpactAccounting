@@ -85,6 +85,7 @@ const KIND_LABELS: Record<string, string> = {
   period_reopen_request: 'Reopen approval',
   period_reopen_decision: 'Reopen request',
   recurring_journal_paused: 'Recurring journal',
+  recurring_invoice_paused: 'Recurring invoice',
 };
 
 export function kindLabel(kind: string): string {
@@ -98,6 +99,10 @@ export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href
   const templateId = n.data['recurringJournalId'];
   if (n.kind === 'recurring_journal_paused' && typeof templateId === 'string' && /^[0-9a-f-]{36}$/i.test(templateId)) {
     return { href: `/journals/recurring?id=${templateId}`, label: 'Open recurring journal' };
+  }
+  const invoiceTemplateId = n.data['recurringInvoiceId'];
+  if (n.kind === 'recurring_invoice_paused' && typeof invoiceTemplateId === 'string' && /^[0-9a-f-]{36}$/i.test(invoiceTemplateId)) {
+    return { href: `/ar/recurring?id=${invoiceTemplateId}`, label: 'Open recurring invoice' };
   }
   const periodId = n.data['periodId'];
   if (!PERIOD_KINDS.includes(n.kind) || typeof periodId !== 'string' || !/^[0-9a-f-]{36}$/i.test(periodId)) return null;

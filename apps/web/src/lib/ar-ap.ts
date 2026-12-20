@@ -68,6 +68,8 @@ export type InvoiceDetail = Invoice & {
     /** A customer invoice line billing a sales order line. */
     salesOrderLineId?: string; salesOrderNumber?: string | null }>;
   /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
+  /** A customer invoice made from a recurring invoice: which, and for which date. */
+  recurringInvoice?: { id: string; code: string; name: string; date: string };
   settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' }>;
 };
 

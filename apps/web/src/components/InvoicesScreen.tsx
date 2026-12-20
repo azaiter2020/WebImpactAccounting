@@ -283,6 +283,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
           actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{tr(`inv.${kind}.settlements`)}</Link>
+            {kind === 'ar' && <Link className="button secondary" href="/ar/recurring">{tr('ri.listTitle')}</Link>}
             {allowed.create && !form && (
               <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
                 <Plus size={16} aria-hidden="true" /> {tr('inv.new')}
@@ -430,6 +431,16 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             <dl className="facts">
               <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
               {selected.supplierReference && (<><dt>{tr('inv.supplierRef')}</dt><dd>{selected.supplierReference}</dd></>)}
+              {selected.recurringInvoice && (
+                <>
+                  <dt>{tr('ri.madeFrom')}</dt>
+                  <dd>
+                    <Link href={`/ar/recurring?id=${encodeURIComponent(selected.recurringInvoice.id)}`}>
+                      {selected.recurringInvoice.code} · {selected.recurringInvoice.name}
+                    </Link>{' '}({selected.recurringInvoice.date})
+                  </dd>
+                </>
+              )}
               <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.invoiceDate, due: selected.dueDate })}</dd>
               <dt>{tr('inv.total')}</dt><dd>{tr('inv.totalValue', { amount: formatAmount(selected.total), currency: selected.currency, tax: formatAmount(selected.taxAmount) })}</dd>
               <dt>{tr('inv.stillOwed')}</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>

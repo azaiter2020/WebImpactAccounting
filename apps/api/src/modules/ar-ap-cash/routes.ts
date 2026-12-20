@@ -15,6 +15,7 @@ import { bankReconciliationRoutes } from './bank-reconciliation.js';
 import { creditNoteRoutes, settledFuncSql } from './credit-notes.js';
 import { applicationRoutes } from './applications.js';
 import { refundRoutes } from './refunds.js';
+import { recurringInvoiceRoutes } from './recurring-invoice-routes.js';
 import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
@@ -137,6 +138,7 @@ export async function arApCashRoutes(fastify: any) {
   await creditNoteRoutes(fastify);
   await applicationRoutes(fastify);
   await refundRoutes(fastify);
+  await recurringInvoiceRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',

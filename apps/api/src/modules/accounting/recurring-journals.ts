@@ -61,8 +61,8 @@ export function upcoming(from: string | null, frequency: Frequency, day: number,
 }
 
 /** The same key for the same template and date, so a journal is never made twice for one date. */
-export function occurrenceKey(templateId: string, date: string): string {
-  const hex = createHash('sha256').update(`recurring-journal:${templateId}:${date}`).digest('hex');
+export function occurrenceKey(templateId: string, date: string, kind = 'recurring-journal'): string {
+  const hex = createHash('sha256').update(`${kind}:${templateId}:${date}`).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${(8 | (parseInt(hex[16]!, 16) & 3)).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 

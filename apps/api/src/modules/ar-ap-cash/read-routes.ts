@@ -268,8 +268,18 @@ export async function arApReadRoutes(fastify: FastifyInstance) {
            ) x ORDER BY x.date, x.at`,
           [id]
         )).rows;
+        // A customer invoice made from a recurring invoice: which, and for which date.
+        const recurring = kind === 'ar'
+          ? (await fastify.pg.query(
+            `SELECT r.id, r.code, r.name, o.occurrence_date::text AS date
+             FROM recurring_invoice_occurrence o JOIN recurring_invoice r ON r.id = o.recurring_invoice_id
+             WHERE o.invoice_id = $1 AND o.outcome = 'CREATED' LIMIT 1`,
+            [id]
+          )).rows[0]
+          : undefined;
         return {
           ...invoiceOut(found.rows[0]),
+          ...(recurring ? { recurringInvoice: { id: recurring.id, code: recurring.code, name: recurring.name, date: recurring.date } } : {}),
           lines: lines.map((l: any) => ({
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),
             taxAmount: text(l.tax_amount), lineTotal: text(l.line_total), accountId: l.account_id,

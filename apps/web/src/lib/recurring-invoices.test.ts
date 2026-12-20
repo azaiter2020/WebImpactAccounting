@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import type { Party } from './ar-ap';
+import {
+  invoiceScheduleForm, invoiceTemplateRequest, newInvoiceScheduleForm, newTemplateForm, recurringInvoiceProblem, templateInvoiceForm,
+  type RecurringInvoice,
+} from './recurring-invoices';
+
+const parties: Party[] = [{ id: 'c1', code: 'C1', name: 'Cedar Clinic', currency: 'USD', account_id: 'ar', is_active: true }];
+
+const saved: RecurringInvoice = {
+  id: 't1', code: 'SUPPORT', name: 'Monthly support', customer: { id: 'c1', code: 'C1', name: 'Cedar Clinic' },
+  frequency: 'MONTHLY', dayOfMonth: 31, dueDays: 30, startDate: '2026-12-01', endDate: null, nextDate: '2027-01-31',
+  status: 'ACTIVE', lastError: null, owner: { id: 'u', name: 'U' }, version: 3,
+  template: {
+    currency: 'USD', arAccountId: 'ar', taxAccountId: 'vat',
+    lines: [{ description: 'Support', quantity: '2.000000', unitPrice: '150.0000', taxAmount: '33.0000', accountId: 'rev' },
+      { quantity: '1.000000', unitPrice: '10.5000', taxAmount: '0.0000', accountId: 'rev' }],
+  },
+  currency: 'USD', total: '343.5000', upcoming: [], nextNumber: 'SUPPORT-2027-01-31', updatedAt: '',
+};
+
+describe('recurring invoice form', () => {
+  it('shows a template as the invoice form, dated its next date', () => {
+    const form = templateInvoiceForm(saved);
+    expect(form).toMatchObject({ partyId: 'c1', invoiceDate: '2027-01-31', dueDate: '2027-03-02', currency: 'USD', taxAccountId: 'vat' });
+    expect(form.lines.map((l) => [l.description, l.quantity, l.unitPrice, l.taxAmount])).toEqual([['Support', '2', '150', '33'], ['', '1', '10.5', '']]);
+    expect(invoiceScheduleForm(saved)).toMatchObject({ code: 'SUPPORT', dueDays: '30', dayOfMonth: '31', endDate: '' });
+  });
+
+  it('saves the lines, currency and accounts, with the customer’s receivable account', () => {
+    expect(invoiceTemplateRequest(templateInvoiceForm(saved), parties, 'USD')).toEqual({
+      currency: 'USD', arAccountId: 'ar', taxAccountId: 'vat',
+      lines: [
+        { description: 'Support', quantity: '2', unitPrice: '150', taxAmount: '33', accountId: 'rev' },
+        { quantity: '1', unitPrice: '10.5', taxAmount: '0', accountId: 'rev' },
+      ],
+    });
+  });
+
+  it('says what stops it being saved', () => {
+    const schedule = { ...newInvoiceScheduleForm('2026-12-20'), code: 'RENT', name: 'Rent' };
+    const form = { ...newTemplateForm('2026-12-20', 'USD'), partyId: 'c1', lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '', accountId: 'rev', goodsReceiptId: '' }] };
+    expect(recurringInvoiceProblem(schedule, form, parties, 'USD', true)).toBeNull();
+    expect(recurringInvoiceProblem({ ...schedule, name: ' ' }, form, parties, 'USD', true)).toBe('Give the recurring invoice a name.');
+    expect(recurringInvoiceProblem({ ...schedule, dueDays: '-1' }, form, parties, 'USD', true)).toBe('Days until due is a whole number from 0 to 3650.');
+    expect(recurringInvoiceProblem({ ...schedule, code: 'a b' }, form, parties, 'USD', true)).toMatch(/code/);
+    expect(recurringInvoiceProblem(schedule, { ...form, partyId: '' }, parties, 'USD', true)).toMatch(/customer/i);
+    // A foreign currency needs no rate here: whoever posts each invoice gives it.
+    expect(recurringInvoiceProblem(schedule, { ...form, currency: 'EUR' }, parties, 'USD', true)).toBeNull();
+    expect(recurringInvoiceProblem(schedule, { ...form, currency: 'EUR' }, parties, 'USD', true, 'ar')).toBeNull();
+    expect(recurringInvoiceProblem({ ...schedule, name: '' }, form, parties, 'USD', true, 'ar')).toBe('أعطِ الفاتورة المتكررة اسماً.');
+  });
+});
