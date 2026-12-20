@@ -10,7 +10,7 @@ import { SessionNotice } from './SessionNotice';
 import { errorText } from '../lib/api-error';
 import { canOpen } from '../lib/access';
 import { formatAmount, isNegativeAmount } from '../lib/amounts';
-import { FORECAST_WEEKS, getCashForecast, goesNegative, hasRecurring, isQuiet, type CashForecast, type ForecastBucket } from '../lib/cash-forecast';
+import { FORECAST_WEEKS, getCashForecast, goesNegative, hasRecurring, isQuiet, payrollOwed, type CashForecast, type ForecastBucket } from '../lib/cash-forecast';
 import { localToday } from '../lib/periods';
 
 /** What comes in and goes out of the cash and bank accounts, week by week, from open invoices and draft payment runs. */
@@ -118,6 +118,7 @@ export function CashForecastScreen() {
                         <td className="number">
                           {money(b.payments)}{b.paymentCount > 0 && <span className="muted"> ({b.paymentCount})</span>}
                           {hasRecurring(b.recurringPayments) && <div className="muted cell-note">{t('cf.ofRecurring', { amount: formatAmount(b.recurringPayments!) })}</div>}
+                          {hasRecurring(b.payroll) && <div className="muted cell-note">{t('cf.ofPayroll', { amount: formatAmount(b.payroll!) })}</div>}
                         </td>
                         <td className="number">{money(b.paymentRuns)}</td>
                         <td className="number">{money(b.net)}</td>
@@ -127,6 +128,14 @@ export function CashForecastScreen() {
                   </tbody>
                 </table>
               </div>
+              {(() => {
+                const owed = payrollOwed(forecast);
+                return owed && (
+                  <p className="warning-text" role="note">
+                    {t('cf.payrollOwed', { deductions: `${formatAmount(owed.deductions)} ${forecast.currency}`, contributions: `${formatAmount(owed.contributions)} ${forecast.currency}` })}
+                  </p>
+                );
+              })()}
               <p className="muted">{t('cf.notIncluded')}</p>
             </>
           )}

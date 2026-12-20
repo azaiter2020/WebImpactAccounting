@@ -243,6 +243,20 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect(list.body.runs).toEqual([expect.objectContaining({ id: runId, journal_number: expect.stringMatching(/^PAYROLL-/) })]);
   });
 
+  it('puts unpaid net pay in the cash forecast on the payroll date, and what is owed to the authorities beside it', async () => {
+    const forecast = async (query: string) => (await call(app, 'GET', path(`reports/cash-forecast?${query}`), { token })).body;
+    const f = await forecast('asOf=2026-12-20&weeks=2');
+    expect(f.buckets[1]).toMatchObject({ from: '2026-12-20', payments: '1570.0000', payroll: '1570.0000', paymentCount: 1 });
+    // Owed to the authorities only once the run's date has come; then the unpaid net pay is past due.
+    expect(f.payrollOwed).toEqual({ deductions: '0.0000', contributions: '0.0000' });
+    const later = await forecast('asOf=2026-12-26&weeks=1');
+    expect(later.payrollOwed).toEqual({ deductions: '230.0000', contributions: '387.0000' });
+    expect(later.buckets[0]).toMatchObject({ kind: 'overdue', payroll: '1570.0000' });
+    // Another currency has no payroll.
+    const other = (await data.owner.query("SELECT code FROM currency WHERE code <> (SELECT base_currency FROM legal_entity WHERE id = $1) ORDER BY code LIMIT 1", [T.entityId])).rows[0].code;
+    expect((await forecast(`asOf=2026-12-20&weeks=2&currency=${other}`)).payrollOwed).toBeNull();
+  });
+
   it('pays the net pay once, from an asset account, not before the run, and only for those allowed', async () => {
     const pay = (body: Record<string, unknown>, as = token) => call(app, 'POST', path(`payroll-runs/${runId}/payment`), {
       token: as, body: { paymentDate: '2026-12-28', paidFromAccountId: acc.bank, ...body },

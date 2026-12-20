@@ -19,7 +19,12 @@ import { invoiceTotals, type InvoiceLine } from './invoice-drafts.js';
  * Recurring invoices count too, marked as such: the draft invoices their
  * templates have made (not yet posted), and the invoices active templates will
  * make whose due date falls within the weeks shown (none are projected beyond
- * them). Paused templates are left out until they run again. No orders or payroll.
+ * them). Paused templates are left out until they run again.
+ *
+ * In the company's own currency, payroll too: the net pay of submitted or
+ * posted payroll runs not yet paid, on the payroll date. What payroll owes the
+ * authorities (deductions withheld, employer contributions) is given as a total
+ * but not placed in a week: when it is due is for the tax reviewer (PD-007). No orders.
  */
 
 /** At most this many future invoices are projected from one template (a weekly horizon of 52 weeks needs 13 quarterly or 12 monthly). */
@@ -42,6 +47,8 @@ const Bucket = z.object({
   paymentRuns: z.string(),
   /** Of the receipts and payments, those from recurring invoices not yet posted (drafts made, or still to be made). */
   recurringReceipts: z.string(), recurringPayments: z.string(),
+  /** Of the payments, net pay of payroll runs not yet paid. */
+  payroll: z.string(),
   net: z.string(), closing: z.string(),
   receiptCount: z.number().int(), paymentCount: z.number().int(),
 });
@@ -57,9 +64,11 @@ const ForecastSchema = z.object({
   buckets: z.array(Bucket),
   /** The lowest running balance and the first period it is reached in. */
   lowest: z.object({ closing: z.string(), from: z.string().nullable() }),
+  /** Company currency only (else null): payroll deductions and employer contributions posted but not yet paid over, not in the weeks. */
+  payrollOwed: z.object({ deductions: z.string(), contributions: z.string() }).nullable(),
 });
 
-export type ForecastItem = { date: string; amount: string; direction: 'in' | 'out'; run?: boolean; recurring?: boolean };
+export type ForecastItem = { date: string; amount: string; direction: 'in' | 'out'; run?: boolean; recurring?: boolean; payroll?: boolean };
 
 export type RecurringTemplate = {
   kind: 'AR' | 'AP'; frequency: Frequency; day_of_month: number; due_days: number; next_date: string | null; end_date: string | null;
@@ -103,6 +112,7 @@ export function forecastBuckets(opening: string, asOf: string, weeks: number, it
       receipts: Money.toString(receipts), payments: Money.toString(payments), paymentRuns: Money.toString(sum(own.filter((i) => i.run))),
       recurringReceipts: Money.toString(sum(own.filter((i) => i.recurring && i.direction === 'in'))),
       recurringPayments: Money.toString(sum(own.filter((i) => i.recurring && i.direction === 'out'))),
+      payroll: Money.toString(sum(own.filter((i) => i.payroll))),
       net: Money.toString(net), closing: Money.toString(running),
       receiptCount: own.filter((i) => i.direction === 'in').length, paymentCount: own.filter((i) => i.direction === 'out').length,
     };
@@ -185,6 +195,24 @@ export async function cashForecastRoutes(app: FastifyInstance) {
     const horizon = addDays(asOf, 7 * weeks - 1);
     items.push(...drafts, ...templates.flatMap((t) => projectedInvoices(t, horizon)));
 
+    // Payroll is in the company's own currency.
+    let payrollOwed: { deductions: string; contributions: string } | null = null;
+    if (currency === entity.base) {
+      items.push(...(await fastify.pg.query(
+        `SELECT payroll_date::text AS date, net_total::text AS amount, 'out' AS direction, true AS payroll
+         FROM payroll_run WHERE legal_entity_id = $1 AND status IN ('SUBMITTED', 'POSTED') AND paid_date IS NULL AND net_total > 0`,
+        [entityId]
+      )).rows as ForecastItem[]);
+      const owed = (await fastify.pg.query(
+        `SELECT (COALESCE((SELECT SUM(deduction_total) FROM payroll_run WHERE legal_entity_id = $1 AND status = 'POSTED' AND journal_id IS NOT NULL AND payroll_date <= $2), 0)
+                 - COALESCE((SELECT SUM(amount) FROM payroll_remittance WHERE legal_entity_id = $1 AND kind = 'DEDUCTIONS' AND payment_date <= $2), 0))::text AS deductions,
+                (COALESCE((SELECT SUM(employer_cost_total) FROM payroll_run WHERE legal_entity_id = $1 AND status = 'POSTED' AND journal_id IS NOT NULL AND payroll_date <= $2), 0)
+                 - COALESCE((SELECT SUM(amount) FROM payroll_remittance WHERE legal_entity_id = $1 AND kind = 'CONTRIBUTIONS' AND payment_date <= $2), 0))::text AS contributions`,
+        [entityId, asOf]
+      )).rows[0] as { deductions: string; contributions: string };
+      payrollOwed = { deductions: Money.toString(owed.deductions), contributions: Money.toString(owed.contributions) };
+    }
+
     const buckets = forecastBuckets(opening, asOf, weeks, items);
     const currencies = (await fastify.pg.query(
       `SELECT DISTINCT trim(currency) AS c FROM (
@@ -201,6 +229,7 @@ export async function cashForecastRoutes(app: FastifyInstance) {
       opening: { total: opening, accounts: accounts.map((a) => ({ codes: a.codes, names: a.names, balance: Money.toString(a.balance) })) },
       buckets,
       lowest: lowestPoint(opening, buckets),
+      payrollOwed,
     };
   });
 }
