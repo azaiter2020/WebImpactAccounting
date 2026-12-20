@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, BadgeDollarSign, Banknote, Bell, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
+  ArrowLeftRight, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
   ChartLine, ChartPie, ClipboardList, Coins, Contact, Factory, FileInput, FileOutput, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network,
   Gauge, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, Webhook, type LucideIcon,
 } from 'lucide-react';
@@ -40,6 +40,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'ar-recurring', href: '/ar/recurring', label: 'Recurring invoices', icon: Repeat, keywords: 'recurring invoices subscription retainer monthly billing template schedule' },
       { key: 'ar-receipts', href: '/ar/receipts', label: 'Receipts', icon: HandCoins, keywords: 'collections ar payments received' },
       { key: 'ar-ageing', href: '/ar/ageing', label: 'Receivables ageing', icon: Hourglass, keywords: 'aging overdue late debtors owed collections' },
+      { key: 'ar-reminders', href: '/ar/reminders', label: 'Payment reminders', icon: BellRing, keywords: 'dunning overdue reminder letter collections chase late' },
     ],
   },
   {
@@ -128,7 +129,7 @@ export const SECTIONS: readonly NavSection[] = [
 ];
 
 export type SidebarKey =
-  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs'
+  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ar-reminders'
   | 'accounts' | 'journals' | 'recurring-journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks'
@@ -148,7 +149,7 @@ const SECTION_AR: Record<string, string> = {
 };
 const LABEL_AR: Record<string, string> = {
   overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
-  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
+  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ar-reminders': 'تذكيرات الدفع', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',

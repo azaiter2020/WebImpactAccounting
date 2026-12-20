@@ -985,6 +985,7 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .invoice-lines .statement-carried td, .invoice-lines .statement-closing td { font-weight: 600; background: #f9fafb; }
 .invoice-lines .statement-closing td { border-top: 1px solid #111827; border-bottom: 0; }
 .statement-subhead { margin: 28px 0 4px; font-size: 13px; font-weight: 600; color: #374151; }
+.letter-text { margin: 16px 0; line-height: 1.6; }
 .statement-ageing th, .statement-ageing td { width: 1%; }
 .invoice-lines.statement-ageing th { white-space: normal; vertical-align: bottom; }
 @media print {
