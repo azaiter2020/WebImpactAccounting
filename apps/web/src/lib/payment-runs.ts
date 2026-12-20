@@ -8,6 +8,7 @@
 import { readApiError } from './api-error';
 import { amountString, parseAmount, scaledAmount } from './amounts';
 import { translate, type Locale } from './i18n';
+import { formatIban } from '@impact-erp/domain/bank-account';
 
 export type RunStatus = 'DRAFT' | 'RELEASED' | 'CANCELLED';
 type Person = { id: string; name: string };
@@ -28,7 +29,21 @@ export type RunLine = {
   amount: string; open: string; invoiceStatus: string; payment: { id: string; number: string } | null;
 };
 
-export type PaymentRunDetail = PaymentRun & { lines: RunLine[] };
+export type BankDetails = {
+  bankName: string | null; accountName: string | null; accountNumber: string | null; iban: string | null; swiftBic: string | null;
+};
+
+/** One supplier of a run: what it is paid and where (a released run: the details it was released with). */
+export type Payee = {
+  supplier: Supplier; amount: string; invoiceCount: number; bank: BankDetails | null;
+  bankChangedAt: string | null; bankChangedBy: Person | null;
+  /** A draft run whose supplier's bank details changed in the last 30 days. */
+  bankChangedRecently: boolean;
+  payment: { id: string; number: string } | null;
+};
+
+/** Older APIs send no payees. */
+export type PaymentRunDetail = PaymentRun & { lines: RunLine[]; payees?: Payee[] };
 
 export type ProposedInvoice = {
   invoiceId: string; invoiceNumber: string; invoiceDate: string; dueDate: string; supplier: Supplier; total: string; open: string;
@@ -218,22 +233,65 @@ export type RunAction = 'release' | 'change' | 'cancel';
  * What the signed-in user may do with a run, and why release is held back when it is
  * (the preparer or last editor never releases; the API refuses it too).
  */
-export function runActions(run: PaymentRun, userId: string | null, mayPrepare: boolean, mayRelease: boolean): { actions: RunAction[]; releaseBlocked: 'own' | 'edited' | null } {
+export function runActions(
+  run: PaymentRun & { payees?: Payee[] }, userId: string | null, mayPrepare: boolean, mayRelease: boolean,
+): { actions: RunAction[]; releaseBlocked: 'own' | 'edited' | 'bank' | null; bankSupplier?: string } {
   if (run.status !== 'DRAFT') return { actions: [], releaseBlocked: null };
   const actions: RunAction[] = [];
-  let releaseBlocked: 'own' | 'edited' | null = null;
+  let releaseBlocked: 'own' | 'edited' | 'bank' | null = null;
+  // Whoever last changed where a supplier is paid does not release its payment.
+  const ownBank = userId ? run.payees?.find((p) => p.bankChangedBy?.id === userId) : undefined;
   if (mayRelease) {
     if (userId && run.preparedBy.id === userId) releaseBlocked = 'own';
     else if (userId && run.updatedBy?.id === userId) releaseBlocked = 'edited';
+    else if (ownBank) releaseBlocked = 'bank';
     else actions.push('release');
   }
   if (mayPrepare) actions.push('change');
   if (mayPrepare || mayRelease) actions.push('cancel');
-  return { actions, releaseBlocked };
+  return releaseBlocked === 'bank' && ownBank ? { actions, releaseBlocked, bankSupplier: ownBank.supplier.name } : { actions, releaseBlocked };
 }
 
 /** Days past due on a date (0 when not yet due). */
 export function daysOverdue(dueDate: string, on: string): number {
   const days = Math.round((Date.parse(`${on}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) / 86_400_000);
   return Number.isFinite(days) && days > 0 ? days : 0;
+}
+
+// ---------- The bank transfer list ----------
+
+/** Suppliers the run pays that have no bank details, and those whose details changed lately. */
+export function payeeWarnings(run: PaymentRunDetail): { noBank: Payee[]; recent: Payee[] } {
+  const payees = run.payees ?? [];
+  return {
+    noBank: run.status === 'CANCELLED' ? [] : payees.filter((p) => !p.bank?.iban && !p.bank?.accountNumber),
+    recent: payees.filter((p) => p.bankChangedRecently),
+  };
+}
+
+/** A cell a spreadsheet would read as a formula (=, +, -, @, tab, return first) is written with an apostrophe before it. */
+const guard = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+
+/**
+ * The run as a bank transfer list (CSV, one row per supplier), in the language: who is paid, where,
+ * how much, and the reference to quote; a total row last.
+ */
+export function transferListCsv(run: PaymentRunDetail, locale: Locale = 'en'): string {
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+  const cell = (value: string | null | undefined) => {
+    const text = guard(value ?? '');
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const rows: Array<Array<string | null>> = [[
+    t('prun.tl.code'), t('prun.tl.supplier'), t('prun.tl.holder'), t('prun.tl.bank'), t('prun.tl.iban'), t('prun.tl.number'), t('prun.tl.swift'),
+    t('prun.tl.amount'), t('prun.tl.currency'), t('prun.tl.reference'),
+  ]];
+  for (const p of run.payees ?? []) {
+    rows.push([
+      p.supplier.code, p.supplier.name, p.bank?.accountName ?? '', p.bank?.bankName ?? '', p.bank?.iban ? formatIban(p.bank.iban) : '',
+      p.bank?.accountNumber ?? '', p.bank?.swiftBic ?? '', p.amount, run.currency, p.payment?.number ?? run.runNumber,
+    ]);
+  }
+  rows.push(['', t('prun.tl.total'), '', '', '', '', '', run.total, run.currency, run.runNumber]);
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }

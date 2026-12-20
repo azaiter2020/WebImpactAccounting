@@ -6,6 +6,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
 import { partyImportRoutes } from './party-import-routes.js';
+import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
 
 /**
  * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
@@ -46,7 +47,11 @@ const CreateBase = z.object({
 });
 const CreateSchema = {
   customer: CreateBase.extend({ creditLimit: z.number().min(0).default(0) }),
-  supplier: CreateBase.extend({ withholdingTaxRate: z.number().min(0).max(100).default(0) }),
+  supplier: CreateBase.extend({
+    withholdingTaxRate: z.number().min(0).max(100).default(0),
+    bankName: optionalText(255), bankAccountName: optionalText(255), bankAccountNumber: optionalText(50),
+    iban: optionalText(42), swiftBic: optionalText(14),
+  }),
 };
 
 /** A field left out is unchanged; null clears an optional one. The code does not change. */
@@ -63,8 +68,47 @@ const UpdateBase = z.object({
 });
 const UpdateSchema = {
   customer: UpdateBase.extend({ creditLimit: z.number().min(0).optional() }),
-  supplier: UpdateBase.extend({ withholdingTaxRate: z.number().min(0).max(100).optional() }),
+  supplier: UpdateBase.extend({
+    withholdingTaxRate: z.number().min(0).max(100).optional(),
+    bankName: nullableText(255), bankAccountName: nullableText(255), bankAccountNumber: nullableText(50),
+    iban: nullableText(42), swiftBic: nullableText(14),
+  }),
 };
+
+/** A supplier's bank details: column and request field. */
+const BANK_FIELDS = [
+  ['bank_name', 'bankName'], ['bank_account_name', 'bankAccountName'], ['bank_account_number', 'bankAccountNumber'],
+  ['iban', 'iban'], ['swift_bic', 'swiftBic'],
+] as const;
+
+/**
+ * The bank details given in a request, checked and stored as they are compared
+ * (IBAN and SWIFT upper case without spaces); undefined when left out, null when cleared.
+ */
+function bankDetails(body: Record<string, unknown>): Partial<Record<(typeof BANK_FIELDS)[number][0], string | null>> {
+  const out: Partial<Record<(typeof BANK_FIELDS)[number][0], string | null>> = {};
+  for (const [column, field] of BANK_FIELDS) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (value === null || value === '') { out[column] = null; continue; }
+    out[column] = String(value);
+  }
+  if (out.iban) {
+    const iban = normalizeIban(out.iban);
+    const problem = ibanProblem(iban);
+    if (problem) {
+      const words = { format: 'must start with a country code and two check digits, then letters and digits only', length: 'has the wrong length for its country', checksum: 'is mistyped: its check digits do not match' }[problem];
+      throw new Refused(400, `The IBAN ${iban} ${words}`, `iban_${problem}`, { iban });
+    }
+    out.iban = iban;
+  }
+  if (out.swift_bic) {
+    const swift = normalizeSwift(out.swift_bic);
+    if (!isValidSwift(swift)) throw new Refused(400, `The SWIFT/BIC code ${swift} must be 8 or 11 characters: bank, country, location and an optional branch`, 'swift_invalid', { swift });
+    out.swift_bic = swift;
+  }
+  return out;
+}
 
 const PartyParams = z.object({ entityId: z.string().uuid(), partyId: z.string().uuid() });
 
@@ -121,7 +165,10 @@ export async function partyRoutes(fastify: FastifyInstance) {
   };
   const listSelect = (kind: Kind) => `
     SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, p.payment_term_days,
-           p.${SHAPE[kind].extra}, p.account_id, p.is_active, ${LOCKED_SQL(kind, 'p.id')} AS account_locked
+           p.${SHAPE[kind].extra}, p.account_id, p.is_active, ${LOCKED_SQL(kind, 'p.id')} AS account_locked${kind === 'supplier' ? `,
+           p.bank_name, p.bank_account_name, p.bank_account_number, p.iban, p.swift_bic, p.bank_details_changed_at,
+           (SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email)
+            FROM "user" u WHERE u.id = p.bank_details_changed_by) AS bank_details_changed_by_name` : ''}
     FROM ${SHAPE[kind].table} p`;
 
   for (const kind of ['customer', 'supplier'] as Kind[]) {
@@ -135,6 +182,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
         return refusing(reply, kind, async () => {
           await checkCurrency(request, body.currency);
           if (body.accountId) await checkAccount(kind, request.params.entityId, body.accountId);
+          const bank = kind === 'supplier' ? Object.entries(bankDetails(body)).filter(([, v]) => v !== null) : [];
           const result = await fastify.pg.query(
             `INSERT INTO ${s.table} (
               tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
@@ -148,6 +196,14 @@ export async function partyRoutes(fastify: FastifyInstance) {
               body.accountId || null,
             ]
           );
+          if (bank.length > 0) {
+            // Entered with the supplier: the person who entered them counts as having changed them.
+            await fastify.pg.query(
+              `UPDATE supplier SET ${bank.map(([column], i) => `${column} = $${i + 3}`).join(', ')}, bank_details_changed_by = $2, bank_details_changed_at = now()
+               WHERE id = $1`,
+              [result.rows[0].id, request.tenantContext!.userId, ...bank.map(([, v]) => v)]
+            );
+          }
           reply.code(201).send(result.rows[0]);
         });
       }
@@ -207,6 +263,14 @@ export async function partyRoutes(fastify: FastifyInstance) {
           set('payment_term_days', body.paymentTermDays);
           set(s.extra, kind === 'customer' ? body.creditLimit : body.withholdingTaxRate);
           set('is_active', body.isActive);
+          if (kind === 'supplier') {
+            const bank = Object.entries(bankDetails(body)).filter(([column, value]) => (current[column] ?? null) !== value);
+            for (const [column, value] of bank) set(column, value);
+            if (bank.length > 0) {
+              set('bank_details_changed_by', request.tenantContext!.userId);
+              set('bank_details_changed_at', new Date());
+            }
+          }
           if (body.currency !== undefined) {
             await checkCurrency(request, body.currency);
             set('currency', body.currency);

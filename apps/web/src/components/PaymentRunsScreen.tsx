@@ -1,6 +1,6 @@
 'use client';
 
-import { ListChecks, Plus } from 'lucide-react';
+import { Download, ListChecks, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -17,9 +17,11 @@ import { PAYMENT_METHODS, listCashAccounts, noRate, paymentMethodLabel, rateProb
 import type { MessageKey } from '../lib/i18n';
 import {
   bySupplier, cancelPaymentRun, changeForm, changeProblem, changeRequest, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, onAccountPaid, pickAll, pickedTotals,
-  releasePaymentRun, runActions, runFormProblem, runRequest, updatePaymentRun,
+  payeeWarnings, releasePaymentRun, runActions, runFormProblem, runRequest, transferListCsv, updatePaymentRun,
   type ChangeForm, type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
 } from '../lib/payment-runs';
+import { saveText } from '../lib/audit';
+import { formatIban } from '@impact-erp/domain/bank-account';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
 
@@ -331,7 +333,11 @@ export function PaymentRunsScreen() {
               {selected.note && <div><dt>{t('prun.note')}</dt><dd>{selected.note}</dd></div>}
             </dl>
             {selected.status === 'DRAFT' && <p className="muted">{t('prun.releaseNote')}</p>}
-            {view.releaseBlocked && <p className="warning-text" role="note">{t(view.releaseBlocked === 'own' ? 'prun.blockedOwn' : 'prun.blockedEdited')}</p>}
+            {view.releaseBlocked && (
+              <p className="warning-text" role="note">
+                {view.releaseBlocked === 'bank' ? t('prun.blockedBank', { name: view.bankSupplier ?? '' }) : t(view.releaseBlocked === 'own' ? 'prun.blockedOwn' : 'prun.blockedEdited')}
+              </p>
+            )}
             {view.actions.includes('release') && foreign && baseCurrency && (
               <div className="form">
                 <RateField id="prun-rate" token={token} currency={selected.currency} baseCurrency={baseCurrency} date={selected.paymentDate}
@@ -399,6 +405,58 @@ export function PaymentRunsScreen() {
                 </div>
               </form>
             )}
+            {!changing && selected.payees && selected.payees.length > 0 && (() => {
+              const warnings = payeeWarnings(selected);
+              const names = (list: typeof warnings.noBank) => list.map((p) => p.supplier.name).join(', ');
+              return (
+                <div className="transfer-list">
+                  <div className="panel-head">
+                    <h3>{t('prun.payees')}</h3>
+                    <button className="button secondary" type="button"
+                      onClick={() => saveText(`transfers-${selected.runNumber}.csv`, transferListCsv(selected, locale))}>
+                      <Download size={16} aria-hidden="true" /> {t('prun.download')}
+                    </button>
+                  </div>
+                  {selected.status !== 'CANCELLED' && <p className="muted">{t(selected.status === 'RELEASED' ? 'prun.payeesReleased' : 'prun.payeesDraft')}</p>}
+                  {warnings.recent.length > 0 && <p className="warning-text" role="note">{t('prun.recentBank', { names: names(warnings.recent) })}</p>}
+                  {warnings.noBank.length > 0 && <p className="warning-text" role="note">{t('prun.noBank', { names: names(warnings.noBank) })}</p>}
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t('prun.col.supplier')}</th><th>{t('prun.col.bank')}</th><th>{t('prun.col.account')}</th>
+                          <th className="number">{t('prun.col.pay')}</th><th>{t('prun.col.payment')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selected.payees.map((p) => (
+                          <tr key={p.supplier.id}>
+                            <td>
+                              <span className="account-code">{p.supplier.code}</span> {p.supplier.name}
+                              {p.bank?.accountName && <div className="muted">{p.bank.accountName}</div>}
+                            </td>
+                            <td>
+                              {p.bank?.bankName || '—'}
+                              {p.bank?.swiftBic && <div className="muted" dir="ltr">{p.bank.swiftBic}</div>}
+                            </td>
+                            <td>
+                              {p.bank?.iban && <div className="nowrap" dir="ltr">{formatIban(p.bank.iban)}</div>}
+                              {p.bank?.accountNumber && <div className="muted" dir="ltr">{p.bank.accountNumber}</div>}
+                              {!p.bank?.iban && !p.bank?.accountNumber && <span className="tag warn">—</span>}
+                              {p.bankChangedRecently && p.bankChangedAt && (
+                                <div className="warning-text">{t('prun.bankChangedOn', { date: p.bankChangedAt.slice(0, 10), name: p.bankChangedBy?.name ?? '' })}</div>
+                              )}
+                            </td>
+                            <td className="number nowrap">{formatAmount(p.amount)} {selected.currency}</td>
+                            <td>{p.payment ? <Link href={`/ap/payments?id=${encodeURIComponent(p.payment.id)}`}>{p.payment.number}</Link> : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
             {!changing && bySupplier(selected.lines).map((group) => (
               <div key={group.supplier.id}>
                 <h3>

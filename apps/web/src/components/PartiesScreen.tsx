@@ -23,7 +23,7 @@ import { screenLabel } from '../lib/navigation';
 import { listEntities } from '../lib/session';
 import { statementHref } from '../lib/statements';
 import {
-  PARTY_TEXT, accountLockReason, assignControlAccount, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
+  PARTY_TEXT, accountLockReason, assignControlAccount, bankDetailsChanged, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
   updateParty, updatePartyRequest, type PartyForm, type PartyRecord,
 } from '../lib/parties';
 
@@ -247,6 +247,23 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               </div>
               <div className="field"><label htmlFor="party-terms">{t('party.terms')}</label><input id="party-terms" inputMode="numeric" value={form.paymentTermDays} onChange={(e) => change('paymentTermDays', e.target.value)} /></div>
               <div className="field"><label htmlFor="party-extra">{t(`party.${kind}.extra`)}</label><input id="party-extra" inputMode="decimal" value={form.extra} onChange={(e) => change('extra', e.target.value)} />{kind === 'ar' && <span className="muted">{t('credit.limitHint')}</span>}</div>
+              {kind === 'ap' && (
+                <fieldset className="full-line form-group">
+                  <legend>{t('party.bank.title')}</legend>
+                  <p className="muted">{t('party.bank.note')}</p>
+                  <div className="form">
+                    <div className="field"><label htmlFor="party-bank">{t('party.bank.name')}</label><input id="party-bank" maxLength={255} value={form.bankName} onChange={(e) => change('bankName', e.target.value)} /></div>
+                    <div className="field"><label htmlFor="party-holder">{t('party.bank.holder')}</label><input id="party-holder" maxLength={255} value={form.bankAccountName} onChange={(e) => change('bankAccountName', e.target.value)} /></div>
+                    <div className="field"><label htmlFor="party-iban">{t('party.bank.iban')}</label><input id="party-iban" dir="ltr" autoComplete="off" spellCheck={false} maxLength={42} value={form.iban} onChange={(e) => change('iban', e.target.value)} /></div>
+                    <div className="field"><label htmlFor="party-account-number">{t('party.bank.number')}</label><input id="party-account-number" dir="ltr" autoComplete="off" maxLength={50} value={form.bankAccountNumber} onChange={(e) => change('bankAccountNumber', e.target.value)} /></div>
+                    <div className="field"><label htmlFor="party-swift">{t('party.bank.swift')}</label><input id="party-swift" dir="ltr" autoComplete="off" spellCheck={false} maxLength={14} value={form.swiftBic} onChange={(e) => change('swiftBic', e.target.value)} /></div>
+                  </div>
+                  {editing.record?.bank_details_changed_at && (
+                    <p className="muted">{t('party.bank.changed', { name: editing.record.bank_details_changed_by_name ?? '', date: editing.record.bank_details_changed_at.slice(0, 10) })}</p>
+                  )}
+                  {bankDetailsChanged(form, editing.record) && <p className="warning-text" role="note">{t('party.bank.changing')}</p>}
+                </fieldset>
+              )}
               {editing.record && (
                 <div className="field">
                   <label htmlFor="party-active">

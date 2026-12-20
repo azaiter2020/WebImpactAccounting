@@ -9,6 +9,7 @@ import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale } from './i18n';
 import { KIND_TEXT, type Kind } from './ar-ap';
+import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
 
 export type PartyRecord = {
   id: string;
@@ -26,6 +27,14 @@ export type PartyRecord = {
   account_id: string | null;
   is_active: boolean;
   account_locked: boolean;
+  /** Suppliers: where they are paid, and who last changed that (and when). */
+  bank_name?: string | null;
+  bank_account_name?: string | null;
+  bank_account_number?: string | null;
+  iban?: string | null;
+  swift_bic?: string | null;
+  bank_details_changed_at?: string | null;
+  bank_details_changed_by_name?: string | null;
 };
 
 export type PartyForm = {
@@ -41,7 +50,15 @@ export type PartyForm = {
   extra: string;
   accountId: string;
   isActive: boolean;
+  /** Suppliers only. */
+  bankName: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  iban: string;
+  swiftBic: string;
 };
+
+const BANK_FIELDS = ['bankName', 'bankAccountName', 'bankAccountNumber', 'iban', 'swiftBic'] as const;
 
 export const PARTY_TEXT = {
   ar: { accountType: 'ASSET', extraLabel: 'Credit limit', extraField: 'creditLimit', extraColumn: 'credit_limit' },
@@ -92,6 +109,7 @@ export function newPartyForm(currency: string): PartyForm {
   return {
     code: '', name: '', nameAr: '', taxId: '', email: '', phone: '', currency,
     paymentTermDays: '30', extra: '0', accountId: '', isActive: true,
+    bankName: '', bankAccountName: '', bankAccountNumber: '', iban: '', swiftBic: '',
   };
 }
 
@@ -108,6 +126,11 @@ export function partyForm(record: PartyRecord, kind: Kind): PartyForm {
     extra: plain(record[PARTY_TEXT[kind].extraColumn]),
     accountId: record.account_id ?? '',
     isActive: record.is_active,
+    bankName: record.bank_name ?? '',
+    bankAccountName: record.bank_account_name ?? '',
+    bankAccountNumber: record.bank_account_number ?? '',
+    iban: record.iban ?? '',
+    swiftBic: record.swift_bic ?? '',
   };
 }
 
@@ -122,6 +145,13 @@ export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean,
   if (extra === null) return translate(locale, 'party.problemExtra', { label: translate(locale, `party.${kind}.extra`) });
   if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return translate(locale, 'party.problemWithholding');
   if (!form.accountId) return translate(locale, `party.${kind}.problemAccount`);
+  if (kind === 'ap') {
+    const iban = normalizeIban(form.iban);
+    const wrong = iban ? ibanProblem(iban) : null;
+    if (wrong) return translate(locale, `err.iban_${wrong}`, { iban });
+    const swift = normalizeSwift(form.swiftBic);
+    if (swift && !isValidSwift(swift)) return translate(locale, 'err.swift_invalid', { swift });
+  }
   return null;
 }
 
@@ -139,7 +169,21 @@ export function createPartyRequest(form: PartyForm, kind: Kind) {
     paymentTermDays: Number(form.paymentTermDays.trim()),
     [PARTY_TEXT[kind].extraField]: Number(amountString(parseAmount(form.extra) ?? BigInt(0))),
     accountId: form.accountId,
+    ...(kind === 'ap' ? Object.fromEntries(BANK_FIELDS.map((field) => [field, optional(bankValue(field, form[field]))])) : {}),
   };
+}
+
+/** IBAN and SWIFT as the API keeps them (upper case, no spaces), so an unchanged one is not sent again. */
+function bankValue(field: (typeof BANK_FIELDS)[number], value: string): string {
+  if (field === 'iban') return normalizeIban(value);
+  if (field === 'swiftBic') return normalizeSwift(value);
+  return value.trim();
+}
+
+/** Whether the supplier's bank details in the form differ from those saved. */
+export function bankDetailsChanged(form: PartyForm, record: PartyRecord | null): boolean {
+  const before = record ? partyForm(record, 'ap') : null;
+  return BANK_FIELDS.some((field) => bankValue(field, form[field]) !== bankValue(field, before?.[field] ?? ''));
 }
 
 /** Only what changed; a cleared optional field is sent as null. */
@@ -161,6 +205,12 @@ export function updatePartyRequest(form: PartyForm, record: PartyRecord, kind: K
   if (extra !== null && extra !== parseAmount(before.extra)) changes[PARTY_TEXT[kind].extraField] = Number(amountString(extra));
   if (form.accountId && form.accountId !== before.accountId) changes['accountId'] = form.accountId;
   if (form.isActive !== before.isActive) changes['isActive'] = form.isActive;
+  if (kind === 'ap') {
+    for (const field of BANK_FIELDS) {
+      const now = bankValue(field, form[field]);
+      if (now !== bankValue(field, before[field])) changes[field] = now === '' ? null : now;
+    }
+  }
   return changes;
 }
 

@@ -74,7 +74,26 @@ const LineSchema = z.object({
   payment: z.object({ id: z.guid(), number: z.string() }).nullable(),
 });
 
-const DetailSchema = RunSchema.extend({ lines: z.array(LineSchema) });
+const BankSchema = z.object({
+  bankName: z.string().nullable(), accountName: z.string().nullable(), accountNumber: z.string().nullable(),
+  iban: z.string().nullable(), swiftBic: z.string().nullable(),
+});
+
+/** Who is paid what, and where: one row per supplier, the bank transfer list. */
+const PayeeSchema = z.object({
+  supplier: Party, amount: z.string(), invoiceCount: z.number().int(),
+  /** A draft run: the supplier's bank details now. A released run: those it was released with. Null: none recorded. */
+  bank: BankSchema.nullable(),
+  bankChangedAt: z.string().nullable(), bankChangedBy: Person.nullable(),
+  /** A draft run whose supplier's bank details were changed in the last RECENT_BANK_CHANGE_DAYS days: check them before releasing. */
+  bankChangedRecently: z.boolean(),
+  payment: z.object({ id: z.guid(), number: z.string() }).nullable(),
+});
+
+const DetailSchema = RunSchema.extend({ lines: z.array(LineSchema), payees: z.array(PayeeSchema) });
+
+/** How long a change to a supplier's bank details is pointed out on a draft run. */
+export const RECENT_BANK_CHANGE_DAYS = 30;
 
 const ProposalSchema = z.object({
   currency: z.string(),
@@ -136,6 +155,22 @@ interface CheckRow {
   supplier_name: string; is_active: boolean; account_id: string | null; other_run: string | null;
 }
 interface ReleaseLine { invoice_id: string; amount: string; supplier_id: string }
+interface PayeeRow {
+  supplier_id: string; supplier_code: string; supplier_name: string; amount: string; invoice_count: number;
+  bank_name: string | null; bank_account_name: string | null; bank_account_number: string | null; iban: string | null; swift_bic: string | null;
+  snapshot: BankDetails | null; changed_at: Stamp; changed_by: string | null; changed_by_name: string | null; recent: boolean;
+  payment_id: string | null; payment_number: string | null;
+}
+type BankDetails = z.infer<typeof BankSchema>;
+
+/** The supplier's bank details as stored on a released run's lines, or null when it has none. */
+function bankOf(row: Pick<PayeeRow, 'bank_name' | 'bank_account_name' | 'bank_account_number' | 'iban' | 'swift_bic'>): BankDetails | null {
+  const bank = {
+    bankName: row.bank_name ?? null, accountName: row.bank_account_name ?? null, accountNumber: row.bank_account_number ?? null,
+    iban: row.iban ?? null, swiftBic: row.swift_bic ?? null,
+  };
+  return Object.values(bank).some((v) => v) ? bank : null;
+}
 type RouteRefusal = z.infer<typeof RefusalSchema>;
 
 function toRun(row: RunRow) {
@@ -250,8 +285,34 @@ export async function paymentRunRoutes(app: FastifyInstance) {
        ORDER BY s.code, i.due_date, i.invoice_number`,
       [row.id]
     );
+    const payees = await fastify.pg.query(
+      `SELECT s.id AS supplier_id, s.code AS supplier_code, s.name AS supplier_name,
+              SUM(l.amount)::text AS amount, COUNT(*)::int AS invoice_count,
+              s.bank_name, s.bank_account_name, s.bank_account_number, s.iban, s.swift_bic,
+              (array_agg(l.bank_details) FILTER (WHERE l.bank_details IS NOT NULL))[1] AS snapshot,
+              s.bank_details_changed_at AS changed_at, s.bank_details_changed_by AS changed_by, ${NAME('bu')} AS changed_by_name,
+              COALESCE(s.bank_details_changed_at > now() - make_interval(days => $2), false) AS recent,
+              p.id AS payment_id, p.payment_number
+       FROM ap_payment_run_line l
+       JOIN supplier s ON s.id = l.supplier_id
+       LEFT JOIN "user" bu ON bu.id = s.bank_details_changed_by
+       LEFT JOIN ap_payment p ON p.id = l.payment_id
+       WHERE l.run_id = $1
+       GROUP BY s.id, bu.id, p.id
+       ORDER BY s.code`,
+      [row.id, RECENT_BANK_CHANGE_DAYS]
+    );
+    const released = row.status === 'RELEASED';
     return {
       ...toRun(row),
+      payees: (payees.rows as PayeeRow[]).map((p) => ({
+        supplier: { id: p.supplier_id, code: p.supplier_code, name: p.supplier_name },
+        amount: Money.toString(p.amount), invoiceCount: p.invoice_count,
+        bank: released ? (p.snapshot && Object.values(p.snapshot).some((v) => v) ? p.snapshot : null) : bankOf(p),
+        bankChangedAt: stamp(p.changed_at), bankChangedBy: person(p.changed_by, p.changed_by_name),
+        bankChangedRecently: row.status === 'DRAFT' && p.recent,
+        payment: p.payment_id && p.payment_number ? { id: p.payment_id, number: p.payment_number } : null,
+      })),
       lines: (lines.rows as LineRow[]).map((l) => ({
         invoiceId: l.invoice_id, invoiceNumber: l.invoice_number, invoiceDate: l.invoice_date, dueDate: l.due_date,
         supplier: { id: l.supplier_id, code: l.supplier_code, name: l.supplier_name },
@@ -426,6 +487,20 @@ export async function paymentRunRoutes(app: FastifyInstance) {
         // Checked again as they stand now: an invoice may have been paid or credited since the run was prepared.
         await checkLines(fastify.pg, entityId, id, currency, lines.map((l) => ({ invoiceId: l.invoice_id, amount: l.amount })));
         const suppliers = [...new Set(lines.map((l) => l.supplier_id))];
+        // Whoever last changed where a supplier is paid does not release its payment.
+        const banks = (await fastify.pg.query(
+          `SELECT id, name, bank_name, bank_account_name, bank_account_number, iban, swift_bic, bank_details_changed_by
+           FROM supplier WHERE id = ANY($1::uuid[]) ORDER BY code`, [suppliers]
+        )).rows as Array<Parameters<typeof bankOf>[0] & { id: string; name: string; bank_details_changed_by: string | null }>;
+        const ownChange = banks.find((b) => b.bank_details_changed_by === userId);
+        if (ownChange) {
+          throw new Refusal(403, refusal('sod_own_bank_details',
+            `Segregation of duties: you last changed the bank details of ${ownChange.name}, so someone else releases payments to them`, { name: ownChange.name }));
+        }
+        for (const bank of banks) {
+          await fastify.pg.query('UPDATE ap_payment_run_line SET bank_details = $1 WHERE run_id = $2 AND supplier_id = $3',
+            [JSON.stringify(bankOf(bank)), id, bank.id]);
+        }
         let rate: string | null = null;
         for (const [index, supplierId] of suppliers.entries()) {
           const own = lines.filter((l) => l.supplier_id === supplierId);

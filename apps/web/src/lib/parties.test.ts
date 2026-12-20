@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  accountLockReason, assignControlAccount, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, updateParty, updatePartyRequest, type PartyRecord,
+  accountLockReason, assignControlAccount, bankDetailsChanged, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, updateParty, updatePartyRequest, type PartyRecord,
 } from './parties';
 
 const customer = (over: Partial<PartyRecord> = {}): PartyRecord => ({
@@ -13,6 +13,7 @@ describe('customer and supplier forms', () => {
     expect(partyForm(customer(), 'ar')).toEqual({
       code: 'C1', name: 'Acme', nameAr: '', taxId: 'T-1', email: 'a@acme.test', phone: '', currency: 'EUR',
       paymentTermDays: '30', extra: '1000', accountId: 'recv', isActive: true,
+      bankName: '', bankAccountName: '', bankAccountNumber: '', iban: '', swiftBic: '',
     });
     const { credit_limit: _limit, ...supplier } = customer();
     expect(partyForm({ ...supplier, withholding_tax_rate: '2.5000' }, 'ap').extra).toBe('2.5');
@@ -37,7 +38,32 @@ describe('customer and supplier forms', () => {
     expect(createPartyRequest(form, 'ap')).toEqual({
       code: 'S1', name: 'Parts', nameAr: undefined, taxId: undefined, email: undefined, phone: undefined, currency: 'USD',
       paymentTermDays: 30, withholdingTaxRate: 5, accountId: 'pay',
+      bankName: undefined, bankAccountName: undefined, bankAccountNumber: undefined, iban: undefined, swiftBic: undefined,
     });
+    // Customers have no bank details; a supplier's IBAN and SWIFT go as the API keeps them.
+    expect(createPartyRequest({ ...form, iban: 'lb62 0999 0000 0001 0019 0122 9114' }, 'ar')).not.toHaveProperty('iban');
+    expect(createPartyRequest({ ...form, iban: 'lb62 0999 0000 0001 0019 0122 9114', swiftBic: 'bltd lb bb', bankName: ' Bank ' }, 'ap'))
+      .toMatchObject({ iban: 'LB62099900000001001901229114', swiftBic: 'BLTDLBBB', bankName: 'Bank' });
+  });
+
+  it('checks a supplier\'s bank details and sends only those that changed', () => {
+    const form = { ...newPartyForm('USD'), code: 'S1', name: 'Parts', accountId: 'pay' };
+    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ap', true)).toBe('The IBAN GB82WEST12345698765433 is mistyped: its check digits do not match');
+    expect(partyFormProblem({ ...form, iban: 'LB62 0999' }, 'ap', true)).toBe('The IBAN LB620999 has the wrong length for its country');
+    expect(partyFormProblem({ ...form, swiftBic: 'BLTD' }, 'ap', true)).toMatch(/^The SWIFT\/BIC code BLTD must be 8 or 11/);
+    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ar', true)).toBeNull();
+    expect(partyFormProblem({ ...form, iban: 'gb82 west 1234 5698 7654 32', swiftBic: 'deutdeff' }, 'ap', true)).toBeNull();
+
+    const { credit_limit: _limit, ...base } = customer();
+    const record: PartyRecord = { ...base, withholding_tax_rate: '0.0000', iban: 'GB82WEST12345698765432', bank_name: 'West' };
+    const same = { ...partyForm(record, 'ap'), iban: 'gb82 west 1234 5698 7654 32' };
+    expect(updatePartyRequest(same, record, 'ap')).toEqual({});
+    expect(bankDetailsChanged(same, record)).toBe(false);
+    const changed = { ...same, iban: '', bankName: 'East', swiftBic: 'deutdeff' };
+    expect(updatePartyRequest(changed, record, 'ap')).toEqual({ iban: null, bankName: 'East', swiftBic: 'DEUTDEFF' });
+    expect(bankDetailsChanged(changed, record)).toBe(true);
+    expect(bankDetailsChanged(newPartyForm('USD'), null)).toBe(false);
+    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ap', true, 'ar')).toContain('GB82WEST12345698765433');
   });
 
   it('sends only what changed, clearing emptied fields', () => {

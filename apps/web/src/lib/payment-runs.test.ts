@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bySupplier, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, onAccountPaid, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
-  type PaymentRun, type PaymentRunDetail, type ProposedInvoice, type RunLine,
+  bySupplier, payeeWarnings, transferListCsv, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, onAccountPaid, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
+  type Payee, type PaymentRun, type PaymentRunDetail, type ProposedInvoice, type RunLine,
 } from './payment-runs';
 
 const supplier = (code: string) => ({ id: `s-${code}`, code, name: `Supplier ${code}` });
@@ -124,5 +124,40 @@ describe('money on account', () => {
     expect(onAccountPaid(proposalWith, form).map((o) => o.supplier.code)).toEqual(['S1']);
     expect(onAccountPaid(proposalWith, { ...form, picks: pickAll(proposal) }).map((o) => o.supplier.code)).toEqual(['S1', 'S2']);
     expect(onAccountPaid({ currency: 'USD', invoices: proposal, inOtherRuns: 0 }, form)).toEqual([]);
+  });
+});
+
+describe('the transfer list', () => {
+  const payee = (code: string, over: Partial<Payee> = {}): Payee => ({
+    supplier: supplier(code), amount: '100', invoiceCount: 1, bank: null, bankChangedAt: null, bankChangedBy: null, bankChangedRecently: false, payment: null, ...over,
+  });
+  const bank = { bankName: 'Test Bank', accountName: '=Evil, SAL', accountNumber: null, iban: 'LB62099900000001001901229114', swiftBic: 'BLTDLBBB' };
+
+  it('holds back release from whoever last changed a payee\'s bank details', () => {
+    const detail = { ...run(), payees: [payee('S1'), payee('S2', { bank, bankChangedBy: { id: 'admin', name: 'Admin' } })] };
+    expect(runActions(detail, 'admin', false, true)).toEqual({ actions: ['cancel'], releaseBlocked: 'bank', bankSupplier: 'Supplier S2' });
+    expect(runActions(detail, 'cashier', false, true).actions).toContain('release');
+  });
+
+  it('points out suppliers with no bank details or with details changed lately', () => {
+    const detail: PaymentRunDetail = { ...run(), lines: [], payees: [payee('S1'), payee('S2', { bank, bankChangedRecently: true }), payee('S3', { bank: { ...bank, iban: null, accountNumber: '123' } })] };
+    const warnings = payeeWarnings(detail);
+    expect(warnings.noBank.map((p) => p.supplier.code)).toEqual(['S1']);
+    expect(warnings.recent.map((p) => p.supplier.code)).toEqual(['S2']);
+    expect(payeeWarnings({ ...detail, status: 'CANCELLED' }).noBank).toEqual([]);
+    expect(payeeWarnings({ ...run(), lines: [] })).toEqual({ noBank: [], recent: [] });
+  });
+
+  it('writes one row per supplier with a total, safe to open in a spreadsheet', () => {
+    const detail: PaymentRunDetail = { ...run({ status: 'RELEASED', total: '300.0000' }), lines: [], payees: [
+      payee('S1', { amount: '100.0000', payment: { id: 'p1', number: 'PR-1-1' } }),
+      payee('S2', { amount: '200.0000', bank, payment: { id: 'p2', number: 'PR-1-2' } }),
+    ] };
+    const rows = transferListCsv(detail).split('\r\n');
+    expect(rows[0]).toBe('Supplier code,Supplier,Account holder,Bank,IBAN,Account number,SWIFT/BIC,Amount,Currency,Reference');
+    expect(rows[1]).toBe('S1,Supplier S1,,,,,,100.0000,USD,PR-1-1');
+    expect(rows[2]).toBe(`S2,Supplier S2,"'=Evil, SAL",Test Bank,LB62 0999 0000 0001 0019 0122 9114,,BLTDLBBB,200.0000,USD,PR-1-2`);
+    expect(rows[3]).toBe(',Total,,,,,,300.0000,USD,PR-1');
+    expect(transferListCsv(detail, 'ar').split('\r\n')[0]).toContain('رمز المورد');
   });
 });

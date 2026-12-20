@@ -191,6 +191,40 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     expect(await invoiceRow(id)).toEqual({ status: 'POSTED', paid: '10.0000' });
   });
 
+  it('lists where each supplier is paid, and whoever last changed that does not release the payment', async () => {
+    const created = await call(app, 'POST', path('suppliers'), {
+      token: admin,
+      body: { code: 'S4', name: 'Banked supplier', accountId: acc.payable, bankName: 'Test Bank', bankAccountName: 'Banked Supplier SAL',
+        iban: 'lb62 0999 0000 0001 0019 0122 9114', swiftBic: 'bltd lb bb' },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    suppliers.S4 = created.body.id;
+    const banked = await invoice('S4', '2026-12-11', 30);
+    const plain = await invoice('S1', '2026-12-11', 15);
+    const run = (await createRun([{ invoiceId: banked, amount: 30 }, { invoiceId: plain, amount: 15 }])).body;
+    const payee = (body: { payees: Array<{ supplier: { code: string } }> }, code: string) => body.payees.find((p) => p.supplier.code === code) as any;
+    expect(run.payees.map((p: { supplier: { code: string } }) => p.supplier.code)).toEqual(['S1', 'S4']);
+    expect(payee(run, 'S1')).toMatchObject({ amount: '15.0000', invoiceCount: 1, bank: null, bankChangedRecently: false, bankChangedBy: null, payment: null });
+    expect(payee(run, 'S4')).toMatchObject({
+      amount: '30.0000', bankChangedRecently: true, bankChangedBy: { name: expect.any(String) },
+      bank: { bankName: 'Test Bank', accountName: 'Banked Supplier SAL', accountNumber: null, iban: 'LB62099900000001001901229114', swiftBic: 'BLTDLBBB' },
+    });
+
+    // The admin entered S4's bank details: someone else releases.
+    const refused = await release(run, admin);
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'sod_own_bank_details', details: { name: 'Banked supplier' } });
+    const released = await release(run);
+    expect(released.status, JSON.stringify(released.body)).toBe(200);
+    expect(payee(released.body, 'S4').payment).toMatchObject({ number: expect.stringMatching(/-\d$/) });
+
+    // The released run keeps the details it paid to, whatever happens to the supplier later.
+    expect((await call(app, 'PATCH', path(`suppliers/${suppliers.S4}`), { token: otherAdmin, body: { iban: 'GB82 WEST 1234 5698 7654 32', bankName: null } })).status).toBe(200);
+    const later = (await call(app, 'GET', path(`ap-payment-runs/${run.id}`), { token: cashier })).body;
+    expect(payee(later, 'S4')).toMatchObject({ bankChangedRecently: false, bank: { bankName: 'Test Bank', iban: 'LB62099900000001001901229114' } });
+    expect(payee(later, 'S1').bank).toBeNull();
+  });
+
   it('pays all or nothing: an invoice paid since the run was prepared stops the release', async () => {
     const paidMeanwhile = await invoice('S1', '2026-12-11', 60);
     const other = await invoice('S2', '2026-12-11', 15);

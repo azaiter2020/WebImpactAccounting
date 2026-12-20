@@ -6,3 +6,4 @@ export * from './email.js';
 export * from './currency.js';
 export * from './journal.js';export * from './fiscal-calendar.js';
 export * from './engagement.js';
+export * from './bank-account.js';
