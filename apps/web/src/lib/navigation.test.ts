@@ -38,7 +38,7 @@ describe('searchScreens', () => {
 
   it('ranks a label prefix before a word prefix before a keyword match', () => {
     // "Payments" and "Payables ageing" start with it; "payroll" is a word of the assets screen; Receipts and Suppliers match only by keyword, in menu order.
-    expect(labels(searchScreens(SECTIONS, 'pay'))).toEqual(['Payment reminders', 'Payments', 'Payment runs', 'Payables ageing', 'Assets, payroll & projects', 'Receipts', 'Suppliers']);
+    expect(labels(searchScreens(SECTIONS, 'pay'))).toEqual(['Payment reminders', 'Payments', 'Payment runs', 'Payables ageing', 'Assets, payroll & projects', 'Receipts', 'Suppliers', 'Cash forecast']);
     // "Balance sheet" starts with it; "Trial balance" has a word that does.
     expect(labels(searchScreens(SECTIONS, 'balance'))).toEqual(['Balance sheet', 'Trial balance']);
     expect(labels(searchScreens(SECTIONS, 'invoices'))).toEqual(['Customer invoices', 'Recurring invoices', 'Supplier invoices', 'Recurring supplier invoices']);

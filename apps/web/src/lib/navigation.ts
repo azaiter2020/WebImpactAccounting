@@ -87,6 +87,7 @@ export const SECTIONS: readonly NavSection[] = [
     links: [
       { key: 'cash', href: '/cash', label: 'Cash', icon: Landmark, keywords: 'bank cash accounts reconciliation' },
       { key: 'bank-reconciliation', href: '/cash/bank', label: 'Bank reconciliation', icon: ListChecks, keywords: 'bank statement match reconcile cleared' },
+      { key: 'cash-forecast', href: '/cash/forecast', label: 'Cash forecast', icon: TrendingUp, keywords: 'cash flow forecast projection liquidity expected receipts payments weekly' },
       { key: 'inventory', href: '/inventory', label: 'Inventory', icon: Boxes, keywords: 'stock items warehouse' },
       { key: 'manufacturing', href: '/manufacturing', label: 'Manufacturing', icon: Factory, keywords: 'production bill of materials bom work in progress wip raw materials finished goods' },
       { key: 'phase4', href: '/phase4', label: 'Assets, payroll & projects', icon: Briefcase, keywords: 'operations payroll assets projects fixed' },
@@ -129,7 +130,7 @@ export const SECTIONS: readonly NavSection[] = [
 ];
 
 export type SidebarKey =
-  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ar-reminders'
+  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ar-reminders' | 'cash-forecast'
   | 'accounts' | 'journals' | 'recurring-journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
   | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks'
@@ -149,7 +150,7 @@ const SECTION_AR: Record<string, string> = {
 };
 const LABEL_AR: Record<string, string> = {
   overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
-  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ar-reminders': 'تذكيرات الدفع', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
+  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ar-reminders': 'تذكيرات الدفع', 'cash-forecast': 'توقعات النقدية', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
