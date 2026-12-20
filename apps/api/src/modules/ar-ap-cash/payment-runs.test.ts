@@ -2,6 +2,29 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { accountEnding, paymentAdviceEmail } from './payment-advice-email.js';
+import { deliverPendingEmails } from '../../services/email.js';
+
+describe('a payment advice by email', () => {
+  it('says what was paid, how, to which account, and for which invoices', () => {
+    const input = {
+      seller: 'Cedar Trading SAL', paymentNumber: 'PR-1-1', date: '2026-12-20', method: 'BANK_TRANSFER', currency: 'USD', total: '1500',
+      supplier: { name: 'Parts Co', nameAr: 'شركة القطع' }, bank: { iban: 'LB62099900000001001901229114', accountNumber: null },
+      invoices: [{ invoiceNumber: 'B-1', invoiceDate: '2026-11-01', amount: '1000' }, { invoiceNumber: 'B-2', invoiceDate: '2026-11-15', amount: '500' }],
+      reference: 'Payment run PR-1',
+    };
+    const en = paymentAdviceEmail({ ...input, language: 'en' });
+    expect(en.subject).toBe('Payment advice PR-1-1 from Cedar Trading SAL');
+    expect(en.text).toContain('We have paid you 1,500.00 USD on 2026-12-20 by bank transfer, to your account ending 9114. It settles the invoices below:');
+    expect(en.text).toContain('- B-2, dated 2026-11-15: 500.00 USD');
+    expect(en.text).toContain('Our reference: Payment run PR-1');
+    const ar = paymentAdviceEmail({ ...input, language: 'ar', method: 'CHEQUE' });
+    expect(ar.text).toContain('السادة شركة القطع المحترمين،');
+    expect(ar.text).toContain('عبر شيك.');
+    expect(ar.text).not.toContain('9114');
+    expect([accountEnding(null), accountEnding({ iban: null, accountNumber: '12 345' }), accountEnding({ iban: null, accountNumber: '12' })]).toEqual([null, '2345', null]);
+  });
+});
 
 /**
  * Supplier payment runs: an AP clerk lists the invoices to pay, a cashier
@@ -274,5 +297,45 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     expect(released.status, JSON.stringify(released.body)).toBe(200);
     expect(released.body.exchangeRate).toBe('1.20000000');
     expect(await invoiceRow(id)).toEqual({ status: 'PAID', paid: '100.0000' });
+  });
+
+  it('emails a payment advice to each supplier of a released run that has an address, once', async () => {
+    const created = await call(app, 'POST', path('suppliers'), {
+      token: admin,
+      body: { code: 'S5', name: 'Advised supplier', nameAr: 'مورد مُشعَر', email: 's5@example.test', accountId: acc.payable, iban: 'LB62 0999 0000 0001 0019 0122 9114' },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    suppliers.S5 = created.body.id;
+    const advised = await invoice('S5', '2026-12-11', 40);
+    const silent = await invoice('S1', '2026-12-11', 5);
+    const run = (await createRun([{ invoiceId: advised, amount: 40 }, { invoiceId: silent, amount: 5 }])).body;
+    const advise = (language?: string, token = clerk) =>
+      call(app, 'POST', path(`ap-payment-runs/${run.id}/advice-emails`), { token, body: language ? { language } : {} });
+
+    const early = await advise('en');
+    expect(early.status).toBe(409);
+    expect(early.body.code).toBe('payment_run_not_released');
+    expect((await release(run)).status).toBe(200);
+
+    const sent = await advise('ar');
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(sent.body).toMatchObject({ queued: 1, alreadySent: 0, noAddress: ['S1'] });
+    const s5 = sent.body.run.payees.find((p: { supplier: { code: string } }) => p.supplier.code === 'S5');
+    expect(s5).toMatchObject({ email: 's5@example.test', advice: { to: 's5@example.test', language: 'ar', status: 'PENDING' } });
+    const message = (await data.owner.query(
+      'SELECT m.kind, m.subject, m.body_text FROM email_message m JOIN ap_payment p ON p.advice_email_message_id = m.id WHERE p.id = $1', [s5.payment.id]
+    )).rows[0];
+    expect(message).toMatchObject({ kind: 'payment_advice', subject: expect.stringContaining(s5.payment.number) });
+    expect(message.body_text).toContain('السادة مورد مُشعَر المحترمين،');
+    expect(message.body_text).toContain('المنتهي بـ 9114');
+    expect(message.body_text).toContain('40.00 USD');
+
+    expect((await advise('en')).body).toMatchObject({ queued: 0, alreadySent: 1, noAddress: ['S1'] });
+    const outbox: string[] = [];
+    expect((await deliverPendingEmails(app, { name: 'test', send: async (e) => { outbox.push(e.to); } }, { tenantId: T.tenantId })).cancelled).toBe(0);
+    expect(outbox).toContain('s5@example.test');
+    const later = (await call(app, 'GET', path(`ap-payment-runs/${run.id}`), { token: cashier })).body;
+    expect(later.payees.find((p: { supplier: { code: string } }) => p.supplier.code === 'S5').advice.status).toBe('SENT');
+    expect((await call(app, 'POST', path(`ap-payment-runs/${randomUUID()}/advice-emails`), { token: clerk, body: {} })).status).toBe(404);
   });
 });

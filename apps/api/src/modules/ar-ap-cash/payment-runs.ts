@@ -12,6 +12,7 @@ import { Refusal } from './document-posting.js';
 import { creditsOf } from './applications.js';
 import { RateFields } from './invoice-drafts.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
+import { paymentAdviceEmail } from './payment-advice-email.js';
 
 /**
  * Supplier payment runs: someone who records supplier payments lists the
@@ -88,6 +89,10 @@ const PayeeSchema = z.object({
   /** A draft run whose supplier's bank details were changed in the last RECENT_BANK_CHANGE_DAYS days: check them before releasing. */
   bankChangedRecently: z.boolean(),
   payment: z.object({ id: z.guid(), number: z.string() }).nullable(),
+  /** The supplier's email address now (a payment advice goes there). */
+  email: z.string().nullable(),
+  /** The payment advice emailed for this supplier's payment, and how that email stands (PENDING, SENT, FAILED, CANCELLED). */
+  advice: z.object({ to: z.string(), at: z.string(), by: Person, language: z.enum(['en', 'ar']), status: z.string().nullable() }).nullable(),
 });
 
 const DetailSchema = RunSchema.extend({ lines: z.array(LineSchema), payees: z.array(PayeeSchema) });
@@ -157,6 +162,8 @@ interface CheckRow {
 interface ReleaseLine { invoice_id: string; amount: string; supplier_id: string }
 interface PayeeRow {
   supplier_id: string; supplier_code: string; supplier_name: string; amount: string; invoice_count: number;
+  supplier_name_ar: string | null; supplier_email: string | null;
+  advice_to: string | null; advice_at: Stamp; advice_by: string | null; advice_by_name: string | null; advice_language: 'en' | 'ar' | null; advice_status: string | null;
   bank_name: string | null; bank_account_name: string | null; bank_account_number: string | null; iban: string | null; swift_bic: string | null;
   snapshot: BankDetails | null; changed_at: Stamp; changed_by: string | null; changed_by_name: string | null; recent: boolean;
   payment_id: string | null; payment_number: string | null;
@@ -292,13 +299,17 @@ export async function paymentRunRoutes(app: FastifyInstance) {
               (array_agg(l.bank_details) FILTER (WHERE l.bank_details IS NOT NULL))[1] AS snapshot,
               s.bank_details_changed_at AS changed_at, s.bank_details_changed_by AS changed_by, ${NAME('bu')} AS changed_by_name,
               COALESCE(s.bank_details_changed_at > now() - make_interval(days => $2), false) AS recent,
-              p.id AS payment_id, p.payment_number
+              p.id AS payment_id, p.payment_number, s.name_ar AS supplier_name_ar, s.email AS supplier_email,
+              p.advice_emailed_to AS advice_to, p.advice_emailed_at AS advice_at, p.advice_emailed_by AS advice_by, p.advice_language,
+              ${NAME('au')} AS advice_by_name, em.status AS advice_status
        FROM ap_payment_run_line l
        JOIN supplier s ON s.id = l.supplier_id
        LEFT JOIN "user" bu ON bu.id = s.bank_details_changed_by
        LEFT JOIN ap_payment p ON p.id = l.payment_id
+       LEFT JOIN "user" au ON au.id = p.advice_emailed_by
+       LEFT JOIN email_message em ON em.id = p.advice_email_message_id
        WHERE l.run_id = $1
-       GROUP BY s.id, bu.id, p.id
+       GROUP BY s.id, bu.id, p.id, au.id, em.id
        ORDER BY s.code`,
       [row.id, RECENT_BANK_CHANGE_DAYS]
     );
@@ -312,6 +323,10 @@ export async function paymentRunRoutes(app: FastifyInstance) {
         bankChangedAt: stamp(p.changed_at), bankChangedBy: person(p.changed_by, p.changed_by_name),
         bankChangedRecently: row.status === 'DRAFT' && p.recent,
         payment: p.payment_id && p.payment_number ? { id: p.payment_id, number: p.payment_number } : null,
+        email: p.supplier_email ?? null,
+        advice: p.advice_to && p.advice_at && p.advice_by
+          ? { to: p.advice_to, at: stamp(p.advice_at)!, by: { id: p.advice_by, name: p.advice_by_name ?? '' }, language: p.advice_language ?? 'en' as const, status: p.advice_status }
+          : null,
       })),
       lines: (lines.rows as LineRow[]).map((l) => ({
         invoiceId: l.invoice_id, invoiceNumber: l.invoice_number, invoiceDate: l.invoice_date, dueDate: l.due_date,
@@ -549,5 +564,63 @@ export async function paymentRunRoutes(app: FastifyInstance) {
       });
       return detail((await readRun(entityId, id))!);
     });
+  });
+
+  /**
+   * Emails a payment advice to each supplier a released run paid that has an
+   * email address: the invoices paid and the amounts, from the run's lines, and the
+   * account paid to (last four characters) from the bank details it was released
+   * with. Suppliers whose advice is on its way or sent are skipped; one whose
+   * email failed or was cancelled gets it again.
+   */
+  fastify.post(`${base}/:id/advice-emails`, {
+    schema: {
+      params: ItemParams, body: z.object({ language: z.enum(['en', 'ar']).default('en') }),
+      response: {
+        200: z.object({ run: DetailSchema, queued: z.number().int(), alreadySent: z.number().int(), noAddress: z.array(z.string()) }),
+        404: RefusalSchema, 409: RefusalSchema,
+      },
+      tags, security,
+    },
+    preHandler: [requireEntityContext, requireAnyPermission(PREPARE_PERMISSION, RELEASE_PERMISSION)],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const { tenantId, userId } = user(request);
+    const language = request.body.language;
+    const counts = { queued: 0, alreadySent: 0, noAddress: [] as string[] };
+    const refused = await fastify.pg.transaction(async () => {
+      await lockIdempotencyKey(fastify.pg, 'ap_payment_advice', entityId, id);
+      const row = await readRun(entityId, id);
+      if (!row) return { status: 404 as const, body: NOT_FOUND() };
+      if (row.status !== 'RELEASED') {
+        return { status: 409 as const, body: refusal('payment_run_not_released', 'Only a released payment run has payments to advise', { runStatus: row.status }) };
+      }
+      const seller = (await fastify.pg.query("SELECT COALESCE(NULLIF(legal_name, ''), name) AS name FROM legal_entity WHERE id = $1", [entityId])).rows[0] as { name: string };
+      const run = await detail(row);
+      for (const payee of run.payees) {
+        if (!payee.payment) continue;
+        if (payee.advice && payee.advice.status && ['PENDING', 'SENT'].includes(payee.advice.status)) { counts.alreadySent++; continue; }
+        const to = payee.email?.trim();
+        if (!to) { counts.noAddress.push(payee.supplier.name); continue; }
+        const nameAr = (await fastify.pg.query('SELECT name_ar FROM supplier WHERE id = $1', [payee.supplier.id])).rows[0]?.name_ar ?? null;
+        const email = paymentAdviceEmail({
+          language, seller: seller.name, paymentNumber: payee.payment.number, date: run.paymentDate, method: run.paymentMethod, currency: run.currency,
+          total: payee.amount, supplier: { name: payee.supplier.name, nameAr }, bank: payee.bank, reference: `Payment run ${run.runNumber}`,
+          invoices: run.lines.filter((l) => l.supplier.id === payee.supplier.id).map((l) => ({ invoiceNumber: l.invoiceNumber, invoiceDate: l.invoiceDate, amount: l.amount })),
+        });
+        const message = await fastify.pg.query(
+          `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'payment_advice', $3, $4, $5) RETURNING id`,
+          [tenantId, userId, to, email.subject, email.text]
+        );
+        await fastify.pg.query(
+          'UPDATE ap_payment SET advice_email_message_id = $2, advice_emailed_to = $3, advice_emailed_at = now(), advice_emailed_by = $4, advice_language = $5 WHERE id = $1',
+          [payee.payment.id, message.rows[0].id, to, userId, language]
+        );
+        counts.queued++;
+      }
+      return null;
+    });
+    if (refused) return reply.code(refused.status).send(refused.body);
+    return { run: await detail((await readRun(entityId, id))!), ...counts };
   });
 }

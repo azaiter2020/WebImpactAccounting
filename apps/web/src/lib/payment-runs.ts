@@ -40,7 +40,13 @@ export type Payee = {
   /** A draft run whose supplier's bank details changed in the last 30 days. */
   bankChangedRecently: boolean;
   payment: { id: string; number: string } | null;
+  /** The supplier's email address now (older APIs send none). */
+  email?: string | null;
+  /** The payment advice emailed for this payment, and how that email stands. */
+  advice?: PaymentAdvice | null;
 };
+
+export type PaymentAdvice = { to: string; at: string; by: Person; language: 'en' | 'ar'; status: string | null };
 
 /** Older APIs send no payees. */
 export type PaymentRunDetail = PaymentRun & { lines: RunLine[]; payees?: Payee[] };
@@ -102,6 +108,16 @@ export const updatePaymentRun = (
 export const releasePaymentRun = (token: string, entityId: string, run: PaymentRun, rate: { exchangeRate?: string; exchangeRateId?: string }, fetcher: Fetch = fetch) =>
   send<PaymentRunDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(run.id)}/release`,
     { method: 'POST', headers: headers(token, true), body: JSON.stringify({ expectedVersion: run.version, ...rate }) }, 'Unable to release the payment run');
+
+export type AdviceResult = { run: PaymentRunDetail; queued: number; alreadySent: number; noAddress: string[] };
+
+/**
+ * Emails a payment advice to each supplier a released run paid that has an email address
+ * (the invoices settled, the amount, and the account paid into). Suppliers already advised are skipped.
+ */
+export const emailPaymentAdvice = (token: string, entityId: string, run: PaymentRun, language: 'en' | 'ar', fetcher: Fetch = fetch) =>
+  send<AdviceResult>(fetcher, `${base(entityId)}/${encodeURIComponent(run.id)}/advice-emails`,
+    { method: 'POST', headers: headers(token, true), body: JSON.stringify({ language }) }, 'Unable to email the payment advice');
 
 export const cancelPaymentRun = (token: string, entityId: string, run: PaymentRun, fetcher: Fetch = fetch) =>
   send<PaymentRunDetail>(fetcher, `${base(entityId)}/${encodeURIComponent(run.id)}/cancel`,
@@ -294,4 +310,22 @@ export function transferListCsv(run: PaymentRunDetail, locale: Locale = 'en'): s
   }
   rows.push(['', t('prun.tl.total'), '', '', '', '', '', run.total, run.currency, run.runNumber]);
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
+// ---------- Payment advice ----------
+
+/** Whether a payee's advice is on its way or delivered (one that failed or was cancelled may be sent again). */
+const advised = (p: Payee) => !!p.advice && (p.advice.status === 'PENDING' || p.advice.status === 'SENT');
+
+/**
+ * The payees of a released run by payment advice: those an advice would go to now, those already
+ * advised, and those with no email address. Nothing for a run that is not released.
+ */
+export function adviceState(run: PaymentRunDetail): { ready: Payee[]; advised: Payee[]; noAddress: Payee[] } {
+  const paid = run.status === 'RELEASED' ? (run.payees ?? []).filter((p) => p.payment) : [];
+  return {
+    ready: paid.filter((p) => !advised(p) && !!p.email?.trim()),
+    advised: paid.filter(advised),
+    noAddress: paid.filter((p) => !advised(p) && !p.email?.trim()),
+  };
 }

@@ -1149,3 +1149,6 @@ td .link-button { margin-top: 0; font-size: inherit; }
 .cell-note { font-size: 12px; font-weight: 400; }
 .mail-bar { justify-content: flex-start; align-items: center; }
 .mail-bar p { margin: 0; }
+.advice-bar { display: grid; gap: 6px; }
+.advice-bar p { margin: 0; }
+.advice-bar .mail-bar { display: flex; flex-wrap: wrap; gap: 8px; }

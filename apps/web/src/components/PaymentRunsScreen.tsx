@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, ListChecks, Plus } from 'lucide-react';
+import { Download, ListChecks, Mail, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -16,11 +16,12 @@ import { formatAmount } from '../lib/amounts';
 import { PAYMENT_METHODS, listCashAccounts, noRate, paymentMethodLabel, rateProblem, statedRate, type CashAccount, type RateField as Rate } from '../lib/ar-ap';
 import type { MessageKey } from '../lib/i18n';
 import {
-  bySupplier, cancelPaymentRun, changeForm, changeProblem, changeRequest, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, onAccountPaid, pickAll, pickedTotals,
+  adviceState, bySupplier, cancelPaymentRun, emailPaymentAdvice, changeForm, changeProblem, changeRequest, createPaymentRun, daysOverdue, getPaymentRun, getProposal, listPaymentRuns, newRunForm, onAccountPaid, pickAll, pickedTotals,
   payeeWarnings, releasePaymentRun, runActions, runFormProblem, runRequest, transferListCsv, updatePaymentRun,
   type ChangeForm, type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
 } from '../lib/payment-runs';
 import { saveText } from '../lib/audit';
+import { emailStatusKey } from '../lib/payment-reminders';
 import { formatIban } from '@impact-erp/domain/bank-account';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
@@ -48,6 +49,7 @@ export function PaymentRunsScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [adviceLanguage, setAdviceLanguage] = useState<'en' | 'ar' | null>(null);
 
   const reload = useCallback(async () => {
     if (!entityId) return;
@@ -174,6 +176,21 @@ export function PaymentRunsScreen() {
       await reload();
     } catch (e) {
       setError(errorText(e, t, t('prun.actFailed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendAdvice(run: PaymentRunDetail) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await emailPaymentAdvice(token, entityId, run, adviceLanguage ?? locale);
+      setSelected(result.run);
+      setNotice(result.queued > 0 ? t('prun.advice.queued', { count: result.queued }) : t('prun.advice.allSent'));
+    } catch (e) {
+      setError(errorText(e, t, t('prun.advice.failedSend')));
     } finally {
       setBusy(false);
     }
@@ -408,6 +425,8 @@ export function PaymentRunsScreen() {
             {!changing && selected.payees && selected.payees.length > 0 && (() => {
               const warnings = payeeWarnings(selected);
               const names = (list: typeof warnings.noBank) => list.map((p) => p.supplier.name).join(', ');
+              const advice = adviceState(selected);
+              const showAdvice = selected.status === 'RELEASED' && selected.payees.some((p) => p.payment);
               return (
                 <div className="transfer-list">
                   <div className="panel-head">
@@ -420,12 +439,32 @@ export function PaymentRunsScreen() {
                   {selected.status !== 'CANCELLED' && <p className="muted">{t(selected.status === 'RELEASED' ? 'prun.payeesReleased' : 'prun.payeesDraft')}</p>}
                   {warnings.recent.length > 0 && <p className="warning-text" role="note">{t('prun.recentBank', { names: names(warnings.recent) })}</p>}
                   {warnings.noBank.length > 0 && <p className="warning-text" role="note">{t('prun.noBank', { names: names(warnings.noBank) })}</p>}
+                  {showAdvice && (
+                    <div className="advice-bar">
+                      <p className="muted">{t('prun.advice.intro')}</p>
+                      {advice.ready.length > 0 && (mayPrepare || mayRelease) && (
+                        <div className="mail-bar">
+                          <label className="check-label" htmlFor="prun-advice-language">{t('prun.advice.language')}</label>
+                          <select id="prun-advice-language" value={adviceLanguage ?? locale} onChange={(e) => setAdviceLanguage(e.target.value as 'en' | 'ar')}>
+                            <option value="en">English</option>
+                            <option value="ar">العربية</option>
+                          </select>
+                          <button className="button secondary" type="button" disabled={busy} onClick={() => void sendAdvice(selected)}>
+                            <Mail size={16} aria-hidden="true" /> {t('prun.advice.send', { count: advice.ready.length })}
+                          </button>
+                        </div>
+                      )}
+                      {advice.ready.length === 0 && advice.advised.length > 0 && <p className="muted">{t('prun.advice.allSent')}</p>}
+                      {advice.noAddress.length > 0 && <p className="warning-text" role="note">{t('prun.advice.noAddress', { names: names(advice.noAddress) })}</p>}
+                    </div>
+                  )}
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
                           <th>{t('prun.col.supplier')}</th><th>{t('prun.col.bank')}</th><th>{t('prun.col.account')}</th>
                           <th className="number">{t('prun.col.pay')}</th><th>{t('prun.col.payment')}</th>
+                          {showAdvice && <th>{t('prun.col.advice')}</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -449,6 +488,13 @@ export function PaymentRunsScreen() {
                             </td>
                             <td className="number nowrap">{formatAmount(p.amount)} {selected.currency}</td>
                             <td>{p.payment ? <Link href={`/ap/payments?id=${encodeURIComponent(p.payment.id)}`}>{p.payment.number}</Link> : '—'}</td>
+                            {showAdvice && (
+                              <td>
+                                {p.advice
+                                  ? t('prun.advice.state', { email: p.advice.to, date: p.advice.at.slice(0, 10), status: t(emailStatusKey(p.advice.status)) })
+                                  : p.email?.trim() ? '—' : <span className="muted">{t('prun.advice.none')}</span>}
+                              </td>
+                            )}
                           </tr>
                         ))}
                       </tbody>

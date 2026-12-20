@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bySupplier, payeeWarnings, transferListCsv, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, onAccountPaid, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
+  adviceState, emailPaymentAdvice, bySupplier, payeeWarnings, transferListCsv, changeForm, changeProblem, changeRequest, daysOverdue, getProposal, newRunForm, onAccountPaid, pickAll, pickedLines, pickedTotals, releasePaymentRun, runActions, runFormProblem, runRequest,
   type Payee, type PaymentRun, type PaymentRunDetail, type ProposedInvoice, type RunLine,
 } from './payment-runs';
 
@@ -159,5 +159,36 @@ describe('the transfer list', () => {
     expect(rows[2]).toBe(`S2,Supplier S2,"'=Evil, SAL",Test Bank,LB62 0999 0000 0001 0019 0122 9114,,BLTDLBBB,200.0000,USD,PR-1-2`);
     expect(rows[3]).toBe(',Total,,,,,,300.0000,USD,PR-1');
     expect(transferListCsv(detail, 'ar').split('\r\n')[0]).toContain('رمز المورد');
+  });
+});
+
+describe('payment advice', () => {
+  const paid = (code: string, over: Partial<Payee> = {}): Payee => ({
+    supplier: supplier(code), amount: '100', invoiceCount: 1, bank: null, bankChangedAt: null, bankChangedBy: null, bankChangedRecently: false,
+    payment: { id: `p-${code}`, number: `PR-1-${code}` }, email: `${code.toLowerCase()}@example.test`, advice: null, ...over,
+  });
+  const sent = (status: string) => ({ to: 'x@example.test', at: '2026-12-20T09:00:00Z', by: { id: 'clerk', name: 'Clerk' }, language: 'en' as const, status });
+
+  it('sorts the suppliers of a released run into those to advise, those advised and those with no address', () => {
+    const detail: PaymentRunDetail = { ...run({ status: 'RELEASED' }), lines: [], payees: [
+      paid('S1'), paid('S2', { advice: sent('SENT') }), paid('S3', { advice: sent('PENDING') }), paid('S4', { advice: sent('FAILED') }),
+      paid('S5', { email: ' ' }), paid('S6', { email: null, advice: sent('CANCELLED') }),
+    ] };
+    const state = adviceState(detail);
+    expect(state.ready.map((p) => p.supplier.code)).toEqual(['S1', 'S4']);
+    expect(state.advised.map((p) => p.supplier.code)).toEqual(['S2', 'S3']);
+    expect(state.noAddress.map((p) => p.supplier.code)).toEqual(['S5', 'S6']);
+    expect(adviceState({ ...detail, status: 'DRAFT' })).toEqual({ ready: [], advised: [], noAddress: [] });
+    expect(adviceState({ ...run({ status: 'RELEASED' }), lines: [] }).ready).toEqual([]);
+  });
+
+  it('asks the API to email the advice in the language chosen', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ run: {}, queued: 1, alreadySent: 0, noAddress: [] }), { status: 200 }));
+    const result = await emailPaymentAdvice('tok', 'e 1', run({ id: 'r/1' }), 'ar', fetcher as unknown as typeof fetch);
+    expect(result.queued).toBe(1);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(url).toBe('/api/v1/entities/e%201/ap-payment-runs/r%2F1/advice-emails');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ language: 'ar' });
   });
 });
