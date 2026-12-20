@@ -262,6 +262,18 @@ export function afterSignIn(next: string | null): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/sign-in') ? next : '/overview';
 }
 
+/**
+ * Where a platform operator goes after signing in: they hold only platform permissions, so
+ * there are no companies to choose; the page asked for, else the Tenants screen.
+ */
+export function afterOperatorSignIn(next: string | null): string {
+  const asked = afterSignIn(next);
+  return asked === '/overview' ? '/platform/tenants' : asked;
+}
+
+export const isPlatformOperator = (user: Pick<SessionUser, 'roles'> | null | undefined): boolean =>
+  Boolean(user?.roles.includes('platform_operator'));
+
 export function userName(user: Pick<SessionUser, 'firstName' | 'lastName' | 'email'>): string {
   return `${user.firstName} ${user.lastName}`.trim() || user.email;
 }

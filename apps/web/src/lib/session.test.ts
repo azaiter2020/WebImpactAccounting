@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  RACE_RETRY_MS, SignInError, afterSignIn, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
+  RACE_RETRY_MS, SignInError, afterOperatorSignIn, afterSignIn, isPlatformOperator, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
   tokenExpiry, userInitials, userName, type Session,
 } from './session';
 
@@ -123,6 +123,13 @@ describe('keeping the session', () => {
   it('returns only to pages of this app after signing in', () => {
     expect(afterSignIn('/fiscal-years')).toBe('/fiscal-years');
     expect(afterSignIn(null)).toBe('/overview');
+    // A platform operator has no companies to choose: the page asked for, else Tenants.
+    expect(afterOperatorSignIn(null)).toBe('/platform/tenants');
+    expect(afterOperatorSignIn('/platform/currencies')).toBe('/platform/currencies');
+    expect(afterOperatorSignIn('//evil.example')).toBe('/platform/tenants');
+    expect(isPlatformOperator({ roles: ['platform_operator'] })).toBe(true);
+    expect(isPlatformOperator({ roles: ['tenant_admin'] })).toBe(false);
+    expect(isPlatformOperator(null)).toBe(false);
     expect(afterSignIn('https://evil.test')).toBe('/overview');
     expect(afterSignIn('//evil.test')).toBe('/overview');
     expect(afterSignIn('/sign-in')).toBe('/overview');

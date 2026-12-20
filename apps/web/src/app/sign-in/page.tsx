@@ -1,6 +1,6 @@
 'use client';
 
-import { errorText } from '../../lib/api-error';
+import { ApiError, errorText } from '../../lib/api-error';
 import {
   ArrowRight, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, Fingerprint, LoaderCircle, Lock,
 } from 'lucide-react';
@@ -10,7 +10,7 @@ import { ChangePasswordForm } from '../../components/ChangePasswordForm';
 import { useLocale } from '../../components/LocaleProvider';
 import { useSession } from '../../components/SessionProvider';
 import {
-  SignInError, afterSignIn, changePasswordAndSignIn, listCompanies, listEntities, signIn, switchCompany, userInitials, userName, withCompanyName,
+  SignInError, afterOperatorSignIn, afterSignIn, changePasswordAndSignIn, isPlatformOperator, listCompanies, listEntities, signIn, switchCompany, userInitials, userName, withCompanyName,
   type Company, type Entity,
 } from '../../lib/session';
 import { endedMessage } from '../../lib/session-ended';
@@ -70,9 +70,18 @@ export default function SignInPage() {
     );
     listEntities(token).then(
       (loaded) => { if (current) setEntities(loaded); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load legal entities')); },
+      (e: unknown) => {
+        if (!current) return;
+        // A platform operator may not see companies: there is nothing to choose.
+        if (isPlatformOperator(session?.user) && e instanceof ApiError && e.code === 'permission_denied') {
+          globalThis.location.assign(afterOperatorSignIn(new globalThis.URLSearchParams(globalThis.location.search).get('next')));
+          return;
+        }
+        setError(errorText(e, t, 'Unable to load legal entities'));
+      },
     );
     return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn, token, t]);
 
   function proceed() {
