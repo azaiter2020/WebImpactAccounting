@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { QueryResult } from 'pg';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { decimal, decimalText } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -35,7 +38,7 @@ import { CreateJournalSchema, JournalDraftSchema, checkJournalDraft as checkDraf
  * POSTED, partly reversed.
  */
 async function completeReversal(
-  client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  client: { query: (sql: string, params?: unknown[]) => Promise<QueryResult> },
   originalId: string,
   reversalId: string,
   userId: string
@@ -254,7 +257,8 @@ function accountSummary(row: { id: string; code: string; name_en: string; name_a
   };
 }
 
-export async function accountingRoutes(fastify: any) {
+export async function accountingRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -387,7 +391,7 @@ export async function accountingRoutes(fastify: any) {
       `INSERT INTO account (chart_of_accounts_id, parent_id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, blocked_for_posting, reconciliation_required, currency_restriction, cash_flow_classification, intercompany_designation, dimension_requirements, tax_reporting_mappings, opening_balance, opening_balance_currency, sort_order, balance_sheet_classification, pl_classification, oci_classification, created_at, updated_at, created_by, updated_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23, $24, $25, NOW(), NOW(), $22, $22)
        RETURNING id, code, name_en, name_ar, account_type, balance_sheet_classification, pl_classification, cash_flow_classification, oci_classification`,
-      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, restriction, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, balanceCurrency, sortOrder, (request as any).user.userId, balanceSheetClassification ?? null, plClassification ?? null, ociClassification ?? null]
+      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, restriction, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, balanceCurrency, sortOrder, request.user!.userId, balanceSheetClassification ?? null, plClassification ?? null, ociClassification ?? null]
     );
 
     reply.code(201).send(accountSummary(result.rows[0]));
@@ -472,7 +476,7 @@ export async function accountingRoutes(fastify: any) {
         accountId,
         balanceSheetClassification ?? null, balanceSheetClassification !== undefined,
         plClassification ?? null, plClassification !== undefined,
-        (request as any).user.userId,
+        request.user!.userId,
         cashFlowClassification ?? null, cashFlowClassification !== undefined,
         ociClassification ?? null, ociClassification !== undefined,
       ]
@@ -556,18 +560,24 @@ export async function accountingRoutes(fastify: any) {
 
   const checkJournalDraft = (entityId: string, draft: JournalDraft) => checkDraft(fastify.pg, entityId, draft);
 
+  const CreatedJournalSchema = z.object({
+    id: z.string().uuid(),
+    journalNumber: z.string(),
+    status: z.string(),
+    accountingDate: z.string(),
+    version: z.number().int(),
+  });
+
   fastify.post('/entities/:entityId/journals', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       body: CreateJournalSchema,
       response: {
-        201: z.object({
-          id: z.string().uuid(),
-          journalNumber: z.string(),
-          status: z.string(),
-          accountingDate: z.string(),
-          version: z.number().int(),
-        }),
+        201: CreatedJournalSchema,
+        // The same idempotency key again: the journal it made.
+        200: CreatedJournalSchema,
+        400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -577,7 +587,7 @@ export async function accountingRoutes(fastify: any) {
     const { entityId } = request.params;
     const { idempotencyKey, ...draft } = request.body;
     const journal = await createManualJournal(fastify.pg, {
-      tenantId: request.tenantContext!.tenantId, entityId, userId: (request as any).user.userId, draft, idempotencyKey,
+      tenantId: request.tenantContext!.tenantId, entityId, userId: request.user!.userId, draft, idempotencyKey,
     });
     if ('error' in journal) {
       reply.code(journal.code === 'entity_not_found' ? 404 : 400).send(journal);
@@ -620,7 +630,7 @@ export async function accountingRoutes(fastify: any) {
   }, async (request, reply) => {
     const { id } = request.params;
     const tenantId = request.tenantContext!.tenantId;
-    const userId = (request as any).user.userId as string;
+    const userId = request.user!.userId as string;
 
     const found = await fastify.pg.query(
       'SELECT legal_entity_id, source FROM journal_header WHERE id = $1 AND tenant_id = $2',
@@ -1012,7 +1022,7 @@ export async function accountingRoutes(fastify: any) {
            rejected_by = NULL, rejected_at = NULL, rejection_reason = NULL
        WHERE id = $2 AND status IN ('DRAFT', 'REJECTED') AND tenant_id = $3 AND version = $4
        RETURNING id, status, submitted_at, version`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
 
     if (result.rows.length === 0) {
@@ -1037,6 +1047,8 @@ export async function accountingRoutes(fastify: any) {
         }),
         400: RefusalSchema,
         404: RefusalSchema,
+        // Segregation of duties: the preparer or submitter cannot approve.
+        403: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -1045,7 +1057,7 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.approve')],
   }, async (request, reply) => {
     const { id } = request.params;
-    const userId = (request as any).user.userId;
+    const userId = request.user!.userId;
 
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
     const current = await fastify.pg.query(
@@ -1067,7 +1079,7 @@ export async function accountingRoutes(fastify: any) {
        SET status = 'APPROVED', approved_by = $1, approved_at = NOW()
        WHERE id = $2 AND status = 'SUBMITTED' AND tenant_id = $3 AND version = $4
        RETURNING id, status, approved_at, version`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
 
     if (result.rows.length === 0) {
@@ -1108,7 +1120,7 @@ export async function accountingRoutes(fastify: any) {
            approved_by = NULL, approved_at = NULL
        WHERE id = $3 AND tenant_id = $4 AND status IN ('SUBMITTED', 'APPROVED') AND version = $5
        RETURNING id, status, rejected_at, version`,
-      [(request as any).user.userId, request.body.reason, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, request.body.reason, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
     if (result.rows.length === 0) {
       await sendNotUpdated(reply, id, request.tenantContext!.tenantId, REJECT_RULE, request.body.expectedVersion);
@@ -1146,7 +1158,7 @@ export async function accountingRoutes(fastify: any) {
        SET status = 'CANCELLED', cancelled_by = $1, cancelled_at = NOW(), cancellation_reason = $2
        WHERE id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SUBMITTED', 'REJECTED') AND version = $5
        RETURNING id, status, cancelled_at, version`,
-      [(request as any).user.userId, request.body.reason ?? null, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, request.body.reason ?? null, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
     if (result.rows.length === 0) {
       await sendNotUpdated(reply, id, request.tenantContext!.tenantId, CANCEL_RULE, request.body.expectedVersion);
@@ -1162,7 +1174,7 @@ export async function accountingRoutes(fastify: any) {
    * else 409 because it changed since the client loaded it.
    */
   async function sendNotUpdated(
-    reply: any,
+    reply: FastifyReply,
     id: string,
     tenantId: string,
     rule: { action: string; allowed: string[]; message: string },
@@ -1267,14 +1279,14 @@ export async function accountingRoutes(fastify: any) {
          SET status = 'POSTED', posted_by = $1, posted_at = NOW()
          WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3 AND version = $4
          RETURNING id, journal_number, status, posted_at, version`,
-        [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+        [request.user!.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
       );
       if (updated.rows.length === 0) return updated;
 
       // The journal_posted outbox event is written by a trigger (migration 20261207330000).
 
       if (journal.reverses_journal_id) {
-        await completeReversal(client, journal.reverses_journal_id, id, (request as any).user.userId);
+        await completeReversal(client, journal.reverses_journal_id, id, request.user!.userId);
       }
       return updated;
     });
@@ -1301,6 +1313,7 @@ export async function accountingRoutes(fastify: any) {
           reversesJournalId: z.string().uuid(),
         }),
         400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -1372,7 +1385,7 @@ export async function accountingRoutes(fastify: any) {
          GROUP BY l.source_line_reference`,
         [id]
       );
-      const alreadyReversed = new Map<string, string>(taken.rows.map((r: any) => [r.line_id, r.amount]));
+      const alreadyReversed = new Map<string, string>(taken.rows.map((r: { line_id: string; amount: string }) => [r.line_id, r.amount]));
 
       const built = buildReversalLines(originalLines.rows, reversalType, lines, alreadyReversed);
       if ('error' in built) return built;
@@ -1405,7 +1418,7 @@ export async function accountingRoutes(fastify: any) {
           [],
           original.posting_rule_version,
           `reversal_${original.id}_${randomUUID()}`,
-          (request as any).user.userId,
+          request.user!.userId,
           original.id,
           reversalReason,
         ]
@@ -1552,7 +1565,7 @@ export async function accountingRoutes(fastify: any) {
     const { entityId, fiscalYearId } = request.params;
     const { retainedEarningsAccountId } = request.body;
     const tenantId = request.tenantContext!.tenantId;
-    const userId = (request as any).user.userId;
+    const userId = request.user!.userId;
 
     const yearResult = await fastify.pg.query(
       `SELECT fc.year, fc.start_date::text AS start_date, fc.end_date::text AS end_date, le.base_currency
@@ -1924,7 +1937,7 @@ export async function accountingRoutes(fastify: any) {
       opening: { debit: n(row.openingDebit), credit: n(row.openingCredit) },
       period: { debit: n(row.periodDebit), credit: n(row.periodCredit) },
       closing: { debit: n(row.closingDebit), credit: n(row.closingCredit) },
-      lines: lines.rows.map((l: any) => ({
+      lines: lines.rows.map((l) => ({
         journalId: l.journal_id,
         journalNumber: l.journal_number,
         journalStatus: l.status,
@@ -1947,9 +1960,9 @@ export async function accountingRoutes(fastify: any) {
   // compareTo, again for the comparison window.
   // The fixed statements share how they run (standard-statements.ts) with
   // their saved runs, so a saved run reproduces exactly.
-  const statementReport = (statement: StandardStatement) => async (request: any, reply: any) => {
-    const { entityId } = request.params;
-    const prepared = await prepareStandard(fastify, entityId, statement, request.query);
+  const statementReport = (statement: StandardStatement) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId } = request.params as { entityId: string };
+    const prepared = await prepareStandard(fastify, entityId, statement, request.query as Record<string, unknown>);
     if ('error' in prepared) {
       reply.code(400).send(refusalOf(prepared));
       return;

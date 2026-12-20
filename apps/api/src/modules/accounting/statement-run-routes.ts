@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { refusal, refusalOf, type Refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -47,7 +48,7 @@ const RunOptionsSchema = z.object({ ...ReportOptionsShape, yearToDate: z.boolean
 
 type RunRow = {
   id: string; statement: LayoutStatementKind; layout_id: string | null; layout_code: string | null; layout_version: number | null;
-  layout_entity_id: string | null; parameters: any; currency: string; output_hash: string; created_by: string; created_at: Date;
+  layout_entity_id: string | null; parameters: { requested: Record<string, unknown>; window: StatementWindow; comparison: StatementWindow | null }; currency: string; output_hash: string; created_by: string; created_at: Date;
   output?: unknown;
 };
 const RUN_COLUMNS = `r.id, r.statement, r.layout_id, r.layout_code, r.layout_version, l.legal_entity_id AS layout_entity_id,
@@ -113,23 +114,24 @@ export async function recordStatementRun(
   return saved.rows[0].id;
 }
 
-export async function statementRunRoutes(fastify: FastifyInstance) {
-  const findRun = async (request: any, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
+export async function statementRunRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  const findRun = async (request: FastifyRequest, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
     (await fastify.pg.query(
       `SELECT ${RUN_COLUMNS}${withOutput ? ', r.output' : ''} FROM statement_run r LEFT JOIN statement_layout l ON l.id = r.layout_id
        WHERE r.id = $1 AND r.legal_entity_id = $2 AND r.tenant_id = $3`,
       [runId, entityId, request.tenantContext!.tenantId]
     )).rows[0];
 
-  async function runAndSave(request: any, reply: any, target: RunTarget) {
-    const { entityId } = request.params;
+  async function runAndSave(request: FastifyRequest, reply: FastifyReply, target: RunTarget) {
+    const { entityId } = request.params as { entityId: string };
     const tenantId = request.tenantContext!.tenantId;
-    const result = await runStatement(fastify, tenantId, entityId, target, request.body ?? {});
+    const result = await runStatement(fastify, tenantId, entityId, target, (request.body ?? {}) as Record<string, unknown>);
     if ('error' in result) {
       reply.code(result.status).send(refusalOf(result));
       return;
     }
-    const id = await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: request.body ?? {}, createdBy: request.user.userId });
+    const id = await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: request.body ?? {}, createdBy: request.user!.userId });
     const row = await findRun(request, entityId, id, false);
     reply.code(201).send({ run: runSummary(row!), report: result.report });
   }
@@ -148,7 +150,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('report.run.create')],
-  }, async (request: any, reply: any) => runAndSave(request, reply, { statement: request.params.statement }));
+  }, async (request, reply) => runAndSave(request, reply, { statement: request.params.statement }));
 
   // Runs a statement on a layout as GET .../reports/statement-layouts/:code
   // would and saves the run, with the layout version it ran on.
@@ -161,7 +163,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('report.run.create')],
-  }, async (request: any, reply: any) => runAndSave(request, reply, { layoutCode: request.params.code }));
+  }, async (request, reply) => runAndSave(request, reply, { layoutCode: request.params.code }));
 
   // The entity's saved runs, newest first, without their output.
   fastify.get('/entities/:entityId/statement-runs', {
@@ -181,7 +183,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
     const { code, statement, standard, limit, offset } = request.query;
     const result = await fastify.pg.query(
@@ -205,13 +207,13 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const run = await findRun(request, request.params.entityId, request.params.runId, true);
     if (!run) {
       reply.code(404).send(refusal('statement_run_not_found', 'Statement run not found'));
       return;
     }
-    reply.send({ run: runSummary(run), report: run.output });
+    reply.send({ run: runSummary(run), report: run.output as z.infer<typeof ReportSchema> });
   });
 
   // Runs a saved run again: the same statement (on the same layout version)
@@ -237,7 +239,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId, runId } = request.params;
     const run = await findRun(request, entityId, runId, true);
     if (!run) {

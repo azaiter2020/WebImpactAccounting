@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { RefusalSchema, refusal, refusalOf, type Refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -144,8 +145,8 @@ const SaveLayoutSchema = z.object({
   lines: z.array(LayoutLineSchema).min(1).max(500),
 });
 type SaveLayout = {
-  code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null; framework?: string | null;
-  effectiveFrom?: string | null; effectiveTo?: string | null; lines: StatementLayoutLine[];
+  code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null | undefined; framework?: string | null | undefined;
+  effectiveFrom?: string | null | undefined; effectiveTo?: string | null | undefined; lines: StatementLayoutLine[];
 };
 
 /**
@@ -158,8 +159,8 @@ const APPLICABLE = `tenant_id = $1 AND code = $3 AND legal_entity_id IS NOT DIST
 
 export type Window = { fromDate?: string; toDate: string };
 export type Options = {
-  version?: number; periodId?: string; accountingDate?: string; yearToDate?: boolean;
-  fromDate?: string; toDate?: string; currency?: string; compareTo?: (typeof POINT_COMPARISONS)[number];
+  version?: number | undefined; periodId?: string | undefined; accountingDate?: string | undefined; yearToDate?: boolean | undefined;
+  fromDate?: string | undefined; toDate?: string | undefined; currency?: string | undefined; compareTo?: (typeof POINT_COMPARISONS)[number] | undefined;
 };
 export type Prepared = {
   layout: LayoutRow & { lines: StatementLayoutLine[] };
@@ -295,14 +296,15 @@ export const ReportOptionsShape = {
  * entity can run (an entity's layout under the same code takes its place),
  * versioned, and the statement run on one.
  */
-export async function statementLayoutRoutes(fastify: FastifyInstance) {
+export async function statementLayoutRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   /**
    * Saves a layout as the next version of its code: an entity's (entityId) or
    * the tenant's template (entityId null). A code stays on one statement
    * across the template and the entities' layouts, since an entity's layout
    * takes the template's place. `copiedFrom`: the template it was copied from.
    */
-  async function saveLayout(request: any, reply: any, entityId: string | null, body: SaveLayout, copiedFrom: string | null = null) {
+  async function saveLayout(request: FastifyRequest, reply: FastifyReply, entityId: string | null, body: SaveLayout, copiedFrom: string | null = null) {
     const tenantId = request.tenantContext!.tenantId as string;
 
     const known = entityId === null ? null : new Set<string>((await fastify.pg.query(
@@ -345,14 +347,14 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
          RETURNING ${LAYOUT_COLUMNS}, lines`,
         [
           tenantId, entityId, body.code, body.statement, body.name, body.nameAr ?? null,
-          body.framework ?? null, JSON.stringify(body.lines), request.user.userId,
+          body.framework ?? null, JSON.stringify(body.lines), request.user!.userId,
           body.effectiveFrom ?? null, body.effectiveTo ?? null, copiedFrom,
         ]
       );
       const row = saved.rows[0] as LayoutRow;
       reply.code(201).send({ ...summary(row), lines: row.lines });
-    } catch (err: any) {
-      if (err?.code === '23505') {
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === '23505') {
         reply.code(409).send(refusal('layout_saved_meanwhile', `Another version of layout ${body.code} was saved at the same time; save again`, { code: body.code }));
         return;
       }
@@ -372,7 +374,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
   fastify.post('/statement-layout-templates', {
     schema: { body: SaveLayoutSchema, response: SaveResponses, tags: ['Reporting'], security: [{ bearerAuth: [] }] },
     preHandler: [requireTenantContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => saveLayout(request, reply, null, request.body));
+  }, async (request, reply) => saveLayout(request, reply, null, request.body));
 
   // The latest version of each template, or every version of one code.
   fastify.get('/statement-layout-templates', {
@@ -383,7 +385,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireTenantContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { code, statement } = request.query;
     const result = await fastify.pg.query(
       `SELECT ${code ? '' : 'DISTINCT ON (code)'} ${LAYOUT_COLUMNS} FROM statement_layout
@@ -402,7 +404,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireTenantContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(
       `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND tenant_id = $2 AND legal_entity_id IS NULL`,
       [request.params.templateId, request.tenantContext!.tenantId]
@@ -412,7 +414,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       return;
     }
     const row = result.rows[0] as LayoutRow;
-    reply.send({ ...summary(row), lines: row.lines });
+    reply.send({ ...summary(row), lines: row.lines! });
   });
 
   // ---- Entity layouts ----
@@ -428,7 +430,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => saveLayout(request, reply, request.params.entityId, request.body));
+  }, async (request, reply) => saveLayout(request, reply, request.params.entityId, request.body));
 
   // Copies a tenant template into the entity's own layout, to adapt it: its
   // lines, statement, names and framework, as the entity's next version of
@@ -451,7 +453,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { templateId, code, name, nameAr, effectiveFrom, effectiveTo } = request.body;
     const found = await fastify.pg.query(
       `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND tenant_id = $2 AND legal_entity_id IS NULL`,
@@ -487,7 +489,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
     const { code, statement } = request.query;
     const tenantId = request.tenantContext!.tenantId;
@@ -514,7 +516,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId, layoutId } = request.params;
     // The entity's own layouts and the tenant's templates.
     const result = await fastify.pg.query(
@@ -527,7 +529,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       return;
     }
     const row = result.rows[0] as LayoutRow;
-    reply.send({ ...summary(row), lines: row.lines });
+    reply.send({ ...summary(row), lines: row.lines! });
   });
 
   // A statement on a layout (see prepareLayoutReport for the version it runs). A
@@ -548,13 +550,14 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId, code } = request.params;
     const prepared = await prepareLayoutReport(fastify, request.tenantContext!.tenantId, entityId, code, request.query);
     if ('error' in prepared) {
       reply.code(prepared.status).send(refusalOf(prepared));
       return;
     }
-    reply.send(await buildLayoutReport(fastify, entityId, prepared));
+    // Amounts are strings by now (statement-layout.ts formats them); its declared type still allows the unformatted ones.
+    reply.send(await buildLayoutReport(fastify, entityId, prepared) as z.infer<typeof LayoutReportSchema>);
   });
 }

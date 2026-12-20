@@ -13,7 +13,7 @@ export const DimensionFilterShape = {
   profitCenterId: z.string().uuid().optional(),
 };
 
-export type DimensionFilter = { branchId?: string; departmentId?: string; costCenterId?: string; profitCenterId?: string };
+export type DimensionFilter = { branchId?: string | undefined; departmentId?: string | undefined; costCenterId?: string | undefined; profitCenterId?: string | undefined };
 
 const KINDS: Array<[keyof DimensionFilter, CompanyRecordKind, string]> = [
   ['branchId', 'branch', 'branch_id'],

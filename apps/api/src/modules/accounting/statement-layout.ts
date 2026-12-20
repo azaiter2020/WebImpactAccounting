@@ -37,22 +37,22 @@ export interface FormulaTerm { line: string; sign: 1 | -1; }
 export interface StatementLayoutLine {
   code: string;
   label: string;
-  labelAr?: string | null;
+  labelAr?: string | null | undefined;
   kind: (typeof LAYOUT_LINE_KINDS)[number];
   /** Indent for display, 0 to 5. */
-  level?: number;
+  level?: number | undefined;
   /** ACCOUNTS on a balance sheet or P&L: the side a positive amount is on. */
-  balance?: 'DEBIT' | 'CREDIT';
-  accountRanges?: AccountRange[];
-  accountIds?: string[];
+  balance?: 'DEBIT' | 'CREDIT' | undefined;
+  accountRanges?: AccountRange[] | undefined;
+  accountIds?: string[] | undefined;
   /** ACCOUNTS: list the accounts under the line (default true). */
-  showAccounts?: boolean;
+  showAccounts?: boolean | undefined;
   /** TOTAL: the lines it adds up (sign 1) or takes away (sign -1). */
-  formula?: FormulaTerm[];
+  formula?: FormulaTerm[] | undefined;
   /** CASH_BALANCE: cash at the start or the end of the window. */
-  cash?: 'OPENING' | 'CLOSING';
+  cash?: 'OPENING' | 'CLOSING' | undefined;
   /** ACCOUNTS on changes in equity: the column also takes the unclosed earnings. */
-  unclosedEarnings?: boolean;
+  unclosedEarnings?: boolean | undefined;
 }
 
 // ==================== VALIDATION ====================

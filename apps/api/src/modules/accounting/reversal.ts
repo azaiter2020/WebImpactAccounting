@@ -38,8 +38,8 @@ export interface OriginalLine extends LineDimensions {
  */
 export interface PartialLineRequest {
   lineId: string;
-  debitFunc?: number | undefined;
-  creditFunc?: number | undefined;
+  debitFunc?: number | string | undefined;
+  creditFunc?: number | string | undefined;
 }
 
 export interface ReversalLine extends LineDimensions {
