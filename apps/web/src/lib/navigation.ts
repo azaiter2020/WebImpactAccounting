@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
+  ArrowLeftRight, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
   ChartLine, ChartPie, ClipboardList, Coins, Contact, Factory, FileInput, FileOutput, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network,
   Gauge, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, type LucideIcon,
 } from 'lucide-react';
@@ -72,6 +72,7 @@ export const SECTIONS: readonly NavSection[] = [
     icon: ChartPie,
     links: [
       { key: 'trial-balance', href: '/reports/trial-balance', label: 'Trial balance', icon: Scale, keywords: 'tb' },
+      { key: 'general-ledger', href: '/reports/general-ledger', label: 'General ledger', icon: BookOpenText, keywords: 'gl ledger postings account lines running balance' },
       { key: 'balance-sheet', href: '/reports/balance-sheet', label: 'Balance sheet', icon: Layers, keywords: 'financial position' },
       { key: 'profit-and-loss', href: '/reports/profit-and-loss', label: 'Profit and loss', icon: ChartColumn, keywords: 'income statement p&l pnl' },
       { key: 'cash-flow', href: '/reports/cash-flow', label: 'Cash flow', icon: Waves, keywords: 'cash flows statement' },
@@ -133,7 +134,7 @@ export const SECTIONS: readonly NavSection[] = [
 export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-orders' | 'ap-orders' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ar-reminders' | 'cash-forecast'
   | 'accounts' | 'journals' | 'recurring-journals' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
-  | 'trial-balance' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
+  | 'trial-balance' | 'general-ledger' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks' | 'emails'
   | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
 
@@ -152,7 +153,7 @@ const SECTION_AR: Record<string, string> = {
 const LABEL_AR: Record<string, string> = {
   overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
   'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-orders': 'أوامر البيع', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ar-reminders': 'تذكيرات الدفع', 'cash-forecast': 'توقعات النقدية', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', approvals: 'الموافقات',
-  'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'balance-sheet': 'الميزانية العمومية',
+  'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'general-ledger': 'دفتر الأستاذ العام', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', audit: 'سجل التدقيق', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',

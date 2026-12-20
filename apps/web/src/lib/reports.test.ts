@@ -3,7 +3,7 @@ import {
   balanceSheetRows, cashFlowRows, compareChoices, csvFileName, defaultOptions, defaultPeriodId, fetchAccountLines, fetchReport, money,
   narrowed, optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError, formatKpi, kpiWorking,
   type KpiReport,
-  type BalanceSheet, type CashFlow, type ChangesInEquity, type PeriodChoice, type ProfitAndLoss, type ReportOptions, type TrialBalance,
+  type BalanceSheet, type CashFlow, type GeneralLedger, type ChangesInEquity, type PeriodChoice, type ProfitAndLoss, type ReportOptions, type TrialBalance,
 } from './reports';
 
 const reply = (status: number, body?: unknown) =>
@@ -43,6 +43,10 @@ describe('report options', () => {
     expect(reportQuery('balance-sheet', options({ date: '2026-12-31', dimensions: tagged }))).toBe('accountingDate=2026-12-31');
     expect(narrowed(options({ dimensions: tagged }))).toBe(true);
     expect(narrowed(options())).toBe(false);
+    // The general ledger: the trial balance's window, an account range and the same dimensions.
+    expect(reportQuery('general-ledger', options({ date: '2026-12-09', includeZero: true, fromAccount: '1000', toAccount: '4999', dimensions: tagged, compareTo: 'PREVIOUS_YEAR' })))
+      .toBe('periodId=p&accountingDate=2026-12-09&fromAccount=1000&toAccount=4999&branchId=b1&costCenterId=c1');
+    expect(reportQuery('general-ledger', options({ fromAccount: '', toAccount: '' }))).toBe('periodId=p');
     // A comparison the report does not take is left out.
     expect(reportQuery('changes-in-equity', options({ compareTo: 'PREVIOUS_YEAR_END' }))).toBe('periodId=p');
   });
@@ -55,6 +59,8 @@ describe('report options', () => {
     expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', fromDate: '2026-02-01', toDate: '2026-01-01' }))).toMatch(/after/);
     expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', periodId: '', fromDate: '2026-01-01', toDate: '2026-02-01' }))).toBeNull();
     expect(compareChoices('trial-balance')).toEqual([]);
+    expect(compareChoices('general-ledger')).toEqual([]);
+    expect(optionsProblem('general-ledger', options({ periodId: '' }))).toMatch(/fiscal period/);
     expect(compareChoices('balance-sheet')).toContain('PREVIOUS_YEAR_END');
   });
 });
@@ -206,6 +212,24 @@ describe('formatting and export', () => {
       .toEqual(['Branch: Beirut', '', 'Code,Account,Type,Opening debit,Opening credit,Period debit,Period credit,Closing debit,Closing credit']);
     expect(csvFileName('trial-balance', tb)).toBe('trial-balance_2026-12-01_2026-12-31.csv');
     expect(csvFileName('balance-sheet', { reportDate: '2026-12-31' })).toBe('balance-sheet_2026-12-31.csv');
+
+    const line = { journalId: 'j', journalNumber: 'JE-1', journalStatus: 'POSTED', source: 'MANUAL', journalDescription: 'Rent', lineNumber: 1, description: null, transactionCurrency: 'USD' };
+    const gl: GeneralLedger = {
+      reportDate: '2026-12-31', fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD', fromAccount: null, toAccount: null, lineCount: 1,
+      accounts: [{ accountId: 'a', accountCode: '1100', accountNameEn: 'Cash', accountNameAr: 'النقد', accountType: 'ASSET',
+        opening: { debit: '100', credit: '0' }, period: { debit: '0', credit: '30' }, closing: { debit: '70', credit: '0' },
+        lines: [{ ...line, accountingDate: '2026-12-05', debit: '0', credit: '30', runningBalance: '70' }] }],
+      totals: { opening: { debit: '100', credit: '100' }, period: { debit: '30', credit: '30' }, closing: { debit: '100', credit: '100' } },
+    };
+    expect(reportCsv('general-ledger', gl).split('\r\n')).toEqual([
+      'Code,Account,Date,Journal,Description,Debit,Credit,Balance',
+      '1100,Cash,2026-12-01,,Opening balance,,,100',
+      '1100,Cash,2026-12-05,JE-1,Rent,0,30,70',
+      '1100,Cash,2026-12-31,,Closing balance,0,30,70',
+      ',Total,,,,30,30,',
+    ]);
+    expect(reportCsv('general-ledger', gl, 'ar').split('\r\n')[1]).toContain('النقد');
+    expect(csvFileName('general-ledger', gl)).toBe('general-ledger_2026-12-01_2026-12-31.csv');
   });
 });
 

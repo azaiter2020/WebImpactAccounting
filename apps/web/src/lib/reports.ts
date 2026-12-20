@@ -12,6 +12,7 @@ import { periodLabel as periodName } from './periods';
 
 export const REPORTS = {
   'trial-balance': { title: 'Trial balance', blurb: 'Opening balances, movements and closing balances of every account.' },
+  'general-ledger': { title: 'General ledger', blurb: 'Every posted line of each account, with its running balance.' },
   'balance-sheet': { title: 'Balance sheet', blurb: 'Assets, liabilities and equity at a date.' },
   'profit-and-loss': { title: 'Profit and loss', blurb: 'Income and expenses by function, down to total comprehensive income.' },
   'cash-flow': { title: 'Cash flow', blurb: 'Where cash came from and went, by the indirect method.' },
@@ -39,11 +40,14 @@ export const COMPARE_LABELS: Record<Exclude<CompareTo, ''>, string> = {
  * cost centre or profit centre. The others cover the whole company (a balance sheet
  * of one branch would not balance), and the API refuses a filter on them.
  */
-export const takesDimensions = (kind: ReportKind) => kind === 'trial-balance' || kind === 'profit-and-loss';
+export const takesDimensions = (kind: ReportKind) => kind === 'trial-balance' || kind === 'general-ledger' || kind === 'profit-and-loss';
+
+/** The trial balance and the general ledger cover a fiscal period, optionally up to a date inside it. */
+export const isLedger = (kind: ReportKind) => kind === 'trial-balance' || kind === 'general-ledger';
 
 /** The comparisons a report takes (the trial balance takes none). */
 export function compareChoices(kind: ReportKind): Exclude<CompareTo, ''>[] {
-  if (kind === 'trial-balance' || kind === 'kpis') return [];
+  if (isLedger(kind) || kind === 'kpis') return [];
   if (kind === 'balance-sheet') return ['PREVIOUS_YEAR_END', 'PREVIOUS_YEAR', 'PREVIOUS_PERIOD'];
   return ['PREVIOUS_PERIOD', 'PREVIOUS_YEAR'];
 }
@@ -62,6 +66,9 @@ export type ReportOptions = {
   includeZero: boolean;
   /** Trial balance and P&L: only lines tagged with these ('' for any). */
   dimensions?: LineDimensions;
+  /** General ledger: the account codes from and to ('' for open). */
+  fromAccount?: string;
+  toAccount?: string;
 };
 
 export type PeriodChoice = { id: string; startDate: string; endDate: string; name: string | null; periodNumber: number; fiscalYear: number };
@@ -89,6 +96,8 @@ export function defaultOptions(kind: ReportKind, periods: PeriodChoice[], today:
     compareTo: '',
     includeZero: false,
     dimensions: noDimensions(),
+    fromAccount: '',
+    toAccount: '',
   };
 }
 
@@ -119,6 +128,14 @@ export function reportQuery(kind: ReportKind, o: ReportOptions): string {
     if (o.periodId) q.set('periodId', o.periodId);
     if (o.date) q.set('accountingDate', o.date);
     if (o.includeZero) q.set('includeZeroBalances', 'true');
+    setDimensions(q, kind, o.dimensions);
+    return q.toString();
+  }
+  if (kind === 'general-ledger') {
+    if (o.periodId) q.set('periodId', o.periodId);
+    if (o.date) q.set('accountingDate', o.date);
+    if (o.fromAccount) q.set('fromAccount', o.fromAccount);
+    if (o.toAccount) q.set('toAccount', o.toAccount);
     setDimensions(q, kind, o.dimensions);
     return q.toString();
   }
@@ -237,8 +254,21 @@ export function kpiWorking(k: Kpi, inputs: KpiReport['inputs']): string {
   return base;
 }
 
+type DebitCredit = { debit: string; credit: string };
+export type GeneralLedgerAccount = {
+  accountId: string; accountCode: string; accountNameEn: string; accountNameAr: string; accountType: string;
+  opening: DebitCredit; period: DebitCredit; closing: DebitCredit; lines: AccountLine[];
+};
+export type GeneralLedger = {
+  reportDate: string; fromDate: string; toDate: string; currency: string; fromAccount: string | null; toAccount: string | null;
+  accounts: GeneralLedgerAccount[];
+  totals: { opening: DebitCredit; period: DebitCredit; closing: DebitCredit };
+  lineCount: number;
+};
+
 export type ReportData = {
   'trial-balance': TrialBalance;
+  'general-ledger': GeneralLedger;
   'balance-sheet': BalanceSheet;
   'profit-and-loss': ProfitAndLoss;
   'cash-flow': CashFlow;
@@ -434,6 +464,19 @@ function reportCsvRows(kind: ReportKind, data: ReportData[ReportKind], locale: L
       ...tb.accounts.map((a) => [a.accountCode, locale === 'ar' ? a.accountNameAr || a.accountNameEn : a.accountNameEn, a.accountType, a.openingDebit, a.openingCredit, a.periodDebit, a.periodCredit, a.closingDebit, a.closingCredit]),
       ['', L('rep.total'), '', tb.totals.totalOpeningDebit, tb.totals.totalOpeningCredit, tb.totals.totalPeriodDebit, tb.totals.totalPeriodCredit, tb.totals.totalClosingDebit, tb.totals.totalClosingCredit],
     ]);
+  }
+  if (kind === 'general-ledger') {
+    const gl = data as GeneralLedger;
+    const net = (p: DebitCredit) => subtractAmounts(p.debit, p.credit);
+    const rows: (string | number | null)[][] = [[L('rep.code'), L('rep.account'), L('rep.date'), L('rep.journal'), L('rep.description'), L('rep.debit'), L('rep.credit'), L('rep.balance')]];
+    for (const a of gl.accounts) {
+      const name = locale === 'ar' ? a.accountNameAr || a.accountNameEn : a.accountNameEn;
+      rows.push([a.accountCode, name, gl.fromDate, '', L('rep.openingBalance'), '', '', net(a.opening)]);
+      for (const l of a.lines) rows.push([a.accountCode, name, l.accountingDate, l.journalNumber, l.description ?? l.journalDescription ?? '', l.debit, l.credit, l.runningBalance]);
+      rows.push([a.accountCode, name, gl.toDate, '', L('rep.closingBalance'), a.period.debit, a.period.credit, net(a.closing)]);
+    }
+    rows.push(['', L('rep.total'), '', '', '', gl.totals.period.debit, gl.totals.period.credit, '']);
+    return toCsv(rows);
   }
   if (kind === 'kpis') {
     const kr = data as KpiReport;

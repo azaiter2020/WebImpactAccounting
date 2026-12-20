@@ -11,8 +11,8 @@ import { listPeriods, localToday } from '../lib/periods';
 import { itemLabel, loadTagLists, sortItems, type TagLists } from '../lib/structure';
 import {
   EQUITY_MOVEMENTS, NO_PERIOD_CODES, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
-  compareLabel, fetchReport, isFlow, money, narrowed, takesDimensions, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
-  type AccountLines, type ChangesInEquity, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
+  compareLabel, fetchReport, isFlow, isLedger, money, narrowed, takesDimensions, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
+  type AccountLines, type ChangesInEquity, type GeneralLedger, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
   type StatementRow, type TrialBalance, type WindowMode, type KpiReport, formatKpi, kpiWorking,
 } from '../lib/reports';
 import { SessionNotice } from './SessionNotice';
@@ -154,6 +154,54 @@ function TrialBalanceTable({ data, options, partial }: { data: TrialBalance; opt
   );
 }
 
+/** Every account's posted lines in the window, each running on from its opening balance. */
+function GeneralLedgerTable({ data }: { data: GeneralLedger }) {
+  const { locale, t } = useLocale();
+  if (data.accounts.length === 0) return <p className="empty">{t('rep.noLedger')}</p>;
+  const net = (p: { debit: string; credit: string }) => money(subtractAmounts(p.debit, p.credit));
+  return (
+    <>
+      <p className="muted gl-summary">{t('rep.glSummary', { accounts: data.accounts.length, count: data.lineCount })}</p>
+      <div className="table-wrap">
+        <table className="report-table gl-table">
+          <thead>
+            <tr><th>{t('rep.date')}</th><th>{t('rep.journal')}</th><th>{t('rep.description')}</th><th className="number">{t('rep.debit')}</th><th className="number">{t('rep.credit')}</th><th className="number">{t('rep.balance')}</th></tr>
+          </thead>
+          {data.accounts.map((a) => (
+            <tbody key={a.accountId} className="gl-account">
+              <tr className="gl-account-head">
+                <th colSpan={6} scope="rowgroup"><span className="account-code">{a.accountCode}</span> {locale === 'ar' ? a.accountNameAr || a.accountNameEn : a.accountNameEn}</th>
+              </tr>
+              <tr className="drill-opening"><td>{data.fromDate}</td><td colSpan={4}>{t('rep.openingBalance')}</td><td className="number">{net(a.opening)}</td></tr>
+              {a.lines.map((l) => (
+                <tr key={`${l.journalId}-${l.lineNumber}`}>
+                  <td>{l.accountingDate}</td>
+                  <td><Link href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</Link>{l.source !== 'MANUAL' && <span className="tag">{sourceLabel(l.source)}</span>}</td>
+                  <td>{l.description ?? l.journalDescription ?? ''}</td>
+                  <td className="number">{isZeroAmount(l.debit) ? '' : money(l.debit)}</td>
+                  <td className="number">{isZeroAmount(l.credit) ? '' : money(l.credit)}</td>
+                  <td className="number">{money(l.runningBalance)}</td>
+                </tr>
+              ))}
+              <tr className="gl-account-foot">
+                <td>{data.toDate}</td><td colSpan={2}>{t('rep.closingBalance')}</td>
+                <td className="number">{money(a.period.debit)}</td><td className="number">{money(a.period.credit)}</td>
+                <td className="number strong">{net(a.closing)}</td>
+              </tr>
+            </tbody>
+          ))}
+          <tfoot>
+            <tr>
+              <th colSpan={3}>{t('rep.periodTotal')}</th>
+              <th className="number">{money(data.totals.period.debit)}</th><th className="number">{money(data.totals.period.credit)}</th><th />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </>
+  );
+}
+
 function StatementTable({ rows, comparisonLabel }: { rows: StatementRow[]; comparisonLabel: string | null }) {
   const { t } = useLocale();
   const compared = comparisonLabel !== null;
@@ -260,6 +308,17 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
   const info = REPORTS[kind];
   // In Arabic, statement lines show each account's Arabic name (by code, from the chart; the report itself stays as the API gives it).
   const [arabicNames, setArabicNames] = useState<Map<string, string> | null>(null);
+  // The general ledger's account range is chosen from the chart.
+  const [chart, setChart] = useState<{ code: string; nameEn: string; nameAr: string }[] | null>(null);
+  useEffect(() => {
+    if (kind !== 'general-ledger' || !token || !entityId) return;
+    let current = true;
+    listAccounts(token, entityId).then(
+      (accounts) => { if (current) setChart([...accounts].sort((a, b) => a.code.localeCompare(b.code))); },
+      () => { if (current) setChart([]); },
+    );
+    return () => { current = false; };
+  }, [kind, token, entityId]);
   useEffect(() => {
     if (locale !== 'ar' || !token || !entityId || arabicNames) return;
     let current = true;
@@ -367,12 +426,21 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
                 </select>
               </div>
             )}
-            {kind === 'trial-balance' && (
+            {isLedger(kind) && (
               <div className="field">
                 <label htmlFor="rp-date">{t('rep.upTo')}</label>
                 <input id="rp-date" type="date" value={options.date} onChange={(e) => set('date', e.target.value)} />
               </div>
             )}
+            {kind === 'general-ledger' && (['fromAccount', 'toAccount'] as const).map((key) => (
+              <div className="field" key={key}>
+                <label htmlFor={`rp-${key}`}>{t(key === 'fromAccount' ? 'rep.fromAccount' : 'rep.toAccount')}</label>
+                <select id={`rp-${key}`} value={options[key] ?? ''} onChange={(e) => set(key, e.target.value)} disabled={!chart?.length}>
+                  <option value="">{t(key === 'fromAccount' ? 'rep.firstAccount' : 'rep.lastAccount')}</option>
+                  {chart?.map((a) => <option key={a.code} value={a.code}>{a.code} · {locale === 'ar' ? a.nameAr || a.nameEn : a.nameEn}</option>)}
+                </select>
+              </div>
+            ))}
             {kind === 'balance-sheet' && (
               <div className="field">
                 <label htmlFor="rp-asof">{t('rep.asOf')}</label>
@@ -441,8 +509,9 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
               {kind === 'cash-flow' && 'balanced' in data && !data.balanced && (
                 <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.cashOut', { amount: money((data as { difference: string }).difference) })}</p>
               )}
-              {partial && <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t(kind === 'trial-balance' ? 'rep.narrowedTb' : 'rep.narrowedPl', { tags: narrowedTo })}</p>}
+              {partial && <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t(isLedger(kind) ? 'rep.narrowedTb' : 'rep.narrowedPl', { tags: narrowedTo })}</p>}
               {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} partial={partial} />}
+              {kind === 'general-ledger' && <GeneralLedgerTable data={data as GeneralLedger} />}
               {rows && <StatementTable rows={rows} comparisonLabel={comparisonLabel} />}
               {kind === 'kpis' && <KpiTable data={data as KpiReport} />}
               {kind === 'changes-in-equity' && (

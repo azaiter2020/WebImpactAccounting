@@ -802,6 +802,13 @@ tr.drill-row > td { padding: 4px 14px 14px 44px; }
 .drill-table th, .drill-table td { padding: 7px 12px; }
 .drill-table .tag { margin-inline-start: 6px; }
 tr.drill-opening td { color: var(--text-muted); font-style: italic; }
+/* General ledger: one block per account. */
+.gl-summary { margin: 0 0 8px; }
+.gl-table td:first-child, .gl-table td:nth-child(2) { white-space: nowrap; }
+.gl-table tr.gl-account-head th { text-align: start; padding-top: 18px; font-weight: 600; border-bottom: 1px solid var(--border); }
+.gl-table tbody.gl-account:first-of-type tr.gl-account-head th { padding-top: 8px; }
+.gl-table tr.gl-account-foot td { font-weight: 600; border-top: 1px solid var(--border); }
+@media print { .gl-table tbody.gl-account { break-inside: avoid-page; } }
 .statement-table th:first-child, .statement-table td:first-child { width: 55%; }
 .statement-table tr.row-section td { padding-top: 20px; font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--border); }
 .statement-table tr.row-section:first-child td { padding-top: 12px; }
