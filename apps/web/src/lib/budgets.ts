@@ -2,7 +2,7 @@
  * Budgets (GET/POST /entities/:entityId/budgets, PUT …/budgets/:id/lines, POST …/approve)
  * and the budget against actual as of a date (GET …/budget-vs-actual). A budget is for one
  * of the company's fiscal years; its lines are revenue and expense accounts for the year
- * (this screen) or by period (the API); someone other than who prepared or last edited a
+ * or by period; someone other than who prepared or last edited a
  * draft approves it, and an approved budget no longer changes. A line may budget its
  * account for one department and/or cost centre; an account's lines are all
  * company-wide or all by the same kind of dimension.
@@ -108,22 +108,45 @@ export async function loadBudgetVsActual(
 export const approveBudget = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>
   send<BudgetDetail>(fetcher, `${base(entityId)}/budgets/${encodeURIComponent(id)}/approve`, 'POST', token, undefined, 'Unable to approve the budget');
 
-// ---------- The form: annual amounts per account ----------
+// ---------- The form: an amount per account for the year, or one per period ----------
 
-/** departmentId and costCenterId: '' for none. */
-export type BudgetLineForm = { accountId: string; amount: string; departmentId: string; costCenterId: string };
+/**
+ * departmentId and costCenterId: '' for none. With `periods` the line is budgeted by period
+ * (period id to amount, '' for none) and `amount` is not used; without it, `amount` is for the year.
+ */
+export type BudgetLineForm = { accountId: string; amount: string; departmentId: string; costCenterId: string; periods?: Record<string, string> };
 export type BudgetForm = { name: string; fiscalYearId: string; version: string; lines: BudgetLineForm[] };
 
 export const blankBudgetLine = (): BudgetLineForm => ({ accountId: '', amount: '', departmentId: '', costCenterId: '' });
 export const blankBudget = (fiscalYearId = ''): BudgetForm => ({ name: '', fiscalYearId, version: '1', lines: [blankBudgetLine()] });
 
-/** The draft's lines as the form edits them; null when some are by period (this form budgets the year). */
-export function budgetEditForm(budget: BudgetDetail): BudgetForm | null {
-  if (budget.lines.some((l) => l.periodId !== null)) return null;
-  return {
-    name: budget.name, fiscalYearId: budget.fiscalYearId ?? '', version: budget.version,
-    lines: budget.lines.map((l) => ({ accountId: l.accountId, amount: plain(l.amount), departmentId: l.departmentId ?? '', costCenterId: l.costCenterId ?? '' })),
-  };
+/** The draft's lines as the form edits them: one form line per account (and department and centre), by period when stored so. */
+export function budgetEditForm(budget: BudgetDetail): BudgetForm {
+  const lines: BudgetLineForm[] = [];
+  const byTarget = new Map<string, BudgetLineForm>();
+  for (const l of budget.lines) {
+    const key = `${l.accountId}/${l.departmentId ?? ''}/${l.costCenterId ?? ''}`;
+    let line = byTarget.get(key);
+    if (!line) {
+      line = { accountId: l.accountId, amount: '', departmentId: l.departmentId ?? '', costCenterId: l.costCenterId ?? '', ...(l.periodId ? { periods: {} } : {}) };
+      byTarget.set(key, line);
+      lines.push(line);
+    }
+    if (l.periodId) line.periods = { ...line.periods, [l.periodId]: plain(l.amount) };
+    else line.amount = plain(l.amount);
+  }
+  return { name: budget.name, fiscalYearId: budget.fiscalYearId ?? '', version: budget.version, lines };
+}
+
+/** A line's amounts as typed: the year's, or each period's that has one. */
+const typedAmounts = (line: BudgetLineForm): string[] =>
+  (line.periods ? Object.values(line.periods).filter((v) => v.trim() !== '') : [line.amount]);
+
+/** The line switched to amounts by period (the year's amount spread evenly is left to the reader) or back to one for the year. */
+export function switchLineToPeriods(line: BudgetLineForm, byPeriod: boolean): BudgetLineForm {
+  if (byPeriod) return { ...line, periods: line.periods ?? {} };
+  const { periods: _dropped, ...rest } = line;
+  return rest;
 }
 
 /** A stored decimal as typed: '120.5000' -> '120.5', '100.0000' -> '100'. */
@@ -139,7 +162,8 @@ export function budgetFormProblem(form: BudgetForm): { problem: BudgetProblem; l
   const shapes = new Map<string, string>();
   for (const [index, line] of form.lines.entries()) {
     if (!line.accountId) return { problem: 'account', line: index + 1 };
-    if (!/^\d+(\.\d{1,4})?$/.test(line.amount.trim())) return { problem: 'amount', line: index + 1 };
+    const amounts = typedAmounts(line);
+    if (amounts.length === 0 || amounts.some((a) => !/^\d+(\.\d{1,4})?$/.test(a.trim()))) return { problem: 'amount', line: index + 1 };
     // An account is budgeted the same way on all its lines: company-wide, or by the same kind of dimension.
     const shape = `${line.departmentId ? 'D' : ''}${line.costCenterId ? 'C' : ''}`;
     if ((shapes.get(line.accountId) ?? shape) !== shape) return { problem: 'mixed', line: index + 1 };
@@ -151,10 +175,12 @@ export function budgetFormProblem(form: BudgetForm): { problem: BudgetProblem; l
   return null;
 }
 
-const requestLines = (form: BudgetForm) => form.lines.map((l) => ({
-  accountId: l.accountId, amount: typedAmount(l.amount),
-  ...(l.departmentId ? { departmentId: l.departmentId } : {}), ...(l.costCenterId ? { costCenterId: l.costCenterId } : {}),
-}));
+/** One request line for the year, or one per period with an amount. */
+const requestLines = (form: BudgetForm) => form.lines.flatMap((l) => {
+  const dims = { ...(l.departmentId ? { departmentId: l.departmentId } : {}), ...(l.costCenterId ? { costCenterId: l.costCenterId } : {}) };
+  if (!l.periods) return [{ accountId: l.accountId, amount: typedAmount(l.amount), ...dims }];
+  return Object.entries(l.periods).filter(([, v]) => v.trim() !== '').map(([periodId, v]) => ({ accountId: l.accountId, periodId, amount: typedAmount(v), ...dims }));
+});
 
 export const createBudget = (token: string | null, entityId: string, form: BudgetForm, fetcher: Fetch = fetch) =>
   send<BudgetDetail>(fetcher, `${base(entityId)}/budgets`, 'POST', token, {
@@ -164,17 +190,24 @@ export const createBudget = (token: string | null, entityId: string, form: Budge
 export const replaceBudgetLines = (token: string | null, entityId: string, id: string, form: BudgetForm, fetcher: Fetch = fetch) =>
   send<BudgetDetail>(fetcher, `${base(entityId)}/budgets/${encodeURIComponent(id)}/lines`, 'PUT', token, { lines: requestLines(form) }, 'Unable to save the budget');
 
+/** A line's amount for the year, or the sum of its periods', in ten-thousandths (amounts not yet valid count as nothing). */
+export function budgetLineTotal(line: BudgetLineForm): bigint {
+  let total = BigInt(0);
+  for (const typed of typedAmounts(line)) {
+    const match = /^(\d+)(?:\.(\d{1,4}))?$/.exec(typed.trim());
+    if (match) total += BigInt(match[1]!) * BigInt(10000) + BigInt((match[2] ?? '').padEnd(4, '0') || '0');
+  }
+  return total;
+}
+
 /** The form's revenue and expense totals, in ten-thousandths. */
 export function budgetFormTotals(form: BudgetForm, typeOf: (accountId: string) => string | undefined): { revenue: bigint; expenses: bigint } {
   let revenue = BigInt(0);
   let expenses = BigInt(0);
   for (const line of form.lines) {
-    const match = /^(\d+)(?:\.(\d{1,4}))?$/.exec(line.amount.trim());
-    if (!match) continue;
-    const value = BigInt(match[1]!) * BigInt(10000) + BigInt((match[2] ?? '').padEnd(4, '0') || '0');
     const type = typeOf(line.accountId);
-    if (type === 'REVENUE') revenue += value;
-    if (type === 'EXPENSE') expenses += value;
+    if (type === 'REVENUE') revenue += budgetLineTotal(line);
+    if (type === 'EXPENSE') expenses += budgetLineTotal(line);
   }
   return { revenue, expenses };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  approveBudget, blankBudget, budgetEditForm, dimensionLabel, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
+  approveBudget, blankBudget, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
   replaceBudgetLines, type Budget, type BudgetDetail,
 } from './budgets';
 
@@ -54,10 +54,29 @@ describe('budget form', () => {
     expect(budgetFormTotals(form, (id) => types[id])).toEqual({ revenue: BigInt(10002500), expenses: BigInt(1000) });
   });
 
-  it('edits a draft budgeted by year; one by period is left to the API', () => {
+  it('edits a draft budgeted by year, or by period with one form line per account', () => {
     const detail: BudgetDetail = { ...budget(), lines: [line('a', '1200.0000'), line('b', '99.5000')] };
     expect(budgetEditForm(detail)).toEqual({ name: 'Plan', fiscalYearId: 'fy', version: '1', lines: [bl('a', '1200'), bl('b', '99.5')] });
-    expect(budgetEditForm({ ...detail, lines: [line('a', '50.0000', 'p11')] })).toBeNull();
+    expect(budgetEditForm({ ...detail, lines: [line('a', '50.0000', 'p11'), line('a', '70.0000', 'p12'), line('b', '5.0000')] }).lines).toEqual([
+      { ...bl('a', ''), periods: { p11: '50', p12: '70' } }, bl('b', '5'),
+    ]);
+  });
+
+  it('budgets a line by period: checks, totals and sends one line per period with an amount', async () => {
+    const byPeriod = { ...bl('e', ''), periods: { p1: '100', p2: '', p3: '20.5' } };
+    const form = { ...blankBudget('fy'), name: 'Plan', lines: [byPeriod, bl('r', '1000')] };
+    expect(budgetFormProblem(form)).toBeNull();
+    expect(budgetLineTotal(byPeriod)).toBe(BigInt(1205000));
+    expect(budgetFormTotals(form, (id) => (id === 'r' ? 'REVENUE' : 'EXPENSE'))).toEqual({ revenue: BigInt(10000000), expenses: BigInt(1205000) });
+    expect(budgetFormProblem({ ...form, lines: [{ ...bl('e', ''), periods: { p1: '' } }] })).toEqual({ problem: 'amount', line: 1 });
+    expect(budgetFormProblem({ ...form, lines: [{ ...bl('e', ''), periods: { p1: 'x' } }] })).toEqual({ problem: 'amount', line: 1 });
+    const fetcher = vi.fn(async () => reply(201, { id: 'b1' }));
+    await createBudget('tok', 'e1', form, fetcher);
+    const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, { body: string }])[1].body));
+    expect(body.lines).toEqual([{ accountId: 'e', periodId: 'p1', amount: '100' }, { accountId: 'e', periodId: 'p3', amount: '20.5' }, { accountId: 'r', amount: '1000' }]);
+    // Switching keeps what was typed for the year aside and back.
+    expect(switchLineToPeriods(bl('e', '7'), true)).toEqual({ ...bl('e', '7'), periods: {} });
+    expect(switchLineToPeriods(byPeriod, false)).toEqual(bl('e', ''));
   });
 
   it('lets only someone who neither prepared nor last edited a draft approve it', () => {

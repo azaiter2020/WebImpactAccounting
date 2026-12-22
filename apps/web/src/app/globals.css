@@ -1179,3 +1179,10 @@ td .link-button { margin-top: 0; font-size: inherit; }
 .advice-bar { display: grid; gap: 6px; }
 .advice-bar p { margin: 0; }
 .advice-bar .mail-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Budget lines by period: an amount field per period of the year, under the line. */
+.budget-periods { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px 12px; }
+.budget-periods label { display: grid; gap: 4px; font-size: 12px; }
+.budget-periods input { width: 100%; min-width: 0; box-sizing: border-box; }
+.budget-by-period { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; white-space: nowrap; }
+.budget-line-total { display: block; padding: 8px 0; }

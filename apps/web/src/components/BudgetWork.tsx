@@ -1,15 +1,16 @@
 'use client';
 
 import { CircleDollarSign, Plus } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
-  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, createBudget,
+  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, createBudget, switchLineToPeriods,
   dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
   type Budget, type BudgetDetail, type BudgetForm, type BudgetVsActual,
 } from '../lib/budgets';
-import { listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
+import { getFiscalYear, listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
+import type { Period } from '../lib/periods';
 import { accountName, type Account } from '../lib/fx-revaluation';
 import { today } from '../lib/reconciliation';
 import { activeChoices, itemLabel, listStructure, type StructureItem } from '../lib/structure';
@@ -114,7 +115,6 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
           {canApprove && selected.status === 'DRAFT' && userId !== null && (selected.createdBy === userId || selected.lastEditedBy === userId) && (
             <p className="muted">{t('bud.ownWork')}</p>
           )}
-          {selected.status === 'DRAFT' && canManage && !editForm && <p className="muted">{t('bud.byPeriod')}</p>}
 
           <div className="toolbar">
             <h3>{t('bud.vsActual')}</h3>
@@ -238,6 +238,18 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
     listStructure(token, entityId, 'cost_centers').then((c) => { if (current) setCentres(c); }, () => { /* Then no centre column. */ });
     return () => { current = false; };
   }, [token, entityId]);
+  // The periods of the budget's year, for lines budgeted by period.
+  const [periods, setPeriods] = useState<Period[]>([]);
+  useEffect(() => {
+    if (!form.fiscalYearId) { setPeriods([]); return; }
+    let current = true;
+    getFiscalYear(token ?? '', entityId, form.fiscalYearId).then(
+      (year) => { if (current) setPeriods([...year.periods].sort((a, b) => a.periodNumber - b.periodNumber)); },
+      () => { if (current) setPeriods([]); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, form.fiscalYearId]);
+  const periodLabel = (p: Period) => p.name || t('bud.periodLabel', { n: p.periodNumber });
   const byDepartment = departments.some((d) => d.isActive) || form.lines.some((l) => l.departmentId);
   const byCentre = centres.some((c) => c.isActive) || form.lines.some((l) => l.costCenterId);
 
@@ -286,7 +298,8 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
             </tr></thead>
             <tbody>
               {form.lines.map((line, index) => (
-                <tr key={index}>
+                <Fragment key={index}>
+                <tr>
                   <td>
                     <select aria-label={t('bud.lineAccount', { n: index + 1 })} value={line.accountId} onChange={(e) => setLine(index, { accountId: e.target.value })}>
                       <option value="">{t('bud.chooseAccount')}</option>
@@ -309,13 +322,39 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
                       </select>
                     </td>
                   )}
-                  <td><input aria-label={t('bud.lineAmount', { n: index + 1 })} className="number" inputMode="decimal" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} /></td>
+                  <td>
+                    {line.periods
+                      ? <output className="number budget-line-total" aria-label={t('bud.lineAmount', { n: index + 1 })}>{formatAmount(amountString(budgetLineTotal(line)))}</output>
+                      : <input aria-label={t('bud.lineAmount', { n: index + 1 })} className="number" inputMode="decimal" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} />}
+                    {periods.length > 0 && (
+                      <label className="check budget-by-period">
+                        <input type="checkbox" checked={!!line.periods} onChange={(e) => setForm({ ...form, lines: form.lines.map((l, i) => (i === index ? switchLineToPeriods(l, e.target.checked) : l)) })} />
+                        {t('bud.byPeriodToggle')}
+                      </label>
+                    )}
+                  </td>
                   <td className="row-actions">
                     {form.lines.length > 1 && (
                       <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}>{t('bud.remove')}</button>
                     )}
                   </td>
                 </tr>
+                {line.periods && (
+                  <tr className="inline-row">
+                    <td colSpan={3 + (byDepartment ? 1 : 0) + (byCentre ? 1 : 0)}>
+                      <div className="budget-periods">
+                        {periods.map((p) => (
+                          <label key={p.id}>
+                            <span className="muted">{periodLabel(p)}</span>
+                            <input className="number" inputMode="decimal" aria-label={t('bud.linePeriod', { n: index + 1, period: periodLabel(p) })}
+                              value={line.periods?.[p.id] ?? ''} onChange={(e) => setLine(index, { periods: { ...line.periods, [p.id]: e.target.value } })} />
+                          </label>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
