@@ -20,6 +20,7 @@ import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
  *   supplier return  Dr GRNI (the receipt's cost) Cr inventory, any difference to price variance
  *   adjustment/count Dr inventory    Cr stock adjustment (or the reverse)
  *   write-down       Dr cost of sales Cr inventory: stock to its net realisable value (IAS 2), no quantity
+ *   write-down reversal  Dr inventory Cr cost of sales: value come back, at most the write-down still standing
  *   transfer         no journal: the value moves between warehouses at the average
  */
 
@@ -28,7 +29,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const MovementSchema = z.object({
   movementNumber: z.string().min(1).max(100),
   movementDate: dateSchema,
-  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN', 'WRITE_DOWN']),
+  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN', 'WRITE_DOWN', 'WRITE_DOWN_REVERSAL']),
   warehouseId: z.string().uuid(),
   toWarehouseId: z.string().uuid().optional(),
   itemId: z.string().uuid(),
@@ -66,7 +67,7 @@ const MovementSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A return names the sales order line the goods were delivered on' });
   }
   if (m.movementType !== 'COUNT' && !Money.isPositive(m.quantity)) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
-  if (m.movementType === 'WRITE_DOWN' && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A write-down needs the net realisable value of each unit' });
+  if ((m.movementType === 'WRITE_DOWN' || m.movementType === 'WRITE_DOWN_REVERSAL') && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A write-down needs the net realisable value of each unit' });
   if (m.movementType === 'RECEIPT' && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A receipt needs its unit cost' });
   if (m.movementType === 'ADJUSTMENT' && !m.direction) ctx.addIssue({ code: 'custom', path: ['direction'], message: 'Say whether the adjustment is an INCREASE or a DECREASE' });
   if (m.movementType === 'TRANSFER' && (!m.toWarehouseId || m.toWarehouseId === m.warehouseId)) {
@@ -107,7 +108,8 @@ function valuationInput(body: Movement, returnValue: string | null): MovementInp
     case 'TRANSFER': return { kind: 'TRANSFER', quantity: body.quantity };
     case 'ADJUSTMENT': return { kind: 'ADJUSTMENT', direction: body.direction!, quantity: body.quantity, unitCost: body.unitCost };
     case 'COUNT': return { kind: 'COUNT', counted: body.quantity, unitCost: body.unitCost };
-    case 'WRITE_DOWN': return { kind: 'WRITE_DOWN', quantity: body.quantity, unitValue: body.unitCost! };
+    case 'WRITE_DOWN':
+    case 'WRITE_DOWN_REVERSAL': return { kind: body.movementType, quantity: body.quantity, unitValue: body.unitCost! };
   }
 }
 
@@ -162,41 +164,55 @@ const MovementListQuery = z.object({
 /** A warehouse's stock of an item, locked to the end of the transaction (none yet: zero). */
 export async function lockStock(pg: { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> }, warehouseId: string, itemId: string) {
     const row = (await pg.query(
-      `SELECT id, on_hand_quantity::text AS quantity, stock_value::text AS value FROM inventory_stock
+      `SELECT id, on_hand_quantity::text AS quantity, stock_value::text AS value, written_down::text AS written_down FROM inventory_stock
        WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL FOR UPDATE`,
       [warehouseId, itemId]
     )).rows[0];
-    return row ? { id: row.id as string, quantity: row.quantity as string, value: row.value as string } : { id: null as string | null, quantity: '0', value: '0' };
+    return row
+      ? { id: row.id as string, quantity: row.quantity as string, value: row.value as string, writtenDown: row.written_down as string }
+      : { id: null as string | null, quantity: '0', value: '0', writtenDown: '0' };
 }
 
-/** Applies a change to a warehouse's stock of an item (locked with lockStock), keeping its average. */
+/**
+ * Applies a change to a warehouse's stock of an item (locked with lockStock), keeping its average, and returns
+ * what it did to the write-down standing: `writtenDownChange` when given (a write-down, its reversal, a transfer
+ * arriving with its share); otherwise stock going out takes its share of it (all when nothing is left).
+ */
 export async function changeStockOf(
     pg: { query: (text: string, params?: unknown[]) => Promise<unknown> }, place: { tenantId: string; entityId: string },
-    stock: { id: string | null; quantity: string; value: string }, warehouseId: string, itemId: string,
-    quantityChange: string, valueChange: string
-  ) {
+    stock: { id: string | null; quantity: string; value: string; writtenDown?: string }, warehouseId: string, itemId: string,
+    quantityChange: string, valueChange: string, writtenDownChange?: string
+  ): Promise<string> {
     const quantity = Money.toString(Money.add(stock.quantity, quantityChange), QUANTITY_SCALE);
     const value = Money.toString(Money.add(stock.value, valueChange));
     const average = Money.isPositive(quantity) ? Money.toString(Money.div(value, quantity)) : '0';
+    const standing = Money.of(stock.writtenDown ?? '0');
+    let change = writtenDownChange !== undefined ? Money.of(writtenDownChange) : Money.of(0);
+    if (writtenDownChange === undefined && Money.isNegative(quantityChange) && Money.isPositive(standing)) {
+      change = Money.isPositive(quantity) ? Money.neg(Money.round(Money.div(Money.mul(standing, Money.neg(quantityChange)), stock.quantity))) : Money.neg(standing);
+    }
+    const writtenDown = Money.toString(Money.add(standing, change));
     if (stock.id) {
       await pg.query(
-        `UPDATE inventory_stock SET on_hand_quantity = $1, stock_value = $2, weighted_average_cost = $3, updated_at = NOW() WHERE id = $4`,
-        [quantity, value, average, stock.id]
+        `UPDATE inventory_stock SET on_hand_quantity = $1, stock_value = $2, weighted_average_cost = $3, written_down = $4, updated_at = NOW() WHERE id = $5`,
+        [quantity, value, average, writtenDown, stock.id]
       );
     } else {
       await pg.query(
-        `INSERT INTO inventory_stock (tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity, stock_value, weighted_average_cost)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [place.tenantId, place.entityId, warehouseId, itemId, quantity, value, average]
+        `INSERT INTO inventory_stock (tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity, stock_value, weighted_average_cost, written_down)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [place.tenantId, place.entityId, warehouseId, itemId, quantity, value, average, writtenDown]
       );
     }
+    return Money.toString(change);
 }
 
 export async function inventoryRoutes(fastify: FastifyInstance) {
   const lockStockHere = (warehouseId: string, itemId: string) => lockStock(fastify.pg, warehouseId, itemId);
-  const changeStock = (request: EntityRequest, stock: { id: string | null; quantity: string; value: string }, warehouseId: string, itemId: string,
-    quantityChange: string, valueChange: string) =>
-    changeStockOf(fastify.pg, { tenantId: request.tenantContext!.tenantId, entityId: request.params.entityId }, stock, warehouseId, itemId, quantityChange, valueChange);
+  const changeStock = (request: EntityRequest, stock: { id: string | null; quantity: string; value: string; writtenDown?: string }, warehouseId: string, itemId: string,
+    quantityChange: string, valueChange: string, writtenDownChange?: string) =>
+    changeStockOf(fastify.pg, { tenantId: request.tenantContext!.tenantId, entityId: request.params.entityId }, stock, warehouseId, itemId,
+      quantityChange, valueChange, writtenDownChange);
 
   async function recordMovement(request: EntityRequest, body: Movement) {
     const entityId = request.params.entityId;
@@ -419,7 +435,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
       }
       let offset: string | null;
-      if (body.movementType === 'ISSUE' || body.movementType === 'RETURN' || body.movementType === 'WRITE_DOWN') {
+      if (body.movementType === 'ISSUE' || body.movementType === 'RETURN' || body.movementType === 'WRITE_DOWN' || body.movementType === 'WRITE_DOWN_REVERSAL') {
         offset = item.cogs_account_id;
         if (!offset) throw new Refusal(422, { ...refusal('item_no_cogs_account', `Item ${item.code} has no cost of sales account`, { item: item.code }), missingItemAccount: 'cogs' });
       } else {
@@ -439,11 +455,12 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       );
     }
 
-    await changeStock(request, source, body.warehouseId, body.itemId, valuation.quantityChange, valuation.valueChange);
+    const sharedOut = await changeStock(request, source, body.warehouseId, body.itemId, valuation.quantityChange, valuation.valueChange, valuation.writtenDownChange);
     if (body.movementType === 'TRANSFER') {
+      // The write-down share goes with the goods.
       const target = await lockStockHere(body.toWarehouseId!, body.itemId);
       await changeStock(request, target, body.toWarehouseId!, body.itemId,
-        Money.toString(Money.neg(valuation.quantityChange), QUANTITY_SCALE), Money.toString(Money.neg(valuation.valueChange)));
+        Money.toString(Money.neg(valuation.quantityChange), QUANTITY_SCALE), Money.toString(Money.neg(valuation.valueChange)), Money.toString(Money.neg(sharedOut)));
     }
 
     // Stock leaving a warehouse is recorded from it; stock arriving (or a count that found it right), to it.
@@ -463,7 +480,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       [
         tenantId, entityId, body.movementNumber, body.movementDate, body.movementType,
         fromWarehouse, toWarehouse, body.itemId, Money.toString(body.quantity, QUANTITY_SCALE),
-        body.movementType === 'WRITE_DOWN' ? Money.toString(body.unitCost!) : movementUnitCost(valuation),
+        body.movementType === 'WRITE_DOWN' || body.movementType === 'WRITE_DOWN_REVERSAL' ? Money.toString(body.unitCost!) : movementUnitCost(valuation),
         companyChange.q, companyChange.v, body.referenceType || null, body.referenceId || null,
         body.idempotencyKey, userId, body.movementType === 'SUPPLIER_RETURN' ? returnValue : null, afterInvoiceId,
       ]

@@ -478,6 +478,30 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(issued.status).toBe(201);
     expect(issued.body).toMatchObject({ unit_cost: '3.0000', value_change: '-6.0000' });
     expect(await reconcile('2026-12-31')).toMatchObject({ unexplained: '0.0000' });
+
+    // The write-down standing: 20 less the 2 issued's share; half of what is left goes with a transfer.
+    const standing = async (warehouseId: string) => (await data.owner.query(
+      'SELECT written_down::text AS w FROM inventory_stock WHERE warehouse_id = $1 AND item_id = $2', [warehouseId, washer.body.id])).rows[0]?.w;
+    expect(await standing(branch)).toBe('16.0000');
+    expect((await moveWasher({ movementType: 'TRANSFER', movementDate: '2026-12-31', quantity: 4, toWarehouseId: main })).status).toBe(201);
+    expect([await standing(branch), await standing(main)]).toEqual(['8.0000', '8.0000']);
+
+    // Value back in the branch (4 at 3 = 12): at most 8 more, so 5 a unit.
+    const back = (warehouseId: string, unitCost: number) => moveWasher({ movementType: 'WRITE_DOWN_REVERSAL', movementDate: '2026-12-31', warehouseId, quantity: 4, unitCost });
+    expect((await back(branch, 6)).body).toMatchObject({ code: 'write_down_reversal_too_large', details: { standing: '8.0000', most: '5.0000' } });
+    expect((await back(branch, 3)).body.code).toBe('write_down_reversal_not_above');
+    const up = await back(branch, 4.5);
+    expect(up.status).toBe(201);
+    expect(up.body).toMatchObject({ unit_cost: '4.5000', quantity_change: '0.000000', value_change: '6.0000' });
+    expect(await journalLines(up.body.journal_id)).toEqual([
+      { code: '1300', debit: '6.0000', credit: '0.0000', currency: 'USD' },
+      { code: '5000', debit: '0.0000', credit: '6.0000', currency: 'USD' },
+    ]);
+    expect(await standing(branch)).toBe('2.0000');
+    expect((await back(main, 5)).status).toBe(201);
+    expect(await standing(main)).toBe('0.0000');
+    expect((await back(main, 6)).body.code).toBe('write_down_none');
+    expect(await reconcile('2026-12-31')).toMatchObject({ unexplained: '0.0000' });
   });
 });
 

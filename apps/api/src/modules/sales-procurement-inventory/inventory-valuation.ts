@@ -16,7 +16,8 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 
 export const QUANTITY_SCALE = 6;
 
-export type StockPosition = { quantity: MoneyInput; value: MoneyInput };
+/** `writtenDown`: how much of the value was written down to net realisable value and still stands. */
+export type StockPosition = { quantity: MoneyInput; value: MoneyInput; writtenDown?: MoneyInput };
 
 export type MovementInput =
   | { kind: 'RECEIPT'; quantity: MoneyInput; unitCost: MoneyInput }
@@ -36,11 +37,17 @@ export type MovementInput =
    * the warehouse (`quantity` must be what is on hand), now worth `unitValue`
    * each; no quantity changes. Only ever down.
    */
-  | { kind: 'WRITE_DOWN'; quantity: MoneyInput; unitValue: MoneyInput };
+  | { kind: 'WRITE_DOWN'; quantity: MoneyInput; unitValue: MoneyInput }
+  /**
+   * A write-down reversed because the value came back (IAS 2.33-34): all the stock in the warehouse, now
+   * worth `unitValue` each, never more than the write-down still standing (so never above cost).
+   */
+  | { kind: 'WRITE_DOWN_REVERSAL'; quantity: MoneyInput; unitValue: MoneyInput };
 
 /** What a movement does to the warehouse it is recorded against (a transfer: the warehouse it leaves). */
 export type Valuation =
-  | { quantityChange: string; valueChange: string }
+  /** `writtenDownChange`: what a write-down or its reversal does to the write-down standing. */
+  | { quantityChange: string; valueChange: string; writtenDownChange?: string }
   | { refusal: string; status: 400 | 409; code: string; details?: Record<string, string> };
 
 const qty = (m: MoneyInput) => Money.toString(m, QUANTITY_SCALE);
@@ -73,6 +80,30 @@ function into(stock: StockPosition, quantity: MoneyInput, unitCost: MoneyInput |
   return { quantityChange: qty(quantity), valueChange: money(value) };
 }
 
+/** Value brought back to `worth`, never more than the write-down standing. */
+function reversal(stock: StockPosition, worth: ReturnType<typeof Money.round>, unitValue: MoneyInput): Valuation {
+  const standing = Money.round(stock.writtenDown ?? 0);
+  if (!Money.isPositive(standing)) {
+    return { refusal: 'No write-down of this stock still stands: there is nothing to reverse', status: 409, code: 'write_down_none' };
+  }
+  const back = Money.sub(worth, stock.value);
+  if (!Money.isPositive(back)) {
+    const average = Money.toString(Money.div(stock.value, stock.quantity));
+    return {
+      refusal: `${Money.toString(unitValue)} each is not above the stock's value ${average}: there is nothing to bring back`, status: 400,
+      code: 'write_down_reversal_not_above', details: { average, value: Money.toString(unitValue) },
+    };
+  }
+  if (Money.gt(back, standing)) {
+    const most = Money.toString(Money.div(Money.add(stock.value, standing), stock.quantity));
+    return {
+      refusal: `Only ${money(standing)} of write-downs still stands: at most ${most} each`, status: 400,
+      code: 'write_down_reversal_too_large', details: { standing: money(standing), most },
+    };
+  }
+  return { quantityChange: qty(0), valueChange: money(back), writtenDownChange: money(Money.neg(back)) };
+}
+
 export function valueMovement(stock: StockPosition, movement: MovementInput): Valuation {
   switch (movement.kind) {
     case 'RECEIPT':
@@ -94,7 +125,8 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
       return movement.direction === 'INCREASE'
         ? into(stock, movement.quantity, movement.unitCost)
         : out(stock, movement.quantity);
-    case 'WRITE_DOWN': {
+    case 'WRITE_DOWN':
+    case 'WRITE_DOWN_REVERSAL': {
       if (!Money.eq(Money.round(movement.quantity, QUANTITY_SCALE), Money.round(stock.quantity, QUANTITY_SCALE)) || !Money.isPositive(stock.quantity)) {
         return {
           refusal: `${qty(stock.quantity)} is on hand, not ${qty(movement.quantity)}: write down what is there`, status: 409,
@@ -102,6 +134,7 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
         };
       }
       const worth = Money.round(Money.mul(movement.quantity, movement.unitValue));
+      if (movement.kind === 'WRITE_DOWN_REVERSAL') return reversal(stock, worth, movement.unitValue);
       if (!Money.gt(stock.value, worth)) {
         const average = Money.toString(Money.div(stock.value, stock.quantity));
         return {
@@ -109,7 +142,7 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
           code: 'write_down_not_below_cost', details: { average, value: Money.toString(movement.unitValue) },
         };
       }
-      return { quantityChange: qty(0), valueChange: money(Money.sub(worth, stock.value)) };
+      return { quantityChange: qty(0), valueChange: money(Money.sub(worth, stock.value)), writtenDownChange: money(Money.sub(stock.value, worth)) };
     }
     case 'COUNT': {
       const difference = Money.sub(movement.counted, stock.quantity);

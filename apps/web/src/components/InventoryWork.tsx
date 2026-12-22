@@ -6,7 +6,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
   type StockValuation, type StockValuationItem,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
@@ -288,12 +288,12 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
             </div>
           )}
           <div className="field">
-            <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : form.movementType === 'WRITE_DOWN' ? t('stk.mv.onHand') : t('stk.mv.quantity')}</label>
+            <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : revaluesStock(form.movementType) ? t('stk.mv.onHand') : t('stk.mv.quantity')}</label>
             <input id="mv-quantity" type="number" min="0" step="any" inputMode="decimal" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} />
           </div>
           {cost !== 'none' && (
             <div className="field">
-              <label htmlFor="mv-cost">{form.movementType === 'WRITE_DOWN' ? t('stk.mv.realisableValue') : cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
+              <label htmlFor="mv-cost">{revaluesStock(form.movementType) ? t('stk.mv.realisableValue') : cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
               <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
             </div>
           )}

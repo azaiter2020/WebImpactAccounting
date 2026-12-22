@@ -105,6 +105,9 @@ describe('recording a movement', () => {
     expect(movementRequest(form({ movementType: 'WRITE_DOWN', unitCost: '' }), 'k')).toEqual({ problem: 'realisableValue' });
     expect(movementRequest(form({ movementType: 'WRITE_DOWN', quantity: '10', unitCost: '3' }), 'k'))
       .toMatchObject({ body: { movementType: 'WRITE_DOWN', quantity: '10', unitCost: '3' } });
+    expect(movementRequest(form({ movementType: 'WRITE_DOWN_REVERSAL', unitCost: '' }), 'k')).toEqual({ problem: 'realisableValue' });
+    expect(movementRequest(form({ movementType: 'WRITE_DOWN_REVERSAL', quantity: '4', unitCost: '4.5' }), 'k'))
+      .toMatchObject({ body: { movementType: 'WRITE_DOWN_REVERSAL', quantity: '4', unitCost: '4.5' } });
   });
 
   it('fills a return to the supplier from the goods receipt, needs that receipt, and sends no cost', async () => {
