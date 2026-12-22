@@ -26,6 +26,8 @@ export type Schedule = {
   /** Each run's email carries the figures as a CSV file. */
   attachCsv?: boolean;
   lastRunAt: string | null; nextRunAt: string | null; lastError: string | null; createdBy: string;
+  /** Why it stopped itself, to word in the reader's language (schedules stopped before 2026-12-22 have none). */
+  lastErrorCode?: string | null; lastErrorDetails?: Record<string, unknown> | null;
 };
 export type ReportRun = {
   id: string; reportDefinitionId: string; scheduleId: string | null; status: 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';

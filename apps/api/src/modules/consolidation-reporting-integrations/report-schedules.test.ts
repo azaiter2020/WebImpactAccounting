@@ -154,14 +154,14 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
     // (Other schedules of the tenant due by then run too.)
     expect(results.find((r) => r.scheduleId === made.body.id)).toMatchObject({ outcome: 'stopped', reason: 'The person who set it up may no longer run reports' });
     const stopped = (await schedules()).find((s) => s.id === made.body.id)!;
-    expect(stopped).toMatchObject({ isActive: false, lastError: 'The person who set it up may no longer run reports' });
+    expect(stopped).toMatchObject({ isActive: false, lastError: 'The person who set it up may no longer run reports', lastErrorCode: 'schedule_owner_cannot_run' });
     const runs = await call(app, 'GET', `/reports/runs?reportDefinitionId=${definitionId}`, { token: adminToken });
     expect(runs.body.runs.filter((r: { scheduleId: string | null }) => r.scheduleId === made.body.id)).toEqual([]);
 
     // Switched on again by an admin: it now runs as them, from now on.
     const on = await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: true } });
     expect(on.status).toBe(200);
-    expect(on.body).toMatchObject({ isActive: true, lastError: null });
+    expect(on.body).toMatchObject({ isActive: true, lastError: null, lastErrorCode: null, lastErrorDetails: null });
     expect(on.body.createdBy).not.toBe(deputy.id);
     expect(new Date(on.body.nextRunAt).getTime()).toBeGreaterThan(Date.now());
   });

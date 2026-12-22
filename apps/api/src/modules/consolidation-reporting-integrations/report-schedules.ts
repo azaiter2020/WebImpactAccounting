@@ -278,10 +278,11 @@ export async function runDueSchedules(fastify: FastifyInstance, now = new Date()
 
 async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date): Promise<ScheduleOutcome> {
   const base = { scheduleId: s.id, tenantId: s.tenant_id };
-  const stop = async (reason: string): Promise<ScheduleOutcome> => {
+  // The reason in English, with its code and facts so a screen can word it in the reader's language.
+  const stop = async (code: string, reason: string, details?: Record<string, string>): Promise<ScheduleOutcome> => {
     await fastify.pg.system.query(
-      `UPDATE report_schedule SET is_active = false, last_error = $2, updated_at = NOW() WHERE id = $1`,
-      [s.id, reason]
+      `UPDATE report_schedule SET is_active = false, last_error = $2, last_error_code = $3, last_error_details = $4, updated_at = NOW() WHERE id = $1`,
+      [s.id, reason, code, details ? JSON.stringify(details) : null]
     );
     fastify.log.warn({ scheduleId: s.id, tenantId: s.tenant_id, reason }, 'Report schedule stopped');
     return { ...base, outcome: 'stopped', reason };
@@ -291,11 +292,11 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
   try {
     next = nextRunAt(s.cron_expression, s.timezone, now);
   } catch {
-    return stop(`Its cron expression "${s.cron_expression}" no longer runs`);
+    return stop('schedule_cron_stopped', `Its cron expression "${s.cron_expression}" no longer runs`, { cron: s.cron_expression });
   }
   // Claim this time: a second worker, or a job delivered twice, finds it moved on.
   const claimed = await fastify.pg.system.query(
-    `UPDATE report_schedule SET last_run_at = $3, next_run_at = $4, last_error = NULL, updated_at = NOW()
+    `UPDATE report_schedule SET last_run_at = $3, next_run_at = $4, last_error = NULL, last_error_code = NULL, last_error_details = NULL, updated_at = NOW()
      WHERE id = $1 AND is_active AND next_run_at = $2 RETURNING id`,
     [s.id, s.next_run_at, now, next]
   );
@@ -303,7 +304,7 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
 
   // A schedule runs as the person who set it up, and only while they may run reports.
   if (!(await usersWithPermission(fastify, s.tenant_id, [RUN_PERMISSION])).includes(s.created_by)) {
-    return stop('The person who set it up may no longer run reports');
+    return stop('schedule_owner_cannot_run', 'The person who set it up may no longer run reports');
   }
   const found = await fastify.pg.system.query(
     `SELECT id, code, name, report_type, legal_entity_id, parameters_schema, layout, updated_at, is_active
@@ -314,7 +315,7 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
     id: string; code: string; name: string; report_type: string; legal_entity_id: string | null;
     parameters_schema: Record<string, unknown>; layout: Record<string, unknown>; updated_at: Date; is_active: boolean;
   } | undefined;
-  if (!d || !d.is_active) return stop('Its report definition is no longer active');
+  if (!d || !d.is_active) return stop('report_definition_inactive', 'Its report definition is no longer active');
   const snapshot: DefinitionSnapshot = {
     id: d.id, code: d.code, name: d.name, reportType: d.report_type, legalEntityId: d.legal_entity_id,
     parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),

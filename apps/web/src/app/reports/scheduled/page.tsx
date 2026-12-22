@@ -266,7 +266,7 @@ export default function ScheduledReportsPage() {
                         <td><bdi dir="ltr">{when(s.lastRunAt)}</bdi></td>
                         <td>
                           <span className={`state ${s.isActive ? 'tone-success' : 'tone-neutral'}`}>{t(s.isActive ? 'sched.state.on' : 'sched.state.off')}</span>
-                          {s.lastError && <span className="secondary-name tone-text-danger">{s.lastError}</span>}
+                          {s.lastError && <span className="secondary-name tone-text-danger">{errorText(apiErrorOf({ code: s.lastErrorCode ?? undefined, details: s.lastErrorDetails }, s.lastError), t, s.lastError)}</span>}
                         </td>
                         <td className="row-actions">
                           <button type="button" className="icon-button" disabled={busy} aria-label={t('sched.editLabel', { name: s.name })} title={t('sched.editLabel', { name: s.name })}

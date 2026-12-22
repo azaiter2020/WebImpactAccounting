@@ -603,18 +603,20 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   }
 
   const SCHEDULE_COLUMNS = `id, report_definition_id, name, cron_expression, timezone, parameters, delivery_format, recipients, attach_csv,
-    is_active, last_run_at, next_run_at, last_error, created_by, created_at, updated_at`;
+    is_active, last_run_at, next_run_at, last_error, last_error_code, last_error_details, created_by, created_at, updated_at`;
   type ScheduleRow = {
     id: string; report_definition_id: string; name: string; cron_expression: string; timezone: string;
     parameters: Record<string, unknown>; delivery_format: string; recipients: string[]; attach_csv: boolean; is_active: boolean;
     last_run_at: Date | null; next_run_at: Date | null; last_error: string | null; created_by: string; created_at: Date;
+    last_error_code: string | null; last_error_details: Record<string, unknown> | null;
   };
   const scheduleBody = (s: ScheduleRow) => ({
     id: s.id, reportDefinitionId: s.report_definition_id, name: s.name, cronExpression: s.cron_expression, timezone: s.timezone,
     parameters: s.parameters, deliveryFormat: s.delivery_format, recipients: s.recipients, attachCsv: s.attach_csv, isActive: s.is_active,
     lastRunAt: s.last_run_at ? new Date(s.last_run_at).toISOString() : null,
     nextRunAt: s.next_run_at ? new Date(s.next_run_at).toISOString() : null,
-    lastError: s.last_error, createdBy: s.created_by, createdAt: new Date(s.created_at).toISOString(),
+    // Why it stopped itself: English words, and the code and facts to word it in the reader's language.
+    lastError: s.last_error, lastErrorCode: s.last_error_code, lastErrorDetails: s.last_error_details, createdBy: s.created_by, createdAt: new Date(s.created_at).toISOString(),
   });
 
   fastify.post(
@@ -711,6 +713,8 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
            attach_csv = COALESCE($13, attach_csv),
            next_run_at = CASE WHEN NOT $7 THEN next_run_at WHEN $8 THEN $9::timestamptz ELSE next_run_at END,
            last_error = CASE WHEN $10 THEN NULL ELSE last_error END,
+           last_error_code = CASE WHEN $10 THEN NULL ELSE last_error_code END,
+           last_error_details = CASE WHEN $10 THEN NULL ELSE last_error_details END,
            created_by = CASE WHEN $10 THEN $11::uuid ELSE created_by END,
            updated_at = NOW()
          WHERE id = $1 AND tenant_id = $2
