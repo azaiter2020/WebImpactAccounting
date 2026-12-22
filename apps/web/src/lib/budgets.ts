@@ -10,6 +10,7 @@
 
 import { readApiError } from './api-error';
 import { typedAmount } from './amounts';
+import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -103,6 +104,36 @@ export async function loadBudgetVsActual(
   const response = await fetcher(`${base(entityId)}/budget-vs-actual?${query}`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to compare the budget with actuals');
   return response.json();
+}
+
+/** Labels the comparison spreadsheet needs, by key. */
+export type ComparisonCsvKey = 'rep.code' | 'bud.account' | 'bud.dimension' | 'bud.wholeCompany' | 'bud.colBudget' | 'bud.colToDate' | 'bud.colActual'
+  | 'bud.colVariance' | 'bud.colAssessment' | 'bud.favourable' | 'bud.unfavourable' | 'bud.totalRevenue' | 'bud.totalExpenses' | 'bud.result'
+  | 'bud.version' | 'cash.asOf';
+
+/**
+ * The comparison as a spreadsheet: the budget and date it is as of, a row per account (and
+ * department and centre, in a column when any line has one), revenue first, then the totals.
+ */
+export function budgetComparisonCsv(c: BudgetVsActual, label: (key: ComparisonCsvKey) => string, locale: string): string {
+  const byDimension = c.lines.some((l) => dimensionLabel(l, locale));
+  const dims = (text: string) => (byDimension ? [text] : []);
+  const figures = (x: Totals) => [x.budget, x.budgetToDate, x.actual, x.variance];
+  const rows: string[][] = [
+    [c.budget.name, `${label('bud.version')} ${c.budget.version}`, c.budget.fiscalYearName ?? '', `${label('cash.asOf')} ${c.asOfDate}`],
+    [],
+    [label('rep.code'), label('bud.account'), ...dims(label('bud.dimension')), label('bud.colBudget'), label('bud.colToDate'), label('bud.colActual'), label('bud.colVariance'), label('bud.colAssessment')],
+  ];
+  for (const type of ['REVENUE', 'EXPENSE']) {
+    for (const l of c.lines.filter((x) => x.accountType === type)) {
+      rows.push([l.accountCode, locale === 'ar' && l.accountNameAr ? l.accountNameAr : l.accountName, ...dims(dimensionLabel(l, locale) || label('bud.wholeCompany')),
+        l.budget, l.budgetToDate, l.actual, l.variance, label(l.favourable ? 'bud.favourable' : 'bud.unfavourable')]);
+    }
+  }
+  for (const [key, x] of [['bud.totalRevenue', c.revenue], ['bud.totalExpenses', c.expenses], ['bud.result', c.result]] as const) {
+    rows.push(['', label(key), ...dims(''), ...figures(x), '']);
+  }
+  return toCsv(rows);
 }
 
 export const approveBudget = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>

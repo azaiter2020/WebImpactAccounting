@@ -1,11 +1,11 @@
 'use client';
 
-import { CircleDollarSign, Plus } from 'lucide-react';
+import { CircleDollarSign, Download, Plus } from 'lucide-react';
 import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
-  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
+  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, budgetComparisonCsv, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
   dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
   type Budget, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual,
 } from '../lib/budgets';
@@ -85,6 +85,18 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   };
   const editForm = selected && selected.status === 'DRAFT' ? budgetEditForm(selected) : null;
 
+  function exportComparison() {
+    if (!comparison) return;
+    const csv = budgetComparisonCsv(comparison, (key) => t(key), locale);
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), csv], { type: 'text/csv;charset=utf-8' });
+    const url = globalThis.URL.createObjectURL(blob);
+    const link = globalThis.document.createElement('a');
+    link.href = url;
+    link.download = `budget-vs-actual_${comparison.budget.name.replace(/[^\p{L}\p{N}_-]+/gu, '-')}_${comparison.asOfDate}.csv`;
+    link.click();
+    globalThis.URL.revokeObjectURL(url);
+  }
+
   return (
     <>
       {editing && (
@@ -121,6 +133,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
             <div className="toolbar-end inline-form">
               <label htmlFor="budget-as-of">{t('cash.asOf')}</label>
               <input id="budget-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+              <button type="button" className="button secondary" disabled={!comparison} onClick={exportComparison}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
             </div>
           </div>
           {comparisonError && <p className="error" role="alert">{comparisonError === FAILED ? t('bud.loadFailed') : comparisonError}</p>}

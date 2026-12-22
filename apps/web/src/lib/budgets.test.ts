@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  approveBudget, blankBudget, changePercentOk, formLinesOf, loadBudgetProposal, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
+  approveBudget, blankBudget, budgetComparisonCsv, changePercentOk, formLinesOf, loadBudgetProposal, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
   replaceBudgetLines, type Budget, type BudgetDetail,
 } from './budgets';
 
@@ -136,5 +136,30 @@ describe('budget requests', () => {
   it('takes a change between -100 and 1000 percent, up to 2 decimals', () => {
     expect(['', '0', '10', '-100', '1000', '2.5', ' 7.25 '].every(changePercentOk)).toBe(true);
     expect(['-101', '1000.01', '1.234', 'ten', '5%'].some(changePercentOk)).toBe(false);
+  });
+
+  it('writes the comparison as a spreadsheet, revenue first, with a department column only when used', () => {
+    const totals = (b: string) => ({ budget: b, budgetToDate: b, actual: '0', variance: `-${b}` });
+    const row = (accountCode: string, accountType: string, over = {}) => ({
+      accountId: accountCode, accountCode, accountName: `Name, ${accountCode}`, accountNameAr: `اسم ${accountCode}`, accountType,
+      departmentId: null, departmentCode: null, departmentName: null, departmentNameAr: null, costCenterId: null, costCenterCode: null, costCenterName: null, costCenterNameAr: null,
+      budget: '10.0000', budgetToDate: '5.0000', actual: '6.0000', variance: '1.0000', favourable: accountType === 'REVENUE', ...over,
+    });
+    const c = {
+      budget: { id: 'b', name: 'Plan', version: '2', status: 'APPROVED', fiscalYearName: 'FY2026' }, asOfDate: '2026-06-30', periodsStarted: 6, periods: 12,
+      lines: [row('6000', 'EXPENSE'), row('4000', 'REVENUE')],
+      revenue: totals('10.0000'), expenses: totals('10.0000'), result: totals('0.0000'),
+    };
+    const csv = budgetComparisonCsv(c, (k) => k, 'en').split('\r\n');
+    expect(csv[0]).toBe('Plan,bud.version 2,FY2026,cash.asOf 2026-06-30');
+    expect(csv[2]).toBe('rep.code,bud.account,bud.colBudget,bud.colToDate,bud.colActual,bud.colVariance,bud.colAssessment');
+    expect(csv[3]).toBe('4000,"Name, 4000",10.0000,5.0000,6.0000,1.0000,bud.favourable');
+    expect(csv[4]).toBe('6000,"Name, 6000",10.0000,5.0000,6.0000,1.0000,bud.unfavourable');
+    expect(csv[7]).toBe(',bud.result,0.0000,0.0000,0,-0.0000,');
+    c.lines[0] = row('6000', 'EXPENSE', { departmentId: 'd', departmentCode: 'SAL', departmentName: 'Sales', departmentNameAr: 'المبيعات' });
+    const ar = budgetComparisonCsv(c, (k) => k, 'ar').split('\r\n');
+    expect(ar[2]).toContain('bud.account,bud.dimension,bud.colBudget');
+    expect(ar[3]).toBe('4000,اسم 4000,bud.wholeCompany,10.0000,5.0000,6.0000,1.0000,bud.favourable');
+    expect(ar[4]).toContain('6000,اسم 6000,');
   });
 });
