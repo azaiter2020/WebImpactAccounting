@@ -391,6 +391,33 @@ export async function loadStockValuation(token: string | null, entityId: string,
   return read<StockValuation>(fetcher, `${base(entityId)}/stock-valuation?${q.toString()}`, token, 'Unable to load the stock valuation');
 }
 
+// ---------- Slow-moving stock (GET /entities/:entityId/slow-moving-stock) ----------
+
+export type SlowStockLine = {
+  warehouseId: string; warehouseCode: string; warehouseName: string; warehouseNameAr: string | null;
+  itemId: string; code: string; name: string; nameAr: string | null;
+  quantity: string; value: string; averageCost: string; writtenDown: string;
+  lastOut: string | null; firstIn: string | null; idleDays: number;
+};
+export type SlowStock = { asOfDate: string; days: number; currency: string; lines: SlowStockLine[]; totalValue: string; totalWrittenDown: string };
+
+/** Stock on hand that has not gone out of its warehouse for at least `days` days before `asOfDate`. */
+export async function loadSlowStock(token: string | null, entityId: string, asOfDate: string, days: number, fetcher: Fetch = fetch): Promise<SlowStock> {
+  const q = new globalThis.URLSearchParams({ asOfDate, days: String(days) });
+  return read<SlowStock>(fetcher, `${base(entityId)}/slow-moving-stock?${q.toString()}`, token, 'Unable to load the slow-moving stock');
+}
+
+/** Slow-moving stock as a spreadsheet: a row per item and warehouse, then a total row. `head` gives the column names. */
+export function slowStockCsv(s: SlowStock, head: string[], itemName: (l: SlowStockLine) => string, totalLabel: string): string {
+  const cell = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const rows: string[][] = [head];
+  for (const l of s.lines) {
+    rows.push([l.warehouseCode, l.code, itemName(l), l.quantity, l.averageCost, l.value, l.writtenDown, l.lastOut ?? '', l.firstIn ?? '', String(l.idleDays)]);
+  }
+  rows.push(['', '', totalLabel, '', '', s.totalValue, s.totalWrittenDown, '', '', '']);
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
 /** The valuation as a spreadsheet: a row per item, its account first, then a total row. `head` gives the column names. */
 export function stockValuationCsv(v: StockValuation, head: string[], itemName: (i: StockValuationItem) => string, totalLabel: string): string {
   const cell = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);

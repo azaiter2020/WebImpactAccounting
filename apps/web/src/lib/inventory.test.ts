@@ -4,7 +4,7 @@ import {
   type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver, returnOrderLine, type OrderLineToReturn,
   returnToSupplier, type ReturnableReceipt, listReturnableReceipts, unitCostField,
 } from './inventory';
-import { loadStockValuation, quantityText, stockValuationCsv, type StockValuation } from './inventory';
+import { loadStockValuation, quantityText, stockValuationCsv, type StockValuation, loadSlowStock, slowStockCsv, type SlowStock } from './inventory';
 
 const report = (over: Partial<InventoryReconciliation>): InventoryReconciliation => ({
   asOfDate: '2026-12-31', currency: 'USD', onHandQuantity: '0', stockValue: '0', ledgerBalance: '0', difference: '0.0000',
@@ -155,6 +155,34 @@ describe('recording a movement', () => {
   it('offers only active stock items costed by weighted average', () => {
     const item = (over: Partial<Item>): Item => ({ id: 'x', code: 'X', name: 'X', item_type: 'STOCK', valuation_method: 'WEIGHTED_AVERAGE', standard_cost: 0, is_active: true, base_uom: 'EA', ...over });
     expect(movableItems([item({ id: 'a' }), item({ id: 'b', valuation_method: 'FIFO' }), item({ id: 'c', item_type: 'SERVICE' }), item({ id: 'd', is_active: false })]).map((i) => i.id)).toEqual(['a']);
+  });
+});
+
+describe('slow-moving stock', () => {
+  const slow: SlowStock = {
+    asOfDate: '2027-03-01', days: 60, currency: 'USD', totalValue: '18.0000', totalWrittenDown: '2.0000',
+    lines: [
+      { warehouseId: 'w1', warehouseCode: 'MAIN', warehouseName: 'Main', warehouseNameAr: null, itemId: 'i1', code: 'RIVET', name: 'Rivet, steel', nameAr: null,
+        quantity: '4.000000', value: '8.0000', averageCost: '2.0000', writtenDown: '0.0000', lastOut: '2026-12-15', firstIn: '2026-12-01', idleDays: 76 },
+      { warehouseId: 'w2', warehouseCode: 'BR', warehouseName: 'Branch', warehouseNameAr: null, itemId: 'i2', code: 'NUT', name: 'Nut', nameAr: null,
+        quantity: '5.000000', value: '10.0000', averageCost: '2.0000', writtenDown: '2.0000', lastOut: null, firstIn: '2026-11-01', idleDays: 120 },
+    ],
+  };
+
+  it('asks for stock idle a number of days before a date', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(slow), { status: 200 }));
+    expect(await loadSlowStock('tok', 'e1', '2027-03-01', 60, fetcher)).toEqual(slow);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/slow-moving-stock?asOfDate=2027-03-01&days=60', expect.anything());
+  });
+
+  it('writes a row per item and warehouse, quoting names with commas, then the totals', () => {
+    const csv = slowStockCsv(slow, ['W', 'C', 'I', 'Q', 'A', 'V', 'D', 'L', 'F', 'N'], (l) => l.name, 'Total').split('\r\n');
+    expect(csv).toEqual([
+      'W,C,I,Q,A,V,D,L,F,N',
+      'MAIN,RIVET,"Rivet, steel",4.000000,2.0000,8.0000,0.0000,2026-12-15,2026-12-01,76',
+      'BR,NUT,Nut,5.000000,2.0000,10.0000,2.0000,,2026-11-01,120',
+      ',,Total,,,18.0000,2.0000,,,',
+    ]);
   });
 });
 

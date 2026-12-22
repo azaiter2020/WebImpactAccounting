@@ -5,7 +5,7 @@ import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
-import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
+import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useLocale } from '../../components/LocaleProvider';
@@ -355,6 +355,7 @@ export default function InventoryPage() {
         )}
         <StockPanel stock={stock} />
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
+        {entityId && <SlowStockPanel token={token} entityId={entityId} />}
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}

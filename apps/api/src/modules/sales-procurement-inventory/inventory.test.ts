@@ -503,5 +503,27 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await back(main, 6)).body.code).toBe('write_down_none');
     expect(await reconcile('2026-12-31')).toMatchObject({ unexplained: '0.0000' });
   });
+  it('lists stock that has not gone out for a number of days, from the first day in when it never went out', async () => {
+    const rivet = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'RIVET', name: 'Rivet', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
+    });
+    expect(rivet.status).toBe(201);
+    const slow = async (asOfDate: string, days: number) => {
+      const res = await call(app, 'GET', `/entities/${T.entityId}/slow-moving-stock?asOfDate=${asOfDate}&days=${days}`, { token });
+      expect(res.status).toBe(200);
+      return res.body as { lines: Array<Record<string, unknown>>; currency: string };
+    };
+    const rivetLine = async (asOfDate: string, days: number) => (await slow(asOfDate, days)).lines.find((l) => l['itemId'] === rivet.body.id);
+    expect((await move({ itemId: rivet.body.id, movementType: 'RECEIPT', movementDate: '2026-12-01', quantity: 5, unitCost: 2 })).status).toBe(201);
+    expect(await rivetLine('2027-03-01', 60)).toMatchObject({
+      warehouseCode: 'MAIN', code: 'RIVET', quantity: '5.000000', value: '10.0000', averageCost: '2.0000', writtenDown: '0.0000',
+      lastOut: null, firstIn: '2026-12-01', idleDays: 90,
+    });
+    expect((await move({ itemId: rivet.body.id, movementType: 'ISSUE', movementDate: '2026-12-15', quantity: 1 })).status).toBe(201);
+    expect(await rivetLine('2027-03-01', 60)).toMatchObject({ quantity: '4.000000', lastOut: '2026-12-15', idleDays: 76 });
+    expect(await rivetLine('2027-03-01', 80)).toBeUndefined();
+    expect((await slow('2027-03-01', 60)).currency).toBe('USD');
+    expect((await call(app, 'GET', `/entities/${T.entityId}/slow-moving-stock?asOfDate=soon`, { token })).status).toBe(400);
+  });
 });
 

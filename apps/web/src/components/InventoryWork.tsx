@@ -3,10 +3,10 @@
 import { ArrowRightLeft, Download, Plus } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
-import { formatAmount } from '../lib/amounts';
+import { formatAmount, isZeroAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
   type StockValuation, type StockValuationItem,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
@@ -569,6 +569,96 @@ export function StockValuationPanel({ token, entityId }: { token: string | null;
                   <th /><th className="number">{formatAmount(valuation.totals.inValue)}</th>
                   <th /><th className="number">{formatAmount(valuation.totals.outValue)}</th>
                   <th /><th /><th className="number">{formatAmount(valuation.totals.closingValue)}</th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </>}
+    </section>
+  );
+}
+
+/**
+ * Stock on hand that has not gone out of its warehouse for a number of days:
+ * where to look for stock worth less than it cost (a write-down).
+ */
+export function SlowStockPanel({ token, entityId }: { token: string | null; entityId: string }) {
+  const { locale, t } = useLocale();
+  const [days, setDays] = useState('90');
+  const [slow, setSlow] = useState<SlowStock | null>(null);
+  const [error, setError] = useState('');
+  const dayCount = /^\d{1,4}$/.test(days) ? Number(days) : null;
+
+  useEffect(() => {
+    if (dayCount === null) return;
+    let current = true;
+    loadSlowStock(token, entityId, today(), dayCount).then(
+      (loaded) => { if (current) { setSlow(loaded); setError(''); } },
+      (e: unknown) => { if (current) { setSlow(null); setError(errorText(e, t, t('fail.loadSlowStock'))); } },
+    );
+    return () => { current = false; };
+  }, [token, entityId, dayCount, t]);
+
+  const itemName = (l: SlowStockLine) => (locale === 'ar' ? l.nameAr || l.name : l.name);
+  const warehouseName = (l: SlowStockLine) => (locale === 'ar' ? l.warehouseNameAr || l.warehouseName : l.warehouseName);
+  function exportCsv() {
+    if (!slow) return;
+    const head = [t('stk.mv.warehouse'), t('stk.val.code'), t('stk.mv.item'), t('stk.mv.quantity'), t('stk.st.average'), t('stk.mv.colValue'),
+      t('stk.slow.writtenDown'), t('stk.slow.lastOut'), t('stk.slow.firstIn'), t('stk.slow.idleDays')];
+    const blob = new globalThis.Blob([String.fromCharCode(0xfeff), slowStockCsv(slow, head, itemName, t('rep.total'))], { type: 'text/csv;charset=utf-8' });
+    const url = globalThis.URL.createObjectURL(blob);
+    const link = globalThis.document.createElement('a');
+    link.href = url;
+    link.download = `slow-moving-stock_${slow.asOfDate}_${slow.days}.csv`;
+    link.click();
+    globalThis.URL.revokeObjectURL(url);
+  }
+
+  return (
+    <section className="panel slow-stock">
+      <div className="panel-head">
+        <h2>{t('stk.slow.title')}</h2>
+        <div className="inline-form">
+          <label htmlFor="slow-days">{t('stk.slow.days')}</label>
+          <input id="slow-days" type="number" min="0" max="3650" step="1" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
+          <button type="button" className="button secondary" disabled={!slow} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+        </div>
+      </div>
+      {dayCount === null && <p className="error" role="alert">{t('stk.slow.badDays')}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {slow && <>
+        <p className="muted">{t('stk.slow.intro', { days: String(slow.days) })} {t('cash.currency', { currency: slow.currency })}</p>
+        {slow.lines.length === 0 ? <p className="empty">{t('stk.slow.empty')}</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th>
+                  <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.st.average')}</th><th className="number">{t('stk.mv.colValue')}</th>
+                  <th className="number">{t('stk.slow.writtenDown')}</th><th>{t('stk.slow.lastOut')}</th><th className="number">{t('stk.slow.idleDays')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {slow.lines.map((l) => (
+                  <tr key={`${l.warehouseId}:${l.itemId}`}>
+                    <td><span className="account-code">{l.code}</span> {itemName(l)}</td>
+                    <td>{warehouseName(l)}</td>
+                    <td className="number">{quantityText(l.quantity)}</td>
+                    <td className="number">{formatAmount(l.averageCost)}</td>
+                    <td className="number strong">{formatAmount(l.value)}</td>
+                    <td className="number">{isZeroAmount(l.writtenDown) ? '—' : formatAmount(l.writtenDown)}</td>
+                    <td className="last-out">{l.lastOut ?? (l.firstIn ? t('stk.slow.neverOut', { date: l.firstIn }) : '—')}</td>
+                    <td className="number">{l.idleDays}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th colSpan={4}>{t('rep.total')}</th>
+                  <th className="number">{formatAmount(slow.totalValue)}</th>
+                  <th className="number">{formatAmount(slow.totalWrittenDown)}</th>
+                  <th colSpan={2} />
                 </tr>
               </tfoot>
             </table>
