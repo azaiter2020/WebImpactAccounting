@@ -28,6 +28,15 @@ describe('reminderText', () => {
     expect(reminderText({ ...base, pending, checklistRemaining: 0 }).body).toMatch(/The close checklist is complete\.$/);
   });
 
+  it('reads in Arabic for those whose emails are in Arabic', () => {
+    expect(reminderText({ ...base, periodName: 'الفترة 11', daysOverdue: 12, pending: { draft: 2, submitted: 0, approved: 1 }, checklistRemaining: 3 }, 'ar')).toEqual({
+      title: 'أقفل الفترة 11 لـ Acme',
+      body: 'انتهت الفترة 11 في 2026-11-30 (منذ 12 يوماً) وما زالت مفتوحة. قيود لم تُرحَّل بعد، مسودات: 2، معتمدة غير مرحّلة: 1. خطوات متبقية في قائمة الإقفال: 3.',
+    });
+    expect(reminderText({ ...base, daysOverdue: 2, state: 'SOFT_CLOSE', pending: { draft: 0, submitted: 0, approved: 0 }, checklistRemaining: 0 }, 'ar').body)
+      .toBe('انتهت November في 2026-11-30 (منذ يومين) وما زالت مقفلة مبدئياً. رُحّلت جميع قيودها. اكتملت قائمة الإقفال.');
+  });
+
   it('says when every journal is posted', () => {
     expect(reminderText({ ...base, daysOverdue: 3, state: 'SOFT_CLOSE', pending: { draft: 0, submitted: 0, approved: 0 } }).body)
       .toBe('November ended on 2026-11-30 (3 days ago) and is still SOFT_CLOSE. All of its journals are posted.');
@@ -73,6 +82,11 @@ describe.skipIf(!integrationEnabled)('period close reminders', () => {
     director = await tokenFor('notif-director', T, 'finance_director');
     clerk = await tokenFor('notif-clerk', T, 'ap_clerk');
     outsider = await tokenFor('notif-outsider', U, 'tenant_admin');
+    // The director reads emails in Arabic.
+    await data.owner.query(
+      `UPDATE "user" SET profile = profile || '{"language": "ar"}'::jsonb
+       WHERE email LIKE '%notif-director%' AND id IN (SELECT user_id FROM membership WHERE tenant_id = $1)`, [T.tenantId]
+    );
 
     const author = (await data.owner.query('SELECT user_id FROM membership WHERE tenant_id = $1 LIMIT 1', [T.tenantId])).rows[0].user_id;
     for (const status of ['DRAFT', 'SUBMITTED', 'POSTED']) {
@@ -112,6 +126,18 @@ describe.skipIf(!integrationEnabled)('period close reminders', () => {
       },
     });
     expect((await inbox(director)).body.unreadCount).toBe(1);
+    expect(body.notifications[0].data).toMatchObject({ periodNumber: 11, periodNamed: false, entityName: 'Entity notif' });
+    // Each is emailed in the language of their profile.
+    const emails = (await data.owner.query(
+      `SELECT m.to_address, m.subject, m.body_text FROM email_message m WHERE m.tenant_id = $1 AND m.kind = 'period_close_reminder' ORDER BY m.to_address`, [T.tenantId]
+    )).rows;
+    const english = emails.find((m) => !m.to_address.includes('notif-director'));
+    const arabic = emails.find((m) => m.to_address.includes('notif-director'));
+    expect(english).toMatchObject({ subject: 'Close Period 11 for Entity notif' });
+    expect(english.body_text).toContain('Open the Periods screen:');
+    expect(arabic).toMatchObject({ subject: 'أقفل الفترة 11 لـ Entity notif' });
+    expect(arabic.body_text).toMatch(/^انتهت الفترة 11 في 2026-11-30 \(منذ 8 أيام\) وما زالت مفتوحة\./);
+    expect(arabic.body_text).toContain('افتح شاشة الفترات المحاسبية:');
     expect((await inbox(clerk)).body).toEqual({ notifications: [], unreadCount: 0 });
     expect((await inbox(outsider)).body).toEqual({ notifications: [], unreadCount: 0 });
   });

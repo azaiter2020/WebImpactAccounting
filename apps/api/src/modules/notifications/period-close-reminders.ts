@@ -27,8 +27,18 @@ const OPEN_STATES = ['OPEN', 'SOFT_CLOSE'];
 const REMIND_AGAIN_AFTER_DAYS = 7;
 const EMAIL_AGAIN_AFTER_DAYS = 7;
 
+export type ReminderLanguage = 'en' | 'ar';
+
 /** What follows the reminder's text in its email. */
-export function reminderEmailFooter(baseUrl: string): string {
+export function reminderEmailFooter(baseUrl: string, language: ReminderLanguage = 'en'): string {
+  if (language === 'ar') {
+    return `
+
+افتح شاشة الفترات المحاسبية: ${baseUrl}/periods
+
+`
+      + 'تصلك هذه الرسالة لأنك تستطيع إقفال الفترات في هذه الشركة. تتكرر أسبوعياً ما دام التذكير غير مقروء.';
+  }
   return `
 
 Open the Periods screen: ${baseUrl}/periods
@@ -63,7 +73,17 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** The reminder's title and body. */
+// The Arabic words duplicate the web catalogue's (notif.close.*, state.*), as the other emails do.
+const AR_STATES: Record<string, string> = { OPEN: 'مفتوحة', SOFT_CLOSE: 'مقفلة مبدئياً' };
+/** "منذ 3 أيام": days in Arabic after منذ (one, the oblique dual, 3-10 plural, 11 and more singular). */
+function arabicDaysAgo(n: number): string {
+  if (n === 0) return 'اليوم';
+  if (n === 1) return 'منذ يوم واحد';
+  if (n === 2) return 'منذ يومين';
+  return `منذ ${n} ${n <= 10 ? 'أيام' : 'يوماً'}`;
+}
+
+/** The reminder's title and body, in English unless Arabic is asked for. */
 export function reminderText(input: {
   periodName: string;
   entityName: string;
@@ -73,8 +93,23 @@ export function reminderText(input: {
   pending: PendingJournals;
   /** Close checklist steps still pending, when known. */
   checklistRemaining?: number;
-}): { title: string; body: string } {
+}, language: ReminderLanguage = 'en'): { title: string; body: string } {
   const { periodName, entityName, endDate, state, daysOverdue, pending, checklistRemaining } = input;
+  if (language === 'ar') {
+    const parts = [
+      pending.draft ? `مسودات: ${pending.draft}` : '',
+      pending.submitted ? `بانتظار الاعتماد: ${pending.submitted}` : '',
+      pending.approved ? `معتمدة غير مرحّلة: ${pending.approved}` : '',
+    ].filter(Boolean);
+    const journals = parts.length ? ` قيود لم تُرحَّل بعد، ${parts.join('، ')}.` : ' رُحّلت جميع قيودها.';
+    const checklist = checklistRemaining === undefined ? ''
+      : checklistRemaining === 0 ? ' اكتملت قائمة الإقفال.'
+      : ` خطوات متبقية في قائمة الإقفال: ${checklistRemaining}.`;
+    return {
+      title: `أقفل ${periodName} لـ ${entityName}`,
+      body: `انتهت ${periodName} في ${endDate} (${arabicDaysAgo(daysOverdue)}) وما زالت ${AR_STATES[state] ?? state}.${journals}${checklist}`,
+    };
+  }
   const ago = daysOverdue === 0 ? 'today' : `${plural(daysOverdue, 'day', 'days')} ago`;
   const parts = [
     pending.draft ? plural(pending.draft, 'draft', 'drafts') : '',
@@ -143,14 +178,16 @@ export async function runPeriodCloseReminders(
             continue;
           }
           const periodName: string = period.name || `Period ${period.period_number}`;
+          const arabicName: string = period.name || `الفترة ${period.period_number}`;
           const daysOverdue = daysSince(period.end_date, options.today);
           const pending: PendingJournals = { draft: period.draft, submitted: period.submitted, approved: period.approved };
           const checklistRemaining = (await loadChecklist(fastify.pg, period.id))?.remaining ?? 0;
-          const { title, body } = reminderText({
-            periodName, entityName, endDate: period.end_date, state: period.state, daysOverdue, pending, checklistRemaining,
-          });
+          const facts = { entityName, endDate: period.end_date, state: period.state, daysOverdue, pending, checklistRemaining };
+          const { title, body } = reminderText({ periodName, ...facts });
+          const arabic = reminderText({ periodName: arabicName, ...facts }, 'ar');
+          // periodName stays the stored English; periodNumber lets a screen name an unnamed period in its own words.
           const data = {
-            periodId: period.id, periodName, entityName, endDate: period.end_date, state: period.state, daysOverdue, pendingJournals: pending, checklistRemaining,
+            periodId: period.id, periodName, periodNumber: period.period_number, periodNamed: Boolean(period.name), entityName, endDate: period.end_date, state: period.state, daysOverdue, pendingJournals: pending, checklistRemaining,
           };
 
           await fastify.pg.query(
@@ -163,7 +200,8 @@ export async function runPeriodCloseReminders(
             [tenantId, entityId, PERIOD_CLOSE_KIND, title, body, JSON.stringify(data), `period-close:${period.id}`,
               users, options.today, REMIND_AGAIN_AFTER_DAYS]
           );
-          // Email it to those not emailed yet, or a week ago and still unread.
+          // Email it to those not emailed yet, or a week ago and still unread, each in the language of their profile.
+          const base = options.appUrl ?? appUrl();
           const emailed = await fastify.pg.query(
             `WITH due AS (
                UPDATE notification n SET emailed_at = $4::date
@@ -171,13 +209,16 @@ export async function runPeriodCloseReminders(
                WHERE n.tenant_id = $1 AND n.dedupe_key = $2 AND n.user_id = ANY($3::uuid[])
                  AND u.id = n.user_id AND u.status = 'ACTIVE'
                  AND (n.emailed_at IS NULL OR (n.read_at IS NULL AND n.emailed_at <= $4::date - make_interval(days => $5)))
-               RETURNING n.id, n.user_id, n.title, n.body, u.email
+               RETURNING n.id, n.user_id, n.title, n.body, u.email, lower(COALESCE(u.profile->>'language', '')) LIKE 'ar%' AS arabic
              )
              INSERT INTO email_message (tenant_id, user_id, notification_id, kind, to_address, subject, body_text)
-             SELECT $1, user_id, id, $6, email, title, body || $7 FROM due
+             SELECT $1, user_id, id, $6, email,
+                    CASE WHEN arabic THEN $9 ELSE title END,
+                    CASE WHEN arabic THEN $10 || $8 ELSE body || $7 END
+             FROM due
              RETURNING id`,
             [tenantId, `period-close:${period.id}`, users, options.today, EMAIL_AGAIN_AFTER_DAYS, PERIOD_CLOSE_KIND,
-              reminderEmailFooter(options.appUrl ?? appUrl())]
+              reminderEmailFooter(base), reminderEmailFooter(base, 'ar'), arabic.title, arabic.body]
           );
           results.push({ tenantId, entityId, periodId: period.id, outcome: 'reminded', recipients: users.length, emailed: emailed.rows.length });
         }

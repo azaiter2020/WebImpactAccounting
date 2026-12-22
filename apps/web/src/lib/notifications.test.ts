@@ -114,6 +114,7 @@ describe('notifications in the reader\'s language', () => {
     expect(ar.body).toContain('مسودات');
     expect(ar.body).toContain('مفتوحة');
     expect(notificationText({ ...close, data: { ...close.data, entityName: undefined } }, tr('ar'))).toEqual({ title: 'Stored title', body: 'Stored body' });
+    expect(notificationText({ ...close, data: { ...close.data, periodName: 'Period 11', periodNumber: 11, periodNamed: false } }, tr('ar')).title).toBe('أقفل الفترة 11 لـ Cedar Trading');
     expect(notificationText(n('something_new', {}), tr('ar')).title).toBe('Stored title');
   });
   it('words reopen requests and decisions with capacity and state labels', () => {

@@ -143,7 +143,8 @@ export function notificationText(n: Pick<Notification, 'kind' | 'data' | 'title'
   if (n.kind === 'period_close_reminder') {
     const pending = d['pendingJournals'] as { draft?: unknown; submitted?: unknown; approved?: unknown } | undefined;
     if (!text(d['periodName']) || !text(d['entityName']) || !text(d['endDate']) || !text(d['state']) || !whole(d['daysOverdue']) || !pending) return stored;
-    const period = d['periodName'];
+    // A period with no name of its own is named by its number in the reader's words.
+    const period = d['periodNamed'] === false && whole(d['periodNumber']) ? t('notif.periodN', { n: d['periodNumber'] }) : d['periodName'];
     const parts = [
       whole(pending.draft) && pending.draft > 0 ? t('notif.close.drafts', { n: pending.draft }) : '',
       whole(pending.submitted) && pending.submitted > 0 ? t('notif.close.submitted', { n: pending.submitted }) : '',
