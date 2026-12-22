@@ -180,6 +180,7 @@ export const ACTION_PERMISSIONS = {
   manageInventoryAccounts: 'inventory.accounts.manage',
   recordMovement: 'inventory.movement.create',
   postLandedCosts: 'inventory.landed_cost.create',
+  manageReorderLevels: 'inventory.reorder.manage',
   manageWarehouses: 'inventory.warehouse.manage',
   createAsset: 'assets.asset.create',
   manageAssetCategories: 'assets.category.manage',

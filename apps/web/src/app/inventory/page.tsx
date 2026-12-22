@@ -6,6 +6,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
 import { LandedCostsPanel } from '../../components/LandedCostsPanel';
+import { ReorderPanel } from '../../components/ReorderPanel';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -66,6 +67,8 @@ export default function InventoryPage() {
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
   const mayRecord = can(access, 'recordMovement');
   const mayLand = can(access, 'postLandedCosts');
+  const mayManageReorder = can(access, 'manageReorderLevels');
+  const mayDraftOrders = can(access, 'createPurchaseOrder');
   const mayManageWarehouses = can(access, 'manageWarehouses');
   const mayReadOrders = can(access, 'readPurchaseOrders');
   const mayReadSalesOrders = can(access, 'readSalesOrders');
@@ -359,6 +362,7 @@ export default function InventoryPage() {
         <StockPanel stock={stock} />
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
         {entityId && <SlowStockPanel token={token} entityId={entityId} />}
+        {entityId && <ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} />}
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}
