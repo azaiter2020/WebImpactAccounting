@@ -30,6 +30,8 @@ export type Schedule = {
 export type ReportRun = {
   id: string; reportDefinitionId: string; scheduleId: string | null; status: 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
   errorMessage: string | null; createdAt: string; completedAt: string | null;
+  /** A failure's code and facts, to word it in the reader's language (runs from before 2026-12-22 have none). */
+  errorCode?: string | null; errorDetails?: Record<string, unknown> | null;
 };
 
 /** When a schedule runs, as the screen offers it. Hours and minutes in the schedule's time zone. */

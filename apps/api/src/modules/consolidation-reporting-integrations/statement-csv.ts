@@ -11,6 +11,7 @@
  */
 import { Money } from '@impact-erp/domain';
 import { numberToDecimal } from '../../utils/decimal.js';
+import { CSV_WORDS, STATEMENT_WORDS_AR, type ReportLanguage } from './report-words.js';
 
 
 type Cell = string | number | null | undefined;
@@ -44,6 +45,10 @@ const num = (v: unknown): string | null =>
 
 /** "costOfSales" -> "Cost of sales". */
 export function words(key: string): string {
+  return englishWords(key);
+}
+
+function englishWords(key: string): string {
   const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
@@ -59,8 +64,9 @@ export function toCsv(rows: Cell[][]): string {
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
 
-/** Rows of the table: section, code, line, amount, and the comparison when the run has one. */
-export function statementRows(output: Node): { compared: boolean; rows: Cell[][] } {
+/** Rows of the table: section, code, line, amount, and the comparison when the run has one. Arabic names the statement's own sections and totals. */
+export function statementRows(output: Node, language: ReportLanguage = 'en'): { compared: boolean; rows: Cell[][] } {
+  const words = (key: string) => (language === 'ar' ? STATEMENT_WORDS_AR[key] : undefined) ?? englishWords(key);
   const compared = isNode(output['comparative']);
   const rows: Cell[][] = [];
   const add = (section: string[], code: Cell, line: string, amount: string | null, comparative: string | null) => {
@@ -110,22 +116,23 @@ export function statementRows(output: Node): { compared: boolean; rows: Cell[][]
   return { compared, rows };
 }
 
-/** The whole file: a heading (report, company, dates, currency), then the table. Starts with a BOM so spreadsheets read UTF-8 (Arabic names). */
-export function statementCsv(output: Node, heading: StatementCsvHeading): string {
-  const { compared, rows } = statementRows(output);
+/** The whole file: a heading (report, company, dates, currency), then the table, in English or Arabic. Starts with a BOM so spreadsheets read UTF-8 (Arabic names). */
+export function statementCsv(output: Node, heading: StatementCsvHeading, language: ReportLanguage = 'en'): string {
+  const w = CSV_WORDS[language];
+  const { compared, rows } = statementRows(output, language);
   const from = output['fromDate'];
   const to = output['toDate'];
   const asOf = output['reportDate'];
   const comparative = isNode(output['comparative']) ? output['comparative'] : null;
-  const window = (n: Node | null) => (n ? (n['reportDate'] ? String(n['reportDate']) : `${String(n['fromDate'] ?? '')} to ${String(n['toDate'] ?? '')}`) : '');
+  const window = (n: Node | null) => (n ? (n['reportDate'] ? String(n['reportDate']) : `${String(n['fromDate'] ?? '')} ${w.to} ${String(n['toDate'] ?? '')}`) : '');
   return '﻿' + toCsv([
-    ['Report', heading.report],
-    ['Company', heading.company],
-    asOf ? ['As of', String(asOf)] : ['Period', `${String(from ?? '')} to ${String(to ?? '')}`],
-    ...(comparative ? [['Compared with', window(comparative)]] : []),
-    ['Currency', heading.currency],
+    [w.report, heading.report],
+    [w.company, heading.company],
+    asOf ? [w.asOf, String(asOf)] : [w.period, `${String(from ?? '')} ${w.to} ${String(to ?? '')}`],
+    ...(comparative ? [[w.comparedWith, window(comparative)]] : []),
+    [w.currency, heading.currency],
     [],
-    ['Section', 'Code', 'Line', 'Amount', ...(compared ? ['Comparative', 'Variance'] : [])],
+    [w.section, w.code, w.line, w.amount, ...(compared ? [w.comparative, w.variance] : [])],
     ...rows,
   ]) + '\r\n';
 }

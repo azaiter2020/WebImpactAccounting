@@ -279,6 +279,24 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       if (got.length) expect(got.map((f) => f.filename)).toContain(row.attachments[0].filename);
       const after = (await data.owner.query('SELECT status, attachments FROM email_message WHERE id = $1', [row.id])).rows[0];
       expect(after).toEqual({ status: 'SENT', attachments: null });
+
+      // An Arabic reader gets the file worded in Arabic.
+      await data.owner.query(`UPDATE "user" SET profile = profile || '{"language": "ar"}'::jsonb WHERE id = $1`, [admin.id]);
+      try {
+        await data.owner.query('UPDATE report_run SET emailed_at = NULL WHERE id = $1', [runId]);
+        expect(await emailScheduledRun(app, runId, T.tenantId)).toBe(1);
+        const arabic = (await data.owner.query(
+          `SELECT body_text, attachments FROM email_message WHERE tenant_id = $1 AND user_id = $2 AND kind = 'report_schedule_run'
+            ORDER BY created_at DESC LIMIT 1`, [T.tenantId, admin.id])).rows[0];
+        expect(arabic.body_text).toContain('الأرقام مرفقة في ملف CSV (Daily balance sheet ');
+        const csv = Buffer.from(arabic.attachments[0].contentBase64, 'base64').toString('utf8');
+        expect(csv.startsWith('\uFEFFالتقرير,Daily balance sheet\r\nالشركة,')).toBe(true);
+        expect(csv).toContain('القسم,الرمز,البند,المبلغ');
+        expect(csv).toContain('مجموع الخصوم وحقوق الملكية');
+        await deliverPendingEmails(app, { name: 'test', send: async () => {} }, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+      } finally {
+        await data.owner.query(`UPDATE "user" SET profile = profile - 'language' WHERE id = $1`, [admin.id]);
+      }
       await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
     });
 
@@ -328,6 +346,7 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       const sent = (await emails(admin.id)).slice(before);
       expect(sent.map((e) => e.subject)).toEqual(['Report failed: Daily balance sheet']);
       expect(sent[0]!.body_text).toContain('could not run at');
+      expect(sent[0]!.body_text).toContain('UTC: Legal entity not found.');
       await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
     });
 
@@ -345,6 +364,8 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
         const sent = (await emails(admin.id)).slice(before);
         expect(sent.map((e) => e.subject)).toEqual(['تعذّر تشغيل التقرير: Daily balance sheet']);
         expect(sent[0]!.body_text).toContain('تصلك هذه الرسالة لأنك ضمن قائمة مستلمي الجدولة.');
+        // The reason in Arabic too, from the code the run kept.
+        expect(sent[0]!.body_text).toContain('بالتوقيت العالمي: لم يُعثر على الشركة.');
         await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
       } finally {
         await data.owner.query(`UPDATE "user" SET profile = profile - 'language' WHERE id = $1`, [admin.id]);

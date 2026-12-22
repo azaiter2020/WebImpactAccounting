@@ -7,7 +7,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
-import { errorText } from '../../../lib/api-error';
+import { apiErrorOf, errorText } from '../../../lib/api-error';
 import { screenLabel } from '../../../lib/navigation';
 import {
   STATEMENTS, browserTimeZone, createSchedule, cronFor, definitionFor, definitionStatement, describeTiming, listDefinitions, listRuns,
@@ -299,7 +299,7 @@ export default function ScheduledReportsPage() {
                         <td><bdi dir="ltr">{when(r.completedAt ?? r.createdAt)}</bdi></td>
                         <td>
                           <span className={`state ${RUN_TONE[r.status]}`}>{t(`sched.run.${r.status}`)}</span>
-                          {r.errorMessage && <span className="secondary-name">{r.errorMessage}</span>}
+                          {r.errorMessage && <span className="secondary-name">{errorText(apiErrorOf({ code: r.errorCode ?? undefined, details: r.errorDetails }, r.errorMessage), t, r.errorMessage)}</span>}
                         </td>
                       </tr>
                     ))}

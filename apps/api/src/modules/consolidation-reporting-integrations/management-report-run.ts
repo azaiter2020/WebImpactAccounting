@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
+import { refusal, refusalOf, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { z } from 'zod';
 import { STANDARD_STATEMENTS } from '../accounting/standard-statements.js';
 import { recordStatementRun, runStatement, type RunTarget } from '../accounting/statement-run-routes.js';
@@ -101,53 +101,56 @@ export async function processManagementReportRun(fastify: FastifyInstance, runId
     parameters: Record<string, unknown>; definition_snapshot: DefinitionSnapshot | null; created_by: string | null;
   };
 
-  const finish = (status: 'COMPLETED' | 'FAILED', error: string | null, statementRunId: string | null, output: unknown = null) =>
+  // A failure keeps its English words and, for the reader's language, its code and facts.
+  const finish = (status: 'COMPLETED' | 'FAILED', error: RefusalBody | null, statementRunId: string | null, output: unknown = null) =>
     fastify.pg.system.query(
-      `UPDATE report_run SET status = $3, error_message = $4, statement_run_id = $5, output = $6, output_hash = $7, completed_at = NOW()
+      `UPDATE report_run SET status = $3, error_message = $4, statement_run_id = $5, output = $6, output_hash = $7, completed_at = NOW(),
+              error_code = $8, error_details = $9
        WHERE id = $1 AND tenant_id = $2`,
-      [runId, tenantId, status, error, statementRunId, output === null ? null : JSON.stringify(output), output === null ? null : outputHash(output)]
+      [runId, tenantId, status, error?.error ?? null, statementRunId, output === null ? null : JSON.stringify(output), output === null ? null : outputHash(output),
+        error?.code ?? null, error?.details ? JSON.stringify(error.details) : null]
     );
 
   try {
-    if (!snapshot) return void (await finish('FAILED', 'The run has no report definition', null));
+    if (!snapshot) return void (await finish('FAILED', refusal('report_no_definition', 'The run has no report definition'), null));
     if (snapshot.reportType !== 'STATEMENT' && snapshot.reportType !== 'KPI') {
-      return void (await finish('FAILED', `Report type ${snapshot.reportType} has no report engine yet; only STATEMENT and KPI reports run`, null));
+      return void (await finish('FAILED', refusal('report_no_engine', `Report type ${snapshot.reportType} has no report engine yet; only STATEMENT and KPI reports run`, { type: snapshot.reportType }), null));
     }
-    if (!createdBy) return void (await finish('FAILED', 'The run names no user to run it as', null));
+    if (!createdBy) return void (await finish('FAILED', refusal('report_no_user', 'The run names no user to run it as'), null));
     if (snapshot.reportType === 'KPI') {
       const layout = KpiReportLayoutSchema.safeParse(snapshot.layout ?? {});
       const kpiParams = KpiRunParametersSchema.safeParse(parameters);
-      if (!layout.success || !kpiParams.success) return void (await finish('FAILED', 'The run names ratios that do not exist, or its parameters are invalid', null));
+      if (!layout.success || !kpiParams.success) return void (await finish('FAILED', refusal('report_kpi_invalid', 'The run names ratios that do not exist, or its parameters are invalid'), null));
       const { legalEntityId: given, ...window } = kpiParams.data;
       const kpiEntity = (snapshot.legalEntityId ?? given)!;
       const result = await fastify.pg.asTenant({ tenantId, entityId: kpiEntity, userId: createdBy, correlationId: runId }, async () => {
         const entity = await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [kpiEntity, tenantId]);
-        if (entity.rows.length === 0) return { error: 'Legal entity not found' };
+        if (entity.rows.length === 0) return refusal('entity_not_found', 'Legal entity not found');
         const dates = await resolveStatementWindow(fastify, kpiEntity, window);
-        if ('error' in dates) return { error: dates.error };
+        if ('error' in dates) return refusalOf(dates);
         return { report: await kpiReport((sql, p) => fastify.pg.query(sql, p), kpiEntity, dates.fromDate, dates.toDate, layout.data.kpis ?? KPI_CODES) };
       });
-      if ('error' in result) await finish('FAILED', result.error, null);
+      if ('error' in result) await finish('FAILED', refusalOf(result), null);
       else await finish('COMPLETED', null, null, result.report);
       return;
     }
     const target = statementTarget(snapshot.layout);
     const params = StatementRunParametersSchema.safeParse(parameters);
-    if (!target || !params.success) return void (await finish('FAILED', 'The run names no statement, or its parameters are invalid', null));
+    if (!target || !params.success) return void (await finish('FAILED', refusal('report_statement_invalid', 'The run names no statement, or its parameters are invalid'), null));
     const { legalEntityId, ...options } = params.data;
     const entityId = (snapshot.legalEntityId ?? legalEntityId)!;
 
     const outcome = await fastify.pg.asTenant({ tenantId, entityId, userId: createdBy, correlationId: runId }, async () => {
       const entity = await fastify.pg.query('SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2', [entityId, tenantId]);
-      if (entity.rows.length === 0) return { error: 'Legal entity not found' };
+      if (entity.rows.length === 0) return refusal('entity_not_found', 'Legal entity not found');
       const result = await runStatement(fastify, tenantId, entityId, target, options);
-      if ('error' in result) return { error: result.error };
+      if ('error' in result) return refusalOf(result);
       return { statementRunId: await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: options, createdBy }) };
     });
-    if ('error' in outcome) await finish('FAILED', outcome.error, null);
+    if ('error' in outcome) await finish('FAILED', refusalOf(outcome), null);
     else await finish('COMPLETED', null, outcome.statementRunId);
   } catch (err) {
     fastify.log.error({ err, runId }, 'Management report run failed');
-    await finish('FAILED', err instanceof Error ? err.message : 'The run failed', null);
+    await finish('FAILED', refusal('report_failed', err instanceof Error ? err.message : 'The run failed'), null);
   }
 }

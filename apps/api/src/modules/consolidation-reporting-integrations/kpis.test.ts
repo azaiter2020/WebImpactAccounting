@@ -73,4 +73,12 @@ describe('kpiCsv', () => {
     expect(csv).toContain('Net margin,,%,400.0000,0.0000');
     expect(csv).not.toContain('Left out');
   });
+
+  it('is worded in Arabic for an Arabic reader', () => {
+    const kpis = computeKpis(inputs(), ['current_ratio', 'net_margin']);
+    const csv = kpiCsv({ fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD', kpis, unclassified: ['2150'] }, { report: 'R', company: 'C' }, 'ar');
+    expect(csv).toContain('الفترة,2026-12-01 إلى 2026-12-31\r\nالعملة,USD');
+    expect(csv).toContain('النسبة,القيمة,الوحدة,البسط,المقام\r\nنسبة التداول,2.5000,نسبة,1500.0000,600.0000\r\nهامش صافي الربح,20.0000,%,400.0000,2000.0000');
+    expect(csv).toContain('مستبعدة من نسب التداول لأنها غير مصنفة متداولة أو غير متداولة,2150');
+  });
 });

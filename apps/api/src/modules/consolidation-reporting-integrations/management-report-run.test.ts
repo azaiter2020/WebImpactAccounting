@@ -156,7 +156,8 @@ describe.skipIf(!integrationEnabled)('management report runs', () => {
   it('fails a run of a report type with no engine, saying so', async () => {
     const definition = await define({ code: 'DASH-1', name: 'Dashboard', reportType: 'DASHBOARD' });
     const run = await finished((await runReport(definition.body.id, {})).body.id);
-    expect(run).toMatchObject({ status: 'FAILED', errorMessage: 'Report type DASHBOARD has no report engine yet; only STATEMENT and KPI reports run', statementRun: null, report: null });
+    expect(run).toMatchObject({ status: 'FAILED', errorMessage: 'Report type DASHBOARD has no report engine yet; only STATEMENT and KPI reports run', statementRun: null, report: null,
+      errorCode: 'report_no_engine', errorDetails: { type: 'DASHBOARD' } });
   });
 
   it('works out key ratios now, and runs a KPI report that keeps them', async () => {
@@ -194,13 +195,13 @@ describe.skipIf(!integrationEnabled)('management report runs', () => {
 
     // A window the ledger cannot answer fails, saying why.
     const failed = await finished((await runReport(definition.body.id, { periodId: randomUUID() })).body.id);
-    expect(failed).toMatchObject({ status: 'FAILED', errorMessage: 'Period not found for this entity', report: null, outputHash: null });
+    expect(failed).toMatchObject({ status: 'FAILED', errorMessage: 'Period not found for this entity', errorCode: 'period_not_found', report: null, outputHash: null });
   });
 
   it('fails a run that the ledger cannot answer, saying why', async () => {
     const definition = await define({ code: 'BS-NOPERIOD', name: 'BS', reportType: 'STATEMENT', legalEntityId: T.entityId, layout: { statement: 'balance-sheet' } });
     const run = await finished((await runReport(definition.body.id, { periodId: randomUUID() })).body.id);
-    expect(run).toMatchObject({ status: 'FAILED', errorMessage: 'Period not found for this entity', statementRun: null });
+    expect(run).toMatchObject({ status: 'FAILED', errorMessage: 'Period not found for this entity', errorCode: 'period_not_found', statementRun: null });
   });
 
   it('refuses definitions and runs that cannot work', async () => {

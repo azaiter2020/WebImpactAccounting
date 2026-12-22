@@ -772,11 +772,12 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   );
 
   const RUN_COLUMNS = `r.id, r.report_definition_id, r.schedule_id, r.parameters, r.definition_snapshot, r.status,
-    r.error_message, r.statement_run_id, r.started_at, r.completed_at, r.created_by, r.created_at,
+    r.error_message, r.error_code, r.error_details, r.statement_run_id, r.started_at, r.completed_at, r.created_by, r.created_at,
     sr.legal_entity_id AS statement_entity_id, sr.output_hash, r.output_hash AS run_output_hash`;
   type RunRow = {
     id: string; report_definition_id: string; schedule_id: string | null; status: string; parameters: Record<string, unknown>;
-    definition_snapshot: Record<string, unknown>; error_message: string | null; statement_run_id: string | null; statement_entity_id: string | null;
+    definition_snapshot: Record<string, unknown>; error_message: string | null;
+    error_code: string | null; error_details: Record<string, unknown> | null; statement_run_id: string | null; statement_entity_id: string | null;
     output_hash: string | null; run_output_hash: string | null; started_at: string | null; completed_at: string | null; created_by: string; created_at: string;
   };
   const runBody = (r: RunRow) => ({
@@ -789,6 +790,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     // The definition as it was when the run was asked for.
     definition: r.definition_snapshot,
     errorMessage: r.error_message,
+    // A failure's code and facts (as a refusal carries them), for wording it in the reader's language.
+    errorCode: r.error_code,
+    errorDetails: r.error_details,
     // What a completed STATEMENT run produced: a saved statement run of that entity
     // (GET or reproduce it at /entities/:entityId/statement-runs/:id).
     statementRun: r.statement_run_id ? { id: r.statement_run_id, legalEntityId: r.statement_entity_id, outputHash: r.output_hash } : null,

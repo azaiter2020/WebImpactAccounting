@@ -51,6 +51,12 @@ describe('statement CSV', () => {
     const csv = statementCsv(pl, { report: 'Profit and loss', company: 'Cedar Trading', currency: 'LBP' });
     expect(csv).toContain('Period,2026-12-01 to 2026-12-31\r\nCompared with,2025-12-01 to 2025-12-31\r\nCurrency,LBP');
     expect(csv).toContain('Section,Code,Line,Amount,Comparative,Variance');
+
+    // In Arabic: the headings and the statement's own sections and totals; account names as kept.
+    const ar = statementCsv(pl, { report: 'الأرباح والخسائر', company: 'Cedar Trading', currency: 'LBP' }, 'ar');
+    expect(ar).toContain('التقرير,الأرباح والخسائر\r\nالشركة,Cedar Trading\r\nالفترة,2026-12-01 إلى 2026-12-31\r\nمقارنة مع,2025-12-01 إلى 2025-12-31\r\nالعملة,LBP');
+    expect(ar).toContain('القسم,الرمز,البند,المبلغ,المقارنة,الفرق\r\nالإيرادات,4000,Sales,900,600,300.0000\r\nالإيرادات,,المجموع,900');
+    expect(ar).toContain(',صافي الربح,400,250,150.0000');
   });
 
   it('lists each equity component by movement', () => {

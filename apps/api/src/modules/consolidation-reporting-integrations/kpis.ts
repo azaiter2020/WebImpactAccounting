@@ -5,6 +5,7 @@ import { balanceSheetOf, profitAndLossOf, type Query } from '../accounting/state
 import { reconcileReceivablesAndPayables } from '../ar-ap-cash/ar-ap-reconciliation.js';
 import { reconcileInventory } from '../sales-procurement-inventory/inventory-valuation.js';
 import { toCsv } from './statement-csv.js';
+import { CSV_WORDS, type ReportLanguage } from './report-words.js';
 
 /**
  * Key ratios of a company for a window (a KPI report). Balance sheet ratios
@@ -146,28 +147,40 @@ export function outputHash(output: unknown): string {
   return createHash('sha256').update(JSON.stringify(output)).digest('hex');
 }
 
-/** Ratio names for the CSV a scheduled KPI run is emailed with (the email is in English). */
+/** Ratio names for the CSV a scheduled KPI run is emailed with, in English. */
 export const KPI_NAMES: Record<KpiCode, string> = {
   current_ratio: 'Current ratio', quick_ratio: 'Quick ratio', working_capital: 'Working capital', gross_margin: 'Gross margin',
   operating_margin: 'Operating margin', net_margin: 'Net margin', debt_to_equity: 'Debt to equity',
   receivable_days: 'Receivable days', payable_days: 'Payable days',
 };
 
-const UNIT_WORDS: Record<KpiUnit, string> = { ratio: 'ratio', percent: '%', amount: 'amount', days: 'days' };
+/** The same in Arabic (the web catalogue's kpi.* words). */
+export const KPI_NAMES_AR: Record<KpiCode, string> = {
+  current_ratio: 'نسبة التداول', quick_ratio: 'نسبة السيولة السريعة', working_capital: 'رأس المال العامل', gross_margin: 'هامش الربح الإجمالي',
+  operating_margin: 'هامش الربح التشغيلي', net_margin: 'هامش صافي الربح', debt_to_equity: 'نسبة الديون إلى حقوق الملكية',
+  receivable_days: 'أيام تحصيل الذمم المدينة', payable_days: 'أيام سداد الذمم الدائنة',
+};
+
+const UNIT_WORDS: Record<ReportLanguage, Record<KpiUnit, string>> = {
+  en: { ratio: 'ratio', percent: '%', amount: 'amount', days: 'days' },
+  ar: { ratio: 'نسبة', percent: '%', amount: 'مبلغ', days: 'أيام' },
+};
 
 /** A saved KPI run's output as a CSV file: heading, then ratio, value, unit, numerator, denominator. BOM for spreadsheets. */
-export function kpiCsv(output: Record<string, unknown>, heading: { report: string; company: string }): string {
+export function kpiCsv(output: Record<string, unknown>, heading: { report: string; company: string }, language: ReportLanguage = 'en'): string {
+  const w = CSV_WORDS[language];
+  const names = language === 'ar' ? KPI_NAMES_AR : KPI_NAMES;
   const kpis = Array.isArray(output['kpis']) ? (output['kpis'] as Kpi[]) : [];
   const n = (v: string | null) => v ?? null;
   const unclassified = Array.isArray(output['unclassified']) ? (output['unclassified'] as unknown[]).map(String) : [];
   return '\uFEFF' + toCsv([
-    ['Report', heading.report],
-    ['Company', heading.company],
-    ['Period', `${String(output['fromDate'] ?? '')} to ${String(output['toDate'] ?? '')}`],
-    ['Currency', String(output['currency'] ?? '')],
+    [w.report, heading.report],
+    [w.company, heading.company],
+    [w.period, `${String(output['fromDate'] ?? '')} ${w.to} ${String(output['toDate'] ?? '')}`],
+    [w.currency, String(output['currency'] ?? '')],
     [],
-    ['Ratio', 'Value', 'Unit', 'Numerator', 'Denominator'],
-    ...kpis.map((k) => [KPI_NAMES[k.code] ?? k.code, n(k.value), UNIT_WORDS[k.unit] ?? k.unit, n(k.numerator), n(k.denominator)]),
-    ...(unclassified.length ? [[], ['Left out of current ratios (not classified)', unclassified.join(' ')]] : []),
+    [w.ratio, w.value, w.unit, w.numerator, w.denominator],
+    ...kpis.map((k) => [names[k.code] ?? k.code, n(k.value), UNIT_WORDS[language][k.unit] ?? k.unit, n(k.numerator), n(k.denominator)]),
+    ...(unclassified.length ? [[], [w.unclassified, unclassified.join(' ')]] : []),
   ]) + '\r\n';
 }

@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer';
 import { appUrl, type EmailAttachment } from '../../services/email.js';
 import { statementCsv, statementCsvName } from './statement-csv.js';
 import { kpiCsv } from './kpis.js';
+import { failureReason, type ReportLanguage } from './report-words.js';
 import { reportRunProblem, type DefinitionSnapshot } from './management-report-run.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
@@ -117,12 +118,12 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
        FROM report_schedule s
        WHERE r.id = $1 AND r.tenant_id = $2 AND s.id = r.schedule_id AND r.emailed_at IS NULL
          AND r.status IN ('COMPLETED', 'FAILED') AND jsonb_array_length(s.recipients) > 0
-       RETURNING r.status, r.error_message, r.completed_at, r.definition_snapshot->>'name' AS report, s.name AS schedule, s.recipients,
+       RETURNING r.status, r.error_message, r.error_code, r.error_details, r.completed_at, r.definition_snapshot->>'name' AS report, s.name AS schedule, s.recipients,
                  s.attach_csv, r.statement_run_id, r.definition_snapshot->>'reportType' AS report_type`,
       [runId, tenantId]
     );
     const run = claimed.rows[0] as {
-      status: string; error_message: string | null; completed_at: Date | null; report: string | null; schedule: string; recipients: string[];
+      status: string; error_message: string | null; error_code: string | null; error_details: Record<string, unknown> | null; completed_at: Date | null; report: string | null; schedule: string; recipients: string[];
       attach_csv: boolean; statement_run_id: string | null; report_type: string | null;
     } | undefined;
     if (!run) return 0;
@@ -132,28 +133,37 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
     const at = (run.completed_at ? new Date(run.completed_at) : new Date()).toISOString().slice(0, 16).replace('T', ' ');
     const ok = run.status === 'COMPLETED';
     const isKpi = run.report_type === 'KPI';
-    const attachment = !ok || !run.attach_csv ? null
-      : isKpi ? await kpiAttachment(fastify, runId, tenantId, report)
-      : run.statement_run_id ? await statementAttachment(fastify, run.statement_run_id, tenantId, report)
+    // The figures and the reason, each in English and in Arabic: every recipient gets their own language's.
+    const attach = async (language: ReportLanguage) => !ok || !run.attach_csv ? null
+      : isKpi ? await kpiAttachment(fastify, runId, tenantId, report, language)
+      : run.statement_run_id ? await statementAttachment(fastify, run.statement_run_id, tenantId, report, language)
       : null;
-    const facts: ScheduledRunFacts = {
-      ok, schedule: run.schedule, report, at, error: run.error_message,
-      link: `${link.replace(/\/+$/, '')}${isKpi ? '/reports/kpis' : '/reports/custom'}`,
-      attachment: attachment === null || attachment === 'too_large' ? attachment : attachment.filename,
+    const attachments = { en: await attach('en'), ar: await attach('ar') };
+    const factsIn = (language: ReportLanguage): ScheduledRunFacts => {
+      const attachment = attachments[language];
+      return {
+        ok, schedule: run.schedule, report, at, error: failureReason(language, run.error_message, run.error_code, run.error_details),
+        link: `${link.replace(/\/+$/, '')}${isKpi ? '/reports/kpis' : '/reports/custom'}`,
+        attachment: attachment === null || attachment === 'too_large' ? attachment : attachment.filename,
+      };
     };
-    const english = scheduledRunEmail(facts);
-    const arabic = scheduledRunEmail(facts, 'ar');
+    const english = scheduledRunEmail(factsIn('en'));
+    const arabic = scheduledRunEmail(factsIn('ar'), 'ar');
+    const file = (language: ReportLanguage) => {
+      const a = attachments[language];
+      return a && a !== 'too_large' ? JSON.stringify([a]) : null;
+    };
     // Each recipient in the language of their profile, as the sign-in emails are.
     const queued = await client.query(
       `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
        SELECT $1, u.id, $2, u.email,
               CASE WHEN lower(COALESCE(u.profile->>'language', '')) LIKE 'ar%' THEN $7 ELSE $3 END,
               CASE WHEN lower(COALESCE(u.profile->>'language', '')) LIKE 'ar%' THEN $8 ELSE $4 END,
-              $6::jsonb
+              CASE WHEN lower(COALESCE(u.profile->>'language', '')) LIKE 'ar%' THEN $9::jsonb ELSE $6::jsonb END
        FROM "user" u WHERE u.id = ANY($5::uuid[])
        RETURNING id`,
       [tenantId, SCHEDULED_RUN_EMAIL, english.subject, english.body, [...readers.values()],
-        attachment && attachment !== 'too_large' ? JSON.stringify([attachment]) : null, arabic.subject, arabic.body]
+        file('en'), arabic.subject, arabic.body, file('ar')]
     );
     return queued.rows.length;
   });
@@ -162,9 +172,9 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
 /** Largest CSV attached to a scheduled report email; a bigger one is left in the app. */
 export const MAX_ATTACHMENT_BYTES = 2_000_000;
 
-/** The run's saved statement as a CSV attachment, 'too_large', or null when the statement is gone. */
+/** The run's saved statement as a CSV attachment in the language, 'too_large', or null when the statement is gone. */
 async function statementAttachment(
-  fastify: FastifyInstance, statementRunId: string, tenantId: string, report: string
+  fastify: FastifyInstance, statementRunId: string, tenantId: string, report: string, language: ReportLanguage
 ): Promise<EmailAttachment | 'too_large' | null> {
   const found = await fastify.pg.system.query(
     `SELECT sr.output, sr.currency, le.name AS company
@@ -174,14 +184,14 @@ async function statementAttachment(
   );
   const row = found.rows[0] as { output: Record<string, unknown>; currency: string; company: string } | undefined;
   if (!row) return null;
-  const csv = statementCsv(row.output, { report, company: row.company, currency: row.currency });
+  const csv = statementCsv(row.output, { report, company: row.company, currency: row.currency }, language);
   if (Buffer.byteLength(csv, 'utf8') > MAX_ATTACHMENT_BYTES) return 'too_large';
   return { filename: statementCsvName(report, row.output), contentType: 'text/csv; charset=utf-8', contentBase64: Buffer.from(csv, 'utf8').toString('base64') };
 }
 
-/** A KPI run's saved output as a CSV attachment, 'too_large', or null when it kept none. */
+/** A KPI run's saved output as a CSV attachment in the language, 'too_large', or null when it kept none. */
 async function kpiAttachment(
-  fastify: FastifyInstance, runId: string, tenantId: string, report: string
+  fastify: FastifyInstance, runId: string, tenantId: string, report: string, language: ReportLanguage
 ): Promise<EmailAttachment | 'too_large' | null> {
   const found = await fastify.pg.system.query(
     `SELECT r.output, le.name AS company
@@ -191,7 +201,7 @@ async function kpiAttachment(
   );
   const row = found.rows[0] as { output: Record<string, unknown>; company: string | null } | undefined;
   if (!row) return null;
-  const csv = kpiCsv(row.output, { report, company: row.company ?? '' });
+  const csv = kpiCsv(row.output, { report, company: row.company ?? '' }, language);
   if (Buffer.byteLength(csv, 'utf8') > MAX_ATTACHMENT_BYTES) return 'too_large';
   const date = String(row.output['toDate'] ?? '').slice(0, 10);
   return { filename: statementCsvName(report, { toDate: date }), contentType: 'text/csv; charset=utf-8', contentBase64: Buffer.from(csv, 'utf8').toString('base64') };
@@ -310,19 +320,21 @@ async function runSchedule(fastify: FastifyInstance, s: DueSchedule, now: Date):
     parametersSchema: d.parameters_schema, layout: d.layout, updatedAt: new Date(d.updated_at).toISOString(),
   };
   const problem = (await reportRunProblem(snapshot, s.parameters, async (id) =>
-    (await fastify.pg.system.query(`SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2 AND status = 'ACTIVE'`, [id, s.tenant_id])).rows.length > 0))?.error ?? null;
+    (await fastify.pg.system.query(`SELECT 1 FROM legal_entity WHERE id = $1 AND tenant_id = $2 AND status = 'ACTIVE'`, [id, s.tenant_id])).rows.length > 0));
 
   // Written as that person, like a run they asked for (the audit trail names them).
   const runId = await fastify.pg.asTenant({ tenantId: s.tenant_id, userId: s.created_by, correlationId: `report-schedule:${s.id}` }, async () =>
     (await fastify.pg.query(
-      `INSERT INTO report_run (tenant_id, report_definition_id, schedule_id, parameters, definition_snapshot, status, error_message, completed_at, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      `INSERT INTO report_run (tenant_id, report_definition_id, schedule_id, parameters, definition_snapshot, status, error_message, completed_at, created_by,
+                               error_code, error_details)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [s.tenant_id, d.id, s.id, JSON.stringify(s.parameters), JSON.stringify(snapshot),
-        problem ? 'FAILED' : 'QUEUED', problem, problem ? now : null, s.created_by]
+        problem ? 'FAILED' : 'QUEUED', problem?.error ?? null, problem ? now : null, s.created_by,
+        problem?.code ?? null, problem?.details ? JSON.stringify(problem.details) : null]
     )).rows[0].id as string);
   if (problem) {
     await emailScheduledRun(fastify, runId, s.tenant_id);
-    return { ...base, outcome: 'failed', runId, reason: problem };
+    return { ...base, outcome: 'failed', runId, reason: problem.error };
   }
   if (fastify.queue) await fastify.queue.send('report_run', { reportRunId: runId, tenantId: s.tenant_id });
   return { ...base, outcome: 'queued', runId };
