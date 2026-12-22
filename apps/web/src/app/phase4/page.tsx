@@ -41,6 +41,15 @@ const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).t
 /** Fixed assets, the tax summary, payroll, projects and budgets of the entity. */
 export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
+  // A budget or payroll run named in the address (from the approvals inbox) opens on load.
+  const [linked, setLinked] = useState<{ budget: string | null; run: string | null }>({ budget: null, run: null });
+  useEffect(() => {
+    const params = new URL(globalThis.location.href).searchParams;
+    const named = params.get('section');
+    if (named && (SECTIONS as string[]).includes(named)) setSection(named as Section);
+    const id = (key: string) => { const v = params.get(key); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
+    setLinked({ budget: id('budget'), run: id('run') });
+  }, []);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
   const [taxByCode, setTaxByCode] = useState<SummaryItem[]>([]);
@@ -410,7 +419,7 @@ export default function PhaseFourPage() {
             </section>
             <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
               canRun={can(access, 'runPayroll')} canApprove={can(access, 'approvePayroll')} canPay={can(access, 'payPayroll')}
-              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} />
+              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} openRunId={linked.run} />
             <EmployeesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} employees={employees}
               canManage={can(access, 'manageEmployees')} canManageItems={can(access, 'managePayItems')} />
             <PayItemsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayItems')} />
@@ -482,7 +491,7 @@ export default function PhaseFourPage() {
         )}
         {section === 'budgets' && can(access, 'readBudgets') && entityId && (
           <BudgetsSection token={token} entityId={entityId} chart={accounts} userId={session?.user?.id ?? null}
-            canManage={can(access, 'manageBudgets')} canApprove={can(access, 'approveBudgets')} notify={notify} />
+            canManage={can(access, 'manageBudgets')} canApprove={can(access, 'approveBudgets')} notify={notify} openId={linked.budget} />
         )}
       </main>
     </div>

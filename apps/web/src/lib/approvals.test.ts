@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { batchSummary, isOwnWork, reviewQueue, runBatch, waitingFor } from './approvals';
+import { describe, expect, it, vi } from 'vitest';
+import { approvesOtherWork, batchSummary, isOwnWork, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref } from './approvals';
 import type { JournalSummary } from './journals';
 import { translate, type Translate } from './i18n';
 
@@ -77,5 +77,19 @@ describe('runBatch and batchSummary', () => {
   it('says why each journal failed in the words given', async () => {
     const results = await runBatch([journal('J1', 'SUBMITTED')], async () => { throw new Error('raw'); }, () => 'translated');
     expect(results[0]).toMatchObject({ ok: false, error: 'translated' });
+  });
+});
+
+describe('other work waiting', () => {
+  it('is for those who approve budgets, payroll runs or supplier payment runs, and links each to where it is approved', async () => {
+    expect(approvesOtherWork({ roles: [], permissions: ['ap.payment.release'] })).toBe(true);
+    expect(approvesOtherWork({ roles: [], permissions: ['accounting.journal.approve'] })).toBe(false);
+    expect(approvesOtherWork(null)).toBe(false);
+    expect(waitingHref({ kind: 'budget', id: 'b 1' })).toBe('/phase4?section=budgets&budget=b%201');
+    expect(waitingHref({ kind: 'payroll_run', id: 'r1' })).toBe('/phase4?section=payroll&run=r1');
+    expect(waitingHref({ kind: 'payment_run', id: 'p1' })).toBe('/ap/payment-runs?id=p1');
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ kinds: ['budget'], items: [] }), { status: 200 }));
+    expect((await loadWaitingApprovals('tok', 'e1', fetcher)).kinds).toEqual(['budget']);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/approvals/waiting', { headers: { Authorization: 'Bearer tok' }, cache: 'no-store' });
   });
 });

@@ -232,6 +232,12 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
       bank: { bankName: 'Test Bank', accountName: 'Banked Supplier SAL', accountNumber: null, iban: 'LB62099900000001001901229114', swiftBic: 'BLTDLBBB' },
     });
 
+    // Waiting for the cashier's release, not the admin's (who entered S4's bank details), nor the clerk's (who prepared it).
+    const waiting = async (token: string) => (await call(app, 'GET', path('approvals/waiting'), { token })).body.items?.filter((i: { id: string }) => i.id === run.id);
+    expect(await waiting(cashier)).toEqual([expect.objectContaining({ kind: 'payment_run', reference: run.runNumber, amount: '45.0000', currency: 'USD', date: '2026-12-20' })]);
+    expect(await waiting(admin)).toEqual([]);
+    expect((await call(app, 'GET', path('approvals/waiting'), { token: clerk })).status).toBe(403);
+
     // The admin entered S4's bank details: someone else releases.
     const refused = await release(run, admin);
     expect(refused.status).toBe(403);

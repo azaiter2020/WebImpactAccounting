@@ -315,6 +315,30 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     expect((await proposal(`fromFiscalYearId=${fiscalYearId}`, auditor)).status).toBe(403);
   });
 
+  it('lists drafts and submitted payroll runs waiting for someone who may approve them and did not prepare them', async () => {
+    const draft = await create([{ accountId: acc['6000'], amount: 10 }], { name: 'Waiting plan' });
+    const empty = await create([], { name: 'Empty plan' });
+    const run = (await data.owner.query(
+      `INSERT INTO payroll_run (tenant_id, legal_entity_id, run_number, payroll_date, status, net_total, idempotency_key, created_by, submitted_by, submitted_at)
+       VALUES ($1, $2, $3, '2026-12-25', 'SUBMITTED', 1234.5, $3, $4, $4, now()) RETURNING id`,
+      [T.tenantId, T.entityId, `PAY-${randomUUID().slice(0, 6)}`, preparerId]
+    )).rows[0].id;
+    const waiting = await call(app, 'GET', path('approvals/waiting'), { token: approver });
+    expect(waiting.status).toBe(200);
+    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run']);
+    const ids = waiting.body.items.map((i: { id: string }) => i.id);
+    expect(ids).toContain(draft.body.id);
+    expect(ids).not.toContain(empty.body.id);
+    expect(waiting.body.items.find((i: { id: string }) => i.id === run)).toMatchObject({ kind: 'payroll_run', amount: '1234.5000', date: '2026-12-25', preparedBy: { id: preparerId } });
+    expect(waiting.body.items.find((i: { id: string }) => i.id === draft.body.id)).toMatchObject({ kind: 'budget', reference: 'Waiting plan', detail: '1', amount: null });
+    // The preparer may approve payroll runs, but not this one, and no budgets at all.
+    const own = await call(app, 'GET', path('approvals/waiting'), { token: preparer });
+    expect(own.body.kinds).toEqual(['payroll_run']);
+    expect(own.body.items.map((i: { id: string }) => i.id)).not.toContain(run);
+    expect((await call(app, 'GET', path('approvals/waiting'), { token: auditor })).status).toBe(403);
+    await data.owner.query('DELETE FROM payroll_run WHERE id = $1', [run]);
+  });
+
   it('lets readers list and open budgets, and only managers change them', async () => {
     const list = await call(app, 'GET', path('budgets'), { token: auditor });
     expect(list.status).toBe(200);

@@ -1,0 +1,95 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { requireAnyPermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { moduleOfPermission } from '../../services/modules.js';
+
+/**
+ * Work outside journals waiting for the reader's approval: budgets, payroll runs and
+ * supplier payment runs that they hold the right to approve (in a module switched on)
+ * and that segregation of duties lets them approve: they neither prepared nor last
+ * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
+ * each is approved on its own screen, which checks all of it again.
+ */
+
+export const APPROVAL_KINDS = {
+  budget: 'budget.approve',
+  payroll_run: 'payroll.run.approve',
+  payment_run: 'ap.payment.release',
+} as const;
+export type ApprovalKind = keyof typeof APPROVAL_KINDS;
+
+type Row = {
+  kind: ApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
+  prepared_by_id: string; prepared_by: string; since: Date | string;
+};
+type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
+
+/** One piece of work waiting: what it is, its reference and date, its amount when it has one, who last prepared it and since when. */
+export type WaitingItem = {
+  kind: ApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
+  preparedBy: { id: string; name: string }; since: string;
+};
+type User = { userId: string; permissions: string[]; modulesOff?: string[] };
+
+const NAME = (alias: string) =>
+  `COALESCE(NULLIF(trim(concat_ws(' ', ${alias}.profile->>'firstName', ${alias}.profile->>'lastName')), ''), ${alias}.email)`;
+
+/** The kinds the user may approve now: the permission held and its module on. */
+export function approvableKinds(user: Pick<User, 'permissions' | 'modulesOff'>): ApprovalKind[] {
+  return (Object.keys(APPROVAL_KINDS) as ApprovalKind[]).filter((kind) => {
+    const permission = APPROVAL_KINDS[kind];
+    const module = moduleOfPermission(permission);
+    return user.permissions.includes(permission) && !(module && (user.modulesOff ?? []).includes(module));
+  });
+}
+
+const QUERIES: Record<ApprovalKind, string> = {
+  budget: `
+    SELECT 'budget' AS kind, b.id, b.name AS reference, b.version AS detail, fc.start_date::text AS date, NULL::text AS amount, NULL::text AS currency,
+           COALESCE(b.last_edited_by, b.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by, COALESCE(b.last_edited_at, b.created_at) AS since
+    FROM budget b JOIN fiscal_calendar fc ON fc.id = b.fiscal_calendar_id JOIN "user" u ON u.id = COALESCE(b.last_edited_by, b.created_by)
+    WHERE b.legal_entity_id = $1 AND b.status = 'DRAFT' AND b.created_by <> $2 AND b.last_edited_by IS DISTINCT FROM $2
+      AND EXISTS (SELECT 1 FROM budget_line l WHERE l.budget_id = b.id)`,
+  payroll_run: `
+    SELECT 'payroll_run' AS kind, r.id, r.run_number AS reference, NULL::text AS detail, r.payroll_date::text AS date, r.net_total::text AS amount,
+           trim(le.base_currency) AS currency, r.submitted_by AS prepared_by_id, ${NAME('u')} AS prepared_by, r.submitted_at AS since
+    FROM payroll_run r JOIN legal_entity le ON le.id = r.legal_entity_id JOIN "user" u ON u.id = r.submitted_by
+    WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2 AND r.submitted_by <> $2`,
+  payment_run: `
+    SELECT 'payment_run' AS kind, r.id, r.run_number AS reference, NULL::text AS detail, r.payment_date::text AS date,
+           (SELECT SUM(l.amount) FROM ap_payment_run_line l WHERE l.run_id = r.id)::text AS amount, trim(r.currency) AS currency,
+           COALESCE(r.updated_by, r.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by, r.updated_at AS since
+    FROM ap_payment_run r JOIN "user" u ON u.id = COALESCE(r.updated_by, r.created_by)
+    WHERE r.legal_entity_id = $1 AND r.status = 'DRAFT' AND r.created_by <> $2 AND r.updated_by IS DISTINCT FROM $2
+      AND EXISTS (SELECT 1 FROM ap_payment_run_line l WHERE l.run_id = r.id)
+      AND NOT EXISTS (SELECT 1 FROM ap_payment_run_line l JOIN supplier s ON s.id = l.supplier_id
+                      WHERE l.run_id = r.id AND s.bank_details_changed_by = $2)`,
+};
+
+const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
+
+/** What is waiting for the user, oldest first. */
+export async function approvalsWaiting(db: Queryable, entityId: string, user: User) {
+  const kinds = approvableKinds(user);
+  const items: WaitingItem[] = [];
+  for (const kind of kinds) {
+    for (const row of (await db.query(QUERIES[kind], [entityId, user.userId])).rows) {
+      items.push({
+        kind: row.kind, id: row.id, reference: row.reference, detail: row.detail ?? null, date: row.date, amount: row.amount ?? null,
+        currency: row.currency ?? null, preparedBy: { id: row.prepared_by_id, name: row.prepared_by }, since: stamp(row.since)!,
+      });
+    }
+  }
+  items.sort((a, b) => a.since.localeCompare(b.since));
+  return { kinds, items };
+}
+
+export async function approvalsWaitingRoutes(fastify: FastifyInstance) {
+  const pg = fastify.pg as unknown as Queryable;
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/approvals/waiting',
+    { preHandler: [requireEntityContext, requireAnyPermission(...Object.values(APPROVAL_KINDS))] },
+    async (request: FastifyRequest<{ Params: { entityId: string } }>) =>
+      approvalsWaiting(pg, request.params.entityId, (request as unknown as { user: User }).user),
+  );
+}

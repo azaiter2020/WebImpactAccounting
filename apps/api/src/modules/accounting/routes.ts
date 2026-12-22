@@ -27,6 +27,7 @@ import { recurringJournalRoutes } from './recurring-journal-routes.js';
 import { journalImportRoutes } from './journal-import-routes.js';
 import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { generalLedgerRoutes } from './general-ledger-routes.js';
+import { approvalsWaitingRoutes } from './approvals-waiting.js';
 import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
@@ -2120,4 +2121,5 @@ export async function accountingRoutes(app: FastifyInstance) {
   await accountRoutes(fastify);
   await coaTransferRoutes(fastify);
   await generalLedgerRoutes(fastify);
+  await approvalsWaitingRoutes(fastify);
 }

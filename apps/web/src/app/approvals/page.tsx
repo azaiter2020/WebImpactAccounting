@@ -13,7 +13,9 @@ import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { errorText } from '../../lib/api-error';
-import { batchSummary, reviewQueue, runBatch, waitingFor, type BatchAction, type BatchResult } from '../../lib/approvals';
+import {
+  approvesOtherWork, batchSummary, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, type BatchAction, type BatchResult, type WaitingItem,
+} from '../../lib/approvals';
 import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
 
 type Tab = 'approve' | 'post' | 'mine';
@@ -48,9 +50,19 @@ export default function ApprovalsPage() {
   const [error, setError] = useState('');
   const [outcome, setOutcome] = useState<{ text: string; ok: boolean } | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // Budgets, payroll runs and supplier payment runs waiting for this user (null until loaded, or when they approve none).
+  const [other, setOther] = useState<WaitingItem[] | null>(null);
+  const [otherError, setOtherError] = useState('');
+  const approvesOther = approvesOtherWork(access);
 
   const load = useCallback(async () => {
     if (!token || !entityId) return;
+    if (approvesOther) {
+      loadWaitingApprovals(token, entityId).then(
+        (w) => { setOther(w.items); setOtherError(''); },
+        (e: unknown) => { setOther(null); setOtherError(errorText(e, t, t('approvals.otherFailed'))); },
+      );
+    }
     try {
       const [s, a] = await Promise.all([allWithStatus(token, entityId, 'SUBMITTED'), allWithStatus(token, entityId, 'APPROVED')]);
       setSubmitted(s);
@@ -60,7 +72,7 @@ export default function ApprovalsPage() {
     } catch (e) {
       setError(errorText(e, t, 'Unable to load the journals'));
     }
-  }, [token, entityId, t]);
+  }, [token, entityId, t, approvesOther]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -213,6 +225,43 @@ export default function ApprovalsPage() {
             </div>
           )}
         </section>
+
+        {approvesOther && (
+          <section className="panel" aria-labelledby="other-approvals">
+            <div className="panel-head">
+              <h2 id="other-approvals">{t('approvals.other')} {other && <span className="tab-count">{other.length}</span>}</h2>
+            </div>
+            <p className="muted">{t('approvals.otherIntro')}</p>
+            {otherError && <p className="error" role="alert">{otherError}</p>}
+            {!other && !otherError && <p className="empty">{t('approvals.loading')}</p>}
+            {other && other.length === 0 && <EmptyState icon={CircleCheck} title={t('approvals.otherNone')}>{t('approvals.otherNoneText')}</EmptyState>}
+            {other && other.length > 0 && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t('approvals.colWork')}</th><th>{t('approvals.colReference')}</th><th>{t('approvals.colDate')}</th><th>{t('approvals.colPreparedBy')}</th>
+                      <th>{t('approvals.colWaiting')}</th><th className="number">{t('approvals.colAmount')}</th><th aria-label={t('approvals.open')} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {other.map((item) => (
+                      <tr key={`${item.kind}/${item.id}`}>
+                        <td>{t(`approvals.kind.${item.kind}`)}</td>
+                        <td><strong>{item.kind === 'budget' && item.detail ? t('approvals.budgetRef', { name: item.reference, version: item.detail }) : item.reference}</strong></td>
+                        <td>{item.date}</td>
+                        <td>{item.preparedBy.name}</td>
+                        <td>{waitingFor(item.since, now, locale)}</td>
+                        <td className="number">{item.amount === null ? '—' : `${formatAmount(item.amount)} ${item.currency ?? ''}`.trim()}</td>
+                        <td className="row-actions"><Link className="button secondary" href={waitingHref(item)}>{t('approvals.open')}</Link></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
       </main>
     </div>
   );

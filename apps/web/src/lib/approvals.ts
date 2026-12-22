@@ -5,6 +5,7 @@
 import { can, type Access } from './access';
 import type { Locale, Translate } from './i18n';
 import type { JournalSummary } from './journals';
+import { readApiError } from './api-error';
 
 export type ReviewQueue = {
   /** Submitted by someone else: this user may approve or reject them. */
@@ -95,4 +96,36 @@ export function batchSummary(results: BatchResult[], action: BatchAction, t: Tra
   const head = ok === 0 ? t('apr.sum.none', { done }) : ok === 1 ? t('apr.sum.one', { done }) : t('apr.sum.many', { count: ok, done });
   if (failed.length === 0) return t('apr.sum.end', { head });
   return t('apr.sum.failed', { head, count: failed.length, list: failed.map((f) => `${f.journalNumber} (${f.error})`).join('; ') });
+}
+
+// ---------- Other work waiting: budgets, payroll runs, supplier payment runs ----------
+
+/** The permission that approves each kind (GET …/approvals/waiting answers those the user holds). */
+export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release' } as const;
+export type OtherApprovalKind = keyof typeof OTHER_APPROVALS;
+
+/** One piece of work the user may approve and did not prepare; amount null for a budget. */
+export type WaitingItem = {
+  kind: OtherApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
+  preparedBy: { id: string; name: string }; since: string;
+};
+
+/** Whether the user approves any kind of work besides journals. */
+export const approvesOtherWork = (access: Access | null): boolean =>
+  !!access && Object.values(OTHER_APPROVALS).some((p) => access.permissions.includes(p));
+
+export async function loadWaitingApprovals(token: string | null, entityId: string, fetcher: typeof fetch = fetch): Promise<{ kinds: OtherApprovalKind[]; items: WaitingItem[] }> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/approvals/waiting`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to load the work waiting for approval');
+  return response.json();
+}
+
+/** Where the item is approved. */
+export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'>): string {
+  const id = encodeURIComponent(item.id);
+  if (item.kind === 'budget') return `/phase4?section=budgets&budget=${id}`;
+  if (item.kind === 'payroll_run') return `/phase4?section=payroll&run=${id}`;
+  return `/ap/payment-runs?id=${id}`;
 }

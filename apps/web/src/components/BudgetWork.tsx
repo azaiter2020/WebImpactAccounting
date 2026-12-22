@@ -23,9 +23,11 @@ const STATUS_TONE = { DRAFT: 'tone-neutral', APPROVED: 'tone-success' } as const
 const FAILED = '-';
 
 /** The company's budgets: prepare one for a fiscal year, approve it, and compare it with actuals as of a date. */
-export function BudgetsSection({ token, entityId, chart, userId, canManage, canApprove, notify }: {
+export function BudgetsSection({ token, entityId, chart, userId, canManage, canApprove, notify, openId }: {
   token: string | null; entityId: string; chart: Account[] | null; userId: string | null;
   canManage: boolean; canApprove: boolean; notify: Notify;
+  /** A budget to open on load (named in the address). */
+  openId?: string | null;
 }) {
   const [budgets, setBudgets] = useState<Budget[] | null>(null);
   const [years, setYears] = useState<FiscalYear[]>([]);
@@ -69,6 +71,11 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
     );
     return () => { current = false; };
   }, [token, entityId, selected, view, t]);
+
+  useEffect(() => {
+    if (!openId) return;
+    getBudget(token, entityId, openId).then(setSelected, () => { /* Then the list shows. */ });
+  }, [token, entityId, openId]);
 
   async function open(id: string) {
     try {

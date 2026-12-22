@@ -1,7 +1,7 @@
 'use client';
 
 import { Banknote, Plus, Users } from 'lucide-react';
-import { FormEvent, useState, type ReactNode } from 'react';
+import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
@@ -320,11 +320,14 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
 export function RunsPanel(props: Common & {
   runs: PayrollRun[] | null; employees: Employee[] | null; chart: Account[] | null;
   canRun: boolean; canApprove: boolean; canPay: boolean; accountsSet: boolean; userId: string | null;
+  /** A run to open on load (named in the address). */
+  openRunId?: string | null;
 }) {
-  const { runs, employees, chart, canRun, canApprove, canPay, accountsSet, userId } = props;
+  const { runs, employees, chart, canRun, canApprove, canPay, accountsSet, userId, openRunId } = props;
   const [creating, setCreating] = useState<'calculated' | 'typed' | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
+  useEffect(() => { if (openRunId) setViewing(openRunId); }, [openRunId]);
   const { t } = useLocale();
   const editing = creating !== null;
   const all = employees ?? [];
