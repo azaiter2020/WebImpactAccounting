@@ -15,6 +15,7 @@ import { stockValuationRoutes } from './stock-valuation.js';
 import { slowStockRoutes } from './slow-moving-stock.js';
 import { landedCostRoutes } from './landed-costs.js';
 import { reorderLevelRoutes } from './reorder-levels.js';
+import { stockCountRoutes } from './stock-counts.js';
 import { orderRoutes } from './orders.js';
 
 
@@ -291,4 +292,5 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   await slowStockRoutes(fastify);
   await landedCostRoutes(fastify);
   await reorderLevelRoutes(fastify);
+  await stockCountRoutes(fastify);
 }

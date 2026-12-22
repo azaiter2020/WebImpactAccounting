@@ -82,8 +82,8 @@ const AccountsSchema = z.object({
   priceVarianceAccountId: z.string().uuid().nullable().optional(),
 });
 
-type Movement = z.infer<typeof MovementSchema>;
-type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
+export type Movement = z.infer<typeof MovementSchema>;
+export type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 
 async function readInventoryAccounts(pg: Queryable, entityId: string) {
@@ -207,311 +207,317 @@ export async function changeStockOf(
     return Money.toString(change);
 }
 
-export async function inventoryRoutes(fastify: FastifyInstance) {
+/**
+ * Records one movement: checks, stock, the movement row and its journal. Call it inside a
+ * transaction (fastify.pg.transaction): it writes several rows that stand or fall together.
+ */
+export async function recordMovementIn(fastify: FastifyInstance, request: EntityRequest, body: Movement) {
   const lockStockHere = (warehouseId: string, itemId: string) => lockStock(fastify.pg, warehouseId, itemId);
   const changeStock = (request: EntityRequest, stock: { id: string | null; quantity: string; value: string; writtenDown?: string }, warehouseId: string, itemId: string,
     quantityChange: string, valueChange: string, writtenDownChange?: string) =>
     changeStockOf(fastify.pg, { tenantId: request.tenantContext!.tenantId, entityId: request.params.entityId }, stock, warehouseId, itemId,
       quantityChange, valueChange, writtenDownChange);
 
-  async function recordMovement(request: EntityRequest, body: Movement) {
-    const entityId = request.params.entityId;
-    const { tenantId, userId } = request.tenantContext!;
-    // One movement of an item at a time: the average depends on the order.
-    await lockIdempotencyKey(fastify.pg, 'inventory-item', entityId, body.itemId);
+  const entityId = request.params.entityId;
+  const { tenantId, userId } = request.tenantContext!;
+  // One movement of an item at a time: the average depends on the order.
+  await lockIdempotencyKey(fastify.pg, 'inventory-item', entityId, body.itemId);
 
-    const item = (await fastify.pg.query(
-      `SELECT id, code, item_type, valuation_method, is_active, inventory_account_id, cogs_account_id
-       FROM item WHERE id = $1 AND legal_entity_id = $2`,
-      [body.itemId, entityId]
-    )).rows[0];
-    if (!item) throw new Refusal(404, refusal('item_not_found', 'Item not found'));
-    if (!item.is_active) throw new Refusal(400, refusal('item_inactive', `Item ${item.code} is not active`, { item: item.code }));
-    if (item.item_type !== 'STOCK') throw new Refusal(400, refusal('item_not_stock', `Item ${item.code} is not a stock item: it has no stock to move`, { item: item.code }));
-    if (item.valuation_method !== 'WEIGHTED_AVERAGE') {
-      throw new Refusal(422, {
-        ...refusal('item_valuation_unsupported', `Item ${item.code} is costed by ${item.valuation_method}: only weighted average costing is available so far`,
-          { item: item.code, method: item.valuation_method }),
-        unsupportedValuationMethod: item.valuation_method,
-      });
-    }
-
-    const warehouseIds = [body.warehouseId, ...(body.movementType === 'TRANSFER' ? [body.toWarehouseId!] : [])];
-    const warehouses = (await fastify.pg.query(
-      'SELECT id, code, is_active FROM warehouse WHERE legal_entity_id = $1 AND id = ANY($2::uuid[])',
-      [entityId, warehouseIds]
-    )).rows as Array<{ id: string; code: string; is_active: boolean }>;
-    for (const id of warehouseIds) {
-      const warehouse = warehouses.find((w) => w.id === id);
-      if (!warehouse) throw new Refusal(404, refusal('warehouse_not_found', 'Warehouse not found'));
-      if (!warehouse.is_active) throw new Refusal(400, refusal('warehouse_inactive', `Warehouse ${warehouse.code} is not active`, { warehouse: warehouse.code }));
-    }
-
-    // A receipt against a purchase order line: the company's line, for this item, with that much still to come.
-    if (body.referenceType === 'purchase_order_line') {
-      const line = (await fastify.pg.query(
-        `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.received_quantity::text AS received, o.order_number, o.status
-           FROM purchase_order_line l JOIN purchase_order o ON o.id = l.order_id
-          WHERE l.id = $1 AND o.legal_entity_id = $2
-          FOR UPDATE OF l, o`,
-        [body.referenceId, entityId]
-      )).rows[0];
-      if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Purchase order line not found'));
-      const where = { order: line.order_number, line: line.line_number };
-      if (line.status !== 'DRAFT') {
-        throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is received on it`,
-          { number: line.order_number, status: line.status }));
-      }
-      if (line.item_id !== body.itemId) {
-        throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
-      }
-      const remaining = Money.sub(line.quantity, line.received);
-      if (Money.gt(body.quantity, remaining)) {
-        const left = Money.toString(remaining, QUANTITY_SCALE).replace(/\.?0+$/, '');
-        throw new Refusal(409, refusal('order_line_over_received',
-          `Order ${line.order_number} line ${line.line_number} has ${left} left to receive`, { ...where, remaining: left }));
-      }
-    }
-
-    // A return: the company's line, for this item, no more than delivered on it and not yet back, valued as
-    // it went out: the line's deliveries less its returns, pro rata (the last unit back takes what is left).
-    let returnValue: string | null = null;
-    if (body.movementType === 'RETURN') {
-      await fastify.pg.query(
-        'SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE l.id = $1 AND o.legal_entity_id = $2 FOR UPDATE OF l',
-        [body.referenceId, entityId]
-      );
-      const line = (await fastify.pg.query(
-        `SELECT l.line_number, l.item_id, o.order_number,
-                COALESCE(SUM(m.quantity) FILTER (WHERE m.movement_type = 'ISSUE'), 0)
-                  - COALESCE(SUM(m.quantity) FILTER (WHERE m.movement_type = 'RETURN'), 0) AS out_quantity,
-                COALESCE(SUM(-m.value_change) FILTER (WHERE m.movement_type = 'ISSUE'), 0)
-                  - COALESCE(SUM(m.value_change) FILTER (WHERE m.movement_type = 'RETURN'), 0) AS out_value
-           FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
-           LEFT JOIN inventory_movement m ON m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.status = 'POSTED'
-          WHERE l.id = $1 AND o.legal_entity_id = $2
-          GROUP BY l.id, o.id`,
-        [body.referenceId, entityId]
-      )).rows[0];
-      if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Sales order line not found'));
-      const where = { order: line.order_number, line: line.line_number };
-      if (line.item_id !== body.itemId) {
-        throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
-      }
-      if (Money.gt(body.quantity, line.out_quantity)) {
-        const left = Money.toString(line.out_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
-        throw new Refusal(409, refusal('return_exceeds_delivered',
-          `Order ${line.order_number} line ${line.line_number} has ${left} delivered and not returned`, { ...where, remaining: left }));
-      }
-      returnValue = Money.eq(body.quantity, line.out_quantity)
-        ? Money.toString(line.out_value)
-        : Money.toString(Money.round(Money.div(Money.mul(line.out_value, body.quantity), line.out_quantity)));
-    }
-
-    // A supplier return: one of the company's goods receipts, for this item, no more than received on it and not yet
-    // sent back, at its cost (the last of it takes what is left of its value). While a draft invoice holds the receipt
-    // nothing goes back on it; once a posted invoice matched it, the return waits on GRNI for the supplier's credit.
-    let afterInvoiceId: string | null = null;
-    if (body.movementType === 'SUPPLIER_RETURN') {
-      await lockIdempotencyKey(fastify.pg, 'goods-receipt-match', entityId, body.referenceId!);
-      const receipt = (await fastify.pg.query(
-        `SELECT m.id, m.movement_number, m.movement_type, m.item_id, m.movement_date::text AS movement_date,
-                m.quantity - COALESCE(SUM(r.quantity), 0) AS left_quantity, m.value_change - COALESCE(SUM(r.receipt_value), 0) AS left_value
-           FROM inventory_movement m
-           LEFT JOIN inventory_movement r ON r.reference_type = 'goods_receipt' AND r.reference_id = m.id AND r.movement_type = 'SUPPLIER_RETURN'
-          WHERE m.id = $1 AND m.legal_entity_id = $2
-          GROUP BY m.id`,
-        [body.referenceId, entityId]
-      )).rows[0];
-      if (!receipt || receipt.movement_type !== 'RECEIPT') throw new Refusal(404, refusal('goods_receipt_not_found', 'Goods receipt not found'));
-      if (receipt.item_id !== body.itemId) {
-        throw new Refusal(400, refusal('goods_receipt_other_item', `Goods receipt ${receipt.movement_number} is for another item`, { movement: receipt.movement_number }));
-      }
-      if (body.movementDate < receipt.movement_date) {
-        throw new Refusal(400, refusal('return_before_receipt', `Goods receipt ${receipt.movement_number} is dated ${receipt.movement_date}`,
-          { movement: receipt.movement_number, date: receipt.movement_date }));
-      }
-      if (Money.gt(body.quantity, receipt.left_quantity)) {
-        const left = Money.toString(receipt.left_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
-        throw new Refusal(409, refusal('return_exceeds_received', `Goods receipt ${receipt.movement_number} has ${left} not yet sent back`,
-          { movement: receipt.movement_number, remaining: left }));
-      }
-      const invoice = (await fastify.pg.query(
-        `SELECT i.id, i.invoice_number, i.status FROM ap_invoice_line l JOIN ap_invoice i ON i.id = l.invoice_id WHERE l.goods_receipt_id = $1 LIMIT 1`,
-        [body.referenceId]
-      )).rows[0];
-      if (invoice && !['POSTED', 'PAID'].includes(invoice.status)) {
-        throw new Refusal(409, refusal('goods_receipt_on_draft_invoice',
-          `Goods receipt ${receipt.movement_number} is on invoice ${invoice.invoice_number}, not yet posted: post or change that invoice first`,
-          { movement: receipt.movement_number, invoice: invoice.invoice_number }));
-      }
-      afterInvoiceId = invoice?.id ?? null;
-      returnValue = Money.eq(body.quantity, receipt.left_quantity)
-        ? Money.toString(receipt.left_value)
-        : Money.toString(Money.round(Money.div(Money.mul(receipt.left_value, body.quantity), receipt.left_quantity)));
-    }
-
-    // An issue delivering a sales order line: the company's line, for this item, with that much still to deliver.
-    if (body.referenceType === 'sales_order_line' && body.movementType === 'ISSUE') {
-      const line = (await fastify.pg.query(
-        `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.delivered_quantity::text AS delivered, o.order_number, o.status
-           FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
-          WHERE l.id = $1 AND o.legal_entity_id = $2
-          FOR UPDATE OF l, o`,
-        [body.referenceId, entityId]
-      )).rows[0];
-      if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Sales order line not found'));
-      const where = { order: line.order_number, line: line.line_number };
-      if (line.status !== 'DRAFT') {
-        throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is delivered on it`,
-          { number: line.order_number, status: line.status }));
-      }
-      if (line.item_id !== body.itemId) {
-        throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
-      }
-      const remaining = Money.sub(line.quantity, line.delivered);
-      if (Money.gt(body.quantity, remaining)) {
-        const left = Money.toString(remaining, QUANTITY_SCALE).replace(/\.?0+$/, '');
-        throw new Refusal(409, refusal('order_line_over_delivered',
-          `Order ${line.order_number} line ${line.line_number} has ${left} left to deliver`, { ...where, remaining: left }));
-      }
-    }
-
-    // A transfer posts no journal, so the period is checked here for every movement alike.
-    const period = (await fastify.pg.query(
-      `SELECT p.state FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
-       WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
-       ORDER BY p.start_date DESC LIMIT 1`,
-      [entityId, body.movementDate]
-    )).rows[0];
-    if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.movementDate}`, { day: body.movementDate }));
-    if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) {
-      throw new Refusal(409, refusal('period_not_open_on', `The period covering ${body.movementDate} is ${period.state}: nothing can be posted to it`,
-        { day: body.movementDate, state: period.state }));
-    }
-
-    // The average is a running one: a movement dated before a later one would change what that one cost.
-    const latest = (await fastify.pg.query(
-      `SELECT MAX(movement_date)::text AS day FROM inventory_movement
-       WHERE item_id = $1 AND status = 'POSTED' AND (from_warehouse_id = ANY($2::uuid[]) OR to_warehouse_id = ANY($2::uuid[]))`,
-      [body.itemId, warehouseIds]
-    )).rows[0]?.day as string | null;
-    if (latest && latest > body.movementDate) {
-      throw new Refusal(409, refusal('movement_out_of_order', `This item already has a movement dated ${latest} here: record movements in date order`, { day: latest }));
-    }
-
-    const source = await lockStockHere(body.warehouseId, body.itemId);
-    const valuation = valueMovement(source, valuationInput(body, returnValue));
-    if ('refusal' in valuation) throw new Refusal(valuation.status, refusal(valuation.code, valuation.refusal, valuation.details));
-
-    // The accounts the journal needs, all checked before anything is written.
-    const value = Money.fromString(valuation.valueChange);
-    const lines: PostingLine[] = [];
-    if (body.movementType === 'SUPPLIER_RETURN') {
-      // Dr GRNI at the receipt's cost, Cr inventory at what the stock gave up, the difference to price variance.
-      const setup = await readInventoryAccounts(fastify.pg, entityId);
-      if (!setup) {
-        throw new Refusal(422, { ...refusal('inventory_accounts_missing', 'Set the company\'s goods received not invoiced and stock adjustment accounts first'), missingInventoryAccounts: true });
-      }
-      if (!item.inventory_account_id) {
-        throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
-      }
-      const fromReceipt = Money.round(returnValue!);
-      const stockOut = Money.abs(value);
-      const variance = Money.sub(fromReceipt, stockOut);
-      if (!Money.isZero(variance) && !setup.priceVarianceAccountId) {
-        throw new Refusal(422, { ...refusal('price_variance_account_missing', 'The stock gives up another value than the receipt\'s cost: set the purchase price variance account first'),
-          missingInventoryAccount: 'priceVariance' });
-      }
-      const amount = (m: ReturnType<typeof Money.round>) => Money.toString(Money.abs(m));
-      if (!Money.isZero(fromReceipt)) lines.push({ accountId: setup.grniAccountId, side: Money.isPositive(fromReceipt) ? 'debit' : 'credit', txn: amount(fromReceipt), func: amount(fromReceipt) });
-      if (!Money.isZero(stockOut)) lines.push({ accountId: item.inventory_account_id, side: 'credit', txn: amount(stockOut), func: amount(stockOut) });
-      if (!Money.isZero(variance)) {
-        lines.push({ accountId: setup.priceVarianceAccountId!, side: Money.isPositive(variance) ? 'credit' : 'debit', txn: amount(variance), func: amount(variance) });
-      }
-    } else if (body.movementType !== 'TRANSFER' && !Money.isZero(value)) {
-      const setup = await readInventoryAccounts(fastify.pg, entityId);
-      if (!item.inventory_account_id) {
-        throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
-      }
-      let offset: string | null;
-      if (body.movementType === 'ISSUE' || body.movementType === 'RETURN' || body.movementType === 'WRITE_DOWN' || body.movementType === 'WRITE_DOWN_REVERSAL') {
-        offset = item.cogs_account_id;
-        if (!offset) throw new Refusal(422, { ...refusal('item_no_cogs_account', `Item ${item.code} has no cost of sales account`, { item: item.code }), missingItemAccount: 'cogs' });
-      } else {
-        offset = body.movementType === 'RECEIPT' ? setup?.grniAccountId ?? null : setup?.adjustmentAccountId ?? null;
-        if (!offset) {
-          throw new Refusal(422, {
-            ...refusal('inventory_accounts_missing', 'Set the company\'s goods received not invoiced and stock adjustment accounts first'),
-            missingInventoryAccounts: true,
-          });
-        }
-      }
-      const amount = Money.toString(Money.abs(value));
-      const increase = Money.isPositive(value);
-      lines.push(
-        { accountId: increase ? item.inventory_account_id : offset, side: 'debit', txn: amount, func: amount },
-        { accountId: increase ? offset : item.inventory_account_id, side: 'credit', txn: amount, func: amount },
-      );
-    }
-
-    const sharedOut = await changeStock(request, source, body.warehouseId, body.itemId, valuation.quantityChange, valuation.valueChange, valuation.writtenDownChange);
-    if (body.movementType === 'TRANSFER') {
-      // The write-down share goes with the goods.
-      const target = await lockStockHere(body.toWarehouseId!, body.itemId);
-      await changeStock(request, target, body.toWarehouseId!, body.itemId,
-        Money.toString(Money.neg(valuation.quantityChange), QUANTITY_SCALE), Money.toString(Money.neg(valuation.valueChange)), Money.toString(Money.neg(sharedOut)));
-    }
-
-    // Stock leaving a warehouse is recorded from it; stock arriving (or a count that found it right), to it.
-    const leaving = body.movementType === 'TRANSFER' || Money.isNegative(valuation.quantityChange);
-    const fromWarehouse = leaving ? body.warehouseId : null;
-    const toWarehouse = body.movementType === 'TRANSFER' ? body.toWarehouseId! : leaving ? null : body.warehouseId;
-    // The company's stock: a transfer changes neither its quantity nor its value.
-    const companyChange = body.movementType === 'TRANSFER' ? { q: '0', v: '0' } : { q: valuation.quantityChange, v: valuation.valueChange };
-    const movement = (await fastify.pg.query(
-      `INSERT INTO inventory_movement (
-        tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
-        from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost, quantity_change, value_change,
-        reference_type, reference_id, status, idempotency_key, created_by, receipt_value, returned_after_invoice_id
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'POSTED',$15,$16,$17,$18)
-      RETURNING id, movement_number, status, journal_id, quantity::text AS quantity, unit_cost::text AS unit_cost, receipt_value::text AS receipt_value,
-                quantity_change::text AS quantity_change, value_change::text AS value_change`,
-      [
-        tenantId, entityId, body.movementNumber, body.movementDate, body.movementType,
-        fromWarehouse, toWarehouse, body.itemId, Money.toString(body.quantity, QUANTITY_SCALE),
-        body.movementType === 'WRITE_DOWN' || body.movementType === 'WRITE_DOWN_REVERSAL' ? Money.toString(body.unitCost!) : movementUnitCost(valuation),
-        companyChange.q, companyChange.v, body.referenceType || null, body.referenceId || null,
-        body.idempotencyKey, userId, body.movementType === 'SUPPLIER_RETURN' ? returnValue : null, afterInvoiceId,
-      ]
-    )).rows[0];
-    if (body.referenceType === 'purchase_order_line') {
-      await fastify.pg.query('UPDATE purchase_order_line SET received_quantity = received_quantity + $1 WHERE id = $2',
-        [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
-    }
-    if (body.referenceType === 'sales_order_line') {
-      await fastify.pg.query(`UPDATE sales_order_line SET ${body.movementType === 'RETURN' ? 'returned_quantity = returned_quantity' : 'delivered_quantity = delivered_quantity'} + $1 WHERE id = $2`,
-        [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
-    }
-
-    if (lines.length > 0) {
-      const currency = String((await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0].base_currency).trim();
-      const journal = await createPostedJournal(fastify, request, {
-        entityId,
-        accountingDate: body.movementDate,
-        transactionCurrency: currency,
-        exchangeRate: '1',
-        description: `Inventory ${body.movementType.toLowerCase()} ${body.movementNumber}`,
-        idempotencyKey: `inventory-movement-post:${movement.id}`,
-        source: 'INVENTORY',
-        documentReference: { movementId: movement.id, movementNumber: body.movementNumber },
-        lines,
-      });
-      await fastify.pg.query('UPDATE inventory_movement SET journal_id = $1 WHERE id = $2', [journal.id, movement.id]);
-      movement.journal_id = journal.id;
-    }
-    return movement;
+  const item = (await fastify.pg.query(
+    `SELECT id, code, item_type, valuation_method, is_active, inventory_account_id, cogs_account_id
+     FROM item WHERE id = $1 AND legal_entity_id = $2`,
+    [body.itemId, entityId]
+  )).rows[0];
+  if (!item) throw new Refusal(404, refusal('item_not_found', 'Item not found'));
+  if (!item.is_active) throw new Refusal(400, refusal('item_inactive', `Item ${item.code} is not active`, { item: item.code }));
+  if (item.item_type !== 'STOCK') throw new Refusal(400, refusal('item_not_stock', `Item ${item.code} is not a stock item: it has no stock to move`, { item: item.code }));
+  if (item.valuation_method !== 'WEIGHTED_AVERAGE') {
+    throw new Refusal(422, {
+      ...refusal('item_valuation_unsupported', `Item ${item.code} is costed by ${item.valuation_method}: only weighted average costing is available so far`,
+        { item: item.code, method: item.valuation_method }),
+      unsupportedValuationMethod: item.valuation_method,
+    });
   }
+
+  const warehouseIds = [body.warehouseId, ...(body.movementType === 'TRANSFER' ? [body.toWarehouseId!] : [])];
+  const warehouses = (await fastify.pg.query(
+    'SELECT id, code, is_active FROM warehouse WHERE legal_entity_id = $1 AND id = ANY($2::uuid[])',
+    [entityId, warehouseIds]
+  )).rows as Array<{ id: string; code: string; is_active: boolean }>;
+  for (const id of warehouseIds) {
+    const warehouse = warehouses.find((w) => w.id === id);
+    if (!warehouse) throw new Refusal(404, refusal('warehouse_not_found', 'Warehouse not found'));
+    if (!warehouse.is_active) throw new Refusal(400, refusal('warehouse_inactive', `Warehouse ${warehouse.code} is not active`, { warehouse: warehouse.code }));
+  }
+
+  // A receipt against a purchase order line: the company's line, for this item, with that much still to come.
+  if (body.referenceType === 'purchase_order_line') {
+    const line = (await fastify.pg.query(
+      `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.received_quantity::text AS received, o.order_number, o.status
+         FROM purchase_order_line l JOIN purchase_order o ON o.id = l.order_id
+        WHERE l.id = $1 AND o.legal_entity_id = $2
+        FOR UPDATE OF l, o`,
+      [body.referenceId, entityId]
+    )).rows[0];
+    if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Purchase order line not found'));
+    const where = { order: line.order_number, line: line.line_number };
+    if (line.status !== 'DRAFT') {
+      throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is received on it`,
+        { number: line.order_number, status: line.status }));
+    }
+    if (line.item_id !== body.itemId) {
+      throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
+    }
+    const remaining = Money.sub(line.quantity, line.received);
+    if (Money.gt(body.quantity, remaining)) {
+      const left = Money.toString(remaining, QUANTITY_SCALE).replace(/\.?0+$/, '');
+      throw new Refusal(409, refusal('order_line_over_received',
+        `Order ${line.order_number} line ${line.line_number} has ${left} left to receive`, { ...where, remaining: left }));
+    }
+  }
+
+  // A return: the company's line, for this item, no more than delivered on it and not yet back, valued as
+  // it went out: the line's deliveries less its returns, pro rata (the last unit back takes what is left).
+  let returnValue: string | null = null;
+  if (body.movementType === 'RETURN') {
+    await fastify.pg.query(
+      'SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE l.id = $1 AND o.legal_entity_id = $2 FOR UPDATE OF l',
+      [body.referenceId, entityId]
+    );
+    const line = (await fastify.pg.query(
+      `SELECT l.line_number, l.item_id, o.order_number,
+              COALESCE(SUM(m.quantity) FILTER (WHERE m.movement_type = 'ISSUE'), 0)
+                - COALESCE(SUM(m.quantity) FILTER (WHERE m.movement_type = 'RETURN'), 0) AS out_quantity,
+              COALESCE(SUM(-m.value_change) FILTER (WHERE m.movement_type = 'ISSUE'), 0)
+                - COALESCE(SUM(m.value_change) FILTER (WHERE m.movement_type = 'RETURN'), 0) AS out_value
+         FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
+         LEFT JOIN inventory_movement m ON m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.status = 'POSTED'
+        WHERE l.id = $1 AND o.legal_entity_id = $2
+        GROUP BY l.id, o.id`,
+      [body.referenceId, entityId]
+    )).rows[0];
+    if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Sales order line not found'));
+    const where = { order: line.order_number, line: line.line_number };
+    if (line.item_id !== body.itemId) {
+      throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
+    }
+    if (Money.gt(body.quantity, line.out_quantity)) {
+      const left = Money.toString(line.out_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
+      throw new Refusal(409, refusal('return_exceeds_delivered',
+        `Order ${line.order_number} line ${line.line_number} has ${left} delivered and not returned`, { ...where, remaining: left }));
+    }
+    returnValue = Money.eq(body.quantity, line.out_quantity)
+      ? Money.toString(line.out_value)
+      : Money.toString(Money.round(Money.div(Money.mul(line.out_value, body.quantity), line.out_quantity)));
+  }
+
+  // A supplier return: one of the company's goods receipts, for this item, no more than received on it and not yet
+  // sent back, at its cost (the last of it takes what is left of its value). While a draft invoice holds the receipt
+  // nothing goes back on it; once a posted invoice matched it, the return waits on GRNI for the supplier's credit.
+  let afterInvoiceId: string | null = null;
+  if (body.movementType === 'SUPPLIER_RETURN') {
+    await lockIdempotencyKey(fastify.pg, 'goods-receipt-match', entityId, body.referenceId!);
+    const receipt = (await fastify.pg.query(
+      `SELECT m.id, m.movement_number, m.movement_type, m.item_id, m.movement_date::text AS movement_date,
+              m.quantity - COALESCE(SUM(r.quantity), 0) AS left_quantity, m.value_change - COALESCE(SUM(r.receipt_value), 0) AS left_value
+         FROM inventory_movement m
+         LEFT JOIN inventory_movement r ON r.reference_type = 'goods_receipt' AND r.reference_id = m.id AND r.movement_type = 'SUPPLIER_RETURN'
+        WHERE m.id = $1 AND m.legal_entity_id = $2
+        GROUP BY m.id`,
+      [body.referenceId, entityId]
+    )).rows[0];
+    if (!receipt || receipt.movement_type !== 'RECEIPT') throw new Refusal(404, refusal('goods_receipt_not_found', 'Goods receipt not found'));
+    if (receipt.item_id !== body.itemId) {
+      throw new Refusal(400, refusal('goods_receipt_other_item', `Goods receipt ${receipt.movement_number} is for another item`, { movement: receipt.movement_number }));
+    }
+    if (body.movementDate < receipt.movement_date) {
+      throw new Refusal(400, refusal('return_before_receipt', `Goods receipt ${receipt.movement_number} is dated ${receipt.movement_date}`,
+        { movement: receipt.movement_number, date: receipt.movement_date }));
+    }
+    if (Money.gt(body.quantity, receipt.left_quantity)) {
+      const left = Money.toString(receipt.left_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
+      throw new Refusal(409, refusal('return_exceeds_received', `Goods receipt ${receipt.movement_number} has ${left} not yet sent back`,
+        { movement: receipt.movement_number, remaining: left }));
+    }
+    const invoice = (await fastify.pg.query(
+      `SELECT i.id, i.invoice_number, i.status FROM ap_invoice_line l JOIN ap_invoice i ON i.id = l.invoice_id WHERE l.goods_receipt_id = $1 LIMIT 1`,
+      [body.referenceId]
+    )).rows[0];
+    if (invoice && !['POSTED', 'PAID'].includes(invoice.status)) {
+      throw new Refusal(409, refusal('goods_receipt_on_draft_invoice',
+        `Goods receipt ${receipt.movement_number} is on invoice ${invoice.invoice_number}, not yet posted: post or change that invoice first`,
+        { movement: receipt.movement_number, invoice: invoice.invoice_number }));
+    }
+    afterInvoiceId = invoice?.id ?? null;
+    returnValue = Money.eq(body.quantity, receipt.left_quantity)
+      ? Money.toString(receipt.left_value)
+      : Money.toString(Money.round(Money.div(Money.mul(receipt.left_value, body.quantity), receipt.left_quantity)));
+  }
+
+  // An issue delivering a sales order line: the company's line, for this item, with that much still to deliver.
+  if (body.referenceType === 'sales_order_line' && body.movementType === 'ISSUE') {
+    const line = (await fastify.pg.query(
+      `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.delivered_quantity::text AS delivered, o.order_number, o.status
+         FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
+        WHERE l.id = $1 AND o.legal_entity_id = $2
+        FOR UPDATE OF l, o`,
+      [body.referenceId, entityId]
+    )).rows[0];
+    if (!line) throw new Refusal(404, refusal('order_line_not_found', 'Sales order line not found'));
+    const where = { order: line.order_number, line: line.line_number };
+    if (line.status !== 'DRAFT') {
+      throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is delivered on it`,
+        { number: line.order_number, status: line.status }));
+    }
+    if (line.item_id !== body.itemId) {
+      throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
+    }
+    const remaining = Money.sub(line.quantity, line.delivered);
+    if (Money.gt(body.quantity, remaining)) {
+      const left = Money.toString(remaining, QUANTITY_SCALE).replace(/\.?0+$/, '');
+      throw new Refusal(409, refusal('order_line_over_delivered',
+        `Order ${line.order_number} line ${line.line_number} has ${left} left to deliver`, { ...where, remaining: left }));
+    }
+  }
+
+  // A transfer posts no journal, so the period is checked here for every movement alike.
+  const period = (await fastify.pg.query(
+    `SELECT p.state FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
+     WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
+     ORDER BY p.start_date DESC LIMIT 1`,
+    [entityId, body.movementDate]
+  )).rows[0];
+  if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.movementDate}`, { day: body.movementDate }));
+  if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) {
+    throw new Refusal(409, refusal('period_not_open_on', `The period covering ${body.movementDate} is ${period.state}: nothing can be posted to it`,
+      { day: body.movementDate, state: period.state }));
+  }
+
+  // The average is a running one: a movement dated before a later one would change what that one cost.
+  const latest = (await fastify.pg.query(
+    `SELECT MAX(movement_date)::text AS day FROM inventory_movement
+     WHERE item_id = $1 AND status = 'POSTED' AND (from_warehouse_id = ANY($2::uuid[]) OR to_warehouse_id = ANY($2::uuid[]))`,
+    [body.itemId, warehouseIds]
+  )).rows[0]?.day as string | null;
+  if (latest && latest > body.movementDate) {
+    throw new Refusal(409, refusal('movement_out_of_order', `This item already has a movement dated ${latest} here: record movements in date order`, { day: latest }));
+  }
+
+  const source = await lockStockHere(body.warehouseId, body.itemId);
+  const valuation = valueMovement(source, valuationInput(body, returnValue));
+  if ('refusal' in valuation) throw new Refusal(valuation.status, refusal(valuation.code, valuation.refusal, valuation.details));
+
+  // The accounts the journal needs, all checked before anything is written.
+  const value = Money.fromString(valuation.valueChange);
+  const lines: PostingLine[] = [];
+  if (body.movementType === 'SUPPLIER_RETURN') {
+    // Dr GRNI at the receipt's cost, Cr inventory at what the stock gave up, the difference to price variance.
+    const setup = await readInventoryAccounts(fastify.pg, entityId);
+    if (!setup) {
+      throw new Refusal(422, { ...refusal('inventory_accounts_missing', 'Set the company\'s goods received not invoiced and stock adjustment accounts first'), missingInventoryAccounts: true });
+    }
+    if (!item.inventory_account_id) {
+      throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
+    }
+    const fromReceipt = Money.round(returnValue!);
+    const stockOut = Money.abs(value);
+    const variance = Money.sub(fromReceipt, stockOut);
+    if (!Money.isZero(variance) && !setup.priceVarianceAccountId) {
+      throw new Refusal(422, { ...refusal('price_variance_account_missing', 'The stock gives up another value than the receipt\'s cost: set the purchase price variance account first'),
+        missingInventoryAccount: 'priceVariance' });
+    }
+    const amount = (m: ReturnType<typeof Money.round>) => Money.toString(Money.abs(m));
+    if (!Money.isZero(fromReceipt)) lines.push({ accountId: setup.grniAccountId, side: Money.isPositive(fromReceipt) ? 'debit' : 'credit', txn: amount(fromReceipt), func: amount(fromReceipt) });
+    if (!Money.isZero(stockOut)) lines.push({ accountId: item.inventory_account_id, side: 'credit', txn: amount(stockOut), func: amount(stockOut) });
+    if (!Money.isZero(variance)) {
+      lines.push({ accountId: setup.priceVarianceAccountId!, side: Money.isPositive(variance) ? 'credit' : 'debit', txn: amount(variance), func: amount(variance) });
+    }
+  } else if (body.movementType !== 'TRANSFER' && !Money.isZero(value)) {
+    const setup = await readInventoryAccounts(fastify.pg, entityId);
+    if (!item.inventory_account_id) {
+      throw new Refusal(422, { ...refusal('item_no_inventory_account', `Item ${item.code} has no inventory account`, { item: item.code }), missingItemAccount: 'inventory' });
+    }
+    let offset: string | null;
+    if (body.movementType === 'ISSUE' || body.movementType === 'RETURN' || body.movementType === 'WRITE_DOWN' || body.movementType === 'WRITE_DOWN_REVERSAL') {
+      offset = item.cogs_account_id;
+      if (!offset) throw new Refusal(422, { ...refusal('item_no_cogs_account', `Item ${item.code} has no cost of sales account`, { item: item.code }), missingItemAccount: 'cogs' });
+    } else {
+      offset = body.movementType === 'RECEIPT' ? setup?.grniAccountId ?? null : setup?.adjustmentAccountId ?? null;
+      if (!offset) {
+        throw new Refusal(422, {
+          ...refusal('inventory_accounts_missing', 'Set the company\'s goods received not invoiced and stock adjustment accounts first'),
+          missingInventoryAccounts: true,
+        });
+      }
+    }
+    const amount = Money.toString(Money.abs(value));
+    const increase = Money.isPositive(value);
+    lines.push(
+      { accountId: increase ? item.inventory_account_id : offset, side: 'debit', txn: amount, func: amount },
+      { accountId: increase ? offset : item.inventory_account_id, side: 'credit', txn: amount, func: amount },
+    );
+  }
+
+  const sharedOut = await changeStock(request, source, body.warehouseId, body.itemId, valuation.quantityChange, valuation.valueChange, valuation.writtenDownChange);
+  if (body.movementType === 'TRANSFER') {
+    // The write-down share goes with the goods.
+    const target = await lockStockHere(body.toWarehouseId!, body.itemId);
+    await changeStock(request, target, body.toWarehouseId!, body.itemId,
+      Money.toString(Money.neg(valuation.quantityChange), QUANTITY_SCALE), Money.toString(Money.neg(valuation.valueChange)), Money.toString(Money.neg(sharedOut)));
+  }
+
+  // Stock leaving a warehouse is recorded from it; stock arriving (or a count that found it right), to it.
+  const leaving = body.movementType === 'TRANSFER' || Money.isNegative(valuation.quantityChange);
+  const fromWarehouse = leaving ? body.warehouseId : null;
+  const toWarehouse = body.movementType === 'TRANSFER' ? body.toWarehouseId! : leaving ? null : body.warehouseId;
+  // The company's stock: a transfer changes neither its quantity nor its value.
+  const companyChange = body.movementType === 'TRANSFER' ? { q: '0', v: '0' } : { q: valuation.quantityChange, v: valuation.valueChange };
+  const movement = (await fastify.pg.query(
+    `INSERT INTO inventory_movement (
+      tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
+      from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost, quantity_change, value_change,
+      reference_type, reference_id, status, idempotency_key, created_by, receipt_value, returned_after_invoice_id
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'POSTED',$15,$16,$17,$18)
+    RETURNING id, movement_number, status, journal_id, quantity::text AS quantity, unit_cost::text AS unit_cost, receipt_value::text AS receipt_value,
+              quantity_change::text AS quantity_change, value_change::text AS value_change`,
+    [
+      tenantId, entityId, body.movementNumber, body.movementDate, body.movementType,
+      fromWarehouse, toWarehouse, body.itemId, Money.toString(body.quantity, QUANTITY_SCALE),
+      body.movementType === 'WRITE_DOWN' || body.movementType === 'WRITE_DOWN_REVERSAL' ? Money.toString(body.unitCost!) : movementUnitCost(valuation),
+      companyChange.q, companyChange.v, body.referenceType || null, body.referenceId || null,
+      body.idempotencyKey, userId, body.movementType === 'SUPPLIER_RETURN' ? returnValue : null, afterInvoiceId,
+    ]
+  )).rows[0];
+  if (body.referenceType === 'purchase_order_line') {
+    await fastify.pg.query('UPDATE purchase_order_line SET received_quantity = received_quantity + $1 WHERE id = $2',
+      [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
+  }
+  if (body.referenceType === 'sales_order_line') {
+    await fastify.pg.query(`UPDATE sales_order_line SET ${body.movementType === 'RETURN' ? 'returned_quantity = returned_quantity' : 'delivered_quantity = delivered_quantity'} + $1 WHERE id = $2`,
+      [Money.toString(body.quantity, QUANTITY_SCALE), body.referenceId]);
+  }
+
+  if (lines.length > 0) {
+    const currency = String((await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0].base_currency).trim();
+    const journal = await createPostedJournal(fastify, request, {
+      entityId,
+      accountingDate: body.movementDate,
+      transactionCurrency: currency,
+      exchangeRate: '1',
+      description: `Inventory ${body.movementType.toLowerCase()} ${body.movementNumber}`,
+      idempotencyKey: `inventory-movement-post:${movement.id}`,
+      source: 'INVENTORY',
+      documentReference: { movementId: movement.id, movementNumber: body.movementNumber },
+      lines,
+    });
+    await fastify.pg.query('UPDATE inventory_movement SET journal_id = $1 WHERE id = $2', [journal.id, movement.id]);
+    movement.journal_id = journal.id;
+  }
+  return movement;
+}
+
+export async function inventoryRoutes(fastify: FastifyInstance) {
+  const recordMovement = (request: EntityRequest, body: Movement) => recordMovementIn(fastify, request, body);
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-movements',

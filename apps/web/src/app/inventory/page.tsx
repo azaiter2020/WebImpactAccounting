@@ -7,6 +7,7 @@ import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
 import { LandedCostsPanel } from '../../components/LandedCostsPanel';
 import { ReorderPanel } from '../../components/ReorderPanel';
+import { StockCountsPanel } from '../../components/StockCountsPanel';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -69,6 +70,8 @@ export default function InventoryPage() {
   const mayLand = can(access, 'postLandedCosts');
   const mayManageReorder = can(access, 'manageReorderLevels');
   const mayDraftOrders = can(access, 'createPurchaseOrder');
+  const mayCount = can(access, 'manageStockCounts');
+  const mayPostCounts = can(access, 'postStockCounts');
   const mayManageWarehouses = can(access, 'manageWarehouses');
   const mayReadOrders = can(access, 'readPurchaseOrders');
   const mayReadSalesOrders = can(access, 'readSalesOrders');
@@ -359,6 +362,7 @@ export default function InventoryPage() {
             orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         {entityId && <LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} />}
+        {entityId && <StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} />}
         <StockPanel stock={stock} />
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
         {entityId && <SlowStockPanel token={token} entityId={entityId} />}
