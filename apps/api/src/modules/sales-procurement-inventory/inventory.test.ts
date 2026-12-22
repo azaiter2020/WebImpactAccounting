@@ -525,5 +525,72 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await slow('2027-03-01', 60)).currency).toBe('USD');
     expect((await call(app, 'GET', `/entities/${T.entityId}/slow-moving-stock?asOfDate=soon`, { token })).status).toBe(400);
   });
+  it('adds landed costs to the goods received: what is still here to stock, what has gone to cost of sales', async () => {
+    const crate = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'CRATE', name: 'Crate', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
+    });
+    expect(crate.status).toBe(201);
+    const chart = (await data.owner.query('SELECT chart_of_accounts_id FROM account WHERE id = $1', [acc.inventory])).rows[0].chart_of_accounts_id;
+    const freight = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '2160', 'Freight clearing', 'Freight clearing', 'LIABILITY', 'CREDIT', '2026-01-01') RETURNING id`, [chart])).rows[0].id;
+    const receive = async (warehouseId: string, movementDate: string, quantity: number, unitCost: number) => {
+      const res = await move({ itemId: crate.body.id, warehouseId, movementType: 'RECEIPT', movementDate, quantity, unitCost });
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    };
+    const r1 = await receive(main, '2026-12-20', 10, 10); // 100
+    const r2 = await receive(main, '2026-12-21', 10, 5); // 50
+    const r3 = await receive(branch, '2026-12-21', 5, 20); // 100
+    // 12 of the 20 in the main store go: the 8 left are taken to be from the newer receipt.
+    expect((await move({ itemId: crate.body.id, movementType: 'ISSUE', movementDate: '2026-12-22', quantity: 12 })).status).toBe(201);
+    const crateStock = async (warehouseId: string) => (await data.owner.query(
+      'SELECT on_hand_quantity::text AS quantity, stock_value::text AS value FROM inventory_stock WHERE warehouse_id = $1 AND item_id = $2', [warehouseId, crate.body.id])).rows[0];
+    expect(await crateStock(main)).toEqual({ quantity: '8.000000', value: '60.0000' });
+
+    const land = (body: Record<string, unknown>) => call(app, 'POST', `/entities/${T.entityId}/landed-costs`, {
+      token,
+      body: {
+        landedCostNumber: 'LC-1', landedCostDate: '2026-12-23', description: 'Sea freight', amount: '50', method: 'VALUE',
+        clearingAccountId: freight, receiptIds: [r1, r2, r3], idempotencyKey: randomUUID(), ...body,
+      },
+    });
+    const byReceipt = (v: { receipts: Array<{ receiptId: string; allocated: string; toStock: string; toCostOfSales: string }> }) =>
+      Object.fromEntries(v.receipts.map((r) => [r.receiptId === r1 ? 'r1' : r.receiptId === r2 ? 'r2' : 'r3', [r.allocated, r.toStock, r.toCostOfSales]]));
+
+    expect((await land({ landedCostDate: '2026-12-19' })).body).toMatchObject({ code: 'landed_cost_before_receipt', details: { day: '2026-12-20' } });
+    const byQuantity = await land({ method: 'QUANTITY', dryRun: true });
+    expect(byReceipt(byQuantity.body)).toEqual({ r1: ['20.0000', '0.0000', '20.0000'], r2: ['20.0000', '16.0000', '4.0000'], r3: ['10.0000', '10.0000', '0.0000'] });
+    // The newer receipt holds the 8 on hand even when it is not chosen: the older one's share is all cost of sales.
+    expect((await land({ receiptIds: [r1], dryRun: true })).body).toMatchObject({ toStock: '0.0000', toCostOfSales: '50.0000' });
+    const preview = await land({ dryRun: true });
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ id: null, amount: '50.0000', toStock: '28.0000', toCostOfSales: '22.0000', journalId: null });
+    expect(byReceipt(preview.body)).toEqual({ r1: ['20.0000', '0.0000', '20.0000'], r2: ['10.0000', '8.0000', '2.0000'], r3: ['20.0000', '20.0000', '0.0000'] });
+    expect(await crateStock(main)).toEqual({ quantity: '8.000000', value: '60.0000' });
+
+    const key = randomUUID();
+    const posted = await land({ idempotencyKey: key });
+    expect(posted.status).toBe(201);
+    expect(posted.body).toMatchObject({ landedCostNumber: 'LC-1', toStock: '28.0000', toCostOfSales: '22.0000', journalNumber: expect.any(String) });
+    expect((await land({ idempotencyKey: key })).status).toBe(200);
+    expect((await land({})).body.code).toBe('landed_cost_number_taken');
+    const lines = await journalLines(posted.body.journalId);
+    expect(lines).toHaveLength(3);
+    expect(lines).toEqual(expect.arrayContaining([
+      { code: '1300', debit: '28.0000', credit: '0.0000', currency: 'USD' },
+      { code: '5000', debit: '22.0000', credit: '0.0000', currency: 'USD' },
+      { code: '2160', debit: '0.0000', credit: '50.0000', currency: 'USD' },
+    ]));
+    expect(await crateStock(main)).toEqual({ quantity: '8.000000', value: '68.0000' });
+    expect(await crateStock(branch)).toEqual({ quantity: '5.000000', value: '120.0000' });
+    // A later issue goes at the new average; earlier dates are now closed to landed costs here.
+    expect((await move({ itemId: crate.body.id, movementType: 'ISSUE', movementDate: '2026-12-24', quantity: 1 })).body).toMatchObject({ unit_cost: '8.5000' });
+    expect((await land({ landedCostNumber: 'LC-2', landedCostDate: '2026-12-23', receiptIds: [r2] })).body.code).toBe('movement_out_of_order');
+    const listed = await call(app, 'GET', `/entities/${T.entityId}/landed-costs/receipts?fromDate=2026-12-20&toDate=2026-12-21`, { token });
+    expect(listed.body.receipts.find((r: { id: string }) => r.id === r2)).toMatchObject({ value: '50.0000', landed: '10.0000' });
+    expect((await call(app, 'GET', `/entities/${T.entityId}/landed-costs`, { token })).body.landedCosts[0]).toMatchObject({ landedCostNumber: 'LC-1' });
+    expect(await reconcile('2026-12-31')).toMatchObject({ unexplained: '0.0000' });
+  });
 });
 

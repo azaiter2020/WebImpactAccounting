@@ -45,7 +45,7 @@ export async function buildSlowStock(db: Queryable, entityId: string, asOfDate: 
                 WHERE m.item_id = s.item_id AND m.from_warehouse_id = s.warehouse_id AND m.status = 'POSTED' AND m.movement_date <= $2::date) AS last_out,
               (SELECT MIN(m.movement_date) FROM inventory_movement m
                 WHERE m.item_id = s.item_id AND m.to_warehouse_id = s.warehouse_id AND m.status = 'POSTED' AND m.quantity_change >= 0
-                  AND m.movement_type NOT IN ('WRITE_DOWN', 'WRITE_DOWN_REVERSAL') AND m.movement_date <= $2::date) AS first_in
+                  AND m.movement_type NOT IN ('WRITE_DOWN', 'WRITE_DOWN_REVERSAL', 'LANDED_COST') AND m.movement_date <= $2::date) AS first_in
        FROM inventory_stock s
        WHERE s.legal_entity_id = $1 AND s.location_id IS NULL AND s.on_hand_quantity > 0
      )

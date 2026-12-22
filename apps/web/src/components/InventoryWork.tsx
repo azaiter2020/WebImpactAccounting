@@ -6,7 +6,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
+  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
   type StockValuation, type StockValuationItem,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
@@ -322,7 +322,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               {movements.map((m) => (
                 <tr key={m.id}>
                   <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}{m.order_number && <span className="muted"> · {t('stk.mv.forOrder', { order: m.order_number })}</span>}</td>
-                  <td>{([...MOVEMENT_TYPES, ...PRODUCTION_MOVEMENTS] as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof MOVEMENT_TYPES)[number] | (typeof PRODUCTION_MOVEMENTS)[number]}`) : m.movement_type}</td>
+                  <td>{([...MOVEMENT_TYPES, ...PRODUCTION_MOVEMENTS, ...OTHER_MOVEMENTS] as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof MOVEMENT_TYPES)[number] | (typeof PRODUCTION_MOVEMENTS)[number] | (typeof OTHER_MOVEMENTS)[number]}`) : m.movement_type}</td>
                   <td><span className="account-code">{m.item_code}</span> {m.item_name}</td>
                   <td>{where(m)}</td>
                   <td className="number">{formatAmount(m.movement_type === 'COUNT' ? m.quantity_change : m.quantity, 0)}</td>

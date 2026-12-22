@@ -5,6 +5,7 @@ import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
+import { LandedCostsPanel } from '../../components/LandedCostsPanel';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -64,6 +65,7 @@ export default function InventoryPage() {
   const mayCreate = can(access, 'createItem');
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
   const mayRecord = can(access, 'recordMovement');
+  const mayLand = can(access, 'postLandedCosts');
   const mayManageWarehouses = can(access, 'manageWarehouses');
   const mayReadOrders = can(access, 'readPurchaseOrders');
   const mayReadSalesOrders = can(access, 'readSalesOrders');
@@ -353,6 +355,7 @@ export default function InventoryPage() {
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
             orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
+        {entityId && <LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} />}
         <StockPanel stock={stock} />
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
         {entityId && <SlowStockPanel token={token} entityId={entityId} />}
