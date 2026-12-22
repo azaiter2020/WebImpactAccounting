@@ -82,6 +82,8 @@ export const OWN_MESSAGES: Record<string, { code: string }> = {
   'dateFrom is after dateTo': { code: 'validation_date_range' },
   'Age bands are up to six increasing day counts, such as 30,60,90': { code: 'validation_age_bands' },
   'A rate is a percentage between 0 and 100': { code: 'validation_rate_percent' },
+  'Between -100 and 1000': { code: 'validation_change_percent' },
+  'Start from either a budget or a fiscal year': { code: 'validation_budget_source' },
 };
 
 /**

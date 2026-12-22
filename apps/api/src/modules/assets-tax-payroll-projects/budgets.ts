@@ -88,6 +88,49 @@ export function favourable(accountType: string, variance: MoneyInput): boolean {
   return accountType === 'REVENUE' ? !Money.isNegative(variance) : !Money.isPositive(variance);
 }
 
+/** An amount (another budget's, or a year's actual) to start a line from; periodNumber null for the whole year. */
+export type ProposalSource = {
+  accountId: string; periodNumber: number | null; amount: number | string;
+  departmentId?: string | null | undefined; costCenterId?: string | null | undefined;
+};
+
+/**
+ * Budget lines for a fiscal year, started from amounts of another budget or year: each
+ * changed by the percentage and rounded to 2 places. An account (with its department
+ * and centre) by period keeps its periods where the year has periods of the same numbers;
+ * otherwise its amounts are added into one for the year (`folded`). Amounts that come
+ * to nothing or less are left out (`skipped`, counting accounts), as are a by-period
+ * account's empty periods.
+ */
+export function proposeBudgetLines(source: ProposalSource[], periods: Array<{ id: string; periodNumber: number }>, changePercent: MoneyInput = 0) {
+  const factor = Money.div(Money.add(100, changePercent), 100);
+  const periodOf = new Map(periods.map((p) => [p.periodNumber, p.id]));
+  const groups = new Map<string, ProposalSource[]>();
+  for (const line of source) groups.set(targetOf(line), [...(groups.get(targetOf(line)) ?? []), line]);
+  const lines: Array<{ accountId: string; periodId: string | null; amount: string; departmentId: string | null; costCenterId: string | null }> = [];
+  let folded = 0;
+  let skipped = 0;
+  for (const group of groups.values()) {
+    const first = group[0]!;
+    const make = (periodId: string | null, amount: Money) => ({
+      accountId: first.accountId, periodId, amount: Money.toString(amount), departmentId: first.departmentId ?? null, costCenterId: first.costCenterId ?? null,
+    });
+    const scaled = (amount: MoneyInput) => Money.round(Money.mul(amount, factor), 2);
+    const total = scaled(Money.sum(group.map((l) => l.amount)));
+    if (!Money.isPositive(total)) { skipped++; continue; }
+    const byPeriod = group.every((l) => l.periodNumber !== null);
+    if (byPeriod && group.every((l) => periodOf.has(l.periodNumber!))) {
+      const sums = new Map<number, Money>();
+      for (const l of group) sums.set(l.periodNumber!, Money.add(sums.get(l.periodNumber!) ?? Money.ZERO, l.amount));
+      const kept = [...sums.entries()].sort(([a], [b]) => a - b).map(([n, amount]) => make(periodOf.get(n)!, scaled(amount))).filter((l) => Money.isPositive(l.amount));
+      if (kept.length > 0) { lines.push(...kept); continue; }
+    }
+    if (group.some((l) => l.periodNumber !== null)) folded++;
+    lines.push(make(null, total));
+  }
+  return { lines, folded, skipped };
+}
+
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const LinesSchema = z.array(z.object({
   accountId: z.string().uuid(),
@@ -103,6 +146,14 @@ const BudgetSchema = z.object({
   version: z.string().trim().min(1).max(50).default('1'),
   lines: LinesSchema.default([]),
 });
+
+const ProposalQuery = z.object({
+  fiscalYearId: z.string().uuid(),
+  fromBudgetId: z.string().uuid().optional(),
+  fromFiscalYearId: z.string().uuid().optional(),
+  changePercent: z.string().regex(/^-?\d{1,4}(\.\d{1,2})?$/).refine((v) => Number(v) >= -100 && Number(v) <= 1000, 'Between -100 and 1000').default('0'),
+  byPeriod: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+}).refine((q) => Boolean(q.fromBudgetId) !== Boolean(q.fromFiscalYearId), 'Start from either a budget or a fiscal year');
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type EntityParams = { entityId: string };
@@ -389,6 +440,45 @@ export async function budgetRoutes(fastify: FastifyInstance) {
           );
         });
         return loadBudget(pg, entityId, budgetId);
+      });
+    }
+  );
+
+  // Lines to start a budget from: another budget's, or a fiscal year's posted actuals; nothing is saved.
+  fastify.get<{ Params: EntityParams }>(
+    '/entities/:entityId/budget-proposal',
+    { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    async (request, reply) => {
+      const query = parseRequest(ProposalQuery, request.query ?? {}, 'query');
+      const { entityId } = request.params;
+      return refusing(reply, async () => {
+        const year = await fiscalYear(pg, entityId, query.fiscalYearId);
+        if (!year) throw new Refusal(400, refusal('fiscal_year_other', "The fiscal year is not one of this company's"));
+        const periods = (await pg.query('SELECT id, period_number FROM period WHERE fiscal_calendar_id = $1', [year.id]))
+          .rows.map((p) => ({ id: p.id as string, periodNumber: p.period_number as number }));
+        let source: ProposalSource[];
+        if (query.fromBudgetId) {
+          const from = await loadBudget(pg, entityId, query.fromBudgetId);
+          if (!from) throw new Refusal(404, refusal('budget_not_found', 'Budget not found'));
+          source = from.lines.map((l) => ({ accountId: l.accountId, periodNumber: l.periodNumber ?? null, amount: l.amount, departmentId: l.departmentId, costCenterId: l.costCenterId }));
+        } else {
+          const from = await fiscalYear(pg, entityId, query.fromFiscalYearId!);
+          if (!from) throw new Refusal(400, refusal('fiscal_year_other', "The fiscal year is not one of this company's"));
+          // Revenue and expense accounts still open for budgeting, each read positive as the comparison reads it.
+          source = (await pg.query(
+            `SELECT l.account_id, ${query.byPeriod ? 'p.period_number' : 'NULL::int AS period_number'},
+                    SUM(CASE WHEN a.account_type = 'REVENUE' THEN l.credit_func - l.debit_func ELSE l.debit_func - l.credit_func END)::text AS amount
+             FROM journal_line l JOIN journal_header h ON h.id = l.journal_id JOIN account a ON a.id = l.account_id
+             LEFT JOIN period p ON p.id = h.period_id
+             WHERE h.legal_entity_id = $1 AND h.posted_at IS NOT NULL AND h.source <> 'YEAR_END_CLOSE'
+               AND h.accounting_date BETWEEN $2::date AND $3::date
+               AND a.account_type IN ('REVENUE', 'EXPENSE') AND a.is_active
+             GROUP BY l.account_id, a.code${query.byPeriod ? ', p.period_number' : ''}
+             ORDER BY a.code${query.byPeriod ? ', p.period_number' : ''}`,
+            [entityId, from.start_date, from.end_date]
+          )).rows.map((r) => ({ accountId: r.account_id as string, periodNumber: (r.period_number as number | null) ?? null, amount: r.amount as string }));
+        }
+        return proposeBudgetLines(source, periods, query.changePercent);
       });
     }
   );

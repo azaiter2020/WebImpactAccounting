@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { budgetLinesProblem, budgetToDate, favourable } from './budgets.js';
+import { budgetLinesProblem, budgetToDate, favourable, proposeBudgetLines } from './budgets.js';
 
 describe('budget arithmetic', () => {
   const periods = Array.from({ length: 12 }, (_, i) => ({ id: `p${i + 1}`, startDate: `2026-${String(i + 1).padStart(2, '0')}-01` }));
@@ -41,6 +41,28 @@ describe('budget arithmetic', () => {
     expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', departmentId: 'd1', periodId: 'p1', amount: 1 }])?.code).toBe('budget_year_and_periods');
     expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', departmentId: 'd1', amount: 1 }])).toMatchObject({ code: 'budget_line_dimensions_mixed', details: { line: 2 } });
     expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', costCenterId: 'c1', amount: 1 }])?.code).toBe('budget_line_dimensions_mixed');
+  });
+});
+
+describe('starting a budget from other amounts', () => {
+  const periods = [{ id: 'p1', periodNumber: 1 }, { id: 'p2', periodNumber: 2 }];
+  it('changes each amount by the percentage, rounded to 2 places', () => {
+    expect(proposeBudgetLines([{ accountId: 'a', periodNumber: null, amount: '100.005' }], periods, '10').lines)
+      .toEqual([{ accountId: 'a', periodId: null, amount: '110.0100', departmentId: null, costCenterId: null }]);
+    expect(proposeBudgetLines([{ accountId: 'a', periodNumber: null, amount: 80 }], periods, '-25').lines[0]!.amount).toBe('60.0000');
+  });
+  it('keeps periods the year has, folds the rest into the year, and leaves out what comes to nothing', () => {
+    const result = proposeBudgetLines([
+      { accountId: 'a', periodNumber: 1, amount: 10 }, { accountId: 'a', periodNumber: 2, amount: 0 }, { accountId: 'a', periodNumber: 1, amount: 5 },
+      { accountId: 'b', periodNumber: 1, amount: 10 }, { accountId: 'b', periodNumber: 13, amount: 3 },
+      { accountId: 'c', periodNumber: null, amount: -4 },
+      { accountId: 'd', periodNumber: null, amount: 7, departmentId: 'x' }, { accountId: 'd', periodNumber: null, amount: 1, departmentId: 'y' },
+    ], periods);
+    expect(result.lines.map((l) => [l.accountId, l.periodId, l.amount, l.departmentId])).toEqual([
+      ['a', 'p1', '15.0000', null], ['b', null, '13.0000', null], ['d', null, '7.0000', 'x'], ['d', null, '1.0000', 'y'],
+    ]);
+    expect(result).toMatchObject({ folded: 1, skipped: 1 });
+    expect(budgetLinesProblem(result.lines)).toBeNull();
   });
 });
 
@@ -226,6 +248,38 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
 
     const empty = await create([]);
     expect((await call(app, 'POST', path(`budgets/${empty.body.id}/approve`), { token: approver })).body.error).toBe('A budget with no lines is not approved');
+  });
+
+  it('starts a budget from another budget or from a year of posted actuals, saving nothing', async () => {
+    const proposal = (q: string, token = preparer) => call(app, 'GET', path(`budget-proposal?fiscalYearId=${fiscalYearId}&${q}`), { token });
+    const from = await create([
+      { accountId: acc['6100'], periodId: period[11], amount: 50 },
+      { accountId: acc['6100'], periodId: period[12], amount: 70 },
+      { accountId: acc['6000'], departmentId: dept['SAL'], amount: 100 },
+    ], { name: 'Last plan' });
+    const copied = await proposal(`fromBudgetId=${from.body.id}&changePercent=10`);
+    expect(copied.status).toBe(200);
+    expect(copied.body.lines.map((l: Record<string, unknown>) => [l.accountId, l.periodId, l.amount, l.departmentId])).toEqual([
+      [acc['6000'], null, '110.0000', dept['SAL']], [acc['6100'], period[11], '55.0000', null], [acc['6100'], period[12], '77.0000', null],
+    ]);
+    // The year's actuals: no draft, no closing journal; by period they fall in November and December.
+    const actuals = await proposal(`fromFiscalYearId=${fiscalYearId}`);
+    expect(actuals.body.lines.map((l: Record<string, unknown>) => [l.accountId, l.amount])).toEqual([
+      [acc['4000'], '500.0000'], [acc['6000'], '40.0000'], [acc['6100'], '95.0000'],
+    ]);
+    const monthly = await proposal(`fromFiscalYearId=${fiscalYearId}&byPeriod=true&changePercent=-50`);
+    expect(monthly.body.lines.map((l: Record<string, unknown>) => [l.accountId, l.periodId, l.amount])).toEqual([
+      [acc['4000'], period[11], '150.0000'], [acc['4000'], period[12], '100.0000'],
+      [acc['6000'], period[11], '20.0000'], [acc['6100'], period[11], '27.5000'], [acc['6100'], period[12], '20.0000'],
+    ]);
+    // What it proposes is accepted as a budget.
+    expect((await create(monthly.body.lines)).status).toBe(201);
+
+    expect((await proposal('changePercent=5')).status).toBe(400);
+    expect((await proposal(`fromBudgetId=${from.body.id}&changePercent=-101`)).status).toBe(400);
+    expect((await proposal(`fromBudgetId=${randomUUID()}`)).body.code).toBe('budget_not_found');
+    expect((await proposal(`fromFiscalYearId=${randomUUID()}`)).body.code).toBe('fiscal_year_other');
+    expect((await proposal(`fromFiscalYearId=${fiscalYearId}`, auditor)).status).toBe(403);
   });
 
   it('lets readers list and open budgets, and only managers change them', async () => {

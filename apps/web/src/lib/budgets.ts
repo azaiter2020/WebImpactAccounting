@@ -120,11 +120,14 @@ export type BudgetForm = { name: string; fiscalYearId: string; version: string; 
 export const blankBudgetLine = (): BudgetLineForm => ({ accountId: '', amount: '', departmentId: '', costCenterId: '' });
 export const blankBudget = (fiscalYearId = ''): BudgetForm => ({ name: '', fiscalYearId, version: '1', lines: [blankBudgetLine()] });
 
-/** The draft's lines as the form edits them: one form line per account (and department and centre), by period when stored so. */
-export function budgetEditForm(budget: BudgetDetail): BudgetForm {
+/** A stored or proposed line: an account (department, centre) for the year or one period. */
+type StoredLine = { accountId: string; periodId: string | null; amount: string; departmentId?: string | null; costCenterId?: string | null };
+
+/** Lines as the form edits them: one form line per account (and department and centre), by period when stored so. */
+export function formLinesOf(stored: StoredLine[]): BudgetLineForm[] {
   const lines: BudgetLineForm[] = [];
   const byTarget = new Map<string, BudgetLineForm>();
-  for (const l of budget.lines) {
+  for (const l of stored) {
     const key = `${l.accountId}/${l.departmentId ?? ''}/${l.costCenterId ?? ''}`;
     let line = byTarget.get(key);
     if (!line) {
@@ -135,7 +138,36 @@ export function budgetEditForm(budget: BudgetDetail): BudgetForm {
     if (l.periodId) line.periods = { ...line.periods, [l.periodId]: plain(l.amount) };
     else line.amount = plain(l.amount);
   }
-  return { name: budget.name, fiscalYearId: budget.fiscalYearId ?? '', version: budget.version, lines };
+  return lines;
+}
+
+/** The draft as the form edits it. */
+export const budgetEditForm = (budget: BudgetDetail): BudgetForm =>
+  ({ name: budget.name, fiscalYearId: budget.fiscalYearId ?? '', version: budget.version, lines: formLinesOf(budget.lines) });
+
+// ---------- Starting a new budget from another budget or a year's actuals ----------
+
+/** Where the lines come from: another budget, or a fiscal year's posted actuals (by period or for the year). */
+export type BudgetStart = { from: 'budget' | 'actuals'; id: string; changePercent: string; byPeriod: boolean };
+/** Lines for the year, with how many accounts were put on one yearly amount (`folded`) and left out as nothing (`skipped`). */
+export type BudgetProposal = { lines: StoredLine[]; folded: number; skipped: number };
+
+/** A percentage change the API takes: -100 to 1000, up to 2 decimals ('' is none). */
+export function changePercentOk(value: string): boolean {
+  const v = value.trim();
+  if (v === '') return true;
+  return /^-?\d{1,4}(\.\d{1,2})?$/.test(v) && Number(v) >= -100 && Number(v) <= 1000;
+}
+
+export async function loadBudgetProposal(
+  token: string | null, entityId: string, fiscalYearId: string, start: BudgetStart, fetcher: Fetch = fetch,
+): Promise<BudgetProposal> {
+  const query = new globalThis.URLSearchParams({ fiscalYearId, [start.from === 'budget' ? 'fromBudgetId' : 'fromFiscalYearId']: start.id });
+  if (start.changePercent.trim()) query.set('changePercent', start.changePercent.trim());
+  if (start.from === 'actuals' && start.byPeriod) query.set('byPeriod', 'true');
+  const response = await fetcher(`${base(entityId)}/budget-proposal?${query}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to fill the lines');
+  return response.json();
 }
 
 /** A line's amounts as typed: the year's, or each period's that has one. */

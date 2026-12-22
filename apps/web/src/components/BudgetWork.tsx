@@ -5,9 +5,9 @@ import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
-  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, createBudget, switchLineToPeriods,
+  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
   dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
-  type Budget, type BudgetDetail, type BudgetForm, type BudgetVsActual,
+  type Budget, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual,
 } from '../lib/budgets';
 import { getFiscalYear, listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
 import type { Period } from '../lib/periods';
@@ -88,7 +88,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   return (
     <>
       {editing && (
-        <BudgetEditor token={token} entityId={entityId} chart={chart} years={years} editing={editing} notify={notify}
+        <BudgetEditor token={token} entityId={entityId} chart={chart} years={years} budgets={budgets ?? []} editing={editing} notify={notify}
           onClose={() => setEditing(null)}
           onSaved={async (saved) => { setEditing(null); await reload(); setSelected(saved); }} />
       )}
@@ -216,8 +216,8 @@ function ComparisonTable({ c, locale }: { c: BudgetVsActual; locale: string }) {
   );
 }
 
-function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose, onSaved }: {
-  token: string | null; entityId: string; chart: Account[] | null; years: FiscalYear[];
+function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify, onClose, onSaved }: {
+  token: string | null; entityId: string; chart: Account[] | null; years: FiscalYear[]; budgets: Budget[];
   editing: { id: string | null; form: BudgetForm }; notify: Notify; onClose: () => void; onSaved: (saved: BudgetDetail) => Promise<void>;
 }) {
   const [form, setForm] = useState<BudgetForm>(editing.form);
@@ -290,6 +290,10 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
           <label htmlFor="budget-version">{t('bud.version')}</label>
           <input id="budget-version" maxLength={50} value={form.version} disabled={editing.id !== null} onChange={(e) => setForm({ ...form, version: e.target.value })} />
         </div>
+        {editing.id === null && (
+          <StartFrom token={token} entityId={entityId} fiscalYearId={form.fiscalYearId} years={years} budgets={budgets}
+            onFilled={(lines) => setForm({ ...form, lines })} />
+        )}
         <div className="table-wrap full-line">
           <table>
             <thead><tr>
@@ -374,5 +378,82 @@ function BudgetEditor({ token, entityId, chart, years, editing, notify, onClose,
         </div>
       </form>
     </section>
+  );
+}
+
+/** A new budget's lines filled from another budget or a year's posted actuals, changed by a percentage; the preparer checks them before saving. */
+function StartFrom({ token, entityId, fiscalYearId, years, budgets, onFilled }: {
+  token: string | null; entityId: string; fiscalYearId: string; years: FiscalYear[]; budgets: Budget[];
+  onFilled: (lines: BudgetForm['lines']) => void;
+}) {
+  const { t } = useLocale();
+  // '' for empty lines, 'budget:<id>' or 'actuals:<fiscal year id>'.
+  const [source, setSource] = useState('');
+  const [changePercent, setChangePercent] = useState('');
+  const [byPeriod, setByPeriod] = useState(false);
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [from, id] = source.split(':') as ['budget' | 'actuals' | '', string | undefined];
+
+  async function fill() {
+    if (!from || !id) return;
+    if (!fiscalYearId) { setNote({ text: t('bud.problem.year'), ok: false }); return; }
+    if (!changePercentOk(changePercent)) { setNote({ text: t('bud.problem.percent'), ok: false }); return; }
+    const start: BudgetStart = { from, id, changePercent, byPeriod };
+    setBusy(true);
+    try {
+      const proposal = await loadBudgetProposal(token, entityId, fiscalYearId, start);
+      const lines = formLinesOf(proposal.lines);
+      if (lines.length === 0) { setNote({ text: t('bud.filledNone'), ok: false }); return; }
+      onFilled(lines);
+      setNote({
+        text: [
+          t('bud.filled', { n: lines.length }),
+          proposal.folded > 0 ? t('bud.filledFolded', { n: proposal.folded }) : '',
+          proposal.skipped > 0 ? t('bud.filledSkipped', { n: proposal.skipped }) : '',
+        ].filter(Boolean).join(' '),
+        ok: true,
+      });
+    } catch (e) {
+      setNote({ text: errorText(e, t, t('bud.fillFailed')), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <fieldset className="form-group full-line">
+      <legend>{t('bud.startFrom')}</legend>
+      <div className="inline-form">
+        <select aria-label={t('bud.startFrom')} value={source} onChange={(e) => { setSource(e.target.value); setNote(null); }}>
+          <option value="">{t('bud.startBlank')}</option>
+          {budgets.length > 0 && (
+            <optgroup label={t('bud.startBudgets')}>
+              {budgets.map((b) => <option key={b.id} value={`budget:${b.id}`}>{`${b.name} · ${b.fiscalYearName ?? b.fiscalYear} · ${t('bud.version')} ${b.version}`}</option>)}
+            </optgroup>
+          )}
+          {years.length > 0 && (
+            <optgroup label={t('bud.startActuals')}>
+              {years.map((y) => <option key={y.id} value={`actuals:${y.id}`}>{t('bud.startActualsOf', { year: y.name })}</option>)}
+            </optgroup>
+          )}
+        </select>
+        {from && (
+          <>
+            <label htmlFor="budget-change">{t('bud.changePercent')}</label>
+            <input id="budget-change" className="number narrow" inputMode="decimal" placeholder="0" value={changePercent} onChange={(e) => setChangePercent(e.target.value)} />
+            {from === 'actuals' && (
+              <label className="check">
+                <input type="checkbox" checked={byPeriod} onChange={(e) => setByPeriod(e.target.checked)} />
+                {t('bud.startByPeriod')}
+              </label>
+            )}
+            <button className="button secondary" type="button" disabled={busy} onClick={() => void fill()}>{t('bud.fill')}</button>
+          </>
+        )}
+      </div>
+      {from && !note && <p className="muted">{t('bud.fillReplaces')}</p>}
+      {note && <p className={note.ok ? 'muted' : 'error'} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
+    </fieldset>
   );
 }

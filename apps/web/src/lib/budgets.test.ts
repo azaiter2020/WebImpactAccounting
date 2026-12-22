@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  approveBudget, blankBudget, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
+  approveBudget, blankBudget, changePercentOk, formLinesOf, loadBudgetProposal, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
   replaceBudgetLines, type Budget, type BudgetDetail,
 } from './budgets';
 
@@ -112,5 +112,29 @@ describe('budget requests', () => {
     const fetcher = vi.fn(async () => reply(200, { asOfDate: '2026-11-30', lines: [] }));
     expect((await loadBudgetVsActual('tok', 'e1', 'b 1', '2026-11-30', fetcher)).asOfDate).toBe('2026-11-30');
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/budget-vs-actual?budgetId=b%201&asOfDate=2026-11-30', expect.anything());
+  });
+
+  it('asks for lines to start from, and puts them on the form one line per account', async () => {
+    const proposed = { lines: [
+      { accountId: 'a', periodId: 'p1', amount: '15.0000', departmentId: null, costCenterId: null },
+      { accountId: 'a', periodId: 'p2', amount: '5.5000', departmentId: null, costCenterId: null },
+      { accountId: 'b', periodId: null, amount: '13.0000', departmentId: 'd', costCenterId: null },
+    ], folded: 1, skipped: 0 };
+    const fetcher = vi.fn(async () => reply(200, proposed));
+    const got = await loadBudgetProposal('tok', 'e1', 'fy', { from: 'actuals', id: 'fy0', changePercent: ' 10 ', byPeriod: true }, fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/budget-proposal?fiscalYearId=fy&fromFiscalYearId=fy0&changePercent=10&byPeriod=true', expect.anything());
+    expect(formLinesOf(got.lines)).toEqual([
+      { accountId: 'a', amount: '', departmentId: '', costCenterId: '', periods: { p1: '15', p2: '5.5' } },
+      { accountId: 'b', amount: '13', departmentId: 'd', costCenterId: '' },
+    ]);
+    await loadBudgetProposal('tok', 'e1', 'fy', { from: 'budget', id: 'b1', changePercent: '', byPeriod: true }, fetcher);
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/entities/e1/budget-proposal?fiscalYearId=fy&fromBudgetId=b1', expect.anything());
+    await expect(loadBudgetProposal('tok', 'e1', 'fy', { from: 'budget', id: 'x', changePercent: '', byPeriod: false },
+      vi.fn(async () => reply(404, { error: 'Budget not found', code: 'budget_not_found' })))).rejects.toThrow('Budget not found');
+  });
+
+  it('takes a change between -100 and 1000 percent, up to 2 decimals', () => {
+    expect(['', '0', '10', '-100', '1000', '2.5', ' 7.25 '].every(changePercentOk)).toBe(true);
+    expect(['-101', '1000.01', '1.234', 'ten', '5%'].some(changePercentOk)).toBe(false);
   });
 });
