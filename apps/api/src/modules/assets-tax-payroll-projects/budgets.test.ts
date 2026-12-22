@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { budgetLinesProblem, budgetToDate, favourable, proposeBudgetLines } from './budgets.js';
+import { budgetByPeriod, budgetLinesProblem, budgetToDate, favourable, proposeBudgetLines } from './budgets.js';
 
 describe('budget arithmetic', () => {
   const periods = Array.from({ length: 12 }, (_, i) => ({ id: `p${i + 1}`, startDate: `2026-${String(i + 1).padStart(2, '0')}-01` }));
@@ -41,6 +41,15 @@ describe('budget arithmetic', () => {
     expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', departmentId: 'd1', periodId: 'p1', amount: 1 }])?.code).toBe('budget_year_and_periods');
     expect(budgetLinesProblem([{ accountId: 'a', amount: 1 }, { accountId: 'a', departmentId: 'd1', amount: 1 }])).toMatchObject({ code: 'budget_line_dimensions_mixed', details: { line: 2 } });
     expect(budgetLinesProblem([{ accountId: 'a', departmentId: 'd1', amount: 1 }, { accountId: 'a', costCenterId: 'c1', amount: 1 }])?.code).toBe('budget_line_dimensions_mixed');
+  });
+});
+
+describe('budget by period', () => {
+  it('spreads a year line evenly, the last period taking what rounding leaves', () => {
+    const periods = [{ id: 'p1', startDate: '2026-01-01' }, { id: 'p2', startDate: '2026-02-01' }, { id: 'p3', startDate: '2026-03-01' }];
+    const spread = budgetByPeriod([{ accountId: 'a', periodId: null, amount: '100' }, { accountId: 'a', periodId: 'p2', amount: '5' }], periods);
+    expect(spread.map((m) => Money.toString(m))).toEqual(['33.3333', '38.3333', '33.3334']);
+    expect(budgetByPeriod([{ accountId: 'a', periodId: null, amount: '100' }], []).length).toBe(0);
   });
 });
 
@@ -208,6 +217,30 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     expect(year.body.lines.map((l: Record<string, unknown>) => [l.accountCode, l.budgetToDate, l.actual])).toEqual([
       ['4000', '1200.0000', '500.0000'], ['6000', '600.0000', '40.0000'], ['6100', '120.0000', '95.0000'], // 55 + December's 40 by department
     ]);
+  });
+
+  it('compares the budget with actuals period by period', async () => {
+    const created = await create([
+      { accountId: acc['4000'], amount: 1200 },
+      { accountId: acc['6100'], periodId: period[11], amount: 50 },
+      { accountId: acc['6100'], periodId: period[12], amount: 70 },
+    ], { name: 'Monthly view' });
+    const report = await call(app, 'GET', path(`budget-vs-actual/by-period?budgetId=${created.body.id}`), { token: auditor });
+    expect(report.status).toBe(200);
+    expect(report.body.periods.map((p: { periodNumber: number }) => p.periodNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    const cells = (code: string, n: number) => {
+      const line = report.body.lines.find((l: { accountCode: string }) => l.accountCode === code);
+      return line.periods[n - 1];
+    };
+    expect(cells('4000', 1)).toEqual({ budget: '100.0000', actual: '0.0000', variance: '-100.0000' });
+    expect(cells('4000', 11)).toEqual({ budget: '100.0000', actual: '300.0000', variance: '200.0000' });
+    expect(cells('4000', 12)).toEqual({ budget: '100.0000', actual: '200.0000', variance: '100.0000' }); // the year-end close left out
+    expect(cells('6100', 10)).toEqual({ budget: '0.0000', actual: '0.0000', variance: '0.0000' });
+    expect(cells('6100', 11)).toEqual({ budget: '50.0000', actual: '55.0000', variance: '5.0000' });
+    expect(cells('6100', 12)).toEqual({ budget: '70.0000', actual: '40.0000', variance: '-30.0000' });
+    expect(report.body.result[10]).toEqual({ budget: '50.0000', actual: '245.0000', variance: '195.0000' });
+    expect((await call(app, 'GET', path(`budget-vs-actual/by-period?budgetId=${randomUUID()}`), { token: auditor })).status).toBe(404);
+    expect((await call(app, 'GET', path(`budget-vs-actual/by-period?budgetId=${created.body.id}`), { token: clerk })).status).toBe(403);
   });
 
   it('budgets an account by department, and compares each with what posted to that department', async () => {

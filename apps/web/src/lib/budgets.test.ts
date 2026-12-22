@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  approveBudget, blankBudget, budgetComparisonCsv, changePercentOk, formLinesOf, loadBudgetProposal, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
+  approveBudget, blankBudget, budgetByPeriodCsv, budgetComparisonCsv, loadBudgetByPeriod, yearOf, changePercentOk, formLinesOf, loadBudgetProposal, budgetEditForm, budgetLineTotal, dimensionLabel, switchLineToPeriods, budgetFormProblem, budgetFormTotals, createBudget, loadBudgetVsActual, mayApproveBudget,
   replaceBudgetLines, type Budget, type BudgetDetail,
 } from './budgets';
 
@@ -161,5 +161,31 @@ describe('budget requests', () => {
     expect(ar[2]).toContain('bud.account,bud.dimension,bud.colBudget');
     expect(ar[3]).toBe('4000,اسم 4000,bud.wholeCompany,10.0000,5.0000,6.0000,1.0000,bud.favourable');
     expect(ar[4]).toContain('6000,اسم 6000,');
+  });
+
+  it('loads the budget period by period and writes one measure as a spreadsheet with the year', async () => {
+    const cell = (budget: string, actual: string, variance: string) => ({ budget, actual, variance });
+    const c = {
+      budget: { id: 'b', name: 'Plan', version: '1', status: 'DRAFT', fiscalYearName: 'FY2026' },
+      periods: [{ id: 'p1', periodNumber: 1, name: 'January 2026', startDate: '2026-01-01', endDate: '2026-01-31' }, { id: 'p2', periodNumber: 2, name: null, startDate: '2026-02-01', endDate: '2026-02-28' }],
+      lines: [
+        { accountId: 'x', accountCode: '6000', accountName: 'Rent', accountNameAr: null, accountType: 'EXPENSE', periods: [cell('10', '12.5', '2.5'), cell('10', '0', '-10')] },
+        { accountId: 'r', accountCode: '4000', accountName: 'Sales', accountNameAr: 'مبيعات', accountType: 'REVENUE', periods: [cell('100', '90', '-10'), cell('100', '130.25', '30.25')] },
+      ],
+      revenue: [cell('100', '90', '-10'), cell('100', '130.25', '30.25')],
+      expenses: [cell('10', '12.5', '2.5'), cell('10', '0', '-10')],
+      result: [cell('90', '77.5', '-12.5'), cell('90', '130.25', '40.25')],
+    };
+    const fetcher = vi.fn(async () => reply(200, c));
+    expect((await loadBudgetByPeriod('tok', 'e1', 'b 1', fetcher)).periods).toHaveLength(2);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/budget-vs-actual/by-period?budgetId=b%201', expect.anything());
+    expect(yearOf(c.result, 'variance')).toBe('27.75');
+    const csv = budgetByPeriodCsv(c, 'variance', (k, v) => (v ? `${k} ${v['n']}` : k), 'ar').split('\r\n');
+    expect(csv[0]).toBe('Plan,bud.version 1,FY2026,bud.measure.variance');
+    expect(csv[2]).toBe('rep.code,bud.account,January 2026,bud.periodLabel 2,bud.colYear');
+    expect(csv.slice(3)).toEqual([
+      '4000,مبيعات,-10,30.25,20.25', '6000,Rent,2.5,-10,-7.5',
+      ',bud.totalRevenue,-10,30.25,20.25', ',bud.totalExpenses,2.5,-10,-7.5', ',bud.result,-12.5,40.25,27.75',
+    ]);
   });
 });

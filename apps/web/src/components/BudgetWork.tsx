@@ -2,12 +2,12 @@
 
 import { CircleDollarSign, Download, Plus } from 'lucide-react';
 import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
-import { amountString, formatAmount } from '../lib/amounts';
+import { amountString, formatAmount, isZeroAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
-  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, budgetComparisonCsv, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
+  BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, budgetByPeriodCsv, budgetComparisonCsv, loadBudgetByPeriod, yearOf, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
   dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
-  type Budget, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual,
+  type Budget, type BudgetByPeriod, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual, type PeriodCell, type PeriodMeasure,
 } from '../lib/budgets';
 import { getFiscalYear, listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
 import type { Period } from '../lib/periods';
@@ -34,6 +34,10 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   const [asOf, setAsOf] = useState(today);
   const [comparison, setComparison] = useState<BudgetVsActual | null>(null);
   const [comparisonError, setComparisonError] = useState('');
+  // The comparison to a date, or period by period over the year showing one measure.
+  const [view, setView] = useState<'toDate' | 'byPeriod'>('toDate');
+  const [measure, setMeasure] = useState<PeriodMeasure>('variance');
+  const [periodic, setPeriodic] = useState<BudgetByPeriod | null>(null);
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
@@ -55,6 +59,16 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
     );
     return () => { current = false; };
   }, [token, entityId, selected, asOf, t]);
+
+  useEffect(() => {
+    if (!selected || view !== 'byPeriod') { setPeriodic(null); return; }
+    let current = true;
+    loadBudgetByPeriod(token, entityId, selected.id).then(
+      (c) => { if (current) { setPeriodic(c); setComparisonError(''); } },
+      (e: unknown) => { if (current) { setPeriodic(null); setComparisonError(errorText(e, t, FAILED)); } },
+    );
+    return () => { current = false; };
+  }, [token, entityId, selected, view, t]);
 
   async function open(id: string) {
     try {
@@ -86,13 +100,16 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   const editForm = selected && selected.status === 'DRAFT' ? budgetEditForm(selected) : null;
 
   function exportComparison() {
-    if (!comparison) return;
-    const csv = budgetComparisonCsv(comparison, (key) => t(key), locale);
+    const csv = view === 'byPeriod'
+      ? periodic && budgetByPeriodCsv(periodic, measure, (key, values) => t(key, values), locale)
+      : comparison && budgetComparisonCsv(comparison, (key) => t(key), locale);
+    if (!csv) return;
     const blob = new globalThis.Blob([String.fromCharCode(0xfeff), csv], { type: 'text/csv;charset=utf-8' });
     const url = globalThis.URL.createObjectURL(blob);
     const link = globalThis.document.createElement('a');
     link.href = url;
-    link.download = `budget-vs-actual_${comparison.budget.name.replace(/[^\p{L}\p{N}_-]+/gu, '-')}_${comparison.asOfDate}.csv`;
+    const name = selected?.name.replace(/[^\p{L}\p{N}_-]+/gu, '-') ?? 'budget';
+    link.download = view === 'byPeriod' ? `budget-by-period_${name}_${measure}.csv` : `budget-vs-actual_${name}_${comparison?.asOfDate ?? ''}.csv`;
     link.click();
     globalThis.URL.revokeObjectURL(url);
   }
@@ -131,13 +148,30 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
           <div className="toolbar">
             <h3>{t('bud.vsActual')}</h3>
             <div className="toolbar-end inline-form">
-              <label htmlFor="budget-as-of">{t('cash.asOf')}</label>
-              <input id="budget-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-              <button type="button" className="button secondary" disabled={!comparison} onClick={exportComparison}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+              <label htmlFor="budget-view">{t('bud.view')}</label>
+              <select id="budget-view" value={view} onChange={(e) => setView(e.target.value as 'toDate' | 'byPeriod')}>
+                <option value="toDate">{t('bud.view.toDate')}</option>
+                <option value="byPeriod">{t('bud.view.byPeriod')}</option>
+              </select>
+              {view === 'toDate' ? (
+                <>
+                  <label htmlFor="budget-as-of">{t('cash.asOf')}</label>
+                  <input id="budget-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+                </>
+              ) : (
+                <>
+                  <label htmlFor="budget-measure">{t('bud.measure')}</label>
+                  <select id="budget-measure" value={measure} onChange={(e) => setMeasure(e.target.value as PeriodMeasure)}>
+                    {(['budget', 'actual', 'variance'] as const).map((m) => <option key={m} value={m}>{t(`bud.measure.${m}`)}</option>)}
+                  </select>
+                </>
+              )}
+              <button type="button" className="button secondary" disabled={view === 'byPeriod' ? !periodic : !comparison} onClick={exportComparison}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
             </div>
           </div>
           {comparisonError && <p className="error" role="alert">{comparisonError === FAILED ? t('bud.loadFailed') : comparisonError}</p>}
-          {comparison && <ComparisonTable c={comparison} locale={locale} />}
+          {view === 'toDate' && comparison && <ComparisonTable c={comparison} locale={locale} />}
+          {view === 'byPeriod' && periodic && <PeriodTable c={periodic} measure={measure} locale={locale} />}
         </section>
       )}
 
@@ -222,6 +256,54 @@ function ComparisonTable({ c, locale }: { c: BudgetVsActual; locale: string }) {
             {totals(t('bud.totalRevenue'), c.revenue)}
             {totals(t('bud.totalExpenses'), c.expenses)}
             {totals(t('bud.result'), c.result)}
+          </tfoot>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** One measure for each account and period, with the year, revenue first and the totals; variances marked by whether they help profit. */
+function PeriodTable({ c, measure, locale }: { c: BudgetByPeriod; measure: PeriodMeasure; locale: string }) {
+  const { t } = useLocale();
+  const byDimension = c.lines.some((l) => dimensionLabel(l, locale));
+  const name = (l: BudgetByPeriod['lines'][number]) => (locale === 'ar' && l.accountNameAr ? l.accountNameAr : l.accountName);
+  // A variance helps profit when revenue is above budget or expenses below it; the result follows revenue.
+  const tone = (value: string, type: string) => {
+    if (measure !== 'variance' || isZeroAmount(value)) return undefined;
+    return (type === 'EXPENSE') === value.startsWith('-') ? 'amount-good' : 'amount-bad';
+  };
+  const cells = (row: PeriodCell[], type: string) => (
+    <>
+      {row.map((x, i) => <td key={c.periods[i]!.id} className={['number', tone(x[measure], type)].filter(Boolean).join(' ')}>{formatAmount(x[measure])}</td>)}
+      <td className={['number', 'strong', tone(yearOf(row, measure), type)].filter(Boolean).join(' ')}>{formatAmount(yearOf(row, measure))}</td>
+    </>
+  );
+  return (
+    <>
+      <p className="muted">{t('bud.periodIntro')}</p>
+      <div className="table-wrap">
+        <table className="budget-period-table">
+          <thead>
+            <tr>
+              <th>{t('bud.account')}</th>{byDimension && <th>{t('bud.dimension')}</th>}
+              {c.periods.map((p) => <th key={p.id} className="number">{p.name || t('bud.periodLabel', { n: p.periodNumber })}</th>)}
+              <th className="number">{t('bud.colYear')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(['REVENUE', 'EXPENSE'] as const).map((type) => c.lines.filter((l) => l.accountType === type).map((l) => (
+              <tr key={`${l.accountId}/${l.departmentId ?? ''}/${l.costCenterId ?? ''}`}>
+                <td><span className="account-code">{l.accountCode}</span> {name(l)}</td>
+                {byDimension && <td>{dimensionLabel(l, locale) || t('bud.wholeCompany')}</td>}
+                {cells(l.periods, type)}
+              </tr>
+            )))}
+          </tbody>
+          <tfoot>
+            {([['bud.totalRevenue', c.revenue, 'REVENUE'], ['bud.totalExpenses', c.expenses, 'EXPENSE'], ['bud.result', c.result, 'REVENUE']] as const).map(([key, row, type]) => (
+              <tr key={key}><th scope="row" colSpan={byDimension ? 2 : 1}>{t(key)}</th>{cells(row, type)}</tr>
+            ))}
           </tfoot>
         </table>
       </div>

@@ -83,6 +83,19 @@ export function budgetToDate(lines: BudgetLineRow[], periods: PeriodRow[], asOf:
     : started.has(l.periodId) ? Money.of(l.amount) : Money.ZERO)));
 }
 
+/**
+ * A target's budget for each period: its period lines as they are, and a year line spread
+ * evenly over the year's periods to 4 places, the last period taking what rounding leaves
+ * so the periods add up to the year.
+ */
+export function budgetByPeriod(lines: BudgetLineRow[], periods: PeriodRow[]): Money[] {
+  return periods.map((p, index) => Money.sum(lines.map((l) => {
+    if (l.periodId !== null) return l.periodId === p.id ? Money.of(l.amount) : Money.ZERO;
+    const share = Money.round(Money.div(l.amount, periods.length), 4);
+    return index === periods.length - 1 ? Money.sub(l.amount, Money.mul(share, periods.length - 1)) : share;
+  })));
+}
+
 /** Better than budget: revenue above it, expenses below it (or on it). */
 export function favourable(accountType: string, variance: MoneyInput): boolean {
   return accountType === 'REVENUE' ? !Money.isNegative(variance) : !Money.isPositive(variance);
@@ -336,6 +349,76 @@ export async function budgetVsActual(db: Queryable, entityId: string, budgetId: 
   };
 }
 
+/**
+ * The budget against posted actuals period by period over its fiscal year: for each account
+ * (and department and centre) and each period, the budget, the actual dated in the period
+ * and the variance, with revenue, expense and result totals per period.
+ */
+export async function budgetVsActualByPeriod(db: Queryable, entityId: string, budgetId: string) {
+  const budget = await loadBudget(db, entityId, budgetId);
+  if (!budget) return null;
+  if (!budget.fiscalYearId) throw new Refusal(422, refusal('budget_no_fiscal_year', 'This budget is not tied to a fiscal year; recreate it for one'));
+  const periods = (await db.query(
+    `SELECT id, period_number, name, start_date::text AS start_date, end_date::text AS end_date FROM period WHERE fiscal_calendar_id = $1 ORDER BY start_date`,
+    [budget.fiscalYearId]
+  )).rows as Array<{ id: string; period_number: number; name: string | null; start_date: string; end_date: string }>;
+  const accountIds = [...new Set(budget.lines.map((l) => l.accountId))];
+  // Posted amounts by account, department, centre and the period whose dates hold the entry.
+  const posted = (await db.query(
+    `SELECT l.account_id, l.department_id, l.cost_center_id, p.id AS period_id, SUM(l.debit_func - l.credit_func)::text AS net
+     FROM journal_line l JOIN journal_header h ON h.id = l.journal_id
+     JOIN period p ON p.fiscal_calendar_id = $4 AND h.accounting_date BETWEEN p.start_date AND p.end_date
+     WHERE h.legal_entity_id = $1 AND h.posted_at IS NOT NULL AND h.source <> 'YEAR_END_CLOSE'
+       AND h.accounting_date BETWEEN $2::date AND $3::date AND l.account_id = ANY($5::uuid[])
+     GROUP BY l.account_id, l.department_id, l.cost_center_id, p.id`,
+    [entityId, budget.startDate, budget.endDate, budget.fiscalYearId, accountIds]
+  )).rows as Array<{ account_id: string; department_id: string | null; cost_center_id: string | null; period_id: string; net: string }>;
+  const periodRows = periods.map((p) => ({ id: p.id, startDate: p.start_date }));
+
+  const byTarget = new Map<string, typeof budget.lines>();
+  for (const line of budget.lines) byTarget.set(targetOf(line), [...(byTarget.get(targetOf(line)) ?? []), line]);
+  const rows = [...byTarget.values()].map((lines) => {
+    const first = lines[0]!;
+    const budgets = budgetByPeriod(lines.map((l) => ({ accountId: l.accountId, periodId: l.periodId, amount: l.amount })), periodRows);
+    const cells = periods.map((p, index) => {
+      const net = Money.sum(posted
+        .filter((x) => x.period_id === p.id && x.account_id === first.accountId
+          && (!first.departmentId || x.department_id === first.departmentId)
+          && (!first.costCenterId || x.cost_center_id === first.costCenterId))
+        .map((x) => x.net));
+      const actual = first.accountType === 'REVENUE' ? Money.neg(net) : net;
+      return { budget: budgets[index]!, actual, variance: Money.sub(actual, budgets[index]!) };
+    });
+    return { first, cells };
+  });
+  const cellOut = (c: { budget: MoneyInput; actual: MoneyInput; variance: MoneyInput }) => ({ budget: money(c.budget), actual: money(c.actual), variance: money(c.variance) });
+  const totalOf = (type: string) => periods.map((_, index) => {
+    const of = (field: 'budget' | 'actual') => Money.sum(rows.filter((r) => r.first.accountType === type).map((r) => r.cells[index]![field]));
+    const budgetTotal = of('budget');
+    const actual = of('actual');
+    return { budget: budgetTotal, actual, variance: Money.sub(actual, budgetTotal) };
+  });
+  const revenue = totalOf('REVENUE');
+  const expenses = totalOf('EXPENSE');
+  return {
+    budget: { id: budget.id, name: budget.name, version: budget.version, status: budget.status, fiscalYearName: budget.fiscalYearName },
+    periods: periods.map((p) => ({ id: p.id, periodNumber: p.period_number, name: p.name, startDate: p.start_date, endDate: p.end_date })),
+    lines: rows.map(({ first, cells }) => ({
+      accountId: first.accountId, accountCode: first.accountCode, accountName: first.accountName, accountNameAr: first.accountNameAr,
+      accountType: first.accountType, ...dimensionsOf({
+        department_id: first.departmentId, department_code: first.departmentCode, department_name: first.departmentName, department_name_ar: first.departmentNameAr,
+        cost_center_id: first.costCenterId, cost_center_code: first.costCenterCode, cost_center_name: first.costCenterName, cost_center_name_ar: first.costCenterNameAr,
+      }),
+      periods: cells.map(cellOut),
+    })),
+    revenue: revenue.map(cellOut),
+    expenses: expenses.map(cellOut),
+    result: revenue.map((r, index) => cellOut({
+      budget: Money.sub(r.budget, expenses[index]!.budget), actual: Money.sub(r.actual, expenses[index]!.actual), variance: Money.sub(r.variance, expenses[index]!.variance),
+    })),
+  };
+}
+
 export async function budgetRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
   const refusing = async (reply: FastifyReply, work: () => Promise<unknown>) => {
@@ -479,6 +562,18 @@ export async function budgetRoutes(fastify: FastifyInstance) {
           )).rows.map((r) => ({ accountId: r.account_id as string, periodNumber: (r.period_number as number | null) ?? null, amount: r.amount as string }));
         }
         return proposeBudgetLines(source, periods, query.changePercent);
+      });
+    }
+  );
+
+  fastify.get<{ Params: EntityParams }>(
+    '/entities/:entityId/budget-vs-actual/by-period',
+    { preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    async (request, reply) => {
+      const query = parseRequest(z.object({ budgetId: z.string().uuid() }), request.query ?? {}, 'query');
+      return refusing(reply, async () => {
+        const report = await budgetVsActualByPeriod(pg, request.params.entityId, query.budgetId);
+        return report ?? reply.code(404).send(refusal('budget_not_found', 'Budget not found'));
       });
     }
   );

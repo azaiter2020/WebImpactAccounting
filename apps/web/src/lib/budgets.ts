@@ -9,7 +9,7 @@
  */
 
 import { readApiError } from './api-error';
-import { typedAmount } from './amounts';
+import { amountString, scaledAmount, typedAmount } from './amounts';
 import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
@@ -84,6 +84,55 @@ export type BudgetVsActual = {
   expenses: Totals;
   result: Totals;
 };
+
+/** One period's figures: actual less budget for the variance. */
+export type PeriodCell = { budget: string; actual: string; variance: string };
+export type PeriodMeasure = keyof PeriodCell;
+/** The budget against actuals period by period over its fiscal year (GET …/budget-vs-actual/by-period). */
+export type BudgetByPeriod = {
+  budget: BudgetVsActual['budget'];
+  periods: Array<{ id: string; periodNumber: number; name: string | null; startDate: string; endDate: string }>;
+  lines: Array<BudgetDimensions & {
+    accountId: string; accountCode: string; accountName: string; accountNameAr: string | null; accountType: string; periods: PeriodCell[];
+  }>;
+  revenue: PeriodCell[];
+  expenses: PeriodCell[];
+  result: PeriodCell[];
+};
+
+export async function loadBudgetByPeriod(token: string | null, entityId: string, budgetId: string, fetcher: Fetch = fetch): Promise<BudgetByPeriod> {
+  const response = await fetcher(`${base(entityId)}/budget-vs-actual/by-period?budgetId=${encodeURIComponent(budgetId)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to compare the budget with actuals');
+  return response.json();
+}
+
+/** The year's figure of a row of period cells: the sum of its periods' measure. */
+export const yearOf = (cells: PeriodCell[], measure: PeriodMeasure): string =>
+  amountString(cells.reduce((sum, c) => sum + scaledAmount(c[measure]), BigInt(0)));
+
+/** The by-period view as a spreadsheet: one measure, a column per period and the year, revenue first, then the totals. */
+export function budgetByPeriodCsv(
+  c: BudgetByPeriod, measure: PeriodMeasure, label: (key: ComparisonCsvKey | 'bud.periodLabel' | 'bud.colYear' | `bud.measure.${PeriodMeasure}`, values?: Record<string, string | number>) => string, locale: string,
+): string {
+  const byDimension = c.lines.some((l) => dimensionLabel(l, locale));
+  const dims = (text: string) => (byDimension ? [text] : []);
+  // Every figure written the same way ('1500900000.0000' as 1500900000), the year with them.
+  const values = (cells: PeriodCell[]) => [...cells.map((x) => amountString(scaledAmount(x[measure]))), yearOf(cells, measure)];
+  const rows: string[][] = [
+    [c.budget.name, `${label('bud.version')} ${c.budget.version}`, c.budget.fiscalYearName ?? '', label(`bud.measure.${measure}`)],
+    [],
+    [label('rep.code'), label('bud.account'), ...dims(label('bud.dimension')), ...c.periods.map((p) => p.name || label('bud.periodLabel', { n: p.periodNumber })), label('bud.colYear')],
+  ];
+  for (const type of ['REVENUE', 'EXPENSE']) {
+    for (const l of c.lines.filter((x) => x.accountType === type)) {
+      rows.push([l.accountCode, locale === 'ar' && l.accountNameAr ? l.accountNameAr : l.accountName, ...dims(dimensionLabel(l, locale) || label('bud.wholeCompany')), ...values(l.periods)]);
+    }
+  }
+  for (const [key, cells] of [['bud.totalRevenue', c.revenue], ['bud.totalExpenses', c.expenses], ['bud.result', c.result]] as const) {
+    rows.push(['', label(key), ...dims(''), ...values(cells)]);
+  }
+  return toCsv(rows);
+}
 
 export async function listBudgets(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<Budget[]> {
   const response = await fetcher(`${base(entityId)}/budgets`, { headers: headers(token), cache: 'no-store' });

@@ -1186,3 +1186,8 @@ td .link-button { margin-top: 0; font-size: inherit; }
 .budget-periods input { width: 100%; min-width: 0; box-sizing: border-box; }
 .budget-by-period { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; white-space: nowrap; }
 .budget-line-total { display: block; padding: 8px 0; }
+
+/* Budget against actual by period: variances that help profit in green, the others in red (the sign says the same). */
+.budget-period-table td.amount-good { color: var(--success-700); }
+.budget-period-table td.amount-bad { color: var(--danger-700); }
+.budget-period-table th, .budget-period-table td { white-space: nowrap; }
