@@ -40,14 +40,15 @@ function monthsLater(date: string, months: number): string {
  * its life (or of its units). The asset as the charge functions see it:
  * cost is the book value at the impairment plus what depreciation had charged
  * then; depreciation before the impairment is left out of "charged so far".
- * Without an impairment the asset is returned as it is.
+ * A reversed impairment leaves the restart point in place. Never impaired
+ * (nothing rebased), the asset is returned as it is.
  */
 export function rebasedAsset(asset: DepreciableAsset): DepreciableAsset | null {
   const impairment = Money.orZero(asset.impairment);
-  if (!Money.isPositive(impairment)) return asset;
   const before = Money.orZero(asset.rebaseAccumulated);
   const months = asset.rebaseMonths ?? 0;
   const units = Money.orZero(asset.rebaseUnits);
+  if (!Money.isPositive(impairment) && months === 0 && Money.isZero(before) && Money.isZero(units)) return asset;
   const life = asset.usefulLifeMonths - months;
   if (asset.method !== 'UNITS_OF_PRODUCTION' && life <= 0) return null;
   if (asset.method === 'UNITS_OF_PRODUCTION' && asset.totalUnits != null && !Money.isPositive(Money.sub(asset.totalUnits, units))) return null;

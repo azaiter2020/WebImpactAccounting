@@ -60,6 +60,7 @@ export default function PhaseFourPage() {
   const [adding, setAdding] = useState(false);
   const [disposing, setDisposing] = useState<string | null>(null);
   const [impairing, setImpairing] = useState<string | null>(null);
+  const [reversing, setReversing] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [categories, setCategories] = useState<AssetCategory[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -270,7 +271,7 @@ export default function PhaseFourPage() {
                 onClose={() => setDisposing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
             )}
             {impairingAsset && entityId && (
-              <ImpairForm token={token} entityId={entityId} notify={notify}
+              <ImpairForm token={token} entityId={entityId} notify={notify} reversing={reversing} key={`${impairingAsset.id}-${reversing}`}
                 asset={{ id: impairingAsset.id, assetNumber: text(impairingAsset['asset_number']), name: text(impairingAsset.name), bookValue: text(impairingAsset['current_book_value']) }}
                 onClose={() => setImpairing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
             )}
@@ -351,8 +352,13 @@ export default function PhaseFourPage() {
                                   </button>
                               )}{' '}
                               {mayImpair && (status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && Number(a['current_book_value'] ?? 0) > 0 && (
-                                  <button className="button secondary" type="button" onClick={() => { setImpairing(a.id); setDisposing(null); setAdding(false); setMessage(null); }}>
+                                  <button className="button secondary" type="button" onClick={() => { setImpairing(a.id); setReversing(false); setDisposing(null); setAdding(false); setMessage(null); }}>
                                     {t('p4.imp.button')}
+                                  </button>
+                              )}{' '}
+                              {mayImpair && (status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && Number(a['accumulated_impairment'] ?? 0) > 0 && (
+                                  <button className="button secondary" type="button" onClick={() => { setImpairing(a.id); setReversing(true); setDisposing(null); setAdding(false); setMessage(null); }}>
+                                    {t('p4.rev.button')}
                                   </button>
                               )}
                             </td>

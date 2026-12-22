@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { Money } from '@impact-erp/domain';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { depreciationCharge, rebasedAsset, type DepreciableAsset } from './depreciation.js';
-import { impairmentAmount } from './asset-impairment.js';
+import { impairmentAmount, reversalAmount, unimpairedBookValue } from './asset-impairment.js';
 
 const charge = (asset: DepreciableAsset, runDate: string) => {
   const result = depreciationCharge(asset, runDate, 2);
@@ -53,6 +53,30 @@ describe('depreciation after an impairment', () => {
     };
     // 1000 at twice the straight-line rate of 12 months.
     expect(charge(declining, '2026-12-31')).toBe('166.6700');
+  });
+});
+
+describe('impairment reversal', () => {
+  it('writes back no more than the impairments standing, nor above the unimpaired book value', () => {
+    // Book 3000; 410 impaired; with no impairment the book value would be 3400.
+    expect(Money.toString(reversalAmount(3000, 410, 3400, { recoverableAmount: 5000 }) as Money)).toBe('400.0000');
+    expect(Money.toString(reversalAmount(3000, 410, 3400, { recoverableAmount: 3100 }) as Money)).toBe('100.0000');
+    expect(Money.toString(reversalAmount(3000, 50, 3400, { amount: 50 }) as Money)).toBe('50.0000');
+    expect(reversalAmount(3000, 410, 3400, { amount: 500 })).toMatchObject({ code: 'impairment_reversal_too_large', details: { most: '400.0000' } });
+    expect(reversalAmount(3000, 410, 3400, { recoverableAmount: 3000 })).toMatchObject({ code: 'impairment_reversal_not_above' });
+    expect(reversalAmount(3400, 10, 3400, { amount: 5 })).toMatchObject({ code: 'impairment_reversal_none' });
+  });
+
+  it('finds the unimpaired book value from the depreciation the asset would have had', () => {
+    const asset: DepreciableAsset = { method: 'STRAIGHT_LINE', cost: 3600, residual: 0, accumulated: 0, inServiceDate: '2026-11-01', usefulLifeMonths: 36 };
+    expect(Money.toString(unimpairedBookValue(asset, '2026-12-31', 2))).toBe('3400.0000');
+    expect(Money.toString(unimpairedBookValue(asset, null, 2))).toBe('3600.0000');
+  });
+
+  it('keeps depreciating from the restart point once the impairments are all reversed', () => {
+    // Nothing impaired any more, but rebased after two months at 200 charged: 3400 over 34 months.
+    expect(charge({ method: 'STRAIGHT_LINE', cost: 3600, residual: 0, accumulated: 200, inServiceDate: '2026-11-01', usefulLifeMonths: 36,
+      impairment: 0, rebaseAccumulated: 200, rebaseMonths: 2 }, '2027-01-31')).toBe('100.0000');
   });
 });
 
@@ -185,22 +209,45 @@ describe.skipIf(!integrationEnabled)('fixed asset impairments', () => {
     expect(reconciled.body.accumulated).toMatchObject({ register: '600.0000', ledgerBalance: '600.0000', otherEntriesTotal: '0.0000', unexplained: '0.0000' });
   });
 
+  it('writes back what the value has recovered, within the impairments and the unimpaired book value', async () => {
+    const reverse = (body: Record<string, unknown>) =>
+      call(app, 'POST', `/entities/${T.entityId}/assets/${assetId}/impairment-reversals`, { token, body: { idempotencyKey: randomUUID(), reason: 'Market recovered', ...body } });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/assets/${assetId}/impairment-reversals`, { token: accountantToken, body: { reversalDate: '2026-12-31', amount: 1, reason: 'x', idempotencyKey: randomUUID() } })).status).toBe(403);
+    // Book 3000; with no impairment, after two months' depreciation, it would be 3400: at most 400 of the 410 comes back.
+    expect((await reverse({ reversalDate: '2026-12-31', amount: 500 })).body).toMatchObject({ code: 'impairment_reversal_too_large', details: { most: '400.0000' } });
+    expect((await reverse({ reversalDate: '2026-12-31', recoverableAmount: 2900 })).body.code).toBe('impairment_reversal_not_above');
+    const back = await reverse({ reversalDate: '2026-12-31', recoverableAmount: 5000 });
+    expect(back.status).toBe(201);
+    expect(back.body).toMatchObject({ kind: 'REVERSAL', amount: '400.0000', book_value_before: '3000.0000', book_value_after: '3400.0000' });
+    expect(await journalLines(back.body.journal_id)).toEqual([
+      { code: '1590', debit: '400.0000', credit: '0.0000', source: 'ASSET_IMPAIRMENT_REVERSAL' },
+      { code: '6200', debit: '0.0000', credit: '400.0000', source: 'ASSET_IMPAIRMENT_REVERSAL' },
+    ]);
+    expect(await asset()).toMatchObject({ accumulated_impairment: '10.0000', current_book_value: '3400.0000' });
+    expect((await reverse({ reversalDate: '2026-12-31', amount: 5 })).body.code).toBe('impairment_reversal_none');
+
+    const schedule = await call(app, 'GET', `/entities/${T.entityId}/asset-schedule?fromDate=2026-11-01&toDate=2026-12-31`, { token });
+    expect(schedule.body.totals).toMatchObject({ impairment: '410.0000', reversal: '400.0000', depreciationClosing: '200.0000', netBookValueClosing: '3400.0000' });
+    const reconciled = await call(app, 'GET', `/entities/${T.entityId}/asset-reconciliation?asOfDate=2026-12-31`, { token });
+    expect(reconciled.body.accumulated).toMatchObject({ register: '200.0000', ledgerBalance: '200.0000', otherEntriesTotal: '0.0000', unexplained: '0.0000' });
+  });
+
   it('takes impairments off with the asset when it is disposed of, and impairs no disposed asset', async () => {
     const sold = await call(app, 'POST', `/entities/${T.entityId}/assets/${assetId}/disposal`, {
       token, body: { disposalDate: '2026-12-31', proceeds: 2900, proceedsAccountId: acc.bank },
     });
     expect(sold.status).toBe(201);
-    expect(sold.body).toMatchObject({ disposal_gain_loss: '-100.0000', disposal_accumulated_depreciation: '190.0000', disposal_accumulated_impairment: '410.0000' });
+    expect(sold.body).toMatchObject({ disposal_gain_loss: '-500.0000', disposal_accumulated_depreciation: '190.0000', disposal_accumulated_impairment: '10.0000' });
     expect(await journalLines(sold.body.disposal_journal_id)).toEqual([
-      { code: '1590', debit: '600.0000', credit: '0.0000', source: 'ASSET_DISPOSAL' },
+      { code: '1590', debit: '200.0000', credit: '0.0000', source: 'ASSET_DISPOSAL' },
       { code: '1000', debit: '2900.0000', credit: '0.0000', source: 'ASSET_DISPOSAL' },
       { code: '1500', debit: '0.0000', credit: '3600.0000', source: 'ASSET_DISPOSAL' },
-      { code: '7100', debit: '100.0000', credit: '0.0000', source: 'ASSET_DISPOSAL' },
+      { code: '7100', debit: '500.0000', credit: '0.0000', source: 'ASSET_DISPOSAL' },
     ]);
     const reconciled = await call(app, 'GET', `/entities/${T.entityId}/asset-reconciliation?asOfDate=2026-12-31`, { token });
     expect(reconciled.body.accumulated).toMatchObject({ register: '0.0000', ledgerBalance: '0.0000', unexplained: '0.0000' });
     const schedule = await call(app, 'GET', `/entities/${T.entityId}/asset-schedule?fromDate=2026-11-01&toDate=2026-12-31`, { token });
-    expect(schedule.body.totals).toMatchObject({ depreciationDisposals: '600.0000', depreciationClosing: '0.0000', netBookValueClosing: '0.0000' });
+    expect(schedule.body.totals).toMatchObject({ depreciationDisposals: '200.0000', depreciationClosing: '0.0000', netBookValueClosing: '0.0000' });
     expect((await impair({ impairmentDate: '2026-12-31', amount: 10 })).body.code).toBe('asset_disposed');
   });
 });

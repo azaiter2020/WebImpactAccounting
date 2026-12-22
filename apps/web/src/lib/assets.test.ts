@@ -91,6 +91,14 @@ describe('impairment', () => {
     expect(impairmentRequest(form({ impairmentDate: '' }), '3500', 'k')).toEqual({ problem: 'date' });
   });
 
+  it('writes back up to a recoverable amount above the book value', () => {
+    expect(impairmentPreview('3000', form({ value: '3400' }), true)).toBe(400);
+    expect(impairmentRequest(form({ value: '3400' }), '3000', 'k', true)).toEqual({ body: { reversalDate: '2026-12-31', recoverableAmount: '3400', reason: 'Market fell', idempotencyKey: 'k' } });
+    expect(impairmentRequest(form({ value: '2900' }), '3000', 'k', true)).toEqual({ problem: 'notAbove' });
+    // An amount above the book value is fine to ask for: the API says how much can come back.
+    expect(impairmentRequest(form({ by: 'amount', value: '5000' }), '3000', 'k', true)).toMatchObject({ body: { amount: '5000' } });
+  });
+
   it('posts to the asset and sets the category account', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'i1', amount: '350.0000' }), { status: 201 }));
     await impairAsset('t', 'ent', 'a1', { amount: '350' }, fetcher);
@@ -103,7 +111,7 @@ describe('impairment', () => {
 
 describe('asset movement schedule', () => {
   const f = (over: Partial<ScheduleFigures> = {}): ScheduleFigures => ({
-    costOpening: '0', additions: '0', costDisposals: '0', costClosing: '0', depreciationOpening: '0', charge: '0', impairment: '0',
+    costOpening: '0', additions: '0', costDisposals: '0', costClosing: '0', depreciationOpening: '0', charge: '0', impairment: '0', reversal: '0',
     depreciationDisposals: '0', depreciationClosing: '0', netBookValueOpening: '0', netBookValueClosing: '0', ...over,
   });
   const schedule: AssetSchedule = {

@@ -75,7 +75,7 @@ const SIDES = {
                  JOIN fixed_asset f ON f.id = l.asset_id JOIN asset_category c ON c.id = f.category_id
                  WHERE r.legal_entity_id = $1 AND r.status = 'POSTED' AND r.run_date <= $2::date
                  UNION ALL
-                 SELECT c.accumulated_depreciation_account_id, i.amount
+                 SELECT c.accumulated_depreciation_account_id, CASE WHEN i.kind = 'REVERSAL' THEN -i.amount ELSE i.amount END
                  FROM asset_impairment i JOIN fixed_asset f ON f.id = i.asset_id JOIN asset_category c ON c.id = f.category_id
                  WHERE i.legal_entity_id = $1 AND i.impairment_date <= $2::date
                  UNION ALL
@@ -83,7 +83,7 @@ const SIDES = {
                  FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
                  WHERE f.legal_entity_id = $1 AND f.disposal_date <= $2::date
                ) charged GROUP BY account_id`,
-    sources: ['DEPRECIATION', 'ASSET_IMPAIRMENT', 'ASSET_DISPOSAL'],
+    sources: ['DEPRECIATION', 'ASSET_IMPAIRMENT', 'ASSET_IMPAIRMENT_REVERSAL', 'ASSET_DISPOSAL'],
     sign: -1,
   },
 } as const;

@@ -201,31 +201,43 @@ export async function disposeAsset(
 export type ImpairmentForm = { impairmentDate: string; by: 'recoverable' | 'amount'; value: string; reason: string };
 
 export type Impairment = {
-  id: string; asset_id: string; impairment_date: string; amount: string; book_value_before: string; book_value_after: string;
+  id: string; asset_id: string;
+  /** IMPAIRMENT writes the asset down; REVERSAL writes some of that back. */
+  kind?: 'IMPAIRMENT' | 'REVERSAL'; impairment_date: string; amount: string; book_value_before: string; book_value_after: string;
   reason: string; journal_id: string | null; journal_number: string | null; created_by: string; created_by_email: string | null; created_at: string;
 };
 
 export type ImpairmentProblem = 'date' | 'value' | 'notBelow' | 'reason';
 
-/** The write-down the form would make (book value less the recoverable amount, or the amount), or null while it is not a number. */
-export function impairmentPreview(bookValue: string | number, form: ImpairmentForm): number | null {
+/**
+ * The write-down the form would make (book value less the recoverable amount,
+ * or the amount), or for a reversal the write-back before the API's limits
+ * (recoverable amount less book value); null while it is not a number.
+ */
+export function impairmentPreview(bookValue: string | number, form: ImpairmentForm, reversal = false): number | null {
   if (form.value.trim() === '') return null;
   const value = Number(form.value);
   if (!Number.isFinite(value) || value < 0) return null;
   const book = Math.round(Number(bookValue) * 10000);
-  return form.by === 'recoverable' ? (book - Math.round(value * 10000)) / 10000 : value;
+  if (form.by === 'amount') return value;
+  const difference = (book - Math.round(value * 10000)) / 10000;
+  return reversal ? -difference : difference;
 }
 
 /** The impairment to send, or the first problem. Book value checks are the API's too. */
-export function impairmentRequest(form: ImpairmentForm, bookValue: string | number, idempotencyKey: string): { body: Record<string, unknown> } | { problem: ImpairmentProblem } {
+export function impairmentRequest(
+  form: ImpairmentForm, bookValue: string | number, idempotencyKey: string, reversal = false
+): { body: Record<string, unknown> } | { problem: ImpairmentProblem | 'notAbove' } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.impairmentDate)) return { problem: 'date' };
-  const writeDown = impairmentPreview(bookValue, form);
-  if (writeDown === null) return { problem: 'value' };
-  if (writeDown <= 0 || writeDown > Number(bookValue)) return { problem: form.by === 'recoverable' ? 'notBelow' : 'value' };
+  const change = impairmentPreview(bookValue, form, reversal);
+  if (change === null) return { problem: 'value' };
+  if (change <= 0 || (!reversal && change > Number(bookValue))) {
+    return { problem: form.by === 'recoverable' ? (reversal ? 'notAbove' : 'notBelow') : 'value' };
+  }
   if (!form.reason.trim()) return { problem: 'reason' };
   return {
     body: {
-      impairmentDate: form.impairmentDate,
+      [reversal ? 'reversalDate' : 'impairmentDate']: form.impairmentDate,
       ...(form.by === 'recoverable' ? { recoverableAmount: typedAmount(form.value) } : { amount: typedAmount(form.value) }),
       reason: form.reason.trim(),
       idempotencyKey,
@@ -243,6 +255,17 @@ export async function impairAsset(
   return response.json();
 }
 
+/** Writing back some of an asset's impairment; the API keeps it within what IAS 36 allows. */
+export async function reverseImpairment(
+  token: string | null, entityId: string, assetId: string, body: Record<string, unknown>, fetcher: Fetch = fetch
+): Promise<Impairment> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/impairment-reversals`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to reverse the impairment');
+  return response.json();
+}
+
 export async function listImpairments(token: string | null, entityId: string, assetId: string, fetcher: Fetch = fetch): Promise<Impairment[]> {
   const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/impairments`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the impairments');
@@ -252,7 +275,7 @@ export async function listImpairments(token: string | null, entityId: string, as
 // ---------- Movement schedule (GET /entities/:entityId/asset-schedule) ----------
 
 export type ScheduleFigures = Record<
-  'costOpening' | 'additions' | 'costDisposals' | 'costClosing' | 'depreciationOpening' | 'charge' | 'impairment' | 'depreciationDisposals'
+  'costOpening' | 'additions' | 'costDisposals' | 'costClosing' | 'depreciationOpening' | 'charge' | 'impairment' | 'reversal' | 'depreciationDisposals'
   | 'depreciationClosing' | 'netBookValueOpening' | 'netBookValueClosing', string>;
 export type ScheduleAsset = ScheduleFigures & { assetId: string; assetNumber: string; name: string; acquisitionDate: string; disposalDate: string | null };
 export type ScheduleCategory = ScheduleFigures & { categoryId: string; code: string; name: string; assets: ScheduleAsset[] };
@@ -269,6 +292,7 @@ export const SCHEDULE_ROWS = [
   ['p4.sch.atStart', 'depreciationOpening'],
   ['p4.sch.charge', 'charge'],
   ['p4.sch.impairment', 'impairment'],
+  ['p4.sch.reversal', 'reversal'],
   ['p4.sch.disposals', 'depreciationDisposals'],
   ['p4.sch.atEnd', 'depreciationClosing'],
   ['p4.sch.carrying', null],

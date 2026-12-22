@@ -7,7 +7,7 @@ import { errorText } from '../lib/api-error';
 import {
   CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, DISPOSAL_ACCOUNT_TYPES, assetSideState, blankCategory, categoryRequest, createCategory,
   disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount, setCategoryImpairmentAccount, SCHEDULE_ROWS,
-  impairAsset, impairmentPreview, impairmentRequest, listImpairments, type Impairment, type ImpairmentForm, assetScheduleCsv, loadAssetSchedule,
+  impairAsset, impairmentPreview, impairmentRequest, listImpairments, reverseImpairment, type Impairment, type ImpairmentForm, assetScheduleCsv, loadAssetSchedule,
   type AssetSchedule, type ScheduleFigures,
   type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm, type DisposalForm,
 } from '../lib/assets';
@@ -339,9 +339,14 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `imp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-/** Writing one asset down to its recoverable amount (or by an amount), with why; shows the book value after. */
-export function ImpairForm({ token, entityId, asset, notify, onDone, onClose }: {
+/**
+ * Writing one asset down to its recoverable amount (or by an amount), with
+ * why; shows the book value after. With `reversing`, writing some of its
+ * impairment back up when the value has recovered (the API caps it).
+ */
+export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, reversing = false }: {
   token: string | null; entityId: string; asset: DisposableAsset; notify: Notify; onDone: () => Promise<void>; onClose: () => void;
+  reversing?: boolean;
 }) {
   const [form, setForm] = useState<ImpairmentForm>({ impairmentDate: today(), by: 'recoverable', value: '', reason: '' });
   const [problem, setProblem] = useState('');
@@ -350,21 +355,21 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose }: 
   const [key] = useState(newKey);
   const { t } = useLocale();
   const set = (change: Partial<ImpairmentForm>) => setForm((f) => ({ ...f, ...change }));
-  const writeDown = impairmentPreview(asset.bookValue, form);
+  const change = impairmentPreview(asset.bookValue, form, reversing);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const request = impairmentRequest(form, asset.bookValue, key);
+    const request = impairmentRequest(form, asset.bookValue, key, reversing);
     if ('problem' in request) { setProblem(t(`p4.imp.problem.${request.problem}`)); return; }
     setProblem('');
     setBusy(true);
     try {
-      const done = await impairAsset(token, entityId, asset.id, request.body);
-      notify(t('p4.imp.done', { number: asset.assetNumber, amount: formatAmount(done.amount), after: formatAmount(done.book_value_after) }), true);
+      const done = await (reversing ? reverseImpairment : impairAsset)(token, entityId, asset.id, request.body);
+      notify(t(reversing ? 'p4.rev.done' : 'p4.imp.done', { number: asset.assetNumber, amount: formatAmount(done.amount), after: formatAmount(done.book_value_after) }), true);
       onClose();
       await onDone();
     } catch (e) {
-      setProblem(errorText(e, t, t('p4.imp.failed')));
+      setProblem(errorText(e, t, t(reversing ? 'p4.rev.failed' : 'p4.imp.failed')));
     } finally {
       setBusy(false);
     }
@@ -372,27 +377,29 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose }: 
 
   return (
     <section className="panel">
-      <h2>{t('p4.imp.title', { number: asset.assetNumber, name: asset.name })}</h2>
+      <h2>{t(reversing ? 'p4.rev.title' : 'p4.imp.title', { number: asset.assetNumber, name: asset.name })}</h2>
       <form className="form" onSubmit={(e) => void save(e)} noValidate>
-        <p className="muted full-line">{t('p4.imp.intro', { amount: formatAmount(asset.bookValue) })}</p>
+        <p className="muted full-line">{t(reversing ? 'p4.rev.intro' : 'p4.imp.intro', { amount: formatAmount(asset.bookValue) })}</p>
         <div className="field"><label htmlFor="imp-date">{t('p4.imp.date')}</label><input id="imp-date" type="date" value={form.impairmentDate} onChange={(e) => set({ impairmentDate: e.target.value })} autoFocus /></div>
         <div className="field">
           <label htmlFor="imp-by">{t('p4.imp.by')}</label>
           <select id="imp-by" value={form.by} onChange={(e) => set({ by: e.target.value as ImpairmentForm['by'] })}>
             <option value="recoverable">{t('p4.imp.byRecoverable')}</option>
-            <option value="amount">{t('p4.imp.byAmount')}</option>
+            <option value="amount">{t(reversing ? 'p4.rev.byAmount' : 'p4.imp.byAmount')}</option>
           </select>
         </div>
-        <div className="field"><label htmlFor="imp-value">{form.by === 'recoverable' ? t('p4.imp.recoverable') : t('p4.imp.amount')}</label><input id="imp-value" type="number" min="0" step="0.01" value={form.value} onChange={(e) => set({ value: e.target.value })} /></div>
+        <div className="field"><label htmlFor="imp-value">{form.by === 'recoverable' ? t('p4.imp.recoverable') : t(reversing ? 'p4.rev.amount' : 'p4.imp.amount')}</label><input id="imp-value" type="number" min="0" step="0.01" value={form.value} onChange={(e) => set({ value: e.target.value })} /></div>
         <div className="field full-line"><label htmlFor="imp-reason">{t('p4.imp.reason')}</label><textarea id="imp-reason" rows={2} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} /></div>
-        {writeDown !== null && writeDown > 0 && writeDown <= Number(asset.bookValue) && (
+        {change !== null && change > 0 && (reversing || change <= Number(asset.bookValue)) && (
           <p className="full-line">
-            <span className="state tone-warning">{t('p4.imp.preview', { amount: formatAmount(writeDown), after: formatAmount(Number(asset.bookValue) - writeDown) })}</span>
+            <span className={`state ${reversing ? 'tone-success' : 'tone-warning'}`}>
+              {t(reversing ? 'p4.rev.preview' : 'p4.imp.preview', { amount: formatAmount(change), after: formatAmount(Number(asset.bookValue) + (reversing ? change : -change)) })}
+            </span>
           </p>
         )}
         {problem && <p className="error full-line" role="alert">{problem}</p>}
         <div className="actions">
-          <button className="button" type="submit" disabled={busy}>{t('p4.imp.save')}</button>
+          <button className="button" type="submit" disabled={busy}>{t(reversing ? 'p4.rev.save' : 'p4.imp.save')}</button>
           <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
         </div>
       </form>
@@ -425,7 +432,7 @@ export function ImpairmentsList({ token, entityId, assetId, version }: { token: 
             {rows.map((r) => (
               <tr key={r.id}>
                 <td className="nowrap">{r.impairment_date}</td>
-                <td className="number">{formatAmount(r.amount)}</td>
+                <td className="number">{r.kind === 'REVERSAL' ? <span className="state tone-success">{t('p4.rev.badge', { amount: formatAmount(r.amount) })}</span> : formatAmount(r.amount)}</td>
                 <td className="number">{formatAmount(r.book_value_after)}</td>
                 <td>{r.reason}</td>
                 <td className="nowrap">{r.journal_number ?? ''}</td>
