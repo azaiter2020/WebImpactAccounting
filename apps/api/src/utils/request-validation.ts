@@ -65,6 +65,7 @@ export const OWN_MESSAGES: Record<string, { code: string }> = {
   'A permission is written module.action': { code: 'validation_permission_name' },
   'A contract cannot end before it starts': { code: 'validation_contract_dates' },
   'A receipt needs its unit cost': { code: 'validation_receipt_unit_cost' },
+  'A write-down needs the net realisable value of each unit': { code: 'validation_write_down_value' },
   'A transfer needs another warehouse to go to': { code: 'validation_transfer_warehouse' },
   'An asset cannot be in service before it is acquired': { code: 'validation_asset_in_service' },
   'Give both the reference type and its id, or neither': { code: 'validation_reference_pair' },

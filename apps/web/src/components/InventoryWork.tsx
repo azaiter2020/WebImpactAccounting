@@ -288,12 +288,12 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
             </div>
           )}
           <div className="field">
-            <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : t('stk.mv.quantity')}</label>
+            <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : form.movementType === 'WRITE_DOWN' ? t('stk.mv.onHand') : t('stk.mv.quantity')}</label>
             <input id="mv-quantity" type="number" min="0" step="any" inputMode="decimal" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} />
           </div>
           {cost !== 'none' && (
             <div className="field">
-              <label htmlFor="mv-cost">{cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
+              <label htmlFor="mv-cost">{form.movementType === 'WRITE_DOWN' ? t('stk.mv.realisableValue') : cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
               <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
             </div>
           )}

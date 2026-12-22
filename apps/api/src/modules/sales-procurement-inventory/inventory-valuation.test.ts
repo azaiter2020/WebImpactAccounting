@@ -59,6 +59,14 @@ describe('moving weighted average', () => {
       .toEqual({ quantityChange: '-3.000000', valueChange: '-10.0000' });
   });
 
+  it('writes all the stock down to its net realisable value, never up, and never a stale quantity', () => {
+    const stock = { quantity: '10', value: '50' };
+    expect(valueMovement(stock, { kind: 'WRITE_DOWN', quantity: 10, unitValue: 3 })).toEqual({ quantityChange: '0.000000', valueChange: '-20.0000' });
+    expect(valueMovement(stock, { kind: 'WRITE_DOWN', quantity: 10, unitValue: 5 })).toMatchObject({ code: 'write_down_not_below_cost', details: { average: '5.0000' } });
+    expect(valueMovement(stock, { kind: 'WRITE_DOWN', quantity: 9, unitValue: 3 })).toMatchObject({ status: 409, code: 'write_down_quantity_changed', details: { onHand: '10.000000' } });
+    expect(valueMovement({ quantity: '0', value: '0' }, { kind: 'WRITE_DOWN', quantity: 0, unitValue: 1 })).toMatchObject({ code: 'write_down_quantity_changed' });
+  });
+
   it('shows the unit cost a movement went at', () => {
     expect(movementUnitCost({ quantityChange: '-7.000000', valueChange: '-84.0000' })).toBe('12.0000');
     expect(movementUnitCost({ quantityChange: '0.000000', valueChange: '0.0000' })).toBe('0.0000');

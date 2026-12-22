@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
   type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver, returnOrderLine, type OrderLineToReturn,
-  returnToSupplier, type ReturnableReceipt, listReturnableReceipts,
+  returnToSupplier, type ReturnableReceipt, listReturnableReceipts, unitCostField,
 } from './inventory';
 import { loadStockValuation, quantityText, stockValuationCsv, type StockValuation } from './inventory';
 
@@ -98,6 +98,13 @@ describe('recording a movement', () => {
     expect(movementRequest(filled, 'k')).toMatchObject({ body: { movementType: 'RETURN', quantity: '2', referenceType: 'sales_order_line', referenceId: 'r1' } });
     expect(movementRequest(filled, 'k')).not.toHaveProperty('body.unitCost');
     expect(returnOrderLine(filled, null).orderLineId).toBe('');
+  });
+
+  it('writes stock down only with the net realisable value of each unit', () => {
+    expect(unitCostField({ movementType: 'WRITE_DOWN', direction: 'INCREASE' })).toBe('required');
+    expect(movementRequest(form({ movementType: 'WRITE_DOWN', unitCost: '' }), 'k')).toEqual({ problem: 'realisableValue' });
+    expect(movementRequest(form({ movementType: 'WRITE_DOWN', quantity: '10', unitCost: '3' }), 'k'))
+      .toMatchObject({ body: { movementType: 'WRITE_DOWN', quantity: '10', unitCost: '3' } });
   });
 
   it('fills a return to the supplier from the goods receipt, needs that receipt, and sends no cost', async () => {

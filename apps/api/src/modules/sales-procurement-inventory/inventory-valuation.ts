@@ -30,7 +30,13 @@ export type MovementInput =
    * up that value unless it would then hold nothing (it gives up all it holds) or no value for what is left
    * (it gives up the average); the difference from `value` is a price variance.
    */
-  | { kind: 'SUPPLIER_RETURN'; quantity: MoneyInput; value: MoneyInput };
+  | { kind: 'SUPPLIER_RETURN'; quantity: MoneyInput; value: MoneyInput }
+  /**
+   * Stock written down to its net realisable value (IAS 2.28-33): all of it in
+   * the warehouse (`quantity` must be what is on hand), now worth `unitValue`
+   * each; no quantity changes. Only ever down.
+   */
+  | { kind: 'WRITE_DOWN'; quantity: MoneyInput; unitValue: MoneyInput };
 
 /** What a movement does to the warehouse it is recorded against (a transfer: the warehouse it leaves). */
 export type Valuation =
@@ -88,6 +94,23 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
       return movement.direction === 'INCREASE'
         ? into(stock, movement.quantity, movement.unitCost)
         : out(stock, movement.quantity);
+    case 'WRITE_DOWN': {
+      if (!Money.eq(Money.round(movement.quantity, QUANTITY_SCALE), Money.round(stock.quantity, QUANTITY_SCALE)) || !Money.isPositive(stock.quantity)) {
+        return {
+          refusal: `${qty(stock.quantity)} is on hand, not ${qty(movement.quantity)}: write down what is there`, status: 409,
+          code: 'write_down_quantity_changed', details: { onHand: qty(stock.quantity), quantity: qty(movement.quantity) },
+        };
+      }
+      const worth = Money.round(Money.mul(movement.quantity, movement.unitValue));
+      if (!Money.gt(stock.value, worth)) {
+        const average = Money.toString(Money.div(stock.value, stock.quantity));
+        return {
+          refusal: `${Money.toString(movement.unitValue)} each is not below the average cost ${average}: there is nothing to write down`, status: 400,
+          code: 'write_down_not_below_cost', details: { average, value: Money.toString(movement.unitValue) },
+        };
+      }
+      return { quantityChange: qty(0), valueChange: money(Money.sub(worth, stock.value)) };
+    }
     case 'COUNT': {
       const difference = Money.sub(movement.counted, stock.quantity);
       if (Money.isZero(difference)) return { quantityChange: qty(0), valueChange: money(0) };

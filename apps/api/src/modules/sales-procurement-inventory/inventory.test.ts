@@ -455,5 +455,29 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(listed[0]).toMatchObject({ movement_type: 'RETURN', order_number: 'SO-BOLT' });
     expect(await reconcile('2026-12-28')).toMatchObject({ unexplained: '0.0000' });
   });
+  it('writes stock down to its net realisable value: to cost of sales, the quantity kept, later issues at the lower cost', async () => {
+    const washer = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'GASKET', name: 'Gasket', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
+    });
+    expect(washer.status).toBe(201);
+    const moveWasher = (body: Record<string, unknown>) => move({ itemId: washer.body.id, warehouseId: branch, ...body });
+    expect((await moveWasher({ movementType: 'RECEIPT', movementDate: '2026-12-29', quantity: 10, unitCost: 5 })).status).toBe(201);
+    expect((await moveWasher({ movementType: 'WRITE_DOWN', movementDate: '2026-12-30', quantity: 10 })).body.code).toBe('validation_write_down_value');
+    expect((await moveWasher({ movementType: 'WRITE_DOWN', movementDate: '2026-12-30', quantity: 9, unitCost: 3 })).body)
+      .toMatchObject({ code: 'write_down_quantity_changed', details: { onHand: '10.000000' } });
+    expect((await moveWasher({ movementType: 'WRITE_DOWN', movementDate: '2026-12-30', quantity: 10, unitCost: 6 })).body.code).toBe('write_down_not_below_cost');
+
+    const down = await moveWasher({ movementType: 'WRITE_DOWN', movementDate: '2026-12-30', quantity: 10, unitCost: 3 });
+    expect(down.status).toBe(201);
+    expect(down.body).toMatchObject({ unit_cost: '3.0000', quantity_change: '0.000000', value_change: '-20.0000' });
+    expect(await journalLines(down.body.journal_id)).toEqual([
+      { code: '5000', debit: '20.0000', credit: '0.0000', currency: 'USD' },
+      { code: '1300', debit: '0.0000', credit: '20.0000', currency: 'USD' },
+    ]);
+    const issued = await moveWasher({ movementType: 'ISSUE', movementDate: '2026-12-31', quantity: 2 });
+    expect(issued.status).toBe(201);
+    expect(issued.body).toMatchObject({ unit_cost: '3.0000', value_change: '-6.0000' });
+    expect(await reconcile('2026-12-31')).toMatchObject({ unexplained: '0.0000' });
+  });
 });
 

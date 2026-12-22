@@ -155,7 +155,7 @@ export type StockRow = {
   quantity: string; value: string; average_cost: string;
 };
 
-export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN'] as const;
+export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN', 'WRITE_DOWN'] as const;
 /** Movements production orders make (recorded on /manufacturing, listed here). */
 export const PRODUCTION_MOVEMENTS = ['PRODUCTION_ISSUE', 'PRODUCTION_RETURN', 'PRODUCTION_RECEIPT'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
@@ -227,12 +227,12 @@ export type MovementForm = {
 
 /** Whether the form asks for a unit cost, and whether it must be given. */
 export function unitCostField(form: Pick<MovementForm, 'movementType' | 'direction'>): 'required' | 'optional' | 'none' {
-  if (form.movementType === 'RECEIPT') return 'required';
+  if (form.movementType === 'RECEIPT' || form.movementType === 'WRITE_DOWN') return 'required';
   if (form.movementType === 'COUNT' || (form.movementType === 'ADJUSTMENT' && form.direction === 'INCREASE')) return 'optional';
   return 'none';
 }
 
-export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'returnLine' | 'receipt';
+export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'realisableValue' | 'returnLine' | 'receipt';
 
 const decimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
 
@@ -253,7 +253,9 @@ export function movementRequest(form: MovementForm, idempotencyKey: string):
   if (!decimal(form.quantity) || (form.movementType !== 'COUNT' && Number(form.quantity) <= 0)) return { problem: 'quantity' };
   const cost = unitCostField(form);
   const costGiven = form.unitCost.trim() !== '';
-  if ((cost === 'required' && !costGiven) || (costGiven && cost !== 'none' && !decimal(form.unitCost))) return { problem: 'unitCost' };
+  if ((cost === 'required' && !costGiven) || (costGiven && cost !== 'none' && !decimal(form.unitCost))) {
+    return { problem: form.movementType === 'WRITE_DOWN' ? 'realisableValue' : 'unitCost' };
+  }
   return {
     body: {
       movementType: form.movementType,
