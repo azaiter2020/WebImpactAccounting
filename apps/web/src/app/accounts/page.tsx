@@ -96,7 +96,7 @@ export default function AccountsPage() {
       link.click();
       globalThis.URL.revokeObjectURL(url);
     } catch (e) {
-      setError(errorText(e, t, 'Unable to export the chart of accounts'));
+      setError(errorText(e, t, t('fail.exportTheChartOfAccounts')));
     } finally {
       setBusy(false);
     }
@@ -107,7 +107,7 @@ export default function AccountsPage() {
     try {
       setAccounts(await listAccounts(token, entityId));
     } catch (e) {
-      setError(errorText(e, t, 'Unable to load the chart of accounts'));
+      setError(errorText(e, t, t('fail.loadTheChartOfAccounts')));
     }
   }, [token, entityId, t]);
 
@@ -149,7 +149,7 @@ export default function AccountsPage() {
       setCreating(null);
       await load();
     } catch (e) {
-      setError(errorText(e, t, 'Unable to create the account'));
+      setError(errorText(e, t, t('fail.createTheAccount')));
     } finally {
       setBusy(false);
     }
@@ -169,7 +169,7 @@ export default function AccountsPage() {
       setEditing(null);
       await load();
     } catch (e) {
-      setError(errorText(e, t, 'Unable to save the account'));
+      setError(errorText(e, t, t('fail.saveTheAccount')));
     } finally {
       setBusy(false);
     }

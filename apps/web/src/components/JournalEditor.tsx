@@ -68,7 +68,7 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
     let current = true;
     suggestRate(token, form.currency, currency, form.accountingDate).then(
       (found) => { if (current) setSuggested(found); },
-      (e: unknown) => { if (current) { setSuggested(null); setRateError(errorText(e, t, 'Unable to load the exchange rates')); } },
+      (e: unknown) => { if (current) { setSuggested(null); setRateError(errorText(e, t, t('fail.loadTheExchangeRates'))); } },
     );
     return () => { current = false; };
   }, [token, foreign, form.currency, form.accountingDate, currency, t]);

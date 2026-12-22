@@ -15,6 +15,10 @@ describe('API errors', () => {
     expect(e.details).toEqual({ limit: 20 });
     expect((await readApiError(reply(400, { error: 'Bad', issues: [{ message: 'Name is required' }] }), 'fallback')).message).toBe('Name is required');
     expect((await readApiError(reply(502, 'Bad gateway'), 'Unable to save')).message).toBe('Unable to save');
+    // A reply with no words of its own, or no reply at all: the screen's fallback, in the user's language.
+    expect(errorText(await readApiError(reply(502, 'Bad gateway'), 'Unable to save'), ar, translate('ar', 'fail.saveTheJournal'))).toBe('تعذّر حفظ القيد');
+    expect(errorText(new TypeError('Failed to fetch'), ar, translate('ar', 'fail.loadTheJournals'))).toBe('تعذّر تحميل القيود');
+    expect(errorText(new Error('Choose a customer'), ar, 'f')).toBe('Choose a customer');
   });
 
   it('shows a coded validation issue in the user language, and a schema message as it is', async () => {

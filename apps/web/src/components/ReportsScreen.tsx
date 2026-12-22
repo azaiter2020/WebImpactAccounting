@@ -34,7 +34,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
     let current = true;
     fetchAccountLines(token, entityId, accountId, options).then(
       (loaded) => { if (current) setData(loaded); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the account lines')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheAccountLines'))); },
     );
     return () => { current = false; };
   }, [token, entityId, accountId, options, t]);
@@ -45,7 +45,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
       const next = await fetchAccountLines(token, entityId, accountId, options, data.lines.length);
       setData({ ...next, lines: [...data.lines, ...next.lines] });
     } catch (e) {
-      setError(errorText(e, t, 'Unable to load more lines'));
+      setError(errorText(e, t, t('fail.loadMoreLines')));
     }
   }
 

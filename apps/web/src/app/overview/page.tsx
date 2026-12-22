@@ -34,7 +34,7 @@ function useLoad<T>(run: (() => Promise<T>) | null, deps: readonly unknown[]): L
     setState({ data: null, error: '', loading: true });
     run().then(
       (data) => { if (current) setState({ data, error: '', loading: false }); },
-      (e: unknown) => { if (current) setState({ data: null, error: errorText(e, t, 'Unable to load'), loading: false }); },
+      (e: unknown) => { if (current) setState({ data: null, error: errorText(e, t, t('fail.load')), loading: false }); },
     );
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

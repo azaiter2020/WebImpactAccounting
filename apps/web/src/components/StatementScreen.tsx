@@ -64,7 +64,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
     setError('');
     getPartyStatement(token, entityId, side, partyId, range).then(
       (s) => { if (current) setStatement(s); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the statement')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheStatement'))); },
     );
     return () => { current = false; };
   }, [token, entityId, side, partyId, range, t]);

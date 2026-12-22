@@ -44,7 +44,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
     let current = true;
     listRefunds(token, entityId, kind, source.id).then(
       (list) => { if (current) setRefunds(list); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the refunds')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheRefunds'))); },
     );
     return () => { current = false; };
   }, [token, entityId, kind, source.id, reloads, t]);
@@ -79,7 +79,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
       setReloads((n) => n + 1);
       await onRefunded();
     } catch (e) {
-      setError(errorText(e, t, 'Unable to record the refund'));
+      setError(errorText(e, t, t('fail.recordTheRefund')));
     } finally {
       setBusy(false);
     }

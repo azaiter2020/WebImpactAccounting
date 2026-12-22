@@ -39,7 +39,7 @@ export function ApplyCreditsPanel({ kind, token, entityId, invoice, onApplied }:
     let current = true;
     listAvailableCredits(token, entityId, kind, invoice.id).then(
       (list) => { if (current) setCredits(list); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the credits')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheCredits'))); },
     );
     return () => { current = false; };
   }, [token, entityId, kind, invoice.id, reloads, t]);
@@ -67,7 +67,7 @@ export function ApplyCreditsPanel({ kind, token, entityId, invoice, onApplied }:
       setReloads((n) => n + 1);
       await onApplied();
     } catch (e) {
-      setError(errorText(e, t, 'Unable to apply the credit'));
+      setError(errorText(e, t, t('fail.applyTheCredit')));
     } finally {
       setBusy(false);
     }

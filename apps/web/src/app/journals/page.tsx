@@ -70,7 +70,7 @@ export default function JournalsPage() {
     let current = true;
     listJournals(token, entityId, filter).then(
       (page) => { if (current) { setJournals(page.journals); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the journals')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheJournals'))); },
     );
     return () => { current = false; };
   }, [entityId, token, filter, t]);
@@ -82,7 +82,7 @@ export default function JournalsPage() {
     let current = true;
     getJournal(token, id).then(
       (journal) => { if (current) setSelected(journal); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the journal')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheJournal'))); },
     );
     return () => { current = false; };
   }, [entityId, token, t]);
@@ -117,7 +117,7 @@ export default function JournalsPage() {
       setJournals((list) => [...(list ?? []), ...page.journals.filter((j) => !list?.some((k) => k.id === j.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(errorText(e, t, 'Unable to load the journals'));
+      setError(errorText(e, t, t('fail.loadTheJournals')));
     } finally {
       setBusy(false);
     }
@@ -132,7 +132,7 @@ export default function JournalsPage() {
       addressJournal(id);
       globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
     } catch (e) {
-      setError(errorText(e, t, 'Unable to load the journal'));
+      setError(errorText(e, t, t('fail.loadTheJournal')));
     }
   }
 
@@ -140,7 +140,7 @@ export default function JournalsPage() {
     setImporting(false);
     const numbers = result.journals.map((j) => j.journal?.number).filter(Boolean).join(', ');
     setNotice(t(result.existed ? 'jimp.savedBefore' : result.journals.length === 1 ? 'jimp.savedOne' : 'jimp.savedMany', { n: result.journals.length, numbers }));
-    try { await reloadList(); } catch (e) { setError(errorText(e, t, 'Unable to load the journals')); }
+    try { await reloadList(); } catch (e) { setError(errorText(e, t, t('fail.loadTheJournals'))); }
   }
 
   function close() {
@@ -160,7 +160,7 @@ export default function JournalsPage() {
       setCurrency(entity.baseCurrency);
       return entity.baseCurrency;
     } catch (e) {
-      setError(errorText(e, t, 'Unable to load the accounts'));
+      setError(errorText(e, t, t('fail.loadTheAccounts')));
       return null;
     }
   }
@@ -196,7 +196,7 @@ export default function JournalsPage() {
       addressJournal(saved.id);
       await reloadList();
     } catch (e) {
-      setError(errorText(e, t, 'Unable to save the journal'));
+      setError(errorText(e, t, t('fail.saveTheJournal')));
     } finally {
       setBusy(false);
     }
@@ -216,7 +216,7 @@ export default function JournalsPage() {
       setNotice(done.text);
       if (done.show) show = done.show;
     } catch (e) {
-      setError(e instanceof VersionConflictError ? t('jr.conflict') : errorText(e, t, 'Unable to update the journal'));
+      setError(e instanceof VersionConflictError ? t('jr.conflict') : errorText(e, t, t('fail.updateTheJournal')));
     }
     try {
       setSelected(await getJournal(token, show));

@@ -32,7 +32,7 @@ export default function PrintCreditNotePage() {
       const buyer = customers.find((c) => c.id === note.partyId) ?? null;
       const baseCurrency = base ?? note.currency;
       if (current) setLoaded({ build: (l) => creditNoteDocument(note, seller, buyer, baseCurrency, l) });
-    })().catch((e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the credit note')); });
+    })().catch((e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheCreditNote'))); });
     return () => { current = false; };
   }, [token, entityId, noteId, t]);
 

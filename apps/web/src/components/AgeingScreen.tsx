@@ -52,7 +52,7 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
     setDetails({});
     getAgeing(token, entityId, side, { asOf, currency: currency || undefined, basis, edges }).then(
       (r) => { if (current) setReport(r); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the ageing')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheAgeing'))); },
     );
     return () => { current = false; };
   }, [token, entityId, side, asOf, currency, basis, edges, t]);
@@ -86,7 +86,7 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
       const invoices = await getAgeingInvoices(token, entityId, side, row.partyId, { asOf: report.asOf, basis: report.basis, edges });
       setDetails((d) => ({ ...d, [row.partyId]: invoices }));
     } catch (e) {
-      setDetails((d) => ({ ...d, [row.partyId]: { error: errorText(e, t, 'Unable to load the invoices') } }));
+      setDetails((d) => ({ ...d, [row.partyId]: { error: errorText(e, t, t('fail.loadTheInvoices')) } }));
     }
   }
 

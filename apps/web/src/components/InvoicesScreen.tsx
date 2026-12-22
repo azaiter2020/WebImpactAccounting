@@ -90,7 +90,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       setSubmitted(false);
       setBilling({ number: order.order_number, inexact });
       globalThis.history.replaceState(null, '', globalThis.location.pathname);
-    }, (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the order')); });
+    }, (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOrder'))); });
     return () => { current = false; };
   }, [kind, token, entityId, allowed.create, tr]);
 
@@ -121,7 +121,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     const id = new globalThis.URLSearchParams(globalThis.location.search).get('id');
     if (!id) return;
     globalThis.history.replaceState(null, '', globalThis.location.pathname);
-    getInvoice(token, entityId, kind, id).then(setSelected, (e: unknown) => setError(errorText(e, tr, 'Unable to load the invoice')));
+    getInvoice(token, entityId, kind, id).then(setSelected, (e: unknown) => setError(errorText(e, tr, tr('fail.loadTheInvoice'))));
   }, [token, entityId, kind, tr]);
 
   useEffect(() => {
@@ -140,7 +140,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     let current = true;
     listInvoices(token, entityId, kind, filter).then(
       (page) => { if (current) { setInvoices(page.invoices); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the invoices')); },
+      (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheInvoices'))); },
     );
     return () => { current = false; };
   }, [token, entityId, kind, filter, tr]);
@@ -159,7 +159,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       setInvoices((list) => [...(list ?? []), ...page.invoices.filter((i) => !list?.some((k) => k.id === i.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(errorText(e, tr, 'Unable to load the invoices'));
+      setError(errorText(e, tr, tr('fail.loadTheInvoices')));
     } finally {
       setBusy(false);
     }
@@ -173,7 +173,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     try {
       setSelected(await getInvoice(token, entityId, kind, id));
     } catch (e) {
-      setError(errorText(e, tr, 'Unable to load the invoice'));
+      setError(errorText(e, tr, tr('fail.loadTheInvoice')));
     }
   }
 
@@ -228,7 +228,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       await reload();
       await open(saved.id);
     } catch (e) {
-      setError(errorText(e, tr, 'Unable to save the invoice'));
+      setError(errorText(e, tr, tr('fail.saveTheInvoice')));
     } finally {
       setBusy(false);
     }
@@ -261,7 +261,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       setConfirmDelete(false);
       await reload();
     } catch (e) {
-      setError(errorText(e, tr, 'Unable to delete the invoice'));
+      setError(errorText(e, tr, tr('fail.deleteTheInvoice')));
     } finally {
       setBusy(false);
     }
@@ -283,7 +283,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       await open(invoice.id);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'credit_limit_exceeded') setOverLimit(true);
-      setError(errorText(e, tr, 'Unable to post the invoice'));
+      setError(errorText(e, tr, tr('fail.postTheInvoice')));
     } finally {
       setBusy(false);
     }

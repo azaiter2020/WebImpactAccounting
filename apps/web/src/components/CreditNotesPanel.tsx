@@ -64,7 +64,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
     let current = true;
     listCreditNotes(token, entityId, kind, invoice.id).then(
       (list) => { if (current) setNotes(list); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the credit notes')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheCreditNotes'))); },
     );
     return () => { current = false; };
   }, [token, entityId, kind, invoice.id, reloads, t]);
@@ -102,7 +102,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
       setFormKey(newKey());
       setReloads((n) => n + 1);
     } catch (e) {
-      setError(errorText(e, t, 'Unable to save the credit note'));
+      setError(errorText(e, t, t('fail.saveTheCreditNote')));
     } finally {
       setBusy(false);
     }
@@ -123,7 +123,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
       }
       setReloads((n) => n + 1);
     } catch (e) {
-      setError(errorText(e, t, what === 'post' ? 'Unable to post the credit note' : 'Unable to delete the credit note'));
+      setError(errorText(e, t, what === 'post' ? t('fail.postTheCreditNote') : t('fail.deleteTheCreditNote')));
     } finally {
       setBusy(false);
     }

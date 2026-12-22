@@ -77,7 +77,7 @@ export default function SignInPage() {
           globalThis.location.assign(afterOperatorSignIn(new globalThis.URLSearchParams(globalThis.location.search).get('next')));
           return;
         }
-        setError(errorText(e, t, 'Unable to load legal entities'));
+        setError(errorText(e, t, t('fail.loadLegalEntities')));
       },
     );
     return () => { current = false; };
@@ -135,7 +135,7 @@ export default function SignInPage() {
         setMfaRequired(true);
         if (mfaRequired) setError(errorText(e, t, e.message));
       } else {
-        setError(errorText(e, t, 'Unable to sign in'));
+        setError(errorText(e, t, t('fail.signIn')));
       }
     } finally {
       setBusy(false);
@@ -158,7 +158,7 @@ export default function SignInPage() {
         setNotice('Your password was changed. Sign in with your new password.');
       }
     } catch (e) {
-      setError(errorText(e, t, 'Unable to change the password'));
+      setError(errorText(e, t, t('fail.changeThePassword')));
     } finally {
       setBusy(false);
     }
@@ -180,7 +180,7 @@ export default function SignInPage() {
       setCompanyChosen(true);
       setSession(next);
     } catch (e) {
-      setError(errorText(e, t, 'Unable to switch company'));
+      setError(errorText(e, t, t('fail.switchCompany')));
     } finally {
       setBusy(false);
     }

@@ -485,7 +485,7 @@ export function StockValuationPanel({ token, entityId }: { token: string | null;
     let current = true;
     loadStockValuation(token, entityId, fromDate, toDate).then(
       (loaded) => { if (current) { setValuation(loaded); setError(''); } },
-      (e: unknown) => { if (current) { setValuation(null); setError(errorText(e, t, 'Unable to load the stock valuation')); } },
+      (e: unknown) => { if (current) { setValuation(null); setError(errorText(e, t, t('fail.loadTheStockValuation'))); } },
     );
     return () => { current = false; };
   }, [token, entityId, fromDate, toDate, t]);

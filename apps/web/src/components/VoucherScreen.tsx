@@ -52,7 +52,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
       const party = customers.find((c) => c.id === receipt.partyId) ?? null;
       if (current) { setReceipt(receipt); setPartyEmail(party?.email ?? null); }
       if (current) setLoaded({ build: (l) => receiptDocument(receipt, seller, party, l) });
-    })().catch((e: unknown) => { if (current) setError(errorText(e, t, kind === 'ar' ? 'Unable to load the receipt' : 'Unable to load the payment')); });
+    })().catch((e: unknown) => { if (current) setError(errorText(e, t, kind === 'ar' ? t('fail.loadTheReceipt') : t('fail.loadThePayment'))); });
     return () => { current = false; };
   }, [token, entityId, receiptId, kind, t]);
 

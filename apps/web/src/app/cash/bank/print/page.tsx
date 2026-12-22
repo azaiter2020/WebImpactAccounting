@@ -36,7 +36,7 @@ export default function PrintBankReconciliationPage() {
         listAccounts(token, entityId).catch(() => [] as Account[]),
       ]);
       if (current) setLoaded({ statement, seller, accounts });
-    })().catch((e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the reconciliation')); });
+    })().catch((e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheReconciliation'))); });
     return () => { current = false; };
   }, [token, entityId, statementId, t]);
 

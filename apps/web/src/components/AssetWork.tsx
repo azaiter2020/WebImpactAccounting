@@ -340,7 +340,7 @@ export function AssetSchedulePanel({ token, entityId }: { token: string | null; 
     let current = true;
     loadAssetSchedule(token, entityId, fromDate, toDate).then(
       (loaded) => { if (current) { setSchedule(loaded); setError(''); } },
-      (e: unknown) => { if (current) { setSchedule(null); setError(errorText(e, t, 'Unable to load the asset schedule')); } },
+      (e: unknown) => { if (current) { setSchedule(null); setError(errorText(e, t, t('fail.loadTheAssetSchedule'))); } },
     );
     return () => { current = false; };
   }, [token, entityId, fromDate, toDate, t]);

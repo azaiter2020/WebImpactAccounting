@@ -70,7 +70,7 @@ export default function ApprovalsPage() {
       setNow(Date.now());
       setError('');
     } catch (e) {
-      setError(errorText(e, t, 'Unable to load the journals'));
+      setError(errorText(e, t, t('fail.loadTheJournals')));
     }
   }, [token, entityId, t, approvesOther]);
 

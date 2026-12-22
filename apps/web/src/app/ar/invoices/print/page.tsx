@@ -38,7 +38,7 @@ export default function PrintInvoicePage() {
       const baseCurrency = base ?? invoice.currency;
       if (current) { setInvoice(invoice); setCustomerEmail(buyer?.email ?? null); }
       if (current) setLoaded({ build: (l) => invoiceDocument(invoice, seller, buyer, baseCurrency, l) });
-    })().catch((e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the invoice')); });
+    })().catch((e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheInvoice'))); });
     return () => { current = false; };
   }, [token, entityId, invoiceId, t]);
 

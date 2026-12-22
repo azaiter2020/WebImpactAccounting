@@ -140,7 +140,7 @@ export function ProjectProfitPanel({ token, entityId }: { token: string | null; 
     let current = true;
     loadProjectProfit(token, entityId, fromDate, toDate).then(
       (loaded) => { if (current) { setReport(loaded); setError(''); } },
-      (e: unknown) => { if (current) { setReport(null); setError(errorText(e, t, 'Unable to load the project profit')); } },
+      (e: unknown) => { if (current) { setReport(null); setError(errorText(e, t, t('fail.loadTheProjectProfit'))); } },
     );
     return () => { current = false; };
   }, [token, entityId, fromDate, toDate, t]);
@@ -227,7 +227,7 @@ function ProjectLinesRow({ token, entityId, projectId, fromDate, toDate, colSpan
     let current = true;
     loadProjectLines(token, entityId, projectId, fromDate, toDate).then(
       (loaded) => { if (current) setData(loaded); },
-      (e: unknown) => { if (current) setError(errorText(e, t, 'Unable to load the project lines')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheProjectLines'))); },
     );
     return () => { current = false; };
   }, [token, entityId, projectId, fromDate, toDate, t]);

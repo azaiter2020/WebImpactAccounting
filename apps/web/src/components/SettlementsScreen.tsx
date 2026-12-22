@@ -65,7 +65,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     if (allowCreate) listCashAccounts(token, entityId).then((list) => { if (current) setCashAccounts(list.filter((c) => c.isActive)); }, () => {});
     listSettlements(token, entityId, kind).then(
       (page) => { if (current) { setSettlements(page.settlements); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(errorText(e, tr, `Unable to load the ${t.settlement}s`)); },
+      (e: unknown) => { if (current) setError(errorText(e, tr, tr(`fail.${kind}.loadSettlements`))); },
     );
     return () => { current = false; };
   }, [token, entityId, kind, allowCreate, t.settlement, tr]);
@@ -80,7 +80,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     let current = true;
     listOpenInvoices(token, entityId, kind, form.partyId, currency).then(
       (list) => { if (current) setOpenInvoices(list); },
-      (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the open invoices')); },
+      (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOpenInvoices'))); },
     );
     return () => { current = false; };
   }, [token, entityId, kind, form?.partyId, currency, tr]);
@@ -99,7 +99,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       setSettlements((list) => [...(list ?? []), ...page.settlements.filter((s) => !list?.some((k) => k.id === s.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(errorText(e, tr, `Unable to load the ${t.settlement}s`));
+      setError(errorText(e, tr, tr(`fail.${kind}.loadSettlements`)));
     } finally {
       setBusy(false);
     }
@@ -130,7 +130,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       // A refusal is final for this attempt (nothing was written): the next try is a new request.
       setFormKey(newKey());
       setMissingAccounts(e instanceof MissingRealizedAccountsError);
-      setError(errorText(e, tr, `Unable to record the ${t.settlement}`));
+      setError(errorText(e, tr, tr(`fail.${kind}.recordSettlement`)));
     } finally {
       setBusy(false);
     }

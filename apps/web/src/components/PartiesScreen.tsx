@@ -59,7 +59,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       setRecords(await listPartyRecords(token, entityId, kind));
       setLoadError('');
     } catch (error) {
-      setLoadError(errorText(error, t, `Unable to load the ${k.parties}`));
+      setLoadError(errorText(error, t, t(`fail.${kind}.loadParties`)));
     }
   }
 
@@ -119,7 +119,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       setEditing(null);
       await load();
     } catch (error) {
-      setMessage({ text: errorText(error, t, `Unable to save the ${k.party}`), ok: false });
+      setMessage({ text: errorText(error, t, t(`fail.${kind}.saveParty`)), ok: false });
     } finally {
       setSaving(false);
     }
@@ -137,7 +137,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       setBackfillAccount('');
       await load();
     } catch (error) {
-      setMessage({ text: errorText(error, t, `Unable to set the ${k.account} account`), ok: false });
+      setMessage({ text: errorText(error, t, t(`fail.${kind}.setAccount`)), ok: false });
     } finally {
       setSaving(false);
     }

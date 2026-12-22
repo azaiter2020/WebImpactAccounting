@@ -5,11 +5,16 @@
  * `error` is English, `code` names the problem, `details` are the values in it. A
  * screen shows `err.<code>` from the catalogue when there is one, with the details as
  * its variables (a period state or journal status in the user's language too), and
- * the API's own words otherwise.
+ * the API's own words otherwise. When the reply said nothing usable (an error page, a
+ * gateway) or the request never reached the API (offline), the screen's own fallback,
+ * which it passes in the user's language, is shown instead.
  */
 import { MESSAGES, type MessageKey, type Translate } from './i18n';
 
 export class ApiError extends Error {
+  /** True when the reply carried no words of its own and `message` is only the client's English fallback. */
+  wordless = false;
+
   constructor(message: string, readonly code?: string, readonly details: Record<string, string | number> = {}) {
     super(message);
     this.name = 'ApiError';
@@ -35,7 +40,9 @@ export async function readApiError(response: Response, fallback: string): Promis
   } catch {
     // Not JSON: use the fallback.
   }
-  return new ApiError(fallback);
+  const wordless = new ApiError(fallback);
+  wordless.wordless = true;
+  return wordless;
 }
 
 export const hasMessage = (key: string): key is MessageKey => Object.prototype.hasOwnProperty.call(MESSAGES.en, key);
@@ -68,5 +75,7 @@ export function errorText(e: unknown, t: Translate, fallback: string): string {
       return t(key, vars);
     }
   }
+  // No words from the API, or no answer at all (fetch rejects with a TypeError): the screen's fallback.
+  if ((e instanceof ApiError && e.wordless) || e instanceof TypeError) return fallback;
   return e instanceof Error && e.message ? e.message : fallback;
 }

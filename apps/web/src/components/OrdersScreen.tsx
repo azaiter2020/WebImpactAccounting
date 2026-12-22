@@ -58,7 +58,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     listOrderItems(token, entityId).then(keep(setItems), () => {});
     listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
     listCurrencies(token).then(keep(setCurrencies), () => {});
-    listOrders(token, entityId, kind).then(keep(setOrders), (e: unknown) => { if (current) setError(errorText(e, tr, 'Unable to load the orders')); });
+    listOrders(token, entityId, kind).then(keep(setOrders), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOrders'))); });
     return () => { current = false; };
   }, [token, entityId, kind, tr]);
 
@@ -68,7 +68,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     try {
       setSelected(await getOrder(token, entityId, kind, id));
     } catch (e) {
-      setError(errorText(e, tr, 'Unable to load the order'));
+      setError(errorText(e, tr, tr('fail.loadTheOrder')));
     }
   }
 
@@ -122,7 +122,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
       setOrders(await listOrders(token, entityId, kind));
       await open(saved.id);
     } catch (e) {
-      setError(errorText(e, tr, 'Unable to save the order'));
+      setError(errorText(e, tr, tr('fail.saveTheOrder')));
     } finally {
       setBusy(false);
     }
@@ -138,7 +138,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
       setOrders(await listOrders(token, entityId, kind));
       await open(order.id);
     } catch (e) {
-      setError(errorText(e, tr, action === 'cancel' ? 'Unable to cancel the order' : 'Unable to close the order'));
+      setError(errorText(e, tr, action === 'cancel' ? tr('fail.cancelTheOrder') : tr('fail.closeTheOrder')));
     } finally {
       setBusy(false);
       setConfirmEnd(false);
