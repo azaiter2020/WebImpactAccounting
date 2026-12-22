@@ -48,7 +48,7 @@ export type Reconciliation = { asOfDate: string; currency: string; ar: Reconcili
 const SIDES = {
   ar: {
     party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', document: 'ar_receipt', documentDate: 'receipt_date',
-    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_APPLICATION', 'AR_REFUND'],
+    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_WRITE_OFF', 'AR_APPLICATION', 'AR_REFUND'],
     // A receipt relieves the account by its cash less its realized gain; balances are debits.
     relief: '-', sign: 1,
   },

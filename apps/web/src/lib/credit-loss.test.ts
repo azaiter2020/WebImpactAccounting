@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  allowanceAccounts, creditLossForm, creditLossRequest, expenseAccounts, listCreditLossRuns, runCreditLoss, type CreditLossRun,
+  allowanceAccounts, createWriteOff, creditLossForm, creditLossRequest, expenseAccounts, listCreditLossRuns, runCreditLoss, writeOffAccounts, writeOffForm, writeOffRequest, type CreditLossRun,
 } from './credit-loss';
 
 const run: CreditLossRun = {
@@ -60,5 +60,40 @@ describe('credit loss allowance form', () => {
     expect(list).toHaveBeenCalledWith('/api/v1/entities/e1/credit-loss-runs', expect.anything());
     const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'x', code: 'credit_loss_run_out_of_order', details: { day: '2026-12-31' } }), { status: 409 }));
     await expect(runCreditLoss('tok', 'e1', { asOfDate: '2026-12-30' }, refused)).rejects.toMatchObject({ code: 'credit_loss_run_out_of_order' });
+  });
+});
+
+describe('writing off a bad debt', () => {
+  const invoice = { invoiceDate: '2026-08-01', open: '500.0000' };
+
+  it('starts at what is open, against the last run\'s allowance', () => {
+    expect(writeOffForm('2026-12-31', '500.0000', run)).toEqual({ writeOffDate: '2026-12-31', amount: '500.0000', accountId: 'a-1190', reason: '' });
+    expect(writeOffForm('2026-12-31', '500.0000', null).accountId).toBe('');
+  });
+
+  it('takes no more than is open, not before the invoice, with an account and a reason', () => {
+    const form = { ...writeOffForm('2026-12-31', '500.0000', run), reason: ' insolvent ' };
+    expect(writeOffRequest({ ...form, writeOffDate: '2026-07-31' }, invoice, 'k')).toEqual({ problem: 'date' });
+    expect(writeOffRequest({ ...form, amount: '0' }, invoice, 'k')).toEqual({ problem: 'amount' });
+    expect(writeOffRequest({ ...form, amount: '1,000' }, invoice, 'k')).toEqual({ problem: 'amount' });
+    expect(writeOffRequest({ ...form, amount: '500.0001' }, invoice, 'k')).toEqual({ problem: 'tooMuch' });
+    expect(writeOffRequest({ ...form, accountId: '' }, invoice, 'k')).toEqual({ problem: 'account' });
+    expect(writeOffRequest({ ...form, reason: ' ' }, invoice, 'k')).toEqual({ problem: 'reason' });
+    expect(writeOffRequest({ ...form, amount: '120.5' }, invoice, 'k')).toEqual({ body: {
+      writeOffDate: '2026-12-31', amount: '120.5', accountId: 'a-1190', reason: 'insolvent', idempotencyKey: 'k',
+    } });
+  });
+
+  it('offers the allowance and expense accounts, and drafts the write-off', async () => {
+    const accounts = [
+      { id: '1', code: '1100', nameEn: 'Receivables', accountType: 'ASSET', isActive: true, isControlAccount: true },
+      { id: '2', code: '1190', nameEn: 'Allowance', accountType: 'ASSET', isActive: true },
+      { id: '4', code: '6500', nameEn: 'Credit losses', accountType: 'EXPENSE', isActive: true },
+      { id: '5', code: '4000', nameEn: 'Sales', accountType: 'REVENUE', isActive: true },
+    ];
+    expect(writeOffAccounts(accounts, '2026-12-31').map((a) => a.code)).toEqual(['1190', '6500']);
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'c1', creditNumber: 'WO-INV-1', status: 'DRAFT' }), { status: 201 }));
+    expect(await createWriteOff('tok', 'e1', 'i1', { amount: '1' }, fetcher)).toMatchObject({ creditNumber: 'WO-INV-1' });
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/ar-invoices/i1/write-off', expect.objectContaining({ method: 'POST' }));
   });
 });

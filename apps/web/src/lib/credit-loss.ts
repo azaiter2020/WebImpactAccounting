@@ -1,4 +1,5 @@
 import { readApiError } from './api-error';
+import { parseAmount } from './amounts';
 import { canTakePostings, type Account } from './fx-revaluation';
 
 /**
@@ -95,4 +96,44 @@ export async function runCreditLoss(token: string | null, entityId: string, body
   const response = await fetcher(base(entityId), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) throw await readApiError(response, body['dryRun'] ? 'Unable to work out the allowance' : 'Unable to set the allowance');
   return (await response.json()) as CreditLossRun;
+}
+
+// ---------- Writing off a bad debt (POST /entities/:id/ar-invoices/:invoiceId/write-off) ----------
+
+export type WriteOffForm = { writeOffDate: string; amount: string; accountId: string; reason: string };
+export type WriteOffProblem = 'date' | 'amount' | 'tooMuch' | 'account' | 'reason';
+
+/** What the invoice has open, against the allowance the last run used (when there is one). */
+export function writeOffForm(today: string, open: string, lastRun: CreditLossRun | null): WriteOffForm {
+  return { writeOffDate: today, amount: open, accountId: lastRun?.allowanceAccount.id ?? '', reason: '' };
+}
+
+/** The request, or the first thing wrong. Never more than the invoice has open, never before the invoice. */
+export function writeOffRequest(form: WriteOffForm, invoice: { invoiceDate: string; open: string }, idempotencyKey: string):
+  { body: Record<string, unknown> } | { problem: WriteOffProblem } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.writeOffDate) || form.writeOffDate < invoice.invoiceDate) return { problem: 'date' };
+  const amount = form.amount.trim();
+  const scaled = /^\d+(\.\d{1,4})?$/.test(amount) ? parseAmount(amount) : null;
+  if (scaled === null || scaled <= BigInt(0)) return { problem: 'amount' };
+  if (scaled > (parseAmount(invoice.open) ?? BigInt(0))) return { problem: 'tooMuch' };
+  if (!form.accountId) return { problem: 'account' };
+  if (!form.reason.trim()) return { problem: 'reason' };
+  return { body: { writeOffDate: form.writeOffDate, amount, accountId: form.accountId, reason: form.reason.trim(), idempotencyKey } };
+}
+
+/** Accounts a bad debt may be written off to: the allowance (asset, not a control account) or an expense account. */
+export function writeOffAccounts<A extends AccountChoice>(accounts: A[], onDate: string, keepId?: string): A[] {
+  const allowance = new Set(allowanceAccounts(accounts, onDate, keepId).map((a) => a.id));
+  const expense = new Set(expenseAccounts(accounts, onDate, keepId).map((a) => a.id));
+  return accounts.filter((a) => allowance.has(a.id) || expense.has(a.id));
+}
+
+/** Drafts the write-off (a customer credit note marked write-off); someone else posts it. */
+export async function createWriteOff(token: string | null, entityId: string, invoiceId: string, body: Record<string, unknown>, fetcher: Fetch = fetch):
+  Promise<{ id: string; creditNumber: string; status: string }> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-invoices/${encodeURIComponent(invoiceId)}/write-off`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to write off the invoice');
+  return (await response.json()) as { id: string; creditNumber: string; status: string };
 }

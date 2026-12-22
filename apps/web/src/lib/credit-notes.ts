@@ -37,6 +37,8 @@ export type CreditNote = {
   /** Of what was left on the account, paid back since (older APIs leave it out). */
   refunded?: string | null;
   status: 'DRAFT' | 'POSTED';
+  /** Customer notes: a bad debt written off (older APIs leave it out). */
+  writeOff?: boolean;
   journalId: string | null;
   createdBy: string;
   postedBy: string | null;

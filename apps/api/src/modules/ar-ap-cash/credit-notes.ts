@@ -18,6 +18,13 @@
  * unapplied cash is (applied_amount / applied_func record the part taken off the
  * invoice). Using that credit against another invoice, or refunding it, is not
  * covered yet.
+ *
+ * A bad debt is written off (customer side, migration 20261222200000) as a
+ * credit note marked write_off: POST /ar-invoices/:id/write-off drafts it with
+ * one line to the allowance for credit losses (an asset account that is not a
+ * control account) or, with no allowance, an expense account, and no tax; it
+ * needs ar.allowance.manage. Someone else posts it as any credit note (journal
+ * source AR_WRITE_OFF). It is never more than the invoice has open.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -87,6 +94,16 @@ const CreditNoteSchema = z.object({
   idempotencyKey: z.string().min(1).max(255),
 });
 
+const WriteOffSchema = z.object({
+  creditNumber: z.string().trim().min(1).max(100).optional(),
+  writeOffDate: dateSchema,
+  /** In the invoice's currency; what the invoice has open when left out. */
+  amount: decimal('positive').optional(),
+  accountId: z.string().uuid(),
+  reason: z.string().trim().min(1, 'A reason is required').max(2000),
+  idempotencyKey: z.string().min(1).max(255),
+});
+
 const Params = z.object({ entityId: z.string().uuid(), id: z.string().uuid() });
 const EntityParams = z.object({ entityId: z.string().uuid() });
 const ListQuery = z.object({ invoiceId: z.string().uuid().optional(), partyId: z.string().uuid().optional() });
@@ -145,6 +162,8 @@ function creditOut(row: any) {
     /** Of what was left on the account, paid back (refunded) since. */
     refunded: row.refunded === undefined ? null : Money.toString(Money.fromString(String(row.refunded))),
     status: row.status,
+    /** Customer notes: a bad debt written off. */
+    writeOff: Boolean(row.write_off),
     journalId: row.journal_id,
     createdBy: row.created_by,
     postedBy: row.posted_by,
@@ -269,6 +288,84 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       });
     });
 
+    // Customer invoices: draft the write-off of what will not be collected.
+    if (kind === 'ar') {
+      fastify.post('/entities/:entityId/ar-invoices/:id/write-off', { preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] }, async (request: FastifyRequest, reply: FastifyReply) => {
+        const { entityId, id } = parseRequest(Params, request.params, 'params');
+        const body = parseRequest(WriteOffSchema, request.body);
+        return refusing(reply, async () => {
+          const created = await fastify.pg.transaction(async (client) => {
+            await lockIdempotencyKey(client, s.table, entityId, body.idempotencyKey);
+            const existing = (await client.query(
+              `SELECT id, credit_number, status, invoice_id, write_off FROM ar_credit_note WHERE legal_entity_id = $1 AND idempotency_key = $2`, [entityId, body.idempotencyKey]
+            )).rows[0];
+            if (existing) {
+              if (existing.invoice_id !== id || !existing.write_off) throw new Refusal(409, refusal('idempotency_key_reused', 'This idempotency key was used for another document'));
+              return { ...existing, again: true };
+            }
+            const invoice = (await client.query(
+              `SELECT id, invoice_number, status, customer_id, currency, exchange_rate::text AS rate, invoice_date::text AS invoice_date,
+                      (total_amount - paid_amount)::text AS open
+               FROM ar_invoice WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
+              [id, entityId]
+            )).rows[0];
+            if (!invoice) throw new Refusal(404, refusal('invoice_not_found', 'Invoice not found'));
+            if (invoice.status !== 'POSTED' && invoice.status !== 'PAID') {
+              throw new Refusal(409, refusal('credit_invoice_not_posted', `Invoice ${invoice.invoice_number} is ${String(invoice.status).toLowerCase()}: only a posted invoice can be credited`,
+                { invoice: invoice.invoice_number, documentStatus: String(invoice.status) }));
+            }
+            const open = Money.fromString(invoice.open);
+            if (!Money.isPositive(open)) {
+              throw new Refusal(409, refusal('write_off_nothing_open', `Invoice ${invoice.invoice_number} has nothing open to write off`, { invoice: invoice.invoice_number }));
+            }
+            const draft = (await client.query(
+              `SELECT credit_number FROM ar_credit_note WHERE invoice_id = $1 AND write_off AND status = 'DRAFT' LIMIT 1`, [invoice.id]
+            )).rows[0];
+            if (draft) {
+              throw new Refusal(409, refusal('write_off_draft_waiting', `Write-off ${draft.credit_number} of this invoice is waiting to be posted`, { credit: draft.credit_number }));
+            }
+            if (body.writeOffDate < invoice.invoice_date) {
+              throw new Refusal(400, refusal('credit_before_invoice', `A credit note cannot be dated before its invoice (${invoice.invoice_date})`, { date: invoice.invoice_date }));
+            }
+            const amount = body.amount === undefined ? open : Money.round(body.amount);
+            if (Money.gt(amount, open)) {
+              throw new Refusal(400, refusal('write_off_exceeds_open', `Invoice ${invoice.invoice_number} has ${Money.toString(open)} open: no more can be written off`,
+                { invoice: invoice.invoice_number, open: Money.toString(open) }));
+            }
+            const account = (await client.query(
+              `SELECT a.code, a.account_type, a.is_control_account FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+               WHERE a.id = $1 AND c.legal_entity_id = $2`,
+              [body.accountId, entityId]
+            )).rows[0] as { code: string; account_type: string; is_control_account: boolean } | undefined;
+            if (!account || !((account.account_type === 'ASSET' && !account.is_control_account) || account.account_type === 'EXPENSE')) {
+              throw new Refusal(400, refusal('write_off_account', 'A bad debt is written off against the allowance for credit losses (an asset account that is not a control account) or to an expense account',
+                { account: account?.code ?? '' }));
+            }
+            let creditNumber = body.creditNumber;
+            if (!creditNumber) {
+              const earlier = Number((await client.query('SELECT count(*)::int AS n FROM ar_credit_note WHERE invoice_id = $1 AND write_off', [invoice.id])).rows[0].n);
+              creditNumber = `WO-${invoice.invoice_number}${earlier > 0 ? `-${earlier + 1}` : ''}`;
+            }
+            const value = Money.toString(amount);
+            const header = (await client.query(
+              `INSERT INTO ar_credit_note (tenant_id, legal_entity_id, customer_id, invoice_id, credit_number, credit_date, reason, currency, exchange_rate,
+                 subtotal, tax_amount, total_amount, idempotency_key, created_by, write_off)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$10,$11,$12,true) RETURNING id, credit_number, status`,
+              [request.tenantContext!.tenantId, entityId, invoice.customer_id, invoice.id, creditNumber, body.writeOffDate, body.reason,
+                String(invoice.currency).trim(), invoice.rate, value, body.idempotencyKey, request.tenantContext!.userId]
+            )).rows[0];
+            await client.query(
+              `INSERT INTO ar_credit_note_line (credit_note_id, line_number, description, quantity, unit_price, tax_amount, line_total, revenue_account_id)
+               VALUES ($1, 1, 'Bad debt written off', 1, $2, 0, $2, $3)`,
+              [header.id, value, body.accountId]
+            );
+            return header;
+          });
+          reply.code(created.again ? 200 : 201).send({ id: created.id, creditNumber: created.credit_number, status: created.status, writeOff: true });
+        });
+      });
+    }
+
     // Post it: reverse its lines and take it off the invoice.
     fastify.post(`/entities/:entityId/${s.path}/:id/post`, { preHandler: [requireEntityContext, requirePermission(s.post)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, id } = parseRequest(Params, request.params, 'params');
@@ -300,6 +397,10 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           }
           // Taken off the invoice up to what it has open; the rest is left on the account.
           const open = Money.sub(invoice.total, invoice.paid);
+          if (credit.write_off && Money.gt(credit.total_amount, open)) {
+            throw new Refusal(409, refusal('write_off_exceeds_open', `Invoice ${invoice.invoice_number} has ${Money.toString(open)} open: no more can be written off`,
+              { invoice: invoice.invoice_number, open: Money.toString(open) }));
+          }
           const applied = Money.gt(credit.total_amount, open) ? open : Money.fromString(String(credit.total_amount));
           const leftOver = Money.sub(credit.total_amount, applied);
 
@@ -343,9 +444,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             accountingDate: String(credit.credit_date instanceof Date ? credit.credit_date.toISOString() : credit.credit_date).slice(0, 10),
             transactionCurrency: String(credit.currency).trim(),
             exchangeRate: rate,
-            description: `${s.who} credit note ${credit.credit_number} on invoice ${invoice.invoice_number}`,
+            description: credit.write_off ? `Bad debt written off: invoice ${invoice.invoice_number} (${credit.credit_number})` : `${s.who} credit note ${credit.credit_number} on invoice ${invoice.invoice_number}`,
             idempotencyKey: `${kind}-credit-note-post:${credit.id}`,
-            source: s.source,
+            source: credit.write_off ? 'AR_WRITE_OFF' : s.source,
             documentReference: { creditNoteId: credit.id, creditNumber: credit.credit_number, invoiceId: invoice.id, invoiceNumber: invoice.invoice_number },
             lines: kind === 'ar' ? [...others, control] : [control, ...others],
           });

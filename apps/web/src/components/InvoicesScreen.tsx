@@ -552,7 +552,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             )}
             {entityId && selected.status !== 'DRAFT' && (
               <CreditNotesPanel kind={kind} token={token} entityId={entityId} invoice={selected} accounts={lineAccounts} userId={userId}
-                canCreate={allowed.create} canPost={allowed.post} canRefund={allowed.apply} baseCurrency={baseCurrency} projects={projects} onChanged={async () => { await reload(); await open(selected.id); }} />
+                canCreate={allowed.create} canPost={allowed.post} canRefund={allowed.apply} canWriteOff={kind === 'ar' && can(access, 'manageCreditLoss')} baseCurrency={baseCurrency} projects={projects} onChanged={async () => { await reload(); await open(selected.id); }} />
             )}
             {selected.status === 'DRAFT' && credit?.limit && (
               <p className={credit.available !== null && credit.available.startsWith('-') ? 'warning-text' : 'muted'}>

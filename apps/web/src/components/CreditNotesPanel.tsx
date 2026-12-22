@@ -1,6 +1,7 @@
 'use client';
 
-import { Plus, Printer, Trash2 } from 'lucide-react';
+import { Ban, Plus, Printer, Trash2 } from 'lucide-react';
+import { WriteOffForm } from './WriteOffForm';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -23,7 +24,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Ma
  * against a posted invoice with something open, posted by someone other than
  * the writer, and (customer notes) printed.
  */
-export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, canRefund = false, baseCurrency = '', projects = [], onChanged }: {
+export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, userId, canCreate, canPost, canRefund = false, canWriteOff = false, baseCurrency = '', projects = [], onChanged }: {
   kind: Kind;
   token: string;
   entityId: string;
@@ -35,6 +36,8 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   canPost: boolean;
   /** May pay back (take back) a posted note's credit left on the account: records receipts (payments). */
   canRefund?: boolean;
+  /** Customer invoices: may draft the write-off of a bad debt (ar.allowance.manage). */
+  canWriteOff?: boolean;
   baseCurrency?: string;
   /** Projects a line can take income or cost back from (none: no project column unless a line has one). */
   projects?: StructureItem[];
@@ -51,6 +54,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   const [notice, setNotice] = useState('');
   const [reloads, setReloads] = useState(0);
   const [toCredit, setToCredit] = useState<ReturnsToCredit>({ returns: [], grniAccountId: null });
+  const [writingOff, setWritingOff] = useState(false);
 
   // Supplier invoices: goods sent back after the invoice, waiting for this supplier's credit.
   useEffect(() => {
@@ -69,7 +73,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
     return () => { current = false; };
   }, [token, entityId, kind, invoice.id, reloads, t]);
 
-  useEffect(() => { setForm(null); setError(''); setNotice(''); }, [invoice.id]);
+  useEffect(() => { setForm(null); setWritingOff(false); setError(''); setNotice(''); }, [invoice.id]);
 
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const accountName = (id: string) => {
@@ -84,6 +88,8 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }) : null;
   const total = form ? creditNoteTotal(form) : null;
   const split = total !== null && total > BigInt(0) ? creditSplit(total, invoice.open) : null;
+  const writeOffAllowed = kind === 'ar' && canWriteOff && notes !== null && invoice.status === 'POSTED' && Number(invoice.open) > 0
+    && !notes.some((n) => n.writeOff && n.status === 'DRAFT');
 
   const setLine = (index: number, change: Partial<CreditLineForm>) =>
     setForm((f) => f && { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
@@ -130,7 +136,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   }
 
   if (notes === null && !error) return null;
-  if (notes !== null && notes.length === 0 && !(canCreate && creditable)) return null;
+  if (notes !== null && notes.length === 0 && !(canCreate && creditable) && !writeOffAllowed) return null;
 
   return (
     <section className="credit-notes" aria-labelledby={`cn-${invoice.id}`}>
@@ -148,7 +154,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                 <tr key={n.id}>
                   <td className="nowrap"><bdi>{n.creditNumber}</bdi></td>
                   <td className="nowrap">{n.creditDate}</td>
-                  <td>{n.reason}</td>
+                  <td>{n.writeOff && <span className="state tone-warning">{t('wo.badge')}</span>} {n.reason}</td>
                   <td className="number nowrap">
                     {formatAmount(n.total)} {n.currency}
                     {n.leftOnAccount && Number(n.leftOnAccount) > 0 && <div className="muted">{t('cn.leftOnAccount', { amount: formatAmount(n.leftOnAccount) })}</div>}
@@ -183,12 +189,24 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
           onRefunded={async () => { setReloads((k) => k + 1); await onChanged(); }} />
       ))}
 
-      {canCreate && creditable && !form && (
+      {((canCreate && creditable) || writeOffAllowed) && !form && !writingOff && (
         <div className="actions">
-          <button className="button secondary" type="button" onClick={() => { setForm(newCreditNoteForm(invoice, localToday(new Date()))); setSubmitted(false); }}>
-            <Plus size={16} aria-hidden="true" /> {t('cn.new')}
-          </button>
+          {canCreate && creditable && (
+            <button className="button secondary" type="button" onClick={() => { setForm(newCreditNoteForm(invoice, localToday(new Date()))); setSubmitted(false); }}>
+              <Plus size={16} aria-hidden="true" /> {t('cn.new')}
+            </button>
+          )}
+          {writeOffAllowed && (
+            <button className="button secondary" type="button" onClick={() => { setWritingOff(true); setNotice(''); }}>
+              <Ban size={16} aria-hidden="true" /> {t('wo.new')}
+            </button>
+          )}
         </div>
+      )}
+
+      {writingOff && (
+        <WriteOffForm token={token} entityId={entityId} invoice={invoice} onCancel={() => setWritingOff(false)}
+          onSaved={(number) => { setWritingOff(false); setNotice(t('wo.saved', { number })); setReloads((n) => n + 1); }} />
       )}
 
       {form && (

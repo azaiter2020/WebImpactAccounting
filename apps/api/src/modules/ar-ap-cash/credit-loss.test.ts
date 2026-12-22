@@ -29,6 +29,7 @@ describe.skipIf(!integrationEnabled)('credit loss allowance runs', () => {
   let director: string;
   const accounts: Record<string, string> = {};
   let customerId: string;
+  const invoices: string[] = [];
 
   const path = (p: string) => `/entities/${T.entityId}/${p}`;
   const invoice = async (invoiceDate: string, dueDate: string, amount: number) => {
@@ -41,6 +42,7 @@ describe.skipIf(!integrationEnabled)('credit loss allowance runs', () => {
     });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect((await call(app, 'POST', path(`ar-invoices/${res.body.id}/post`), { token: director, body: {} })).status).toBe(200);
+    invoices.push(res.body.id as string);
   };
   const rates = (over90 = '50') => ({ current: '1', days1to30: '5', days31to60: '10', days61to90: '20', over90 });
   const run = (body: Record<string, unknown>, token = chief) => call(app, 'POST', path('credit-loss-runs'), {
@@ -142,5 +144,44 @@ describe.skipIf(!integrationEnabled)('credit loss allowance runs', () => {
     expect(tooHigh.status).toBe(400);
     expect(tooHigh.body.code).toBe('validation_loss_rate');
     expect((await run({}, clerk)).status).toBe(403);
+  });
+
+  it('writes off a bad debt against the allowance: drafted by one person, posted by another, never more than is open', async () => {
+    const late = invoices[2]!; // 500, 121 days late
+    const writeOff = (body: Record<string, unknown>, token = chief, invoiceId = late) => call(app, 'POST', path(`ar-invoices/${invoiceId}/write-off`), {
+      token, body: { writeOffDate: '2026-12-31', accountId: accounts['1190'], reason: 'Customer insolvent', idempotencyKey: randomUUID(), ...body },
+    });
+    expect((await writeOff({ amount: '500.01' })).body).toMatchObject({ code: 'write_off_exceeds_open', details: { open: '500.0000' } });
+    expect((await writeOff({ accountId: accounts['4000'] })).body).toMatchObject({ code: 'write_off_account', details: { account: '4000' } });
+    expect((await writeOff({ accountId: accounts['1150'] })).body.code).toBe('write_off_account');
+    expect((await writeOff({}, clerk)).status).toBe(403);
+
+    const key = randomUUID();
+    const drafted = await writeOff({ idempotencyKey: key });
+    expect(drafted.status).toBe(201);
+    expect(drafted.body).toMatchObject({ creditNumber: expect.stringMatching(/^WO-ECL-/), status: 'DRAFT', writeOff: true });
+    expect((await writeOff({ idempotencyKey: key })).status).toBe(200);
+    expect((await writeOff({})).body.code).toBe('write_off_draft_waiting');
+
+    const post = (token: string) => call(app, 'POST', path(`ar-credit-notes/${drafted.body.id}/post`), { token, body: {} });
+    expect((await post(chief)).status).toBe(403);
+    expect((await post(director)).status).toBe(200);
+    const note = (await call(app, 'GET', path(`ar-credit-notes/${drafted.body.id}`), { token: clerk })).body;
+    expect(note).toMatchObject({ writeOff: true, total: '500.0000', taxAmount: '0.0000', applied: '500.0000', leftOnAccount: '0.0000', status: 'POSTED' });
+    const journal = (await data.owner.query('SELECT source FROM journal_header WHERE id = $1', [note.journalId])).rows[0];
+    expect(journal.source).toBe('AR_WRITE_OFF');
+    expect(await journalLines(note.journalId)).toEqual([
+      { code: '1190', debit: '500.0000', credit: '0.0000' },
+      { code: '1100', debit: '0.0000', credit: '500.0000' },
+    ]);
+    expect((await data.owner.query('SELECT status, paid_amount::text AS paid FROM ar_invoice WHERE id = $1', [late])).rows[0]).toEqual({ status: 'PAID', paid: '500.0000' });
+    expect((await writeOff({})).body.code).toBe('write_off_nothing_open');
+
+    // The receivables still agree with the ledger, and the next allowance run starts from what the write-off used.
+    const recon = await call(app, 'GET', path('ar-ap-reconciliation?asOfDate=2026-12-31'), { token: director });
+    expect(recon.status).toBe(200);
+    expect(recon.body.ar).toMatchObject({ difference: '0.0000' });
+    const next = await run({ rates: rates('40') });
+    expect(next.body).toMatchObject({ open: { over90: '0.0000' }, requiredAllowance: '52.0000', previousAllowance: '-248.0000', adjustment: '300.0000' });
   });
 });
