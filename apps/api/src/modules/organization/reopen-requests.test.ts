@@ -92,6 +92,7 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
     // Whoever can approve is told; the requester and the clerk are not.
     expect((await inbox('controller')).map((n: any) => [n.kind, n.data.requestId])).toEqual([['period_reopen_request', id]]);
     expect((await inbox('admin'))[0].body).toMatch(/asks to move November 2026 from CLOSED to OPEN: Late supplier invoice Still needed: finance director and controller approval\./);
+    expect((await inbox('controller'))[0].data).toMatchObject({ periodName: 'November', fiscalYear: 2026, fromState: 'CLOSED', toState: 'OPEN', reason: 'Late supplier invoice', outstanding: ['FINANCE_DIRECTOR', 'CONTROLLER'] });
     expect(await inbox('director')).toEqual([]);
     expect(await inbox('clerk')).toEqual([]);
 
@@ -119,6 +120,7 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
     expect((await inbox('director')).map((n: any) => [n.kind, n.body])).toEqual([
       ['period_reopen_decision', 'Your request to reopen November 2026 was approved: November 2026 is now OPEN.'],
     ]);
+    expect((await inbox('director'))[0].data).toMatchObject({ periodName: 'November', fiscalYear: 2026, status: 'APPROVED', toState: 'OPEN' });
     expect((await decide('controller', id, 'approve')).body.error).toBe('The reopen request is already approved');
   });
 

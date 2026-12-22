@@ -177,7 +177,11 @@ async function notifyApprovers(fastify: FastifyInstance, db: Queryable, tenantId
     title: `Approve reopening ${request.periodName} ${request.fiscalYear}`,
     body: `${request.requestedBy.email ?? 'A user'} asks to move ${request.periodName} ${request.fiscalYear} from ${request.fromState} to ${request.toState}: `
       + `${request.reason} Still needed: ${labels(open)} approval.`,
-    data: { requestId: request.id, periodId: request.periodId },
+    // The facts the reader's screen words the notice from.
+    data: {
+      requestId: request.id, periodId: request.periodId, periodName: request.periodName, fiscalYear: request.fiscalYear,
+      requestedBy: request.requestedBy.email ?? null, fromState: request.fromState, toState: request.toState, reason: request.reason, outstanding: open,
+    },
     dedupeKey: requestKey(request.id),
   });
 }
@@ -196,7 +200,10 @@ async function notifyOutcome(db: Queryable, tenantId: string, request: ReopenReq
     kind: 'period_reopen_decision',
     title: `Reopening ${request.periodName} ${request.fiscalYear}: ${request.status.toLowerCase()}`,
     body: `Your request to reopen ${request.periodName} ${request.fiscalYear} ${outcome}`,
-    data: { requestId: request.id, periodId: request.periodId },
+    data: {
+      requestId: request.id, periodId: request.periodId, periodName: request.periodName, fiscalYear: request.fiscalYear,
+      status: request.status, toState: request.toState, resolvedBy: request.resolvedBy?.email ?? null, note: request.resolutionNote ?? null,
+    },
     dedupeKey: `reopen-decision:${request.id}`,
   });
 }

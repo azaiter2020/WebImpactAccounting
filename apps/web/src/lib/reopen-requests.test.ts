@@ -78,7 +78,7 @@ describe('helpers', () => {
   it('links reopen notifications to their period', () => {
     const id = '0b6f3c1e-8a52-4c7e-9d1a-3f2b5e6a7c80';
     const link = (kind: string) => notificationLink({ kind, data: { periodId: id } });
-    expect(link('period_reopen_request')).toEqual({ href: `/periods#period-${id}`, label: 'Review request' });
-    expect(link('period_reopen_decision')).toEqual({ href: `/periods#period-${id}`, label: 'View period' });
+    expect(link('period_reopen_request')).toEqual({ href: `/periods#period-${id}`, label: 'Review request', key: 'notif.link.review' });
+    expect(link('period_reopen_decision')).toEqual({ href: `/periods#period-${id}`, label: 'View period', key: 'notif.link.period' });
   });
 });

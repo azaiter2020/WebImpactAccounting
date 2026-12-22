@@ -150,7 +150,8 @@ export async function tellPaused(fastify: FastifyInstance, t: RecurringInvoiceRo
     tenantId: t.tenant_id, entityId: t.legal_entity_id, userIds: [t.owner_id], kind: 'recurring_invoice_paused',
     title: `Recurring ${kind === 'ap' ? 'supplier' : 'customer'} invoice ${t.code} is paused`,
     body: `No invoice could be made for ${t.next_date}: ${error.error}`,
-    data: { recurringInvoiceId: t.id, kind, code: t.code, date: t.next_date, ...(error.code ? { code: error.code } : {}) },
+    // The facts the reader's screen words the notice from: the template's code, the date, and the refusal (its own code and details).
+    data: { recurringInvoiceId: t.id, kind, code: t.code, date: t.next_date, error: error.error, ...(error.code ? { errorCode: error.code } : {}), ...(error.details ? { errorDetails: error.details } : {}) },
     dedupeKey: `recurring-invoice-paused:${t.id}`,
   });
 }

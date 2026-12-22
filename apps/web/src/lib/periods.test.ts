@@ -133,7 +133,7 @@ describe('notificationLink', () => {
   it('links period close reminders to their period', () => {
     const id = '0b6f3f9e-8f1c-4c55-9d1e-3c2b8f7a6d5e';
     expect(notificationLink({ kind: 'period_close_reminder', data: { periodId: id } }))
-      .toEqual({ href: `/periods#period-${id}`, label: 'View period' });
+      .toEqual({ href: `/periods#period-${id}`, label: 'View period', key: 'notif.link.period' });
     expect(notificationLink({ kind: 'period_close_reminder', data: { periodId: '"><script>' } })).toBeNull();
     expect(notificationLink({ kind: 'other', data: { periodId: id } })).toBeNull();
   });

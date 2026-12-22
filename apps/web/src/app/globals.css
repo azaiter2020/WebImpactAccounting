@@ -506,7 +506,7 @@ td.nowrap { white-space: nowrap; }
 .notification .kind { font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .notification h3 { margin: 6px 0 4px; font-size: 15px; }
 .notification p { margin: 0; color: var(--text-secondary); }
-.notification-link { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 500; }
+.notification-link { display: inline-block; margin-top: 8px; margin-inline-end: 16px; font-size: 13px; font-weight: 500; }
 
 /* ── Period close ──────────────────────────────────────────── */
 .period-plan { margin: 6px 0 0; padding-inline-start: 22px; columns: 2; font-size: 13px; color: var(--text-secondary); }

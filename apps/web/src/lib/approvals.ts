@@ -44,6 +44,10 @@ const AR_UNITS: Record<Unit, [string, string, string, string]> = {
   hour: ['ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'],
   day: ['يوم واحد', 'يومان', 'أيام', 'يوماً'],
 };
+/** "5 minutes" / "5 دقائق": a count of minutes, hours or days in the reader's language. */
+export function unitCount(n: number, unit: Unit, locale: Locale): string {
+  return count(n, unit, locale);
+}
 function count(n: number, unit: Unit, locale: Locale): string {
   if (locale === 'en') return `${n} ${unit}${n === 1 ? '' : 's'}`;
   const [one, two, few, many] = AR_UNITS[unit];

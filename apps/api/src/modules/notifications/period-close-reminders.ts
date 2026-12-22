@@ -150,7 +150,7 @@ export async function runPeriodCloseReminders(
             periodName, entityName, endDate: period.end_date, state: period.state, daysOverdue, pending, checklistRemaining,
           });
           const data = {
-            periodId: period.id, periodName, endDate: period.end_date, state: period.state, daysOverdue, pendingJournals: pending, checklistRemaining,
+            periodId: period.id, periodName, entityName, endDate: period.end_date, state: period.state, daysOverdue, pendingJournals: pending, checklistRemaining,
           };
 
           await fastify.pg.query(

@@ -154,9 +154,11 @@ describe.skipIf(!integrationEnabled)('recurring journals', () => {
     expect(t).toMatchObject({ status: 'PAUSED', nextDate: '2027-01-31', lastError: { code: 'period_missing' } });
     expect(t.occurrences[0]).toMatchObject({ date: '2027-01-31', outcome: 'FAILED', journal: null, error: { code: 'period_missing' } });
     const told = await data.owner.query(
-      `SELECT user_id FROM notification WHERE dedupe_key = $1`, [`recurring-journal-paused:${rentId}`]
+      `SELECT user_id, data FROM notification WHERE dedupe_key = $1`, [`recurring-journal-paused:${rentId}`]
     );
     expect(told.rows.map((r: any) => r.user_id)).toEqual([preparer.id]);
+    // The template's own code stays beside the refusal's, for the reader's screen to word it.
+    expect(told.rows[0].data).toMatchObject({ code: expect.not.stringMatching(/^period_missing$/), date: '2027-01-31', errorCode: 'period_missing', error: expect.any(String) });
     expect(await due('2027-01-31')).toEqual([]);
 
     const calendar = (await data.owner.query(

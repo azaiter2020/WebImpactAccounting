@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  afterRead, afterReadAll, fetchNotifications, fetchUnreadCount, kindLabel, markAllRead, markRead, timeAgo,
+  afterRead, afterReadAll, fetchNotifications, fetchUnreadCount, kindLabel, markAllRead, markRead, notificationLink, notificationText, timeAgo,
   type Notification, type NotificationList,
 } from './notifications';
+import { translate, type Locale, type Translate } from './i18n';
+
+const tr = (locale: Locale): Translate => ((key: string, vars?: Record<string, string | number>) => translate(locale, key as never, vars)) as Translate;
 
 const note = (id: string, readAt: string | null = null): Notification => ({
   id, kind: 'period_close_reminder', title: `T${id}`, body: 'b', data: {}, legalEntityId: null,
@@ -92,5 +95,58 @@ describe('kindLabel', () => {
   it('names known kinds and tidies unknown ones', () => {
     expect(kindLabel('period_close_reminder')).toBe('Period close');
     expect(kindLabel('invoice_overdue')).toBe('Invoice overdue');
+  });
+});
+
+describe('notifications in the reader\'s language', () => {
+  const n = (kind: string, data: Record<string, unknown>) => ({ kind, data, title: 'Stored title', body: 'Stored body' });
+  it('words a period close reminder from its facts, and keeps the stored text without them', () => {
+    const close = n('period_close_reminder', {
+      periodId: 'p', periodName: 'November 2026', entityName: 'Cedar Trading', endDate: '2026-11-30', state: 'OPEN', daysOverdue: 3,
+      pendingJournals: { draft: 2, submitted: 0, approved: 1 }, checklistRemaining: 4,
+    });
+    expect(notificationText(close, tr('en'))).toEqual({
+      title: 'Close November 2026 for Cedar Trading',
+      body: 'November 2026 ended on 2026-11-30 (3 days ago) and is still open. Journals not yet posted, drafts: 2, approved but not posted: 1. Close checklist steps remaining: 4.',
+    });
+    const ar = notificationText(close, tr('ar'));
+    expect(ar.title).toContain('أقفل');
+    expect(ar.body).toContain('مسودات');
+    expect(ar.body).toContain('مفتوحة');
+    expect(notificationText({ ...close, data: { ...close.data, entityName: undefined } }, tr('ar'))).toEqual({ title: 'Stored title', body: 'Stored body' });
+    expect(notificationText(n('something_new', {}), tr('ar')).title).toBe('Stored title');
+  });
+  it('words reopen requests and decisions with capacity and state labels', () => {
+    const asked = n('period_reopen_request', {
+      periodId: 'p', periodName: 'November', fiscalYear: 2026, requestedBy: 'dir@x.test', fromState: 'CLOSED', toState: 'OPEN', reason: 'Late invoice.', outstanding: ['FINANCE_DIRECTOR', 'CONTROLLER'],
+    });
+    expect(notificationText(asked, tr('en')).body).toBe('dir@x.test asks to move November 2026 from closed to open: Late invoice. Still needed: Finance director, Controller.');
+    expect(notificationText(asked, tr('ar')).body).toContain('المدير المالي');
+    const decided = n('period_reopen_decision', { periodId: 'p', periodName: 'November', fiscalYear: 2026, status: 'REJECTED', toState: 'OPEN', resolvedBy: 'cfo@x.test', note: 'No evidence' });
+    expect(notificationText(decided, tr('en'))).toEqual({ title: 'Reopening November 2026: rejected', body: 'Your request to reopen November 2026 was rejected by cfo@x.test: No evidence' });
+  });
+  it('words a paused recurring template with its refusal in the reader\'s language', () => {
+    const paused = n('recurring_invoice_paused', { recurringInvoiceId: 'r', kind: 'ap', code: 'RENT', date: '2027-01-31', error: 'No period', errorCode: 'period_missing' });
+    expect(notificationText(paused, tr('en')).title).toBe('Recurring supplier invoice RENT is paused');
+    const ar = notificationText(paused, tr('ar'));
+    expect(ar.title).toContain('RENT');
+    expect(ar.body).not.toContain('No period');
+    // The refusal, an Arabic sentence with a date inside, is not wrapped as a left-to-right token (only its date is).
+    const dated = notificationText(n('recurring_journal_paused', { code: 'R', date: '2027-01-31', error: 'x', errorCode: 'period_missing_on', errorDetails: { day: '2027-01-31' } }), tr('ar'), 'ar').body;
+    expect(dated).toContain('\u2066' + '2027-01-31' + '\u2069');
+    expect(dated).not.toMatch(/\u2066[\u0600-\u06FF]/);
+    // Written before the facts were kept: the code there was the refusal's, and there is no message.
+    expect(notificationText(n('recurring_journal_paused', { recurringJournalId: 'r', code: 'period_missing', date: '2027-01-31' }), tr('ar')).body).toBe('Stored body');
+  });
+  it('names kinds, links and times in Arabic', () => {
+    expect(kindLabel('period_close_reminder', tr('ar'))).toBe('إقفال الفترة');
+    expect(kindLabel('invoice_overdue', tr('ar'))).toBe('Invoice overdue');
+    expect(notificationLink({ kind: 'period_reopen_request', data: { periodId: '11111111-1111-4111-a111-111111111111' } })?.key).toBe('notif.link.review');
+    expect(timeAgo('2026-12-08T09:00:00.000Z', now, 'ar')).toBe('منذ 3 ساعات');
+    expect(timeAgo('2026-12-08T11:59:30.000Z', now, 'ar')).toBe('الآن');
+    expect(timeAgo('2026-12-08T10:00:00.000Z', now, 'ar')).toBe('منذ ساعتين');
+    expect(notificationText(n('period_close_reminder', { periodName: 'P', entityName: 'E', endDate: '2026-11-30', state: 'OPEN', daysOverdue: 22, pendingJournals: {} }), tr('ar'), 'ar').body).toContain('منذ 22 يوماً');
+    // A refusal whose words need a detail the notice did not carry keeps the server's message.
+    expect(notificationText(n('recurring_journal_paused', { code: 'R', date: '2027-01-31', error: 'No fiscal period covers 2027-01-31', errorCode: 'period_missing_on' }), tr('ar'), 'ar').body).toContain('No fiscal period covers');
   });
 });
