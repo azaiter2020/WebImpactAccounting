@@ -808,6 +808,8 @@ tr.drill-opening td { color: var(--text-muted); font-style: italic; }
 .valuation-table tr.valuation-account th { text-align: start; font-weight: 600; padding-top: 14px; }
 .valuation-table tr.valuation-subtotal td { font-weight: 600; border-top: 1px solid var(--border); }
 .slow-stock .last-out { white-space: nowrap; }
+.credit-loss .ecl-rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 0; }
+.credit-loss .ecl-rates legend { padding: 0 6px; font-weight: 600; font-size: 13px; }
 /* Fixed asset movement schedule: the notes' layout, a column per category. */
 .schedule-table th[scope=row] { font-weight: 400; padding-inline-start: 22px; white-space: nowrap; }
 .schedule-table tr.schedule-heading th { text-align: start; font-weight: 600; padding-top: 14px; }

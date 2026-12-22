@@ -11,6 +11,7 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { canOpen } from '../lib/access';
+import { CreditLossPanel } from './CreditLossPanel';
 import {
   AGE_BASES, ageingCsv, bandLabel, getAgeing, getAgeingInvoices, overdueShare, parseEdges,
   type AgeBasis, type AgeingInvoices, type AgeingReport, type AgeingRow, type AgeingSide,
@@ -246,6 +247,7 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
             )}
           </section>
         )}
+        {side === 'ar' && token && entityId && <CreditLossPanel token={token} entityId={entityId} access={access} />}
       </main>
     </div>
   );
