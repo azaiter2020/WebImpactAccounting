@@ -248,6 +248,8 @@ export type ChecklistStep = {
     itemsInStock: number; stockValue: string; unexplained: string; posted: boolean;
     counts: number; countsWithDifference: number; countValueChange: string;
     notCounted: string[]; notCountedCount: number;
+    slowDays: number; slowMoving: string[]; slowMovingCount: number; slowMovingValue: string;
+    writeDowns: number; writeDownValue: string;
   };
   /** Accruals only: goods received and goods delivered by the period end but not invoiced. */
   accruals?: {

@@ -174,6 +174,13 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                           {inv.notCountedCount > inv.notCounted.length && <>{' '}{t('chk.inv.more', { count: inv.notCountedCount - inv.notCounted.length })}</>}
                         </li>
                       )}
+                      {inv.slowMovingCount > 0 && (
+                        <li className="fact-open">
+                          {t('chk.inv.slow', { count: inv.slowMovingCount, days: inv.slowDays, amount: formatAmount(inv.slowMovingValue) })}{' '}<bdi>{inv.slowMoving.join(', ')}</bdi>
+                          {inv.slowMovingCount > inv.slowMoving.length && <>{' '}{t('chk.inv.more', { count: inv.slowMovingCount - inv.slowMoving.length })}</>}
+                        </li>
+                      )}
+                      {inv.writeDowns > 0 && <li>{t('chk.inv.writeDowns', { count: inv.writeDowns, amount: formatAmount(inv.writeDownValue) })}</li>}
                       {inv.itemsInStock > 0 && <li><Link href="/inventory">{t('chk.inv.open')}</Link></li>}
                     </ul>
                   );

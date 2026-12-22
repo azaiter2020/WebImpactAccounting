@@ -319,6 +319,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect((await step()).inventory).toEqual({
       itemsInStock: 0, stockValue: '0.0000', unexplained: '0.0000', posted: true,
       counts: 0, countsWithDifference: 0, countValueChange: '0', notCounted: [], notCountedCount: 0,
+      slowDays: 90, slowMoving: [], slowMovingCount: 0, slowMovingValue: '0.0000', writeDowns: 0, writeDownValue: '0.0000',
     });
 
     const chart = (await data.owner.query(`SELECT id FROM chart_of_accounts WHERE legal_entity_id = $1 LIMIT 1`, [T.entityId])).rows[0].id;
@@ -366,10 +367,23 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     expect((await step()).inventory).toEqual({
       itemsInStock: 2, stockValue: '65.0000', unexplained: '0.0000', posted: true,
       counts: 1, countsWithDifference: 1, countValueChange: '-5.0000', notCounted: ['CL-B'], notCountedCount: 1,
+      slowDays: 90, slowMoving: [], slowMovingCount: 0, slowMovingValue: '0.0000', writeDowns: 0, writeDownValue: '0.0000',
     });
     // Counting B is the company's call: the step can be signed off.
     expect((await sign('INVENTORY_VALUATION', { status: 'DONE', note: 'B is counted quarterly' })).body.steps[2]).toMatchObject({ status: 'DONE' });
     await sign('INVENTORY_VALUATION', { status: 'PENDING' });
+
+    // C came in back in August and none went out: slow-moving by the end of December. A written down in the period.
+    const c = await item('CL-C');
+    await data.owner.query(
+      `INSERT INTO inventory_movement (tenant_id, legal_entity_id, movement_number, movement_date, movement_type, to_warehouse_id, item_id,
+         quantity, unit_cost, quantity_change, value_change, journal_id, idempotency_key, created_by)
+       VALUES ($1, $2, $3, '2026-08-01', 'ADJUSTMENT', $4, $5, 3, 0, 3, 0, NULL, $3, $6)`,
+      [T.tenantId, T.entityId, `CL-M-${randomUUID().slice(0, 8)}`, warehouse, c, author]);
+    await movement(a, 'WRITE_DOWN', 9, 0, -9, await booked(-9));
+    expect((await step()).inventory).toMatchObject({
+      slowMoving: ['CL-C'], slowMovingCount: 1, slowMovingValue: '0.0000', writeDowns: 1, writeDownValue: '-9.0000', unexplained: '0.0000',
+    });
   });
 
   it('shows the accruals cut-off: goods delivered and received but not invoiced', async () => {

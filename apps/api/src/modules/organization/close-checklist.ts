@@ -111,6 +111,8 @@ const StepSchema = z.object({
     itemsInStock: z.number(), stockValue: z.string(), unexplained: z.string(), posted: z.boolean(),
     counts: z.number(), countsWithDifference: z.number(), countValueChange: z.string(),
     notCounted: z.array(z.string()), notCountedCount: z.number(),
+    slowDays: z.number(), slowMoving: z.array(z.string()), slowMovingCount: z.number(), slowMovingValue: z.string(),
+    writeDowns: z.number(), writeDownValue: z.string(),
   }).optional(),
   /** Accruals only: goods received and goods delivered by the period end but not invoiced. */
   accruals: z.object({
