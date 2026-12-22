@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { deliverPendingEmails, type EmailTransport } from '../../services/email.js';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { emailScheduledRun, nextRunAt, runDueSchedules, scheduleProblem } from './report-schedules.js';
+import { emailScheduledRun, nextRunAt, runDueSchedules, scheduleProblem, scheduledRunEmail } from './report-schedules.js';
 
 describe('schedule timing', () => {
   const now = new Date('2026-12-15T00:00:00Z');
@@ -26,6 +26,22 @@ describe('schedule timing', () => {
     expect(scheduleProblem('0 7 30 2 *', 'UTC', now)).not.toBeNull();
     expect(scheduleProblem('* * * * *', 'UTC', now)?.code).toBe('schedule_too_often');
     expect(scheduleProblem('0 7 * * 1', 'Mars/Olympus', now)).toMatchObject({ code: 'schedule_timezone_unknown', details: { timezone: 'Mars/Olympus' } });
+  });
+});
+
+describe('a scheduled run\'s email', () => {
+  const facts = { ok: true, schedule: 'Morning BS', report: 'Daily balance sheet', at: '2026-12-22 06:00', error: null, link: 'https://erp.test/reports/custom', attachment: 'bs.csv' };
+  it('is worded in English or Arabic', () => {
+    expect(scheduledRunEmail(facts).subject).toBe('Report ready: Daily balance sheet');
+    const ar = scheduledRunEmail(facts, 'ar');
+    expect(ar.subject).toBe('التقرير جاهز: Daily balance sheet');
+    expect(ar.body).toContain('شُغّل التقرير المجدول «Morning BS» (Daily balance sheet) في 2026-12-22 06:00 بالتوقيت العالمي.');
+    expect(ar.body).toContain('افتحه في Impact ERP: https://erp.test/reports/custom');
+    expect(ar.body).toContain('الأرقام مرفقة في ملف CSV (bs.csv).');
+    const failed = scheduledRunEmail({ ...facts, ok: false, error: null, attachment: null }, 'ar');
+    expect(failed.subject).toBe('تعذّر تشغيل التقرير: Daily balance sheet');
+    expect(failed.body).toContain('لم يُسجَّل سبب');
+    expect(failed.body).not.toContain('CSV');
   });
 });
 
@@ -313,6 +329,26 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
       expect(sent.map((e) => e.subject)).toEqual(['Report failed: Daily balance sheet']);
       expect(sent[0]!.body_text).toContain('could not run at');
       await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+    });
+
+    it('writes to each recipient in the language of their profile', async () => {
+      await data.owner.query(`UPDATE "user" SET profile = profile || '{"language": "ar-LB"}'::jsonb WHERE id = $1`, [admin.id]);
+      try {
+        const made = await schedule({ cronExpression: '50 11 * * *', recipients: [admin.email] });
+        const before = (await emails(admin.id)).length;
+        await data.owner.query(`UPDATE legal_entity SET status = 'INACTIVE' WHERE id = $1`, [T.entityId]);
+        try {
+          await runDueSchedules(app, new Date(new Date(made.body.nextRunAt).getTime() + 1000), T.tenantId);
+        } finally {
+          await data.owner.query(`UPDATE legal_entity SET status = 'ACTIVE' WHERE id = $1`, [T.entityId]);
+        }
+        const sent = (await emails(admin.id)).slice(before);
+        expect(sent.map((e) => e.subject)).toEqual(['تعذّر تشغيل التقرير: Daily balance sheet']);
+        expect(sent[0]!.body_text).toContain('تصلك هذه الرسالة لأنك ضمن قائمة مستلمي الجدولة.');
+        await call(app, 'PATCH', `/reports/schedules/${made.body.id}`, { token: adminToken, body: { isActive: false } });
+      } finally {
+        await data.owner.query(`UPDATE "user" SET profile = profile - 'language' WHERE id = $1`, [admin.id]);
+      }
     });
   });
 });

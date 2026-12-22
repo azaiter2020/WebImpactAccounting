@@ -56,6 +56,50 @@ export async function recipientProblem(fastify: FastifyInstance, tenantId: strin
   return refusal('schedule_recipients_not_readers', `Reports are emailed only to members of this company who may read reports: ${outside.join(', ')} ${outside.length === 1 ? 'is' : 'are'} not`, { emails: outside.join(', ') });
 }
 
+/** What a scheduled run's email says. */
+export type ScheduledRunFacts = {
+  ok: boolean; schedule: string; report: string; at: string; error: string | null; link: string;
+  /** The CSV file's name, 'too_large' when it was left in the app, or null when none was asked for. */
+  attachment: string | 'too_large' | null;
+};
+
+/** A scheduled run's email in English or Arabic (the recipient's profile language). */
+export function scheduledRunEmail(facts: ScheduledRunFacts, language: 'en' | 'ar' = 'en'): { subject: string; body: string } {
+  const { ok, schedule, report, at, error, link, attachment } = facts;
+  if (language === 'ar') {
+    return {
+      subject: ok ? `التقرير جاهز: ${report}` : `تعذّر تشغيل التقرير: ${report}`,
+      body: [
+        ok
+          ? `شُغّل التقرير المجدول «${schedule}» (${report}) في ${at} بالتوقيت العالمي.`
+          : `تعذّر تشغيل التقرير المجدول «${schedule}» (${report}) في ${at} بالتوقيت العالمي: ${error ?? 'لم يُسجَّل سبب'}.`,
+        '',
+        ok ? `افتحه في Impact ERP: ${link}` : 'راجع الجدولة وتقريرها في Impact ERP.',
+        ...(attachment === null ? [] : attachment === 'too_large'
+          ? ['', 'الأرقام أكبر من أن تُرفق: افتح التشغيل في Impact ERP.']
+          : ['', `الأرقام مرفقة في ملف CSV (${attachment}).`]),
+        '',
+        'تصلك هذه الرسالة لأنك ضمن قائمة مستلمي الجدولة.',
+      ].join('\n'),
+    };
+  }
+  return {
+    subject: ok ? `Report ready: ${report}` : `Report failed: ${report}`,
+    body: [
+      ok
+        ? `The scheduled report "${schedule}" (${report}) ran at ${at} UTC.`
+        : `The scheduled report "${schedule}" (${report}) could not run at ${at} UTC: ${error ?? 'no reason was recorded'}.`,
+      '',
+      ok ? `Open it in Impact ERP: ${link}` : 'Check the schedule and its report in Impact ERP.',
+      ...(attachment === null ? [] : attachment === 'too_large'
+        ? ['', 'The figures are too large to attach: open the run in Impact ERP.']
+        : ['', `The figures are attached as a CSV file (${attachment}).`]),
+      '',
+      'You get this email because you are on the schedule\'s recipient list.',
+    ].join('\n'),
+  };
+}
+
 /**
  * Emails a finished scheduled run to its schedule's recipients (those still
  * allowed to read reports): that it is ready, with a link to the saved runs, or
@@ -92,25 +136,24 @@ export async function emailScheduledRun(fastify: FastifyInstance, runId: string,
       : isKpi ? await kpiAttachment(fastify, runId, tenantId, report)
       : run.statement_run_id ? await statementAttachment(fastify, run.statement_run_id, tenantId, report)
       : null;
-    const subject = ok ? `Report ready: ${report}` : `Report failed: ${report}`;
-    const body = [
-      ok
-        ? `The scheduled report "${run.schedule}" (${report}) ran at ${at} UTC.`
-        : `The scheduled report "${run.schedule}" (${report}) could not run at ${at} UTC: ${run.error_message ?? 'no reason was recorded'}.`,
-      '',
-      ok ? `Open it in Impact ERP: ${link.replace(/\/+$/, '')}${isKpi ? '/reports/kpis' : '/reports/custom'}` : 'Check the schedule and its report in Impact ERP.',
-      ...(attachment === null ? [] : attachment === 'too_large'
-        ? ['', 'The figures are too large to attach: open the run in Impact ERP.']
-        : ['', `The figures are attached as a CSV file (${attachment.filename}).`]),
-      '',
-      'You get this email because you are on the schedule\'s recipient list.',
-    ].join('\n');
+    const facts: ScheduledRunFacts = {
+      ok, schedule: run.schedule, report, at, error: run.error_message,
+      link: `${link.replace(/\/+$/, '')}${isKpi ? '/reports/kpis' : '/reports/custom'}`,
+      attachment: attachment === null || attachment === 'too_large' ? attachment : attachment.filename,
+    };
+    const english = scheduledRunEmail(facts);
+    const arabic = scheduledRunEmail(facts, 'ar');
+    // Each recipient in the language of their profile, as the sign-in emails are.
     const queued = await client.query(
       `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
-       SELECT $1, u.id, $2, u.email, $3, $4, $6::jsonb FROM "user" u WHERE u.id = ANY($5::uuid[])
+       SELECT $1, u.id, $2, u.email,
+              CASE WHEN lower(COALESCE(u.profile->>'language', '')) LIKE 'ar%' THEN $7 ELSE $3 END,
+              CASE WHEN lower(COALESCE(u.profile->>'language', '')) LIKE 'ar%' THEN $8 ELSE $4 END,
+              $6::jsonb
+       FROM "user" u WHERE u.id = ANY($5::uuid[])
        RETURNING id`,
-      [tenantId, SCHEDULED_RUN_EMAIL, subject, body, [...readers.values()],
-        attachment && attachment !== 'too_large' ? JSON.stringify([attachment]) : null]
+      [tenantId, SCHEDULED_RUN_EMAIL, english.subject, english.body, [...readers.values()],
+        attachment && attachment !== 'too_large' ? JSON.stringify([attachment]) : null, arabic.subject, arabic.body]
     );
     return queued.rows.length;
   });
