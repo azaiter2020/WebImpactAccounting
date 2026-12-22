@@ -68,18 +68,22 @@ const SIDES = {
   },
   accumulated: {
     column: 'accumulated_depreciation_account_id',
-    // Charged by runs, less what disposals took off.
+    // Charged by runs and impairments, less what disposals took off.
     register: `SELECT account_id, SUM(amount)::text AS amount FROM (
                  SELECT c.accumulated_depreciation_account_id AS account_id, l.amount
                  FROM depreciation_line l JOIN depreciation_run r ON r.id = l.run_id
                  JOIN fixed_asset f ON f.id = l.asset_id JOIN asset_category c ON c.id = f.category_id
                  WHERE r.legal_entity_id = $1 AND r.status = 'POSTED' AND r.run_date <= $2::date
                  UNION ALL
-                 SELECT c.accumulated_depreciation_account_id, -f.disposal_accumulated_depreciation
+                 SELECT c.accumulated_depreciation_account_id, i.amount
+                 FROM asset_impairment i JOIN fixed_asset f ON f.id = i.asset_id JOIN asset_category c ON c.id = f.category_id
+                 WHERE i.legal_entity_id = $1 AND i.impairment_date <= $2::date
+                 UNION ALL
+                 SELECT c.accumulated_depreciation_account_id, -(f.disposal_accumulated_depreciation + COALESCE(f.disposal_accumulated_impairment, 0))
                  FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
                  WHERE f.legal_entity_id = $1 AND f.disposal_date <= $2::date
                ) charged GROUP BY account_id`,
-    sources: ['DEPRECIATION', 'ASSET_DISPOSAL'],
+    sources: ['DEPRECIATION', 'ASSET_IMPAIRMENT', 'ASSET_DISPOSAL'],
     sign: -1,
   },
 } as const;

@@ -183,6 +183,7 @@ export const ACTION_PERMISSIONS = {
   createAsset: 'assets.asset.create',
   manageAssetCategories: 'assets.category.manage',
   disposeAsset: 'assets.asset.dispose',
+  impairAsset: 'assets.asset.impair',
   manageProjects: 'projects.project.manage',
   readProjects: 'projects.project.read',
   readPayroll: 'payroll.run.read',

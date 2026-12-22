@@ -6,7 +6,8 @@ import { formatAmount, subtractAmounts } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
   CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, DISPOSAL_ACCOUNT_TYPES, assetSideState, blankCategory, categoryRequest, createCategory,
-  disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount, SCHEDULE_ROWS, assetScheduleCsv, loadAssetSchedule,
+  disposalGainLoss, disposalRequest, disposeAsset, setCategoryDisposalAccount, setCategoryImpairmentAccount, SCHEDULE_ROWS,
+  impairAsset, impairmentPreview, impairmentRequest, listImpairments, type Impairment, type ImpairmentForm, assetScheduleCsv, loadAssetSchedule,
   type AssetSchedule, type ScheduleFigures,
   type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm, type DisposalForm,
 } from '../lib/assets';
@@ -35,14 +36,16 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
   const { t, locale } = useLocale();
   const set = (change: Partial<CategoryForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   const disposalAccounts = (accounts ?? []).filter((a) => (DISPOSAL_ACCOUNT_TYPES as readonly string[]).includes(a.accountType));
-  const [editingDisposal, setEditingDisposal] = useState<{ categoryId: string; accountId: string } | null>(null);
+  const impairmentAccounts = (accounts ?? []).filter((a) => a.accountType === 'EXPENSE');
+  const [editingDisposal, setEditingDisposal] = useState<{ categoryId: string; accountId: string; field: 'disposal' | 'impairment' } | null>(null);
 
   async function saveDisposal() {
     if (!editingDisposal) return;
     setBusy(true);
     try {
-      const saved = await setCategoryDisposalAccount(token, entityId, editingDisposal.categoryId, editingDisposal.accountId || null);
-      notify(t('p4.cat.disposalSaved', { code: saved.code }), true);
+      const change = editingDisposal.field === 'impairment' ? setCategoryImpairmentAccount : setCategoryDisposalAccount;
+      const saved = await change(token, entityId, editingDisposal.categoryId, editingDisposal.accountId || null);
+      notify(t(editingDisposal.field === 'impairment' ? 'p4.cat.impairmentSaved' : 'p4.cat.disposalSaved', { code: saved.code }), true);
       setEditingDisposal(null);
       await onChanged();
     } catch (e) {
@@ -112,6 +115,13 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
               {postableAccounts(disposalAccounts, undefined, form.disposalAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
           </div>
+          <div className="field">
+            <label htmlFor="cat-impairmentAccountId">{t('p4.cat.impairment')}</label>
+            <select id="cat-impairmentAccountId" value={form.impairmentAccountId} onChange={(e) => set({ impairmentAccountId: e.target.value })}>
+              <option value="">{t('p4.cat.impairmentNone')}</option>
+              {postableAccounts(impairmentAccounts, undefined, form.impairmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+            </select>
+          </div>
           {problem && <p className="error full-line" role="alert">{problem}</p>}
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('p4.cat.save')}</button>
@@ -124,14 +134,16 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>{t('p4.cat.code')}</th><th>{t('p4.cat.name')}</th><th>{t('p4.cat.colMethod')}</th><th>{t('p4.cat.colLife')}</th><th>{t('p4.cat.asset')}</th><th>{t('p4.cat.disposal')}</th></tr>
+              <tr><th>{t('p4.cat.code')}</th><th>{t('p4.cat.name')}</th><th>{t('p4.cat.colMethod')}</th><th>{t('p4.cat.colLife')}</th><th>{t('p4.cat.asset')}</th><th>{t('p4.cat.disposal')}</th><th>{t('p4.cat.impairment')}</th></tr>
             </thead>
             <tbody>
               {categories.map((c) => {
                 const complete = c.asset_account_id && c.accumulated_depreciation_account_id && c.depreciation_expense_account_id;
                 const asset = (accounts ?? []).find((a) => a.id === c.asset_account_id);
                 const disposal = (accounts ?? []).find((a) => a.id === c.disposal_account_id);
-                const editing = editingDisposal?.categoryId === c.id ? editingDisposal : null;
+                const impairment = (accounts ?? []).find((a) => a.id === c.impairment_account_id);
+                const editing = editingDisposal?.categoryId === c.id && editingDisposal.field === 'disposal' ? editingDisposal : null;
+                const editingImpairment = editingDisposal?.categoryId === c.id && editingDisposal.field === 'impairment' ? editingDisposal : null;
                 return (
                   <tr key={c.id}>
                     <td><span className="account-code">{c.code}</span></td>
@@ -143,7 +155,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                       {editing ? (
                         <span className="row-actions">
                           <select aria-label={t('p4.cat.disposalFor', { code: c.code })} value={editing.accountId} autoFocus
-                            onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value })}>
+                            onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value, field: 'disposal' })}>
                             <option value="">{t('p4.cat.disposalNone')}</option>
                             {postableAccounts(disposalAccounts, undefined, editing.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
                           </select>
@@ -154,8 +166,30 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                         <span className="row-actions">
                           {disposal ? accountName(disposal, locale) : <span className="muted">{t('p4.cat.disposalNone')}</span>}
                           {canManage && (
-                            <button className="button secondary" type="button" onClick={() => setEditingDisposal({ categoryId: c.id, accountId: c.disposal_account_id ?? '' })}>
+                            <button className="button secondary" type="button" onClick={() => setEditingDisposal({ categoryId: c.id, accountId: c.disposal_account_id ?? '', field: 'disposal' })}>
                               {disposal ? t('p4.cat.disposalChange') : t('p4.cat.disposalSet')}
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {editingImpairment ? (
+                        <span className="row-actions">
+                          <select aria-label={t('p4.cat.impairmentFor', { code: c.code })} value={editingImpairment.accountId} autoFocus
+                            onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value, field: 'impairment' })}>
+                            <option value="">{t('p4.cat.impairmentNone')}</option>
+                            {postableAccounts(impairmentAccounts, undefined, editingImpairment.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                          </select>
+                          <button className="button" type="button" disabled={busy} onClick={() => void saveDisposal()}>{t('p4.cat.disposalSave')}</button>
+                          <button className="button secondary" type="button" onClick={() => setEditingDisposal(null)}>{t('p4.cancel')}</button>
+                        </span>
+                      ) : (
+                        <span className="row-actions">
+                          {impairment ? accountName(impairment, locale) : <span className="muted">{t('p4.cat.impairmentNone')}</span>}
+                          {canManage && (
+                            <button className="button secondary" type="button" onClick={() => setEditingDisposal({ categoryId: c.id, accountId: c.impairment_account_id ?? '', field: 'impairment' })}>
+                              {impairment ? t('p4.cat.disposalChange') : t('p4.cat.disposalSet')}
                             </button>
                           )}
                         </span>
@@ -300,6 +334,107 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
         </div>
       </form>
     </section>
+  );
+}
+
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `imp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Writing one asset down to its recoverable amount (or by an amount), with why; shows the book value after. */
+export function ImpairForm({ token, entityId, asset, notify, onDone, onClose }: {
+  token: string | null; entityId: string; asset: DisposableAsset; notify: Notify; onDone: () => Promise<void>; onClose: () => void;
+}) {
+  const [form, setForm] = useState<ImpairmentForm>({ impairmentDate: today(), by: 'recoverable', value: '', reason: '' });
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  // One key per form: a second press while the first is on its way is the same impairment.
+  const [key] = useState(newKey);
+  const { t } = useLocale();
+  const set = (change: Partial<ImpairmentForm>) => setForm((f) => ({ ...f, ...change }));
+  const writeDown = impairmentPreview(asset.bookValue, form);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const request = impairmentRequest(form, asset.bookValue, key);
+    if ('problem' in request) { setProblem(t(`p4.imp.problem.${request.problem}`)); return; }
+    setProblem('');
+    setBusy(true);
+    try {
+      const done = await impairAsset(token, entityId, asset.id, request.body);
+      notify(t('p4.imp.done', { number: asset.assetNumber, amount: formatAmount(done.amount), after: formatAmount(done.book_value_after) }), true);
+      onClose();
+      await onDone();
+    } catch (e) {
+      setProblem(errorText(e, t, t('p4.imp.failed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>{t('p4.imp.title', { number: asset.assetNumber, name: asset.name })}</h2>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate>
+        <p className="muted full-line">{t('p4.imp.intro', { amount: formatAmount(asset.bookValue) })}</p>
+        <div className="field"><label htmlFor="imp-date">{t('p4.imp.date')}</label><input id="imp-date" type="date" value={form.impairmentDate} onChange={(e) => set({ impairmentDate: e.target.value })} autoFocus /></div>
+        <div className="field">
+          <label htmlFor="imp-by">{t('p4.imp.by')}</label>
+          <select id="imp-by" value={form.by} onChange={(e) => set({ by: e.target.value as ImpairmentForm['by'] })}>
+            <option value="recoverable">{t('p4.imp.byRecoverable')}</option>
+            <option value="amount">{t('p4.imp.byAmount')}</option>
+          </select>
+        </div>
+        <div className="field"><label htmlFor="imp-value">{form.by === 'recoverable' ? t('p4.imp.recoverable') : t('p4.imp.amount')}</label><input id="imp-value" type="number" min="0" step="0.01" value={form.value} onChange={(e) => set({ value: e.target.value })} /></div>
+        <div className="field full-line"><label htmlFor="imp-reason">{t('p4.imp.reason')}</label><textarea id="imp-reason" rows={2} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} /></div>
+        {writeDown !== null && writeDown > 0 && writeDown <= Number(asset.bookValue) && (
+          <p className="full-line">
+            <span className="state tone-warning">{t('p4.imp.preview', { amount: formatAmount(writeDown), after: formatAmount(Number(asset.bookValue) - writeDown) })}</span>
+          </p>
+        )}
+        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('p4.imp.save')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** An asset's impairments, oldest first, with the journal each posted. */
+export function ImpairmentsList({ token, entityId, assetId, version }: { token: string | null; entityId: string; assetId: string; version: string }) {
+  const [rows, setRows] = useState<Impairment[] | null>(null);
+  const [error, setError] = useState('');
+  const { t } = useLocale();
+  useEffect(() => {
+    let current = true;
+    listImpairments(token, entityId, assetId).then(
+      (list) => { if (current) { setRows(list); setError(''); } },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('p4.imp.loadFailed'))); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, assetId, version, t]);
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!rows || rows.length === 0) return null;
+  return (
+    <>
+      <h3>{t('p4.imp.listTitle')}</h3>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>{t('p4.imp.date')}</th><th className="number">{t('p4.imp.amount')}</th><th className="number">{t('p4.imp.after')}</th><th>{t('p4.imp.reason')}</th><th>{t('p4.imp.journal')}</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="nowrap">{r.impairment_date}</td>
+                <td className="number">{formatAmount(r.amount)}</td>
+                <td className="number">{formatAmount(r.book_value_after)}</td>
+                <td>{r.reason}</td>
+                <td className="nowrap">{r.journal_number ?? ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

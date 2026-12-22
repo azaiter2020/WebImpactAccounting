@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assetScheduleCsv, assetSideState, blankCategory, loadAssetSchedule, type AssetSchedule, type ScheduleFigures, categoryRequest, disposalGainLoss, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
+  assetScheduleCsv, assetSideState, blankCategory, loadAssetSchedule, type AssetSchedule, type ScheduleFigures, categoryRequest, disposalGainLoss, impairAsset, impairmentPreview, impairmentRequest, setCategoryImpairmentAccount, type ImpairmentForm, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
   type AssetReconciliationSide, type CategoryForm,
 } from './assets';
 
@@ -73,9 +73,37 @@ describe('asset disposals', () => {
   });
 });
 
+describe('impairment', () => {
+  const form = (over: Partial<ImpairmentForm> = {}): ImpairmentForm => ({ impairmentDate: '2026-12-31', by: 'recoverable', value: '3150', reason: 'Market fell', ...over });
+
+  it('works out the write-down from a recoverable amount or takes the amount', () => {
+    expect(impairmentPreview('3500.0000', form())).toBe(350);
+    expect(impairmentPreview('3500', form({ by: 'amount', value: '60' }))).toBe(60);
+    expect(impairmentPreview('3500', form({ value: '' }))).toBeNull();
+  });
+
+  it('sends one of the two, with the reason and the key, or says what is missing', () => {
+    expect(impairmentRequest(form(), '3500', 'k')).toEqual({ body: { impairmentDate: '2026-12-31', recoverableAmount: '3150', reason: 'Market fell', idempotencyKey: 'k' } });
+    expect(impairmentRequest(form({ by: 'amount', value: '60' }), '3500', 'k')).toMatchObject({ body: { amount: '60' } });
+    expect(impairmentRequest(form({ value: '3500' }), '3500', 'k')).toEqual({ problem: 'notBelow' });
+    expect(impairmentRequest(form({ by: 'amount', value: '4000' }), '3500', 'k')).toEqual({ problem: 'value' });
+    expect(impairmentRequest(form({ reason: ' ' }), '3500', 'k')).toEqual({ problem: 'reason' });
+    expect(impairmentRequest(form({ impairmentDate: '' }), '3500', 'k')).toEqual({ problem: 'date' });
+  });
+
+  it('posts to the asset and sets the category account', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'i1', amount: '350.0000' }), { status: 201 }));
+    await impairAsset('t', 'ent', 'a1', { amount: '350' }, fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/ent/assets/a1/impairments', expect.objectContaining({ method: 'POST' }));
+    const patch = vi.fn(async () => new Response(JSON.stringify({ id: 'c1' }), { status: 200 }));
+    await setCategoryImpairmentAccount('t', 'ent', 'c1', null, patch);
+    expect(patch).toHaveBeenCalledWith('/api/v1/entities/ent/asset-categories/c1', expect.objectContaining({ body: '{"impairmentAccountId":null}' }));
+  });
+});
+
 describe('asset movement schedule', () => {
   const f = (over: Partial<ScheduleFigures> = {}): ScheduleFigures => ({
-    costOpening: '0', additions: '0', costDisposals: '0', costClosing: '0', depreciationOpening: '0', charge: '0',
+    costOpening: '0', additions: '0', costDisposals: '0', costClosing: '0', depreciationOpening: '0', charge: '0', impairment: '0',
     depreciationDisposals: '0', depreciationClosing: '0', netBookValueOpening: '0', netBookValueClosing: '0', ...over,
   });
   const schedule: AssetSchedule = {
@@ -89,6 +117,7 @@ describe('asset movement schedule', () => {
     expect(rows[0]).toBe(',"EQ Equipment, office",Total');
     expect(rows.slice(1, 6)).toEqual(['cost', 'atStart,0,0', 'additions,1200,1200', 'disposals,0,0', 'atEnd,1200,1200']);
     expect(rows).toContain('charge,100,100');
+    expect(rows).toContain('impairment,0,0');
     expect(rows.at(-1)).toBe('atEnd,1100,1100');
   });
 

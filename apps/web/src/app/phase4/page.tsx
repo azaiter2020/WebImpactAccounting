@@ -2,7 +2,7 @@
 
 import { Building, CircleDollarSign, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm } from '../../components/AssetWork';
+import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
@@ -59,6 +59,7 @@ export default function PhaseFourPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [disposing, setDisposing] = useState<string | null>(null);
+  const [impairing, setImpairing] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [categories, setCategories] = useState<AssetCategory[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -198,6 +199,8 @@ export default function PhaseFourPage() {
   const mayAddAsset = can(access, 'createAsset');
   const mayDispose = can(access, 'disposeAsset');
   const disposingAsset = assets.find((a) => a.id === disposing);
+  const mayImpair = can(access, 'impairAsset');
+  const impairingAsset = assets.find((a) => a.id === impairing);
   const viewedAsset = assets.find((a) => a.id === viewing);
   const mayManageProjects = can(access, 'manageProjects');
   const addButton = (label: string) => !adding && (
@@ -266,6 +269,11 @@ export default function PhaseFourPage() {
                 asset={{ id: disposingAsset.id, assetNumber: text(disposingAsset['asset_number']), name: text(disposingAsset.name), bookValue: text(disposingAsset['current_book_value']) }}
                 onClose={() => setDisposing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
             )}
+            {impairingAsset && entityId && (
+              <ImpairForm token={token} entityId={entityId} notify={notify}
+                asset={{ id: impairingAsset.id, assetNumber: text(impairingAsset['asset_number']), name: text(impairingAsset.name), bookValue: text(impairingAsset['current_book_value']) }}
+                onClose={() => setImpairing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
+            )}
             {viewedAsset && entityId && (() => {
               const status = text(viewedAsset.status);
               const known = Object.hasOwn(ASSET_TONE, status) ? (status as keyof typeof ASSET_TONE) : null;
@@ -282,6 +290,9 @@ export default function PhaseFourPage() {
                     <dt>{t('p4.acquisitionDate')}</dt><dd>{text(viewedAsset['acquisition_date']).slice(0, 10)}</dd>
                     <dt>{t('p4.cost')}</dt><dd>{amount(viewedAsset['acquisition_cost'])}</dd>
                     <dt>{t('p4.col.depreciation')}</dt><dd>{amount(viewedAsset['accumulated_depreciation'])}</dd>
+                    {Number(viewedAsset['accumulated_impairment'] ?? 0) > 0 && (
+                      <><dt>{t('p4.imp.accumulated')}</dt><dd>{amount(viewedAsset['accumulated_impairment'])}</dd></>
+                    )}
                     <dt>{t('p4.view.residual')}</dt><dd>{amount(viewedAsset['residual_value'])}</dd>
                     <dt>{t('p4.bookValue')}</dt><dd>{amount(viewedAsset['current_book_value'])}</dd>
                     {status === 'DISPOSED' && viewedAsset['disposal_date'] ? (
@@ -295,6 +306,7 @@ export default function PhaseFourPage() {
                       </>
                     ) : null}
                   </dl>
+                  <ImpairmentsList token={token} entityId={entityId} assetId={viewedAsset.id} version={text(viewedAsset['accumulated_impairment'])} />
                   <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
                     canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
                   <RecordHistory token={token} subjectType="fixed_asset" subjectId={viewedAsset.id} canRead={can(access, 'readAudit')} />
@@ -330,12 +342,17 @@ export default function PhaseFourPage() {
                               {status === 'DISPOSED' && a['disposal_date'] ? <span className="muted"> {t('p4.disp.on', { date: text(a['disposal_date']) })}</span> : null}
                             </td>
                             <td className="nowrap row-actions">
-                              <button className="button secondary" type="button" onClick={() => { setViewing(a.id); setDisposing(null); setAdding(false); }}>
+                              <button className="button secondary" type="button" onClick={() => { setViewing(a.id); setDisposing(null); setImpairing(null); setAdding(false); }}>
                                 {t('p4.view.open')}
                               </button>{' '}
                               {mayDispose && (status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && (
-                                  <button className="button secondary" type="button" onClick={() => { setDisposing(a.id); setAdding(false); setMessage(null); }}>
+                                  <button className="button secondary" type="button" onClick={() => { setDisposing(a.id); setImpairing(null); setAdding(false); setMessage(null); }}>
                                     {t('p4.disp.button')}
+                                  </button>
+                              )}{' '}
+                              {mayImpair && (status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && Number(a['current_book_value'] ?? 0) > 0 && (
+                                  <button className="button secondary" type="button" onClick={() => { setImpairing(a.id); setDisposing(null); setAdding(false); setMessage(null); }}>
+                                    {t('p4.imp.button')}
                                   </button>
                               )}
                             </td>

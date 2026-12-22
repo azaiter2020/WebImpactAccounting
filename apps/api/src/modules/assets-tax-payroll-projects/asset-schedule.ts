@@ -11,7 +11,8 @@ import { RefusalSchema, refusal } from '../../utils/refusal.js';
  * in the company's currency: for each category, and each asset in it,
  *
  *   cost          opening + additions - disposals = closing
- *   depreciation  opening + charge    - disposals = closing
+ *   depreciation  opening + charge + impairment - disposals = closing
+ *                 (accumulated depreciation and impairment losses together)
  *   net book value at the opening and at the closing
  *
  * The reconciliation of carrying amounts that IAS 16.73(e) asks for in the
@@ -25,7 +26,7 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 
 export type ScheduleFigures = {
   costOpening: string; additions: string; costDisposals: string; costClosing: string;
-  depreciationOpening: string; charge: string; depreciationDisposals: string; depreciationClosing: string;
+  depreciationOpening: string; charge: string; impairment: string; depreciationDisposals: string; depreciationClosing: string;
   netBookValueOpening: string; netBookValueClosing: string;
 };
 export type ScheduleAsset = ScheduleFigures & { assetId: string; assetNumber: string; name: string; acquisitionDate: string; disposalDate: string | null };
@@ -36,12 +37,12 @@ type Row = {
   asset_id: string; asset_number: string; name: string; acquisition_date: string; disposal_date: string | null;
   category_id: string; category_code: string; category_name: string;
   cost_opening: string; additions: string; cost_disposals: string; cost_closing: string;
-  dep_opening: string; charge: string; dep_disposals: string; dep_closing: string;
+  dep_opening: string; charge: string; impairment: string; dep_disposals: string; dep_closing: string;
 };
 
 const FIGURES: Array<[keyof Omit<ScheduleFigures, 'netBookValueOpening' | 'netBookValueClosing'>, keyof Row]> = [
   ['costOpening', 'cost_opening'], ['additions', 'additions'], ['costDisposals', 'cost_disposals'], ['costClosing', 'cost_closing'],
-  ['depreciationOpening', 'dep_opening'], ['charge', 'charge'], ['depreciationDisposals', 'dep_disposals'], ['depreciationClosing', 'dep_closing'],
+  ['depreciationOpening', 'dep_opening'], ['charge', 'charge'], ['impairment', 'impairment'], ['depreciationDisposals', 'dep_disposals'], ['depreciationClosing', 'dep_closing'],
 ];
 
 type Sums = Record<(typeof FIGURES)[number][0], Money>;
@@ -67,6 +68,13 @@ export async function buildAssetSchedule(db: Queryable, entityId: string, fromDa
        FROM depreciation_line l JOIN depreciation_run r ON r.id = l.run_id
        WHERE r.legal_entity_id = $1 AND r.status = 'POSTED'
        GROUP BY l.asset_id
+     ),
+     impaired AS (
+       SELECT asset_id,
+              COALESCE(SUM(amount) FILTER (WHERE impairment_date < $2::date), 0) AS before,
+              COALESCE(SUM(amount) FILTER (WHERE impairment_date BETWEEN $2::date AND $3::date), 0) AS within
+       FROM asset_impairment WHERE legal_entity_id = $1
+       GROUP BY asset_id
      )
      SELECT f.id AS asset_id, f.asset_number, f.name, f.acquisition_date::text AS acquisition_date, f.disposal_date::text AS disposal_date,
             c.id AS category_id, c.code AS category_code, c.name AS category_name,
@@ -74,14 +82,17 @@ export async function buildAssetSchedule(db: Queryable, entityId: string, fromDa
             CASE WHEN f.acquisition_date BETWEEN $2::date AND $3::date THEN f.acquisition_cost ELSE 0 END::text AS additions,
             CASE WHEN f.disposal_date BETWEEN $2::date AND $3::date THEN f.acquisition_cost ELSE 0 END::text AS cost_disposals,
             CASE WHEN f.acquisition_date <= $3::date AND (f.disposal_date IS NULL OR f.disposal_date > $3::date) THEN f.acquisition_cost ELSE 0 END::text AS cost_closing,
-            (COALESCE(ch.before, 0) - CASE WHEN f.disposal_date < $2::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) ELSE 0 END)::text AS dep_opening,
+            (COALESCE(ch.before, 0) + COALESCE(im.before, 0)
+              - CASE WHEN f.disposal_date < $2::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) + COALESCE(f.disposal_accumulated_impairment, 0) ELSE 0 END)::text AS dep_opening,
             COALESCE(ch.within, 0)::text AS charge,
-            CASE WHEN f.disposal_date BETWEEN $2::date AND $3::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) ELSE 0 END::text AS dep_disposals,
-            (COALESCE(ch.before, 0) + COALESCE(ch.within, 0)
-              - CASE WHEN f.disposal_date <= $3::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) ELSE 0 END)::text AS dep_closing
+            COALESCE(im.within, 0)::text AS impairment,
+            CASE WHEN f.disposal_date BETWEEN $2::date AND $3::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) + COALESCE(f.disposal_accumulated_impairment, 0) ELSE 0 END::text AS dep_disposals,
+            (COALESCE(ch.before, 0) + COALESCE(ch.within, 0) + COALESCE(im.before, 0) + COALESCE(im.within, 0)
+              - CASE WHEN f.disposal_date <= $3::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) + COALESCE(f.disposal_accumulated_impairment, 0) ELSE 0 END)::text AS dep_closing
      FROM fixed_asset f
      JOIN asset_category c ON c.id = f.category_id
      LEFT JOIN charged ch ON ch.asset_id = f.id
+     LEFT JOIN impaired im ON im.asset_id = f.id
      WHERE f.legal_entity_id = $1
        AND f.acquisition_date <= $3::date
        AND (f.disposal_date IS NULL OR f.disposal_date >= $2::date)
@@ -118,7 +129,7 @@ export async function buildAssetSchedule(db: Queryable, entityId: string, fromDa
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const FiguresShape = {
   costOpening: z.string(), additions: z.string(), costDisposals: z.string(), costClosing: z.string(),
-  depreciationOpening: z.string(), charge: z.string(), depreciationDisposals: z.string(), depreciationClosing: z.string(),
+  depreciationOpening: z.string(), charge: z.string(), impairment: z.string(), depreciationDisposals: z.string(), depreciationClosing: z.string(),
   netBookValueOpening: z.string(), netBookValueClosing: z.string(),
 };
 const ScheduleSchema = z.object({

@@ -13,6 +13,7 @@ import { reconcileAssets } from './asset-reconciliation.js';
 import { assetScheduleRoutes } from './asset-schedule.js';
 import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
+import { assetImpairmentRoutes, impairmentAccountProblem } from './asset-impairment.js';
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
@@ -34,6 +35,8 @@ const AssetCategorySchema = z.object({
   depreciationExpenseAccountId: z.string().uuid().optional(),
   /** Gain or loss on disposal: a revenue or expense account. */
   disposalAccountId: z.string().uuid().optional(),
+  /** Where impairment losses go; the depreciation expense account when not given. */
+  impairmentAccountId: z.string().uuid().optional(),
 });
 
 export const AssetSchema = z.object({
@@ -205,6 +208,8 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       if (accountProblem) return reply.code(400).send(accountProblem);
       const disposalProblem = body.disposalAccountId ? await disposalAccountProblem(fastify.pg, request.params.entityId, body.disposalAccountId) : null;
       if (disposalProblem) return reply.code(400).send(disposalProblem);
+      const impairmentProblem = body.impairmentAccountId ? await impairmentAccountProblem(fastify.pg, request.params.entityId, body.impairmentAccountId) : null;
+      if (impairmentProblem) return reply.code(400).send(impairmentProblem);
       const declining = body.depreciationMethod === 'DECLINING_BALANCE';
       if (!declining && body.decliningBalanceFactor !== undefined) {
         return reply.code(400).send(refusal('declining_factor_not_applicable', 'decliningBalanceFactor applies only to DECLINING_BALANCE'));
@@ -213,14 +218,15 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         `INSERT INTO asset_category (
           tenant_id, legal_entity_id, code, name, depreciation_method,
           useful_life_months, residual_value_method, asset_account_id,
-          accumulated_depreciation_account_id, depreciation_expense_account_id, declining_balance_factor, disposal_account_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-        RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, disposal_account_id, is_active`,
+          accumulated_depreciation_account_id, depreciation_expense_account_id, declining_balance_factor, disposal_account_id, impairment_account_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, disposal_account_id, impairment_account_id, is_active`,
         [
           request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
           body.depreciationMethod, body.usefulLifeMonths, body.residualValueMethod,
           body.assetAccountId || null, body.accumulatedDepreciationAccountId || null,
           body.depreciationExpenseAccountId || null, declining ? body.decliningBalanceFactor ?? 2 : null, body.disposalAccountId ?? null,
+          body.impairmentAccountId ?? null,
         ]
       );
       reply.code(201).send(result.rows[0]);
@@ -258,7 +264,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, depreciation_method, useful_life_months, declining_balance_factor,
-                asset_account_id, accumulated_depreciation_account_id, depreciation_expense_account_id, disposal_account_id, is_active
+                asset_account_id, accumulated_depreciation_account_id, depreciation_expense_account_id, disposal_account_id, impairment_account_id, is_active
          FROM asset_category WHERE legal_entity_id = $1 ORDER BY code`,
         [request.params.entityId]
       );
@@ -281,7 +287,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, asset_number, name, acquisition_date, acquisition_cost,
-                accumulated_depreciation, residual_value, current_book_value, status,
+                accumulated_depreciation, accumulated_impairment, residual_value, current_book_value, status,
                 disposal_date::text AS disposal_date, disposal_proceeds, disposal_gain_loss
          FROM fixed_asset WHERE legal_entity_id = $1 ORDER BY asset_number`,
         [request.params.entityId]
@@ -389,6 +395,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await taxRoutes(fastify);
   await payrollRoutes(fastify);
   await assetDisposalRoutes(fastify);
+  await assetImpairmentRoutes(fastify);
   await assetScheduleRoutes(fastify);
   await budgetRoutes(fastify);
   await projectRoutes(fastify);

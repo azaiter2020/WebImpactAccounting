@@ -20,6 +20,47 @@ export interface DepreciableAsset {
   totalUnits?: MoneyInput | null | undefined;
   /** Units of production only: usage recorded through the end of the run's period. */
   unitsToDate?: MoneyInput | null | undefined;
+  /** What impairments have written off (asset-impairment.ts); depreciation restarts from the last one. */
+  impairment?: MoneyInput | null | undefined;
+  /** At the last impairment: accumulated depreciation, months in service, and units used. */
+  rebaseAccumulated?: MoneyInput | null | undefined;
+  rebaseMonths?: number | null | undefined;
+  rebaseUnits?: MoneyInput | null | undefined;
+}
+
+/** The first day of the month `months` after the date's month. */
+function monthsLater(date: string, months: number): string {
+  const index = Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1 + months;
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+}
+
+/**
+ * After an impairment the asset depreciates as if it were new at that point
+ * (IAS 36.63): its book value then, less its residual, over what was left of
+ * its life (or of its units). The asset as the charge functions see it:
+ * cost is the book value at the impairment plus what depreciation had charged
+ * then; depreciation before the impairment is left out of "charged so far".
+ * Without an impairment the asset is returned as it is.
+ */
+export function rebasedAsset(asset: DepreciableAsset): DepreciableAsset | null {
+  const impairment = Money.orZero(asset.impairment);
+  if (!Money.isPositive(impairment)) return asset;
+  const before = Money.orZero(asset.rebaseAccumulated);
+  const months = asset.rebaseMonths ?? 0;
+  const units = Money.orZero(asset.rebaseUnits);
+  const life = asset.usefulLifeMonths - months;
+  if (asset.method !== 'UNITS_OF_PRODUCTION' && life <= 0) return null;
+  if (asset.method === 'UNITS_OF_PRODUCTION' && asset.totalUnits != null && !Money.isPositive(Money.sub(asset.totalUnits, units))) return null;
+  return {
+    ...asset,
+    cost: Money.sub(Money.sub(asset.cost, impairment), before),
+    accumulated: Money.sub(asset.accumulated, before),
+    inServiceDate: monthsLater(asset.inServiceDate, months),
+    usefulLifeMonths: Math.max(life, 1),
+    totalUnits: asset.totalUnits == null ? asset.totalUnits : Money.sub(asset.totalUnits, units),
+    unitsToDate: Money.sub(Money.orZero(asset.unitsToDate), units),
+    impairment: null, rebaseAccumulated: null, rebaseMonths: null, rebaseUnits: null,
+  };
 }
 
 /** Calendar months from the in-service month through the run month, both counted. */
@@ -100,7 +141,10 @@ export function unitsOfProductionCharge(asset: DepreciableAsset, minorUnits: num
 }
 
 /** The charge for a run under the asset's method, or why the asset can't be depreciated. */
-export function depreciationCharge(asset: DepreciableAsset, runDate: string, minorUnits: number): { amount: Money } | { skip: string } {
+export function depreciationCharge(given: DepreciableAsset, runDate: string, minorUnits: number): { amount: Money } | { skip: string } {
+  const asset = rebasedAsset(given);
+  // Impaired after the end of its life: nothing is left to spread.
+  if (!asset) return { amount: Money.ZERO };
   if (asset.method === 'STRAIGHT_LINE') return { amount: straightLineCharge(asset, runDate, minorUnits) };
   if (asset.method === 'DECLINING_BALANCE') return { amount: decliningBalanceCharge(asset, runDate, minorUnits) };
   if (asset.method === 'UNITS_OF_PRODUCTION') {
@@ -109,6 +153,10 @@ export function depreciationCharge(asset: DepreciableAsset, runDate: string, min
   }
   return { skip: `${asset.method} depreciation is not supported` };
 }
+
+/** Cost less accumulated depreciation and impairment. */
+const bookValue = (a: { acquisition_cost: MoneyInput; accumulated_depreciation: MoneyInput; accumulated_impairment?: MoneyInput | null }) =>
+  Money.sub(Money.sub(a.acquisition_cost, a.accumulated_depreciation), Money.orZero(a.accumulated_impairment));
 
 export interface ChargeLine {
   amount: Money;
@@ -225,6 +273,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
     return await fastify.pg.transaction(async (client: any) => {
       const assets = await client.query(
         `SELECT f.id, f.asset_number, f.acquisition_cost, f.residual_value, f.accumulated_depreciation,
+                f.accumulated_impairment, f.rebase_accumulated, f.rebase_months, f.rebase_units,
                 f.in_service_date, f.total_units, c.depreciation_method, c.useful_life_months, c.declining_balance_factor,
                 (SELECT COALESCE(SUM(u.units), 0) FROM asset_usage u JOIN period up ON up.id = u.period_id
                  WHERE u.asset_id = f.id AND up.end_date <= $3::date) AS units_to_date,
@@ -244,6 +293,8 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
           accumulated: asset.accumulated_depreciation, inServiceDate: asset.in_service_date,
           usefulLifeMonths: asset.useful_life_months, decliningFactor: asset.declining_balance_factor,
           totalUnits: asset.total_units, unitsToDate: asset.units_to_date,
+          impairment: asset.accumulated_impairment, rebaseAccumulated: asset.rebase_accumulated,
+          rebaseMonths: asset.rebase_months, rebaseUnits: asset.rebase_units,
         }, input.runDate, minorUnits);
         if ('skip' in charge) {
           skip(charge.skip);
@@ -272,7 +323,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
       )).rows[0];
 
       for (const charge of charges) {
-        const opening = Money.sub(charge.asset.acquisition_cost, charge.asset.accumulated_depreciation);
+        const opening = bookValue(charge.asset);
         const closing = Money.sub(opening, charge.amount);
         await client.query(
           `INSERT INTO depreciation_line (run_id, asset_id, amount, opening_book_value, closing_book_value)
@@ -321,7 +372,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
           id: run.id, status: 'POSTED', periodId: period.id, runDate: input.runDate,
           totalDepreciation: Money.toString(total), journalId, skipped,
           lines: charges.map((c) => {
-            const opening = Money.sub(c.asset.acquisition_cost, c.asset.accumulated_depreciation);
+            const opening = bookValue(c.asset);
             return {
               assetId: c.asset.id, amount: Money.toString(c.amount),
               openingBookValue: Money.toString(opening), closingBookValue: Money.toString(Money.sub(opening, c.amount)),

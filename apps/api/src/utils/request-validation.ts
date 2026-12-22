@@ -84,6 +84,7 @@ export const OWN_MESSAGES: Record<string, { code: string }> = {
   'A rate is a percentage between 0 and 100': { code: 'validation_rate_percent' },
   'Between -100 and 1000': { code: 'validation_change_percent' },
   'Start from either a budget or a fiscal year': { code: 'validation_budget_source' },
+  'Give either the amount to write off or the recoverable amount': { code: 'validation_impairment_amount' },
 };
 
 /**
