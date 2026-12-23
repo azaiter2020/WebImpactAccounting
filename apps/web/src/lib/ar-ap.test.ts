@@ -9,6 +9,7 @@ import {
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
   cashAccountActivity, getCustomerCredit, paymentTerms, termsDueDate,
 } from './ar-ap';
+import { fillInvoicePrices, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -99,6 +100,35 @@ describe('invoices', () => {
     await expect(postInvoice('tok', 'e1', 'ar', 'a', {}, fetcher)).rejects.toBeInstanceOf(MissingRateError);
     await listInvoices('tok', 'e1', 'ap', { status: 'DRAFT' }, 'cur', fetcher);
     expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&status=DRAFT&cursor=cur');
+  });
+});
+
+describe('an item on an invoice line', () => {
+  const items: LineItem[] = [{ id: 'jar', name: 'Jar', sales_account_id: 'sales-jars' }, { id: 'lid', name: 'Lid', sales_account_id: null }, { id: 'box', name: 'Box', sales_account_id: 'sales-boxes' }];
+  const empty: InvoiceLineForm = { description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: '', goodsReceiptId: '' };
+  const prices = { jar: '12.5', box: '3' };
+
+  it('fills the description, sales account and list price of a customer line', () => {
+    expect(lineWithItem(empty, 'jar', items, 'ar', prices)).toMatchObject({ itemId: 'jar', description: 'Jar', accountId: 'sales-jars', unitPrice: '12.5' });
+  });
+
+  it('replaces what the previous item filled in, never what was typed', () => {
+    const jar = lineWithItem(empty, 'jar', items, 'ar', prices);
+    expect(lineWithItem(jar, 'box', items, 'ar', prices)).toMatchObject({ description: 'Box', accountId: 'sales-boxes', unitPrice: '3' });
+    const typed = { ...jar, description: 'Gift jar', accountId: 'other', unitPrice: '11' };
+    expect(lineWithItem(typed, 'box', items, 'ar', prices)).toMatchObject({ itemId: 'box', description: 'Gift jar', accountId: 'other', unitPrice: '11' });
+    // An item without a sales account leaves the account as it was; no item clears what the item filled.
+    expect(lineWithItem(jar, 'lid', items, 'ar', prices)).toMatchObject({ description: 'Lid', accountId: 'sales-jars', unitPrice: '' });
+    expect(lineWithItem(jar, '', items, 'ar', prices)).toMatchObject({ itemId: '', description: '', accountId: '', unitPrice: '' });
+  });
+
+  it('only names the item on a supplier line, account and price untouched', () => {
+    expect(lineWithItem({ ...empty, accountId: 'stationery' }, 'jar', items, 'ap', prices)).toEqual({ ...empty, accountId: 'stationery', itemId: 'jar', description: 'Jar' });
+  });
+
+  it('gives late list prices to lines with an item and no price yet', () => {
+    const lines = [{ ...empty, itemId: 'jar' }, { ...empty, itemId: 'box', unitPrice: '9' }, { ...empty }];
+    expect(fillInvoicePrices(lines, prices).map((l) => l.unitPrice)).toEqual(['12.5', '9', '']);
   });
 });
 

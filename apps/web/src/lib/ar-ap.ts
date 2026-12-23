@@ -12,6 +12,7 @@
 import { ApiError, apiErrorOf } from './api-error';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
+import { priceForItem } from './price-lists';
 
 export type Kind = 'ar' | 'ap';
 
@@ -431,6 +432,34 @@ export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedRece
     unitPrice: line.unitPrice.trim() ? line.unitPrice : plainDecimal(receipt.unit_cost),
     description: line.description.trim() ? line.description : `${receipt.movement_number} ${receipt.item_name}`,
   };
+}
+
+/** What an invoice line needs of an item to fill itself in. */
+export type LineItem = { id: string; name: string; sales_account_id?: string | null };
+
+/**
+ * A line once its item is chosen ('' for none). The description takes the item's name when it was
+ * empty or still the previous item's name. On a customer invoice the account takes the item's sales
+ * account and the price the customer's list price (`prices`, by item) the same way: only when empty
+ * or still what the previous item filled in, never over something typed.
+ */
+export function lineWithItem(line: InvoiceLineForm, itemId: string, items: LineItem[], kind: Kind, prices: Record<string, string> = {}): InvoiceLineForm {
+  const before = items.find((i) => i.id === line.itemId);
+  const item = items.find((i) => i.id === itemId);
+  const filled = (value: string, previous: string | null | undefined) => !value.trim() || (!!previous && value === previous);
+  const next: InvoiceLineForm = { ...line, itemId };
+  if (filled(line.description, before?.name)) next.description = item?.name ?? '';
+  if (kind === 'ar') {
+    if (filled(line.accountId, before?.sales_account_id) && item?.sales_account_id) next.accountId = item.sales_account_id;
+    else if (!item && before?.sales_account_id && line.accountId === before.sales_account_id) next.accountId = '';
+    next.unitPrice = priceForItem({ itemId: line.itemId ?? '', unitPrice: line.unitPrice }, itemId, prices);
+  }
+  return next;
+}
+
+/** Lines with an item and no price yet take the list's price (when the prices arrive after the lines). */
+export function fillInvoicePrices(lines: InvoiceLineForm[], prices: Record<string, string>): InvoiceLineForm[] {
+  return lines.map((l) => (l.itemId && !l.unitPrice.trim() && prices[l.itemId] !== undefined ? { ...l, unitPrice: prices[l.itemId]! } : l));
 }
 
 export function newInvoiceForm(today: string, currency: string): InvoiceForm {

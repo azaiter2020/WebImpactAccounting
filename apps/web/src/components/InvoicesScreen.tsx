@@ -16,10 +16,12 @@ import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, STATUS_TEXT, canPostInvoice, paymentTerms, termsDueDate, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
-  postInvoice, rateProblem, receiptsForSupplier, statedRate, updateInvoice,
+  postInvoice, rateProblem, receiptsForSupplier, statedRate, updateInvoice, lineWithItem, fillInvoicePrices,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
+import { priceMap, priceNote } from '../lib/price-lists';
+import { usePriceLookup } from './usePriceLookup';
 import { getOrder, invoiceFromOrder, listOrderItems, type OrderItem } from '../lib/orders';
 import { invoicePrintHref } from '../lib/invoice-print';
 import { emailStatusKey } from '../lib/payment-reminders';
@@ -104,6 +106,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     return () => { current = false; };
   }, [token, entityId, mayReadProjects]);
   const projectName = (id: string) => { const p = projects.find((x) => x.id === id); return p ? itemLabel(p, locale) : '…'; };
+
+  // A customer's price list: an item chosen on a line takes its price (a price arriving late fills lines still without one).
+  const lookup = usePriceLookup(token, entityId, kind === 'ar' && form ? { customerId: form.partyId, date: form.invoiceDate, currency: form.currency } : null, can(access, 'readPrices'));
+  const listPrices = priceMap(lookup);
+  useEffect(() => {
+    const prices = priceMap(lookup);
+    if (Object.keys(prices).length > 0) setForm((f) => (f ? { ...f, lines: fillInvoicePrices(f.lines, prices) } : f));
+  }, [lookup]);
 
   // Items a line can name (none offered to someone who may not read items).
   const [items, setItems] = useState<OrderItem[]>([]);
@@ -319,11 +329,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const detailProjects = !!selected?.lines.some((l) => l.projectId);
   const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
   const naming = items.some((i) => i.is_active) || !!form?.lines.some((l) => l.itemId);
+  const pricesNote = naming ? priceNote(lookup, locale) : null;
   const detailItems = !!selected?.lines.some((l) => l.itemCode);
   const linked = (line: InvoiceLineForm) => !!line.goodsReceiptId || !!line.salesOrderLineId;
   function chooseItem(index: number, itemId: string) {
-    const item = items.find((i) => i.id === itemId);
-    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, itemId, description: l.description.trim() || !item ? l.description : item.name } : l)) } : f));
+    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind, listPrices) : l)) } : f));
   }
 
   return (
@@ -464,6 +474,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 </table>
               </div>
               {matching && <p className="muted full-line">{tr('inv.receiptHint')}</p>}
+              {pricesNote && <p className="muted full-line">{pricesNote}</p>}
               <div className="actions full-line">
                 <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>{tr('inv.addLine')}</button>
               </div>

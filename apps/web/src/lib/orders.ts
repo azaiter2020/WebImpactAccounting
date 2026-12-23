@@ -53,7 +53,7 @@ export type OrderLine = {
 export type OrderDetail = Order & { lines: OrderLine[]; email?: InvoiceEmail | null };
 
 /** An item an order line can name. */
-export type OrderItem = { id: string; code: string; name: string; is_active: boolean; base_uom?: string };
+export type OrderItem = { id: string; code: string; name: string; is_active: boolean; base_uom?: string; sales_account_id?: string | null };
 
 const PATH: Record<Kind, string> = { ar: 'sales-orders', ap: 'purchase-orders' };
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
