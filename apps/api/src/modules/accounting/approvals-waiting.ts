@@ -5,7 +5,7 @@ import { moduleOfPermission } from '../../services/modules.js';
 
 /**
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
- * supplier payment runs and purchase requisitions that they hold the right to approve (in a module switched on)
+ * supplier payment runs, purchase requisitions and prepayment / deferred income schedules that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -16,6 +16,7 @@ export const APPROVAL_KINDS = {
   payroll_run: 'payroll.run.approve',
   payment_run: 'ap.payment.release',
   purchase_requisition: 'purchase.requisition.approve',
+  amortization_schedule: 'accounting.amortization.approve',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -71,6 +72,12 @@ const QUERIES: Record<ApprovalKind, string> = {
            COALESCE(r.submitted_at, r.updated_at) AS since
     FROM purchase_requisition r JOIN "user" u ON u.id = r.created_by
     WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2`,
+  amortization_schedule: `
+    SELECT 'amortization_schedule' AS kind, s.id, s.code AS reference, s.description AS detail, s.start_month::text AS date,
+           s.amount::text AS amount, trim(le.base_currency) AS currency, COALESCE(s.last_edited_by, s.created_by) AS prepared_by_id,
+           ${NAME('u')} AS prepared_by, s.created_at AS since
+    FROM amortization_schedule s JOIN legal_entity le ON le.id = s.legal_entity_id JOIN "user" u ON u.id = COALESCE(s.last_edited_by, s.created_by)
+    WHERE s.legal_entity_id = $1 AND s.status = 'DRAFT' AND s.created_by <> $2 AND s.last_edited_by IS DISTINCT FROM $2`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));

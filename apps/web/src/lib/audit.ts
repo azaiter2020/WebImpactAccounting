@@ -178,7 +178,7 @@ export function saveText(filename: string, text: string, type = 'text/csv') {
 
 /** Record types the filter offers (the audited tables people work with). */
 export const AUDIT_SUBJECTS = [
-  'account', 'ap_invoice', 'ap_payment', 'ar_invoice', 'ar_receipt', 'asset_category', 'attachment', 'bank_statement', 'branch', 'budget',
+  'account', 'amortization_posting', 'amortization_schedule', 'ap_invoice', 'ap_payment', 'ar_invoice', 'ar_receipt', 'asset_category', 'attachment', 'bank_statement', 'branch', 'budget',
   'cash_account', 'cash_transaction', 'chart_of_accounts', 'consolidation_group', 'cost_center', 'customer', 'department', 'depreciation_run',
   'exchange_rate', 'fiscal_calendar', 'fixed_asset', 'fx_revaluation_policy', 'fx_revaluation_run', 'goods_receipt', 'inventory_movement', 'item',
   'journal_header', 'legal_entity', 'membership', 'payroll_employee', 'payroll_run', 'period', 'period_reopen_request', 'price_list', 'price_list_price', 'profit_center', 'project',

@@ -87,6 +87,11 @@ describe.skipIf(!integrationEnabled)('prepayment and deferred income schedules',
     expect(created.body).toMatchObject({ status: 'DRAFT', startMonth: '2026-11-01', endMonth: '2027-01-01', remaining: '1000.0000', nextDate: null });
     expect((await call(app, 'POST', base(), { token: alice, body: insurance() })).body.code).toBe('amortization_code_taken');
     const id = created.body.id as string;
+    // Waiting in the approvals inbox of someone who may approve it, not its preparer's.
+    const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { id: string }) => i.id === id);
+    expect(await inbox(bob)).toMatchObject([{ kind: 'amortization_schedule', reference: 'INS-26', detail: 'Fire insurance', date: '2026-11-01', amount: '1000.0000', currency: 'USD' }]);
+    expect(await inbox(alice)).toEqual([]);
 
     const own = await call(app, 'POST', `${base()}/${id}/approve`, { token: alice, body: { expectedVersion: 1 } });
     expect(own.status).toBe(403);
@@ -104,6 +109,7 @@ describe.skipIf(!integrationEnabled)('prepayment and deferred income schedules',
     const approved = await call(app, 'POST', `${base()}/${id}/approve`, { token: bob, body: { expectedVersion: 2 } });
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
     expect(approved.body.status).toBe('ACTIVE');
+    expect(await inbox(bob)).toEqual([]);
     expect((await call(app, 'PUT', `${base()}/${id}`, { token: alice, body: { ...insurance(), expectedVersion: approved.body.version } })).body.code).toBe('amortization_not_draft');
 
     // November and December are due by 2027-01-05; January is not. (Approval may already have posted some: the clock decides.)
