@@ -141,29 +141,35 @@ export function leftToInvoice(line: OrderLine): bigint {
 
 /**
  * A customer invoice form billing what is left of a sales order: each line's
- * remaining quantity at its net unit price (the discount spread over the
- * quantity) and its share of the tax, coded to the item's sales account.
- * inexact: a net price that does not divide to 4 decimals was rounded, so the
- * invoice can differ from the order by a fraction.
+ * remaining quantity at the order's unit price, with its share of the line's
+ * discount and tax, coded to the item's sales account. Billing a whole line
+ * takes all of its discount and tax, so the invoice matches the order exactly.
+ * inexact: billing part of a line, a share that does not divide to 4 decimals
+ * was rounded, so the invoices can differ from the order by a fraction.
  */
 export function invoiceFromOrder(order: OrderDetail, today: string): { form: InvoiceForm; inexact: boolean } {
   let inexact = false;
   const lines = order.lines.flatMap((l) => {
     const left = leftToInvoice(l);
     const ordered = millionths(l.quantity);
-    const net = parseAmount(subtract(l.line_total, l.tax_amount));
+    const price = parseAmount(trim4(l.unit_price));
+    const discount = parseAmount(trim4(l.discount_amount ?? '0'));
     const tax = parseAmount(trim4(l.tax_amount));
-    if (left === BigInt(0) || !ordered || net === null || tax === null || !l.id) return [];
-    // net and tax are ten-thousandths; quantities millionths. price = net / ordered; tax share = tax x left / ordered.
+    if (left === BigInt(0) || !ordered || price === null || discount === null || tax === null || !l.id) return [];
+    // Amounts are ten-thousandths, quantities millionths: a share is amount x left / ordered.
     const half = ordered / BigInt(2);
-    if ((net * Q) % ordered !== BigInt(0)) inexact = true;
-    const price = (net * Q + half) / ordered;
-    const share = (tax * left + half) / ordered;
+    const share = (amount: bigint) => {
+      if ((amount * left) % ordered !== BigInt(0)) inexact = true;
+      return (amount * left + half) / ordered;
+    };
+    const discountShare = share(discount);
+    const taxShare = share(tax);
     return [{
       description: `${l.item_code} ${l.item_name}`,
       quantity: quantityText(left),
       unitPrice: amountString(price),
-      taxAmount: share === BigInt(0) ? '' : amountString(share),
+      ...(discountShare > BigInt(0) ? { discount: amountString(discountShare) } : {}),
+      taxAmount: taxShare === BigInt(0) ? '' : amountString(taxShare),
       accountId: l.sales_account_id ?? '',
       goodsReceiptId: '',
       salesOrderLineId: l.id,
@@ -176,10 +182,6 @@ export function invoiceFromOrder(order: OrderDetail, today: string): { form: Inv
 function trim4(value: string): string {
   const [whole, fraction = ''] = String(value).split('.');
   return fraction ? `${whole}.${fraction.slice(0, 4)}` : String(whole);
-}
-/** a - b for stored 4-decimal amounts, exactly. */
-function subtract(a: string, b: string): string {
-  return amountString((parseAmount(trim4(a)) ?? BigInt(0)) - (parseAmount(trim4(b)) ?? BigInt(0)));
 }
 
 /** Stop a standing order: 'cancel' (nothing received) or, for a purchase order partly received, 'close'. */

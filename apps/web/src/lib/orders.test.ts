@@ -136,7 +136,7 @@ describe('invoicing a sales order', () => {
       discount_amount: '0.0000', tax_amount: '0.0000', line_total: '50.0000', invoiced_quantity: '0.000000', sales_account_id: 'rev', id: `l${i + 1}`, ...l })),
   });
 
-  it('bills what is left of each line at its net price, with its share of the tax', () => {
+  it('bills what is left of each line at its price, with its share of the discount and tax', () => {
     // 5 at 10 less 5 discount = 45 net, tax 2; 3 of 5 already invoiced.
     const { form, inexact } = invoiceFromOrder(order([
       { discount_amount: '5.0000', tax_amount: '2.0000', line_total: '47.0000', invoiced_quantity: '3.000000' },
@@ -145,16 +145,20 @@ describe('invoicing a sales order', () => {
     expect(inexact).toBe(false);
     expect(form).toMatchObject({ partyId: 'c1', currency: 'USD', invoiceDate: '2026-12-18' });
     expect(form.lines).toEqual([
-      { description: 'BOX Box', quantity: '2', unitPrice: '9', taxAmount: '0.8', accountId: 'rev', goodsReceiptId: '', salesOrderLineId: 'l1' },
+      { description: 'BOX Box', quantity: '2', unitPrice: '10', discount: '2', taxAmount: '0.8', accountId: 'rev', goodsReceiptId: '', salesOrderLineId: 'l1' },
     ]);
     expect(invoiceRequest({ ...form, invoiceNumber: 'I-1' }, 'ar', [{ id: 'c1', code: 'C', name: 'C', currency: 'USD', account_id: 'ar', is_active: true }], 'USD', 'k').lines[0])
-      .toMatchObject({ quantity: '2', unitPrice: '9', salesOrderLineId: 'l1' });
+      .toMatchObject({ quantity: '2', unitPrice: '10', discountAmount: '2', salesOrderLineId: 'l1' });
   });
 
-  it('says when a discounted price had to be rounded', () => {
-    const { form, inexact } = invoiceFromOrder(order([{ quantity: '3.000000', line_total: '10.0000' }]), '2026-12-18');
-    expect(inexact).toBe(true);
-    expect(form.lines[0]!.unitPrice).toBe('3.3333');
+  it('bills a whole line exactly, and says when a part share had to be rounded', () => {
+    // 3 at 10 less 1 = 29: the whole line divides to nothing.
+    const whole = invoiceFromOrder(order([{ quantity: '3.000000', discount_amount: '1.0000', line_total: '29.0000' }]), '2026-12-18');
+    expect(whole.inexact).toBe(false);
+    expect(whole.form.lines[0]).toMatchObject({ quantity: '3', unitPrice: '10', discount: '1' });
+    const part = invoiceFromOrder(order([{ quantity: '3.000000', discount_amount: '1.0000', line_total: '29.0000', invoiced_quantity: '1.000000' }]), '2026-12-18');
+    expect(part.inexact).toBe(true);
+    expect(part.form.lines[0]).toMatchObject({ quantity: '2', discount: '0.6667' });
   });
 
   it('knows what is left to invoice', () => {
