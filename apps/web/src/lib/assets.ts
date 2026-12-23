@@ -384,3 +384,66 @@ export async function moveAsset(
   if (!response.ok) throw await failure(response, 'Unable to move the asset');
   return (await response.json()).placements;
 }
+
+// ---------- Register filters and CSV (from the GET /entities/:entityId/assets list) ----------
+
+/** One row of the asset list, as the API returns it. */
+export type RegisterAsset = { id: string; [key: string]: unknown };
+
+const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+const placementOfRow = (a: RegisterAsset) => (a['placement'] ?? null) as AssetPlacement | null;
+
+/** Value for the "not placed" / "nobody" choice in the register filters. */
+export const REGISTER_NONE = '-';
+
+export type RegisterFilter = { branchId: string; custodianId: string };
+
+/** The branches and custodians found in the list, by name, to filter it by. */
+export function registerChoices(assets: readonly RegisterAsset[], locale: string): {
+  branches: { id: string; label: string }[]; custodians: { id: string; label: string }[];
+} {
+  const branches = new Map<string, string>();
+  const custodians = new Map<string, string>();
+  for (const a of assets) {
+    const p = placementOfRow(a);
+    if (p?.branch) branches.set(p.branch.id, localName(p.branch, locale));
+    if (p?.custodian) custodians.set(p.custodian.id, [p.custodian.number, p.custodian.name].filter(Boolean).join(' '));
+  }
+  const sorted = (m: Map<string, string>) => [...m].map(([id, label]) => ({ id, label })).sort((x, y) => x.label.localeCompare(y.label, locale));
+  return { branches: sorted(branches), custodians: sorted(custodians) };
+}
+
+/** Assets in the branch and with the custodian chosen; an empty choice keeps all, REGISTER_NONE keeps those without one. */
+export function filterRegister<T extends RegisterAsset>(assets: readonly T[], f: RegisterFilter): T[] {
+  const keep = (want: string, have: string | undefined) => !want || (want === REGISTER_NONE ? !have : want === have);
+  return assets.filter((a) => {
+    const p = placementOfRow(a);
+    return keep(f.branchId, p?.branch?.id) && keep(f.custodianId, p?.custodian?.id);
+  });
+}
+
+export const REGISTER_CSV_COLUMNS = [
+  'number', 'name', 'acquired', 'cost', 'depreciation', 'impairment', 'bookValue', 'status', 'disposed',
+  'branch', 'department', 'costCenter', 'custodian',
+] as const;
+
+/** The register as CSV, one row per asset with where it is and who holds it. Headings and status words come from the screen. */
+export function assetRegisterCsv(
+  assets: readonly RegisterAsset[], heading: (column: (typeof REGISTER_CSV_COLUMNS)[number]) => string,
+  statusLabel: (status: string) => string, locale: string,
+): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const coded = (n: Named | null | undefined) => (n ? [n.code, localName(n, locale)].filter(Boolean).join(' ') : '');
+  const rows: string[][] = [REGISTER_CSV_COLUMNS.map((c) => heading(c))];
+  for (const a of assets) {
+    const p = placementOfRow(a);
+    rows.push([
+      str(a['asset_number']), str(a['name']), str(a['acquisition_date']).slice(0, 10),
+      str(a['acquisition_cost']), str(a['accumulated_depreciation']), str(a['accumulated_impairment']), str(a['current_book_value']),
+      statusLabel(str(a['status'])), str(a['disposal_date']).slice(0, 10),
+      p?.branch ? localName(p.branch, locale) : '', coded(p?.department), coded(p?.costCenter),
+      p?.custodian ? [p.custodian.number, p.custodian.name].filter(Boolean).join(' ') : '',
+    ]);
+  }
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}

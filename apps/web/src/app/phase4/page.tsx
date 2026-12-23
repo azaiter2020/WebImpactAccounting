@@ -1,6 +1,6 @@
 'use client';
 
-import { Building, CircleDollarSign, Package, Plus, Receipt, Users } from 'lucide-react';
+import { Building, CircleDollarSign, Download, Package, Plus, Receipt, Users } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
@@ -21,7 +21,10 @@ import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
-import { listCategories, loadAssetReconciliation, placementParts, type AssetCategory, type AssetPlacement, type AssetReconciliation } from '../../lib/assets';
+import {
+  assetRegisterCsv, filterRegister, listCategories, loadAssetReconciliation, placementParts, registerChoices, REGISTER_NONE,
+  type AssetCategory, type AssetPlacement, type AssetReconciliation, type RegisterFilter,
+} from '../../lib/assets';
 import { accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   listEmployees, listRuns, loadPayrollAccounts, loadPayrollReconciliation,
@@ -64,6 +67,7 @@ export default function PhaseFourPage() {
   const [impairing, setImpairing] = useState<string | null>(null);
   const [reversing, setReversing] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [registerFilter, setRegisterFilter] = useState<RegisterFilter>({ branchId: '', custodianId: '' });
   const [categories, setCategories] = useState<AssetCategory[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [asOf, setAsOf] = useState(today);
@@ -319,17 +323,54 @@ export default function PhaseFourPage() {
               );
             })()}
             <section className="panel">
-              <h2>{t('p4.register')}</h2>
+              {(() => {
+                const choices = registerChoices(assets, locale);
+                const assetStatus = (s: string) => (Object.hasOwn(ASSET_TONE, s) ? t(`p4.status.${s as keyof typeof ASSET_TONE}`) : words(s));
+                const exportRegister = () => {
+                  const csv = assetRegisterCsv(filterRegister(assets, registerFilter), (c) => t(`p4.reg.col.${c}`), assetStatus, locale);
+                  const blob = new globalThis.Blob([String.fromCharCode(0xfeff), csv], { type: 'text/csv;charset=utf-8' });
+                  const url = globalThis.URL.createObjectURL(blob);
+                  const link = globalThis.document.createElement('a');
+                  link.href = url;
+                  link.download = `asset-register_${today()}.csv`;
+                  link.click();
+                  globalThis.URL.revokeObjectURL(url);
+                };
+                return (
+                  <div className="panel-head">
+                    <h2>{t('p4.register')}</h2>
+                    {assets.length > 0 && (
+                      <div className="inline-form">
+                        <label htmlFor="reg-branch">{t('p4.reg.branch')}</label>
+                        <select id="reg-branch" value={registerFilter.branchId} onChange={(e) => setRegisterFilter((f) => ({ ...f, branchId: e.target.value }))}>
+                          <option value="">{t('p4.reg.allBranches')}</option>
+                          {choices.branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                          <option value={REGISTER_NONE}>{t('p4.reg.noBranch')}</option>
+                        </select>
+                        <label htmlFor="reg-custodian">{t('p4.reg.custodian')}</label>
+                        <select id="reg-custodian" value={registerFilter.custodianId} onChange={(e) => setRegisterFilter((f) => ({ ...f, custodianId: e.target.value }))}>
+                          <option value="">{t('p4.reg.anyone')}</option>
+                          {choices.custodians.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                          <option value={REGISTER_NONE}>{t('p4.reg.nobody')}</option>
+                        </select>
+                        <button type="button" className="button secondary" onClick={exportRegister}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {assets.length === 0 ? (
                 <EmptyState icon={Building} title={t('p4.noAssets')} action={mayAddAsset ? addButton(t('p4.registerAsset')) || undefined : undefined}>
                   {t('p4.noAssetsBody')}
                 </EmptyState>
+              ) : filterRegister(assets, registerFilter).length === 0 ? (
+                <p className="empty">{t('p4.reg.noMatch')}</p>
               ) : (
                 <div className="table-wrap">
                   <table>
                     <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('p4.col.acquired')}</th><th className="number">{t('p4.cost')}</th><th className="number">{t('p4.col.depreciation')}</th><th className="number">{t('p4.bookValue')}</th><th>{t('p4.col.status')}</th><th><span className="visually-hidden">{t('p4.disp.actions')}</span></th></tr></thead>
                     <tbody>
-                      {assets.map((a) => {
+                      {filterRegister(assets, registerFilter).map((a) => {
                         const status = text(a.status);
                         const known = Object.hasOwn(ASSET_TONE, status) ? (status as keyof typeof ASSET_TONE) : null;
                         const label = known ? t(`p4.status.${known}`) : words(status);

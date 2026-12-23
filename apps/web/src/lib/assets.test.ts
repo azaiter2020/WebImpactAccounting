@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assetScheduleCsv, assetSideState, blankCategory, loadAssetSchedule, type AssetSchedule, type ScheduleFigures, categoryRequest, disposalGainLoss, impairAsset, impairmentPreview, impairmentRequest, setCategoryImpairmentAccount, type ImpairmentForm, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
   type AssetReconciliationSide, type CategoryForm,
+  assetRegisterCsv, filterRegister, registerChoices, REGISTER_NONE,
   moveAsset, placementForm, placementParts, placementProblem, placementRequest, type AssetPlacement,
 } from './assets';
 
@@ -170,5 +171,40 @@ describe('where an asset is', () => {
     expect(await moveAsset('tok', 'ent', 'a1', placementRequest(placementForm(now, '2026-12-01')), fetcher as unknown as typeof fetch)).toEqual([now]);
     const [url, init] = (fetcher.mock.calls as unknown as Array<[string, NonNullable<Parameters<typeof fetch>[1]>]>)[0]!;
     expect([url, init.method]).toEqual(['/api/v1/entities/ent/assets/a1/placements', 'POST']);
+  });
+});
+
+describe('asset register filters and CSV', () => {
+  const place = (branch: string | null, custodian: string | null): AssetPlacement => ({
+    id: 'p', effectiveDate: '2026-01-01', note: null, createdAt: '', createdBy: null,
+    branch: branch ? { id: branch, name: `Branch ${branch}`, nameAr: `فرع ${branch}`, code: null } : null,
+    department: { id: 'd', name: 'Sales', nameAr: null, code: 'D1' }, costCenter: null,
+    custodian: custodian ? { id: custodian, number: 'E1', name: 'Rana, "R"' } : null,
+  });
+  const assets = [
+    { id: '1', asset_number: 'FA-1', name: 'Van', acquisition_date: '2026-01-05T00:00:00Z', acquisition_cost: '1000', accumulated_depreciation: '100', accumulated_impairment: '0', current_book_value: '900', status: 'ACTIVE', disposal_date: null, placement: place('b', 'e') },
+    { id: '2', asset_number: 'FA-2', name: 'Desk', status: 'ACTIVE', placement: place('a', null) },
+    { id: '3', asset_number: 'FA-3', name: 'Laptop', status: 'DISPOSED', placement: null },
+  ];
+
+  it('lists the branches and custodians found, by name', () => {
+    expect(registerChoices(assets, 'en')).toEqual({
+      branches: [{ id: 'a', label: 'Branch a' }, { id: 'b', label: 'Branch b' }],
+      custodians: [{ id: 'e', label: 'E1 Rana, "R"' }],
+    });
+    expect(registerChoices(assets, 'ar').branches[0]?.label).toBe('فرع a');
+  });
+
+  it('filters by branch and custodian, or by having none', () => {
+    expect(filterRegister(assets, { branchId: '', custodianId: '' }).map((a) => a.id)).toEqual(['1', '2', '3']);
+    expect(filterRegister(assets, { branchId: 'b', custodianId: '' }).map((a) => a.id)).toEqual(['1']);
+    expect(filterRegister(assets, { branchId: REGISTER_NONE, custodianId: '' }).map((a) => a.id)).toEqual(['3']);
+    expect(filterRegister(assets, { branchId: '', custodianId: REGISTER_NONE }).map((a) => a.id)).toEqual(['2', '3']);
+  });
+
+  it('writes one row per asset with where it is and who holds it, quoting where needed', () => {
+    const csv = assetRegisterCsv(assets.slice(0, 1), (c) => c, (s) => s.toLowerCase(), 'en').split('\r\n');
+    expect(csv[0]).toBe('number,name,acquired,cost,depreciation,impairment,bookValue,status,disposed,branch,department,costCenter,custodian');
+    expect(csv[1]).toBe('FA-1,Van,2026-01-05,1000,100,0,900,active,,Branch b,D1 Sales,,"E1 Rana, ""R"""');
   });
 });
