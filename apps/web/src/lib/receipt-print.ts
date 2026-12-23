@@ -33,6 +33,8 @@ export type ReceiptDocument = {
   settles: Array<{ invoice: string; amount: string }>;
   /** Kept on the customer's or supplier's account, against later invoices; null when all of it was applied. */
   onAccount: string | null;
+  /** Its cheque bounced (a receipt) or was cancelled (a payment): the day and why; null otherwise. */
+  returned: { date: string; reason: string | null } | null;
 };
 
 const present = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
@@ -48,6 +50,7 @@ export function receiptDocument(receipt: Settlement, seller: PrintSeller, party:
     inWords: amountInWords(receipt.amount, receipt.currency, locale),
     method: paymentMethodLabel(receipt.paymentMethod, locale),
     reference: present(receipt.reference) ? receipt.reference : null,
+    returned: receipt.bounce ? { date: receipt.bounce.date, reason: present(receipt.bounce.reason) ? receipt.bounce.reason : null } : null,
     cheque: receipt.cheque ? chequeText(receipt.cheque, (key, vars) => translate(locale, key, vars)) : null,
     account: receipt.cashAccount
       ? (present(receipt.cashAccount.bankName) && receipt.cashAccount.bankName !== receipt.cashAccount.name

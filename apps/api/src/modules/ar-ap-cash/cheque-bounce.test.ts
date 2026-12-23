@@ -172,6 +172,11 @@ describe.skipIf(!integrationEnabled)('a bounced cheque', () => {
     const again = await bounce(receipt, { date: '2026-12-11' });
     expect(again.status).toBe(409);
     expect(again.body).toMatchObject({ code: 'bounce_already', details: { date: '2026-12-10' } });
+
+    // The receipt is not emailed to the customer any more.
+    const mailed = await call(app, 'POST', path(`ar-receipts/${receipt}/email`), { token: preparer, body: { language: 'en' } });
+    expect(mailed.status).toBe(409);
+    expect(mailed.body).toMatchObject({ code: 'receipt_email_bounced', details: { date: '2026-12-10' } });
   });
 
   it('refuses what it cannot undo', async () => {

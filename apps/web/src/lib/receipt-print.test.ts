@@ -22,8 +22,14 @@ describe('receiptDocument', () => {
       seller: { name: 'Integration Entity SAL', details: ['Tax number: 12345'] },
       party: { name: 'Cedar Foods', details: ['Tax number: 998'] },
       settles: [{ invoice: 'INV-1', amount: '1,000.00' }, { invoice: 'INV-2', amount: '500.00' }],
-      onAccount: null,
+      onAccount: null, returned: null,
     });
+  });
+
+  it('marks a receipt whose cheque bounced', () => {
+    const bounce = { date: '2026-12-20', reason: 'Insufficient funds', id: 'b', number: 'RC-7-B', journalId: null };
+    expect(receiptDocument(receipt({ bounce }), seller, party).returned).toEqual({ date: '2026-12-20', reason: 'Insufficient funds' });
+    expect(receiptDocument(receipt({ bounce: { ...bounce, reason: ' ' } }), seller, party).returned).toEqual({ date: '2026-12-20', reason: null });
   });
 
   it('names the cheque: its number, bank and date', () => {

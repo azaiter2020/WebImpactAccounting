@@ -69,7 +69,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
         </button>
       </div>
 
-      {receipt && maySend && (
+      {receipt && maySend && !receipt.bounce && (
         <MailBar
           state={receiptEmailState(receipt, partyEmail)} address={partyEmail} last={receipt.email}
           send={async (language) => { const email = await emailReceipt(token, entityId, receipt.id, language); setReceipt({ ...receipt, email }); return email; }}
@@ -93,6 +93,12 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
               <div className="invoice-muted"><bdi>{doc.number}</bdi> · <bdi>{doc.date}</bdi></div>
             </div>
           </header>
+          {doc.returned && (
+            <p className="voucher-returned" role="note">
+              <strong>{t(kind === 'ar' ? 'rcpt.bouncedStamp' : 'pay.voidedStamp', { date: doc.returned.date })}</strong>
+              {doc.returned.reason && <> · {doc.returned.reason}</>}
+            </p>
+          )}
 
           <div className="receipt-amount">
             <div className="invoice-label">{t(words.amount)}</div>

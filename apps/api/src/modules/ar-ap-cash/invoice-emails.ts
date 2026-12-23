@@ -136,7 +136,7 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
       await lockIdempotencyKey(fastify.pg, 'ar_receipt_email', entityId, id);
       const rc = (await fastify.pg.query(
         `SELECT r.id, r.receipt_number, r.receipt_date::text AS receipt_date, r.currency, r.status, r.amount::text AS amount,
-                r.unapplied_amount::text AS unapplied, r.payment_method, r.reference, c.name, c.name_ar, c.email
+                r.unapplied_amount::text AS unapplied, r.payment_method, r.reference, r.bounced_on::text AS bounced_on, c.name, c.name_ar, c.email
          FROM ar_receipt r JOIN customer c ON c.id = r.customer_id
          WHERE r.id = $1 AND r.legal_entity_id = $2`,
         [id, entityId]
@@ -144,6 +144,9 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
       if (!rc) return { status: 404 as const, body: refusal('receipt_not_found', 'Receipt not found') };
       if (rc.status !== 'POSTED') {
         return { status: 409 as const, body: refusal('receipt_email_not_posted', `Receipt ${rc.receipt_number} is not posted`, { receipt: rc.receipt_number }) };
+      }
+      if (rc.bounced_on) {
+        return { status: 409 as const, body: refusal('receipt_email_bounced', `The cheque on receipt ${rc.receipt_number} bounced on ${rc.bounced_on}`, { receipt: rc.receipt_number, date: rc.bounced_on }) };
       }
       const last = await receiptEmailState(fastify.pg, id);
       if (last?.status === 'PENDING') {
