@@ -22,7 +22,7 @@ import {
   type Order, type OrderDetail, type OrderForm, type OrderItem,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
-import { purchaseOrderPrintHref } from '../lib/purchase-order-print';
+import { orderPrintHref } from '../lib/order-print';
 import { listEntities } from '../lib/session';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `ord-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -224,7 +224,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
             <div className="topbar">
               <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
               <div className="actions">
-                {kind === 'ap' && <Link className="button secondary" href={purchaseOrderPrintHref(selected.id)}>{tr('poprint.link')}</Link>}
+                <Link className="button secondary" href={orderPrintHref(kind, selected.id)}>{tr('oprint.link')}</Link>
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>

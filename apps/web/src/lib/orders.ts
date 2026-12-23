@@ -47,7 +47,7 @@ export type OrderLine = {
   delivered_quantity?: string;
 };
 
-/** Purchase orders also carry their latest email to the supplier (null: never emailed). */
+/** The order's latest email to the supplier or customer (null: never emailed). */
 export type OrderDetail = Order & { lines: OrderLine[]; email?: InvoiceEmail | null };
 
 /** An item an order line can name. */
@@ -80,10 +80,10 @@ export async function createOrder(token: string | null, entityId: string, kind: 
   return response.json();
 }
 
-/** Email an open purchase order to the supplier's address in English or Arabic. */
-export async function emailPurchaseOrder(token: string | null, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
-  const response = await fetcher(`${base(entityId)}/purchase-orders/${encodeURIComponent(id)}/email`, { method: 'POST', headers: headers(token, true), body: JSON.stringify({ language }) });
-  if (!response.ok) throw await readApiError(response, 'Unable to email the purchase order');
+/** Email an open order to the other party's address in English or Arabic: a purchase order to the supplier, an order confirmation to the customer. */
+export async function emailOrder(token: string | null, entityId: string, kind: Kind, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
+  const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}/email`, { method: 'POST', headers: headers(token, true), body: JSON.stringify({ language }) });
+  if (!response.ok) throw await readApiError(response, 'Unable to email the order');
   return response.json();
 }
 

@@ -11,7 +11,7 @@ import { refusal } from '../../utils/refusal.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { salesOrderInvoiced } from '../ar-ap-cash/sales-order-invoicing.js';
-import { purchaseOrderEmailState } from './purchase-order-email.js';
+import { orderEmailState } from './order-email.js';
 
 /**
  * Sales and purchase orders: drafts recording what was ordered, from or for
@@ -276,9 +276,8 @@ export async function orderRoutes(fastify: FastifyInstance) {
           WHERE l.order_id = $1 ORDER BY l.line_number`,
         [orderId]
       );
-      // A purchase order also carries its latest email to the supplier (null: never emailed).
-      const email = kind === 'purchase' ? { email: await purchaseOrderEmailState(fastify.pg as never, orderId) } : {};
-      return { ...header.rows[0], ...email, lines: lines.rows };
+      // The order also carries its latest email to the supplier or customer (null: never emailed).
+      return { ...header.rows[0], email: await orderEmailState(fastify.pg as never, kind, orderId), lines: lines.rows };
     });
 
     // Cancel a standing order no longer wanted (a purchase order only while nothing has been received against it);
