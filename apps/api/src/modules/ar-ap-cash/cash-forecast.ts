@@ -211,7 +211,7 @@ export async function cashForecastRoutes(app: FastifyInstance) {
       )).rows as ForecastItem[]);
       items.push(...(await fastify.pg.query(
         `SELECT min(c.claim_date)::text AS date, GREATEST(SUM(c.total) - COALESCE((
-                  SELECT SUM(d.amount - d.settled_amount) FROM employee_advance d
+                  SELECT SUM(d.amount - d.settled_amount - d.returned_amount) FROM employee_advance d
                   WHERE d.legal_entity_id = $1 AND d.employee_id = c.employee_id AND d.status = 'PAID'), 0), 0)::text AS amount,
                 'out' AS direction, true AS claim
          FROM expense_claim c WHERE c.legal_entity_id = $1 AND c.status IN ('SUBMITTED', 'APPROVED')

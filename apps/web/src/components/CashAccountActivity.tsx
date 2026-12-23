@@ -84,7 +84,7 @@ export function CashAccountActivity({ account, onClose }: { account: CashAccount
                       <td className="nowrap"><Link href={movementHref(e)}>{e.number}</Link></td>
                       <td>{movementParty(e, t)}</td>
                       <td>{e.paymentMethod === 'TRANSFER' ? t('cashact.transfer') : e.paymentMethod === 'BANK' ? t('cashact.bankEntry')
-                        : e.paymentMethod === 'REFUND' ? t('cashact.refund') : e.paymentMethod === 'BOUNCE' ? t('cashact.bounce') : e.paymentMethod === 'VOID' ? t('cashact.void') : e.paymentMethod === 'CLAIM' ? t('cashact.claim') : e.paymentMethod === 'ADVANCE' ? t('cashact.advance') : paymentMethodLabel(e.paymentMethod, locale)}</td>
+                        : e.paymentMethod === 'REFUND' ? t('cashact.refund') : e.paymentMethod === 'BOUNCE' ? t('cashact.bounce') : e.paymentMethod === 'VOID' ? t('cashact.void') : e.paymentMethod === 'CLAIM' ? t('cashact.claim') : e.paymentMethod === 'ADVANCE' ? t('cashact.advance') : e.paymentMethod === 'ADVANCE_RETURN' ? t('cashact.advanceBack') : paymentMethodLabel(e.paymentMethod, locale)}</td>
                       <td>{e.reference ?? ''}</td>
                       <td className="number">{incoming(e) ? formatAmount(e.amount) : ''}</td>
                       <td className="number">{incoming(e) ? '' : formatAmount(e.amount)}</td>

@@ -11,22 +11,26 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
-import { formatAmount } from '../../../lib/amounts';
+import { formatAmount, parseAmount } from '../../../lib/amounts';
 import {
   ADVANCE_STATUSES, advanceActions, advanceForm, advanceFormProblem, advanceRequest, advanceStep, createAdvance, getAdvance, listAdvances,
-  newAdvanceForm, payAdvance, updateAdvance,
+  newAdvanceForm, payAdvance, returnAdvance, updateAdvance,
   type Advance, type AdvanceForm, type AdvanceStatus, type AdvanceSummary,
 } from '../../../lib/employee-advances';
 import { claimChoices, type ClaimChoices } from '../../../lib/expense-claims';
 import type { MessageKey } from '../../../lib/i18n';
 import { localToday } from '../../../lib/periods';
 
+/** '40.0000' → '40', for an input. */
+const plainAmount = (value: string) => (value.includes('.') ? value.replace(/\.?0+$/, '') : value);
+
 const STATUS_TONE: Record<AdvanceStatus, string> = {
   DRAFT: 'tone-warning', APPROVED: 'tone-info', PAID: 'tone-success', SETTLED: 'tone-neutral', CANCELLED: 'tone-neutral',
 };
 
 type Editor = { kind: 'new'; form: AdvanceForm; key: string } | { kind: 'edit'; form: AdvanceForm; advance: Advance };
-type PayForm = { cashAccountId: string; date: string; paymentNumber: string; reference: string; key: string };
+/** Paying the advance out, or taking back cash the employee did not spend. */
+type PayForm = { mode: 'pay' | 'return'; cashAccountId: string; date: string; paymentNumber: string; amount: string; reference: string; key: string };
 
 export default function EmployeeAdvancesPage() {
   const { token, entityId, access, session } = useSession();
@@ -145,21 +149,32 @@ export default function EmployeeAdvancesPage() {
     }
   }
 
-  async function startPay() {
+  async function startPay(mode: PayForm['mode'], advance: Advance) {
     reset();
     const loaded = await loadChoices();
     if (!loaded) return;
     setSubmitted(false);
     setPayForm({
-      cashAccountId: loaded.cashAccounts.length === 1 ? loaded.cashAccounts[0]!.id : '', date: localToday(new Date()), paymentNumber: '', reference: '',
-      key: globalThis.crypto.randomUUID(),
+      mode, cashAccountId: loaded.cashAccounts.length === 1 ? loaded.cashAccounts[0]!.id : '', date: localToday(new Date()), paymentNumber: '', reference: '',
+      amount: mode === 'return' ? plainAmount(advance.open) : '', key: globalThis.crypto.randomUUID(),
     });
   }
 
-  const payProblem = payForm && selected
-    ? (!payForm.cashAccountId ? t('ec.problem.cash') : !/^\d{4}-\d{2}-\d{2}$/.test(payForm.date) ? t('ec.problem.date')
-      : payForm.date < selected.advanceDate ? t('adv.problem.payEarly') : !payForm.paymentNumber.trim() ? t('ec.problem.payNumber') : null)
-    : null;
+  const payProblem = payForm && selected ? cashFormProblem(payForm, selected) : null;
+
+  function cashFormProblem(form: PayForm, advance: Advance): string | null {
+    if (!form.cashAccountId) return t('ec.problem.cash');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return t('ec.problem.date');
+    if (form.mode === 'pay' && form.date < advance.advanceDate) return t('adv.problem.payEarly');
+    if (form.mode === 'return') {
+      if (advance.payment && form.date < advance.payment.date) return t('adv.problem.returnEarly');
+      const amount = parseAmount(form.amount);
+      if (amount === null || amount <= BigInt(0)) return t('adv.problem.amount');
+      if (amount > (parseAmount(advance.open) ?? BigInt(0))) return t('adv.problem.returnOver', { amount: formatAmount(advance.open) });
+    }
+    if (!form.paymentNumber.trim()) return form.mode === 'pay' ? t('ec.problem.payNumber') : t('adv.problem.receiptNumber');
+    return null;
+  }
 
   async function pay(advance: Advance) {
     if (!payForm) return;
@@ -168,16 +183,19 @@ export default function EmployeeAdvancesPage() {
     setBusy(true);
     setError('');
     try {
-      const after = await payAdvance(token, entityId, advance.id, {
-        expectedVersion: advance.version, cashAccountId: payForm.cashAccountId, date: payForm.date, paymentNumber: payForm.paymentNumber.trim(),
+      const common = {
+        expectedVersion: advance.version, cashAccountId: payForm.cashAccountId, date: payForm.date,
         ...(payForm.reference.trim() ? { reference: payForm.reference.trim() } : {}), idempotencyKey: payForm.key,
-      });
+      };
+      const after = payForm.mode === 'pay'
+        ? await payAdvance(token, entityId, advance.id, { ...common, paymentNumber: payForm.paymentNumber.trim() })
+        : await returnAdvance(token, entityId, advance.id, { ...common, receiptNumber: payForm.paymentNumber.trim(), amount: payForm.amount.trim() });
       setSelected(after);
       setPayForm(null);
-      setNotice(t('adv.done.pay', { number: advance.number }));
+      setNotice(payForm.mode === 'pay' ? t('adv.done.pay', { number: advance.number }) : t('adv.done.return', { number: advance.number }));
       await reload();
     } catch (e) {
-      setError(errorText(e, t, t('adv.payFailed')));
+      setError(errorText(e, t, payForm.mode === 'pay' ? t('adv.payFailed') : t('adv.returnFailed')));
     } finally {
       setBusy(false);
     }
@@ -272,12 +290,19 @@ export default function EmployeeAdvancesPage() {
                   <span key={c.id}>{i > 0 ? ' · ' : ''}<a href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</a> {formatAmount(c.amount)}</span>
                 ))}</dd></div>
               )}
+              {selected.returns.length > 0 && (
+                <div><dt>{t('adv.returnedBy')}</dt><dd>{selected.returns.map((x, i) => (
+                  <span key={x.id}>{i > 0 ? ' · ' : ''}{t('adv.returnValue', { number: x.number, date: x.date, amount: formatAmount(x.amount), account: x.cashAccount })}
+                    {x.journalId && <> (<a href={`/journals?id=${encodeURIComponent(x.journalId)}`}>{t('ec.journal')}</a>)</>}</span>
+                ))}</dd></div>
+              )}
               {selected.cancelledBy && <div><dt>{t('ec.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)})</dd></div>}
             </dl>
             <p className="muted">{t('adv.howItPosts')}</p>
             <div className="actions">
               {actions.includes('approve') && <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'approve')}>{t('adv.approve')}</button>}
-              {actions.includes('pay') && !payForm && <button className="button" type="button" disabled={busy} onClick={() => void startPay()}>{t('adv.pay')}</button>}
+              {actions.includes('pay') && !payForm && <button className="button" type="button" disabled={busy} onClick={() => void startPay('pay', selected)}>{t('adv.pay')}</button>}
+              {actions.includes('return') && !payForm && <button className="button secondary" type="button" disabled={busy} onClick={() => void startPay('return', selected)}>{t('adv.return')}</button>}
               {actions.includes('edit') && <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('ec.edit')}</button>}
               {actions.includes('cancel') && <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('adv.cancel')}</button>}
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setPayForm(null); }}>{t('ec.close')}</button>
@@ -285,30 +310,39 @@ export default function EmployeeAdvancesPage() {
             {selected.status === 'DRAFT' && may.approve && involved && <p className="muted">{t('adv.notYours')}</p>}
             {payForm && choices && (
               <div className="form">
-                <h3 className="full-line">{t('adv.payTitle', { amount: formatAmount(selected.amount), currency: choices.baseCurrency ?? '' })}</h3>
+                <h3 className="full-line">{payForm.mode === 'pay'
+                  ? t('adv.payTitle', { amount: formatAmount(selected.amount), currency: choices.baseCurrency ?? '' })
+                  : t('adv.returnTitle', { amount: formatAmount(selected.open), currency: choices.baseCurrency ?? '' })}</h3>
+                {payForm.mode === 'return' && <p className="muted full-line">{t('adv.returnIntro')}</p>}
                 {choices.cashAccounts.length === 0 && <p className="warning-text full-line">{t('ec.noCash', { currency: choices.baseCurrency ?? '' })}</p>}
                 <div className="field">
-                  <label htmlFor="ea-cash">{t('ec.cashAccount')}</label>
+                  <label htmlFor="ea-cash">{payForm.mode === 'pay' ? t('ec.cashAccount') : t('adv.intoAccount')}</label>
                   <select id="ea-cash" value={payForm.cashAccountId} onChange={(e) => setPayForm({ ...payForm, cashAccountId: e.target.value })}>
                     <option value="">{t('ec.choose')}</option>
                     {choices.cashAccounts.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="ea-pay-date">{t('ec.payDate')}</label>
+                  <label htmlFor="ea-pay-date">{payForm.mode === 'pay' ? t('ec.payDate') : t('adv.returnDate')}</label>
                   <input id="ea-pay-date" type="date" value={payForm.date} onChange={(e) => setPayForm({ ...payForm, date: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="ea-pay-number">{t('ec.payNumber')}</label>
+                  <label htmlFor="ea-pay-number">{payForm.mode === 'pay' ? t('ec.payNumber') : t('adv.receiptNumber')}</label>
                   <input id="ea-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })} />
                 </div>
+                {payForm.mode === 'return' && (
+                  <div className="field">
+                    <label htmlFor="ea-return-amount">{t('adv.returnAmount')}</label>
+                    <input id="ea-return-amount" className="number" inputMode="decimal" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
+                  </div>
+                )}
                 <div className="field">
                   <label htmlFor="ea-pay-reference">{t('ec.payReference')}</label>
                   <input id="ea-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
                 </div>
                 {submitted && payProblem && <p className="error full-line">{payProblem}</p>}
                 <div className="actions full-line">
-                  <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{t('ec.payConfirm')}</button>
+                  <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{payForm.mode === 'pay' ? t('ec.payConfirm') : t('adv.returnConfirm')}</button>
                   <button className="button secondary" type="button" onClick={() => setPayForm(null)}>{t('ec.close')}</button>
                 </div>
               </div>

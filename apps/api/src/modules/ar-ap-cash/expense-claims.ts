@@ -446,7 +446,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         for (const a of body.advances) {
           const amount = Money.toString(Money.round(a.amount));
           const advance = (await client.query(
-            `SELECT id, advance_number, employee_id, status, advance_account_id, (amount - settled_amount)::text AS open
+            `SELECT id, advance_number, employee_id, status, advance_account_id, (amount - settled_amount - returned_amount)::text AS open
              FROM employee_advance WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [a.advanceId, entityId]
           )).rows[0];
           if (!advance || advance.employee_id !== claim.employee_id || advance.status !== 'PAID' || used.some((u) => u.id === advance.id)) {
@@ -512,7 +512,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
           await client.query('INSERT INTO expense_claim_advance (tenant_id, claim_id, advance_id, amount) VALUES ($1, $2, $3, $4)', [tenantId, id, u.id, u.amount]);
           await client.query(
             `UPDATE employee_advance SET settled_amount = settled_amount + $2,
-               status = CASE WHEN settled_amount + $2 = amount THEN 'SETTLED' ELSE status END, version = version + 1 WHERE id = $1`,
+               status = CASE WHEN settled_amount + returned_amount + $2 = amount THEN 'SETTLED' ELSE status END, version = version + 1 WHERE id = $1`,
             [u.id, u.amount]
           );
         }

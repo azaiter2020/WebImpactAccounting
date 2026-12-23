@@ -36,7 +36,7 @@ const StatementSchema = z.object({
   importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
 });
-const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund', 'bounce', 'void_in', 'claim_out', 'advance_out']), id: z.string().uuid() });
+const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund', 'bounce', 'void_in', 'claim_out', 'advance_out', 'advance_in']), id: z.string().uuid() });
 /** Booking a statement line the books did not have: against which income or expense account, at what rate (foreign currency). */
 const BookSchema = z.object({
   accountId: z.string().uuid(),
@@ -54,7 +54,7 @@ const amount = (v: unknown) => Money.toString(Money.round(String(v)));
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 type BookRow = { kind: BookMovement['kind']; id: string; number: string; date: unknown; signed: string; party: string; reference: string | null; line_id: string | null };
 type BookMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out' | 'advance_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out' | 'advance_out' | 'advance_in'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null; matchedLineId: string | null;
 };
 
@@ -119,6 +119,13 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
               (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
        FROM cash_transaction t JOIN employee_advance d ON d.payment_transaction_id = t.id JOIN payroll_employee e ON e.id = d.employee_id
        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE'
+       UNION ALL
+       -- Cash an employee handed back from an advance.
+       SELECT 'advance_in', t.id, t.transaction_number, t.transaction_date, t.amount, e.first_name || ' ' || e.last_name, t.reference,
+              (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
+       FROM cash_transaction t JOIN employee_advance_return x ON x.cash_transaction_id = t.id
+       JOIN employee_advance d ON d.id = x.advance_id JOIN payroll_employee e ON e.id = d.employee_id
+       WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE_RETURN'
      ) m
      WHERE $3::date IS NULL OR date <= $3::date
      ORDER BY date, number`,

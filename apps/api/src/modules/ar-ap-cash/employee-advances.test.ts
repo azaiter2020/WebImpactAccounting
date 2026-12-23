@@ -158,6 +158,49 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     expect((await call(app, 'GET', path(`employee-advances?open=true`), { token: alice })).body.advances).toEqual([]);
   });
 
+  it('takes back in cash what the employee did not spend, part of it used by a claim', async () => {
+    const created = (await call(app, 'POST', path('employee-advances'), { token: alice, body: advance({ amount: '100', advanceDate: '2026-12-02' }) })).body;
+    const approved = (await call(app, 'POST', path(`employee-advances/${created.id}/approve`), { token: bob, body: { expectedVersion: 1 } })).body;
+    const paid = (await call(app, 'POST', path(`employee-advances/${created.id}/pay`), {
+      token: bob, body: { expectedVersion: approved.version, cashAccountId: bank, date: '2026-12-02', paymentNumber: 'ADV-2', idempotencyKey: randomUUID() },
+    })).body;
+    const claim = await approvedClaim('60');
+    const used = await call(app, 'POST', path(`expense-claims/${claim.id}/pay`), {
+      token: bob, body: { expectedVersion: claim.version, date: '2026-12-12', idempotencyKey: randomUUID(), advances: [{ advanceId: created.id, amount: '60' }] },
+    });
+    expect(used.status, JSON.stringify(used.body)).toBe(201);
+    const version = (await call(app, 'GET', path(`employee-advances/${created.id}`), { token: alice })).body.version as number;
+    const back = (body: Record<string, unknown>) => call(app, 'POST', path(`employee-advances/${created.id}/return`), {
+      token: bob, body: { expectedVersion: version, cashAccountId: bank, date: '2026-12-15', receiptNumber: 'ADV-BACK-1', idempotencyKey: randomUUID(), ...body },
+    });
+    expect((await back({ amount: '40.01' })).body).toMatchObject({ code: 'employee_advance_return_exceeds', details: { number: 'EA-000002', open: '40.0000' } });
+    expect((await back({ amount: '10', date: '2026-12-01' })).body).toMatchObject({ code: 'employee_advance_returned_early', details: { date: '2026-12-02' } });
+    expect((await back({ amount: '10', receiptNumber: 'ADV-2' })).body.code).toBe('claim_payment_number_used');
+
+    const key = randomUUID();
+    const first = await back({ amount: '15', idempotencyKey: key });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(first.body).toMatchObject({ status: 'PAID', settled: '60.0000', returned: '15.0000', open: '25.0000', returns: [{ number: 'ADV-BACK-1', amount: '15.0000' }] });
+    expect((await back({ amount: '15', idempotencyKey: key })).status).toBe(200);
+    expect(await lines(first.body.returns[0].journalId)).toEqual([
+      { code: '1110', debit: '15.0000', credit: '0.0000', employee_id: null },
+      { code: '1450', debit: '0.0000', credit: '15.0000', employee_id: rana },
+    ]);
+    expect((await back({ amount: '25' })).body.code).toBe('employee_advance_changed');
+    const rest = await call(app, 'POST', path(`employee-advances/${created.id}/return`), {
+      token: bob, body: { expectedVersion: first.body.version, cashAccountId: bank, date: '2026-12-16', receiptNumber: 'ADV-BACK-2', amount: '25', idempotencyKey: randomUUID() },
+    });
+    expect(rest.body).toMatchObject({ status: 'SETTLED', returned: '40.0000', open: '0.0000' });
+    expect((await back({ amount: '1' })).body.code).toBe('employee_advance_not_open');
+
+    const activity = (await call(app, 'GET', path(`cash-accounts/${bank}/activity?from=2026-12-15`), { token: alice })).body;
+    expect(activity.entries.filter((e: { kind: string }) => e.kind === 'advance_in')).toEqual([
+      expect.objectContaining({ number: 'ADV-BACK-2', amount: '25.0000' }),
+      expect.objectContaining({ number: 'ADV-BACK-1', paymentMethod: 'ADVANCE_RETURN', partyName: 'Rana Haddad', amount: '15.0000' }),
+    ]);
+    void paid;
+  });
+
   it('can be cancelled before it is paid', async () => {
     const draft = (await call(app, 'POST', path('employee-advances'), { token: alice, body: advance() })).body;
     const cancelled = await call(app, 'POST', path(`employee-advances/${draft.id}/cancel`), { token: alice, body: { expectedVersion: 1 } });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  advanceActions, advanceForm, advanceFormProblem, advanceRequest, advanceStep, listAdvances, newAdvanceForm, payAdvance,
+  advanceActions, advanceForm, advanceFormProblem, advanceRequest, advanceStep, listAdvances, newAdvanceForm, payAdvance, returnAdvance,
   type Advance, type AdvanceForm,
 } from './employee-advances';
 
@@ -36,7 +36,8 @@ describe('what may be done with an advance', () => {
     expect(advanceActions(advance('DRAFT'), all, 'bob')).toEqual(['edit', 'approve', 'cancel']);
     expect(advanceActions({ ...advance('DRAFT'), lastEditedBy: person('bob') }, all, 'bob')).toEqual(['edit', 'cancel']);
     expect(advanceActions(advance('APPROVED'), all, 'alice')).toEqual(['pay', 'cancel']);
-    expect(advanceActions(advance('PAID'), all, 'bob')).toEqual([]);
+    expect(advanceActions(advance('PAID'), all, 'bob')).toEqual(['return']);
+    expect(advanceActions(advance('PAID'), { ...all, pay: false }, 'bob')).toEqual([]);
     expect(advanceActions(advance('SETTLED'), all, 'bob')).toEqual([]);
   });
 });
@@ -48,11 +49,13 @@ describe('calls', () => {
     await listAdvances('tok', 'ent', { employeeId: 'e1', open: true }, f);
     await advanceStep('tok', 'ent', 'a1', 'approve', { expectedVersion: 1 }, f);
     await payAdvance('tok', 'ent', 'a1', { expectedVersion: 2, cashAccountId: 'c', date: '2026-12-12', paymentNumber: 'P', idempotencyKey: 'k' }, f);
+    await returnAdvance('tok', 'ent', 'a1', { expectedVersion: 3, cashAccountId: 'c', date: '2026-12-15', receiptNumber: 'R', amount: '20', idempotencyKey: 'k2' }, f);
     const calls = fetcher.mock.calls as unknown as Array<[string, NonNullable<Parameters<typeof fetch>[1]>]>;
     expect(calls.map(([url, init]) => [url, init.method ?? 'GET'])).toEqual([
       ['/api/v1/entities/ent/employee-advances?employeeId=e1&open=true', 'GET'],
       ['/api/v1/entities/ent/employee-advances/a1/approve', 'POST'],
       ['/api/v1/entities/ent/employee-advances/a1/pay', 'POST'],
+      ['/api/v1/entities/ent/employee-advances/a1/return', 'POST'],
     ]);
   });
 });

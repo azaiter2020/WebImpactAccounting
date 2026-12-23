@@ -1,7 +1,7 @@
 /**
  * Employee advances (API: employee-advances): money given to an employee before they spend it,
  * approved by someone else, paid out of a cash or bank account, then set against their expense
- * claims when those are paid (lib/expense-claims.ts).
+ * claims when those are paid (lib/expense-claims.ts); what the employee did not spend comes back in cash.
  */
 import { readApiError } from './api-error';
 import { parseAmount } from './amounts';
@@ -14,12 +14,13 @@ type Person = { id: string; name: string | null } | null;
 
 export type AdvanceSummary = {
   id: string; number: string; employeeId: string; employeeName: string; advanceDate: string; description: string;
-  amount: string; settled: string; open: string; status: AdvanceStatus; createdBy: string; lastEditedBy: string | null;
+  amount: string; settled: string; returned: string; open: string; status: AdvanceStatus; createdBy: string; lastEditedBy: string | null;
 };
 export type Advance = Omit<AdvanceSummary, 'createdBy' | 'lastEditedBy'> & {
   employeeNumber: string; advanceAccountId: string; advanceAccount: string;
   payment: { id: string; number: string; date: string; journalId: string | null; cashAccount: string } | null;
   claims: Array<{ id: string; number: string; amount: string }>;
+  returns: Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string }>;
   createdBy: Person; createdAt: string; lastEditedBy: Person; approvedBy: Person; approvedAt: string | null;
   cancelledBy: Person; cancelledAt: string | null; version: number;
 };
@@ -48,7 +49,7 @@ export function advanceFormProblem(form: AdvanceForm, locale: Locale = 'en'): st
 
 export const advanceRequest = (form: AdvanceForm) => ({ ...form, description: form.description.trim(), amount: form.amount.trim() });
 
-export type AdvanceAction = 'edit' | 'approve' | 'pay' | 'cancel';
+export type AdvanceAction = 'edit' | 'approve' | 'pay' | 'return' | 'cancel';
 
 /** What the person may do with the advance now; approving is for someone who neither prepared nor changed it. */
 export function advanceActions(a: Pick<Advance, 'status' | 'createdBy' | 'lastEditedBy'>, may: { create: boolean; approve: boolean; pay: boolean }, userId: string | null): AdvanceAction[] {
@@ -56,6 +57,7 @@ export function advanceActions(a: Pick<Advance, 'status' | 'createdBy' | 'lastEd
   if (a.status === 'DRAFT' && may.create) actions.push('edit');
   if (a.status === 'DRAFT' && may.approve && a.createdBy?.id !== userId && a.lastEditedBy?.id !== userId) actions.push('approve');
   if (a.status === 'APPROVED' && may.pay) actions.push('pay');
+  if (a.status === 'PAID' && may.pay) actions.push('return');
   if ((a.status === 'DRAFT' || a.status === 'APPROVED') && may.create) actions.push('cancel');
   return actions;
 }
@@ -97,3 +99,10 @@ export const payAdvance = (
   token: string, entityId: string, id: string, body: { expectedVersion: number; cashAccountId: string; date: string; paymentNumber: string; reference?: string; idempotencyKey: string },
   fetcher: Fetch = fetch,
 ) => send<Advance>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/pay`, post(token, body), 'Unable to pay the advance');
+
+/** Records cash the employee handed back from a paid advance. */
+export const returnAdvance = (
+  token: string, entityId: string, id: string,
+  body: { expectedVersion: number; cashAccountId: string; date: string; receiptNumber: string; amount: string; reference?: string; idempotencyKey: string },
+  fetcher: Fetch = fetch,
+) => send<Advance>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/return`, post(token, body), 'Unable to record the money handed back');
