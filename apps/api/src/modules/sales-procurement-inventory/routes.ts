@@ -12,6 +12,7 @@ import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
 import { itemImportRoutes } from './item-import-routes.js';
 import { productionRoutes } from './production-routes.js';
 import { stockValuationRoutes } from './stock-valuation.js';
+import { stockCardRoutes } from './stock-card.js';
 import { slowStockRoutes } from './slow-moving-stock.js';
 import { landedCostRoutes } from './landed-costs.js';
 import { reorderLevelRoutes } from './reorder-levels.js';
@@ -289,6 +290,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   await itemImportRoutes(fastify);
   await productionRoutes(fastify);
   await stockValuationRoutes(fastify);
+  await stockCardRoutes(fastify);
   await slowStockRoutes(fastify);
   await landedCostRoutes(fastify);
   await reorderLevelRoutes(fastify);

@@ -2,12 +2,13 @@
 
 import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
 import { LandedCostsPanel } from '../../components/LandedCostsPanel';
 import { ReorderPanel } from '../../components/ReorderPanel';
 import { StockCountsPanel } from '../../components/StockCountsPanel';
+import { StockCardPanel, type StockCardRequest } from '../../components/StockCardPanel';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -53,6 +54,12 @@ export default function InventoryPage() {
   const [warehouses, setWarehouses] = useState<WarehouseRecord[] | null>(null);
   const [movements, setMovements] = useState<Movement[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
+  const [cardRequest, setCardRequest] = useState<StockCardRequest | null>(null);
+  const cardPanel = useRef<globalThis.HTMLElement>(null);
+  const openCard = (itemId: string, warehouseId: string) => {
+    setCardRequest({ itemId, warehouseId, at: Date.now() });
+    cardPanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const [orderLines, setOrderLines] = useState<OrderLineToReceive[]>([]);
   const [deliveryLines, setDeliveryLines] = useState<OrderLineToDeliver[]>([]);
   const [returnLines, setReturnLines] = useState<OrderLineToReturn[]>([]);
@@ -363,7 +370,8 @@ export default function InventoryPage() {
         )}
         {entityId && <LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} />}
         {entityId && <StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} />}
-        <StockPanel stock={stock} />
+        <StockPanel stock={stock} onCard={entityId ? openCard : undefined} />
+        {entityId && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
         {entityId && <SlowStockPanel token={token} entityId={entityId} />}
         {entityId && <ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} />}

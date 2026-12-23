@@ -816,6 +816,8 @@ tr.drill-opening td { color: var(--text-muted); font-style: italic; }
 /* Stock valuation: items grouped by inventory account. */
 .valuation-table tr.valuation-account th { text-align: start; font-weight: 600; padding-top: 14px; }
 .valuation-table tr.valuation-subtotal td { font-weight: 600; border-top: 1px solid var(--border); }
+.stock-card-table tr.card-edge td { font-weight: 600; background: var(--bg); }
+.stock-card-table tfoot tr.card-edge td { border-top: 1px solid var(--border); }
 .slow-stock .last-out { white-space: nowrap; }
 .credit-loss .ecl-rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 0; }
 .credit-loss .ecl-rates legend { padding: 0 6px; font-weight: 600; font-size: 13px; }

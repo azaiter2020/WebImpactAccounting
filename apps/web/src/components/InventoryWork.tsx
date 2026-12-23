@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRightLeft, Download, Plus } from 'lucide-react';
+import { ArrowRightLeft, Download, Plus, ScrollText } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
@@ -339,7 +339,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   );
 }
 
-export function StockPanel({ stock }: { stock: StockRow[] | null }) {
+export function StockPanel({ stock, onCard }: { stock: StockRow[] | null; onCard?: ((itemId: string, warehouseId: string) => void) | undefined }) {
   const { t } = useLocale();
   return (
     <section className="panel">
@@ -352,6 +352,7 @@ export function StockPanel({ stock }: { stock: StockRow[] | null }) {
               <tr>
                 <th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th><th className="number">{t('stk.mv.quantity')}</th>
                 <th className="number">{t('stk.st.average')}</th><th className="number">{t('stk.mv.colValue')}</th>
+                {onCard && <th><span className="visually-hidden">{t('scard.column')}</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -360,6 +361,14 @@ export function StockPanel({ stock }: { stock: StockRow[] | null }) {
                   <td><span className="account-code">{s.item_code}</span> {s.item_name}</td><td>{s.warehouse_code} · {s.warehouse_name}</td>
                   <td className="number">{formatAmount(s.quantity, 0)}</td><td className="number">{formatAmount(s.average_cost)}</td>
                   <td className="number">{formatAmount(s.value)}</td>
+                  {onCard && (
+                    <td className="item-actions">
+                      <button type="button" className="icon-button" onClick={() => onCard(s.item_id, s.warehouse_id)}
+                        aria-label={t('scard.open', { item: s.item_code, warehouse: s.warehouse_code })} title={t('scard.open', { item: s.item_code, warehouse: s.warehouse_code })}>
+                        <ScrollText size={16} aria-hidden="true" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
