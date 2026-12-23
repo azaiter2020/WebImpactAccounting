@@ -263,11 +263,17 @@ describe.skipIf(!integrationEnabled)('invitations', () => {
       `SELECT purpose, expires_at > now() + interval '6 days' AS week FROM password_reset_request WHERE user_id = $1`, [created.body.id]
     )).rows[0];
     expect(request).toEqual({ purpose: 'invite', week: true });
+    // The message was recorded once, with its body (the link) redacted. A mail worker may already be
+    // sending it, which adds update events: those must not carry the body either.
     const audited = (await data.owner.query(
-      `SELECT after_state ->> 'body_text' AS body FROM audit_event WHERE subject_type = 'email_message' AND subject_id IN
-         (SELECT id FROM email_message WHERE user_id = $1)`, [created.body.id]
+      `SELECT action, before_state ->> 'body_text' AS before_body, after_state ->> 'body_text' AS body FROM audit_event
+       WHERE subject_type = 'email_message' AND subject_id IN (SELECT id FROM email_message WHERE user_id = $1)`, [created.body.id]
     )).rows;
-    expect(audited.map((r) => r.body)).toEqual(['[REDACTED]']);
+    expect(audited.filter((r) => r.action === 'email_message.insert').map((r) => r.body)).toEqual(['[REDACTED]']);
+    for (const event of audited) {
+      if (event.action !== 'email_message.delete') expect(event.body, event.action).toBe('[REDACTED]');
+      if (event.action !== 'email_message.insert') expect(event.before_body, event.action).toBe('[REDACTED]');
+    }
 
     const sent = await readableInvitation(created.body.id);
     expect(sent.welcome).toBe(true);
