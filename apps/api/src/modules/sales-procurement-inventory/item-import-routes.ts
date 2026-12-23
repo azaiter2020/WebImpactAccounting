@@ -4,7 +4,8 @@
  * - GET  /entities/:entityId/items/import/sample: a sample file
  * - POST /entities/:entityId/items/import: check a file (dryRun) or add its items, all or none.
  *   Each needs a new code; the accounts it names (by code) must be the company's, active, open
- *   for posting and of the right type, as on the item form. A unit not yet used is added.
+ *   for posting and of the right type, as on the item form. A unit not yet used is added. A category
+ *   (by code) must be the company's and active.
  */
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -55,8 +56,9 @@ export async function itemImportRoutes(app: FastifyInstance) {
   }, async (request) => {
     const rows = (await fastify.pg.query(
       `SELECT i.code, i.name, i.name_ar, i.barcode, lower(i.item_type) AS item_type, u.code AS unit, lower(i.production_role) AS role,
-              inv.code AS inventory_account, cogs.code AS cogs_account, sales.code AS sales_account
+              inv.code AS inventory_account, cogs.code AS cogs_account, sales.code AS sales_account, ic.code AS category
        FROM item i JOIN uom u ON u.id = i.base_uom_id
+       LEFT JOIN item_category ic ON ic.id = i.category_id
        LEFT JOIN account inv ON inv.id = i.inventory_account_id
        LEFT JOIN account cogs ON cogs.id = i.cogs_account_id
        LEFT JOIN account sales ON sales.id = i.sales_account_id
@@ -65,7 +67,7 @@ export async function itemImportRoutes(app: FastifyInstance) {
     )).rows;
     return {
       csv: toCsv(ITEM_CSV_COLUMNS, rows.map((r) => [
-        r.code, r.name, r.name_ar, r.barcode, r.item_type, r.unit, r.role, r.inventory_account, r.cogs_account, r.sales_account,
+        r.code, r.name, r.name_ar, r.barcode, r.item_type, r.unit, r.role, r.inventory_account, r.cogs_account, r.sales_account, r.category,
       ])),
       count: rows.length,
     };
@@ -111,6 +113,9 @@ export async function itemImportRoutes(app: FastifyInstance) {
        JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1 AND c.is_active`,
       [entityId]
     )).rows as Account[]).map((a) => [a.code.toLowerCase(), a]));
+    const categories = new Map(((await fastify.pg.query(
+      'SELECT id, code, is_active FROM item_category WHERE legal_entity_id = $1', [entityId]
+    )).rows as Array<{ id: string; code: string; is_active: boolean }>).map((c) => [c.code.toLowerCase(), c]));
     const taken = new Set((await fastify.pg.query('SELECT lower(code) AS code FROM item WHERE legal_entity_id = $1', [entityId])).rows.map((r) => r.code as string));
     // The company's units, then the shared ones: the company's own wins, as on the item form.
     const units = new Map<string, string>();
@@ -118,7 +123,7 @@ export async function itemImportRoutes(app: FastifyInstance) {
       'SELECT id, code FROM uom WHERE legal_entity_id = $1 OR legal_entity_id IS NULL ORDER BY legal_entity_id NULLS FIRST', [entityId]
     )).rows) units.set(String(u.code).toLowerCase(), u.id);
 
-    const ready: Array<{ row: ItemRow; ids: Record<'inventoryAccount' | 'cogsAccount' | 'salesAccount', string | null> }> = [];
+    const ready: Array<{ row: ItemRow; ids: Record<'inventoryAccount' | 'cogsAccount' | 'salesAccount', string | null>; categoryId: string | null }> = [];
     for (const row of parsed.rows) {
       if (taken.has(row.code.toLowerCase())) { fail(row, 'item_code_taken', `An item with code ${row.code} already exists`, { code: row.code }); continue; }
       const ids = { inventoryAccount: null, cogsAccount: null, salesAccount: null } as Record<'inventoryAccount' | 'cogsAccount' | 'salesAccount', string | null>;
@@ -136,7 +141,15 @@ export async function itemImportRoutes(app: FastifyInstance) {
         if (problem) { fail(row, ...problem); refused = true; break; }
         ids[c.field] = a!.id;
       }
-      if (!refused) ready.push({ row, ids });
+      if (refused) continue;
+      let categoryId: string | null = null;
+      if (row.category) {
+        const c = categories.get(row.category.toLowerCase());
+        if (!c) { fail(row, 'item_import_category', `No item category ${row.category} in this company`, { category: row.category }); continue; }
+        if (!c.is_active) { fail(row, 'item_category_inactive', `Item category ${c.code} is retired`, { category: c.code }); continue; }
+        categoryId = c.id;
+      }
+      ready.push({ row, ids, categoryId });
     }
     problems.sort((a, b) => a.line - b.line);
     const preview = (row: ItemRow): Preview => ({
@@ -158,7 +171,7 @@ export async function itemImportRoutes(app: FastifyInstance) {
       const again = await earlier(client);
       if (again) return again;
       const added: Preview[] = [];
-      for (const { row, ids } of ready) {
+      for (const { row, ids, categoryId } of ready) {
         let unitId = units.get(row.unit.toLowerCase());
         if (!unitId) {
           unitId = (await client.query(
@@ -168,10 +181,10 @@ export async function itemImportRoutes(app: FastifyInstance) {
         }
         const inserted = await client.query(
           `INSERT INTO item (tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type, valuation_method, base_uom_id,
-             sales_account_id, cogs_account_id, inventory_account_id, standard_cost, is_active, production_role)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'WEIGHTED_AVERAGE', $8, $9, $10, $11, 0, true, $12) RETURNING id`,
+             sales_account_id, cogs_account_id, inventory_account_id, standard_cost, is_active, production_role, category_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'WEIGHTED_AVERAGE', $8, $9, $10, $11, 0, true, $12, $13) RETURNING id`,
           [tenantId, entityId, row.code, row.name, row.nameAr, row.barcode, row.itemType, unitId,
-            ids.salesAccount, ids.cogsAccount, ids.inventoryAccount, row.productionRole]
+            ids.salesAccount, ids.cogsAccount, ids.inventoryAccount, row.productionRole, categoryId]
         );
         added.push({ ...preview(row), id: inserted.rows[0].id });
       }

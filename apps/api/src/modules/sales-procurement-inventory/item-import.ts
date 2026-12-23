@@ -7,13 +7,14 @@
 import { readCsvTable } from '../../utils/csv-table.js';
 
 export const ITEM_CSV_COLUMNS = [
-  'code', 'name', 'name_ar', 'barcode', 'type', 'unit', 'production_role', 'inventory_account', 'cogs_account', 'sales_account',
+  'code', 'name', 'name_ar', 'barcode', 'type', 'unit', 'production_role', 'inventory_account', 'cogs_account', 'sales_account', 'category',
 ] as const;
 
 const ALIASES: Record<string, string> = {
   'الرمز': 'code', 'الاسم': 'name', 'name_en': 'name', 'الاسم_بالعربية': 'name_ar', 'arabic_name': 'name_ar', 'الباركود': 'barcode',
   'النوع': 'type', 'item_type': 'type', 'الوحدة': 'unit', 'uom': 'unit', 'unit_of_measure': 'unit', 'دور_الإنتاج': 'production_role',
   'حساب_المخزون': 'inventory_account', 'حساب_تكلفة_المبيعات': 'cogs_account', 'cost_of_sales_account': 'cogs_account', 'حساب_المبيعات': 'sales_account',
+  'الفئة': 'category', 'category_code': 'category', 'item_category': 'category',
 };
 
 const TYPES: Record<string, ItemType> = {
@@ -31,6 +32,8 @@ export type ProductionRole = 'RAW_MATERIAL' | 'FINISHED_GOOD';
 export type ItemRow = {
   line: number; code: string; name: string; nameAr: string | null; barcode: string | null; itemType: ItemType; unit: string;
   productionRole: ProductionRole | null; inventoryAccount: string | null; cogsAccount: string | null; salesAccount: string | null;
+  /** A category's code (item_category), or null. */
+  category: string | null;
 };
 export type ItemProblem = { line: number; item: string; code: string; message: string; details?: Record<string, string | number> };
 
@@ -64,6 +67,7 @@ export function itemsFromCsv(text: string): { rows: ItemRow[]; problems: ItemPro
     rows.push({
       line, code, name: get('name'), nameAr: get('name_ar') || null, barcode: get('barcode') || null, itemType, unit: get('unit'),
       productionRole: role, inventoryAccount: get('inventory_account') || null, cogsAccount: get('cogs_account') || null, salesAccount: get('sales_account') || null,
+      category: get('category') || null,
     });
   });
   problems.sort((a, b) => a.line - b.line);
@@ -74,8 +78,8 @@ export function itemsFromCsv(text: string): { rows: ItemRow[]; problems: ItemPro
 export function sampleItemCsv(): string {
   return [
     ITEM_CSV_COLUMNS.join(','),
-    'RM-FLOUR,Flour,طحين,,stock,KG,raw_material,,,',
-    'FG-BREAD,Bread loaf,رغيف خبز,6221234567890,stock,PCS,finished_good,,,',
-    'SV-DELIVERY,Delivery,توصيل,,service,EA,,,,',
+    'RM-FLOUR,Flour,طحين,,stock,KG,raw_material,,,,',
+    'FG-BREAD,Bread loaf,رغيف خبز,6221234567890,stock,PCS,finished_good,,,,',
+    'SV-DELIVERY,Delivery,توصيل,,service,EA,,,,,',
   ].join('\r\n') + '\r\n';
 }
