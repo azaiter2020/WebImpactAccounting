@@ -142,6 +142,21 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     expect((await post({ exchangeRate: 1.1 })).status).toBe(200);
   });
 
+  it('names the template line\'s item on each invoice it makes', async () => {
+    const uom = (await data.owner.query(`INSERT INTO uom (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'HR', 'Hour') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
+    const item = (await data.owner.query(
+      `INSERT INTO item (tenant_id, legal_entity_id, code, name, base_uom_id, item_type) VALUES ($1, $2, 'SUP-HR', 'Support hour', $3, 'SERVICE') RETURNING id`,
+      [T.tenantId, T.entityId, uom])).rows[0].id;
+    const lines = [{ description: 'Support', quantity: 2, unitPrice: 150, taxAmount: 0, accountId: accounts['4000'], itemId: item }];
+    const created = await create(clerk.token, { code: 'HOURS', name: 'Support hours', startDate: '2026-12-20', dayOfMonth: 20, template: template({ lines }) });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect((await read(created.body.id)).template.lines[0]).toMatchObject({ itemId: item });
+    const now = await call(app, 'POST', path(`/${created.body.id}/run`), { token: clerk.token, body: { expectedVersion: created.body.version } });
+    expect(now.status, JSON.stringify(now.body)).toBe(200);
+    const invoice = await call(app, 'GET', `/entities/${T.entityId}/ar-invoices/${now.body.occurrences[0].invoice.id}`, { token: approver.token });
+    expect(invoice.body.lines[0]).toMatchObject({ itemId: item, itemCode: 'SUP-HR' });
+  });
+
   it('pauses when an invoice cannot be made, tells its owner, and resumes', async () => {
     await data.owner.query('UPDATE customer SET is_active = false WHERE id = $1', [customerId]);
     const result = await due('2027-01-31');

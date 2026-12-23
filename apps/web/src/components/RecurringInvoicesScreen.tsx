@@ -13,7 +13,7 @@ import { ApiError, errorText } from '../lib/api-error';
 import { can, canOpen } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  addDays, emptyInvoiceLine, invoiceStatusLabel, paymentTerms, invoiceTotals, listParties, type InvoiceForm, type InvoiceLineForm, type Kind, type Party,
+  addDays, emptyInvoiceLine, invoiceStatusLabel, lineWithItem, paymentTerms, invoiceTotals, listParties, type InvoiceForm, type InvoiceLineForm, type Kind, type Party,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
@@ -28,6 +28,7 @@ import {
 } from '../lib/recurring-invoices';
 import { listEntities } from '../lib/session';
 import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '../lib/structure';
+import { listOrderItems, type OrderItem } from '../lib/orders';
 
 const STATUS_TONE: Record<RecurringStatus, string> = { ACTIVE: 'tone-success', PAUSED: 'tone-warning', ENDED: 'tone-neutral' };
 const TAX_TYPES = ['LIABILITY', 'ASSET'];
@@ -65,6 +66,16 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
     listProjectTags(token, entityId).then((p) => { if (current) setProjects(p); }, () => { /* Then lines are not tagged. */ });
     return () => { current = false; };
   }, [token, entityId, mayReadProjects]);
+
+  // Items a line can name (none offered to someone who may not read items).
+  const [items, setItems] = useState<OrderItem[]>([]);
+  const mayReadItems = can(access, 'readItems');
+  useEffect(() => {
+    if (!token || !entityId || !mayReadItems) return;
+    let current = true;
+    listOrderItems(token, entityId).then((list) => { if (current) setItems(list); }, () => { /* Then lines name no item. */ });
+    return () => { current = false; };
+  }, [token, entityId, mayReadItems]);
 
   const reload = useCallback(async () => {
     if (!entityId) return;
@@ -216,7 +227,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
           <section className="panel">
             <h2>{editor.kind === 'new' ? t(`ri.${kind}.newTitle`) : t('ri.editTitle', { code: editor.t.code })}</h2>
             <p className="muted">{t(`ri.${kind}.formIntro`)}</p>
-            <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects}
+            <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects} items={items}
               busy={busy} onChange={setEditor} onSave={() => void save()} onCancel={() => setEditor(null)} />
             {submitted && problem && <p className="error">{problem}</p>}
           </section>
@@ -328,8 +339,8 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
 }
 
 /** The template: customer or supplier, schedule and the invoice's currency, lines and tax account. */
-function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurrency, projects, busy, onChange, onSave, onCancel }: {
-  kind: Kind; editor: Editor; parties: Party[]; accounts: Account[]; currencies: Currency[]; baseCurrency: string; projects: StructureItem[]; busy: boolean;
+function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurrency, projects, items, busy, onChange, onSave, onCancel }: {
+  kind: Kind; editor: Editor; parties: Party[]; accounts: Account[]; currencies: Currency[]; baseCurrency: string; projects: StructureItem[]; items: OrderItem[]; busy: boolean;
   onChange: (editor: Editor) => void; onSave: () => void; onCancel: () => void;
 }) {
   const { locale, t } = useLocale();
@@ -342,6 +353,8 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
     edit({ lines: form.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) });
   const totals = invoiceTotals(form);
   const tagging = projects.some((p) => p.isActive) || form.lines.some((l) => l.projectId);
+  const naming = items.some((i) => i.is_active) || form.lines.some((l) => l.itemId);
+  const chooseItem = (index: number, itemId: string) => edit({ lines: form.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind) : l)) });
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const lineAccounts = accounts.filter((a) => LINE_TYPES[kind].includes(a.accountType));
   const taxAccounts = accounts.filter((a) => TAX_TYPES.includes(a.accountType));
@@ -413,6 +426,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
         <table>
           <thead>
             <tr>
+              {naming && <th>{t('inv.item')}</th>}
               <th>{t('inv.description')}</th><th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th>
               <th>{t(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.lineTotal')}</th><th aria-label={t('inv.actions')} />
             </tr>
@@ -423,6 +437,14 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
               const label = (field: MessageKey) => t('inv.lineField', { n: index + 1, field: t(field) });
               return (
                 <tr key={index}>
+                  {naming && (
+                    <td>
+                      <select style={{ width: '11rem' }} aria-label={label('inv.item')} value={line.itemId ?? ''} onChange={(e) => chooseItem(index, e.target.value)}>
+                        <option value="">—</option>
+                        {items.filter((i) => i.is_active || i.id === line.itemId).map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td><input aria-label={label('inv.description')} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
                   <td><input aria-label={label('inv.quantity')} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
                   <td><input aria-label={label('inv.price')} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
