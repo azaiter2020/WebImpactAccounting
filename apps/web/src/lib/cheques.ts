@@ -20,8 +20,17 @@ export type Cheque = {
   bouncedOn?: string | null;
   /** A received cheque paid into the bank: the deposit (a transfer), its day and the account. */
   deposit?: { id: string; number: string; date: string; account: { id: string; code: string; name: string } } | null;
+  /** The date of the bank statement line it was matched to in bank reconciliation (for a deposited cheque, its deposit's). */
+  clearedOn?: string | null;
 };
-export type ChequeRegister = { kind: ChequeKind; from: string; to: string; cheques: Cheque[]; totals: Array<{ currency: string; count: number; amount: string }> };
+export type ChequeRegister = {
+  kind: ChequeKind; from: string; to: string; cheques: Cheque[];
+  /** Per currency, bounced cheques left out; outstanding: neither cleared nor bounced. */
+  totals: Array<{ currency: string; count: number; amount: string; outstandingCount?: number; outstandingAmount?: string }>;
+};
+
+/** Neither cleared at the bank nor bounced. */
+export const chequeOutstanding = (c: Cheque) => !c.bouncedOn && !c.clearedOn;
 
 export async function getCheques(token: string | null, entityId: string, kind: ChequeKind, from: string, to: string, fetcher: Fetch = fetch): Promise<ChequeRegister> {
   const query = new globalThis.URLSearchParams({ from, to });
@@ -106,14 +115,15 @@ export const chequeDue = (cheque: Pick<Cheque, 'dueDate'>, today: string) => che
 const asText = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
 export function chequesCsv(register: ChequeRegister, headings: {
-  dueDate: string; chequeNumber: string; bank: string; party: string; document: string; date: string; amount: string; currency: string; account: string; bounced: string; deposited: string;
+  dueDate: string; chequeNumber: string; bank: string; party: string; document: string; date: string; amount: string; currency: string; account: string; bounced: string; deposited: string; cleared: string;
 }, arabic = false): string {
   return toCsv([
-    [headings.dueDate, headings.chequeNumber, headings.bank, headings.party, headings.document, headings.date, headings.amount, headings.currency, headings.account, headings.bounced, headings.deposited],
+    [headings.dueDate, headings.chequeNumber, headings.bank, headings.party, headings.document, headings.date, headings.amount, headings.currency, headings.account, headings.bounced, headings.deposited, headings.cleared],
     ...register.cheques.map((c) => [
       c.dueDate, asText(c.chequeNumber), asText(c.bank ?? ''), asText(`${c.party.code} ${arabic && c.party.nameAr ? c.party.nameAr : c.party.name}`),
       asText(c.documentNumber), c.documentDate, c.amount, c.currency, asText(c.cashAccount ? `${c.cashAccount.code} ${c.cashAccount.name}` : ''), c.bouncedOn ?? '',
       c.deposit ? asText(`${c.deposit.date} ${c.deposit.account.code} ${c.deposit.number}`) : '',
+      c.clearedOn ?? '',
     ]),
   ]);
 }

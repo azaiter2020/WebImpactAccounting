@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bounceCheque, bounceProblem, chequeDue, chequeWindow, chequesCsv, depositCheques, depositFormProblem, depositHolding, depositable, getCheques,
+  bounceCheque, bounceProblem, chequeDue, chequeOutstanding, chequeWindow, chequesCsv, depositCheques, depositFormProblem, depositHolding, depositable, getCheques,
   type Cheque, type ChequeRegister,
 } from './cheques';
 
@@ -25,15 +25,17 @@ describe('cheque register', () => {
   });
 
   it('writes the CSV in the reader\'s words, defusing formulas', () => {
-    const headings = { dueDate: 'Due', chequeNumber: 'Cheque', bank: 'Bank', party: 'Customer', document: 'Receipt', date: 'Date', amount: 'Amount', currency: 'Currency', account: 'Account', bounced: 'Bounced', deposited: 'Deposited' };
+    const headings = { dueDate: 'Due', chequeNumber: 'Cheque', bank: 'Bank', party: 'Customer', document: 'Receipt', date: 'Date', amount: 'Amount', currency: 'Currency', account: 'Account', bounced: 'Bounced', deposited: 'Deposited', cleared: 'Cleared' };
     expect(chequesCsv(register, headings, true).split('\r\n').slice(0, 2)).toEqual([
-      'Due,Cheque,Bank,Customer,Receipt,Date,Amount,Currency,Account,Bounced,Deposited',
-      "2027-01-15,'=100234,Bank Audi,C1 الأرز,R-1,2026-12-20,500.0000,USD,CHQ Cheques on hand,,",
+      'Due,Cheque,Bank,Customer,Receipt,Date,Amount,Currency,Account,Bounced,Deposited,Cleared',
+      "2027-01-15,'=100234,Bank Audi,C1 الأرز,R-1,2026-12-20,500.0000,USD,CHQ Cheques on hand,,,",
     ]);
     const bounced = { ...register, cheques: [{ ...register.cheques[0]!, bouncedOn: '2027-01-20' }] };
-    expect(chequesCsv(bounced, headings).split('\r\n')[1]).toMatch(/,2027-01-20,$/);
+    expect(chequesCsv(bounced, headings).split('\r\n')[1]).toMatch(/,2027-01-20,,$/);
     const deposited = { ...register, cheques: [{ ...register.cheques[0]!, deposit: { id: 'x', number: 'DEP-1', date: '2027-01-16', account: { id: 'b', code: 'BANK', name: 'Bank' } } }] };
-    expect(chequesCsv(deposited, headings).split('\r\n')[1]).toMatch(/,,2027-01-16 BANK DEP-1$/);
+    expect(chequesCsv(deposited, headings).split('\r\n')[1]).toMatch(/,,2027-01-16 BANK DEP-1,$/);
+    const cleared = { ...register, cheques: [{ ...register.cheques[0]!, clearedOn: '2027-01-18' }] };
+    expect(chequesCsv(cleared, headings).split('\r\n')[1]).toMatch(/,2027-01-18$/);
   });
 
   it('needs a day for a bounce, not before the receipt', () => {
@@ -49,6 +51,13 @@ describe('cheque register', () => {
     expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ date: '2026-12-10', reason: 'Insufficient funds', idempotencyKey: 'k1' });
     await bounceCheque('t', 'e1', 'r1', { date: '2026-12-10', reason: '  ' }, 'k2', fetcher as unknown as typeof fetch);
     expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ date: '2026-12-10', idempotencyKey: 'k2' });
+  });
+
+  it('counts a cheque outstanding until it clears or bounces', () => {
+    const c = register.cheques[0]!;
+    expect(chequeOutstanding(c)).toBe(true);
+    expect(chequeOutstanding({ ...c, clearedOn: '2027-01-18' })).toBe(false);
+    expect(chequeOutstanding({ ...c, bouncedOn: '2027-01-18' })).toBe(false);
   });
 
   it('offers due cheques not yet banked or bounced for deposit, held together', () => {

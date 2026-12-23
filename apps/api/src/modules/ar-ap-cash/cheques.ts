@@ -2,7 +2,10 @@
  * The cheque register: receipts (received) or payments (issued) by cheque whose cheque is drawn for a
  * date in a window, earliest first, with each currency's total. A cheque with no date of its own
  * counts on its document's date. A received cheque that bounced is listed with the day it bounced,
- * and left out of the totals; one paid into the bank, with the day and the account.
+ * and left out of the totals; one paid into the bank, with the day and the account. A cheque has
+ * cleared on the date of the bank statement line it was matched to in bank reconciliation (a received
+ * cheque that was deposited: the line matching its deposit); each currency's total also gives what is
+ * still outstanding (neither cleared nor bounced).
  * - GET /entities/:entityId/cheques/received?from=&to=   (ar.invoice.read)
  * - GET /entities/:entityId/cheques/issued?from=&to=     (ap.invoice.read)
  */
@@ -24,10 +27,12 @@ const ChequeRow = z.object({
   cashAccount: z.object({ id: z.guid(), code: z.string(), name: z.string() }).nullable(),
   bouncedOn: z.string().nullable(),
   deposit: z.object({ id: z.guid(), number: z.string(), date: z.string(), account: z.object({ id: z.guid(), code: z.string(), name: z.string() }) }).nullable(),
+  clearedOn: z.string().nullable(),
 });
 const Register = z.object({
   kind: z.enum(['received', 'issued']), from: z.string(), to: z.string(),
-  cheques: z.array(ChequeRow), totals: z.array(z.object({ currency: z.string(), count: z.number().int(), amount: z.string() })),
+  cheques: z.array(ChequeRow),
+  totals: z.array(z.object({ currency: z.string(), count: z.number().int(), amount: z.string(), outstandingCount: z.number().int(), outstandingAmount: z.string() })),
 });
 
 const SHAPE = {
@@ -56,7 +61,11 @@ export async function chequeRoutes(app: FastifyInstance) {
               c.id AS cash_id, c.code AS cash_code, c.name AS cash_name,
               ${kind === 'received' ? 'd.bounced_on::text' : 'NULL::text'} AS bounced_on,
               t.id AS deposit_id, t.transaction_number AS deposit_number, t.transaction_date::text AS deposit_date,
-              b.id AS deposit_account_id, b.code AS deposit_account_code, b.name AS deposit_account_name
+              b.id AS deposit_account_id, b.code AS deposit_account_code, b.name AS deposit_account_name,
+              COALESCE(
+                (SELECT l.transaction_date FROM bank_statement_line l WHERE l.${kind === 'received' ? 'matched_receipt_id' : 'matched_payment_id'} = d.id),
+                (SELECT l.transaction_date FROM bank_statement_line l WHERE l.matched_cash_transaction_id = t.id AND l.cash_account_id = t.counter_cash_account_id)
+              )::text AS cleared_on
        FROM ${s.table} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
        LEFT JOIN cash_account c ON c.id = d.cash_account_id
        LEFT JOIN cash_transaction t ON t.id = ${kind === 'received' ? 'd.deposit_transaction_id' : 'NULL::uuid'}
@@ -66,10 +75,14 @@ export async function chequeRoutes(app: FastifyInstance) {
        ORDER BY COALESCE(d.cheque_due_date, d.${s.date}), d.${s.number}`,
       [request.params.entityId, from, to]
     )).rows;
-    const totals = new Map<string, { count: number; amount: Money }>();
+    const totals = new Map<string, { count: number; amount: Money; outstandingCount: number; outstandingAmount: Money }>();
     for (const r of rows.filter((r) => !r.bounced_on)) {
-      const t = totals.get(r.currency) ?? { count: 0, amount: Money.ZERO };
-      totals.set(r.currency, { count: t.count + 1, amount: Money.add(t.amount, r.amount) });
+      const t = totals.get(r.currency) ?? { count: 0, amount: Money.ZERO, outstandingCount: 0, outstandingAmount: Money.ZERO };
+      const open = !r.cleared_on;
+      totals.set(r.currency, {
+        count: t.count + 1, amount: Money.add(t.amount, r.amount),
+        outstandingCount: t.outstandingCount + (open ? 1 : 0), outstandingAmount: open ? Money.add(t.outstandingAmount, r.amount) : t.outstandingAmount,
+      });
     }
     return {
       kind, from, to,
@@ -83,9 +96,12 @@ export async function chequeRoutes(app: FastifyInstance) {
         deposit: r.deposit_id
           ? { id: r.deposit_id, number: r.deposit_number, date: r.deposit_date, account: { id: r.deposit_account_id, code: r.deposit_account_code, name: r.deposit_account_name } }
           : null,
+        clearedOn: r.cleared_on ?? null,
       })),
       totals: [...totals.entries()].sort(([a], [b]) => a.localeCompare(b))
-        .map(([currency, t]) => ({ currency, count: t.count, amount: Money.toString(t.amount) })),
+        .map(([currency, t]) => ({
+          currency, count: t.count, amount: Money.toString(t.amount), outstandingCount: t.outstandingCount, outstandingAmount: Money.toString(t.outstandingAmount),
+        })),
     };
   });
   }

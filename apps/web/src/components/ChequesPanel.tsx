@@ -8,7 +8,7 @@ import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { saveText } from '../lib/audit';
 import {
-  chequeDue, chequesCsv, chequeWindow, depositable, depositCheques, depositFormProblem, depositHolding, getCheques,
+  chequeDue, chequeOutstanding, chequesCsv, chequeWindow, depositable, depositCheques, depositFormProblem, depositHolding, getCheques,
   type ChequeDeposit, type ChequeKind, type ChequeRegister,
 } from '../lib/cheques';
 import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
@@ -39,6 +39,7 @@ export function ChequesPanel() {
   const [depositTried, setDepositTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [outstandingOnly, setOutstandingOnly] = useState(false);
   const side = kind && sides.includes(kind) ? kind : sides[0] ?? null;
 
   const load = useCallback(async (which: ChequeKind, start: string, end: string) => {
@@ -102,7 +103,7 @@ export function ChequesPanel() {
   const headings = {
     dueDate: t('chq.colDue'), chequeNumber: t('chq.colNumber'), bank: t('chq.colBank'), party: t(received ? 'chq.colCustomer' : 'chq.colSupplier'),
     document: t(received ? 'chq.colReceipt' : 'chq.colPayment'), date: t('chq.colDate'), amount: t('chq.colAmount'), currency: t('chq.colCurrency'), account: t('chq.colAccount'),
-    bounced: t('chq.bounceDate'), deposited: t('chq.colDeposited'),
+    bounced: t('chq.bounceDate'), deposited: t('chq.colDeposited'), cleared: t('chq.colCleared'),
   };
 
   return (
@@ -128,6 +129,9 @@ export function ChequesPanel() {
         <label htmlFor="chq-to">{t('chq.to')}</label>
         <input id="chq-to" type="date" required value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
         <button className="button" type="submit">{t('chq.show')}</button>
+        <label className="checkbox">
+          <input type="checkbox" checked={outstandingOnly} onChange={(e) => setOutstandingOnly(e.target.checked)} /> {t('chq.outstandingOnly')}
+        </label>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="success" role="status">{notice}</p>}
@@ -144,7 +148,7 @@ export function ChequesPanel() {
               </tr>
             </thead>
             <tbody>
-              {shown.cheques.map((c) => (
+              {shown.cheques.filter((c) => !outstandingOnly || chequeOutstanding(c)).map((c) => (
                 <tr key={c.documentId}>
                   {selecting && (
                     <td>
@@ -156,7 +160,8 @@ export function ChequesPanel() {
                   )}
                   <td className="nowrap">
                     <bdi>{c.dueDate}</bdi>{' '}
-                    {c.bouncedOn ? <span className="state tone-danger">{t('chq.bouncedOn', { date: c.bouncedOn })}</span> : <>
+                    {c.bouncedOn ? <span className="state tone-danger">{t('chq.bouncedOn', { date: c.bouncedOn })}</span>
+                      : c.clearedOn ? <span className="state tone-success">{t('chq.clearedOn', { date: c.clearedOn })}</span> : <>
                       {c.postDated && !chequeDue(c, today) && <span className="state tone-info">{t('chq.postDated')}</span>}
                       {c.postDated && chequeDue(c, today) && <span className="state tone-warning">{t('chq.dueNow')}</span>}
                     </>}
@@ -221,7 +226,9 @@ export function ChequesPanel() {
         </form>
       )}
       {shown && shown.totals.length > 0 && (
-        <p className="muted">{shown.totals.map((x) => t('chq.total', { count: String(x.count), amount: formatAmount(x.amount), currency: x.currency })).join(' · ')}</p>
+        <p className="muted">{shown.totals.map((x) => t('chq.total', { count: String(x.count), amount: formatAmount(x.amount), currency: x.currency })
+          + (x.outstandingCount !== undefined && x.outstandingAmount !== undefined
+            ? t('chq.totalOutstanding', { count: String(x.outstandingCount), amount: formatAmount(x.outstandingAmount) }) : '')).join(' · ')}</p>
       )}
     </section>
   );

@@ -118,6 +118,19 @@ describe.skipIf(!integrationEnabled)('depositing cheques', () => {
       .toEqual({ id: done.body.id, number: 'DEP-1', date: '2026-12-06', account: { id: cash.bank, code: 'BANK', name: 'bank' } });
     expect(register.cheques.find((c: { documentId: string }) => c.documentId === r3).deposit).toBeNull();
 
+    // The slip's statement line clears both cheques.
+    const statement = await call(app, 'POST', path('bank-statements'), {
+      token: approver,
+      body: { cashAccountId: cash.bank, statementDate: '2026-12-07', openingBalance: 0, closingBalance: 150, idempotencyKey: randomUUID(), lines: [{ date: '2026-12-07', amount: 150 }] },
+    });
+    expect(statement.status, JSON.stringify(statement.body)).toBe(201);
+    const line = (await call(app, 'GET', path(`bank-statements/${statement.body.id}`), { token: approver })).body.lines[0].id;
+    const matched = await call(app, 'POST', path(`bank-statement-lines/${line}/match`), { token: approver, body: { kind: 'transfer', id: done.body.id } });
+    expect(matched.status, JSON.stringify(matched.body)).toBe(200);
+    const clearedRegister = (await call(app, 'GET', path('cheques/received?from=2026-12-01&to=2026-12-31'), { token: approver })).body;
+    expect(clearedRegister.cheques.filter((c: { clearedOn: string | null }) => c.clearedOn === '2026-12-07').map((c: { documentId: string }) => c.documentId).sort()).toEqual([r1, r2].sort());
+    expect(clearedRegister.totals).toEqual([{ currency: 'USD', count: 3, amount: '220.0000', outstandingCount: 1, outstandingAmount: '70.0000' }]);
+
     // One line on the bank account for the slip.
     const activity = (await call(app, 'GET', path(`cash-accounts/${cash.bank}/activity`), { token: approver })).body;
     expect(activity.entries.find((e: { id: string }) => e.id === done.body.id)).toMatchObject({ kind: 'transfer_in', amount: '150.0000' });

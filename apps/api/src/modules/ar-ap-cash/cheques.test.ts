@@ -82,12 +82,26 @@ describe.skipIf(!integrationEnabled)('cheques', () => {
       party: expect.objectContaining({ code: 'CQ-C', nameAr: 'عCQ-C' }), amount: '500.0000', currency: 'USD',
       cashAccount: expect.objectContaining({ code: 'CHQ' }),
     })]);
-    expect(january.body.totals).toEqual([{ currency: 'USD', count: 1, amount: '500.0000' }]);
+    expect(january.body.totals).toEqual([{ currency: 'USD', count: 1, amount: '500.0000', outstandingCount: 1, outstandingAmount: '500.0000' }]);
 
     const december = await call(app, 'GET', path('cheques/received?from=2026-12-01&to=2026-12-31'), { token: clerk });
     expect(december.body.cheques).toEqual([]);
     const issued = await call(app, 'GET', path('cheques/issued?from=2026-12-01&to=2026-12-31'), { token: clerk });
     expect(issued.body.cheques).toEqual([expect.objectContaining({ chequeNumber: '7001', dueDate: '2026-12-21', postDated: false, amount: '120.5000' })]);
+
+    // Cleared when bank reconciliation matches it to a statement line.
+    const payment = issued.body.cheques[0].documentId;
+    expect(issued.body.cheques[0].clearedOn).toBeNull();
+    const statement = await call(app, 'POST', path('bank-statements'), {
+      token: clerk,
+      body: { cashAccountId: bank, statementDate: '2026-12-28', openingBalance: 0, closingBalance: -120.5, idempotencyKey: randomUUID(), lines: [{ date: '2026-12-28', amount: -120.5 }] },
+    });
+    expect(statement.status, JSON.stringify(statement.body)).toBe(201);
+    const line = (await call(app, 'GET', path(`bank-statements/${statement.body.id}`), { token: clerk })).body.lines[0].id;
+    expect((await call(app, 'POST', path(`bank-statement-lines/${line}/match`), { token: clerk, body: { kind: 'payment', id: payment } })).status).toBe(200);
+    const cleared = (await call(app, 'GET', path('cheques/issued?from=2026-12-01&to=2026-12-31'), { token: clerk })).body;
+    expect(cleared.cheques[0].clearedOn).toBe('2026-12-28');
+    expect(cleared.totals).toEqual([{ currency: 'USD', count: 1, amount: '120.5000', outstandingCount: 0, outstandingAmount: '0.0000' }]);
 
     const backwards = await call(app, 'GET', path('cheques/issued?from=2026-12-31&to=2026-12-01'), { token: clerk });
     expect(backwards.status).toBe(400);
