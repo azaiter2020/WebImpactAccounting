@@ -129,6 +129,22 @@ describe.skipIf(!integrationEnabled)('fixed asset placement', () => {
     expect(history.map((p: { effectiveDate: string; custodian: unknown }) => [p.effectiveDate, p.custodian])).toEqual([['2026-12-01', null], ['2026-11-01', expect.objectContaining({ name: 'Rana Haddad' })]]);
   });
 
+  it('posts impairments and disposals to where the asset is on their date, and then refuses moving it', async () => {
+    const tagsOf = async (journalId: string) => (await data.owner.query(
+      'SELECT DISTINCT branch_id, department_id FROM journal_line WHERE journal_id = $1', [journalId]
+    )).rows;
+    const impaired = await call(app, 'POST', `/entities/${T.entityId}/assets/${assets.placed}/impairments`, {
+      token, body: { impairmentDate: '2026-12-31', amount: 50, reason: 'Damaged', idempotencyKey: randomUUID() },
+    });
+    expect(impaired.status, JSON.stringify(impaired.body)).toBe(201);
+    expect(await tagsOf(impaired.body.journal_id)).toEqual([{ branch_id: dim.tripoli, department_id: dim.ops }]);
+    const disposed = await call(app, 'POST', `/entities/${T.entityId}/assets/${assets.placed}/disposal`, { token, body: { disposalDate: '2026-12-31' } });
+    expect(disposed.status, JSON.stringify(disposed.body)).toBe(201);
+    const journal = (await data.owner.query('SELECT disposal_journal_id AS id FROM fixed_asset WHERE id = $1', [assets.placed])).rows[0].id;
+    expect(await tagsOf(journal)).toEqual([{ branch_id: dim.tripoli, department_id: dim.ops }]);
+    expect((await move(assets.placed!, { effectiveDate: '2027-01-01', branchId: dim.beirut })).body.code).toBe('asset_placement_disposed');
+  });
+
   it('refuses moving a disposed asset or one of another company', async () => {
     const disposal = await call(app, 'POST', `/entities/${T.entityId}/assets/${assets.loose}/disposal`, { token, body: { disposalDate: '2026-12-31' } });
     expect(disposal.status, JSON.stringify(disposal.body)).toBe(201);

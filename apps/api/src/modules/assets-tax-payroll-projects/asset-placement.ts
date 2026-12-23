@@ -6,7 +6,7 @@
  *
  * A move names the whole new placement (anything left out is cleared). It is refused for a disposed
  * asset, before the asset was acquired, on or before its last move, or on or before the last
- * depreciation charged for it (posted lines keep where it was then); each record must be this
+ * depreciation or impairment posted for it (posted lines keep where it was then); each record must be this
  * company's and active, and something must change. Needs assets.asset.transfer.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -42,6 +42,11 @@ const MoveSchema = z.object({
 const Params = z.object({ entityId: z.string().uuid(), assetId: z.string().uuid() });
 
 export type Placement = { branchId: string | null; departmentId: string | null; costCenterId: string | null };
+
+/** One asset's placement on the day, to spread over the lines of its journal; nothing when never placed. */
+export async function placementTags(db: Queryable, assetId: string, day: string): Promise<Partial<Placement>> {
+  return (await placementsOn(db, [assetId], day)).get(assetId) ?? {};
+}
 
 /** Each asset's placement in force on the day (the latest move on or before it); assets never placed are left out. */
 export async function placementsOn(db: Queryable, assetIds: string[], day: string): Promise<Map<string, Placement>> {
@@ -138,10 +143,12 @@ export async function assetPlacementRoutes(fastify: FastifyInstance): Promise<vo
           return { status: 400, body: refusal('asset_placement_before_last', `${asset.asset_number} last moved on ${last.day}: a move must come after it`, { number: asset.asset_number, date: last.day }) };
         }
         const charged = (await q.query(
-          `SELECT max(r.run_date)::text AS day FROM depreciation_line l JOIN depreciation_run r ON r.id = l.run_id WHERE l.asset_id = $1`, [assetId]
+          `SELECT GREATEST(
+             (SELECT max(r.run_date) FROM depreciation_line l JOIN depreciation_run r ON r.id = l.run_id WHERE l.asset_id = $1),
+             (SELECT max(impairment_date) FROM asset_impairment WHERE asset_id = $1))::text AS day`, [assetId]
         )).rows[0] as { day: string | null };
         if (charged.day && body.effectiveDate <= charged.day) {
-          return { status: 400, body: refusal('asset_placement_depreciated', `${asset.asset_number} has depreciation charged up to ${charged.day}: a move must come after it`, { number: asset.asset_number, date: charged.day }) };
+          return { status: 400, body: refusal('asset_placement_depreciated', `${asset.asset_number} has depreciation or impairment posted up to ${charged.day}: a move must come after it`, { number: asset.asset_number, date: charged.day }) };
         }
         const next = { branch_id: body.branchId ?? null, department_id: body.departmentId ?? null, cost_center_id: body.costCenterId ?? null, custodian_id: body.custodianId ?? null };
         const before = last ?? { branch_id: null, department_id: null, cost_center_id: null, custodian_id: null };

@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { impairmentAccountProblem } from './asset-impairment.js';
 
@@ -204,6 +205,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
           });
           let journalId: string | null = null;
           if (lines.length > 0) {
+            const tags = await placementTags(pg, asset.id, body.disposalDate);
             const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
             const journal = await createPostedJournal(fastify, request, {
               entityId,
@@ -214,7 +216,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
               idempotencyKey: `asset-disposal-post:${asset.id}`,
               source: 'ASSET_DISPOSAL',
               documentReference: { assetId: asset.id, assetNumber: asset.asset_number },
-              lines,
+              lines: lines.map((l) => ({ ...l, ...tags })),
             });
             journalId = journal.id;
           }

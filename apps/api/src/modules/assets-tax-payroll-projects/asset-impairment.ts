@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
+import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { depreciationCharge, monthsInService, type DepreciableAsset } from './depreciation.js';
 
@@ -285,6 +286,7 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
 
         const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
         const value = Money.toString(amount);
+        const tags = await placementTags(pg, asset.id, body.impairmentDate);
         const journal = await createPostedJournal(fastify, request, {
           entityId,
           accountingDate: body.impairmentDate,
@@ -296,12 +298,12 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
           documentReference: { assetId: asset.id, assetNumber: asset.asset_number, impairmentId: impairment.id },
           lines: reversal
             ? [
-              { accountId: asset.accumulated_depreciation_account_id, side: 'debit', txn: value, func: value },
-              { accountId: lossAccountId, side: 'credit', txn: value, func: value },
+              { accountId: asset.accumulated_depreciation_account_id, side: 'debit', txn: value, func: value, ...tags },
+              { accountId: lossAccountId, side: 'credit', txn: value, func: value, ...tags },
             ]
             : [
-              { accountId: lossAccountId, side: 'debit', txn: value, func: value },
-              { accountId: asset.accumulated_depreciation_account_id, side: 'credit', txn: value, func: value },
+              { accountId: lossAccountId, side: 'debit', txn: value, func: value, ...tags },
+              { accountId: asset.accumulated_depreciation_account_id, side: 'credit', txn: value, func: value, ...tags },
             ],
         });
         await pg.query('UPDATE asset_impairment SET journal_id = $1 WHERE id = $2', [journal.id, impairment.id]);
