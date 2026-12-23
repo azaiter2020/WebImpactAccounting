@@ -113,6 +113,8 @@ export type Item = {
   id: string;
   code: string;
   name: string;
+  name_ar?: string | null;
+  barcode?: string | null;
   item_type: string;
   valuation_method: string;
   standard_cost: string | number;
@@ -126,6 +128,12 @@ export type Item = {
   production_role?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null;
   category_id?: string | null;
 };
+
+/** Whether an item's code, name, Arabic name or barcode holds the typed text (any case, spaces at the ends ignored). */
+export function itemMatches(item: Pick<Item, 'code' | 'name' | 'name_ar' | 'barcode'>, typed: string): boolean {
+  const needle = typed.trim().toLowerCase();
+  return !needle || [item.code, item.name, item.name_ar, item.barcode].some((v) => (v ?? '').toLowerCase().includes(needle));
+}
 
 export type ItemAccountsInput = { inventoryAccountId: string | null; cogsAccountId: string | null; salesAccountId: string | null };
 

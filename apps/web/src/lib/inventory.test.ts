@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  getInventoryAccounts, inventoryState, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
+  getInventoryAccounts, inventoryState, itemMatches, loadGrniReconciliation, loadInventoryReconciliation, movableItems, movementRequest, saveInventoryAccounts,
   type InventoryReconciliation, type Item, type MovementForm, type OrderLineToReceive, receiveOrderLine, deliverOrderLine, type OrderLineToDeliver, returnOrderLine, type OrderLineToReturn,
   returnToSupplier, type ReturnableReceipt, listReturnableReceipts, unitCostField,
 } from './inventory';
@@ -210,5 +210,18 @@ describe('stock valuation', () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(v), { status: 200 }));
     await loadStockValuation('tok', 'e 1', '2026-12-01', '2026-12-31', fetcher);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e%201/stock-valuation?fromDate=2026-12-01&toDate=2026-12-31', expect.anything());
+  });
+});
+
+describe('finding items', () => {
+  const washer = { code: 'WSH-1', name: 'Washer', name_ar: 'حلقة', barcode: '6221000000017' };
+  it('matches code, name, Arabic name or barcode, in any case', () => {
+    expect(itemMatches(washer, ' wsh ')).toBe(true);
+    expect(itemMatches(washer, 'WASH')).toBe(true);
+    expect(itemMatches(washer, 'حلقة')).toBe(true);
+    expect(itemMatches(washer, '000017')).toBe(true);
+    expect(itemMatches(washer, '')).toBe(true);
+    expect(itemMatches(washer, 'bolt')).toBe(false);
+    expect(itemMatches({ code: 'X', name: 'Y' }, 'z')).toBe(false);
   });
 });

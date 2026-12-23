@@ -221,7 +221,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(cogs.body).toMatchObject({ inventory_account_id: acc.inventory, cogs_account_id: acc.adjustment });
     await patch(itemId, { cogsAccountId: acc.cogs });
 
-    const fresh = await call(app, 'POST', `/entities/${T.entityId}/items`, { token, body: { code: 'WASHER', name: 'Washer', baseUomCode: 'EA' } });
+    const fresh = await call(app, 'POST', `/entities/${T.entityId}/items`, { token, body: { code: 'WASHER', name: 'Washer', nameAr: 'حلقة', barcode: '6221000000017', baseUomCode: 'EA' } });
     expect((await patch(fresh.body.id, { inventoryAccountId: acc.equity })).status).toBe(400);
     const set = await patch(fresh.body.id, { inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs });
     expect(set.status).toBe(200);
@@ -229,7 +229,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
 
     const items = (await call(app, 'GET', `/entities/${T.entityId}/items`, { token })).body.items as Array<Record<string, unknown>>;
     expect(items.find((i) => i['code'] === 'BOLT')).toMatchObject({ has_movements: true, inventory_account_id: acc.inventory });
-    expect(items.find((i) => i['code'] === 'WASHER')).toMatchObject({ has_movements: false });
+    expect(items.find((i) => i['code'] === 'WASHER')).toMatchObject({ has_movements: false, name_ar: 'حلقة', barcode: '6221000000017' });
   });
 
   it('lists the movements, newest first, with their journals', async () => {

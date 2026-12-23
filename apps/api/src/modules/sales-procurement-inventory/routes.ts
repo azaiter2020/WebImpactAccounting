@@ -143,7 +143,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const result = await fastify.pg.query(
-        `SELECT i.id, i.code, i.name, i.name_ar, i.item_type, i.valuation_method,
+        `SELECT i.id, i.code, i.name, i.name_ar, i.barcode, i.item_type, i.valuation_method,
                 i.standard_cost, i.is_active, i.production_role, u.code AS base_uom,
                 i.inventory_account_id, i.cogs_account_id, i.sales_account_id, i.category_id,
                 EXISTS (SELECT 1 FROM inventory_movement m WHERE m.item_id = i.id) AS has_movements

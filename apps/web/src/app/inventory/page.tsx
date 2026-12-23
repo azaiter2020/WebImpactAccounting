@@ -24,7 +24,7 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, listLinesToDeliver, listLinesToReceive, listLinesToReturn, listReturnableReceipts, updateItem, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, itemMatches, listLinesToDeliver, listLinesToReceive, listLinesToReturn, listReturnableReceipts, updateItem, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
   type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
   type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse as WarehouseRecord,
@@ -219,8 +219,7 @@ export default function InventoryPage() {
     }
   }
 
-  const needle = query.trim().toLowerCase();
-  const shown = (items ?? []).filter((i) => (!needle || i.code.toLowerCase().includes(needle) || i.name.toLowerCase().includes(needle))
+  const shown = (items ?? []).filter((i) => itemMatches(i, query)
     && (!categoryFilter || inCategory(categories ?? [], i.category_id, categoryFilter)));
   const newButton = mayCreate && !adding && !importing
     ? (
@@ -342,7 +341,7 @@ export default function InventoryPage() {
                         {renamingItem?.id === item.id ? (
                           <input aria-label={t('stk.name')} value={renamingItem.name} maxLength={255} autoFocus
                             onChange={(e) => setRenamingItem({ id: item.id, name: e.target.value })} />
-                        ) : <strong className="cell-title">{item.name}</strong>}
+                        ) : <><strong className="cell-title">{item.name}</strong>{item.name_ar && <div className="muted" dir="rtl">{item.name_ar}</div>}</>}
                       </td>
                       <td>{item.category_id ? categoryPath(categories ?? [], item.category_id, locale) : <span className="muted">—</span>}</td>
                       <td>{typeLabel(item.item_type)}{item.production_role && <span className="muted"> · {t(`stk.role.${item.production_role}`)}</span>}</td>
