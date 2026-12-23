@@ -1,10 +1,13 @@
 /**
- * Delivery notes for a sales order (API: GET /api/v1/entities/:id/sales-orders/:orderId/deliveries):
- * what went out against the order on one day, laid out for the customer to sign on receipt. The page
- * (app/ar/orders/delivery, through DeliveryNoteScreen) prints it or saves it as a PDF. No prices.
+ * What moved against an order on one day, laid out to sign: a delivery note for a sales order ('ar',
+ * API GET .../sales-orders/:orderId/deliveries, goods out to the customer) or a goods received note
+ * for a purchase order ('ap', API GET .../purchase-orders/:orderId/receipts, goods in from the
+ * supplier). The pages (app/ar/orders/delivery, app/ap/orders/receipt, through DeliveryNoteScreen)
+ * print it or save it as a PDF. No prices.
  */
 import { readApiError } from './api-error';
 import { formatAmount } from './amounts';
+import type { Kind } from './ar-ap';
 import { translate, type Locale } from './i18n';
 import type { PrintParty, PrintSeller } from './invoice-print';
 
@@ -16,15 +19,18 @@ export type DeliveryLine = {
 };
 export type Delivery = { date: string; lines: DeliveryLine[] };
 export type OrderDeliveries = {
-  order: { id: string; orderNumber: string; orderDate: string; status: string; customerId: string };
+  order: { id: string; orderNumber: string; orderDate: string; status: string; partyId: string };
   deliveries: Delivery[];
 };
 
-export async function getDeliveries(token: string | null, entityId: string, orderId: string, fetcher: Fetch = fetch): Promise<OrderDeliveries> {
-  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/sales-orders/${encodeURIComponent(orderId)}/deliveries`, {
+const ROUTES: Record<Kind, string> = { ar: 'sales-orders/:id/deliveries', ap: 'purchase-orders/:id/receipts' };
+
+export async function getDeliveries(token: string | null, entityId: string, kind: Kind, orderId: string, fetcher: Fetch = fetch): Promise<OrderDeliveries> {
+  const route = ROUTES[kind].replace(':id', encodeURIComponent(orderId));
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${route}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
   });
-  if (!response.ok) throw await readApiError(response, 'Unable to load the deliveries');
+  if (!response.ok) throw await readApiError(response, kind === 'ar' ? 'Unable to load the deliveries' : 'Unable to load the receipts');
   return response.json();
 }
 
@@ -68,5 +74,5 @@ export function deliveryNote(data: OrderDeliveries, delivery: Delivery, company:
   };
 }
 
-export const deliveryNoteHref = (orderId: string, date?: string) =>
-  `/ar/orders/delivery?id=${encodeURIComponent(orderId)}${date ? `&date=${encodeURIComponent(date)}` : ''}`;
+export const deliveryNoteHref = (kind: Kind, orderId: string, date?: string) =>
+  `/${kind}/orders/${kind === 'ar' ? 'delivery' : 'receipt'}?id=${encodeURIComponent(orderId)}${date ? `&date=${encodeURIComponent(date)}` : ''}`;

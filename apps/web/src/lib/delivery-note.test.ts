@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chooseDelivery, deliveryNote, deliveryNoteHref, getDeliveries, type OrderDeliveries } from './delivery-note';
 
 const data: OrderDeliveries = {
-  order: { id: 'o1', orderNumber: 'SO-7', orderDate: '2026-12-01', status: 'DRAFT', customerId: 'c1' },
+  order: { id: 'o1', orderNumber: 'SO-7', orderDate: '2026-12-01', status: 'DRAFT', partyId: 'c1' },
   deliveries: [
     { date: '2026-12-03', lines: [{ movementNumbers: ['M-1'], lineNumber: 1, itemCode: 'BOX', itemName: 'Box', itemNameAr: 'علبة', unit: 'EA', ordered: '10', quantity: '4', toCome: '6', warehouseCode: 'MAIN', warehouseName: 'Main' }] },
     { date: '2026-12-09', lines: [{ movementNumbers: ['M-2', 'M-3'], lineNumber: 1, itemCode: 'BOX', itemName: 'Box', itemNameAr: null, unit: 'EA', ordered: '10', quantity: '6.5', toCome: '0', warehouseCode: null, warehouseName: null }] },
@@ -29,11 +29,14 @@ describe('delivery notes', () => {
     expect(deliveryNote(data, data.deliveries[0]!, company, null, 'Olive Market', 'ar').lines[0]?.description).toBe('BOX علبة');
   });
 
-  it('reads the order\'s deliveries and links to a day', async () => {
+  it('reads the order\'s deliveries or receipts and links to a day', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify(data), { status: 200 }));
-    expect(await getDeliveries('t', 'e 1', 'o1', fetcher as unknown as typeof fetch)).toEqual(data);
+    expect(await getDeliveries('t', 'e 1', 'ar', 'o1', fetcher as unknown as typeof fetch)).toEqual(data);
     expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/sales-orders/o1/deliveries');
-    expect(deliveryNoteHref('o1')).toBe('/ar/orders/delivery?id=o1');
-    expect(deliveryNoteHref('o1', '2026-12-03')).toBe('/ar/orders/delivery?id=o1&date=2026-12-03');
+    await getDeliveries('t', 'e', 'ap', 'p1', fetcher as unknown as typeof fetch);
+    expect((fetcher.mock.calls[1] as unknown as [string])[0]).toBe('/api/v1/entities/e/purchase-orders/p1/receipts');
+    expect(deliveryNoteHref('ar', 'o1')).toBe('/ar/orders/delivery?id=o1');
+    expect(deliveryNoteHref('ar', 'o1', '2026-12-03')).toBe('/ar/orders/delivery?id=o1&date=2026-12-03');
+    expect(deliveryNoteHref('ap', 'p1')).toBe('/ap/orders/receipt?id=p1');
   });
 });

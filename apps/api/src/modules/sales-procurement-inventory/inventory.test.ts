@@ -465,6 +465,15 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
       movementNumbers: [expect.any(String)], lineNumber: 1, itemCode: 'BOLT', itemName: 'Bolt', unit: 'EA', ordered: '4', quantity: '3', toCome: '1', warehouseCode: 'MAIN',
     })] }]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${randomUUID()}/deliveries`, { token })).body.code).toBe('order_not_found');
+    // A purchase order's goods received notes: PO-NUT line 1 came in twice on the 10th, into MAIN, so one line of 5.
+    const po = (await data.owner.query("SELECT id, supplier_id FROM purchase_order WHERE order_number = 'PO-NUT' AND legal_entity_id = $1", [T.entityId])).rows[0];
+    const received = await call(app, 'GET', `/entities/${T.entityId}/purchase-orders/${po.id}/receipts`, { token });
+    expect(received.status, JSON.stringify(received.body)).toBe(200);
+    expect(received.body.order).toMatchObject({ orderNumber: 'PO-NUT', partyId: po.supplier_id });
+    expect(received.body.deliveries).toEqual([{ date: '2026-12-10', lines: [expect.objectContaining({
+      lineNumber: 1, itemCode: 'WIDGET', ordered: '5', quantity: '5', toCome: '0', warehouseCode: 'MAIN',
+    })] }]);
+    expect(received.body.deliveries[0].lines[0].movementNumbers).toHaveLength(2);
   });
   it('writes stock down to its net realisable value: to cost of sales, the quantity kept, later issues at the lower cost', async () => {
     const washer = await call(app, 'POST', `/entities/${T.entityId}/items`, {

@@ -72,6 +72,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/ap/orders/print': ['purchase.order.read'],
   '/ar/orders/print': ['sales.order.read'],
   '/ar/orders/delivery': ['sales.order.read'],
+  '/ap/orders/receipt': ['purchase.order.read'],
   '/ap/requisitions': ['purchase.requisition.read'],
   '/cash': ['accounting.reconcile'],
   '/cash/bank': ['accounting.reconcile'],
