@@ -79,7 +79,13 @@ describe.skipIf(!integrationEnabled)('asset counts', () => {
     const complete = (token: string) => call(app, 'POST', path(`/${made.id}/complete`), { token, body: {} });
     expect((await complete(accountant)).status).toBe(403);
     expect((await complete(chief)).body).toMatchObject({ code: 'asset_verification_unchecked', details: { count: 1, asset: 'FA-2' } });
+    const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { id: string }) => i.id === made.id);
+    expect(await inbox(chief)).toEqual([]);
     await fill([{ assetId: assets.press, result: 'MISSING', note: 'Not in the workshop' }]);
+    // Every asset has a result: waiting for the chief to complete; never for whoever made it.
+    expect(await inbox(chief)).toMatchObject([{ kind: 'asset_verification', reference: made.number }]);
+    expect(await inbox(admin)).toEqual([]);
     // The admin made the sheet: someone else completes it.
     expect((await complete(admin)).body.code).toBe('sod_own_asset_verification');
     const done = await complete(chief);

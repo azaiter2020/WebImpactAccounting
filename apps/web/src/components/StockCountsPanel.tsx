@@ -50,6 +50,13 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
     setProblem('');
   };
 
+  // A count named in the address (?count=, from the approvals inbox) opens on load.
+  useEffect(() => {
+    const id = new URL(globalThis.location.href).searchParams.get('count');
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) void openCount(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
+  }, []);
+
   async function openCount(id: string) {
     setNotice('');
     try {

@@ -75,6 +75,11 @@ describe.skipIf(!integrationEnabled)('stock counts', () => {
       ['PIPE', '8.000000', '-2.000000', '-10.0000'], ['VALVE', '4.000000', '0.000000', '0.0000'], ['GASKET', '3.000000', '3.000000', '6.0000'],
     ]);
 
+    const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { id: string }) => i.id === id);
+    // Every line counted: waiting for those who may post it (neither made nor counted it).
+    expect(await inbox(chief)).toMatchObject([{ kind: 'stock_count', reference: 'SC-1' }]);
+    expect(await inbox(admin)).toMatchObject([{ kind: 'stock_count' }]);
     expect((await post(id, storeman)).status).toBe(403);
     const posted = await post(id);
     expect(posted.status, JSON.stringify(posted.body)).toBe(200);
@@ -105,6 +110,11 @@ describe.skipIf(!integrationEnabled)('stock counts', () => {
     const made = await sheet({ countNumber: 'SC-2', countDate: '2026-12-06' }, admin);
     await counts(made.body.id, made.body.lines.map((l: { itemId: string; expected: string }) => ({ itemId: l.itemId, countedQuantity: l.expected })), admin);
     expect((await post(made.body.id, admin)).body.code).toBe('sod_own_stock_count');
+    // Not in the inbox of whoever made and counted it; in the chief's.
+    const waiting = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { id: string }) => i.id === made.body.id);
+    expect(await waiting(admin)).toEqual([]);
+    expect(await waiting(chief)).toHaveLength(1);
     const cancelled = await call(app, 'POST', `/entities/${T.entityId}/stock-counts/${made.body.id}/cancel`, { token: storeman });
     expect(cancelled.body.status).toBe('CANCELLED');
   });

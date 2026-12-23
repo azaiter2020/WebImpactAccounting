@@ -46,6 +46,13 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
     setProblem('');
   };
 
+  // A count named in the address (?count=, from the approvals inbox) opens on load.
+  useEffect(() => {
+    const id = new URL(globalThis.location.href).searchParams.get('count');
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) void getVerification(token, entityId, id).then(show, (e: unknown) => setError(errorText(e, t, t('acount.loadFailed'))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
+  }, []);
+
   async function startNew() {
     setMaking({ date: today(), branchId: '', note: '', key: globalThis.crypto.randomUUID() });
     setOpen(null);

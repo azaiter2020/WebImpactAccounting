@@ -5,7 +5,8 @@ import { moduleOfPermission } from '../../services/modules.js';
 
 /**
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
- * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances that they hold the right to approve (in a module switched on)
+ * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances, and stock and
+ * asset counts filled in for every line (to post or complete) that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -19,6 +20,8 @@ export const APPROVAL_KINDS = {
   amortization_schedule: 'accounting.amortization.approve',
   expense_claim: 'ap.claim.approve',
   employee_advance: 'ap.claim.approve',
+  stock_count: 'inventory.count.post',
+  asset_verification: 'assets.verification.complete',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -95,6 +98,21 @@ const QUERIES: Record<ApprovalKind, string> = {
     FROM employee_advance d JOIN payroll_employee e ON e.id = d.employee_id JOIN legal_entity le ON le.id = d.legal_entity_id
     JOIN "user" u ON u.id = COALESCE(d.last_edited_by, d.created_by)
     WHERE d.legal_entity_id = $1 AND d.status = 'DRAFT' AND d.created_by <> $2 AND d.last_edited_by IS DISTINCT FROM $2`,
+  stock_count: `
+    SELECT 'stock_count' AS kind, c.id, c.count_number AS reference, w.code || ' ' || w.name AS detail, c.count_date::text AS date,
+           NULL::text AS amount, NULL::text AS currency, COALESCE(c.counted_by, c.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
+           COALESCE(c.counted_at, c.created_at) AS since
+    FROM stock_count c JOIN warehouse w ON w.id = c.warehouse_id JOIN "user" u ON u.id = COALESCE(c.counted_by, c.created_by)
+    WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2 AND c.counted_by IS DISTINCT FROM $2
+      AND EXISTS (SELECT 1 FROM stock_count_line l WHERE l.count_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM stock_count_line l WHERE l.count_id = c.id AND l.counted_quantity IS NULL)`,
+  asset_verification: `
+    SELECT 'asset_verification' AS kind, v.id, v.verification_number AS reference, b.name AS detail, v.verification_date::text AS date,
+           NULL::text AS amount, NULL::text AS currency, COALESCE(v.counted_by, v.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
+           COALESCE(v.counted_at, v.created_at) AS since
+    FROM asset_verification v LEFT JOIN branch b ON b.id = v.branch_id JOIN "user" u ON u.id = COALESCE(v.counted_by, v.created_by)
+    WHERE v.legal_entity_id = $1 AND v.status = 'DRAFT' AND v.created_by <> $2 AND v.counted_by IS DISTINCT FROM $2
+      AND NOT EXISTS (SELECT 1 FROM asset_verification_line l WHERE l.verification_id = v.id AND l.result IS NULL)`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
