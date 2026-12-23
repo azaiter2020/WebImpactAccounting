@@ -1,7 +1,8 @@
 'use client';
 
-import { Plus, Receipt } from 'lucide-react';
+import { Paperclip, Plus, Receipt } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -284,6 +285,10 @@ export default function ExpenseClaimsPage() {
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setPayForm(null); }}>{t('ec.close')}</button>
             </div>
             {selected.status === 'SUBMITTED' && may.approve && involved && <p className="muted">{t('ec.notYours')}</p>}
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType="expense_claim" ownerId={selected.id} status={selected.status}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+            )}
             {payForm && choices && (
               <div className="form">
                 <h3 className="full-line">{t('ec.payTitle', { amount: formatAmount(selected.total), currency: choices.baseCurrency ?? '' })}</h3>
@@ -336,7 +341,7 @@ export default function ExpenseClaimsPage() {
                 <thead>
                   <tr>
                     <th>{t('ec.col.number')}</th><th>{t('ec.col.date')}</th><th>{t('ec.col.employee')}</th><th>{t('ec.col.description')}</th>
-                    <th className="number">{t('ec.col.total')}</th><th>{t('ec.col.status')}</th>
+                    <th className="number">{t('ec.col.total')}</th><th>{t('ec.col.receipts')}</th><th>{t('ec.col.status')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -347,6 +352,7 @@ export default function ExpenseClaimsPage() {
                       <td>{c.employeeName}</td>
                       <td>{c.description}</td>
                       <td className="number">{formatAmount(c.total)}</td>
+                      <td className="nowrap">{c.files ? <span title={t('ec.receiptsTitle', { count: c.files })}><Paperclip size={14} aria-hidden="true" /> {c.files}</span> : <span className="muted">—</span>}</td>
                       <td><span className={`state ${STATUS_TONE[c.status]}`}>{statusLabel(c.status)}</span></td>
                     </tr>
                   ))}

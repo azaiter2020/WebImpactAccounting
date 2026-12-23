@@ -15,6 +15,8 @@ type Person = { id: string; name: string | null } | null;
 export type ClaimSummary = {
   id: string; number: string; employeeId: string; employeeName: string; claimDate: string; description: string; total: string; status: ClaimStatus;
   createdBy: string; lastEditedBy: string | null; submittedBy: string | null;
+  /** Receipts attached (older replies leave it out). */
+  files?: number;
 };
 export type ClaimLine = {
   id: string; lineNumber: number; expenseDate: string; accountId: string; account: string; description: string; amount: string;
@@ -27,6 +29,7 @@ export type Claim = {
   createdBy: Person; createdAt: string; lastEditedBy: Person; submittedBy: Person; submittedAt: string | null;
   approvedBy: Person; approvedAt: string | null; rejectedBy: Person; rejectedAt: string | null; rejectionReason: string | null;
   cancelledBy: Person; cancelledAt: string | null; version: number; lines: ClaimLine[];
+  files?: number;
 };
 
 type ChoiceAccount = { id: string; code: string; nameEn: string; nameAr: string | null };

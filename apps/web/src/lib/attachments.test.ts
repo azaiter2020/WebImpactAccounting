@@ -13,6 +13,8 @@ describe('attachments', () => {
     expect(attachmentsRemovable('ar_invoice', 'DRAFT')).toBe(true);
     expect(attachmentsRemovable('ap_invoice', 'POSTED')).toBe(false);
     expect(attachmentsRemovable('ar_receipt', 'POSTED')).toBe(false);
+    expect(attachmentsRemovable('expense_claim', 'REJECTED')).toBe(true);
+    expect(attachmentsRemovable('expense_claim', 'SUBMITTED')).toBe(false);
   });
 
   it('checks a file before sending it', () => {

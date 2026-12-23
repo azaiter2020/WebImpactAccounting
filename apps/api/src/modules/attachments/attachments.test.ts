@@ -134,6 +134,29 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     expect((await call(app, 'DELETE', `/entities/${T.entityId}/attachments/${created.body.id}`, { token: auditor })).status).toBe(403);
   });
 
+  it('keeps the receipts on an expense claim once it is submitted', async () => {
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Claims') RETURNING id`, [T.entityId])).rows[0].id;
+    const payable = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '2150', 'Claims', 'Claims', 'LIABILITY', 'CREDIT', '2026-01-01') RETURNING id`, [coa])).rows[0].id;
+    const employee = (await data.owner.query(
+      `INSERT INTO payroll_employee (tenant_id, legal_entity_id, employee_number, first_name, last_name, contract_start_date)
+       VALUES ($1, $2, 'AT-1', 'Rana', 'Haddad', '2026-01-01') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
+    const claim = async (status: string) => (await data.owner.query(
+      `INSERT INTO expense_claim (tenant_id, legal_entity_id, claim_number, employee_id, claim_date, description, payable_account_id, total, status,
+         idempotency_key, created_by, submitted_by)
+       VALUES ($1, $2, $3, $4, '2026-12-10', 'Visit', $5, 10, $6::text, $3, $7, CASE WHEN $6::text = 'DRAFT' THEN NULL ELSE $7::uuid END) RETURNING id`,
+      [T.tenantId, T.entityId, `EC-AT-${status}`, employee, payable, status, adminId])).rows[0].id as string;
+    const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
+    const draft = await upload(admin, T.entityId, 'expense_claim', await claim('REJECTED'), 'taxi.pdf', PDF);
+    expect(draft.status, JSON.stringify(draft.body)).toBe(201);
+    expect((await remove(draft.body.id)).status).toBe(204);
+    const submitted = await upload(admin, T.entityId, 'expense_claim', await claim('SUBMITTED'), 'taxi.pdf', PDF);
+    expect(submitted.status).toBe(201);
+    expect((await remove(submitted.body.id)).status).toBe(409);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'expense_claim' AND legal_entity_id = $1`, [T.entityId]);
+  });
+
   it('removes a file only while its journal is a draft or rejected', async () => {
     const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
     for (const status of ['DRAFT', 'REJECTED']) {

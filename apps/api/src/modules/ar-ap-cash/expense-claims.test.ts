@@ -113,7 +113,7 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     const key = randomUUID();
     const created = await call(app, 'POST', base(), { token: alice, body: claim({ idempotencyKey: key }) });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
-    expect(created.body).toMatchObject({ number: 'EC-000001', status: 'DRAFT', total: '65.5000', employeeName: 'Rana Haddad', version: 1 });
+    expect(created.body).toMatchObject({ number: 'EC-000001', status: 'DRAFT', total: '65.5000', employeeName: 'Rana Haddad', version: 1, files: 0 });
     expect(created.body.lines.map((l: { project: string | null }) => l.project)).toEqual(['PRJ-1 Fit-out', null]);
     // The same request again is the same claim.
     const again = await call(app, 'POST', base(), { token: alice, body: claim({ idempotencyKey: key }) });

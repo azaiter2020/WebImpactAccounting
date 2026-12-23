@@ -14,7 +14,8 @@
  * activity and its bank reconciliation see it like any other movement.
  *
  * A claim sent back tells whoever prepared and submitted it (kind expense_claim_sent_back); the
- * notice goes once the claim is submitted again or cancelled.
+ * notice goes once the claim is submitted again or cancelled. Receipts are attached to the claim
+ * (attachments, owner type expense_claim), removable while it is a draft or sent back; `files` counts them.
  * Registered inside arApCashRoutes, so its authentication hook applies.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -149,7 +150,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
               c.created_by, ${userName('cu')} AS created_name, c.created_at, c.last_edited_by, ${userName('lu')} AS edited_name,
               c.submitted_by, ${userName('su')} AS submitted_name, c.submitted_at, c.approved_by, ${userName('au')} AS approved_name, c.approved_at,
               c.rejected_by, ${userName('ru')} AS rejected_name, c.rejected_at, c.rejection_reason,
-              c.cancelled_by, ${userName('xu')} AS cancelled_name, c.cancelled_at, c.version
+              c.cancelled_by, ${userName('xu')} AS cancelled_name, c.cancelled_at, c.version,
+              (SELECT count(*)::int FROM attachment f WHERE f.owner_type = 'expense_claim' AND f.owner_id = c.id) AS files
        FROM expense_claim c
        JOIN payroll_employee e ON e.id = c.employee_id
        JOIN account pa ON pa.id = c.payable_account_id
@@ -185,7 +187,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       submittedBy: person(r.submitted_by, r.submitted_name), submittedAt: r.submitted_at,
       approvedBy: person(r.approved_by, r.approved_name), approvedAt: r.approved_at,
       rejectedBy: person(r.rejected_by, r.rejected_name), rejectedAt: r.rejected_at, rejectionReason: r.rejection_reason ?? null,
-      cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: r.cancelled_at, version: r.version,
+      cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: r.cancelled_at, version: r.version, files: r.files,
       lines: lines.map((l) => ({
         id: l.id, lineNumber: l.line_number, expenseDate: l.expense_date, accountId: l.account_id, account: `${l.account_code} ${l.account_name}`,
         description: l.description, amount: l.amount, projectId: l.project_id ?? null,
@@ -210,7 +212,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     if (query.employeeId) { params.push(query.employeeId); where.push(`c.employee_id = $${params.length}`); }
     const rows = (await db.query(
       `SELECT c.id, c.claim_number, c.employee_id, e.first_name, e.last_name, c.claim_date::text AS claim_date, c.description,
-              c.total::text AS total, c.status, c.created_by, c.last_edited_by, c.submitted_by
+              c.total::text AS total, c.status, c.created_by, c.last_edited_by, c.submitted_by,
+              (SELECT count(*)::int FROM attachment f WHERE f.owner_type = 'expense_claim' AND f.owner_id = c.id) AS files
        FROM expense_claim c JOIN payroll_employee e ON e.id = c.employee_id
        WHERE ${where.join(' AND ')}
        ORDER BY c.claim_date DESC, c.claim_number DESC LIMIT 500`,
@@ -220,7 +223,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       claims: rows.map((r) => ({
         id: r.id, number: r.claim_number, employeeId: r.employee_id, employeeName: `${r.first_name} ${r.last_name}`,
         claimDate: r.claim_date, description: r.description, total: r.total, status: r.status,
-        createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null, submittedBy: r.submitted_by ?? null,
+        createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null, submittedBy: r.submitted_by ?? null, files: r.files,
       })),
     };
   });
