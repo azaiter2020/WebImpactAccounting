@@ -126,6 +126,8 @@ describe.skipIf(!integrationEnabled)('sales by customer, purchases by supplier',
       `INSERT INTO item (tenant_id, legal_entity_id, code, name, name_ar, base_uom_id, is_active) VALUES ($1, $2, $3, $3, 'صنف', $4, $5) RETURNING id`,
       [T.tenantId, T.entityId, code, uom, active])).rows[0].id as string;
     const [jar, old] = [await item('PS-JAR'), await item('PS-OLD', false)];
+    const glass = (await data.owner.query(`INSERT INTO item_category (tenant_id, legal_entity_id, code, name, name_ar) VALUES ($1, $2, 'GLASS', 'Glassware', 'زجاجيات') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
+    await data.owner.query('UPDATE item SET category_id = $1 WHERE id = $2', [glass, jar]);
     // October open too, away from the December documents above.
     await data.owner.query(
       `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state)
@@ -172,12 +174,12 @@ describe.skipIf(!integrationEnabled)('sales by customer, purchases by supplier',
     const res = await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item?from=2026-10-10&to=2026-10-19`, { token: approver });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.rows).toEqual([
-      { itemId: jar, code: 'PS-JAR', name: 'PS-JAR', nameAr: 'صنف', invoices: 2, quantity: '4.0000', invoiced: '70.0000', creditedQuantity: '1.0000',
+      { itemId: jar, category: { code: 'GLASS', name: 'Glassware', nameAr: 'زجاجيات' }, code: 'PS-JAR', name: 'PS-JAR', nameAr: 'صنف', invoices: 2, quantity: '4.0000', invoiced: '70.0000', creditedQuantity: '1.0000',
         credited: '10.0000', net: '60.0000', previousNet: '7.0000', cost: '18.0000', previousCost: '4.0000' },
       // Delivered, not yet invoiced: its cost shows, against no sales.
-      { itemId: old, code: 'PS-OLD', name: 'PS-OLD', nameAr: 'صنف', invoices: 0, quantity: '0.0000', invoiced: '0.0000', creditedQuantity: '0.0000',
+      { itemId: old, category: null, code: 'PS-OLD', name: 'PS-OLD', nameAr: 'صنف', invoices: 0, quantity: '0.0000', invoiced: '0.0000', creditedQuantity: '0.0000',
         credited: '0.0000', net: '0.0000', previousNet: '0.0000', cost: '3.0000', previousCost: '0.0000' },
-      { itemId: null, code: null, name: null, nameAr: null, invoices: 1, quantity: '1.0000', invoiced: '5.0000', creditedQuantity: '0.0000',
+      { itemId: null, category: null, code: null, name: null, nameAr: null, invoices: 1, quantity: '1.0000', invoiced: '5.0000', creditedQuantity: '0.0000',
         credited: '0.0000', net: '5.0000', previousNet: '0.0000', cost: '0.0000', previousCost: '0.0000' },
     ]);
     expect(res.body.totals).toEqual({ invoiced: '75.0000', credited: '10.0000', net: '65.0000', previousNet: '7.0000', cost: '21.0000', previousCost: '4.0000' });

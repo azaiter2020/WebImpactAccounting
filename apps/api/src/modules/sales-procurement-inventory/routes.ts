@@ -25,6 +25,7 @@ import { deliveryNoteRoutes } from './delivery-notes.js';
 import { orderBookRoutes } from './order-book.js';
 import { priceListRoutes } from './price-lists.js';
 import { priceListImportRoutes } from './price-list-import-routes.js';
+import { categoryProblem, itemCategoryRoutes } from './item-categories.js';
 
 
 
@@ -42,6 +43,8 @@ const ItemSchema = z.object({
   standardCost: decimal('nonnegative').default('0'),
   /** Manufacturing: a raw material, or a finished good made from a bill of materials (stock items only). */
   productionRole: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']).nullable().optional(),
+  /** The item's category (item-categories.ts), active and the company's. */
+  categoryId: z.string().uuid().optional(),
 });
 
 const WarehouseSchema = z.object({
@@ -59,6 +62,8 @@ const ItemChangeSchema = z.object({
   barcode: z.string().trim().max(100).nullable().optional(),
   isActive: z.boolean().optional(),
   productionRole: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']).nullable().optional(),
+  /** Another active category of the company, or null for none. */
+  categoryId: z.string().uuid().nullable().optional(),
 });
 const ItemParams = z.object({ entityId: z.string().uuid(), itemId: z.string().uuid() });
 
@@ -85,6 +90,10 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
       const body = parseRequest(ItemSchema, request.body);
       const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
       if (accountProblem) return reply.code(400).send(accountProblem);
+      if (body.categoryId) {
+        const problem = await categoryProblem(fastify.pg, request.params.entityId, body.categoryId);
+        if (problem) return reply.code(problem.status).send(problem.body);
+      }
       const uom = await fastify.pg.query(
         `SELECT id FROM uom
          WHERE code = $1 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)
@@ -109,15 +118,15 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
         `INSERT INTO item (
           tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
           valuation_method, base_uom_id, sales_account_id, cogs_account_id,
-          inventory_account_id, standard_cost, is_active, production_role
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14)
-        RETURNING id, code, name, item_type, valuation_method, is_active, production_role, created_at`,
+          inventory_account_id, standard_cost, is_active, production_role, category_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15)
+        RETURNING id, code, name, item_type, valuation_method, is_active, production_role, category_id, created_at`,
         [
           request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
           body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
           uomId, body.salesAccountId || null, body.cogsAccountId || null,
           body.inventoryAccountId || null, body.standardCost,
-          body.itemType === 'STOCK' ? body.productionRole ?? null : null,
+          body.itemType === 'STOCK' ? body.productionRole ?? null : null, body.categoryId ?? null,
         ]
       ).catch((error: { code?: string; constraint?: string }) => {
         // Two requests with the same code at once: the second meets the constraint.
@@ -136,7 +145,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
       const result = await fastify.pg.query(
         `SELECT i.id, i.code, i.name, i.name_ar, i.item_type, i.valuation_method,
                 i.standard_cost, i.is_active, i.production_role, u.code AS base_uom,
-                i.inventory_account_id, i.cogs_account_id, i.sales_account_id,
+                i.inventory_account_id, i.cogs_account_id, i.sales_account_id, i.category_id,
                 EXISTS (SELECT 1 FROM inventory_movement m WHERE m.item_id = i.id) AS has_movements
          FROM item i JOIN uom u ON u.id = i.base_uom_id
          WHERE i.legal_entity_id = $1 ORDER BY i.name`,
@@ -220,6 +229,13 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
         if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
         if (body.barcode !== undefined) set('barcode', body.barcode || null);
         if (body.isActive !== undefined) set('is_active', body.isActive);
+        if (body.categoryId !== undefined) {
+          if (body.categoryId) {
+            const problem = await categoryProblem(client, entityId, body.categoryId);
+            if (problem) return problem;
+          }
+          set('category_id', body.categoryId);
+        }
         if (body.productionRole !== undefined) {
           const kind = (await client.query('SELECT item_type FROM item WHERE id = $1', [itemId])).rows[0].item_type;
           if (kind !== 'STOCK' && body.productionRole) {
@@ -230,7 +246,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
         values.push(itemId);
         const updated = await client.query(
           `UPDATE item SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length}
-           RETURNING id, code, name, name_ar, barcode, is_active, production_role`, values
+           RETURNING id, code, name, name_ar, barcode, is_active, production_role, category_id`, values
         );
         return { status: 200, body: updated.rows[0] };
       });
@@ -305,6 +321,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   await productionRoutes(fastify);
   await stockValuationRoutes(fastify);
   await stockCardRoutes(fastify);
+  await itemCategoryRoutes(fastify);
   await slowStockRoutes(fastify);
   await landedCostRoutes(fastify);
   await reorderLevelRoutes(fastify);

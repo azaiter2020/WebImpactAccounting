@@ -56,6 +56,8 @@ const ReplySchema = z.object({
 
 const ItemRowSchema = z.object({
   itemId: z.guid().nullable(), code: z.string().nullable(), name: z.string().nullable(), nameAr: z.string().nullable(),
+  /** The item's category, if it has one. */
+  category: z.object({ code: z.string(), name: z.string(), nameAr: z.string().nullable() }).nullable(),
   invoices: z.number().int(), quantity: z.string(), invoiced: z.string(), creditedQuantity: z.string(), credited: z.string(), net: z.string(), previousNet: z.string(),
   /** Sales only: cost of goods delivered, in the period and the one before (null for purchases). */
   cost: z.string().nullable(), previousCost: z.string().nullable(),
@@ -189,7 +191,7 @@ export async function partySalesRoutes(app: FastifyInstance) {
              FROM inventory_movement m
             WHERE m.legal_entity_id = $1 AND m.status = 'POSTED' AND m.movement_type IN ('ISSUE', 'RETURN') AND m.movement_date BETWEEN $4::date AND $3::date` : ''}
          )
-         SELECT x.item_id, it.code, it.name, it.name_ar,
+         SELECT x.item_id, it.code, it.name, it.name_ar, ic.code AS category_code, ic.name AS category_name, ic.name_ar AS category_name_ar,
                 COUNT(DISTINCT x.doc_id) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date)::int AS invoices,
                 COALESCE(SUM(x.quantity) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date), 0)::text AS quantity,
                 COALESCE(SUM(x.amount) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date), 0)::text AS invoiced,
@@ -199,17 +201,20 @@ export async function partySalesRoutes(app: FastifyInstance) {
                 COALESCE(SUM(x.amount) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_net,
                 COALESCE(SUM(x.cost) FILTER (WHERE x.day >= $2::date), 0)::text AS cost,
                 COALESCE(SUM(x.cost) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_cost
-           FROM lines x LEFT JOIN item it ON it.id = x.item_id
-          GROUP BY x.item_id, it.code, it.name, it.name_ar`,
+           FROM lines x LEFT JOIN item it ON it.id = x.item_id LEFT JOIN item_category ic ON ic.id = it.category_id
+          GROUP BY x.item_id, it.code, it.name, it.name_ar, ic.code, ic.name, ic.name_ar`,
         [entityId, from, to, before.from, before.to]
       )).rows as Array<{
         item_id: string | null; code: string | null; name: string | null; name_ar: string | null; invoices: number; quantity: string; invoiced: string;
         credited_quantity: string; credited: string; net: string; previous_net: string; cost: string; previous_cost: string;
+        category_code: string | null; category_name: string | null; category_name_ar: string | null;
       }>;
       const quantity = (v: string) => Money.toString(Money.fromString(v));
       const list = rows
         .map((r) => ({
-          itemId: r.item_id, code: r.code, name: r.name, nameAr: r.name_ar, invoices: r.invoices, quantity: quantity(r.quantity), invoiced: money(r.invoiced),
+          itemId: r.item_id, code: r.code, name: r.name, nameAr: r.name_ar,
+          category: r.category_code ? { code: r.category_code, name: r.category_name!, nameAr: r.category_name_ar } : null,
+          invoices: r.invoices, quantity: quantity(r.quantity), invoiced: money(r.invoiced),
           creditedQuantity: quantity(r.credited_quantity), credited: money(r.credited), net: money(r.net), previousNet: money(r.previous_net),
           cost: s.cost ? money(r.cost) : null, previousCost: s.cost ? money(r.previous_cost) : null,
         }))

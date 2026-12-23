@@ -31,6 +31,18 @@ describe('sales and purchases by item', () => {
     expect(itemSalesCsv(byItem, headings, true).split('\r\n')[1]).toBe('JAR,مرطبان,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000');
   });
 
+  it('adds the category column when any item has one', () => {
+    const headings = { code: 'Code', item: 'Item', category: 'Category', noItem: 'No item', invoices: 'Invoices', quantity: 'Quantity', invoiced: 'Invoiced', creditedQuantity: 'Qty credited', credited: 'Credited', net: 'Net', previous: 'Before', totals: 'Total' };
+    const grouped: ItemSales = { ...byItem, rows: [{ ...byItem.rows[0]!, category: { code: 'GLASS', name: 'Glassware', nameAr: 'زجاجيات' } }, byItem.rows[1]!] };
+    expect(itemSalesCsv(grouped, headings).split('\r\n')).toEqual([
+      'Code,Item,Category,Invoices,Quantity,Invoiced,Qty credited,Credited,Net,Before',
+      'JAR,Jar,GLASS Glassware,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000',
+      ',No item,,1,1.0000,5.0000,0.0000,0.0000,5.0000,0.0000',
+      ',Total,,,,75.0000,,10.0000,65.0000,7.0000',
+    ]);
+    expect(itemSalesCsv(grouped, headings, true).split('\r\n')[1]).toBe('JAR,مرطبان,GLASS زجاجيات,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000');
+  });
+
   it('gives the margin as net sales less cost, and as a whole percent of positive sales', () => {
     expect(marginOf('60.0000', '18.0000')).toBe('42.0000');
     expect(marginOf('0.0000', '3.0000')).toBe('-3.0000');

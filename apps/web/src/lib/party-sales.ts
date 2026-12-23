@@ -28,6 +28,8 @@ export type ItemSalesRow = {
   invoices: number; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previousNet: string;
   /** Sales only (null for purchases; older APIs leave it out): cost of goods delivered, this period and the one before. */
   cost?: string | null; previousCost?: string | null;
+  /** The item's category (older APIs leave it out). */
+  category?: { code: string; name: string; nameAr: string | null } | null;
 };
 export type ItemSales = {
   from: string; to: string; previousFrom: string; previousTo: string; currency: string | null;
@@ -134,20 +136,29 @@ export function partySalesCsv(report: PartySales, headings: {
 }
 
 /** The by-item report as CSV in the reader's words; `noItem` names the row of lines without an item. */
+/** Whether any item in the report has a category (then the category is shown). */
+export const hasCategory = (report: ItemSales): boolean => report.rows.some((r) => Boolean(r.category));
+
+/** A category's name in the language: 'GLASS Glassware'. */
+export const categoryText = (category: ItemSalesRow['category'], arabic = false): string =>
+  category ? `${category.code} ${arabic && category.nameAr ? category.nameAr : category.name}` : '';
+
 export function itemSalesCsv(report: ItemSales, headings: {
-  code: string; item: string; noItem: string; invoices: string; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previous: string; totals: string;
+  code: string; item: string; category?: string; noItem: string; invoices: string; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previous: string; totals: string;
   cost?: string; margin?: string; marginPercent?: string;
 }, arabic = false): string {
   const costed = hasCost(report);
   const costs = (r: { net: string; cost?: string | null }) => (costed ? [r.cost ?? '0.0000', marginOf(r.net, r.cost), marginText(r.net, r.cost) ?? ''] : []);
+  const grouped = hasCategory(report);
+  const cat = (r: ItemSalesRow) => (grouped ? [asText(categoryText(r.category, arabic))] : []);
   return toCsv([
-    [headings.code, headings.item, headings.invoices, headings.quantity, headings.invoiced, headings.creditedQuantity, headings.credited, headings.net,
+    [headings.code, headings.item, ...(grouped ? [headings.category ?? 'Category'] : []), headings.invoices, headings.quantity, headings.invoiced, headings.creditedQuantity, headings.credited, headings.net,
       ...(costed ? [headings.cost ?? 'Cost', headings.margin ?? 'Margin', headings.marginPercent ?? 'Margin %'] : []), headings.previous],
     ...report.rows.map((r) => [
-      asText(r.code ?? ''), asText(r.itemId === null ? headings.noItem : (arabic && r.nameAr ? r.nameAr : r.name) ?? ''),
+      asText(r.code ?? ''), asText(r.itemId === null ? headings.noItem : (arabic && r.nameAr ? r.nameAr : r.name) ?? ''), ...cat(r),
       r.invoices, r.quantity, r.invoiced, r.creditedQuantity, r.credited, r.net, ...costs(r), r.previousNet,
     ]),
-    ['', headings.totals, '', '', report.totals.invoiced, '', report.totals.credited, report.totals.net, ...costs(report.totals), report.totals.previousNet],
+    ['', headings.totals, ...(grouped ? [''] : []), '', '', report.totals.invoiced, '', report.totals.credited, report.totals.net, ...costs(report.totals), report.totals.previousNet],
   ]);
 }
 

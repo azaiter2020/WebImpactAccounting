@@ -12,6 +12,8 @@ import {
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
+import { CategorySelect } from './ItemCategoriesPanel';
+import type { ItemCategory } from '../lib/item-categories';
 
 /**
  * The working parts of the inventory screen: warehouses, recording a stock
@@ -431,9 +433,10 @@ export const itemAccountsOf = (item: Item): ItemAccountsInput => ({
   inventoryAccountId: item.inventory_account_id ?? null, cogsAccountId: item.cogs_account_id ?? null, salesAccountId: item.sales_account_id ?? null,
 });
 
-export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, notify }: {
-  token: string | null; entityId: string; item: Item; accounts: Account[] | null; onDone: (saved: boolean) => Promise<void> | void; notify: Notify;
+export function ItemAccountsEditor({ token, entityId, item, accounts, categories = [], onDone, notify }: {
+  token: string | null; entityId: string; item: Item; accounts: Account[] | null; categories?: ItemCategory[]; onDone: (saved: boolean) => Promise<void> | void; notify: Notify;
 }) {
+  const [category, setCategory] = useState<string>(item.category_id ?? '');
   const [value, setValue] = useState<ItemAccountsInput>(() => itemAccountsOf(item));
   const [role, setRole] = useState<string>(item.production_role ?? '');
   const isStock = item.item_type === 'STOCK';
@@ -449,8 +452,13 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
       // An item that has moved keeps its inventory account: send only what may change.
       const { inventoryAccountId, ...rest } = value;
       await updateItemAccounts(token, entityId, item.id, item.has_movements ? rest : { inventoryAccountId, ...rest });
-      if (isStock && role !== (item.production_role ?? '')) {
-        await updateItem(token, entityId, item.id, { productionRole: role === 'RAW_MATERIAL' || role === 'FINISHED_GOOD' ? role : null });
+      const roleChanged = isStock && role !== (item.production_role ?? '');
+      const categoryChanged = category !== (item.category_id ?? '');
+      if (roleChanged || categoryChanged) {
+        await updateItem(token, entityId, item.id, {
+          ...(roleChanged ? { productionRole: role === 'RAW_MATERIAL' || role === 'FINISHED_GOOD' ? role : null } : {}),
+          ...(categoryChanged ? { categoryId: category || null } : {}),
+        });
       }
       notify(t('stk.ia.saved', { code: item.code }), true);
       await onDone(true);
@@ -468,6 +476,7 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, onDone, no
       <form className="form" onSubmit={(e) => void save(e)}>
         <ItemAccountFields accounts={accounts} value={value} onChange={setValue} lockInventory={Boolean(item.has_movements)} idPrefix="ia" />
         {isStock && <ProductionRoleField id="ia-role" value={role} onChange={setRole} />}
+        <CategorySelect id="ia-category" categories={categories} value={category} onChange={setCategory} />
         {error && <p className="error full-line" role="alert">{error}</p>}
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{t('stk.ia.save')}</button>

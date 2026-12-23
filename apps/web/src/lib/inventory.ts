@@ -124,6 +124,7 @@ export type Item = {
   has_movements?: boolean;
   /** Stock only: RAW_MATERIAL or FINISHED_GOOD (a bill of materials makes only finished goods). */
   production_role?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null;
+  category_id?: string | null;
 };
 
 export type ItemAccountsInput = { inventoryAccountId: string | null; cogsAccountId: string | null; salesAccountId: string | null };
@@ -189,7 +190,7 @@ export async function createWarehouse(token: string | null, entityId: string, in
 
 /** Rename an item or retire it (the API refuses while it is in stock or on an open order) or bring it back. */
 export async function updateItem(
-  token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean; productionRole?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null }, fetcher: Fetch = fetch,
+  token: string | null, entityId: string, id: string, change: { name?: string; nameAr?: string | null; isActive?: boolean; productionRole?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null; categoryId?: string | null }, fetcher: Fetch = fetch,
 ): Promise<Item> {
   return send(fetcher, `${base(entityId)}/items/${encodeURIComponent(id)}`, 'PATCH', token, change, 'Unable to change the item');
 }

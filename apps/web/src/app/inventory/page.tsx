@@ -10,6 +10,8 @@ import { ReorderPanel } from '../../components/ReorderPanel';
 import { StockCountsPanel } from '../../components/StockCountsPanel';
 import { StockCardPanel, type StockCardRequest } from '../../components/StockCardPanel';
 import { ItemPricesPanel } from '../../components/ItemPricesPanel';
+import { CategorySelect, ItemCategoriesPanel } from '../../components/ItemCategoriesPanel';
+import { categoryPath, inCategory, listCategories, type ItemCategory } from '../../lib/item-categories';
 import { priceSides } from '../../lib/item-prices';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
@@ -53,6 +55,9 @@ export default function InventoryPage() {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [query, setQuery] = useState('');
+  const [categories, setCategories] = useState<ItemCategory[] | null>(null);
+  /** The category the items list is narrowed to; '' is all. */
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [warehouses, setWarehouses] = useState<WarehouseRecord[] | null>(null);
   const [movements, setMovements] = useState<Movement[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
@@ -108,6 +113,7 @@ export default function InventoryPage() {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     const itemsResponse = await fetch(`/api/v1/entities/${entityId}/items`, { headers, cache: 'no-store' });
     setItems(itemsResponse.ok ? (await itemsResponse.json()).items || [] : []);
+    setCategories(await listCategories(token, entityId).catch(() => []));
   }, [entityId, token]);
 
   const loadStock = useCallback(async () => {
@@ -186,6 +192,7 @@ export default function InventoryPage() {
         valuationMethod: form.get('valuationMethod'),
         ...(form.get('itemType') === 'STOCK' && form.get('productionRole') ? { productionRole: form.get('productionRole') } : {}),
         baseUomCode: form.get('baseUomCode'),
+        ...(form.get('categoryId') ? { categoryId: form.get('categoryId') } : {}),
         standardCost: String(form.get('standardCost') || '0').trim() || '0',
         ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
         ...(newItemAccounts.cogsAccountId ? { cogsAccountId: newItemAccounts.cogsAccountId } : {}),
@@ -213,7 +220,8 @@ export default function InventoryPage() {
   }
 
   const needle = query.trim().toLowerCase();
-  const shown = (items ?? []).filter((i) => !needle || i.code.toLowerCase().includes(needle) || i.name.toLowerCase().includes(needle));
+  const shown = (items ?? []).filter((i) => (!needle || i.code.toLowerCase().includes(needle) || i.name.toLowerCase().includes(needle))
+    && (!categoryFilter || inCategory(categories ?? [], i.category_id, categoryFilter)));
   const newButton = mayCreate && !adding && !importing
     ? (
       <>
@@ -285,6 +293,7 @@ export default function InventoryPage() {
               <div className="field"><label htmlFor="itemType">{t('stk.itemType')}</label><select id="itemType" name="itemType">{ITEM_TYPES.map((v) => <option key={v} value={v}>{typeLabel(v)}</option>)}</select></div>
               <div className="field"><label htmlFor="valuationMethod">{t('stk.valuation')}</label><select id="valuationMethod" name="valuationMethod">{VALUATIONS.map((v) => <option key={v} value={v}>{valuationLabel(v)}</option>)}</select></div>
               <ProductionRoleField id="productionRole" name="productionRole" />
+              <CategorySelect id="categoryId" name="categoryId" categories={categories ?? []} />
               <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
               <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" />
               <div className="actions">
@@ -296,7 +305,7 @@ export default function InventoryPage() {
         )}
 
         {editingItem && entityId && (
-          <ItemAccountsEditor key={editingItem.id} token={token} entityId={entityId} item={editingItem} accounts={accounts} notify={notify}
+          <ItemAccountsEditor key={editingItem.id} token={token} entityId={entityId} item={editingItem} accounts={accounts} categories={categories ?? []} notify={notify}
             onDone={async (saved) => { setEditingItem(null); if (saved) await loadInventory(); }} />
         )}
 
@@ -309,6 +318,12 @@ export default function InventoryPage() {
                 <input type="search" placeholder={t('stk.search')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('stk.searchLabel')} />
               </div>
             )}
+            {items && items.length > 0 && (categories ?? []).length > 0 && (
+              <select aria-label={t('icat.filter')} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+                <option value="">{t('icat.all')}</option>
+                {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{categoryPath(categories ?? [], c.id, locale)}</option>)}
+              </select>
+            )}
           </div>
           {!items && entityId && <p className="empty">{t('stk.loading')}</p>}
           {items && items.length === 0 && (
@@ -317,9 +332,9 @@ export default function InventoryPage() {
           {items && items.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('stk.ia.inventory')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
+                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('icat.category')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('stk.ia.inventory')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
                 <tbody>
-                  {shown.length === 0 && <tr><td colSpan={mayCreate ? 9 : 8} className="empty">{t('stk.noMatch')}</td></tr>}
+                  {shown.length === 0 && <tr><td colSpan={mayCreate ? 10 : 9} className="empty">{t('stk.noMatch')}</td></tr>}
                   {shown.map((item) => (
                     <tr key={item.id}>
                       <td><span className="account-code">{item.code}</span></td>
@@ -329,6 +344,7 @@ export default function InventoryPage() {
                             onChange={(e) => setRenamingItem({ id: item.id, name: e.target.value })} />
                         ) : <strong className="cell-title">{item.name}</strong>}
                       </td>
+                      <td>{item.category_id ? categoryPath(categories ?? [], item.category_id, locale) : <span className="muted">—</span>}</td>
                       <td>{typeLabel(item.item_type)}{item.production_role && <span className="muted"> · {t(`stk.role.${item.production_role}`)}</span>}</td>
                       <td>{item.base_uom}</td>
                       <td>{valuationLabel(item.valuation_method)}</td>
@@ -379,6 +395,7 @@ export default function InventoryPage() {
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
         {entityId && <SlowStockPanel token={token} entityId={entityId} />}
         {entityId && <ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} />}
+        {entityId && <ItemCategoriesPanel token={token} entityId={entityId} categories={categories} canManage={mayCreate} onChanged={loadInventory} notify={notify} />}
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}

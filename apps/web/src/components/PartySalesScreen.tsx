@@ -12,7 +12,7 @@ import { errorText } from '../lib/api-error';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
 import type { Kind } from '../lib/ar-ap';
 import { saveText } from '../lib/audit';
-import { changeText, getItemParties, getItemSales, type ItemParties, hasCost, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
+import { changeText, getItemParties, getItemSales, type ItemParties, hasCost, hasCategory, categoryText, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 
@@ -83,7 +83,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   function exportCsv() {
     if (byItem) {
       const csv = itemSalesCsv(byItem, {
-        code: t('psales.code'), item: t('inv.item'), noItem: t('psales.noItem'), invoices: t('psales.invoices'), quantity: t('psales.quantity'),
+        code: t('psales.code'), item: t('inv.item'), category: t('icat.category'), noItem: t('psales.noItem'), invoices: t('psales.invoices'), quantity: t('psales.quantity'),
         invoiced: t('psales.invoiced'), creditedQuantity: t('psales.creditedQuantity'), credited: t('psales.credited'),
         net: t(`psales.${kind}.net`), previous: t('psales.previous'), totals: t('psales.totals'),
         cost: t('psales.cost'), margin: t('psales.margin'), marginPercent: t('psales.marginPercent'),
@@ -103,6 +103,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   const name = (r: { name: string; nameAr: string | null }) => (locale === 'ar' && r.nameAr ? r.nameAr : r.name);
   const shown = report ?? byItem;
   const costed = !!byItem && hasCost(byItem);
+  const grouped = !!byItem && hasCategory(byItem);
   const costCells = (r: { net: string; cost?: string | null }) => {
     const margin = marginOf(r.net, r.cost);
     const percent = marginText(r.net, r.cost);
@@ -162,6 +163,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                   <thead>
                     <tr>
                       <th>{t('inv.item')}</th>
+                      {grouped && <th>{t('icat.category')}</th>}
                       <th className="number">{t('psales.invoices')}</th><th className="number">{t('psales.quantity')}</th><th className="number">{t('psales.invoiced')}</th>
                       <th className="number">{t('psales.creditedQuantity')}</th><th className="number">{t('psales.credited')}</th>
                       <th className="number">{t(`psales.${kind}.net`)}</th><th className="number">{t('psales.share')}</th>
@@ -184,6 +186,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                             );
                           })()}
                         </td>
+                        {grouped && <td>{r.category ? categoryText(r.category, locale === 'ar') : <span className="muted">—</span>}</td>}
                         <td className="number">{r.invoices}</td>
                         <td className="number">{formatAmount(r.quantity, 4)}</td>
                         <td className="number">{formatAmount(r.invoiced)}</td>
@@ -200,6 +203,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                   <tfoot>
                     <tr>
                       <th scope="row">{t('psales.totals')}</th>
+                      {grouped && <td />}
                       <td /><td />
                       <td className="number">{formatAmount(byItem.totals.invoiced)}</td>
                       <td />
