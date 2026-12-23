@@ -45,6 +45,7 @@ export interface EmailFilter {
 export const KIND_LABEL: Record<string, MessageKey> = {
   customer_invoice: 'outbox.kind.customer_invoice',
   customer_receipt: 'outbox.kind.customer_receipt',
+  customer_quotation: 'outbox.kind.customer_quotation',
   customer_statement: 'outbox.kind.customer_statement',
   payment_reminder: 'outbox.kind.payment_reminder',
   payment_advice: 'outbox.kind.payment_advice',

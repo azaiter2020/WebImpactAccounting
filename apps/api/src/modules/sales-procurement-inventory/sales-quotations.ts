@@ -9,6 +9,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import type { Refusal } from '../ar-ap-cash/document-posting.js';
 import { OrderLineSchema, orderTotals, referenceProblem } from './orders.js';
+import { quotationEmail } from './quotation-email.js';
 
 /**
  * Sales quotations: an offer to a customer of items at prices, valid until a
@@ -35,6 +36,7 @@ const AcceptSchema = z.object({
   orderDate: dateSchema,
   idempotencyKey: z.string().min(1).max(255),
 });
+const EmailBody = z.object({ language: z.enum(['en', 'ar']).default('en') });
 const Params = z.object({ entityId: z.string().uuid() });
 const QuotationParams = z.object({ entityId: z.string().uuid(), quotationId: z.string().uuid() });
 
@@ -121,7 +123,20 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
          FROM sales_quotation_line l JOIN item i ON i.id = l.item_id
         WHERE l.quotation_id = $1 ORDER BY l.line_number`, [quotationId]
     )).rows;
-    return { ...header, lines };
+    return { ...header, email: await quotationEmailState(quotationId), lines };
+  }
+
+  /** The quotation's latest email (to, at, by, language, outbox status), or null when never emailed. */
+  async function quotationEmailState(quotationId: string) {
+    const row = (await fastify.pg.query(
+      `SELECT q.emailed_to, q.emailed_at, q.emailed_by, q.email_language, m.status,
+              COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) AS by_name
+       FROM sales_quotation q LEFT JOIN "user" u ON u.id = q.emailed_by LEFT JOIN email_message m ON m.id = q.email_message_id
+       WHERE q.id = $1 AND q.emailed_to IS NOT NULL`, [quotationId]
+    )).rows[0];
+    if (!row) return null;
+    return { to: row.emailed_to as string, at: new Date(row.emailed_at).toISOString(), by: { id: row.emailed_by as string, name: (row.by_name ?? '') as string },
+      language: (row.email_language ?? 'en') as 'en' | 'ar', status: (row.status ?? null) as string | null };
   }
 
   fastify.get('/entities/:entityId/sales-quotations', {
@@ -280,5 +295,56 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
       if (taken) return reply.code(409).send(taken);
       throw error;
     }
+  });
+
+  // Email an open quotation to the customer's address (no other), in English or Arabic; a draft becomes sent.
+  fastify.post('/entities/:entityId/sales-quotations/:quotationId/email', {
+    preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
+    const { language } = parseRequest(EmailBody, request.body ?? {});
+    const { tenantId, userId } = request.tenantContext!;
+    const outcome: Outcome | null = await fastify.pg.transaction(async (client: PoolClient) => {
+      const open = await lockOpen(client, entityId, quotationId);
+      if ('refused' in open) return open.refused;
+      const q = (await client.query(
+        `SELECT q.quotation_number, q.quotation_date::text AS quotation_date, q.valid_until::text AS valid_until, q.currency, q.note,
+                q.subtotal::text AS subtotal, q.tax_amount::text AS tax_amount, q.total_amount::text AS total_amount, c.name, c.name_ar, c.email
+           FROM sales_quotation q JOIN customer c ON c.id = q.customer_id WHERE q.id = $1`, [quotationId]
+      )).rows[0];
+      const last = await quotationEmailState(quotationId);
+      if (last?.status === 'PENDING') {
+        return { status: 409, body: refusal('quotation_email_pending', `Quotation ${q.quotation_number} is already on its way to ${last.to}`,
+          { number: q.quotation_number, email: last.to }) };
+      }
+      const to = String(q.email ?? '').trim();
+      if (!to) return { status: 400, body: refusal('customer_no_email', `${q.name} has no email address: add one on the customer first`, { name: q.name }) };
+      const seller = (await client.query(
+        "SELECT COALESCE(NULLIF(legal_name, ''), name) AS name, NULLIF(tax_id, '') AS tax_id FROM legal_entity WHERE id = $1", [entityId]
+      )).rows[0] as { name: string; tax_id: string | null };
+      const lines = (await client.query(
+        `SELECT i.code, i.name, l.quantity::text AS quantity, l.unit_price::text AS unit_price, l.discount_amount::text AS discount_amount,
+                l.tax_amount::text AS tax_amount, l.line_total::text AS line_total
+           FROM sales_quotation_line l JOIN item i ON i.id = l.item_id WHERE l.quotation_id = $1 ORDER BY l.line_number`, [quotationId]
+      )).rows;
+      const email = quotationEmail({
+        language, seller: { name: seller.name, taxId: seller.tax_id }, customer: { name: q.name, nameAr: q.name_ar },
+        quotation: { number: q.quotation_number, date: q.quotation_date, validUntil: q.valid_until, currency: String(q.currency).trim(),
+          subtotal: q.subtotal, tax: q.tax_amount, total: q.total_amount, note: q.note },
+        lines: lines.map((l) => ({ item: `${l.code} ${l.name}`, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount_amount, taxAmount: l.tax_amount, lineTotal: l.line_total })),
+      });
+      const message = (await client.query(
+        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'customer_quotation', $3, $4, $5) RETURNING id`,
+        [tenantId, userId, to, email.subject, email.text]
+      )).rows[0];
+      await client.query(
+        `UPDATE sales_quotation SET email_message_id = $2, emailed_to = $3, emailed_at = now(), emailed_by = $4, email_language = $5,
+           status = 'SENT', sent_at = COALESCE(sent_at, now()), updated_at = now() WHERE id = $1`,
+        [quotationId, message.id, to, userId, language]
+      );
+      return null;
+    });
+    if (outcome) return reply.code(outcome.status).send(outcome.body);
+    return quotationEmailState(quotationId);
   });
 }

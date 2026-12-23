@@ -1,8 +1,32 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { quotationExpired } from './sales-quotations.js';
+import { quotationEmail } from './quotation-email.js';
+
+describe('quotationEmail', () => {
+  const input = {
+    seller: { name: 'Impact Trading', taxId: '123' }, customer: { name: 'Cedar Foods', nameAr: 'سيدر للأغذية' },
+    quotation: { number: 'Q-1', date: '2026-12-10', validUntil: '2026-12-31', currency: 'USD', subtotal: '19.0000', tax: '1.9000', total: '20.9000', note: 'Delivery within a week' },
+    lines: [{ item: 'BOX Box', quantity: '2.000000', unitPrice: '10.0000', discount: '1.0000', taxAmount: '1.9000', lineTotal: '20.9000' }],
+  };
+  it('words the offer, its lines, validity and note in English', () => {
+    const e = quotationEmail({ ...input, language: 'en' });
+    expect(e.subject).toBe('Quotation Q-1 from Impact Trading');
+    expect(e.text).toContain('valid until 2026-12-31');
+    expect(e.text).toContain('1. BOX Box: 2 x 10.00 - discount 1.00 + tax 1.90 = 20.90 USD');
+    expect(e.text).toContain('Total: 20.90 USD');
+    expect(e.text).toContain('Note: Delivery within a week');
+    expect(e.text).toContain('Tax number: 123');
+  });
+  it('in Arabic, to the Arabic name', () => {
+    const e = quotationEmail({ ...input, language: 'ar', quotation: { ...input.quotation, note: null } });
+    expect(e.subject).toBe('عرض السعر Q-1 من Impact Trading');
+    expect(e.text).toContain('السادة سيدر للأغذية المحترمين،');
+    expect(e.text).not.toContain('ملاحظة');
+  });
+});
 
 describe('quotationExpired', () => {
   it('counts only open quotations past their date', () => {
@@ -126,5 +150,26 @@ describe.skipIf(!integrationEnabled)('sales quotations', () => {
   it('marks open quotations past their date as expired', async () => {
     const id = (await quote({ quotationDate: '2026-01-01', validUntil: '2026-01-31' })).body.id as string;
     expect((await call(app, 'GET', `${base()}/${id}`, { token: sales })).body.expired).toBe(true);
+  });
+
+  it('emails an open quotation to the customer only, marking a draft sent, once at a time', async () => {
+    const id = (await quote({ quotationNumber: 'Q-MAIL' })).body.id as string;
+    const none = await act(id, 'email', { language: 'en' });
+    expect([none.status, none.body.code]).toEqual([400, 'customer_no_email']);
+    await data.owner.query('UPDATE customer SET email = $1 WHERE id = $2', ['buyer@example.test', customer]);
+    const sent = await act(id, 'email', { language: 'ar' });
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ to: 'buyer@example.test', language: 'ar', status: 'PENDING' });
+    expect((await act(id, 'email', {})).body.code).toBe('quotation_email_pending');
+    const after = (await call(app, 'GET', `${base()}/${id}`, { token: sales })).body;
+    expect(after).toMatchObject({ status: 'SENT', email: { to: 'buyer@example.test', language: 'ar' } });
+    const message = (await data.owner.query("SELECT kind, subject, body_text FROM email_message WHERE to_address = 'buyer@example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
+    expect(message).toMatchObject({ kind: 'customer_quotation', subject: expect.stringContaining('Q-MAIL') });
+    expect(message.body_text).toContain('BOX Box');
+    expect((await deliverTenantEmails(app, data.owner, T.tenantId)).sentTo).toContain('buyer@example.test');
+    // Gone: it may be emailed again; a settled quotation may not.
+    expect((await act(id, 'email', { language: 'en' })).status).toBe(200);
+    await act(id, 'cancel');
+    expect((await act(id, 'email', {})).body.code).toBe('quotation_not_open');
   });
 });

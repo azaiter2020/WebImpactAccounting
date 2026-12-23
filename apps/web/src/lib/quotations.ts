@@ -6,6 +6,7 @@
  */
 
 import { readApiError } from './api-error';
+import type { InvoiceEmail } from './ar-ap';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { emptyOrderLine, orderEditForm, orderFormProblem, orderRequest, type OrderDetail, type OrderForm, type OrderLine } from './orders';
 
@@ -18,7 +19,8 @@ export type Quotation = {
   party_id: string; party_name: string; party_code: string; sales_order_id: string | null; sales_order_number: string | null;
   sent_at: string | null; decided_at: string | null; created_at: string; expired: boolean;
 };
-export type QuotationDetail = Quotation & { lines: OrderLine[] };
+/** The detail also carries the latest email to the customer (null: never emailed). */
+export type QuotationDetail = Quotation & { lines: OrderLine[]; email: InvoiceEmail | null };
 
 /** The form: an order's (number and date are the quotation's) plus its validity and a note to the customer. */
 export type QuotationForm = OrderForm & { validUntil: string; note: string };
@@ -53,6 +55,11 @@ export function saveQuotation(token: string | null, entityId: string, body: unkn
 export type QuotationAction = 'send' | 'decline' | 'cancel';
 export function decideQuotation(token: string | null, entityId: string, id: string, action: QuotationAction, fetcher: Fetch = fetch): Promise<{ status: QuotationStatus }> {
   return call(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/${action}`, token, 'POST', {}, 'Unable to change the quotation');
+}
+
+/** Email an open quotation to the customer's address in English or Arabic; a draft becomes sent. */
+export function emailQuotation(token: string | null, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
+  return call(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/email`, token, 'POST', { language }, 'Unable to email the quotation');
 }
 
 export function acceptQuotation(token: string | null, entityId: string, id: string, body: { orderNumber: string; orderDate: string; idempotencyKey: string }, fetcher: Fetch = fetch,

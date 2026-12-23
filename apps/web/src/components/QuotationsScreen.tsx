@@ -19,6 +19,7 @@ import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import { listOrderItems, type OrderItem } from '../lib/orders';
 import { localToday } from '../lib/periods';
+import { quotationPrintHref } from '../lib/quotation-print';
 import {
   acceptQuotation, decideQuotation, getQuotation, listQuotations, newQuotationForm, quotationActions, quotationEditForm, quotationFormProblem, quotationRequest,
   saveQuotation, suggestedOrderNumber, type Quotation, type QuotationAction, type QuotationDetail, type QuotationForm, type QuotationStatus,
@@ -250,6 +251,7 @@ export function QuotationsScreen() {
             <div className="topbar">
               <h2>{tr('quo.titleOne', { number: selected.quotation_number })}</h2>
               <div className="actions">
+                <Link className="button secondary" href={quotationPrintHref(selected.id)}>{tr('quo.print')}</Link>
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>
