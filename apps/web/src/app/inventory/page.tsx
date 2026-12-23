@@ -389,7 +389,7 @@ export default function InventoryPage() {
         )}
         {entityId && <LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} />}
         {entityId && <StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} />}
-        <StockPanel stock={stock} onCard={entityId ? openCard : undefined} />
+        <StockPanel stock={stock} onCard={entityId ? openCard : undefined} items={items ?? []} categories={categories ?? []} />
         {entityId && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
         {entityId && <ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} />}
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}

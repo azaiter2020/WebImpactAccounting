@@ -3,7 +3,7 @@
 import { ArrowRightLeft, Download, Plus, ScrollText } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
-import { formatAmount, isZeroAmount } from '../lib/amounts';
+import { formatAmount, isZeroAmount, sumAmounts } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
   ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
@@ -13,7 +13,7 @@ import {
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 import { CategorySelect } from './ItemCategoriesPanel';
-import type { ItemCategory } from '../lib/item-categories';
+import { categoryPath, inCategory, type ItemCategory } from '../lib/item-categories';
 
 /**
  * The working parts of the inventory screen: warehouses, recording a stock
@@ -341,13 +341,28 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   );
 }
 
-export function StockPanel({ stock, onCard }: { stock: StockRow[] | null; onCard?: ((itemId: string, warehouseId: string) => void) | undefined }) {
-  const { t } = useLocale();
+export function StockPanel({ stock, onCard, items = [], categories = [] }: {
+  stock: StockRow[] | null; onCard?: ((itemId: string, warehouseId: string) => void) | undefined; items?: Item[]; categories?: ItemCategory[];
+}) {
+  const { t, locale } = useLocale();
+  /** The category the stock is narrowed to; '' is all. */
+  const [category, setCategory] = useState('');
+  const itemCategory = new Map(items.map((i) => [i.id, i.category_id ?? null]));
+  const rows = (stock ?? []).filter((s) => !category || inCategory(categories, itemCategory.get(s.item_id), category));
   return (
     <section className="panel">
-      <h2>{t('stk.st.title')}</h2>
+      <div className="toolbar">
+        <h2>{t('stk.st.title')}</h2>
+        {stock && stock.length > 0 && categories.length > 0 && (
+          <select aria-label={t('icat.filterStock')} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">{t('icat.all')}</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{categoryPath(categories, c.id, locale)}</option>)}
+          </select>
+        )}
+      </div>
       {stock && stock.length === 0 && <p className="empty">{t('stk.st.none')}</p>}
-      {stock && stock.length > 0 && (
+      {stock && stock.length > 0 && rows.length === 0 && <p className="empty">{t('stk.noMatch')}</p>}
+      {stock && rows.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
@@ -358,7 +373,7 @@ export function StockPanel({ stock, onCard }: { stock: StockRow[] | null; onCard
               </tr>
             </thead>
             <tbody>
-              {stock.map((s) => (
+              {rows.map((s) => (
                 <tr key={`${s.item_id}-${s.warehouse_id}`}>
                   <td><span className="account-code">{s.item_code}</span> {s.item_name}</td><td>{s.warehouse_code} · {s.warehouse_name}</td>
                   <td className="number">{formatAmount(s.quantity, 0)}</td><td className="number">{formatAmount(s.average_cost)}</td>
@@ -374,6 +389,15 @@ export function StockPanel({ stock, onCard }: { stock: StockRow[] | null; onCard
                 </tr>
               ))}
             </tbody>
+            {category && (
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={4}>{t('icat.stockTotal', { category: categoryPath(categories, category, locale) })}</th>
+                  <td className="number"><strong>{formatAmount(sumAmounts(rows.map((s) => s.value)))}</strong></td>
+                  {onCard && <td />}
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}
