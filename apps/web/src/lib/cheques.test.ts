@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bounceCheque, bounceProblem, chequeDue, chequeWindow, chequesCsv, getCheques, type ChequeRegister } from './cheques';
+import {
+  bounceCheque, bounceProblem, chequeDue, chequeWindow, chequesCsv, depositCheques, depositFormProblem, depositHolding, depositable, getCheques,
+  type Cheque, type ChequeRegister,
+} from './cheques';
 
 const register: ChequeRegister = {
   kind: 'received', from: '2027-01-01', to: '2027-01-31',
@@ -22,13 +25,15 @@ describe('cheque register', () => {
   });
 
   it('writes the CSV in the reader\'s words, defusing formulas', () => {
-    const headings = { dueDate: 'Due', chequeNumber: 'Cheque', bank: 'Bank', party: 'Customer', document: 'Receipt', date: 'Date', amount: 'Amount', currency: 'Currency', account: 'Account', bounced: 'Bounced' };
+    const headings = { dueDate: 'Due', chequeNumber: 'Cheque', bank: 'Bank', party: 'Customer', document: 'Receipt', date: 'Date', amount: 'Amount', currency: 'Currency', account: 'Account', bounced: 'Bounced', deposited: 'Deposited' };
     expect(chequesCsv(register, headings, true).split('\r\n').slice(0, 2)).toEqual([
-      'Due,Cheque,Bank,Customer,Receipt,Date,Amount,Currency,Account,Bounced',
-      "2027-01-15,'=100234,Bank Audi,C1 الأرز,R-1,2026-12-20,500.0000,USD,CHQ Cheques on hand,",
+      'Due,Cheque,Bank,Customer,Receipt,Date,Amount,Currency,Account,Bounced,Deposited',
+      "2027-01-15,'=100234,Bank Audi,C1 الأرز,R-1,2026-12-20,500.0000,USD,CHQ Cheques on hand,,",
     ]);
     const bounced = { ...register, cheques: [{ ...register.cheques[0]!, bouncedOn: '2027-01-20' }] };
-    expect(chequesCsv(bounced, headings).split('\r\n')[1]).toMatch(/,2027-01-20$/);
+    expect(chequesCsv(bounced, headings).split('\r\n')[1]).toMatch(/,2027-01-20,$/);
+    const deposited = { ...register, cheques: [{ ...register.cheques[0]!, deposit: { id: 'x', number: 'DEP-1', date: '2027-01-16', account: { id: 'b', code: 'BANK', name: 'Bank' } } }] };
+    expect(chequesCsv(deposited, headings).split('\r\n')[1]).toMatch(/,,2027-01-16 BANK DEP-1$/);
   });
 
   it('needs a day for a bounce, not before the receipt', () => {
@@ -44,6 +49,30 @@ describe('cheque register', () => {
     expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ date: '2026-12-10', reason: 'Insufficient funds', idempotencyKey: 'k1' });
     await bounceCheque('t', 'e1', 'r1', { date: '2026-12-10', reason: '  ' }, 'k2', fetcher as unknown as typeof fetch);
     expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ date: '2026-12-10', idempotencyKey: 'k2' });
+  });
+
+  it('offers due cheques not yet banked or bounced for deposit, held together', () => {
+    const c = register.cheques[0]!;
+    expect(depositable(c, '2027-01-14')).toBe(false);
+    expect(depositable(c, '2027-01-15')).toBe(true);
+    expect(depositable({ ...c, bouncedOn: '2027-01-16' }, '2027-01-20')).toBe(false);
+    expect(depositable({ ...c, cashAccount: null }, '2027-01-20')).toBe(false);
+    const other: Cheque = { ...c, documentId: 'd2', amount: '20.5000' };
+    expect(depositHolding([c, other])).toEqual({ accountId: 'a', currency: 'USD', total: '520.5' });
+    expect(depositHolding([c, { ...other, currency: 'EUR' }])).toBeNull();
+    expect(depositHolding([])).toBeNull();
+    const form = { toAccountId: 'b', depositNumber: 'DEP-1', date: '2027-01-15', reference: '' };
+    expect(depositFormProblem(form, [c])).toBeNull();
+    expect(depositFormProblem({ ...form, toAccountId: '' }, [c])).toBe('chq.depositNeedsAccount');
+    expect(depositFormProblem({ ...form, depositNumber: ' ' }, [c])).toBe('chq.depositNeedsNumber');
+    expect(depositFormProblem({ ...form, date: '2027-01-14' }, [c])).toBe('chq.depositNotDue');
+  });
+
+  it('deposits the chosen receipts in one request', async () => {
+    const fetcher = vi.fn(async (_url: string, _init: { body?: unknown }) => new Response(JSON.stringify({ id: 'x', count: 1 }), { status: 201 }));
+    await depositCheques('t', 'e1', ['r1', 'r2'], { toAccountId: 'b', depositNumber: ' DEP-1 ', date: '2027-01-15', reference: '' }, 'k', fetcher as unknown as typeof fetch);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/cheques/deposit');
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ receiptIds: ['r1', 'r2'], toAccountId: 'b', depositNumber: 'DEP-1', date: '2027-01-15', idempotencyKey: 'k' });
   });
 
   it('asks the API for one side and a window', async () => {

@@ -2,7 +2,7 @@
  * The cheque register: receipts (received) or payments (issued) by cheque whose cheque is drawn for a
  * date in a window, earliest first, with each currency's total. A cheque with no date of its own
  * counts on its document's date. A received cheque that bounced is listed with the day it bounced,
- * and left out of the totals.
+ * and left out of the totals; one paid into the bank, with the day and the account.
  * - GET /entities/:entityId/cheques/received?from=&to=   (ar.invoice.read)
  * - GET /entities/:entityId/cheques/issued?from=&to=     (ap.invoice.read)
  */
@@ -23,6 +23,7 @@ const ChequeRow = z.object({
   amount: z.string(), currency: z.string(),
   cashAccount: z.object({ id: z.guid(), code: z.string(), name: z.string() }).nullable(),
   bouncedOn: z.string().nullable(),
+  deposit: z.object({ id: z.guid(), number: z.string(), date: z.string(), account: z.object({ id: z.guid(), code: z.string(), name: z.string() }) }).nullable(),
 });
 const Register = z.object({
   kind: z.enum(['received', 'issued']), from: z.string(), to: z.string(),
@@ -53,9 +54,13 @@ export async function chequeRoutes(app: FastifyInstance) {
               d.cheque_number, d.cheque_bank, d.amount::text AS amount, TRIM(d.currency) AS currency,
               p.id AS party_id, p.code AS party_code, p.name AS party_name, p.name_ar AS party_name_ar,
               c.id AS cash_id, c.code AS cash_code, c.name AS cash_name,
-              ${kind === 'received' ? 'd.bounced_on::text' : 'NULL::text'} AS bounced_on
+              ${kind === 'received' ? 'd.bounced_on::text' : 'NULL::text'} AS bounced_on,
+              t.id AS deposit_id, t.transaction_number AS deposit_number, t.transaction_date::text AS deposit_date,
+              b.id AS deposit_account_id, b.code AS deposit_account_code, b.name AS deposit_account_name
        FROM ${s.table} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
        LEFT JOIN cash_account c ON c.id = d.cash_account_id
+       LEFT JOIN cash_transaction t ON t.id = ${kind === 'received' ? 'd.deposit_transaction_id' : 'NULL::uuid'}
+       LEFT JOIN cash_account b ON b.id = t.counter_cash_account_id
        WHERE d.legal_entity_id = $1 AND d.cheque_number IS NOT NULL
          AND COALESCE(d.cheque_due_date, d.${s.date}) BETWEEN $2::date AND $3::date
        ORDER BY COALESCE(d.cheque_due_date, d.${s.date}), d.${s.number}`,
@@ -75,6 +80,9 @@ export async function chequeRoutes(app: FastifyInstance) {
         amount: r.amount, currency: r.currency,
         cashAccount: r.cash_id ? { id: r.cash_id, code: r.cash_code, name: r.cash_name } : null,
         bouncedOn: r.bounced_on ?? null,
+        deposit: r.deposit_id
+          ? { id: r.deposit_id, number: r.deposit_number, date: r.deposit_date, account: { id: r.deposit_account_id, code: r.deposit_account_code, name: r.deposit_account_name } }
+          : null,
       })),
       totals: [...totals.entries()].sort(([a], [b]) => a.localeCompare(b))
         .map(([currency, t]) => ({ currency, count: t.count, amount: Money.toString(t.amount) })),

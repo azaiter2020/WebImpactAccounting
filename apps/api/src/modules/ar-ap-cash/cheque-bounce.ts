@@ -11,7 +11,10 @@
  * and nothing it left unapplied can be used any more. A bank charge for the bounce is an ordinary
  * bank entry; nothing is charged to the customer here.
  *
- * Refused for a receipt not by cheque, one already bounced, a day before the receipt, and a receipt
+ * A cheque already paid into the bank (cheque-deposit.ts) comes back out of the bank account it went
+ * into: the reversal's cash line is on that account instead of the one the receipt took it into.
+ *
+ * Refused for a receipt not by cheque, a day before its deposit, one already bounced, a day before the receipt, and a receipt
  * whose credit was used after it was taken (applied to invoices later, or refunded): undo those first.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -75,8 +78,12 @@ export async function chequeBounceRoutes(fastify: FastifyInstance) {
           const receipt = (await client.query(
             `SELECT d.id, d.receipt_number, d.receipt_date, d.customer_id, d.cash_account_id, d.amount::text AS amount, TRIM(d.currency) AS currency,
                     d.exchange_rate::text AS rate, d.exchange_rate_id, d.journal_id, d.payment_method, d.cheque_number, d.bounced_on,
-                    p.account_id AS party_account
+                    p.account_id AS party_account, h.gl_account_id AS held_gl,
+                    t.transaction_date::text AS deposited_on, t.counter_cash_account_id AS deposit_account, b.gl_account_id AS deposit_gl
              FROM ar_receipt d JOIN customer p ON p.id = d.customer_id
+             LEFT JOIN cash_account h ON h.id = d.cash_account_id
+             LEFT JOIN cash_transaction t ON t.id = d.deposit_transaction_id
+             LEFT JOIN cash_account b ON b.id = t.counter_cash_account_id
              WHERE d.id = $1 AND d.legal_entity_id = $2 FOR UPDATE OF d`,
             [id, entityId]
           )).rows[0];
@@ -91,6 +98,10 @@ export async function chequeBounceRoutes(fastify: FastifyInstance) {
           const receiptDate = day(receipt.receipt_date);
           if (body.date < receiptDate) {
             throw new Refusal(400, refusal('bounce_too_early', `Receipt ${number} is dated ${receiptDate}: its cheque can bounce from then on`, { number, date: receiptDate }));
+          }
+          if (receipt.deposited_on && body.date < receipt.deposited_on) {
+            throw new Refusal(400, refusal('bounce_before_deposit', `The cheque on receipt ${number} was deposited on ${receipt.deposited_on}: it can bounce from then on`,
+              { number, date: receipt.deposited_on }));
           }
           const later = (await client.query(
             `SELECT EXISTS (SELECT 1 FROM ar_receipt_allocation WHERE receipt_id = $1 AND applied_on IS NOT NULL) AS applied,
@@ -110,7 +121,7 @@ export async function chequeBounceRoutes(fastify: FastifyInstance) {
                tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
                amount, currency, exchange_rate, exchange_rate_id, description, reference, status, idempotency_key, created_by
              ) VALUES ($1,$2,$3,$4,$5,'BOUNCE','OUT',$6,$7,$8,$9,$10,$11,$12,'POSTED',$13,$14) RETURNING id, transaction_number`,
-            [request.tenantContext!.tenantId, entityId, receipt.cash_account_id, bounceNumber, body.date, receipt.party_account,
+            [request.tenantContext!.tenantId, entityId, receipt.deposit_account ?? receipt.cash_account_id, bounceNumber, body.date, receipt.party_account,
               receipt.amount, receipt.currency, receipt.rate, receipt.exchange_rate_id,
               `Bounced cheque ${receipt.cheque_number} on receipt ${number}`, body.reason || null, body.idempotencyKey, request.tenantContext!.userId]
           )).rows[0];
@@ -128,7 +139,8 @@ export async function chequeBounceRoutes(fastify: FastifyInstance) {
             idempotencyKey: `ar-bounce-post:${created.id}`,
             source: 'AR_CHEQUE_BOUNCE',
             documentReference: { bounceId: created.id, receiptId: id, receiptNumber: number, chequeNumber: receipt.cheque_number },
-            lines: reversedLines(original),
+            lines: reversedLines(original).map((l) => (receipt.deposit_gl && l.accountId === receipt.held_gl && l.side === 'credit'
+              ? { ...l, accountId: receipt.deposit_gl } : l)),
           });
           await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, created.id]);
 

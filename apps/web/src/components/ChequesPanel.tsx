@@ -7,10 +7,16 @@ import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { saveText } from '../lib/audit';
-import { chequeDue, chequesCsv, chequeWindow, getCheques, type ChequeKind, type ChequeRegister } from '../lib/cheques';
+import {
+  chequeDue, chequesCsv, chequeWindow, depositable, depositCheques, depositFormProblem, depositHolding, getCheques,
+  type ChequeDeposit, type ChequeKind, type ChequeRegister,
+} from '../lib/cheques';
+import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
+
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `dep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** The cheque register: cheques received from customers or issued to suppliers, by the date each is drawn for. */
 export function ChequesPanel() {
@@ -19,17 +25,27 @@ export function ChequesPanel() {
   const sides = ([['received', can(access, 'readSalesInvoices')], ['issued', can(access, 'readPurchaseInvoices')]] as const)
     .filter(([, allowed]) => allowed).map(([kind]) => kind as ChequeKind);
   const sidesKey = sides.join(',');
+  const canDeposit = can(access, 'transferCash');
   const today = localToday(new Date());
   const [kind, setKind] = useState<ChequeKind | null>(null);
   const [from, setFrom] = useState(() => chequeWindow(today).from);
   const [to, setTo] = useState(() => chequeWindow(today).to);
   const [register, setRegister] = useState<ChequeRegister | null>(null);
   const [error, setError] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [accounts, setAccounts] = useState<CashAccount[]>([]);
+  const [deposit, setDeposit] = useState<ChequeDeposit | null>(null);
+  const [depositKey, setDepositKey] = useState(newKey);
+  const [depositTried, setDepositTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const side = kind && sides.includes(kind) ? kind : sides[0] ?? null;
 
   const load = useCallback(async (which: ChequeKind, start: string, end: string) => {
     if (!entityId) return;
     setError('');
+    setChosen([]);
+    setDeposit(null);
     try {
       setRegister(await getCheques(token, entityId, which, start, end));
     } catch (e) {
@@ -41,6 +57,13 @@ export function ChequesPanel() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (side) void load(side, from, to); }, [side, sidesKey, load]);
 
+  useEffect(() => {
+    if (!canDeposit || !entityId) return;
+    let current = true;
+    listCashAccounts(token, entityId).then((list) => { if (current) setAccounts(list.filter((a) => a.isActive)); }, () => { /* The form says none fits. */ });
+    return () => { current = false; };
+  }, [token, entityId, canDeposit]);
+
   if (!side) return null;
 
   function show(event: FormEvent<HTMLFormElement>) {
@@ -50,10 +73,36 @@ export function ChequesPanel() {
 
   const received = side === 'received';
   const shown = register && register.kind === side ? register : null;
+  const selecting = received && canDeposit;
+  const picked = shown ? shown.cheques.filter((c) => chosen.includes(c.documentId)) : [];
+  const holding = depositHolding(picked);
+  const banks = holding ? accounts.filter((a) => a.id !== holding.accountId && a.currency === holding.currency) : [];
+  const depositIssue = deposit ? depositFormProblem(deposit, picked) : null;
+  const toggle = (id: string) => setChosen((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+
+  async function makeDeposit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!deposit || !entityId || !side) return;
+    setDepositTried(true);
+    if (depositIssue || !holding) return;
+    setBusy(true);
+    setError('');
+    try {
+      const done = await depositCheques(token ?? '', entityId, picked.map((c) => c.documentId), deposit, depositKey);
+      setDepositKey(newKey());
+      setDepositTried(false);
+      await load(side, from, to);
+      setNotice(t('chq.depositDone', { count: String(done.count), amount: formatAmount(done.amount), currency: done.currency }));
+    } catch (e) {
+      setError(errorText(e, t, t('fail.depositCheques')));
+    } finally {
+      setBusy(false);
+    }
+  }
   const headings = {
     dueDate: t('chq.colDue'), chequeNumber: t('chq.colNumber'), bank: t('chq.colBank'), party: t(received ? 'chq.colCustomer' : 'chq.colSupplier'),
     document: t(received ? 'chq.colReceipt' : 'chq.colPayment'), date: t('chq.colDate'), amount: t('chq.colAmount'), currency: t('chq.colCurrency'), account: t('chq.colAccount'),
-    bounced: t('chq.bounceDate'),
+    bounced: t('chq.bounceDate'), deposited: t('chq.colDeposited'),
   };
 
   return (
@@ -81,19 +130,30 @@ export function ChequesPanel() {
         <button className="button" type="submit">{t('chq.show')}</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="success" role="status">{notice}</p>}
       {shown && shown.cheques.length === 0 && <p className="empty">{t('chq.none')}</p>}
       {shown && shown.cheques.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
+                {selecting && <th><span className="visually-hidden">{t('chq.pick')}</span></th>}
                 <th>{headings.dueDate}</th><th>{headings.chequeNumber}</th><th>{headings.bank}</th><th>{headings.party}</th>
                 <th>{headings.document}</th><th className="number">{headings.amount}</th><th>{headings.account}</th>
+                {received && <th>{headings.deposited}</th>}
               </tr>
             </thead>
             <tbody>
               {shown.cheques.map((c) => (
                 <tr key={c.documentId}>
+                  {selecting && (
+                    <td>
+                      {depositable(c, today) && (
+                        <input type="checkbox" checked={chosen.includes(c.documentId)} onChange={() => { toggle(c.documentId); setNotice(''); }}
+                          aria-label={t('chq.pickOne', { number: c.chequeNumber })} />
+                      )}
+                    </td>
+                  )}
                   <td className="nowrap">
                     <bdi>{c.dueDate}</bdi>{' '}
                     {c.bouncedOn ? <span className="state tone-danger">{t('chq.bouncedOn', { date: c.bouncedOn })}</span> : <>
@@ -107,11 +167,58 @@ export function ChequesPanel() {
                   <td><Link href={`/${received ? 'ar/receipts' : 'ap/payments'}/print?id=${encodeURIComponent(c.documentId)}`}>{c.documentNumber}</Link> <span className="muted"><bdi>{c.documentDate}</bdi></span></td>
                   <td className="number">{formatAmount(c.amount)} {c.currency}</td>
                   <td>{c.cashAccount ? <><span className="account-code">{c.cashAccount.code}</span> {c.cashAccount.name}</> : <span className="muted">—</span>}</td>
+                  {received && (
+                    <td>{c.deposit
+                      ? <><bdi>{c.deposit.date}</bdi> <span className="account-code">{c.deposit.account.code}</span> <span className="muted"><bdi>{c.deposit.number}</bdi></span></>
+                      : <span className="muted">—</span>}</td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {selecting && picked.length > 0 && !deposit && (
+        <div className="actions">
+          <span>{holding
+            ? t('chq.picked', { count: String(picked.length), amount: formatAmount(holding.total), currency: holding.currency })
+            : t('chq.pickedMixed')}</span>
+          <button className="button" type="button" disabled={!holding}
+            onClick={() => { setDeposit({ toAccountId: banks.length === 1 ? banks[0]!.id : '', depositNumber: '', date: today, reference: '' }); setDepositTried(false); }}>
+            {t('chq.deposit')}
+          </button>
+        </div>
+      )}
+      {selecting && deposit && holding && (
+        <form className="form" onSubmit={(e) => void makeDeposit(e)} noValidate aria-labelledby="chq-deposit-title">
+          <h3 id="chq-deposit-title" className="full-line">{t('chq.depositTitle', { count: String(picked.length), amount: formatAmount(holding.total), currency: holding.currency })}</h3>
+          <p className="muted full-line">{t('chq.depositText')}</p>
+          <div className="field">
+            <label htmlFor="chq-dep-account">{t('chq.depositInto')}</label>
+            <select id="chq-dep-account" value={deposit.toAccountId} onChange={(e) => setDeposit({ ...deposit, toAccountId: e.target.value })}>
+              <option value="">{t('chq.depositChoose')}</option>
+              {banks.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="chq-dep-date">{t('chq.depositDate')}</label>
+            <input id="chq-dep-date" type="date" value={deposit.date} onChange={(e) => setDeposit({ ...deposit, date: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="chq-dep-number">{t('chq.depositNumber')}</label>
+            <input id="chq-dep-number" maxLength={100} value={deposit.depositNumber} onChange={(e) => setDeposit({ ...deposit, depositNumber: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="chq-dep-reference">{t('chq.depositReference')}</label>
+            <input id="chq-dep-reference" maxLength={255} value={deposit.reference} onChange={(e) => setDeposit({ ...deposit, reference: e.target.value })} />
+          </div>
+          {banks.length === 0 && <p className="muted full-line">{t('chq.depositNoBank', { currency: holding.currency })}</p>}
+          {depositTried && depositIssue && <p className="error full-line" role="alert">{t(depositIssue)}</p>}
+          <div className="actions full-line">
+            <button className="button" type="submit" disabled={busy}>{t('chq.depositSave')}</button>
+            <button className="button secondary" type="button" disabled={busy} onClick={() => setDeposit(null)}>{t('inv.cancel')}</button>
+          </div>
+        </form>
       )}
       {shown && shown.totals.length > 0 && (
         <p className="muted">{shown.totals.map((x) => t('chq.total', { count: String(x.count), amount: formatAmount(x.amount), currency: x.currency })).join(' · ')}</p>
