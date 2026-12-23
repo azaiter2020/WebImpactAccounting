@@ -14,6 +14,7 @@ import { assetScheduleRoutes } from './asset-schedule.js';
 import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
 import { assetImpairmentRoutes, impairmentAccountProblem } from './asset-impairment.js';
+import { assetPlacementRoutes, PLACEMENT_COLUMNS, PLACEMENT_JOINS, placementOf } from './asset-placement.js';
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
@@ -286,13 +287,16 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const result = await fastify.pg.query(
-        `SELECT id, asset_number, name, acquisition_date, acquisition_cost,
-                accumulated_depreciation, accumulated_impairment, residual_value, current_book_value, status,
-                disposal_date::text AS disposal_date, disposal_proceeds, disposal_gain_loss
-         FROM fixed_asset WHERE legal_entity_id = $1 ORDER BY asset_number`,
+        `SELECT f.id, f.asset_number, f.name, f.acquisition_date, f.acquisition_cost,
+                f.accumulated_depreciation, f.accumulated_impairment, f.residual_value, f.current_book_value, f.status,
+                f.disposal_date::text AS disposal_date, f.disposal_proceeds, f.disposal_gain_loss,
+                (SELECT row_to_json(x) FROM (SELECT ${PLACEMENT_COLUMNS} FROM fixed_asset_placement p ${PLACEMENT_JOINS}
+                  WHERE p.asset_id = f.id AND p.effective_date <= CURRENT_DATE ORDER BY p.effective_date DESC LIMIT 1) x) AS placement
+         FROM fixed_asset f WHERE f.legal_entity_id = $1 ORDER BY f.asset_number`,
         [request.params.entityId]
       );
-      return { assets: result.rows };
+      // Where each asset is today (the latest move not in the future), or null when never placed.
+      return { assets: result.rows.map((a: { placement: Parameters<typeof placementOf>[0] | null }) => ({ ...a, placement: a.placement ? placementOf(a.placement) : null })) };
     }
   );
 
@@ -396,6 +400,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await payrollRoutes(fastify);
   await assetDisposalRoutes(fastify);
   await assetImpairmentRoutes(fastify);
+  await assetPlacementRoutes(fastify);
   await assetScheduleRoutes(fastify);
   await budgetRoutes(fastify);
   await projectRoutes(fastify);

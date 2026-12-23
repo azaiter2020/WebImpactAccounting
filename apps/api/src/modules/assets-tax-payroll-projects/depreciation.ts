@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { placementsOn } from './asset-placement.js';
 
 /** Who scheduled work is recorded as (created_by / posted_by): no user. */
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
@@ -163,23 +164,35 @@ export interface ChargeLine {
   amount: Money;
   expenseAccountId: string;
   accumulatedAccountId: string;
+  /** Where the asset was on the run date (asset-placement.ts); untagged when never placed. */
+  branchId?: string | null;
+  departmentId?: string | null;
+  costCenterId?: string | null;
 }
 
-/** The journal of a run: per account pair, debit expense and credit accumulated depreciation. */
+const placementKey = (l: ChargeLine) => [l.branchId ?? '', l.departmentId ?? '', l.costCenterId ?? ''].join('|');
+
+/**
+ * The journal of a run: per account pair and placement (branch, department, cost centre), debit
+ * expense and credit accumulated depreciation, both tagged with the placement.
+ */
 export function depreciationJournalLines(lines: ChargeLine[]) {
   const byAccounts = new Map<string, ChargeLine>();
   for (const line of lines) {
-    const key = `${line.expenseAccountId}|${line.accumulatedAccountId}`;
+    const key = `${line.expenseAccountId}|${line.accumulatedAccountId}|${placementKey(line)}`;
     const seen = byAccounts.get(key);
     byAccounts.set(key, seen ? { ...seen, amount: Money.add(seen.amount, line.amount) } : line);
   }
   return [...byAccounts.values()]
     .filter((group) => Money.isPositive(group.amount))
-    .sort((a, b) => `${a.expenseAccountId}|${a.accumulatedAccountId}`.localeCompare(`${b.expenseAccountId}|${b.accumulatedAccountId}`))
-    .flatMap((group) => [
-      { accountId: group.expenseAccountId, debit: group.amount, credit: Money.ZERO },
-      { accountId: group.accumulatedAccountId, debit: Money.ZERO, credit: group.amount },
-    ]);
+    .sort((a, b) => `${a.expenseAccountId}|${a.accumulatedAccountId}|${placementKey(a)}`.localeCompare(`${b.expenseAccountId}|${b.accumulatedAccountId}|${placementKey(b)}`))
+    .flatMap((group) => {
+      const tags = { branchId: group.branchId ?? null, departmentId: group.departmentId ?? null, costCenterId: group.costCenterId ?? null };
+      return [
+        { accountId: group.expenseAccountId, debit: group.amount, credit: Money.ZERO, ...tags },
+        { accountId: group.accumulatedAccountId, debit: Money.ZERO, credit: group.amount, ...tags },
+      ];
+    });
 }
 
 export interface DepreciationRunInput {
@@ -340,7 +353,8 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
       }
 
       let journalId: string | null = null;
-      const journalLines = depreciationJournalLines(charges);
+      const placed = await placementsOn(client, charges.map((c) => c.asset.id), input.runDate);
+      const journalLines = depreciationJournalLines(charges.map((c) => ({ ...c, ...placed.get(c.asset.id) })));
       if (journalLines.length > 0) {
         const journal = (await client.query(
           `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date,
@@ -359,9 +373,10 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
         for (const line of journalLines) {
           await client.query(
             `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn,
-               debit_func, credit_func, currency, exchange_rate)
-             VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1)`,
-            [journalId, ++lineNumber, line.accountId, Money.toString(line.debit), Money.toString(line.credit), entity.base_currency]
+               debit_func, credit_func, currency, exchange_rate, branch_id, department_id, cost_center_id)
+             VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1, $7, $8, $9)`,
+            [journalId, ++lineNumber, line.accountId, Money.toString(line.debit), Money.toString(line.credit), entity.base_currency,
+              line.branchId, line.departmentId, line.costCenterId]
           );
         }
         await client.query('UPDATE depreciation_run SET journal_id = $1 WHERE id = $2', [journalId, run.id]);

@@ -318,3 +318,69 @@ export function assetScheduleCsv(s: AssetSchedule, label: (key: (typeof SCHEDULE
   }
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
+
+// ---------- Placement (GET/POST /entities/:entityId/assets/:assetId/placements) ----------
+
+type Named = { id: string; name: string; nameAr: string | null; code: string | null };
+
+/** Where an asset sits from a day on: branch, department, cost centre, and the employee holding it. */
+export type AssetPlacement = {
+  id: string; effectiveDate: string; note: string | null; createdAt: string; createdBy: string | null;
+  branch: Named | null; department: Named | null; costCenter: Named | null;
+  custodian: { id: string; number: string | null; name: string } | null;
+};
+
+export type PlacementForm = { effectiveDate: string; branchId: string; departmentId: string; costCenterId: string; custodianId: string; note: string };
+
+/** A move starts from where the asset is now, dated the day given. */
+export const placementForm = (current: AssetPlacement | null, day: string): PlacementForm => ({
+  effectiveDate: day, branchId: current?.branch?.id ?? '', departmentId: current?.department?.id ?? '',
+  costCenterId: current?.costCenter?.id ?? '', custodianId: current?.custodian?.id ?? '', note: '',
+});
+
+export type PlacementProblem = 'date' | 'afterLast' | 'unchanged';
+
+/** What stops the move: no date, a date not after the last move, or nothing changed. The API checks the rest. */
+export function placementProblem(form: PlacementForm, current: AssetPlacement | null): PlacementProblem | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.effectiveDate)) return 'date';
+  if (current && form.effectiveDate <= current.effectiveDate) return 'afterLast';
+  const now = placementForm(current, form.effectiveDate);
+  if ((['branchId', 'departmentId', 'costCenterId', 'custodianId'] as const).every((k) => form[k] === now[k])) return 'unchanged';
+  return null;
+}
+
+export const placementRequest = (form: PlacementForm) => ({
+  effectiveDate: form.effectiveDate,
+  branchId: form.branchId || null, departmentId: form.departmentId || null,
+  costCenterId: form.costCenterId || null, custodianId: form.custodianId || null,
+  ...(form.note.trim() ? { note: form.note.trim() } : {}),
+});
+
+const localName = (n: Named, locale: string) => (locale === 'ar' && n.nameAr) || n.name;
+
+/** The placement in a line: branch · department · cost centre · held by whom; empty when nothing is named. */
+export function placementParts(p: AssetPlacement | null | undefined, locale: string): { where: string[]; custodian: string | null } {
+  if (!p) return { where: [], custodian: null };
+  const where = [
+    p.branch ? localName(p.branch, locale) : null,
+    p.department ? [p.department.code, localName(p.department, locale)].filter(Boolean).join(' ') : null,
+    p.costCenter ? [p.costCenter.code, localName(p.costCenter, locale)].filter(Boolean).join(' ') : null,
+  ].filter((x): x is string => Boolean(x));
+  return { where, custodian: p.custodian?.name ?? null };
+}
+
+export async function listPlacements(token: string | null, entityId: string, assetId: string, fetcher: Fetch = fetch): Promise<AssetPlacement[]> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/placements`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load where the asset has been');
+  return (await response.json()).placements;
+}
+
+export async function moveAsset(
+  token: string | null, entityId: string, assetId: string, body: ReturnType<typeof placementRequest>, fetcher: Fetch = fetch
+): Promise<AssetPlacement[]> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/placements`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to move the asset');
+  return (await response.json()).placements;
+}

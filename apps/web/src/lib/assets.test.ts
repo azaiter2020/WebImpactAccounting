@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assetScheduleCsv, assetSideState, blankCategory, loadAssetSchedule, type AssetSchedule, type ScheduleFigures, categoryRequest, disposalGainLoss, impairAsset, impairmentPreview, impairmentRequest, setCategoryImpairmentAccount, type ImpairmentForm, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
   type AssetReconciliationSide, type CategoryForm,
+  moveAsset, placementForm, placementParts, placementProblem, placementRequest, type AssetPlacement,
 } from './assets';
 
 const side = (over: Partial<AssetReconciliationSide>): AssetReconciliationSide => ({
@@ -135,5 +136,39 @@ describe('asset movement schedule', () => {
     expect(ok).toHaveBeenCalledWith('/api/v1/entities/ent/asset-schedule?fromDate=2026-01-01&toDate=2026-12-31', expect.objectContaining({ headers: { Authorization: 'Bearer tok' } }));
     const refused = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'The end date must not be before the start date', code: 'dates_reversed' }), { status: 400 }));
     await expect(loadAssetSchedule('tok', 'ent', '2026-12-31', '2026-01-01', refused)).rejects.toMatchObject({ code: 'dates_reversed' });
+  });
+});
+
+describe('where an asset is', () => {
+  const now: AssetPlacement = {
+    id: 'p1', effectiveDate: '2026-11-01', note: null, createdAt: '', createdBy: 'Smoke',
+    branch: { id: 'b1', name: 'Beirut', nameAr: 'بيروت', code: null }, department: { id: 'd1', name: 'Operations', nameAr: null, code: 'OPS' },
+    costCenter: null, custodian: { id: 'e1', number: 'E-1', name: 'Rana Haddad' },
+  };
+
+  it('starts a move from where the asset is, and names what stops it', () => {
+    const form = placementForm(now, '2026-12-01');
+    expect(form).toEqual({ effectiveDate: '2026-12-01', branchId: 'b1', departmentId: 'd1', costCenterId: '', custodianId: 'e1', note: '' });
+    expect(placementProblem(form, now)).toBe('unchanged');
+    expect(placementProblem({ ...form, branchId: 'b2' }, now)).toBeNull();
+    expect(placementProblem({ ...form, branchId: 'b2', effectiveDate: '2026-11-01' }, now)).toBe('afterLast');
+    expect(placementProblem({ ...form, effectiveDate: '' }, now)).toBe('date');
+    expect(placementProblem(placementForm(null, '2026-12-01'), null)).toBe('unchanged');
+    expect(placementRequest({ ...form, custodianId: '', note: ' Moved ' })).toEqual({
+      effectiveDate: '2026-12-01', branchId: 'b1', departmentId: 'd1', costCenterId: null, custodianId: null, note: 'Moved',
+    });
+  });
+
+  it('describes the placement in the reader’s language', () => {
+    expect(placementParts(now, 'en')).toEqual({ where: ['Beirut', 'OPS Operations'], custodian: 'Rana Haddad' });
+    expect(placementParts(now, 'ar').where[0]).toBe('بيروت');
+    expect(placementParts(null, 'en')).toEqual({ where: [], custodian: null });
+  });
+
+  it('posts the move', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ placements: [now] }), { status: 201 }));
+    expect(await moveAsset('tok', 'ent', 'a1', placementRequest(placementForm(now, '2026-12-01')), fetcher as unknown as typeof fetch)).toEqual([now]);
+    const [url, init] = (fetcher.mock.calls as unknown as Array<[string, NonNullable<Parameters<typeof fetch>[1]>]>)[0]!;
+    expect([url, init.method]).toEqual(['/api/v1/entities/ent/assets/a1/placements', 'POST']);
   });
 });

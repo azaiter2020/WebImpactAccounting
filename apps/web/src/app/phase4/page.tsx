@@ -4,6 +4,7 @@ import { Building, CircleDollarSign, Package, Plus, Receipt, Users } from 'lucid
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
+import { AssetPlacementPanel } from '../../components/AssetPlacement';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
@@ -19,7 +20,7 @@ import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { formatAmount, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
-import { listCategories, loadAssetReconciliation, type AssetCategory, type AssetReconciliation } from '../../lib/assets';
+import { listCategories, loadAssetReconciliation, placementParts, type AssetCategory, type AssetPlacement, type AssetReconciliation } from '../../lib/assets';
 import { accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   listEmployees, listRuns, loadPayrollAccounts, loadPayrollReconciliation,
@@ -307,6 +308,8 @@ export default function PhaseFourPage() {
                       </>
                     ) : null}
                   </dl>
+                  <AssetPlacementPanel key={viewedAsset.id} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'}
+                    canMove={can(access, 'moveAsset')} canReadEmployees={mayReadPayroll} onMoved={() => void loadData()} />
                   <ImpairmentsList token={token} entityId={entityId} assetId={viewedAsset.id} version={text(viewedAsset['accumulated_impairment'])} />
                   <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
                     canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
@@ -333,7 +336,14 @@ export default function PhaseFourPage() {
                         return (
                           <tr key={a.id} className={viewing === a.id ? 'selected' : undefined}>
                             <td><span className="account-code">{text(a['asset_number'])}</span></td>
-                            <td><strong className="cell-title">{text(a.name)}</strong></td>
+                            <td>
+                              <strong className="cell-title">{text(a.name)}</strong>
+                              {(() => {
+                                const at = placementParts(a['placement'] as AssetPlacement | null, locale);
+                                const line = [...at.where, ...(at.custodian ? [at.custodian] : [])].join(' · ');
+                                return line ? <><br /><span className="muted">{line}</span></> : null;
+                              })()}
+                            </td>
                             <td className="date-range">{text(a['acquisition_date']).slice(0, 10)}</td>
                             <td className="number">{amount(a['acquisition_cost'])}</td>
                             <td className="number">{amount(a['accumulated_depreciation'])}</td>
