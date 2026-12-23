@@ -137,6 +137,13 @@ describe('notifications in the reader\'s language', () => {
     expect(notificationLink(waiting)).toMatchObject({ href: '/journals?id=11111111-1111-4111-a111-111111111111', key: 'notif.link.journal' });
     expect(notificationText(n('journal_auto_reversal_waiting', {}), tr('en')).body).toBe('Stored body');
   });
+  it('words an expense claim sent back, and leads to the claim', () => {
+    const back = n('expense_claim_sent_back', { claimId: '11111111-1111-4111-a111-111111111111', number: 'EC-000001', employee: 'Rana Haddad', reason: 'Attach the receipt' });
+    expect(notificationText(back, tr('en'))).toEqual({ title: 'Expense claim EC-000001 was sent back', body: 'Rana Haddad’s claim: Attach the receipt' });
+    expect(notificationText(back, tr('ar')).title).toContain('EC-000001');
+    expect(notificationLink(back)).toMatchObject({ href: '/ap/expense-claims?id=11111111-1111-4111-a111-111111111111', key: 'notif.link.expenseClaim' });
+    expect(notificationText(n('expense_claim_sent_back', {}), tr('en')).body).toBe('Stored body');
+  });
 
   it('words a paused recurring template with its refusal in the reader\'s language', () => {
     const paused = n('recurring_invoice_paused', { recurringInvoiceId: 'r', kind: 'ap', code: 'RENT', date: '2027-01-31', error: 'No period', errorCode: 'period_missing' });

@@ -3,7 +3,7 @@
  * balance in one currency on a date, then week by week what open customer invoices bring in and
  * open supplier invoices (or draft payment runs, on their date) take out, with the running balance.
  * Recurring invoices count too: drafts made and those active templates will make within the weeks shown;
- * in the company's currency, the net pay of payroll runs not yet paid, on the payroll date.
+ * in the company's currency, the net pay of payroll runs not yet paid, on the payroll date, and expense claims not paid back.
  */
 import { readApiError } from './api-error';
 import { scaledAmount } from './amounts';
@@ -16,6 +16,8 @@ export type ForecastBucket = {
   recurringReceipts?: string; recurringPayments?: string;
   /** Of the payments, net pay of payroll runs not yet paid (company currency). */
   payroll?: string;
+  /** Of the payments, expense claims submitted or approved and not paid back yet (company currency). */
+  claims?: string;
   receiptCount: number; paymentCount: number;
 };
 

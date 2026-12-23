@@ -98,6 +98,7 @@ const KIND_LABELS: Record<string, string> = {
   recurring_journal_paused: 'Recurring journal',
   recurring_invoice_paused: 'Recurring invoice',
   journal_auto_reversal_waiting: 'Journal reversal',
+  expense_claim_sent_back: 'Expense claim',
 };
 
 /** The kind's name, in the reader's language when `t` is given and the catalogue has it. */
@@ -118,6 +119,10 @@ export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href
   const journalId = n.data['journalId'];
   if (n.kind === 'journal_auto_reversal_waiting' && typeof journalId === 'string' && /^[0-9a-f-]{36}$/i.test(journalId)) {
     return { href: `/journals?id=${journalId}`, label: 'Open journal', key: 'notif.link.journal' };
+  }
+  const claimId = n.data['claimId'];
+  if (n.kind === 'expense_claim_sent_back' && typeof claimId === 'string' && /^[0-9a-f-]{36}$/i.test(claimId)) {
+    return { href: `/ap/expense-claims?id=${claimId}`, label: 'Open expense claim', key: 'notif.link.expenseClaim' };
   }
   const invoiceTemplateId = n.data['recurringInvoiceId'];
   if (n.kind === 'recurring_invoice_paused' && typeof invoiceTemplateId === 'string' && /^[0-9a-f-]{36}$/i.test(invoiceTemplateId)) {
@@ -187,6 +192,10 @@ export function notificationText(n: Pick<Notification, 'kind' | 'data' | 'title'
         : status === 'REJECTED' ? t('notif.decision.rejected', { period, who: text(d['resolvedBy']) ? d['resolvedBy'] : t('notif.someone'), note })
           : t('notif.decision.cancelled', { period, note }),
     };
+  }
+  if (n.kind === 'expense_claim_sent_back') {
+    if (!text(d['number']) || !text(d['reason'])) return stored;
+    return { title: t('notif.claimSentBack.title', { number: d['number'] }), body: t('notif.claimSentBack.body', { employee: text(d['employee']) ? d['employee'] : '—', reason: d['reason'] }) };
   }
   if (n.kind === 'journal_auto_reversal_waiting') {
     if (!text(d['number']) || !text(d['date']) || !text(d['error'])) return stored;

@@ -119,6 +119,7 @@ export function CashForecastScreen() {
                           {money(b.payments)}{b.paymentCount > 0 && <span className="muted"> ({b.paymentCount})</span>}
                           {hasRecurring(b.recurringPayments) && <div className="muted cell-note">{t('cf.ofRecurring', { amount: formatAmount(b.recurringPayments!) })}</div>}
                           {hasRecurring(b.payroll) && <div className="muted cell-note">{t('cf.ofPayroll', { amount: formatAmount(b.payroll!) })}</div>}
+                          {hasRecurring(b.claims) && <div className="muted cell-note">{t('cf.ofClaims', { amount: formatAmount(b.claims!) })}</div>}
                         </td>
                         <td className="number">{money(b.paymentRuns)}</td>
                         <td className="number">{money(b.net)}</td>

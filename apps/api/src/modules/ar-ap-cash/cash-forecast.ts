@@ -24,7 +24,8 @@ import { invoiceTotals, type InvoiceLine } from './invoice-drafts.js';
  * In the company's own currency, payroll too: the net pay of submitted or
  * posted payroll runs not yet paid, on the payroll date. What payroll owes the
  * authorities (deductions withheld, employer contributions) is given as a total
- * but not placed in a week: when it is due is for the tax reviewer (PD-007). No orders.
+ * but not placed in a week: when it is due is for the tax reviewer (PD-007). And employee expense
+ * claims submitted or approved and not yet paid back, on the claim's date (most are due now). No orders.
  */
 
 /** At most this many future invoices are projected from one template (a weekly horizon of 52 weeks needs 13 quarterly or 12 monthly). */
@@ -49,6 +50,8 @@ const Bucket = z.object({
   recurringReceipts: z.string(), recurringPayments: z.string(),
   /** Of the payments, net pay of payroll runs not yet paid. */
   payroll: z.string(),
+  /** Of the payments, employee expense claims submitted or approved and not yet paid back. */
+  claims: z.string(),
   net: z.string(), closing: z.string(),
   receiptCount: z.number().int(), paymentCount: z.number().int(),
 });
@@ -68,7 +71,7 @@ const ForecastSchema = z.object({
   payrollOwed: z.object({ deductions: z.string(), contributions: z.string() }).nullable(),
 });
 
-export type ForecastItem = { date: string; amount: string; direction: 'in' | 'out'; run?: boolean; recurring?: boolean; payroll?: boolean };
+export type ForecastItem = { date: string; amount: string; direction: 'in' | 'out'; run?: boolean; recurring?: boolean; payroll?: boolean; claim?: boolean };
 
 export type RecurringTemplate = {
   kind: 'AR' | 'AP'; frequency: Frequency; day_of_month: number; due_days: number; next_date: string | null; end_date: string | null;
@@ -113,6 +116,7 @@ export function forecastBuckets(opening: string, asOf: string, weeks: number, it
       recurringReceipts: Money.toString(sum(own.filter((i) => i.recurring && i.direction === 'in'))),
       recurringPayments: Money.toString(sum(own.filter((i) => i.recurring && i.direction === 'out'))),
       payroll: Money.toString(sum(own.filter((i) => i.payroll))),
+      claims: Money.toString(sum(own.filter((i) => i.claim))),
       net: Money.toString(net), closing: Money.toString(running),
       receiptCount: own.filter((i) => i.direction === 'in').length, paymentCount: own.filter((i) => i.direction === 'out').length,
     };
@@ -201,6 +205,11 @@ export async function cashForecastRoutes(app: FastifyInstance) {
       items.push(...(await fastify.pg.query(
         `SELECT payroll_date::text AS date, net_total::text AS amount, 'out' AS direction, true AS payroll
          FROM payroll_run WHERE legal_entity_id = $1 AND status IN ('SUBMITTED', 'POSTED') AND paid_date IS NULL AND net_total > 0`,
+        [entityId]
+      )).rows as ForecastItem[]);
+      items.push(...(await fastify.pg.query(
+        `SELECT claim_date::text AS date, total::text AS amount, 'out' AS direction, true AS claim
+         FROM expense_claim WHERE legal_entity_id = $1 AND status IN ('SUBMITTED', 'APPROVED')`,
         [entityId]
       )).rows as ForecastItem[]);
       const owed = (await fastify.pg.query(

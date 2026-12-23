@@ -12,6 +12,9 @@
  * Reimbursing an approved claim is a cash_transaction of type CLAIM_PAYMENT out of a cash or bank
  * account in the company's currency: DR claims payable (the employee), CR cash. The account's
  * activity and its bank reconciliation see it like any other movement.
+ *
+ * A claim sent back tells whoever prepared and submitted it (kind expense_claim_sent_back); the
+ * notice goes once the claim is submitted again or cancelled.
  * Registered inside arApCashRoutes, so its authentication hook applies.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -25,6 +28,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { notify, withdraw } from '../notifications/notify.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 
 export const CLAIM_CREATE = 'ap.claim.create';
@@ -309,7 +313,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
   /** Moves a claim on from the statuses given, or answers why it can't. */
   async function move(
     request: FastifyRequest, reply: FastifyReply, from: string[], notFrom: ReturnType<typeof refusal>,
-    set: string, extra: unknown[] = []
+    set: string, extra: unknown[] = [], after?: (claim: NonNullable<Awaited<ReturnType<typeof readOne>>>['row']) => Promise<void>
   ) {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = parseRequest(VersionSchema.passthrough(), request.body);
@@ -321,22 +325,31 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       [id, body.expectedVersion, from, who(request).userId, ...extra]
     );
     if (saved.rows.length === 0) return reply.code(409).send(changed);
+    if (after) await after(found.row);
     return answer(reply, entityId, id);
   }
 
+  const sentBackKey = (id: string) => `expense-claim-sent-back:${id}`;
+
   fastify.post('/entities/:entityId/expense-claims/:id/submit', { preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) =>
     move(request, reply, ['DRAFT', 'REJECTED'], refusal('expense_claim_not_editable', 'Only a draft or sent-back claim can be submitted'),
-      `status = 'SUBMITTED', submitted_by = $4, submitted_at = now()`));
+      `status = 'SUBMITTED', submitted_by = $4, submitted_at = now()`, [], (c) => withdraw(db, sentBackKey(c.id))));
 
   fastify.post('/entities/:entityId/expense-claims/:id/reject', { preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
     const { reason } = parseRequest(RejectSchema, request.body);
     return move(request, reply, ['SUBMITTED'], refusal('expense_claim_not_submitted', 'Only a submitted claim can be approved or sent back'),
-      `status = 'REJECTED', rejected_by = $4, rejected_at = now(), rejection_reason = $5`, [reason]);
+      `status = 'REJECTED', rejected_by = $4, rejected_at = now(), rejection_reason = $5`, [reason], (c) => notify(db, {
+        tenantId: who(request).tenantId, entityId: (request.params as { entityId: string }).entityId,
+        userIds: [...new Set([c.created_by, c.submitted_by].filter((u): u is string => Boolean(u)))],
+        kind: 'expense_claim_sent_back', title: `Expense claim ${c.claim_number} was sent back`, body: reason,
+        data: { claimId: c.id, number: c.claim_number, employee: `${c.first_name} ${c.last_name}`, reason },
+        dedupeKey: sentBackKey(c.id),
+      }));
   });
 
   fastify.post('/entities/:entityId/expense-claims/:id/cancel', { preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) =>
     move(request, reply, ['DRAFT', 'REJECTED'], refusal('expense_claim_not_cancellable', 'Only a draft or sent-back claim can be cancelled'),
-      `status = 'CANCELLED', cancelled_by = $4, cancelled_at = now()`));
+      `status = 'CANCELLED', cancelled_by = $4, cancelled_at = now()`, [], (c) => withdraw(db, sentBackKey(c.id))));
 
   /** Approves a claim someone else prepared, changed and submitted, posting it on the claim's date. */
   fastify.post('/entities/:entityId/expense-claims/:id/approve', { preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {

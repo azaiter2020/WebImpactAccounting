@@ -9,7 +9,8 @@ import { reconcileGrni } from '../ar-ap-cash/goods-receipt-matching.js';
  * recognised: a cut-off question). Accruals of services, rent and the like
  * are the accountant's to judge; nothing here is refused. Also what the system itself releases or
  * undoes by the period's end and has not: prepayment / deferred income months due but not posted (or
- * schedules not approved yet), and accruals whose automatic reversal is due but waiting.
+ * schedules not approved yet), and accruals whose automatic reversal is due but waiting. And employee
+ * expense claims dated by the period end not yet approved (their expenses are not in the books yet).
  */
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -34,10 +35,13 @@ export type AccrualFacts = {
   /** Posted journals due to reverse themselves by the period end whose reversal is not posted. */
   reversalsWaiting: number;
   reversalJournals: string[];
+  /** Expense claims dated by the period end still draft, submitted or sent back, and what they total. */
+  claimsNotPosted: number;
+  claimsNotPostedValue: string;
 };
 
 export async function accrualFacts(db: Queryable, entityId: string, endDate: string): Promise<AccrualFacts> {
-  const [grni, delivered, amortization, awaiting, reversals] = await Promise.all([
+  const [grni, delivered, amortization, awaiting, reversals, claims] = await Promise.all([
     reconcileGrni(db, entityId, endDate),
     db.query(
       `WITH lines AS (
@@ -75,7 +79,13 @@ export async function accrualFacts(db: Queryable, entityId: string, endDate: str
        ORDER BY j.reverse_on, j.journal_number`,
       [entityId, endDate]
     ),
+    db.query(
+      `SELECT count(*)::int AS n, COALESCE(SUM(total), 0)::text AS value FROM expense_claim
+       WHERE legal_entity_id = $1 AND status IN ('DRAFT', 'SUBMITTED', 'REJECTED') AND claim_date <= $2::date`,
+      [entityId, endDate]
+    ),
   ]);
+  const claimed = claims.rows[0] as { n: number; value: string };
   const rows = delivered.rows as Array<{ order_number: string; value: string }>;
   const orders = [...new Set(rows.map((r) => r.order_number))];
   const due = amortization.rows as Array<{ code: string; due: number }>;
@@ -92,5 +102,7 @@ export async function accrualFacts(db: Queryable, entityId: string, endDate: str
     amortizationAwaitingApproval: (awaiting.rows[0] as { n: number }).n,
     reversalsWaiting: waiting.length,
     reversalJournals: waiting.slice(0, ORDERS_LISTED),
+    claimsNotPosted: claimed.n,
+    claimsNotPostedValue: Money.toString(claimed.value),
   };
 }

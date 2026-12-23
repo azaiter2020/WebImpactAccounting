@@ -120,6 +120,7 @@ const StepSchema = z.object({
     deliveredNotInvoiced: z.number(), deliveredValue: z.string(), deliveredOrders: z.array(z.string()), deliveredOrderCount: z.number(),
     amortizationMonthsDue: z.number(), amortizationSchedules: z.array(z.string()), amortizationAwaitingApproval: z.number(),
     reversalsWaiting: z.number(), reversalJournals: z.array(z.string()),
+    claimsNotPosted: z.number(), claimsNotPostedValue: z.string(),
   }).optional(),
   /** Tax review only: tax on the period's posted invoices, the tax accounts, recorded tax transactions. */
   tax: z.object({

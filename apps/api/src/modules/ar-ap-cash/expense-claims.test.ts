@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { claimTotal } from './expense-claims.js';
+import { accrualFacts } from '../organization/close-accruals.js';
 
 describe('a claim total', () => {
   it('adds the lines at storage precision', () => {
@@ -132,6 +133,9 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     const sentBack = await call(app, 'POST', `${base()}/${id}/reject`, { token: bob, body: { expectedVersion: 2, reason: 'Attach the taxi receipt' } });
     expect(sentBack.body).toMatchObject({ status: 'REJECTED', rejectionReason: 'Attach the taxi receipt', version: 3 });
     expect(await inbox(bob, id)).toEqual([]);
+    // Its preparer hears why, until it goes in again.
+    const notice = () => data.owner.query(`SELECT user_id, kind, data FROM notification WHERE dedupe_key = $1`, [`expense-claim-sent-back:${id}`]).then((q) => q.rows);
+    expect(await notice()).toMatchObject([{ kind: 'expense_claim_sent_back', data: { number: 'EC-000001', employee: 'Rana Haddad', reason: 'Attach the taxi receipt' } }]);
     const edited = await call(app, 'PUT', `${base()}/${id}`, {
       token: alice, body: { ...claim(), lines: [{ expenseDate: '2026-12-05', accountId: acc.travel, description: 'Taxi', amount: '40.5', projectId: project }], expectedVersion: 3 },
     });
@@ -139,6 +143,7 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     expect(edited.body).toMatchObject({ total: '40.5000', status: 'REJECTED', version: 4 });
     expect((await call(app, 'PUT', `${base()}/${id}`, { token: alice, body: { ...claim(), expectedVersion: 3 } })).body.code).toBe('expense_claim_changed');
     expect((await call(app, 'POST', `${base()}/${id}/submit`, { token: alice, body: { expectedVersion: 4 } })).body.status).toBe('SUBMITTED');
+    expect(await notice()).toEqual([]);
 
     // The database holds segregation of duties too.
     await expect(data.owner.query(`UPDATE expense_claim SET approved_by = created_by WHERE id = $1`, [id])).rejects.toThrow(/expense_claim_approver/);
@@ -188,6 +193,10 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     });
     expect([reused.status, reused.body.code]).toEqual([409, 'claim_payment_number_used']);
 
+    // Approved and not yet paid back: EC-000001 (40.50) and this one (65.50), expected now in the cash forecast.
+    const forecast = (await call(app, 'GET', `/entities/${T.entityId}/reports/cash-forecast?asOf=2026-12-20&weeks=2`, { token: alice })).body;
+    expect(forecast.buckets[0]).toMatchObject({ kind: 'overdue', claims: '106.0000', payments: '106.0000' });
+
     const activity = await call(app, 'GET', `/entities/${T.entityId}/cash-accounts/${bank}/activity`, { token: alice });
     expect(activity.body.entries).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: 'claim_out', number: 'EC-PAY-1', paymentMethod: 'CLAIM', partyName: 'Rana Haddad' }),
@@ -209,6 +218,9 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
 
   it('can be cancelled while a draft', async () => {
     const draft = (await call(app, 'POST', base(), { token: alice, body: claim() })).body;
+    // Its expenses are not in the books yet: the close checklist says so for a period it falls in, not before.
+    expect(await accrualFacts(data.owner, T.entityId, '2026-12-31')).toMatchObject({ claimsNotPosted: 1, claimsNotPostedValue: '65.5000' });
+    expect(await accrualFacts(data.owner, T.entityId, '2026-11-30')).toMatchObject({ claimsNotPosted: 0, claimsNotPostedValue: '0.0000' });
     const cancelled = await call(app, 'POST', `${base()}/${draft.id}/cancel`, { token: alice, body: { expectedVersion: 1 } });
     expect(cancelled.body).toMatchObject({ status: 'CANCELLED', cancelledBy: { id: expect.any(String) } });
     expect((await call(app, 'POST', `${base()}/${draft.id}/submit`, { token: alice, body: { expectedVersion: 2 } })).body.code).toBe('expense_claim_not_editable');

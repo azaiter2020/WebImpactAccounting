@@ -221,6 +221,12 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                           {' '}<Link href="/journals">{t('chk.acc.journals')}</Link>
                         </li>
                       )}
+                      {(acc.claimsNotPosted ?? 0) > 0 && (
+                        <li className="fact-open">
+                          {t('chk.acc.claimsNotPosted', { count: acc.claimsNotPosted ?? 0, value: formatAmount(acc.claimsNotPostedValue ?? '0') })}{' '}
+                          <Link href="/ap/expense-claims">{t('chk.acc.claims')}</Link>
+                        </li>
+                      )}
                       <li className="muted">{t('chk.acc.judge')}</li>
                     </ul>
                   );
