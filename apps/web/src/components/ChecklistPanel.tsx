@@ -203,6 +203,24 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                           {' '}<Link href="/ar/orders">{t('chk.acc.orders')}</Link>
                         </li>
                       )}
+                      {(acc.amortizationMonthsDue ?? 0) > 0 && (
+                        <li className="fact-open">
+                          {t('chk.acc.amortizationDue', { count: acc.amortizationMonthsDue ?? 0 })} <bdi>{(acc.amortizationSchedules ?? []).join(', ')}</bdi>
+                          {' '}<Link href="/journals/prepayments">{t('chk.acc.schedules')}</Link>
+                        </li>
+                      )}
+                      {(acc.amortizationAwaitingApproval ?? 0) > 0 && (
+                        <li className="fact-open">
+                          {t('chk.acc.amortizationAwaiting', { count: acc.amortizationAwaitingApproval ?? 0 })}{' '}
+                          <Link href="/journals/prepayments">{t('chk.acc.schedules')}</Link>
+                        </li>
+                      )}
+                      {(acc.reversalsWaiting ?? 0) > 0 && (
+                        <li className="fact-open">
+                          {t('chk.acc.reversalsWaiting', { count: acc.reversalsWaiting ?? 0 })} <bdi>{(acc.reversalJournals ?? []).join(', ')}</bdi>
+                          {' '}<Link href="/journals">{t('chk.acc.journals')}</Link>
+                        </li>
+                      )}
                       <li className="muted">{t('chk.acc.judge')}</li>
                     </ul>
                   );

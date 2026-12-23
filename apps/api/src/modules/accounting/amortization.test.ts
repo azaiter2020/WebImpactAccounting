@@ -156,6 +156,9 @@ describe.skipIf(!integrationEnabled)('prepayment and deferred income schedules',
     const id = created.body.id as string;
     expect((await call(app, 'POST', `${base()}/${id}/approve`, { token: bob, body: { expectedVersion: 1 } })).status).toBe(200);
     const closed = await runDueAmortization(app, { today: '2026-12-31', tenantId: T.tenantId });
+    // November's close checklist shows its month not posted.
+    const accruals = (await call(app, 'GET', `/periods/${november}/checklist`, { token: alice })).body.steps.find((s: { code: string }) => s.code === 'ACCRUALS').accruals;
+    expect(accruals).toMatchObject({ amortizationMonthsDue: 1, amortizationSchedules: ['SUB-26'], amortizationAwaitingApproval: 0 });
     expect(closed.find((r) => r.scheduleId === id)).toMatchObject({ posted: 0, problem: 'amortization_period_not_open' });
 
     await data.owner.query(`UPDATE period SET state = 'OPEN' WHERE id = $1`, [november]);

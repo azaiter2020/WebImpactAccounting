@@ -102,6 +102,9 @@ describe.skipIf(!integrationEnabled)('journals that reverse themselves', () => {
       `SELECT data FROM notification WHERE user_id = $1 AND kind = 'journal_auto_reversal_waiting' AND dedupe_key = $2`, [aliceId, `journal-auto-reversal:${id}`]
     );
     expect(told.rows[0]?.data).toMatchObject({ journalId: id, date: '2026-12-01', errorCode: 'auto_reversal_period_not_open' });
+    // December's close checklist says it is still to be reversed.
+    const accruals = (await call(app, 'GET', `/periods/${T.periodId}/checklist`, { token: alice })).body.steps.find((s: { code: string }) => s.code === 'ACCRUALS').accruals;
+    expect(accruals.reversalJournals).toContain(before.journalNumber);
 
     await data.owner.query(`UPDATE period SET state = 'OPEN' WHERE id = $1`, [T.periodId]);
     const done = await run('2026-12-05');

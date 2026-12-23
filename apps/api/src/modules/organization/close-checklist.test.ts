@@ -390,6 +390,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     const step = async () => (await checklist()).body.steps[5];
     expect((await step()).accruals).toEqual({
       receivedNotInvoiced: 0, receivedValue: '0.0000', deliveredNotInvoiced: 0, deliveredValue: '0.0000', deliveredOrders: [], deliveredOrderCount: 0,
+      amortizationMonthsDue: 0, amortizationSchedules: [], amortizationAwaitingApproval: 0, reversalsWaiting: 0, reversalJournals: [],
     });
     const customer = (await data.owner.query(`SELECT id FROM customer WHERE legal_entity_id = $1 AND code = 'SL-C'`, [T.entityId])).rows[0].id;
     const item = (await data.owner.query(`SELECT id FROM item WHERE legal_entity_id = $1 AND code = 'CL-A'`, [T.entityId])).rows[0].id;

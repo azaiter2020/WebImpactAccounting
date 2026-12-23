@@ -255,6 +255,9 @@ export type ChecklistStep = {
   accruals?: {
     receivedNotInvoiced: number; receivedValue: string;
     deliveredNotInvoiced: number; deliveredValue: string; deliveredOrders: string[]; deliveredOrderCount: number;
+    /** Prepayment months due and not posted, schedules awaiting approval, and accruals whose reversal waits (older replies leave them out). */
+    amortizationMonthsDue?: number; amortizationSchedules?: string[]; amortizationAwaitingApproval?: number;
+    reversalsWaiting?: number; reversalJournals?: string[];
   };
   /** Tax review only: tax on the period's posted invoices, the tax accounts, recorded tax transactions. */
   tax?: {
