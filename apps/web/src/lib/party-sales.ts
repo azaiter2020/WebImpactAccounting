@@ -7,7 +7,7 @@
  * cost of goods delivered (stock out to customers less their returns) and so the gross margin.
  */
 import { readApiError } from './api-error';
-import { parseAmount, subtractAmounts } from './amounts';
+import { parseAmount, subtractAmounts, sumAmounts } from './amounts';
 import type { Kind } from './ar-ap';
 import { toCsv } from './reports';
 
@@ -142,6 +142,51 @@ export const hasCategory = (report: ItemSales): boolean => report.rows.some((r) 
 /** A category's name in the language: 'GLASS Glassware'. */
 export const categoryText = (category: ItemSalesRow['category'], arabic = false): string =>
   category ? `${category.code} ${arabic && category.nameAr ? category.nameAr : category.name}` : '';
+
+/** One category's items summed: code null holds the items in no category (and lines naming no item). */
+export type CategorySalesRow = {
+  code: string | null; name: string | null; nameAr: string | null; items: number;
+  invoiced: string; credited: string; net: string; previousNet: string; cost?: string | null;
+};
+
+const four = (value: string) => { const [whole, part = ''] = value.split('.'); return `${whole}.${part.padEnd(4, '0')}`; };
+
+/** -1, 0 or 1 as amount x is below, at or above y. */
+const bigger = (x: string, y: string) => { const d = (signed(x) ?? BigInt(0)) - (signed(y) ?? BigInt(0)); return d > BigInt(0) ? 1 : d < BigInt(0) ? -1 : 0; };
+
+/** The by-item report summed by each item's category, biggest net first, those in no category last. */
+export function byCategory(report: ItemSales): CategorySalesRow[] {
+  const costed = hasCost(report);
+  const groups = new Map<string, ItemSalesRow[]>();
+  for (const r of report.rows) {
+    const key = r.category?.code ?? '';
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const total = (rows: ItemSalesRow[], pick: (r: ItemSalesRow) => string | null | undefined) => four(sumAmounts(rows.map((r) => pick(r) ?? '0')));
+  return [...groups.entries()].map(([code, rows]): CategorySalesRow => ({
+    code: code || null, name: rows[0]!.category?.name ?? null, nameAr: rows[0]!.category?.nameAr ?? null,
+    items: rows.filter((r) => r.itemId !== null).length,
+    invoiced: total(rows, (r) => r.invoiced), credited: total(rows, (r) => r.credited), net: total(rows, (r) => r.net),
+    previousNet: total(rows, (r) => r.previousNet), ...(costed ? { cost: total(rows, (r) => r.cost) } : {}),
+  })).sort((a, b) => (a.code === null ? 1 : 0) - (b.code === null ? 1 : 0) || bigger(b.net, a.net) || (a.code ?? '').localeCompare(b.code ?? ''));
+}
+
+export function categorySalesCsv(report: ItemSales, headings: {
+  code: string; category: string; noCategory: string; items: string; invoiced: string; credited: string; net: string; previous: string; totals: string;
+  cost?: string; margin?: string; marginPercent?: string;
+}, arabic = false): string {
+  const costed = hasCost(report);
+  const costs = (r: { net: string; cost?: string | null }) => (costed ? [r.cost ?? '0.0000', marginOf(r.net, r.cost), marginText(r.net, r.cost) ?? ''] : []);
+  return toCsv([
+    [headings.code, headings.category, headings.items, headings.invoiced, headings.credited, headings.net,
+      ...(costed ? [headings.cost ?? 'Cost', headings.margin ?? 'Margin', headings.marginPercent ?? 'Margin %'] : []), headings.previous],
+    ...byCategory(report).map((r) => [
+      asText(r.code ?? ''), asText(r.code === null ? headings.noCategory : (arabic && r.nameAr ? r.nameAr : r.name) ?? ''),
+      r.items, r.invoiced, r.credited, r.net, ...costs(r), r.previousNet,
+    ]),
+    ['', headings.totals, '', report.totals.invoiced, report.totals.credited, report.totals.net, ...costs(report.totals), report.totals.previousNet],
+  ]);
+}
 
 export function itemSalesCsv(report: ItemSales, headings: {
   code: string; item: string; category?: string; noItem: string; invoices: string; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previous: string; totals: string;

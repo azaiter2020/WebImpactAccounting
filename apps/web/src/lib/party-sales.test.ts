@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { changeText, getItemParties, getItemSales, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
+import { byCategory, categorySalesCsv, changeText, getItemParties, getItemSales, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
 
 const report: PartySales = {
   from: '2026-12-01', to: '2026-12-31', previousFrom: '2026-10-31', previousTo: '2026-11-30', currency: 'USD',
@@ -41,6 +41,30 @@ describe('sales and purchases by item', () => {
       ',Total,,,,75.0000,,10.0000,65.0000,7.0000',
     ]);
     expect(itemSalesCsv(grouped, headings, true).split('\r\n')[1]).toBe('JAR,مرطبان,GLASS زجاجيات,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000');
+  });
+
+  it('sums items by category, biggest first, those in no category last', () => {
+    const glass = { code: 'GLASS', name: 'Glassware', nameAr: 'زجاجيات' };
+    const row = (itemId: string | null, net: string, category: { code: string; name: string; nameAr: string | null } | null, cost?: string) => ({
+      itemId, code: itemId, name: itemId, nameAr: null, invoices: 1, quantity: '1.0000', invoiced: net, creditedQuantity: '0.0000', credited: '0.0000',
+      net, previousNet: '1.0000', category, ...(cost ? { cost } : {}),
+    });
+    const report: ItemSales = { ...byItem, rows: [
+      row('A', '5.0000', null, '1.0000'), row('JAR', '60.0000', glass, '18.0000'), row('CUP', '12.5000', glass, '2.5000'),
+      row('BOX', '80.0000', { code: 'PACK', name: 'Packing', nameAr: null }, '0.0000'), row(null, '3.0000', null),
+    ], totals: { invoiced: '160.5000', credited: '0.0000', net: '160.5000', previousNet: '5.0000', cost: '22.0000' } };
+    expect(byCategory(report)).toEqual([
+      { code: 'PACK', name: 'Packing', nameAr: null, items: 1, invoiced: '80.0000', credited: '0.0000', net: '80.0000', previousNet: '1.0000', cost: '0.0000' },
+      { code: 'GLASS', name: 'Glassware', nameAr: 'زجاجيات', items: 2, invoiced: '72.5000', credited: '0.0000', net: '72.5000', previousNet: '2.0000', cost: '20.5000' },
+      { code: null, name: null, nameAr: null, items: 1, invoiced: '8.0000', credited: '0.0000', net: '8.0000', previousNet: '2.0000', cost: '1.0000' },
+    ]);
+    const headings = { code: 'Code', category: 'Category', noCategory: 'No category', items: 'Items', invoiced: 'Invoiced', credited: 'Credited', net: 'Net', previous: 'Before', totals: 'Total' };
+    expect(categorySalesCsv(report, headings, true).split('\r\n').slice(0, 4)).toEqual([
+      'Code,Category,Items,Invoiced,Credited,Net,Cost,Margin,Margin %,Before',
+      'PACK,Packing,1,80.0000,0.0000,80.0000,0.0000,80.0000,100%,1.0000',
+      'GLASS,زجاجيات,2,72.5000,0.0000,72.5000,20.5000,52.0000,72%,2.0000',
+      ',No category,1,8.0000,0.0000,8.0000,1.0000,7.0000,88%,2.0000',
+    ]);
   });
 
   it('gives the margin as net sales less cost, and as a whole percent of positive sales', () => {
