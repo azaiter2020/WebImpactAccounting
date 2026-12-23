@@ -18,12 +18,18 @@ const party = { id: 'c1', code: 'C1', name: 'Cedar Foods', name_ar: 'أغذية 
 describe('receiptDocument', () => {
   it('says how much, from whom, how, and which invoices it paid', () => {
     expect(receiptDocument(receipt(), seller, party)).toEqual({
-      number: 'RC-7', date: '2026-12-14', currency: 'USD', amount: '1,500.00', inWords: 'One thousand five hundred US dollars only', method: 'Cheque', reference: 'CHQ 0042', account: null,
+      number: 'RC-7', date: '2026-12-14', currency: 'USD', amount: '1,500.00', inWords: 'One thousand five hundred US dollars only', method: 'Cheque', reference: 'CHQ 0042', cheque: null, account: null,
       seller: { name: 'Integration Entity SAL', details: ['Tax number: 12345'] },
       party: { name: 'Cedar Foods', details: ['Tax number: 998'] },
       settles: [{ invoice: 'INV-1', amount: '1,000.00' }, { invoice: 'INV-2', amount: '500.00' }],
       onAccount: null,
     });
+  });
+
+  it('names the cheque: its number, bank and date', () => {
+    const cheque = { number: '100234', bank: 'Bank Audi', dueDate: '2027-01-15' };
+    expect(receiptDocument(receipt({ cheque }), seller, party).cheque).toBe('No. 100234, Bank Audi, dated 2027-01-15');
+    expect(receiptDocument(receipt({ cheque: { ...cheque, bank: null } }), seller, party, 'ar').cheque).toBe('رقم 100234، بتاريخ \u20662027-01-15\u2069'); // the date kept left-to-right
   });
 
   it('shows what was kept on account, in Arabic with the Arabic names', () => {

@@ -113,6 +113,8 @@ export type Settlement = {
   unapplied: string;
   paymentMethod: string;
   reference: string | null;
+  /** Paid by cheque: its number, bank and the date it is drawn for (older APIs leave it out). */
+  cheque?: { number: string; bank: string | null; dueDate: string | null } | null;
   /** The cash or bank account it went through; null for an old one not traceable to a single account (older APIs leave it out). */
   cashAccount?: { id: string; code: string; name: string; bankName: string | null } | null;
   exchangeRate: string | null;
@@ -623,6 +625,8 @@ export type SettlementForm = {
   rate: RateField;
   paymentMethod: string;
   reference: string;
+  /** By cheque: its number (needed), bank and the date it is drawn for ('' for none). */
+  chequeNumber?: string; chequeBank?: string; chequeDueDate?: string;
   /** Allocated amount per open invoice id (blank: none). */
   allocations: Record<string, string>;
 };
@@ -700,6 +704,7 @@ export function settlementFormProblem(
   const preview = settlementPreview(kind, form, open, cashAccount.currency, baseCurrency);
   if (preview.allocated > amount) return T(`arap.${kind}.overAllocated`);
   if (!form.paymentMethod.trim()) return T('arap.method');
+  if (form.paymentMethod === 'CHEQUE' && !(form.chequeNumber ?? '').trim()) return T('arap.chequeNumber');
   return rateProblem(form.rate, cashAccount.currency, baseCurrency, true, locale);
 }
 
@@ -717,6 +722,13 @@ export function settlementRequest(kind: Kind, form: SettlementForm, cashAccount:
     amount: amountString(parseAmount(form.amount)!),
     paymentMethod: form.paymentMethod,
     ...(form.reference.trim() ? { reference: form.reference.trim() } : {}),
+    ...(form.paymentMethod === 'CHEQUE' && (form.chequeNumber ?? '').trim() ? {
+      cheque: {
+        number: form.chequeNumber!.trim(),
+        ...((form.chequeBank ?? '').trim() ? { bank: form.chequeBank!.trim() } : {}),
+        ...(form.chequeDueDate ? { dueDate: form.chequeDueDate } : {}),
+      },
+    } : {}),
     cashAccountId: cashAccount.id,
     allocations,
     idempotencyKey,

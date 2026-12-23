@@ -5,6 +5,7 @@
  * lays it out; the browser prints it or saves it as a PDF.
  */
 import { amountInWords } from './amount-words';
+import { chequeText } from './cheques';
 import { readApiError } from './api-error';
 import { formatAmount, parseAmount } from './amounts';
 import { paymentMethodLabel, type InvoiceEmail, type Settlement } from './ar-ap';
@@ -22,6 +23,8 @@ export type ReceiptDocument = {
   inWords: string | null;
   method: string;
   reference: string | null;
+  /** Paid by cheque: "No. 100234, Bank Audi, dated 2027-01-15"; null otherwise. */
+  cheque: string | null;
   /** The cash or bank account the money went into or came out of, as "name (bank)"; null when not known. */
   account: string | null;
   seller: { name: string; details: string[] };
@@ -45,6 +48,7 @@ export function receiptDocument(receipt: Settlement, seller: PrintSeller, party:
     inWords: amountInWords(receipt.amount, receipt.currency, locale),
     method: paymentMethodLabel(receipt.paymentMethod, locale),
     reference: present(receipt.reference) ? receipt.reference : null,
+    cheque: receipt.cheque ? chequeText(receipt.cheque, (key, vars) => translate(locale, key, vars)) : null,
     account: receipt.cashAccount
       ? (present(receipt.cashAccount.bankName) && receipt.cashAccount.bankName !== receipt.cashAccount.name
         ? `${receipt.cashAccount.name} (${receipt.cashAccount.bankName})` : receipt.cashAccount.name)

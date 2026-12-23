@@ -57,6 +57,7 @@ type SettlementRow = {
   unapplied_amount: unknown; payment_method: string; reference: string | null; cash_account_id: string | null; cash_account_code?: string;
   cash_account_name?: string; cash_account_bank?: string | null; exchange_rate: unknown; realized_fx: unknown; journal_id: string | null;
   created_by: string; created_at: Date | string;
+  cheque_number?: string | null; cheque_bank?: string | null; cheque_due_date?: unknown;
   allocations?: Array<{ invoiceId: string; invoiceNumber: string; amount: unknown; realizedFx: unknown }> | null;
 };
 
@@ -102,6 +103,8 @@ function settlementOut(row: SettlementRow) {
     unapplied: text(row.unapplied_amount),
     paymentMethod: row.payment_method,
     reference: row.reference,
+    /** Paid by cheque: its number, bank and the date it is drawn for. */
+    cheque: row.cheque_number ? { number: row.cheque_number, bank: row.cheque_bank ?? null, dueDate: row.cheque_due_date ? day(row.cheque_due_date) : null } : null,
     /** The cash or bank account it went through (null: recorded before accounts were named, and not traceable to one). */
     cashAccount: row.cash_account_id
       ? { id: row.cash_account_id, code: row.cash_account_code, name: row.cash_account_name, bankName: row.cash_account_bank ?? null }

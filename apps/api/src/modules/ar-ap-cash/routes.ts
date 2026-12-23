@@ -12,6 +12,7 @@ import { partyStatementRoutes } from './party-statement.js';
 import { partyAgeingRoutes } from './party-ageing.js';
 import { partySalesRoutes } from './party-sales.js';
 import { itemPriceRoutes } from './item-prices.js';
+import { chequeRoutes } from './cheques.js';
 import { partyRoutes } from './parties.js';
 import { cashTransferRoutes } from './cash-transfers.js';
 import { bankReconciliationRoutes } from './bank-reconciliation.js';
@@ -84,6 +85,13 @@ async function cashLedgerProblem(db: { query: (text: string, params?: unknown[])
 
 const InvoiceParams = z.object({ entityId: z.string().uuid(), id: z.string().uuid() });
 
+/** A receipt or payment by cheque: its number, bank and the date it is drawn for (a post-dated cheque's later date). */
+const ChequeSchema = z.object({
+  number: z.string().trim().min(1).max(50),
+  bank: z.string().trim().max(100).optional(),
+  dueDate: dateSchema.optional(),
+});
+
 const ReceiptSchema = z.object({
   customerId: z.string().uuid(),
   receiptNumber: z.string().min(1).max(100),
@@ -94,6 +102,7 @@ const ReceiptSchema = z.object({
   paymentMethod: z.string().min(1).max(50),
   cashAccountId: z.string().uuid(),
   reference: z.string().max(255).optional(),
+  cheque: ChequeSchema.optional(),
   allocations: z.array(z.object({
     invoiceId: z.string().uuid(),
     amount: decimal('positive'),
@@ -111,6 +120,7 @@ const PaymentSchema = z.object({
   paymentMethod: z.string().min(1).max(50),
   cashAccountId: z.string().uuid(),
   reference: z.string().max(255).optional(),
+  cheque: ChequeSchema.optional(),
   allocations: z.array(z.object({
     invoiceId: z.string().uuid(),
     amount: decimal('positive'),
@@ -148,6 +158,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   await partyAgeingRoutes(fastify);
   await partySalesRoutes(fastify);
   await itemPriceRoutes(fastify);
+  await chequeRoutes(fastify);
   await cashTransferRoutes(fastify);
   await bankReconciliationRoutes(fastify);
   await creditNoteRoutes(fastify);
@@ -501,6 +512,9 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     const ar = kind === 'receipt';
     const body = parseRequest(ar ? ReceiptSchema : PaymentSchema, request.body) as z.infer<typeof ReceiptSchema> & z.infer<typeof PaymentSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
+    if (body.cheque && body.paymentMethod !== 'CHEQUE') {
+      return reply.code(400).send(refusal('cheque_needs_method', 'Cheque details go only with the cheque payment method', { method: body.paymentMethod }));
+    }
     const entityId: string = paramsOf(request).entityId;
     return refusing(reply, async () => {
       const party = await settlementParty(fastify, kind, entityId, ar ? body.customerId : body.supplierId);
@@ -513,6 +527,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
         amount: String(body.amount),
         paymentMethod: body.paymentMethod,
         reference: body.reference || null,
+        cheque: body.cheque ? { number: body.cheque.number, bank: body.cheque.bank || null, dueDate: body.cheque.dueDate ?? null } : null,
         allocations: (body.allocations || []).map((a: { invoiceId: string; amount: string }) => ({ invoiceId: a.invoiceId, amount: String(a.amount) })),
         idempotencyKey: body.idempotencyKey,
         rate: body,

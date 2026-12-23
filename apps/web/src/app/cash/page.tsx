@@ -11,6 +11,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { CashAccountsPanel } from '../../components/CashAccountsPanel';
 import { CashTransfersPanel } from '../../components/CashTransfersPanel';
+import { ChequesPanel } from '../../components/ChequesPanel';
 import { formatAmount } from '../../lib/amounts';
 import { describeSource } from '../../lib/journals';
 import { loadReconciliation, reconciliationState, today, type Reconciliation, type ReconciliationSide } from '../../lib/reconciliation';
@@ -78,6 +79,7 @@ export default function CashPage() {
         {r && <SideReport title={t('cash.ap')} side={r.ap} />}
         {entityId && <CashAccountsPanel version={moved} />}
         {entityId && <CashTransfersPanel changed={() => setMoved((n) => n + 1)} />}
+        {entityId && <ChequesPanel />}
       </main>
     </div>
   );

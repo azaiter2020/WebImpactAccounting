@@ -60,6 +60,8 @@ export interface SettlementInput {
   amount: string;
   paymentMethod: string;
   reference: string | null;
+  /** Paid by cheque: its number, bank and the date it is drawn for (null: not a cheque, or not recorded). */
+  cheque?: { number: string; bank: string | null; dueDate: string | null } | null;
   allocations: Array<{ invoiceId: string; amount: string }>;
   idempotencyKey: string;
   rate: GivenRate;
@@ -149,13 +151,15 @@ export async function recordSettlement(fastify: FastifyInstance, request: Fastif
   const header = await db.query(
     `INSERT INTO ${table} (
       tenant_id, legal_entity_id, ${partyColumn}, ${ar ? 'receipt_number, receipt_date' : 'payment_number, payment_date'}, currency,
-      amount, unapplied_amount, payment_method, reference, status, idempotency_key, created_by, exchange_rate, exchange_rate_id, cash_account_id
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13,$14,$15)
+      amount, unapplied_amount, payment_method, reference, status, idempotency_key, created_by, exchange_rate, exchange_rate_id, cash_account_id,
+      cheque_number, cheque_bank, cheque_due_date
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13,$14,$15,$16,$17,$18)
     RETURNING id, status`,
     [
       request.tenantContext!.tenantId, entityId, partyId, input.number, input.date, input.currency,
       Money.toString(amount), Money.toString(Money.sub(amount, allocationTotal)), input.paymentMethod, input.reference,
       input.idempotencyKey, request.tenantContext!.userId, docRate, rate.rateId, input.cashAccount.id,
+      input.cheque?.number ?? null, input.cheque?.bank ?? null, input.cheque?.dueDate ?? null,
     ]
   );
   const documentId = header.rows[0].id;

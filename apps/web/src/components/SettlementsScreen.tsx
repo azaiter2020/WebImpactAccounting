@@ -18,6 +18,7 @@ import {
   type CashAccount, type Invoice, type Kind, type Party, type Settlement, type SettlementForm,
 } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
+import { chequeText } from '../lib/cheques';
 import { receiptPrintHref } from '../lib/receipt-print';
 import { listEntities } from '../lib/session';
 import type { Translate } from '../lib/i18n';
@@ -205,6 +206,23 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                 <label htmlFor="set-ref">{tr('set.reference')}</label>
                 <input id="set-ref" maxLength={255} placeholder={tr('set.referencePlaceholder')} value={form.reference} onChange={(e) => edit({ reference: e.target.value })} />
               </div>
+              {form.paymentMethod === 'CHEQUE' && (
+                <>
+                  <div className="field">
+                    <label htmlFor="set-cheque-number">{tr('chq.number')}</label>
+                    <input id="set-cheque-number" required maxLength={50} value={form.chequeNumber ?? ''} onChange={(e) => edit({ chequeNumber: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="set-cheque-bank">{tr('chq.bank')}</label>
+                    <input id="set-cheque-bank" maxLength={100} value={form.chequeBank ?? ''} onChange={(e) => edit({ chequeBank: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="set-cheque-date">{tr('chq.dueDate')}</label>
+                    <input id="set-cheque-date" type="date" value={form.chequeDueDate ?? ''} onChange={(e) => edit({ chequeDueDate: e.target.value })} />
+                    <p className="muted">{tr('chq.dueDateHelp')}</p>
+                  </div>
+                </>
+              )}
 
               {form.partyId && currency && (
                 <div className="full-line">
@@ -282,6 +300,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               {selected.currency !== baseCurrency && selected.exchangeRate && (<><dt>{tr('set.rate')}</dt><dd>{selected.exchangeRate}</dd></>)}
               <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
               {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
+              {selected.cheque && (<><dt>{tr('chq.cheque')}</dt><dd><bdi>{chequeText(selected.cheque, tr)}</bdi></dd></>)}
               {selected.cashAccount && (<><dt>{tr(`set.${kind}.cashAccount`)}</dt><dd><span className="account-code">{selected.cashAccount.code}</span> {selected.cashAccount.name}</dd></>)}
               <dt>{tr('set.onAccount')}</dt><dd>{formatAmount(selected.unapplied)} {selected.currency}</dd>
               {Number(selected.realizedFx) !== 0 && (<><dt>{tr('set.realized')}</dt><dd>{gainOrLoss(selected.realizedFx, baseCurrency, tr)}</dd></>)}

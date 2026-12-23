@@ -209,6 +209,16 @@ describe('receipts and payments', () => {
     });
   });
 
+  it('needs a cheque number for a cheque, and sends the cheque only with that method', () => {
+    const form = { ...newSettlementForm('2026-12-20'), partyId: 'c1', number: 'R-1', cashAccountId: 'bank', amount: '100', rate: { ...noRate(), rate: '1.15' }, paymentMethod: 'CHEQUE' };
+    expect(settlementFormProblem('ar', form, open, eurBank, 'USD')).toBe('Enter the cheque number.');
+    const cheque = { ...form, chequeNumber: ' 100234 ', chequeBank: ' ', chequeDueDate: '2027-01-15' };
+    expect(settlementFormProblem('ar', cheque, open, eurBank, 'USD')).toBeNull();
+    expect(settlementRequest('ar', cheque, eurBank, 'USD', 'k')).toMatchObject({ cheque: { number: '100234', dueDate: '2027-01-15' } });
+    expect(settlementRequest('ar', cheque, eurBank, 'USD', 'k').cheque).not.toHaveProperty('bank');
+    expect(settlementRequest('ar', { ...cheque, paymentMethod: 'CASH' }, eurBank, 'USD', 'k')).not.toHaveProperty('cheque');
+  });
+
   it('lists and records them, and says when realized FX accounts are missing', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(reply(200, { payments: [{ id: 'p1' }], nextCursor: null }))
