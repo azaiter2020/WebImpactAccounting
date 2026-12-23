@@ -170,7 +170,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
   };
   const listSelect = (kind: Kind) => `
     SELECT p.id, p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, p.payment_term_days,
-           p.${SHAPE[kind].extra}, p.account_id, p.is_active, ${LOCKED_SQL(kind, 'p.id')} AS account_locked${kind === 'supplier' ? `,
+           p.${SHAPE[kind].extra}, p.account_id, p.is_active, ${LOCKED_SQL(kind, 'p.id')} AS account_locked${kind === 'customer' ? ', p.price_list_id' : ''}${kind === 'supplier' ? `,
            p.bank_name, p.bank_account_name, p.bank_account_number, p.iban, p.swift_bic, p.bank_details_changed_at,
            (SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email)
             FROM "user" u WHERE u.id = p.bank_details_changed_by) AS bank_details_changed_by_name` : ''}

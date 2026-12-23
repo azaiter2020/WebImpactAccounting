@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { OrderLinesEditor } from './OrderLinesEditor';
+import { usePriceLookup } from './usePriceLookup';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
 import { SessionNotice } from './SessionNotice';
@@ -19,6 +20,7 @@ import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import { listOrderItems, type OrderItem } from '../lib/orders';
 import { localToday } from '../lib/periods';
+import { fillEmptyPrices, priceMap, priceNote } from '../lib/price-lists';
 import { quotationPrintHref } from '../lib/quotation-print';
 import {
   acceptQuotation, decideQuotation, getQuotation, listQuotations, newQuotationForm, quotationActions, quotationEditForm, quotationFormProblem, quotationRequest,
@@ -80,6 +82,12 @@ export function QuotationsScreen() {
   const reset = () => { setSubmitted(false); setError(''); setNotice(''); };
   const problem = form ? quotationFormProblem(form, locale) : null;
   const edit = (change: Partial<QuotationForm>) => setForm((f) => (f ? { ...f, ...change } : f));
+  // The customer's price list: lines start at its prices (a price arriving late fills lines still without one).
+  const lookup = usePriceLookup(token, entityId, form ? { customerId: form.partyId, date: form.orderDate, currency: form.currency } : null, can(access, 'readPrices'));
+  useEffect(() => {
+    const prices = priceMap(lookup);
+    if (Object.keys(prices).length > 0) setForm((f) => (f ? { ...f, lines: fillEmptyPrices(f.lines, prices) } : f));
+  }, [lookup]);
 
   function chooseParty(partyId: string) {
     const party = parties.find((p) => p.id === partyId);
@@ -236,7 +244,8 @@ export function QuotationsScreen() {
                 <textarea id="quo-note" rows={2} maxLength={2000} value={form.note} onChange={(e) => edit({ note: e.target.value })} />
               </div>
               <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(lines) => edit({ lines })}
-                items={items} warehouses={warehouses} discounts />
+                items={items} warehouses={warehouses} discounts
+                listPrices={lookup ? priceMap(lookup) : undefined} priceNote={priceNote(lookup, locale)} />
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('quo.save')}</button>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { OrderLinesEditor } from './OrderLinesEditor';
+import { usePriceLookup } from './usePriceLookup';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
@@ -22,6 +23,7 @@ import {
   type Order, type OrderDetail, type OrderForm, type OrderItem,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
+import { fillEmptyPrices, priceMap, priceNote } from '../lib/price-lists';
 import { orderPrintHref } from '../lib/order-print';
 import { listEntities } from '../lib/session';
 
@@ -80,6 +82,12 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const problem = form ? orderFormProblem(form, kind, locale) : null;
   const totals = form ? orderFormTotals(form) : null;
   const edit = (change: Partial<OrderForm>) => setForm((f) => (f ? { ...f, ...change } : f));
+  // The customer's price list: lines start at its prices (a price arriving late fills lines still without one).
+  const lookup = usePriceLookup(token, entityId, kind === 'ar' && form ? { customerId: form.partyId, date: form.orderDate, currency: form.currency } : null, can(access, 'readPrices'));
+  useEffect(() => {
+    const prices = priceMap(lookup);
+    if (Object.keys(prices).length > 0) setForm((f) => (f ? { ...f, lines: fillEmptyPrices(f.lines, prices) } : f));
+  }, [lookup]);
 
   function chooseParty(partyId: string) {
     const party = parties.find((p) => p.id === partyId);
@@ -209,7 +217,8 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               </div>
 
               <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(next) => edit({ lines: next })}
-                items={items} warehouses={warehouses} discounts={discounts} />
+                items={items} warehouses={warehouses} discounts={discounts}
+                listPrices={lookup ? priceMap(lookup) : undefined} priceNote={priceNote(lookup, locale)} />
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('ord.save')}</button>

@@ -29,6 +29,8 @@ export const KIND_TEXT = {
 /** payment_term_days: days from invoice to due date; 0 (the default) means none were set. */
 export type Party = {
   id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean; payment_term_days?: number;
+  /** Customers: the sales price list they follow, if any. */
+  price_list_id?: string | null;
 };
 
 /** The party's payment terms in days, or null when none were set (0). */

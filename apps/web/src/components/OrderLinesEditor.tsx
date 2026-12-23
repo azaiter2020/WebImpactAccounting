@@ -5,15 +5,19 @@ import { useLocale } from './LocaleProvider';
 import { amountString, formatAmount } from '../lib/amounts';
 import type { Warehouse } from '../lib/inventory';
 import { emptyOrderLine, orderFormTotals, type OrderForm, type OrderItem, type OrderLineForm } from '../lib/orders';
+import { priceForItem } from '../lib/price-lists';
 
 /**
  * The lines of an order or quotation being entered: item, warehouse, quantity,
  * price, discount (when `discounts`), tax and line total, with add/remove and
- * the totals under them. Used inside a form with the `full-line` layout.
+ * the totals under them. Used inside a form with the `full-line` layout. With `listPrices`
+ * (the customer's price list), choosing an item fills its price unless one was typed;
+ * `priceNote` says where the prices come from.
  */
-export function OrderLinesEditor({ lines, currency, onChange, items, warehouses, discounts }: {
+export function OrderLinesEditor({ lines, currency, onChange, items, warehouses, discounts, listPrices, priceNote }: {
   lines: OrderLineForm[]; currency: string; onChange: (lines: OrderLineForm[]) => void;
   items: OrderItem[]; warehouses: Warehouse[]; discounts: boolean;
+  listPrices?: Record<string, string> | undefined; priceNote?: string | null | undefined;
 }) {
   const { t: tr } = useLocale();
   const totals = orderFormTotals({ lines } as OrderForm);
@@ -38,7 +42,7 @@ export function OrderLinesEditor({ lines, currency, onChange, items, warehouses,
               return (
                 <tr key={index}>
                   <td>
-                    <select aria-label={label(tr('ord.item'))} value={line.itemId} onChange={(e) => editLine(index, { itemId: e.target.value })}>
+                    <select aria-label={label(tr('ord.item'))} value={line.itemId} onChange={(e) => editLine(index, { itemId: e.target.value, ...(listPrices ? { unitPrice: priceForItem(line, e.target.value, listPrices) } : {}) })}>
                       <option value="">{tr('inv.choose')}</option>
                       {activeItems.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
                     </select>
@@ -67,6 +71,7 @@ export function OrderLinesEditor({ lines, currency, onChange, items, warehouses,
           </tbody>
         </table>
       </div>
+      {priceNote && <p className="muted full-line">{priceNote}</p>}
       {items.length === 0 && <p className="muted full-line">{tr('ord.noItems')} <Link href="/inventory">{tr('ord.addItems')}</Link>.</p>}
       <div className="actions full-line">
         <button className="button secondary" type="button" onClick={() => onChange([...lines, emptyOrderLine()])}>{tr('inv.addLine')}</button>
