@@ -42,6 +42,8 @@ describe('cheque register', () => {
     expect(bounceProblem({ date: '', reason: '' }, '2026-12-03')).toBe('chq.bounceNeedsDate');
     expect(bounceProblem({ date: '2026-12-02', reason: '' }, '2026-12-03')).toBe('chq.bounceEarly');
     expect(bounceProblem({ date: '2026-12-03', reason: '' }, '2026-12-03')).toBeNull();
+    expect(bounceProblem({ date: '2026-12-02', reason: '' }, '2026-12-03', 'ap')).toBe('chq.voidEarly');
+    expect(bounceProblem({ date: '', reason: '' }, '2026-12-03', 'ap')).toBe('chq.voidNeedsDate');
   });
 
   it('records a bounce with its reason, leaving out an empty one', async () => {
@@ -51,6 +53,8 @@ describe('cheque register', () => {
     expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ date: '2026-12-10', reason: 'Insufficient funds', idempotencyKey: 'k1' });
     await bounceCheque('t', 'e1', 'r1', { date: '2026-12-10', reason: '  ' }, 'k2', fetcher as unknown as typeof fetch);
     expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ date: '2026-12-10', idempotencyKey: 'k2' });
+    await bounceCheque('t', 'e1', 'p1', { date: '2026-12-10', reason: '' }, 'k3', fetcher as unknown as typeof fetch, 'ap');
+    expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/ap-payments/p1/void');
   });
 
   it('counts a cheque outstanding until it clears or bounces', () => {

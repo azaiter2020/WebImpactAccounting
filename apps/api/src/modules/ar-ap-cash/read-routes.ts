@@ -204,6 +204,11 @@ export async function arApReadRoutes(app: FastifyInstance) {
         SELECT 'bounce', t.id, t.transaction_number, t.transaction_date, t.amount, -t.amount,
                t.reference, 'BOUNCE', p.name, t.created_at, t.journal_id
         FROM cash_transaction t JOIN ar_receipt d ON d.bounce_transaction_id = t.id JOIN customer p ON p.id = d.customer_id
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BOUNCE'
+        UNION ALL
+        SELECT 'void_in', t.id, t.transaction_number, t.transaction_date, t.amount, t.amount,
+               t.reference, 'VOID', p.name, t.created_at, t.journal_id
+        FROM cash_transaction t JOIN ap_payment d ON d.bounce_transaction_id = t.id JOIN supplier p ON p.id = d.supplier_id
         WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BOUNCE'`;
       const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
       const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
@@ -291,7 +296,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
         const settlements = (await fastify.pg.query(
           `SELECT * FROM (
              SELECT d.id, d.${s.number} AS number, COALESCE(a.applied_on, d.${s.date}) AS date, a.amount, a.settled_func, a.realized_fx,
-                    '${s.settlementType}' AS type, a.allocated_at AS at, ${kind === 'ar' ? 'd.bounced_on' : 'NULL::date'} AS bounced_on
+                    '${s.settlementType}' AS type, a.allocated_at AS at, d.bounced_on
              FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
              WHERE a.invoice_id = $1
              UNION ALL
@@ -340,10 +345,8 @@ export async function arApReadRoutes(app: FastifyInstance) {
              (SELECT json_agg(json_build_object('invoiceId', i.id, 'invoiceNumber', i.invoice_number, 'amount', a.amount::text, 'realizedFx', a.realized_fx::text)
                      ORDER BY i.invoice_number)
               FROM ${s.allocation} a JOIN ${s.invoice} i ON i.id = a.invoice_id WHERE a.${s.settlementColumn} = d.id) AS allocations,
-             ${kind === 'ar'
-               ? `(SELECT json_build_object('date', d.bounced_on::text, 'reason', d.bounce_reason, 'id', t.id, 'number', t.transaction_number, 'journalId', t.journal_id)
-                  FROM cash_transaction t WHERE t.id = d.bounce_transaction_id)`
-               : 'NULL::json'} AS bounce
+             (SELECT json_build_object('date', d.bounced_on::text, 'reason', d.bounce_reason, 'id', t.id, 'number', t.transaction_number, 'journalId', t.journal_id)
+              FROM cash_transaction t WHERE t.id = d.bounce_transaction_id) AS bounce
       FROM ${s.settlement} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
       LEFT JOIN cash_account c ON c.id = d.cash_account_id`;
 

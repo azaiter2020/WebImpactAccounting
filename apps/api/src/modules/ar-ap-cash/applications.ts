@@ -266,13 +266,14 @@ export async function applicationRoutes(fastify: FastifyInstance): Promise<void>
  * receipts (payments) from their date, or the day they were applied later; credit notes on it; credits
  * used on it later.
  */
-/** An AR allocation whose receipt's cheque bounced (it relieves nothing any more). */
-const BOUNCED_AWAY = ' AND NOT EXISTS (SELECT 1 FROM ar_receipt b WHERE b.id = a.receipt_id AND b.bounced_on IS NOT NULL)';
+/** An allocation whose receipt's (payment's) cheque bounced or was cancelled: it relieves nothing any more. */
+const bouncedAway = (kind: Kind) =>
+  ` AND NOT EXISTS (SELECT 1 FROM ${SHAPE[kind].settlement} b WHERE b.id = a.${SHAPE[kind].settlementColumn} AND b.bounced_on IS NOT NULL)`;
 
 export function appliedBySql(kind: Kind, invoice: string, date: string): string {
   const s = SHAPE[kind];
   return `(COALESCE((SELECT SUM(a.amount) FROM ${s.allocation} a JOIN ${s.settlement} d ON d.id = a.${s.settlementColumn}
-      WHERE a.invoice_id = ${invoice}.id AND d.journal_id IS NOT NULL AND COALESCE(a.applied_on, d.${s.date}) <= ${date}${kind === 'ar' ? ` AND (d.bounced_on IS NULL OR d.bounced_on > ${date})` : ''}), 0)
+      WHERE a.invoice_id = ${invoice}.id AND d.journal_id IS NOT NULL AND COALESCE(a.applied_on, d.${s.date}) <= ${date} AND (d.bounced_on IS NULL OR d.bounced_on > ${date})), 0)
     + COALESCE((SELECT SUM(c.applied_amount) FROM ${s.credit} c
       WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED' AND c.credit_date <= ${date}), 0)
     + COALESCE((SELECT SUM(a.amount) FROM ${s.creditAllocation} a WHERE a.invoice_id = ${invoice}.id AND a.applied_on <= ${date}), 0))`;
@@ -281,7 +282,7 @@ export function appliedBySql(kind: Kind, invoice: string, date: string): string 
 /** SQL: invoice `i`'s functional amount relieved so far: receipts (payments), credit notes and later applications. */
 export function settledSql(kind: Kind, invoice = 'i'): string {
   const s = SHAPE[kind];
-  return `(COALESCE((SELECT SUM(a.settled_func) FROM ${s.allocation} a WHERE a.invoice_id = ${invoice}.id${kind === 'ar' ? BOUNCED_AWAY : ''}), 0)
+  return `(COALESCE((SELECT SUM(a.settled_func) FROM ${s.allocation} a WHERE a.invoice_id = ${invoice}.id${bouncedAway(kind)}), 0)
     + COALESCE((SELECT SUM(c.applied_func) FROM ${s.credit} c WHERE c.invoice_id = ${invoice}.id AND c.status = 'POSTED'), 0)
     + COALESCE((SELECT SUM(a.settled_func) FROM ${s.creditAllocation} a WHERE a.invoice_id = ${invoice}.id), 0))`;
 }

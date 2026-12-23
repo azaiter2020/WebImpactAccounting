@@ -84,7 +84,7 @@ export function CashAccountActivity({ account, onClose }: { account: CashAccount
                       <td className="nowrap"><Link href={movementHref(e)}>{e.number}</Link></td>
                       <td>{movementParty(e, t)}</td>
                       <td>{e.paymentMethod === 'TRANSFER' ? t('cashact.transfer') : e.paymentMethod === 'BANK' ? t('cashact.bankEntry')
-                        : e.paymentMethod === 'REFUND' ? t('cashact.refund') : e.paymentMethod === 'BOUNCE' ? t('cashact.bounce') : paymentMethodLabel(e.paymentMethod, locale)}</td>
+                        : e.paymentMethod === 'REFUND' ? t('cashact.refund') : e.paymentMethod === 'BOUNCE' ? t('cashact.bounce') : e.paymentMethod === 'VOID' ? t('cashact.void') : paymentMethodLabel(e.paymentMethod, locale)}</td>
                       <td>{e.reference ?? ''}</td>
                       <td className="number">{incoming(e) ? formatAmount(e.amount) : ''}</td>
                       <td className="number">{incoming(e) ? '' : formatAmount(e.amount)}</td>

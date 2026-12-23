@@ -103,7 +103,7 @@ export function ChequesPanel() {
   const headings = {
     dueDate: t('chq.colDue'), chequeNumber: t('chq.colNumber'), bank: t('chq.colBank'), party: t(received ? 'chq.colCustomer' : 'chq.colSupplier'),
     document: t(received ? 'chq.colReceipt' : 'chq.colPayment'), date: t('chq.colDate'), amount: t('chq.colAmount'), currency: t('chq.colCurrency'), account: t('chq.colAccount'),
-    bounced: t('chq.bounceDate'), deposited: t('chq.colDeposited'), cleared: t('chq.colCleared'),
+    bounced: t(received ? 'chq.bounceDate' : 'chq.voidDate'), deposited: t('chq.colDeposited'), cleared: t('chq.colCleared'),
   };
 
   return (
@@ -160,7 +160,7 @@ export function ChequesPanel() {
                   )}
                   <td className="nowrap">
                     <bdi>{c.dueDate}</bdi>{' '}
-                    {c.bouncedOn ? <span className="state tone-danger">{t('chq.bouncedOn', { date: c.bouncedOn })}</span>
+                    {c.bouncedOn ? <span className="state tone-danger">{t(received ? 'chq.bouncedOn' : 'chq.voidedOn', { date: c.bouncedOn })}</span>
                       : c.clearedOn ? <span className="state tone-success">{t('chq.clearedOn', { date: c.clearedOn })}</span> : <>
                       {c.postDated && !chequeDue(c, today) && <span className="state tone-info">{t('chq.postDated')}</span>}
                       {c.postDated && chequeDue(c, today) && <span className="state tone-warning">{t('chq.dueNow')}</span>}

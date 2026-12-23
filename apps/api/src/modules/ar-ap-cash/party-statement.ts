@@ -144,8 +144,8 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
   const currency: string = bounds.currency ?? party.currency ?? String(party.base_currency).trim();
 
   const args = [partyId, entityId, currency, from, to];
-  // A customer's cheque that bounced puts its receipt's amount back on the day it bounced.
-  const bounced = side === 'customer' ? 'bounced_on' : 'NULL::date';
+  // A cheque that bounced (a customer's) or was cancelled (the company's) puts its document's amount back that day.
+  const bounced = 'bounced_on';
   const opening = (await pg.query(
     `SELECT
        COALESCE((SELECT SUM(total_amount) FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
@@ -178,12 +178,12 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
        AND status = 'POSTED' AND credit_date BETWEEN $4::date AND $5::date`,
     args
   )).rows;
-  const bounces = side === 'customer' ? (await pg.query(
-    `SELECT t.id, t.transaction_number AS number, d.bounced_on AS date, d.receipt_number AS receipt, d.amount
-     FROM ar_receipt d JOIN cash_transaction t ON t.id = d.bounce_transaction_id
-     WHERE d.customer_id = $1 AND d.legal_entity_id = $2 AND d.currency = $3 AND d.bounced_on BETWEEN $4::date AND $5::date`,
+  const bounces = (await pg.query(
+    `SELECT t.id, t.transaction_number AS number, d.bounced_on AS date, d.${s.number} AS receipt, d.amount
+     FROM ${s.settlement} d JOIN cash_transaction t ON t.id = d.bounce_transaction_id
+     WHERE d.${s.partyColumn} = $1 AND d.legal_entity_id = $2 AND d.currency = $3 AND d.bounced_on BETWEEN $4::date AND $5::date`,
     args
-  )).rows : [];
+  )).rows;
   const refunds = (await pg.query(
     `SELECT t.id, t.transaction_number AS number, t.transaction_date AS date, t.reference, r.amount
      FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id

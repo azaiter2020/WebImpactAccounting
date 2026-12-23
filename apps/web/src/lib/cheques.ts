@@ -42,18 +42,34 @@ export async function getCheques(token: string | null, entityId: string, kind: C
 }
 
 export type ChequeBounce = { date: string; reason: string };
-export type BounceDone = { id: string; number: string; receiptId: string; bouncedOn: string; journalId: string; reopened: Array<{ invoiceId: string; invoiceNumber: string; amount: string }> };
+export type BounceDone = { id: string; number: string; receiptId?: string; paymentId?: string; bouncedOn: string; journalId: string; reopened: Array<{ invoiceId: string; invoiceNumber: string; amount: string }> };
 
-/** What stops a bounce being recorded, or null: a day, not before the receipt's. */
-export function bounceProblem(form: ChequeBounce, receiptDate: string): MessageKey | null {
-  if (!form.date) return 'chq.bounceNeedsDate';
-  if (form.date < receiptDate) return 'chq.bounceEarly';
+/** The words for a customer's bounced cheque (ar) or a cancelled cheque of the company's (ap). */
+export const RETURN_WORDS = {
+  ar: {
+    open: 'chq.bounce', title: 'chq.bounceTitle', text: 'chq.bounceText', date: 'chq.bounceDate', save: 'chq.bounceSave', done: 'chq.bounceDone',
+    state: 'chq.bounced', stateOn: 'chq.bouncedOn', needsDate: 'chq.bounceNeedsDate', early: 'chq.bounceEarly', fail: 'fail.bounceCheque',
+  },
+  ap: {
+    open: 'chq.void', title: 'chq.voidTitle', text: 'chq.voidText', date: 'chq.voidDate', save: 'chq.voidSave', done: 'chq.voidDone',
+    state: 'chq.voided', stateOn: 'chq.voidedOn', needsDate: 'chq.voidNeedsDate', early: 'chq.voidEarly', fail: 'fail.voidCheque',
+  },
+} as const satisfies Record<'ar' | 'ap', Record<string, MessageKey>>;
+
+/** What stops a bounce (cancellation) being recorded, or null: a day, not before the document's. */
+export function bounceProblem(form: ChequeBounce, documentDate: string, kind: 'ar' | 'ap' = 'ar'): MessageKey | null {
+  if (!form.date) return RETURN_WORDS[kind].needsDate;
+  if (form.date < documentDate) return RETURN_WORDS[kind].early;
   return null;
 }
 
-/** Record that a customer's cheque came back unpaid: the receipt is reversed that day and its invoices open again. */
-export async function bounceCheque(token: string, entityId: string, receiptId: string, form: ChequeBounce, idempotencyKey: string, fetcher: Fetch = fetch): Promise<BounceDone> {
-  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-receipts/${encodeURIComponent(receiptId)}/bounce`, {
+/**
+ * Record that a customer's cheque came back unpaid (ar), or cancel a cheque the company issued (ap):
+ * the receipt (payment) is reversed that day and its invoices open again.
+ */
+export async function bounceCheque(token: string, entityId: string, documentId: string, form: ChequeBounce, idempotencyKey: string, fetcher: Fetch = fetch, kind: 'ar' | 'ap' = 'ar'): Promise<BounceDone> {
+  const path = kind === 'ar' ? `ar-receipts/${encodeURIComponent(documentId)}/bounce` : `ap-payments/${encodeURIComponent(documentId)}/void`;
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${path}`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ date: form.date, ...(form.reason.trim() ? { reason: form.reason.trim() } : {}), idempotencyKey }),
   });

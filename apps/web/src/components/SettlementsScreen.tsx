@@ -19,7 +19,7 @@ import {
   type CashAccount, type Invoice, type Kind, type Party, type Settlement, type SettlementForm,
 } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
-import { chequeText } from '../lib/cheques';
+import { RETURN_WORDS, chequeText } from '../lib/cheques';
 import { receiptPrintHref } from '../lib/receipt-print';
 import { listEntities } from '../lib/session';
 import type { Translate } from '../lib/i18n';
@@ -289,7 +289,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           <section className="panel">
             <div className="topbar">
               <h2>{tr(`set.${kind}.title`, { number: selected.number })} {selected.bounce
-                ? <span className="state tone-danger">{tr('chq.bounced')}</span>
+                ? <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span>
                 : <span className="state tone-success">{tr('set.posted')}</span>}</h2>
               <div className="actions">
                 <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
@@ -304,7 +304,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
               {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
               {selected.cheque && (<><dt>{tr('chq.cheque')}</dt><dd><bdi>{chequeText(selected.cheque, tr)}</bdi></dd></>)}
-              {selected.bounce && (<><dt>{tr('chq.bounced')}</dt><dd>
+              {selected.bounce && (<><dt>{tr(RETURN_WORDS[kind].state)}</dt><dd>
                 <bdi>{selected.bounce.date}</bdi>{selected.bounce.reason ? ` · ${selected.bounce.reason}` : ''}
                 {selected.bounce.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.bounce.journalId)}`}>{selected.bounce.number}</Link></>}
               </dd></>)}
@@ -326,15 +326,15 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               </dd>
               {selected.journalId && (<><dt>{tr('set.journal')}</dt><dd><Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('set.openJournal')}</Link></dd></>)}
             </dl>
-            {entityId && kind === 'ar' && allowCreate && selected.cheque && !selected.bounce && (
-              <ChequeBouncePanel token={token} entityId={entityId} receipt={{ id: selected.id, number: selected.number, date: selected.date }}
+            {entityId && allowCreate && selected.cheque && !selected.bounce && (
+              <ChequeBouncePanel kind={kind} token={token} entityId={entityId} receipt={{ id: selected.id, number: selected.number, date: selected.date }}
                 onBounced={async (invoices) => {
                   const page = await listSettlements(token, entityId, kind);
                   setSettlements(page.settlements);
                   setNextCursor(page.nextCursor);
                   const fresh = page.settlements.find((s) => s.id === selected.id);
                   if (fresh) setSelected(fresh);
-                  setNotice(tr('chq.bounceDone', { number: selected.number, count: invoices }));
+                  setNotice(tr(RETURN_WORDS[kind].done, { number: selected.number, count: invoices }));
                 }} />
             )}
             {entityId && (
@@ -377,7 +377,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                     <tr key={s.id} className={selected?.id === s.id ? 'selected' : undefined}>
                       <td>{s.date}</td>
                       <td>{s.journalId ? <Link href={`/journals?id=${encodeURIComponent(s.journalId)}`}>{s.number}</Link> : s.number}
-                        {s.bounce && <> <span className="state tone-danger">{tr('chq.bounced')}</span></>}</td>
+                        {s.bounce && <> <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span></>}</td>
                       <td>{s.partyName}</td>
                       <td className="number">{formatAmount(s.amount)} {s.currency}</td>
                       <td className="number">{formatAmount(s.unapplied)}</td>

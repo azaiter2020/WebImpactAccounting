@@ -54,7 +54,7 @@ const SIDES = {
   },
   ap: {
     party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', document: 'ap_payment', documentDate: 'payment_date',
-    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE', 'AP_APPLICATION', 'AP_REFUND'],
+    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE', 'AP_APPLICATION', 'AP_REFUND', 'AP_CHEQUE_VOID'],
     relief: '+', sign: -1,
   },
 } as const;
@@ -89,13 +89,14 @@ export function partyMovementsSql(kind: 'ar' | 'ap'): string {
        -- A refund puts the credit it pays back (at the rate it was left on the account at) back on the account.
        SELECT r.${s.partyColumn}, r.credit_func
        FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
-       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date${kind === 'ar' ? `
+       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date
        UNION ALL
-       -- A receipt whose cheque bounced puts back all it took off (it cannot have been applied later or refunded).
-       SELECT d.customer_id, ROUND(d.amount * COALESCE(d.exchange_rate, 1), 4)
-                - COALESCE((SELECT SUM(a.realized_fx) FROM ar_receipt_allocation a WHERE a.receipt_id = d.id), 0)
-       FROM ar_receipt d
-       WHERE d.legal_entity_id = $1 AND d.bounced_on <= $2::date` : ''}`;
+       -- A receipt (payment) whose cheque bounced (was cancelled) puts back all it took off: it cannot
+       -- have been applied later or refunded.
+       SELECT d.${s.partyColumn}, ROUND(d.amount * COALESCE(d.exchange_rate, 1), 4)
+                ${s.relief} COALESCE((SELECT SUM(a.realized_fx) FROM ${s.allocation} a WHERE a.${s.documentColumn} = d.id), 0)
+       FROM ${s.document} d
+       WHERE d.legal_entity_id = $1 AND d.bounced_on <= $2::date`;
 }
 
 /** What a customer owes (ar) or a supplier is owed (ap) on posted documents, in the company's currency. */

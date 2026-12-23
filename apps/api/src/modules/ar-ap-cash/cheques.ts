@@ -1,7 +1,7 @@
 /**
  * The cheque register: receipts (received) or payments (issued) by cheque whose cheque is drawn for a
  * date in a window, earliest first, with each currency's total. A cheque with no date of its own
- * counts on its document's date. A received cheque that bounced is listed with the day it bounced,
+ * counts on its document's date. A cheque that bounced (received) or was cancelled (issued) is listed with the day,
  * and left out of the totals; one paid into the bank, with the day and the account. A cheque has
  * cleared on the date of the bank statement line it was matched to in bank reconciliation (a received
  * cheque that was deposited: the line matching its deposit); each currency's total also gives what is
@@ -59,7 +59,7 @@ export async function chequeRoutes(app: FastifyInstance) {
               d.cheque_number, d.cheque_bank, d.amount::text AS amount, TRIM(d.currency) AS currency,
               p.id AS party_id, p.code AS party_code, p.name AS party_name, p.name_ar AS party_name_ar,
               c.id AS cash_id, c.code AS cash_code, c.name AS cash_name,
-              ${kind === 'received' ? 'd.bounced_on::text' : 'NULL::text'} AS bounced_on,
+              d.bounced_on::text AS bounced_on,
               t.id AS deposit_id, t.transaction_number AS deposit_number, t.transaction_date::text AS deposit_date,
               b.id AS deposit_account_id, b.code AS deposit_account_code, b.name AS deposit_account_name,
               COALESCE(

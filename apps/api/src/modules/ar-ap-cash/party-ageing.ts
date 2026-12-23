@@ -123,7 +123,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
              WHERE legal_entity_id = $1 AND status = 'POSTED' AND ${s.date} <= $2::date ${currencyFilter('currency')}
              UNION ALL
              SELECT ${s.partyColumn}, currency, amount FROM ${s.settlement}
-             WHERE ${path === 'customers' ? 'bounced_on' : 'NULL::date'} <= $2::date AND legal_entity_id = $1 ${currencyFilter('currency')}
+             WHERE bounced_on <= $2::date AND legal_entity_id = $1 ${currencyFilter('currency')}
              UNION ALL
              SELECT ${s.partyColumn}, currency, -total_amount FROM ${s.credit}
              WHERE legal_entity_id = $1 AND status = 'POSTED' AND credit_date <= $2::date ${currencyFilter('currency')}
