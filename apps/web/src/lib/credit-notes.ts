@@ -254,7 +254,7 @@ export type CreditNoteDocument = {
   currency: string;
   seller: { name: string; details: string[] };
   buyer: { name: string; details: string[] };
-  lines: Array<{ number: number; description: string; quantity: string; unitPrice: string; net: string; tax: string; total: string }>;
+  lines: Array<{ number: number; item: string; description: string; quantity: string; unitPrice: string; net: string; tax: string; total: string }>;
   subtotal: string;
   tax: string;
   total: string;
@@ -295,6 +295,7 @@ export function creditNoteDocument(note: CreditNoteDetail, seller: PrintSeller, 
     },
     lines: note.lines.map((l) => ({
       number: l.lineNumber,
+      item: l.itemCode ?? '',
       description: l.description ?? '',
       quantity: formatAmount(l.quantity, 4).replace(/\.?0+$/, ''),
       unitPrice: formatAmount(l.unitPrice),

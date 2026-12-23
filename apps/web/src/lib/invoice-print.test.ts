@@ -23,7 +23,7 @@ describe('invoiceDocument', () => {
     const doc = invoiceDocument(invoice(), seller, buyer, 'LBP');
     expect(doc.title).toBe('print.taxInvoice');
     expect(doc.draft).toBe(false);
-    expect(doc.lines).toEqual([{ number: 1, description: 'Consulting', quantity: '2.5', unitPrice: '400.00', net: '1,000.00', tax: '110.00', total: '1,110.00' }]);
+    expect(doc.lines).toEqual([{ number: 1, item: '', description: 'Consulting', quantity: '2.5', unitPrice: '400.00', net: '1,000.00', tax: '110.00', total: '1,110.00' }]);
     expect([doc.subtotal, doc.tax, doc.total]).toEqual(['1,000.00', '110.00', '1,110.00']);
   });
 
@@ -62,6 +62,7 @@ describe('invoiceDocument', () => {
   });
 
   it('keeps whole quantities whole', () => {
+    expect(invoiceDocument(invoice({ lines: [{ ...invoice().lines[0]!, itemId: 'i1', itemCode: 'SRV-1' }] }), seller, buyer, 'LBP').lines[0]!.item).toBe('SRV-1');
     const doc = invoiceDocument(invoice({ lines: [{ ...invoice().lines[0]!, quantity: '10.0000' }] }), seller, buyer, 'LBP');
     expect(doc.lines[0]!.quantity).toBe('10');
   });
