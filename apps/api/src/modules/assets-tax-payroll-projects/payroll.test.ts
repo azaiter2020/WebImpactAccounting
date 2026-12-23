@@ -235,7 +235,9 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect(await journalLines(approved.body.journal_id)).toEqual([
       { code: '6200', debit: '1800.0000', credit: '0.0000', source: 'PAYROLL' },
       { code: '6210', debit: '387.0000', credit: '0.0000', source: 'PAYROLL' },
-      { code: '2200', debit: '0.0000', credit: '1570.0000', source: 'PAYROLL' },
+      // Net pay payable, one line per employee (tagged with them): 850 + 720.
+      { code: '2200', debit: '0.0000', credit: '850.0000', source: 'PAYROLL' },
+      { code: '2200', debit: '0.0000', credit: '720.0000', source: 'PAYROLL' },
       { code: '2210', debit: '0.0000', credit: '230.0000', source: 'PAYROLL' },
       { code: '2220', debit: '0.0000', credit: '387.0000', source: 'PAYROLL' },
     ]);
@@ -269,7 +271,8 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect(paid.status).toBe(201);
     expect(paid.body).toMatchObject({ paid_date: '2026-12-28', payment_journal_number: expect.stringMatching(/^PAYROLL_PAYMENT-/) });
     expect(await journalLines(paid.body.payment_journal_id)).toEqual([
-      { code: '2200', debit: '1570.0000', credit: '0.0000', source: 'PAYROLL_PAYMENT' },
+      { code: '2200', debit: '850.0000', credit: '0.0000', source: 'PAYROLL_PAYMENT' },
+      { code: '2200', debit: '720.0000', credit: '0.0000', source: 'PAYROLL_PAYMENT' },
       { code: '1000', debit: '0.0000', credit: '1570.0000', source: 'PAYROLL_PAYMENT' },
     ]);
     expect((await pay({})).status).toBe(200);

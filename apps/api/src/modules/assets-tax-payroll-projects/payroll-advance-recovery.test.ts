@@ -109,19 +109,22 @@ describe.skipIf(!integrationEnabled)('advances recovered through payroll', () =>
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
     expect(await lines(approved.body.journal_id)).toEqual([
       { code: '6200', debit: '1000.0000', credit: '0.0000', employee_id: null },
-      { code: '2200', debit: '0.0000', credit: '650.0000', employee_id: null },
+      { code: '2200', debit: '0.0000', credit: '650.0000', employee_id: emp['E-1'] },
       { code: '2210', debit: '0.0000', credit: '100.0000', employee_id: null },
       { code: '1450', debit: '0.0000', credit: '250.0000', employee_id: emp['E-1'] },
     ]);
     const advance = (await call(app, 'GET', path(`employee-advances/${advanceId}`), { token: admin })).body;
     expect(advance).toMatchObject({ status: 'PAID', returned: '250.0000', open: '50.0000', returns: [{ number: 'PR-12', date: '2026-12-25', amount: '250.0000', payrollRunId: runId, cashAccount: null }] });
 
+    // Until paid, the employee is owed their pay: 650 owed to them, 50 still owed on the advance.
+    const owedPay = (await call(app, 'GET', path('employee-balances'), { token: admin })).body;
+    expect(owedPay.employees).toEqual([expect.objectContaining({ number: 'E-1', owes: '50.0000', owed: '650.0000', net: '-600.0000' })]);
     const unpaid = (await call(app, 'GET', path('payroll-reconciliation?asOfDate=2026-12-26'), { token: admin })).body;
     expect(unpaid).toMatchObject({ unpaidNetPay: '650.0000', difference: '0.0000', unexplained: '0.0000' });
     const paid = await call(app, 'POST', path(`payroll-runs/${runId}/payment`), { token: admin, body: { paymentDate: '2026-12-26', paidFromAccountId: acc.bank } });
     expect(paid.status, JSON.stringify(paid.body)).toBe(201);
     expect(await lines(paid.body.payment_journal_id)).toEqual([
-      { code: '2200', debit: '650.0000', credit: '0.0000', employee_id: null },
+      { code: '2200', debit: '650.0000', credit: '0.0000', employee_id: emp['E-1'] },
       { code: '1000', debit: '0.0000', credit: '650.0000', employee_id: null },
     ]);
     expect((await call(app, 'GET', path('payroll-reconciliation?asOfDate=2026-12-31'), { token: admin })).body).toMatchObject({ unpaidNetPay: '0.0000', unexplained: '0.0000' });

@@ -7,7 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
-import { checkedRecoveries, payrollRecoveryRoutes, recoveriesByEmployee, recoveryJournalLines, settleRecoveries } from './payroll-advance-recovery.js';
+import { checkedRecoveries, netPayByEmployee, payrollRecoveryRoutes, recoveriesByEmployee, recoveryJournalLines, settleRecoveries } from './payroll-advance-recovery.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import {
   PAYROLL_ACCOUNTS, payrollJournalLines, payrollLineAmounts, payrollTotals, reconcilePayroll, type PayrollAccounts,
@@ -358,7 +358,11 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     )).rows[0] as { gross: string; deductions: string; net: string; contributions: string };
     const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
     const recoveries = await checkedRecoveries(pg, entityId, run.id, true);
-    const recovered = Money.toString(Money.sum(recoveries.map((x) => x.amount)));
+    // Net pay payable: one line per employee, tagged with them, of what is left to pay them.
+    const others = payrollJournalLines({ ...totalsRow, net: '0' }, accounts);
+    const netPay = (await netPayByEmployee(pg, run.id)).map((e) => ({
+      accountId: accounts.netPayAccountId, side: 'credit' as const, txn: e.amount, func: e.amount, employeeId: e.employeeId,
+    }));
     const journal = await createPostedJournal(fastify, request, {
       entityId,
       accountingDate: run.payroll_date,
@@ -369,7 +373,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       source: 'PAYROLL',
       documentReference: { payrollRunId: run.id, runNumber: run.run_number },
       // Net pay payable takes only what is left to pay; what is recovered goes to the advances.
-      lines: [...payrollJournalLines({ ...totalsRow, net: Money.toString(Money.sub(totalsRow.net, recovered)) }, accounts), ...recoveryJournalLines(recoveries)],
+      lines: [...others.filter((l) => l.side === 'debit'), ...netPay, ...others.filter((l) => l.side === 'credit'), ...recoveryJournalLines(recoveries)],
     });
     await settleRecoveries(pg, request.tenantContext!.tenantId, run.id, userId, recoveries);
     await pg.query(
@@ -713,6 +717,9 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
           const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
           const amount = Money.toString(run.net_total);
+          const perEmployee = ((await pg.query(
+            'SELECT 1 FROM journal_line WHERE journal_id = $1 AND account_id = $2 AND employee_id IS NOT NULL LIMIT 1', [run.journal_id, run.payroll_liability_account_id]
+          )).rows.length > 0);
           const journal = await createPostedJournal(fastify, request, {
             entityId,
             accountingDate: body.paymentDate,
@@ -722,8 +729,11 @@ export async function payrollRoutes(fastify: FastifyInstance) {
             idempotencyKey: `payroll-run-payment:${run.id}`,
             source: 'PAYROLL_PAYMENT',
             documentReference: { payrollRunId: run.id, runNumber: run.run_number },
+            // A run whose net pay was credited per employee is paid per employee; older runs in one line.
             lines: [
-              { accountId: run.payroll_liability_account_id, side: 'debit', txn: amount, func: amount },
+              ...(perEmployee
+                ? (await netPayByEmployee(pg, run.id)).map((e) => ({ accountId: run.payroll_liability_account_id!, side: 'debit' as const, txn: e.amount, func: e.amount, employeeId: e.employeeId }))
+                : [{ accountId: run.payroll_liability_account_id, side: 'debit' as const, txn: amount, func: amount }]),
               { accountId: body.paidFromAccountId, side: 'credit', txn: amount, func: amount },
             ],
           });

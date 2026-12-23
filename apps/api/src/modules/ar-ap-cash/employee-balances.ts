@@ -1,8 +1,8 @@
 /**
  * What each employee owes the company and what the company owes them, read from posted journal lines
  * tagged with the employee: advances paid out (an asset), expense claims approved and not paid back (a
- * liability), what they handed back, and any manual journal line tagged with them. Payroll does not
- * tag its lines by employee, so wages are not here.
+ * liability), what they handed back, net pay of approved payroll runs not yet paid (runs approved since
+ * net pay is credited per employee), and any manual journal line tagged with them.
  *
  * Balances: per employee, the asset side (debits less credits on ASSET accounts: what they owe), the
  * liability side (credits less debits on LIABILITY accounts: what is owed to them) and any other

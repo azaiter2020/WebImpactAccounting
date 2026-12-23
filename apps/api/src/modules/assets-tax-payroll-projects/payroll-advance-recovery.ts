@@ -91,6 +91,20 @@ export async function settleRecoveries(db: Queryable, tenantId: string, runId: s
   }
 }
 
+/**
+ * What the run owes each employee once it is approved: their net pay less what is recovered for their
+ * advances. Net pay payable is credited (and, when paid, debited) one line per employee, tagged with them,
+ * so the employee's balance and statement show their pay owed until it is paid.
+ */
+export async function netPayByEmployee(db: Queryable, runId: string): Promise<Array<{ employeeId: string; amount: string }>> {
+  const rows = (await db.query(
+    `SELECT l.employee_id, (l.net_pay - COALESCE((SELECT SUM(x.amount) FROM payroll_advance_recovery x WHERE x.run_id = l.run_id AND x.employee_id = l.employee_id), 0))::text AS amount
+     FROM payroll_line l JOIN payroll_employee e ON e.id = l.employee_id WHERE l.run_id = $1 ORDER BY e.employee_number`,
+    [runId]
+  )).rows as Array<{ employee_id: string; amount: string }>;
+  return rows.filter((r) => Money.isPositive(r.amount)).map((r) => ({ employeeId: r.employee_id, amount: Money.toString(Money.fromString(r.amount)) }));
+}
+
 /** Each employee's recoveries on a run, for its lines and payslips. */
 export async function recoveriesByEmployee(db: Queryable, runId: string) {
   const rows = (await db.query(
