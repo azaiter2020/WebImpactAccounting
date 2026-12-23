@@ -22,6 +22,8 @@ import {
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { priceMap, priceNote } from '../lib/price-lists';
 import { usePriceLookup } from './usePriceLookup';
+import { useLastPrices } from './useLastPrices';
+import { lastPriceMap } from '../lib/item-prices';
 import { getOrder, invoiceFromOrder, listOrderItems, type OrderItem } from '../lib/orders';
 import { invoicePrintHref } from '../lib/invoice-print';
 import { emailStatusKey } from '../lib/payment-reminders';
@@ -109,11 +111,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
   // A customer's price list: an item chosen on a line takes its price (a price arriving late fills lines still without one).
   const lookup = usePriceLookup(token, entityId, kind === 'ar' && form ? { customerId: form.partyId, date: form.invoiceDate, currency: form.currency } : null, can(access, 'readPrices'));
-  const listPrices = priceMap(lookup);
+  // A supplier's last prices: an item chosen on a supplier invoice line takes what was last paid to them in the invoice's currency.
+  const last = useLastPrices(token, entityId, kind === 'ap' && form ? { supplierId: form.partyId, currency: form.currency } : null, can(access, 'readPurchaseInvoices'));
+  const listPrices = kind === 'ap' ? lastPriceMap(last) : priceMap(lookup);
+  const pricesKey = JSON.stringify(listPrices);
   useEffect(() => {
-    const prices = priceMap(lookup);
+    const prices = JSON.parse(pricesKey) as Record<string, string>;
     if (Object.keys(prices).length > 0) setForm((f) => (f ? { ...f, lines: fillInvoicePrices(f.lines, prices) } : f));
-  }, [lookup]);
+  }, [pricesKey]);
 
   // Items a line can name (none offered to someone who may not read items).
   const [items, setItems] = useState<OrderItem[]>([]);
@@ -329,7 +334,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const detailProjects = !!selected?.lines.some((l) => l.projectId);
   const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
   const naming = items.some((i) => i.is_active) || !!form?.lines.some((l) => l.itemId);
-  const pricesNote = naming ? priceNote(lookup, locale) : null;
+  const pricesNote = !naming ? null : kind === 'ap'
+    ? (last && last.prices.length > 0 ? tr('ord.lastPrices', { currency: last.currency }) : null)
+    : priceNote(lookup, locale);
   const detailItems = !!selected?.lines.some((l) => l.itemCode);
   const linked = (line: InvoiceLineForm) => !!line.goodsReceiptId || !!line.salesOrderLineId;
   function chooseItem(index: number, itemId: string) {

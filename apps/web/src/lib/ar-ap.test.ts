@@ -122,8 +122,10 @@ describe('an item on an invoice line', () => {
     expect(lineWithItem(jar, '', items, 'ar', prices)).toMatchObject({ itemId: '', description: '', accountId: '', unitPrice: '' });
   });
 
-  it('only names the item on a supplier line, account and price untouched', () => {
-    expect(lineWithItem({ ...empty, accountId: 'stationery' }, 'jar', items, 'ap', prices)).toEqual({ ...empty, accountId: 'stationery', itemId: 'jar', description: 'Jar' });
+  it('on a supplier line takes the last price paid but leaves the account, and leaves a matched receipt\'s price', () => {
+    expect(lineWithItem({ ...empty, accountId: 'stationery' }, 'jar', items, 'ap', prices)).toEqual({ ...empty, accountId: 'stationery', itemId: 'jar', description: 'Jar', unitPrice: '12.5' });
+    expect(lineWithItem({ ...empty, accountId: 'stationery' }, 'lid', items, 'ap')).toEqual({ ...empty, accountId: 'stationery', itemId: 'lid', description: 'Lid' });
+    expect(lineWithItem({ ...empty, goodsReceiptId: 'g1', unitPrice: '7' }, 'jar', items, 'ap', prices).unitPrice).toBe('7');
   });
 
   it('gives late list prices to lines with an item and no price yet', () => {

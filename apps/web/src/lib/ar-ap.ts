@@ -441,7 +441,8 @@ export type LineItem = { id: string; name: string; sales_account_id?: string | n
  * A line once its item is chosen ('' for none). The description takes the item's name when it was
  * empty or still the previous item's name. On a customer invoice the account takes the item's sales
  * account and the price the customer's list price (`prices`, by item) the same way: only when empty
- * or still what the previous item filled in, never over something typed.
+ * or still what the previous item filled in, never over something typed. On a supplier invoice the
+ * price likewise from `prices` (the last price paid to the supplier); the account is left alone.
  */
 export function lineWithItem(line: InvoiceLineForm, itemId: string, items: LineItem[], kind: Kind, prices: Record<string, string> = {}): InvoiceLineForm {
   const before = items.find((i) => i.id === line.itemId);
@@ -452,8 +453,8 @@ export function lineWithItem(line: InvoiceLineForm, itemId: string, items: LineI
   if (kind === 'ar') {
     if (filled(line.accountId, before?.sales_account_id) && item?.sales_account_id) next.accountId = item.sales_account_id;
     else if (!item && before?.sales_account_id && line.accountId === before.sales_account_id) next.accountId = '';
-    next.unitPrice = priceForItem({ itemId: line.itemId ?? '', unitPrice: line.unitPrice }, itemId, prices);
   }
+  if (!line.goodsReceiptId) next.unitPrice = priceForItem({ itemId: line.itemId ?? '', unitPrice: line.unitPrice }, itemId, prices);
   return next;
 }
 
