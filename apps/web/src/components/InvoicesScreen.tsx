@@ -338,6 +338,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     ? (last && last.prices.length > 0 ? tr('ord.lastPrices', { currency: last.currency }) : null)
     : priceNote(lookup, locale);
   const detailItems = !!selected?.lines.some((l) => l.itemCode);
+  const detailDiscounts = !!selected?.lines.some((l) => Number(l.discountAmount ?? 0) !== 0);
   const linked = (line: InvoiceLineForm) => !!line.goodsReceiptId || !!line.salesOrderLineId;
   function chooseItem(index: number, itemId: string) {
     setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind, listPrices) : l)) } : f));
@@ -420,7 +421,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                     <tr>
                       {matching && <th>{tr('inv.receipt')}</th>}
                       {naming && <th>{tr('inv.item')}</th>}
-                      <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th>
+                      <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{kind === 'ar' && <th className="number">{tr('inv.discount')}</th>}<th className="number">{tr('inv.tax')}</th>
                       <th>{tr(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{tr('jr.dim.projects')}</th>}<th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
                     </tr>
                   </thead>
@@ -452,6 +453,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.description') })} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} readOnly={!!line.goodsReceiptId} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.price') })} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
+                          {kind === 'ar' && <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.discount') })} className="number" inputMode="decimal" value={line.discount ?? ''} onChange={(e) => editLine(index, { discount: e.target.value })} /></td>}
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                           <td>
                             <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
@@ -570,12 +572,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
                       <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
-                      <td className="number">{formatAmount(l.unitPrice)}</td><td className="number">{formatAmount(l.taxAmount)}</td>
+                      <td className="number">{formatAmount(l.unitPrice)}</td>{detailDiscounts && <td className="number">{Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!)}</td>}<td className="number">{formatAmount(l.taxAmount)}</td>
                       <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                     </tr>
                   ))}

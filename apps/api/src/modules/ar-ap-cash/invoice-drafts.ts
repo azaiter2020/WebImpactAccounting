@@ -28,6 +28,8 @@ export const InvoiceLineSchema = z.object({
   description: z.string().optional(),
   quantity: decimal('positive').default('1'),
   unitPrice: decimal('nonnegative'),
+  /** Customer invoice lines only: an amount off quantity x unit price, before tax (never more than that). */
+  discountAmount: decimal('nonnegative').optional(),
   taxCodeId: z.string().uuid().optional(),
   taxAmount: decimal('nonnegative').default('0'),
   accountId: z.string().uuid(),
@@ -80,14 +82,16 @@ type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[
 
 /**
  * Invoice totals in exact decimal arithmetic. Each line's net amount
- * (quantity x unit price) and tax are rounded to storage precision first, so
+ * (quantity x unit price, less any discount) and tax are rounded to storage precision first, so
  * the header totals equal the sum of the stored line totals to the last digit.
  */
-export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; taxAmount: MoneyInput }>) {
+export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount?: MoneyInput | undefined; taxAmount: MoneyInput }>) {
   const lineAmounts = lines.map((line) => {
-    const net = Money.round(Money.mul(line.quantity, line.unitPrice));
+    const gross = Money.round(Money.mul(line.quantity, line.unitPrice));
+    const discount = Money.round(line.discountAmount ?? '0');
+    const net = Money.sub(gross, discount);
     const tax = Money.round(line.taxAmount);
-    return { net, tax, total: Money.add(net, tax) };
+    return { gross, discount, net, tax, total: Money.add(net, tax) };
   });
   const subtotal = Money.sum(lineAmounts.map((l) => l.net));
   const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
@@ -118,6 +122,8 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   if (records) throw new Refusal(400, records as unknown as Record<string, unknown>);
 
   const lines = body.lines;
+  const discount = discountProblem(kind, lines);
+  if (discount) throw new Refusal(400, discount as unknown as Record<string, unknown>);
   const linked = kind === 'ar'
     ? (lines.some((l) => l.goodsReceiptId) ? refusal('goods_receipt_supplier_only', 'Only a supplier invoice line can name a goods receipt') : null)
     : lines.some((l) => l.salesOrderLineId)
@@ -126,6 +132,16 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   if (linked) throw new Refusal(400, linked as unknown as Record<string, unknown>);
   const itemProblem = await lineItemProblem(fastify.pg, kind, lines);
   if (itemProblem) throw new Refusal(400, itemProblem as unknown as Record<string, unknown>);
+}
+
+/** A discount only on a customer invoice line, and never more than the line's quantity x unit price. */
+export function discountProblem(kind: InvoiceKind, lines: Array<Pick<InvoiceLine, 'quantity' | 'unitPrice' | 'discountAmount'>>) {
+  const index = lines.findIndex((l) => l.discountAmount !== undefined && Money.isPositive(l.discountAmount));
+  if (index < 0) return null;
+  if (kind === 'ap') return refusal('invoice_discount_customer_only', `Line ${index + 1}: a supplier invoice takes the net price, not a discount`, { line: index + 1 });
+  const { lineAmounts } = invoiceTotals(lines.map((l) => ({ ...l, taxAmount: '0' })));
+  const over = lineAmounts.findIndex((a) => Money.isNegative(a.net));
+  return over < 0 ? null : refusal('invoice_discount_exceeds_line', `Line ${over + 1}: the discount is more than quantity x unit price`, { line: over + 1 });
 }
 
 /**
@@ -166,14 +182,17 @@ export async function insertInvoiceLines(
       `INSERT INTO ${table}_line (
         invoice_id, line_number, description, quantity, unit_price,
         tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}, project_id, item_id
+        ${kind === 'ar' ? ', discount_amount' : ''}
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
-        COALESCE($12::uuid, (SELECT item_id FROM ${kind === 'ar' ? 'sales_order_line' : 'inventory_movement'} WHERE id = $10)))`,
+        COALESCE($12::uuid, (SELECT item_id FROM ${kind === 'ar' ? 'sales_order_line' : 'inventory_movement'} WHERE id = $10))
+        ${kind === 'ar' ? ', $13' : ''})`,
       [
         invoiceId, index + 1, line.description || null, line.quantity,
         line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
         Money.toString(lineAmounts[index]!.total), line.accountId,
         kind === 'ar' ? line.salesOrderLineId ?? null : line.goodsReceiptId ?? null,
         line.projectId ?? null, line.itemId ?? null,
+        ...(kind === 'ar' ? [Money.toString(lineAmounts[index]!.discount)] : []),
       ]
     );
   }

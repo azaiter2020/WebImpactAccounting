@@ -80,7 +80,7 @@ export type Invoice = {
 };
 
 export type InvoiceDetail = Invoice & {
-  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string;
+  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; discountAmount?: string; taxAmount: string; lineTotal: string; accountId: string;
     /** A supplier invoice line matched to a goods receipt. */
     goodsReceiptId?: string; goodsReceiptNumber?: string | null;
     /** A customer invoice line billing a sales order line. */
@@ -397,6 +397,8 @@ export function rateProblem(field: RateField, currency: string, baseCurrency: st
  */
 export type InvoiceLineForm = {
   description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string; salesOrderLineId?: string;
+  /** Customer invoices only: an amount off quantity x price, before tax ('' or left out for none). */
+  discount?: string;
   /** The project the line is income or cost of ('' or left out for none). */
   projectId?: string;
   /** The item the line sells or buys ('' or left out for none). A line matched to a goods receipt or order line takes that one's. */
@@ -483,15 +485,17 @@ function times(quantity: bigint, price: bigint): bigint {
   return (quantity * price + FACTOR / BigInt(2)) / FACTOR;
 }
 
-export type InvoiceTotals = { lines: Array<{ net: bigint; tax: bigint } | null>; subtotal: bigint; tax: bigint; total: bigint; valid: boolean };
+export type InvoiceTotals = { lines: Array<{ gross: bigint; discount: bigint; net: bigint; tax: bigint } | null>; subtotal: bigint; tax: bigint; total: bigint; valid: boolean };
 
 export function invoiceTotals(form: InvoiceForm): InvoiceTotals {
   const lines = form.lines.map((l) => {
     const quantity = parseAmount(l.quantity);
     const price = parseAmount(l.unitPrice);
     const tax = parseAmount(l.taxAmount);
-    if (quantity === null || price === null || tax === null) return null;
-    return { net: times(quantity, price), tax };
+    const discount = (l.discount ?? '').trim() ? parseAmount(l.discount!) : BigInt(0);
+    if (quantity === null || price === null || tax === null || discount === null) return null;
+    const gross = times(quantity, price);
+    return { gross, discount, net: gross - discount, tax };
   });
   const valid = lines.every((l) => l !== null);
   const subtotal = lines.reduce((sum, l) => sum + (l?.net ?? BigInt(0)), BigInt(0));
@@ -523,6 +527,11 @@ export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party
     if (quantity === null || quantity <= BigInt(0)) return T('arap.lineQuantity', { n });
     if (parseAmount(line.unitPrice) === null) return T('arap.linePrice', { n });
     if (parseAmount(line.taxAmount) === null) return T('arap.lineTax', { n });
+    if ((line.discount ?? '').trim()) {
+      const discount = parseAmount(line.discount!);
+      const price = parseAmount(line.unitPrice)!;
+      if (kind !== 'ar' || discount === null || discount < BigInt(0) || discount > times(quantity, price)) return T('arap.lineDiscount', { n });
+    }
     if (line.goodsReceiptId && form.lines.findIndex((l) => l.goodsReceiptId === line.goodsReceiptId) !== index) return T('arap.receiptTwice', { n });
   }
   const totals = invoiceTotals(form);
@@ -553,6 +562,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       description: l.description ?? '',
       quantity: plainDecimal(l.quantity),
       unitPrice: plainDecimal(l.unitPrice),
+      ...(l.discountAmount && Number(l.discountAmount) !== 0 ? { discount: plainDecimal(l.discountAmount) } : {}),
       taxAmount: Number(l.taxAmount) === 0 ? '' : plainDecimal(l.taxAmount),
       accountId: l.accountId,
       goodsReceiptId: l.goodsReceiptId ?? '',
@@ -585,6 +595,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
       quantity: amountString(parseAmount(l.quantity)!),
       unitPrice: amountString(parseAmount(l.unitPrice)!),
+      ...(kind === 'ar' && (l.discount ?? '').trim() && parseAmount(l.discount!)! > BigInt(0) ? { discountAmount: amountString(parseAmount(l.discount!)!) } : {}),
       taxAmount: amountString(parseAmount(l.taxAmount)!),
       accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),

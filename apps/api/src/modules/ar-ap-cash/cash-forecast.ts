@@ -72,13 +72,13 @@ export type ForecastItem = { date: string; amount: string; direction: 'in' | 'ou
 
 export type RecurringTemplate = {
   kind: 'AR' | 'AP'; frequency: Frequency; day_of_month: number; due_days: number; next_date: string | null; end_date: string | null;
-  lines: Array<Pick<InvoiceLine, 'quantity' | 'unitPrice' | 'taxAmount'>>;
+  lines: Array<Pick<InvoiceLine, 'quantity' | 'unitPrice' | 'discountAmount' | 'taxAmount'>>;
 };
 
 /** The invoices an active template will make whose due date is on or before `horizon`: each its due date and total. */
 export function projectedInvoices(t: RecurringTemplate, horizon: string): ForecastItem[] {
   // Saved as the form sent them: a line may leave out its quantity (1) or tax (0).
-  const lines = (t.lines ?? []).map((l) => ({ quantity: l.quantity ?? '1', unitPrice: l.unitPrice, taxAmount: l.taxAmount ?? '0' }));
+  const lines = (t.lines ?? []).map((l) => ({ quantity: l.quantity ?? '1', unitPrice: l.unitPrice, discountAmount: l.discountAmount, taxAmount: l.taxAmount ?? '0' }));
   const total = Money.toString(invoiceTotals(lines).total);
   if (!Money.gt(total, '0')) return [];
   return upcoming(t.next_date, t.frequency, t.day_of_month, t.end_date, MAX_PROJECTED)

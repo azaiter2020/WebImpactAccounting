@@ -68,6 +68,23 @@ describe('invoices', () => {
     expect(invoiceEditForm({ ...detail } as never).lines[0]!.projectId).toBe('p1');
   });
 
+  it('takes a customer line\'s discount off quantity x price, and sends it only on customer invoices', () => {
+    const form = filled();
+    form.lines = [{ ...form.lines[0]!, quantity: '4', unitPrice: '50', discount: '20', taxAmount: '18' }];
+    const totals = invoiceTotals(form);
+    expect(totals.lines[0]).toMatchObject({ gross: BigInt(2000000), discount: BigInt(200000), net: BigInt(1800000) });
+    expect(totals.total).toBe(BigInt(1980000));
+    expect(invoiceFormProblem(form, 'ar', parties, 'USD')).toBeNull();
+    expect(invoiceRequest(form, 'ar', parties, 'USD', null).lines[0]).toMatchObject({ discountAmount: '20' });
+    expect(invoiceRequest({ ...form, lines: [{ ...form.lines[0]!, discount: '0' }] }, 'ar', parties, 'USD', null).lines[0]).not.toHaveProperty('discountAmount');
+    expect(invoiceFormProblem({ ...form, lines: [{ ...form.lines[0]!, discount: '200.01' }] }, 'ar', parties, 'USD')).toMatch(/Line 1: the discount/);
+    expect(invoiceFormProblem({ ...form, lines: [{ ...form.lines[0]!, discount: 'x' }] }, 'ar', parties, 'USD')).toMatch(/Line 1: the discount/);
+    const detail = { lines: [{ lineNumber: 1, description: null, quantity: '4', unitPrice: '50', discountAmount: '20.0000', taxAmount: '18', lineTotal: '198', accountId: 'rev' },
+      { lineNumber: 2, description: null, quantity: '1', unitPrice: '5', discountAmount: '0.0000', taxAmount: '0', lineTotal: '5', accountId: 'rev' }] };
+    const edit = invoiceEditForm(detail as never);
+    expect([edit.lines[0]!.discount, edit.lines[1]!.discount]).toEqual(['20', undefined]);
+  });
+
   it('builds the request with the stated rate, and the recorded rate id only when left as offered', () => {
     const offered = { rate: '1.08', rateId: 'rate-1', recordedRate: '1.08' };
     const body = invoiceRequest(filled({ rate: offered }), 'ar', parties, 'USD', 'key-1');

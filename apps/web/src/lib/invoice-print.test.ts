@@ -23,7 +23,9 @@ describe('invoiceDocument', () => {
     const doc = invoiceDocument(invoice(), seller, buyer, 'LBP');
     expect(doc.title).toBe('print.taxInvoice');
     expect(doc.draft).toBe(false);
-    expect(doc.lines).toEqual([{ number: 1, item: '', description: 'Consulting', quantity: '2.5', unitPrice: '400.00', net: '1,000.00', tax: '110.00', total: '1,110.00' }]);
+    expect(doc.lines).toEqual([{ number: 1, item: '', description: 'Consulting', quantity: '2.5', unitPrice: '400.00', discount: '', net: '1,000.00', tax: '110.00', total: '1,110.00' }]);
+    const discounted = invoiceDocument(invoice({ lines: [{ lineNumber: 1, description: 'Cups', quantity: '4.0000', unitPrice: '50.0000', discountAmount: '20.0000', taxAmount: '18.0000', lineTotal: '198.0000', accountId: 'a1' }] }), seller, buyer, 'LBP');
+    expect(discounted.lines[0]).toMatchObject({ unitPrice: '50.00', discount: '20.00', net: '180.00', total: '198.00' });
     expect([doc.subtotal, doc.tax, doc.total]).toEqual(['1,000.00', '110.00', '1,110.00']);
   });
 

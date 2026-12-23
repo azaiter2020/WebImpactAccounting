@@ -95,7 +95,7 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
         "SELECT COALESCE(NULLIF(legal_name, ''), name) AS name, NULLIF(tax_id, '') AS tax_id FROM legal_entity WHERE id = $1", [entityId]
       )).rows[0] as { name: string; tax_id: string | null };
       const lines = (await fastify.pg.query(
-        `SELECT description, quantity::text AS quantity, unit_price::text AS unit_price, tax_amount::text AS tax_amount, line_total::text AS line_total
+        `SELECT description, quantity::text AS quantity, unit_price::text AS unit_price, discount_amount::text AS discount, tax_amount::text AS tax_amount, line_total::text AS line_total
          FROM ar_invoice_line WHERE invoice_id = $1 ORDER BY line_number`,
         [id]
       )).rows;
@@ -105,7 +105,7 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
           number: inv.invoice_number, date: inv.invoice_date, dueDate: inv.due_date, currency: String(inv.currency).trim(),
           subtotal: inv.subtotal, tax: inv.tax_amount, total: inv.total_amount, paid: inv.paid_amount,
         },
-        lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, taxAmount: l.tax_amount, lineTotal: l.line_total })),
+        lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, taxAmount: l.tax_amount, lineTotal: l.line_total })),
       });
       const message = await fastify.pg.query(
         `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'customer_invoice', $3, $4, $5) RETURNING id`,

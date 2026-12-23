@@ -7,7 +7,7 @@
 import { Money } from '@impact-erp/domain';
 import { amount, type EmailLanguage } from './reminder-email.js';
 
-export type InvoiceEmailLine = { description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string };
+export type InvoiceEmailLine = { description: string | null; quantity: string; unitPrice: string; discount?: string; taxAmount: string; lineTotal: string };
 
 const TEXT = {
   en: {
@@ -17,7 +17,7 @@ const TEXT = {
     dear: (name: string) => `Dear ${name},`,
     intro: (number: string, date: string, due: string) => `Please find below our invoice ${number} dated ${date}, due for payment by ${due}.`,
     line: (l: InvoiceEmailLine, currency: string, n: number) =>
-      `${n}. ${l.description?.trim() || '-'}: ${quantity(l.quantity)} x ${amount(l.unitPrice)}${isZero(l.taxAmount) ? '' : ` + tax ${amount(l.taxAmount)}`} = ${amount(l.lineTotal)} ${currency}`,
+      `${n}. ${l.description?.trim() || '-'}: ${quantity(l.quantity)} x ${amount(l.unitPrice)}${isZero(l.discount ?? '0') ? '' : ` - discount ${amount(l.discount!)}`}${isZero(l.taxAmount) ? '' : ` + tax ${amount(l.taxAmount)}`} = ${amount(l.lineTotal)} ${currency}`,
     subtotal: 'Subtotal',
     tax: 'Tax',
     total: 'Total',
@@ -34,7 +34,7 @@ const TEXT = {
     dear: (name: string) => `السادة ${name} المحترمين،`,
     intro: (number: string, date: string, due: string) => `تجدون أدناه فاتورتنا رقم ${number} بتاريخ ${date}، ويستحق سدادها في ${due}.`,
     line: (l: InvoiceEmailLine, currency: string, n: number) =>
-      `${n}. ${l.description?.trim() || '-'}: ${quantity(l.quantity)} × ${amount(l.unitPrice)}${isZero(l.taxAmount) ? '' : ` + ضريبة ${amount(l.taxAmount)}`} = ${amount(l.lineTotal)} ${currency}`,
+      `${n}. ${l.description?.trim() || '-'}: ${quantity(l.quantity)} × ${amount(l.unitPrice)}${isZero(l.discount ?? '0') ? '' : ` - خصم ${amount(l.discount!)}`}${isZero(l.taxAmount) ? '' : ` + ضريبة ${amount(l.taxAmount)}`} = ${amount(l.lineTotal)} ${currency}`,
     subtotal: 'المجموع قبل الضريبة',
     tax: 'الضريبة',
     total: 'المجموع',

@@ -30,6 +30,9 @@ describe('an invoice by email', () => {
     expect(ar.text).toContain('المدفوع: 100.00 USD');
     expect(ar.text).toContain('الرصيد المستحق: 177.50 USD');
     expect(ar.text).not.toContain('الرقم الضريبي');
+    const discounted = { ...input, lines: [{ description: 'Cups', quantity: '4.000000', unitPrice: '50', discount: '20.0000', taxAmount: '18', lineTotal: '198' }] };
+    expect(invoiceEmail({ ...discounted, language: 'en' }).text).toContain('1. Cups: 4 x 50.00 - discount 20.00 + tax 18.00 = 198.00 USD');
+    expect(invoiceEmail({ ...discounted, language: 'ar' }).text).toContain('1. Cups: 4 × 50.00 - خصم 20.00 + ضريبة 18.00 = 198.00 USD');
     expect([quantity('3.000000'), quantity('0.125000'), quantity('12')]).toEqual(['3', '0.125', '12']);
   });
 });

@@ -98,14 +98,14 @@ export default function PrintInvoicePage() {
           <table className="invoice-lines">
             <thead>
               <tr>
-                <th>#</th>{doc.lines.some((l) => l.item) && <th>{t('print.item')}</th>}<th>{t('print.description')}</th><th className="number">{t('print.quantity')}</th><th className="number">{t('print.unitPrice')}</th>
+                <th>#</th>{doc.lines.some((l) => l.item) && <th>{t('print.item')}</th>}<th>{t('print.description')}</th><th className="number">{t('print.quantity')}</th><th className="number">{t('print.unitPrice')}</th>{doc.lines.some((l) => l.discount) && <th className="number">{t('print.discount')}</th>}
                 <th className="number">{t('print.net')}</th><th className="number">{t('print.tax')}</th><th className="number">{t('print.lineTotal')}</th>
               </tr>
             </thead>
             <tbody>
               {doc.lines.map((l) => (
                 <tr key={l.number}>
-                  <td>{l.number}</td>{doc.lines.some((x) => x.item) && <td className="nowrap"><bdi>{l.item}</bdi></td>}<td>{l.description}</td><td className="number">{l.quantity}</td><td className="number">{l.unitPrice}</td>
+                  <td>{l.number}</td>{doc.lines.some((x) => x.item) && <td className="nowrap"><bdi>{l.item}</bdi></td>}<td>{l.description}</td><td className="number">{l.quantity}</td><td className="number">{l.unitPrice}</td>{doc.lines.some((x) => x.discount) && <td className="number">{l.discount}</td>}
                   <td className="number">{l.net}</td><td className="number">{l.tax}</td><td className="number">{l.total}</td>
                 </tr>
               ))}

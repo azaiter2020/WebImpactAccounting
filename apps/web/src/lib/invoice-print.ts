@@ -22,8 +22,8 @@ export type PrintParty = Pick<Party, 'id' | 'code' | 'name'> & {
 /** The selling company. The tax and registration numbers need the company details permission; without it they are left off. */
 export type PrintSeller = { name: string; legalName: string; taxId?: string | null; registrationNumber?: string | null };
 
-/** item: the line's item code ('' for none). */
-export type PrintLine = { number: number; item: string; description: string; quantity: string; unitPrice: string; net: string; tax: string; total: string };
+/** item: the line's item code ('' for none); discount: the amount off quantity x price ('' for none). */
+export type PrintLine = { number: number; item: string; description: string; quantity: string; unitPrice: string; net: string; tax: string; total: string; discount: string };
 
 export type InvoiceDocument = {
   /** "Tax invoice" when any tax is charged, otherwise "Invoice". */
@@ -88,6 +88,7 @@ export function invoiceDocument(invoice: InvoiceDetail, seller: PrintSeller, buy
       description: l.description ?? '',
       quantity: formatAmount(l.quantity, 4).replace(/\.?0+$/, ''),
       unitPrice: formatAmount(l.unitPrice),
+      discount: Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!),
       net: formatAmount(net(l.lineTotal, l.taxAmount)),
       tax: formatAmount(l.taxAmount),
       total: formatAmount(l.lineTotal),
