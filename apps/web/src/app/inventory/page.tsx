@@ -9,6 +9,8 @@ import { LandedCostsPanel } from '../../components/LandedCostsPanel';
 import { ReorderPanel } from '../../components/ReorderPanel';
 import { StockCountsPanel } from '../../components/StockCountsPanel';
 import { StockCardPanel, type StockCardRequest } from '../../components/StockCardPanel';
+import { ItemPricesPanel } from '../../components/ItemPricesPanel';
+import { priceSides } from '../../lib/item-prices';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -72,6 +74,7 @@ export default function InventoryPage() {
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
   const mayCreate = can(access, 'createItem');
+  const sides = priceSides(can(access, 'readSalesInvoices'), can(access, 'readPurchaseInvoices'));
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
   const mayRecord = can(access, 'recordMovement');
   const mayLand = can(access, 'postLandedCosts');
@@ -372,6 +375,7 @@ export default function InventoryPage() {
         {entityId && <StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} />}
         <StockPanel stock={stock} onCard={entityId ? openCard : undefined} />
         {entityId && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
+        {entityId && <ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} />}
         {entityId && <StockValuationPanel token={token} entityId={entityId} />}
         {entityId && <SlowStockPanel token={token} entityId={entityId} />}
         {entityId && <ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} />}

@@ -207,6 +207,8 @@ export const ACTION_PERMISSIONS = {
   manageProjects: 'projects.project.manage',
   readProjects: 'projects.project.read',
   readItems: 'inventory.item.read',
+  readSalesInvoices: 'ar.invoice.read',
+  readPurchaseInvoices: 'ap.invoice.read',
   readPayroll: 'payroll.run.read',
   managePayrollAccounts: 'payroll.accounts.manage',
   manageEmployees: 'payroll.employee.manage',
