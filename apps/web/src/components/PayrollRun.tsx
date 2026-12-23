@@ -1,15 +1,16 @@
 'use client';
 
-import { Calculator, Check, Download, FileText, Send, Trash2, Undo2, X } from 'lucide-react';
+import { Calculator, Check, Download, FileText, Send, Trash2, Undo2, WalletMinimal, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { formatAmount } from '../lib/amounts';
+import { amountString, formatAmount, parseAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
 import {
-  changeRunLine, createRun, deleteRun, getRun, removeRunLine, runActions, runRegisterCsv, runStep,
+  changeRunLine, createRun, deleteRun, getRun, lineToPay, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries,
   type Employee, type RunDetail, type RunLine, type RunStep,
 } from '../lib/payroll';
+import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 
@@ -144,6 +145,94 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
   );
 }
 
+/**
+ * Taking employees' open advances out of their net pay on a draft run: each open advance of an
+ * employee on the run, with how much of it to recover (blank or zero: none).
+ */
+function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
+  token: string | null; entityId: string; run: RunDetail; onSaved: (run: RunDetail) => void; onClose: () => void; notify: Notify;
+}) {
+  const { t, locale } = useLocale();
+  const [open, setOpen] = useState<AdvanceSummary[] | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>(() => Object.fromEntries(run.lines.flatMap((l) =>
+    (l.advanceRecoveries ?? []).map((x) => [x.advanceId, amountString(parseAmount(x.amount) ?? BigInt(0))]))));
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    const onRun = new Set(run.lines.map((l) => l.employeeId));
+    listAdvances(token ?? '', entityId, { open: true }).then(
+      (list) => { if (current) setOpen(list.filter((a) => onRun.has(a.employeeId))); },
+      (e: unknown) => { if (current) setProblem(errorText(e, t, t('pr.rec.loadFailed'))); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, run.lines, t]);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!open) return;
+    const recoveries = [];
+    for (const a of open) {
+      const text = (typed[a.id] ?? '').trim();
+      if (!text) continue;
+      const amount = parseAmount(text);
+      if (amount === null || amount < BigInt(0)) { setProblem(t('pr.rec.badAmount', { number: a.number })); return; }
+      if (amount > (parseAmount(a.open) ?? BigInt(0))) { setProblem(t('pr.rec.overOpen', { number: a.number, open: formatAmount(a.open) })); return; }
+      if (amount > BigInt(0)) recoveries.push({ employeeId: a.employeeId, advanceId: a.id, amount: text });
+    }
+    setBusy(true);
+    setProblem('');
+    try {
+      const next = await setRecoveries(token, entityId, run.id, recoveries);
+      notify(t('pr.rec.saved'), true);
+      onSaved(next);
+      onClose();
+    } catch (e) {
+      setProblem(errorText(e, t, t('pr.rec.failed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const lineOf = (employeeId: string) => run.lines.find((l) => l.employeeId === employeeId);
+  return (
+    <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.rec.title')}>
+      <h3 className="full-line">{t('pr.rec.title')}</h3>
+      <p className="muted full-line">{t('pr.rec.intro')}</p>
+      {!open && !problem && <p className="muted full-line" role="status">{t('pr.loading')}</p>}
+      {open && open.length === 0 && <p className="muted full-line">{t('pr.rec.none')}</p>}
+      {open && open.length > 0 && (
+        <div className="table-wrap full-line">
+          <table className="journal-lines">
+            <thead><tr><th>{t('pay.emp.name')}</th><th>{t('pr.rec.advance')}</th><th className="number">{t('pr.rec.open')}</th><th className="number">{t('pay.run.net')}</th><th className="number">{t('pr.rec.amount')}</th></tr></thead>
+            <tbody>
+              {open.map((a) => {
+                const line = lineOf(a.employeeId);
+                return (
+                  <tr key={a.id}>
+                    <td>{line ? ((locale === 'ar' && line.nameAr) || `${line.firstName} ${line.lastName}`) : a.employeeName}</td>
+                    <td><span className="account-code">{a.number}</span> {a.description}</td>
+                    <td className="number">{formatAmount(a.open)}</td>
+                    <td className="number">{line ? formatAmount(line.netPay) : ''}</td>
+                    <td><input aria-label={t('pr.rec.amountFor', { number: a.number })} className="number" inputMode="decimal" value={typed[a.id] ?? ''}
+                      onChange={(e) => setTyped((s) => ({ ...s, [a.id]: e.target.value }))} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <div className="actions">
+        <button className="button" type="submit" disabled={busy || !open}>{t('pr.rec.save')}</button>
+        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+      </div>
+    </form>
+  );
+}
+
 /** One run: its lines, changing a draft, submitting, approving or sending back, and the register. */
 export function RunView({ token, entityId, notify, onChanged, runId, employees, userId, canRun, canApprove, canPay, onPay, onClose }: Common & {
   runId: string; employees: Employee[]; userId: string | null; canRun: boolean; canApprove: boolean; canPay: boolean;
@@ -155,6 +244,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
   const [returning, setReturning] = useState(false);
   const [reason, setReason] = useState('');
   const [adding, setAdding] = useState('');
+  const [recovering, setRecovering] = useState(false);
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
@@ -197,6 +287,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
   const may = runActions(run, userId, { run: canRun, approve: canApprove, pay: canPay });
   const name = (l: RunLine) => (locale === 'ar' && l.nameAr) || `${l.firstName} ${l.lastName}`;
   const notOnRun = employees.filter((e) => e.employment_status === 'ACTIVE' && !run.lines.some((l) => l.employeeId === e.id));
+  const recovers = runRecovers(run);
   const register = () => saveText(`payroll-${run.run_number}.csv`, runRegisterCsv(run, {
     number: t('pay.emp.number'), name: t('pay.emp.name'), gross: t('pay.run.gross'), deductions: t('pay.run.deductions'),
     contributions: t('pay.run.contributions'), net: t('pay.run.net'), total: t('pay.run.total'),
@@ -212,6 +303,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         <dt>{t('pay.run.date')}</dt><dd>{run.payroll_date}</dd>
         <dt>{t('pay.run.people')}</dt><dd>{run.employee_count}</dd>
         {run.journal_number && (<><dt>{t('cash.col.journal')}</dt><dd>{run.journal_number}</dd></>)}
+        {recovers && (<><dt>{t('pr.rec.total')}</dt><dd>{formatAmount(run.advance_recovery_total ?? '0')} · {t('pr.rec.toPay', { amount: formatAmount(run.net_to_pay ?? run.net_total) })}</dd></>)}
         {run.paid_date && (<><dt>{t('pay.run.payment')}</dt><dd>{t('pay.run.paidOn', { date: run.paid_date })}</dd></>)}
       </dl>
       {run.status === 'DRAFT' && run.returned_reason && <p className="state tone-warning">{t('pr.returnedBecause', { reason: run.returned_reason })}</p>}
@@ -238,6 +330,11 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         {may.sendBack && !returning && (
           <button className="button secondary" type="button" disabled={busy} onClick={() => setReturning(true)}>
             <Undo2 size={16} aria-hidden="true" /> {t('pr.sendBack')}
+          </button>
+        )}
+        {may.edit && !recovering && (
+          <button className="button secondary" type="button" disabled={busy} onClick={() => setRecovering(true)}>
+            <WalletMinimal size={16} aria-hidden="true" /> {t('pr.rec.button')}
           </button>
         )}
         {may.pay && <button className="button secondary" type="button" onClick={() => onPay(run.id)}>{t('pay.pay.button')}</button>}
@@ -272,7 +369,9 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
             <tr>
               <th>{t('pay.emp.number')}</th><th>{t('pay.emp.name')}</th><th className="number">{t('pay.run.gross')}</th>
               <th className="number">{t('pay.run.deductions')}</th><th className="number">{t('pay.run.contributions')}</th>
-              <th className="number">{t('pay.run.net')}</th><th><span className="visually-hidden">{t('pr.lineActions')}</span></th>
+              <th className="number">{t('pay.run.net')}</th>
+              {recovers && <><th className="number">{t('pr.rec.column')}</th><th className="number">{t('slip.toPay')}</th></>}
+              <th><span className="visually-hidden">{t('pr.lineActions')}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -284,6 +383,14 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
                 <td className="number">{formatAmount(l.employeeDeductions)}</td>
                 <td className="number">{formatAmount(l.employerContributions)}</td>
                 <td className="number"><strong>{formatAmount(l.netPay)}</strong></td>
+                {recovers && (
+                  <>
+                    <td className="number" title={(l.advanceRecoveries ?? []).map((x) => `${x.advanceNumber} ${formatAmount(x.amount)}`).join(', ')}>
+                      {(parseAmount(l.advanceRecovery ?? '0') ?? BigInt(0)) > BigInt(0) ? formatAmount(l.advanceRecovery!) : ''}
+                    </td>
+                    <td className="number">{formatAmount(lineToPay(l))}</td>
+                  </>
+                )}
                 <td className="nowrap row-actions">
                   <Link className="button secondary small" href={`/phase4/payslip?run=${encodeURIComponent(run.id)}&employee=${encodeURIComponent(l.employeeId)}`}>
                     <FileText size={14} aria-hidden="true" /> {t('pr.payslip')}
@@ -303,7 +410,9 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
             <tr>
               <th colSpan={2} scope="row">{t('pay.run.total')}</th>
               <td className="number">{formatAmount(run.gross_total)}</td><td className="number">{formatAmount(run.deduction_total)}</td>
-              <td className="number">{formatAmount(run.employer_cost_total)}</td><td className="number"><strong>{formatAmount(run.net_total)}</strong></td><td />
+              <td className="number">{formatAmount(run.employer_cost_total)}</td><td className="number"><strong>{formatAmount(run.net_total)}</strong></td>
+              {recovers && <><td className="number">{formatAmount(run.advance_recovery_total ?? '0')}</td><td className="number"><strong>{formatAmount(run.net_to_pay ?? run.net_total)}</strong></td></>}
+              <td />
             </tr>
           </tfoot>
         </table>
@@ -311,6 +420,10 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
       {editing && run.lines.find((l) => l.employeeId === editing) && (
         <LineEditor key={editing} token={token} entityId={entityId} runId={run.id} line={run.lines.find((l) => l.employeeId === editing)!}
           notify={notify} onSaved={(next) => { setRun(next); void onChanged(); }} onClose={() => setEditing(null)} />
+      )}
+      {recovering && (
+        <RecoveryEditor token={token} entityId={entityId} run={run} notify={notify}
+          onSaved={(next) => { setRun(next); void onChanged(); }} onClose={() => setRecovering(false)} />
       )}
       {may.edit && notOnRun.length > 0 && (
         <form className="inline-form" onSubmit={(e) => {

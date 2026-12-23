@@ -205,8 +205,8 @@ export async function cashForecastRoutes(app: FastifyInstance) {
     let payrollOwed: { deductions: string; contributions: string } | null = null;
     if (currency === entity.base) {
       items.push(...(await fastify.pg.query(
-        `SELECT payroll_date::text AS date, net_total::text AS amount, 'out' AS direction, true AS payroll
-         FROM payroll_run WHERE legal_entity_id = $1 AND status IN ('SUBMITTED', 'POSTED') AND paid_date IS NULL AND net_total > 0`,
+        `SELECT payroll_date::text AS date, (net_total - advance_recovery_total)::text AS amount, 'out' AS direction, true AS payroll
+         FROM payroll_run WHERE legal_entity_id = $1 AND status IN ('SUBMITTED', 'POSTED') AND paid_date IS NULL AND net_total - advance_recovery_total > 0`,
         [entityId]
       )).rows as ForecastItem[]);
       items.push(...(await fastify.pg.query(

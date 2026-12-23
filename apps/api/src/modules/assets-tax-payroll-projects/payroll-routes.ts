@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
+import { checkedRecoveries, payrollRecoveryRoutes, recoveriesByEmployee, recoveryJournalLines, settleRecoveries } from './payroll-advance-recovery.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import {
   PAYROLL_ACCOUNTS, payrollJournalLines, payrollLineAmounts, payrollTotals, reconcilePayroll, type PayrollAccounts,
@@ -167,7 +168,7 @@ async function openPeriod(pg: Queryable, entityId: string, date: string) {
 }
 
 const RUN_COLUMNS = `r.id, r.run_number, r.payroll_date::text AS payroll_date, r.status, r.gross_total, r.deduction_total,
-  r.net_total, r.employer_cost_total, r.journal_id, j.journal_number, r.paid_date::text AS paid_date,
+  r.net_total, r.employer_cost_total, r.advance_recovery_total, (r.net_total - r.advance_recovery_total) AS net_to_pay, r.journal_id, j.journal_number, r.paid_date::text AS paid_date,
   r.payment_journal_id, pj.journal_number AS payment_journal_number,
   r.created_by, r.submitted_by, r.submitted_at, r.approved_by, r.approved_at, r.returned_reason,
   (SELECT count(*)::int FROM payroll_line l WHERE l.run_id = r.id) AS employee_count`;
@@ -184,6 +185,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   }
 
   async function runLines(runId: string) {
+    const recovered = await recoveriesByEmployee(pg, runId);
     return (await pg.query(
       `SELECT l.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, e.job_title,
               l.gross_pay::text AS gross_pay, l.employee_deductions::text AS employee_deductions,
@@ -198,6 +200,8 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       calculated: Boolean(l.details?.calculated),
       items: (l.details?.items ?? []) as PayDetail[],
       overrides: (l.details?.overrides ?? {}) as Record<string, string>,
+      advanceRecoveries: recovered.get(l.employee_id) ?? [],
+      advanceRecovery: Money.toString(Money.sum((recovered.get(l.employee_id) ?? []).map((x) => x.amount))),
     }));
   }
 
@@ -353,6 +357,8 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       [runId]
     )).rows[0] as { gross: string; deductions: string; net: string; contributions: string };
     const currency = String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
+    const recoveries = await checkedRecoveries(pg, entityId, run.id, true);
+    const recovered = Money.toString(Money.sum(recoveries.map((x) => x.amount)));
     const journal = await createPostedJournal(fastify, request, {
       entityId,
       accountingDate: run.payroll_date,
@@ -362,8 +368,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       idempotencyKey: `payroll-run-post:${run.id}`,
       source: 'PAYROLL',
       documentReference: { payrollRunId: run.id, runNumber: run.run_number },
-      lines: payrollJournalLines(totalsRow, accounts),
+      // Net pay payable takes only what is left to pay; what is recovered goes to the advances.
+      lines: [...payrollJournalLines({ ...totalsRow, net: Money.toString(Money.sub(totalsRow.net, recovered)) }, accounts), ...recoveryJournalLines(recoveries)],
     });
+    await settleRecoveries(pg, request.tenantContext!.tenantId, run.id, userId, recoveries);
     await pg.query(
       `UPDATE payroll_run SET status = 'POSTED', journal_id = $2, approved_by = $3, approved_at = now(), returned_reason = NULL,
          payroll_expense_account_id = $4, employer_cost_expense_account_id = $5, payroll_liability_account_id = $6,
@@ -504,6 +512,9 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     }
   );
 
+  await payrollRecoveryRoutes(fastify, (entityId, runId) => lockRun(entityId, runId, ['DRAFT']),
+    (reply, entityId, runId, work) => change(reply, entityId, runId, work));
+
   fastify.get<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId',
     { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
@@ -559,6 +570,8 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       return change(reply, entityId, runId, async () => {
         await lockRun(entityId, runId, ['DRAFT']);
         await pg.query('DELETE FROM payroll_line WHERE run_id = $1 AND employee_id = $2', [runId, employeeId]);
+        await pg.query('DELETE FROM payroll_advance_recovery WHERE run_id = $1 AND employee_id = $2', [runId, employeeId]);
+        await pg.query(`UPDATE payroll_run SET advance_recovery_total = (SELECT COALESCE(SUM(amount), 0) FROM payroll_advance_recovery WHERE run_id = $1) WHERE id = $1`, [runId]);
         await retotal(runId);
       });
     }
@@ -596,6 +609,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         if (totals.n === 0 || (!Money.isPositive(totals.gross_total) && !Money.isPositive(totals.employer_cost_total))) {
           throw new Refusal(400, refusal('payroll_run_empty', 'The run pays nothing'));
         }
+        await checkedRecoveries(pg, entityId, runId);
         await pg.query(`UPDATE payroll_run SET status = 'SUBMITTED', submitted_by = $2, submitted_at = now(), returned_reason = NULL, updated_at = now() WHERE id = $1`,
           [run.id, request.tenantContext!.userId]);
       });
@@ -675,7 +689,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       try {
         const outcome = await fastify.pg.transaction(async () => {
           const run = (await pg.query(
-            `SELECT id, run_number, status, payroll_date::text AS payroll_date, net_total, journal_id, payroll_liability_account_id,
+            `SELECT id, run_number, status, payroll_date::text AS payroll_date, (net_total - advance_recovery_total)::text AS net_total, journal_id, payroll_liability_account_id,
                     paid_date::text AS paid_date, payroll_cash_account_id, payment_journal_id
              FROM payroll_run WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
             [runId, entityId]

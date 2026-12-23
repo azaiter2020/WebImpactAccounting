@@ -114,10 +114,10 @@ export async function reconcilePayroll(db: Queryable, entityId: string, asOf: st
   // What each posted run left owing on each account, by component.
   const owed = (await db.query(
     `SELECT account_id, component, SUM(amount)::text AS amount FROM (
-       SELECT payroll_liability_account_id AS account_id, 'netPay' AS component, net_total AS amount
+       SELECT payroll_liability_account_id AS account_id, 'netPay' AS component, net_total - advance_recovery_total AS amount
        FROM payroll_run WHERE legal_entity_id = $1 AND journal_id IS NOT NULL AND payroll_date <= $2::date
        UNION ALL
-       SELECT payroll_liability_account_id, 'netPay', -net_total
+       SELECT payroll_liability_account_id, 'netPay', -(net_total - advance_recovery_total)
        FROM payroll_run WHERE legal_entity_id = $1 AND payment_journal_id IS NOT NULL AND paid_date <= $2::date
        UNION ALL
        SELECT deductions_account_id, 'deductions', deduction_total
@@ -166,7 +166,7 @@ export async function reconcilePayroll(db: Queryable, entityId: string, asOf: st
   )).rows as Array<{ id: string; journal_number: string; accounting_date: string; source: string; description: string | null; code: string; amount: string }>;
   const runs = (await db.query(
     `SELECT count(*)::int AS n,
-            COALESCE(SUM(net_total) FILTER (WHERE journal_id IS NOT NULL AND (paid_date IS NULL OR paid_date > $2::date)), 0)::text AS unpaid
+            COALESCE(SUM(net_total - advance_recovery_total) FILTER (WHERE journal_id IS NOT NULL AND (paid_date IS NULL OR paid_date > $2::date)), 0)::text AS unpaid
      FROM payroll_run WHERE legal_entity_id = $1 AND status = 'POSTED' AND payroll_date <= $2::date`,
     [entityId, asOf]
   )).rows[0] as { n: number; unpaid: string };

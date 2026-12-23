@@ -224,6 +224,8 @@ export class TestData {
         await this.owner.query('DELETE FROM ap_payment WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // Expense claims name the cash movement that paid them: clear them (and their lines) first.
         await this.owner.query('DELETE FROM expense_claim WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        // Payroll runs recovering advances name them: clear those recoveries first.
+        await this.owner.query('DELETE FROM payroll_advance_recovery WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM employee_advance WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM cash_transaction WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // payroll_line -> payroll_employee does not cascade: clear the runs (and their lines) first.

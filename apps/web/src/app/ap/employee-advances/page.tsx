@@ -295,7 +295,7 @@ export default function EmployeeAdvancesPage() {
               )}
               {selected.returns.length > 0 && (
                 <div><dt>{t('adv.returnedBy')}</dt><dd>{selected.returns.map((x, i) => (
-                  <span key={x.id}>{i > 0 ? ' · ' : ''}{t('adv.returnValue', { number: x.number, date: x.date, amount: formatAmount(x.amount), account: x.cashAccount })}
+                  <span key={x.id}>{i > 0 ? ' · ' : ''}{x.payrollRunId ? t('adv.returnPayroll', { number: x.number, date: x.date, amount: formatAmount(x.amount) }) : t('adv.returnValue', { number: x.number, date: x.date, amount: formatAmount(x.amount), account: x.cashAccount ?? '' })}
                     {x.journalId && <> (<a href={`/journals?id=${encodeURIComponent(x.journalId)}`}>{t('ec.journal')}</a>)</>}</span>
                 ))}</dd></div>
               )}

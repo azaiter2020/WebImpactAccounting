@@ -55,7 +55,7 @@ const QUERIES: Record<ApprovalKind, string> = {
     WHERE b.legal_entity_id = $1 AND b.status = 'DRAFT' AND b.created_by <> $2 AND b.last_edited_by IS DISTINCT FROM $2
       AND EXISTS (SELECT 1 FROM budget_line l WHERE l.budget_id = b.id)`,
   payroll_run: `
-    SELECT 'payroll_run' AS kind, r.id, r.run_number AS reference, NULL::text AS detail, r.payroll_date::text AS date, r.net_total::text AS amount,
+    SELECT 'payroll_run' AS kind, r.id, r.run_number AS reference, NULL::text AS detail, r.payroll_date::text AS date, (r.net_total - r.advance_recovery_total)::text AS amount,
            trim(le.base_currency) AS currency, r.submitted_by AS prepared_by_id, ${NAME('u')} AS prepared_by, r.submitted_at AS since
     FROM payroll_run r JOIN legal_entity le ON le.id = r.legal_entity_id JOIN "user" u ON u.id = r.submitted_by
     WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2 AND r.submitted_by <> $2`,

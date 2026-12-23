@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   blankEmployee, blankPayrollAccounts, blankRun, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
-  runFormTotals, runRequest, type Employee, type PayrollReconciliation, type RunForm,
+  lineToPay, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, type Employee, type PayrollReconciliation, type RunForm,
 } from './payroll';
 
 const employee = (over: Partial<Employee>): Employee => ({
@@ -89,5 +89,26 @@ describe('employees and payroll accounts', () => {
     expect(payrollState(r({}))).toBe('agrees');
     expect(payrollState(r({ difference: '-230.0000' }))).toBe('explained');
     expect(payrollState(r({ difference: '5.0000', unexplained: '5.0000' }))).toBe('unexplained');
+  });
+});
+
+describe('advances recovered through payroll', () => {
+  it('pays the net pay less what is recovered, and offers no payment when nothing is left', () => {
+    expect(lineToPay({ netPay: '900.0000', advanceRecovery: '250.0000' })).toBe('650');
+    expect(lineToPay({ netPay: '900.0000' })).toBe('900');
+    expect(runRecovers({ advance_recovery_total: '0.0000' })).toBe(false);
+    expect(runRecovers({ advance_recovery_total: '250.0000' })).toBe(true);
+    const posted = { status: 'POSTED', created_by: 'a', submitted_by: 'b', paid_date: null, journal_id: 'j', net_total: '900.0000' };
+    expect(runActions({ ...posted, net_to_pay: '650.0000' }, 'c', { run: true, approve: true, pay: true }).pay).toBe(true);
+    expect(runActions({ ...posted, net_to_pay: '0.0000' }, 'c', { run: true, approve: true, pay: true }).pay).toBe(false);
+  });
+
+  it('replaces the run’s recoveries', async () => {
+    const fetcher = vi.fn(async () => new Response('{}', { status: 200 }));
+    await setRecoveries('tok', 'ent', 'r1', [{ employeeId: 'e1', advanceId: 'a1', amount: '250' }], fetcher as unknown as typeof fetch);
+    const [url, init] = (fetcher.mock.calls as unknown as Array<[string, NonNullable<Parameters<typeof fetch>[1]>]>)[0]!;
+    expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
+      '/api/v1/entities/ent/payroll-runs/r1/advance-recoveries', 'PUT', { recoveries: [{ employeeId: 'e1', advanceId: 'a1', amount: '250' }] },
+    ]);
   });
 });

@@ -8,7 +8,7 @@ import { useSession } from '../../../components/SessionProvider';
 import { amountInWords } from '../../../lib/amount-words';
 import { formatAmount } from '../../../lib/amounts';
 import { errorText } from '../../../lib/api-error';
-import { getPayslip, payslipGroups, type PayDetail, type Payslip } from '../../../lib/payroll';
+import { getPayslip, lineToPay, payslipGroups, type PayDetail, type Payslip } from '../../../lib/payroll';
 
 /**
  * One employee's payslip for a payroll run: each earning, deduction and
@@ -65,7 +65,9 @@ export default function PayslipPage() {
     </>
   );
   const groups = slip ? payslipGroups(slip.line) : null;
-  const words = slip ? amountInWords(slip.line.netPay, currency, locale) : null;
+  const recovered = slip ? (slip.line.advanceRecoveries ?? []) : [];
+  const toPay = slip ? lineToPay(slip.line) : '0';
+  const words = slip ? amountInWords(toPay, currency, locale) : null;
 
   return (
     <div className="print-page">
@@ -113,7 +115,19 @@ export default function PayslipPage() {
             </table>
           )}
           <table className="invoice-lines payslip-net">
-            <tbody><tr><th scope="row">{t('pay.run.net')}</th><td className="number"><strong>{money(slip.line.netPay)} {currency}</strong></td></tr></tbody>
+            <tbody>
+              {recovered.length === 0 ? (
+                <tr><th scope="row">{t('pay.run.net')}</th><td className="number"><strong>{money(slip.line.netPay)} {currency}</strong></td></tr>
+              ) : (
+                <>
+                  <tr><th scope="row">{t('pay.run.net')}</th><td className="number">{money(slip.line.netPay)}</td></tr>
+                  {recovered.map((x) => (
+                    <tr key={x.advanceId}><td>{t('slip.advanceRecovered', { number: x.advanceNumber })}</td><td className="number">−{money(x.amount)}</td></tr>
+                  ))}
+                  <tr><th scope="row">{t('slip.toPay')}</th><td className="number"><strong>{money(toPay)} {currency}</strong></td></tr>
+                </>
+              )}
+            </tbody>
           </table>
           {words && <p className="invoice-words">{words}</p>}
           {slip.line.calculated

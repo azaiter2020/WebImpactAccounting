@@ -20,7 +20,8 @@ export type Advance = Omit<AdvanceSummary, 'createdBy' | 'lastEditedBy'> & {
   employeeNumber: string; advanceAccountId: string; advanceAccount: string;
   payment: { id: string; number: string; date: string; journalId: string | null; cashAccount: string } | null;
   claims: Array<{ id: string; number: string; amount: string }>;
-  returns: Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string }>;
+  /** Cash handed back (cashAccount), or taken from pay on a payroll run (payrollRunId). */
+  returns: Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string | null; payrollRunId?: string | null }>;
   createdBy: Person; createdAt: string; lastEditedBy: Person; approvedBy: Person; approvedAt: string | null;
   cancelledBy: Person; cancelledAt: string | null; version: number;
 };

@@ -125,9 +125,13 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
               d.approved_by, ${userName('au')} AS approved_name, d.approved_at, d.cancelled_by, ${userName('xu')} AS cancelled_name, d.cancelled_at, d.version,
               (SELECT COALESCE(json_agg(json_build_object('id', c.id, 'number', c.claim_number, 'amount', x.amount::text) ORDER BY c.claim_number), '[]')
                FROM expense_claim_advance x JOIN expense_claim c ON c.id = x.claim_id WHERE x.advance_id = d.id) AS claims,
-              (SELECT COALESCE(json_agg(json_build_object('id', rt.id, 'number', rt.transaction_number, 'date', rt.transaction_date::text, 'amount', x.amount::text,
-                        'journalId', rt.journal_id, 'cashAccount', rc.code || ' ' || rc.name) ORDER BY rt.transaction_date, rt.transaction_number), '[]')
-               FROM employee_advance_return x JOIN cash_transaction rt ON rt.id = x.cash_transaction_id JOIN cash_account rc ON rc.id = rt.cash_account_id
+              (SELECT COALESCE(json_agg(json_build_object('id', x.id, 'number', COALESCE(rt.transaction_number, pr.run_number),
+                        'date', COALESCE(rt.transaction_date, pr.payroll_date)::text, 'amount', x.amount::text,
+                        'journalId', COALESCE(rt.journal_id, pr.journal_id), 'cashAccount', rc.code || ' ' || rc.name, 'payrollRunId', pr.id)
+                        ORDER BY COALESCE(rt.transaction_date, pr.payroll_date), x.created_at), '[]')
+               FROM employee_advance_return x
+               LEFT JOIN cash_transaction rt ON rt.id = x.cash_transaction_id LEFT JOIN cash_account rc ON rc.id = rt.cash_account_id
+               LEFT JOIN payroll_run pr ON pr.id = x.payroll_run_id
                WHERE x.advance_id = d.id) AS returns
        FROM employee_advance d
        JOIN payroll_employee e ON e.id = d.employee_id
@@ -150,7 +154,8 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
         ? { id: r.payment_transaction_id, number: r.payment_number, date: r.payment_date, journalId: r.payment_journal_id, cashAccount: `${r.cash_code} ${r.cash_name}` }
         : null,
       claims: r.claims as Array<{ id: string; number: string; amount: string }>,
-      returns: r.returns as Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string }>,
+      /** Cash handed back (cashAccount) or taken from pay (payrollRunId). */
+      returns: r.returns as Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string | null; payrollRunId: string | null }>,
       createdBy: person(r.created_by, r.created_name), createdAt: r.created_at, lastEditedBy: person(r.last_edited_by, r.edited_name),
       approvedBy: person(r.approved_by, r.approved_name), approvedAt: r.approved_at,
       cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: r.cancelled_at, version: r.version,

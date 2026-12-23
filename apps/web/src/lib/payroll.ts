@@ -4,7 +4,7 @@
  */
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
-import { parseAmount, typedAmount } from './amounts';
+import { amountString, parseAmount, typedAmount } from './amounts';
 import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
@@ -41,6 +41,9 @@ export type PayrollRun = {
   deduction_total: string;
   net_total: string;
   employer_cost_total: string;
+  /** Of the net pay, what is taken back for employees' advances; the rest is what is paid. */
+  advance_recovery_total?: string;
+  net_to_pay?: string;
   journal_id: string | null;
   journal_number: string | null;
   paid_date: string | null;
@@ -335,11 +338,18 @@ export type RunLine = {
   employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null;
   grossPay: string; employeeDeductions: string; employerContributions: string; netPay: string;
   calculated: boolean; items: PayDetail[]; overrides: Record<string, string>;
+  /** What comes out of the net pay towards the employee's open advances. */
+  advanceRecovery?: string; advanceRecoveries?: Array<{ advanceId: string; advanceNumber: string; amount: string }>;
 };
+
+/** What is paid to the employee: the net pay less what is recovered for advances. */
+export const lineToPay = (l: Pick<RunLine, 'netPay' | 'advanceRecovery'>) =>
+  amountString((parseAmount(l.netPay) ?? BigInt(0)) - (parseAmount(l.advanceRecovery ?? '0') ?? BigInt(0)));
+export const runRecovers = (run: Pick<PayrollRun, 'advance_recovery_total'>) => (parseAmount(run.advance_recovery_total ?? '0') ?? BigInt(0)) > BigInt(0);
 export type RunDetail = PayrollRun & { lines: RunLine[] };
 
 /** What a person may do with a run now. Whoever prepared or submitted it cannot approve it. */
-export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'submitted_by' | 'paid_date' | 'journal_id' | 'net_total'>, userId: string | null, can: { run: boolean; approve: boolean; pay: boolean }) {
+export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'submitted_by' | 'paid_date' | 'journal_id' | 'net_total' | 'net_to_pay'>, userId: string | null, can: { run: boolean; approve: boolean; pay: boolean }) {
   const draft = run.status === 'DRAFT';
   const submitted = run.status === 'SUBMITTED';
   const own = Boolean(userId) && (run.created_by === userId || run.submitted_by === userId);
@@ -350,7 +360,7 @@ export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'subm
     approve: submitted && can.approve && !own,
     approveOwn: submitted && can.approve && own,
     sendBack: submitted && can.approve,
-    pay: run.status === 'POSTED' && Boolean(run.journal_id) && !run.paid_date && can.pay && !(parseAmount(String(run.net_total)) === BigInt(0)),
+    pay: run.status === 'POSTED' && Boolean(run.journal_id) && !run.paid_date && can.pay && !(parseAmount(String(run.net_to_pay ?? run.net_total)) === BigInt(0)),
   };
 }
 
@@ -435,6 +445,9 @@ export const removeRunLine = (token: string | null, entityId: string, runId: str
 export type RunStep = 'recalculate' | 'submit' | 'approve' | 'return';
 export const runStep = (token: string | null, entityId: string, runId: string, step: RunStep, body: Record<string, unknown> = {}, fetcher: Fetch = fetch) =>
   send<RunDetail>(token, runUrl(entityId, runId, `/${step}`), 'POST', body, 'Unable to change the payroll run', fetcher);
+/** Replaces the run's advance recoveries (a draft only). */
+export const setRecoveries = (token: string | null, entityId: string, runId: string, recoveries: Array<{ employeeId: string; advanceId: string; amount: string }>, fetcher: Fetch = fetch) =>
+  send<RunDetail>(token, runUrl(entityId, runId, '/advance-recoveries'), 'PUT', { recoveries }, 'Unable to change the advance recoveries', fetcher);
 export const deleteRun = (token: string | null, entityId: string, runId: string, fetcher: Fetch = fetch) =>
   send<null>(token, runUrl(entityId, runId), 'DELETE', undefined, 'Unable to delete the payroll run', fetcher);
 export const getPayslip = (token: string | null, entityId: string, runId: string, employeeId: string, fetcher: Fetch = fetch) =>
