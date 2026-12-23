@@ -156,16 +156,34 @@ describe.skipIf(!integrationEnabled)('sales by customer, purchases by supplier',
     const inactive = await sell('2026-10-16', [{ itemId: old, quantity: 1, unitPrice: 1 }]);
     expect([inactive.status, inactive.body.code, inactive.body.details]).toEqual([400, 'item_inactive', { item: 'PS-OLD' }]);
 
+    // Goods out and back, at the value the stock records booked (their journals are not this report's concern).
+    const author = (await data.owner.query('SELECT created_by FROM ar_invoice WHERE legal_entity_id = $1 LIMIT 1', [T.entityId])).rows[0].created_by;
+    const moved = (itemId: string, type: 'ISSUE' | 'RETURN', date: string, quantity: number, value: number) => data.owner.query(
+      `INSERT INTO inventory_movement (tenant_id, legal_entity_id, movement_number, movement_date, movement_type, item_id, quantity, unit_cost,
+         quantity_change, value_change, idempotency_key, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $3, $11)`,
+      [T.tenantId, T.entityId, `MV-${randomUUID().slice(0, 8)}`, date, type, itemId, quantity, value / quantity,
+        type === 'ISSUE' ? -quantity : quantity, type === 'ISSUE' ? -value : value, author]);
+    await moved(jar, 'ISSUE', '2026-10-05', 1, 4);
+    await moved(jar, 'ISSUE', '2026-10-13', 4, 24);
+    await moved(jar, 'RETURN', '2026-10-15', 1, 6);
+    await moved(old, 'ISSUE', '2026-10-12', 1, 3);
+
     const res = await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item?from=2026-10-10&to=2026-10-19`, { token: approver });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.rows).toEqual([
       { itemId: jar, code: 'PS-JAR', name: 'PS-JAR', nameAr: 'صنف', invoices: 2, quantity: '4.0000', invoiced: '70.0000', creditedQuantity: '1.0000',
-        credited: '10.0000', net: '60.0000', previousNet: '7.0000' },
+        credited: '10.0000', net: '60.0000', previousNet: '7.0000', cost: '18.0000', previousCost: '4.0000' },
+      // Delivered, not yet invoiced: its cost shows, against no sales.
+      { itemId: old, code: 'PS-OLD', name: 'PS-OLD', nameAr: 'صنف', invoices: 0, quantity: '0.0000', invoiced: '0.0000', creditedQuantity: '0.0000',
+        credited: '0.0000', net: '0.0000', previousNet: '0.0000', cost: '3.0000', previousCost: '0.0000' },
       { itemId: null, code: null, name: null, nameAr: null, invoices: 1, quantity: '1.0000', invoiced: '5.0000', creditedQuantity: '0.0000',
-        credited: '0.0000', net: '5.0000', previousNet: '0.0000' },
+        credited: '0.0000', net: '5.0000', previousNet: '0.0000', cost: '0.0000', previousCost: '0.0000' },
     ]);
-    expect(res.body.totals).toEqual({ invoiced: '75.0000', credited: '10.0000', net: '65.0000', previousNet: '7.0000' });
-    expect((await call(app, 'GET', `/entities/${T.entityId}/suppliers/purchases-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).body.rows).toEqual([]);
+    expect(res.body.totals).toEqual({ invoiced: '75.0000', credited: '10.0000', net: '65.0000', previousNet: '7.0000', cost: '21.0000', previousCost: '4.0000' });
+    // Purchases carry no cost of their own.
+    const bought = (await call(app, 'GET', `/entities/${T.entityId}/suppliers/purchases-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).body;
+    expect([bought.rows, bought.totals.cost]).toEqual([[], null]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).status).toBe(403);
   });
 });

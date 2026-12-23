@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { changeText, getItemSales, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
+import { changeText, getItemSales, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
 
 const report: PartySales = {
   from: '2026-12-01', to: '2026-12-31', previousFrom: '2026-10-31', previousTo: '2026-11-30', currency: 'USD',
@@ -29,6 +29,30 @@ describe('sales and purchases by item', () => {
       ',Total,,,75.0000,,10.0000,65.0000,7.0000',
     ]);
     expect(itemSalesCsv(byItem, headings, true).split('\r\n')[1]).toBe('JAR,مرطبان,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000');
+  });
+
+  it('gives the margin as net sales less cost, and as a whole percent of positive sales', () => {
+    expect(marginOf('60.0000', '18.0000')).toBe('42.0000');
+    expect(marginOf('0.0000', '3.0000')).toBe('-3.0000');
+    expect(marginText('60.0000', '18.0000')).toBe('70%');
+    expect(marginText('10.0000', '12.5000')).toBe('-25%');
+    expect(marginText('0.0000', '3.0000')).toBeNull();
+    expect(marginText('60.0000', null)).toBe('100%');
+  });
+
+  it('adds cost, margin and margin % to the CSV when the report carries costs', () => {
+    const costed: ItemSales = {
+      ...byItem,
+      rows: [{ ...byItem.rows[0]!, cost: '18.0000', previousCost: '4.0000' }],
+      totals: { ...byItem.totals, cost: '18.0000', previousCost: '4.0000' },
+    };
+    const headings = { code: 'Code', item: 'Item', noItem: 'No item', invoices: 'Invoices', quantity: 'Quantity', invoiced: 'Invoiced', creditedQuantity: 'Qty credited',
+      credited: 'Credited', net: 'Net', previous: 'Before', totals: 'Total', cost: 'Cost', margin: 'Margin', marginPercent: 'Margin %' };
+    expect(itemSalesCsv(costed, headings).split('\r\n')).toEqual([
+      'Code,Item,Invoices,Quantity,Invoiced,Qty credited,Credited,Net,Cost,Margin,Margin %,Before',
+      'JAR,Jar,2,4.0000,70.0000,1.0000,10.0000,60.0000,18.0000,42.0000,70%,7.0000',
+      ',Total,,,75.0000,,10.0000,65.0000,18.0000,47.0000,72%,7.0000',
+    ]);
   });
 
   it('asks the side\'s by-item route for the period', async () => {

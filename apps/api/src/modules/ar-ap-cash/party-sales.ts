@@ -14,6 +14,10 @@
  * Per item: quantity and amount before tax invoiced, credited, what that leaves, and the period
  * before; lines naming no item are one row without an item. Each line is turned into the
  * company's currency on its own, so totals may differ from the by-party report in the last digit.
+ * Sales by item also give each item's cost of goods delivered in the period (stock issued, less
+ * customers' returns, at the cost the stock records booked) and so the gross margin. Cost follows
+ * the delivery date and sales the invoice date, so goods delivered in one period and invoiced in
+ * another move margin between the two.
  */
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -40,16 +44,18 @@ const ReplySchema = z.object({
 const ItemRowSchema = z.object({
   itemId: z.guid().nullable(), code: z.string().nullable(), name: z.string().nullable(), nameAr: z.string().nullable(),
   invoices: z.number().int(), quantity: z.string(), invoiced: z.string(), creditedQuantity: z.string(), credited: z.string(), net: z.string(), previousNet: z.string(),
+  /** Sales only: cost of goods delivered, in the period and the one before (null for purchases). */
+  cost: z.string().nullable(), previousCost: z.string().nullable(),
 });
 const ItemReplySchema = z.object({
   from: z.string(), to: z.string(), previousFrom: z.string(), previousTo: z.string(), currency: z.string().nullable(),
   rows: z.array(ItemRowSchema),
-  totals: z.object({ invoiced: z.string(), credited: z.string(), net: z.string(), previousNet: z.string() }),
+  totals: z.object({ invoiced: z.string(), credited: z.string(), net: z.string(), previousNet: z.string(), cost: z.string().nullable(), previousCost: z.string().nullable() }),
 });
 
 const SIDES = {
-  customers: { route: 'sales', party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', credit: 'ar_credit_note', notWriteOff: 'AND NOT c.write_off', read: 'ar.invoice.read', tag: 'Accounts receivable' },
-  suppliers: { route: 'purchases', party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', credit: 'ap_credit_note', notWriteOff: '', read: 'ap.invoice.read', tag: 'Accounts payable' },
+  customers: { route: 'sales', party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', credit: 'ar_credit_note', notWriteOff: 'AND NOT c.write_off', read: 'ar.invoice.read', tag: 'Accounts receivable', cost: true },
+  suppliers: { route: 'purchases', party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', credit: 'ap_credit_note', notWriteOff: '', read: 'ap.invoice.read', tag: 'Accounts payable', cost: false },
 } as const;
 
 const shift = (date: string, days: number) => {
@@ -156,14 +162,19 @@ export async function partySalesRoutes(app: FastifyInstance) {
       const rows = (await fastify.pg.query(
         `WITH lines AS (
            SELECT l.item_id, i.id AS doc_id, i.invoice_date AS day, 1 AS invoice, l.quantity,
-                  ROUND((l.line_total - l.tax_amount) * COALESCE(i.exchange_rate, 1), 4) AS amount
+                  ROUND((l.line_total - l.tax_amount) * COALESCE(i.exchange_rate, 1), 4) AS amount, 0::numeric AS cost
              FROM ${s.invoice}_line l JOIN ${s.invoice} i ON i.id = l.invoice_id
             WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date BETWEEN $4::date AND $3::date
            UNION ALL
            SELECT l.item_id, c.id, c.credit_date, 0, l.quantity,
-                  -ROUND((l.line_total - l.tax_amount) * COALESCE(c.exchange_rate, 1), 4)
+                  -ROUND((l.line_total - l.tax_amount) * COALESCE(c.exchange_rate, 1), 4), 0::numeric
              FROM ${s.credit}_line l JOIN ${s.credit} c ON c.id = l.credit_note_id
             WHERE c.legal_entity_id = $1 AND c.status = 'POSTED' ${s.notWriteOff} AND c.credit_date BETWEEN $4::date AND $3::date
+           ${s.cost ? `UNION ALL
+           -- Goods out to customers and back from them, at the value the stock records booked.
+           SELECT m.item_id, NULL::uuid, m.movement_date, 2, 0, 0, -m.value_change
+             FROM inventory_movement m
+            WHERE m.legal_entity_id = $1 AND m.status = 'POSTED' AND m.movement_type IN ('ISSUE', 'RETURN') AND m.movement_date BETWEEN $4::date AND $3::date` : ''}
          )
          SELECT x.item_id, it.code, it.name, it.name_ar,
                 COUNT(DISTINCT x.doc_id) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date)::int AS invoices,
@@ -172,19 +183,22 @@ export async function partySalesRoutes(app: FastifyInstance) {
                 COALESCE(SUM(x.quantity) FILTER (WHERE x.invoice = 0 AND x.day >= $2::date), 0)::text AS credited_quantity,
                 COALESCE(-SUM(x.amount) FILTER (WHERE x.invoice = 0 AND x.day >= $2::date), 0)::text AS credited,
                 COALESCE(SUM(x.amount) FILTER (WHERE x.day >= $2::date), 0)::text AS net,
-                COALESCE(SUM(x.amount) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_net
+                COALESCE(SUM(x.amount) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_net,
+                COALESCE(SUM(x.cost) FILTER (WHERE x.day >= $2::date), 0)::text AS cost,
+                COALESCE(SUM(x.cost) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_cost
            FROM lines x LEFT JOIN item it ON it.id = x.item_id
           GROUP BY x.item_id, it.code, it.name, it.name_ar`,
         [entityId, from, to, before.from, before.to]
       )).rows as Array<{
         item_id: string | null; code: string | null; name: string | null; name_ar: string | null; invoices: number; quantity: string; invoiced: string;
-        credited_quantity: string; credited: string; net: string; previous_net: string;
+        credited_quantity: string; credited: string; net: string; previous_net: string; cost: string; previous_cost: string;
       }>;
       const quantity = (v: string) => Money.toString(Money.fromString(v));
       const list = rows
         .map((r) => ({
           itemId: r.item_id, code: r.code, name: r.name, nameAr: r.name_ar, invoices: r.invoices, quantity: quantity(r.quantity), invoiced: money(r.invoiced),
           creditedQuantity: quantity(r.credited_quantity), credited: money(r.credited), net: money(r.net), previousNet: money(r.previous_net),
+          cost: s.cost ? money(r.cost) : null, previousCost: s.cost ? money(r.previous_cost) : null,
         }))
         // Biggest first; lines without an item last.
         .sort((a, b) => Number(a.itemId === null) - Number(b.itemId === null) || Money.cmp(b.net, a.net) || Money.cmp(b.previousNet, a.previousNet) || (a.code ?? '').localeCompare(b.code ?? ''));
@@ -192,7 +206,10 @@ export async function partySalesRoutes(app: FastifyInstance) {
       return {
         from, to, previousFrom: before.from, previousTo: before.to, currency: await baseCurrency(fastify.pg, entityId),
         rows: list,
-        totals: { invoiced: sum((r) => r.invoiced), credited: sum((r) => r.credited), net: sum((r) => r.net), previousNet: sum((r) => r.previousNet) },
+        totals: {
+          invoiced: sum((r) => r.invoiced), credited: sum((r) => r.credited), net: sum((r) => r.net), previousNet: sum((r) => r.previousNet),
+          cost: s.cost ? sum((r) => r.cost ?? '0') : null, previousCost: s.cost ? sum((r) => r.previousCost ?? '0') : null,
+        },
       };
     });
   }

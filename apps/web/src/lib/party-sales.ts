@@ -3,10 +3,11 @@
  * GET /entities/:id/suppliers/purchases) over a period, in the company's currency: posted invoices
  * less posted credit notes, before tax, beside the period of equal length just before.
  * By item (GET .../customers/sales-by-item, .../suppliers/purchases-by-item): the same from the
- * documents' lines, per item, lines naming no item in one row.
+ * documents' lines, per item, lines naming no item in one row. Sales by item also carry each item's
+ * cost of goods delivered (stock out to customers less their returns) and so the gross margin.
  */
 import { readApiError } from './api-error';
-import { parseAmount } from './amounts';
+import { parseAmount, subtractAmounts } from './amounts';
 import type { Kind } from './ar-ap';
 import { toCsv } from './reports';
 
@@ -25,12 +26,32 @@ export type PartySales = {
 export type ItemSalesRow = {
   itemId: string | null; code: string | null; name: string | null; nameAr: string | null;
   invoices: number; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previousNet: string;
+  /** Sales only (null for purchases; older APIs leave it out): cost of goods delivered, this period and the one before. */
+  cost?: string | null; previousCost?: string | null;
 };
 export type ItemSales = {
   from: string; to: string; previousFrom: string; previousTo: string; currency: string | null;
   rows: ItemSalesRow[];
-  totals: { invoiced: string; credited: string; net: string; previousNet: string };
+  totals: { invoiced: string; credited: string; net: string; previousNet: string; cost?: string | null; previousCost?: string | null };
 };
+
+/** Whether the report carries costs (sales by item from an API that gives them). */
+export const hasCost = (report: ItemSales) => report.totals.cost !== null && report.totals.cost !== undefined;
+
+/** Net sales less the cost of goods delivered. */
+export function marginOf(net: string, cost: string | null | undefined): string {
+  const [whole, part = ''] = subtractAmounts(net, cost ?? '0').split('.');
+  return `${whole}.${part.padEnd(4, '0')}`; // four places, as the API gives amounts
+}
+
+/** The margin as a whole percent of net sales; null when net sales are not positive. */
+export function marginText(net: string, cost: string | null | undefined): string | null {
+  const sales = signed(net);
+  const margin = signed(marginOf(net, cost));
+  if (sales === null || margin === null || sales <= BigInt(0)) return null;
+  const scaled = (margin * BigInt(200)) / sales;
+  return `${(scaled + (scaled >= BigInt(0) ? BigInt(1) : -BigInt(1))) / BigInt(2)}%`;
+}
 
 /** A signed amount (the API's decimal strings) in ten-thousandths. */
 const signed = (v: string): bigint | null => {
@@ -95,14 +116,18 @@ export function partySalesCsv(report: PartySales, headings: {
 /** The by-item report as CSV in the reader's words; `noItem` names the row of lines without an item. */
 export function itemSalesCsv(report: ItemSales, headings: {
   code: string; item: string; noItem: string; invoices: string; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previous: string; totals: string;
+  cost?: string; margin?: string; marginPercent?: string;
 }, arabic = false): string {
+  const costed = hasCost(report);
+  const costs = (r: { net: string; cost?: string | null }) => (costed ? [r.cost ?? '0.0000', marginOf(r.net, r.cost), marginText(r.net, r.cost) ?? ''] : []);
   return toCsv([
-    [headings.code, headings.item, headings.invoices, headings.quantity, headings.invoiced, headings.creditedQuantity, headings.credited, headings.net, headings.previous],
+    [headings.code, headings.item, headings.invoices, headings.quantity, headings.invoiced, headings.creditedQuantity, headings.credited, headings.net,
+      ...(costed ? [headings.cost ?? 'Cost', headings.margin ?? 'Margin', headings.marginPercent ?? 'Margin %'] : []), headings.previous],
     ...report.rows.map((r) => [
       asText(r.code ?? ''), asText(r.itemId === null ? headings.noItem : (arabic && r.nameAr ? r.nameAr : r.name) ?? ''),
-      r.invoices, r.quantity, r.invoiced, r.creditedQuantity, r.credited, r.net, r.previousNet,
+      r.invoices, r.quantity, r.invoiced, r.creditedQuantity, r.credited, r.net, ...costs(r), r.previousNet,
     ]),
-    ['', headings.totals, '', '', report.totals.invoiced, '', report.totals.credited, report.totals.net, report.totals.previousNet],
+    ['', headings.totals, '', '', report.totals.invoiced, '', report.totals.credited, report.totals.net, ...costs(report.totals), report.totals.previousNet],
   ]);
 }
 

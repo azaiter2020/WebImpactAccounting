@@ -12,7 +12,7 @@ import { errorText } from '../lib/api-error';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
 import type { Kind } from '../lib/ar-ap';
 import { saveText } from '../lib/audit';
-import { changeText, getItemSales, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
+import { changeText, getItemSales, hasCost, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 
@@ -70,6 +70,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
         code: t('psales.code'), item: t('inv.item'), noItem: t('psales.noItem'), invoices: t('psales.invoices'), quantity: t('psales.quantity'),
         invoiced: t('psales.invoiced'), creditedQuantity: t('psales.creditedQuantity'), credited: t('psales.credited'),
         net: t(`psales.${kind}.net`), previous: t('psales.previous'), totals: t('psales.totals'),
+        cost: t('psales.cost'), margin: t('psales.margin'), marginPercent: t('psales.marginPercent'),
       }, locale === 'ar');
       saveText(`${kind === 'ar' ? 'sales-by-item' : 'purchases-by-item'}-${byItem.from}-${byItem.to}.csv`, csv);
       return;
@@ -85,6 +86,19 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   const isZero = (v: string) => isZeroAmount(v);
   const name = (r: { name: string; nameAr: string | null }) => (locale === 'ar' && r.nameAr ? r.nameAr : r.name);
   const shown = report ?? byItem;
+  const costed = !!byItem && hasCost(byItem);
+  const costCells = (r: { net: string; cost?: string | null }) => {
+    const margin = marginOf(r.net, r.cost);
+    const percent = marginText(r.net, r.cost);
+    const loss = margin.startsWith('-');
+    return (
+      <>
+        <td className="number">{isZero(r.cost ?? '0') ? <span className="muted">—</span> : formatAmount(r.cost ?? '0')}</td>
+        <td className="number"><span className={loss ? 'tone-text-danger' : undefined}>{formatAmount(margin)}</span></td>
+        <td className="number">{percent ? <span className={loss ? 'tone-text-danger' : undefined}><bdi>{percent}</bdi></span> : <span className="muted">—</span>}</td>
+      </>
+    );
+  };
   const cur = shown?.currency ?? '';
   const change = (net: string, previous: string) => {
     const text = changeText(net, previous);
@@ -135,6 +149,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                       <th className="number">{t('psales.invoices')}</th><th className="number">{t('psales.quantity')}</th><th className="number">{t('psales.invoiced')}</th>
                       <th className="number">{t('psales.creditedQuantity')}</th><th className="number">{t('psales.credited')}</th>
                       <th className="number">{t(`psales.${kind}.net`)}</th><th className="number">{t('psales.share')}</th>
+                      {costed && <><th className="number">{t('psales.cost')}</th><th className="number">{t('psales.margin')}</th><th className="number">{t('psales.marginPercent')}</th></>}
                       <th className="number">{t('psales.previous')}</th><th className="number">{t('psales.change')}</th>
                     </tr>
                   </thead>
@@ -149,6 +164,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                         <td className="number">{isZero(r.credited) ? <span className="muted">—</span> : formatAmount(r.credited)}</td>
                         <td className="number"><strong>{formatAmount(r.net)}</strong></td>
                         <td className="number">{shareText(r.net, byItem.totals.net) ?? '—'}</td>
+                        {costed && costCells(r)}
                         <td className="number">{formatAmount(r.previousNet)}</td>
                         <td className="number">{change(r.net, r.previousNet)}</td>
                       </tr>
@@ -163,6 +179,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                       <td className="number">{formatAmount(byItem.totals.credited)}</td>
                       <td className="number"><strong>{formatAmount(byItem.totals.net)} {cur}</strong></td>
                       <td />
+                      {costed && costCells(byItem.totals)}
                       <td className="number">{formatAmount(byItem.totals.previousNet)}</td>
                       <td className="number">{change(byItem.totals.net, byItem.totals.previousNet)}</td>
                     </tr>
@@ -170,7 +187,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                 </table>
               </div>
             )}
-            {byItem.rows.length > 0 && <p className="muted">{t('psales.itemNote')}</p>}
+            {byItem.rows.length > 0 && <p className="muted">{t('psales.itemNote')}{costed ? ` ${t('psales.costNote')}` : ''}</p>}
           </section>
         )}
 
