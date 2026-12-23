@@ -10,11 +10,12 @@ import type { MessageKey } from './i18n';
 
 type Fetch = typeof fetch;
 
-/** The invoiced column's total: invoices, and refunds of credit left on the account. */
-export function addedTotal(totals: { invoiced: string; refunded?: string }): string {
+/** The invoiced column's total: invoices, refunds of credit left on the account, and cheques that bounced. */
+export function addedTotal(totals: { invoiced: string; refunded?: string; bounced?: string }): string {
   const invoiced = parseAmount(totals.invoiced);
   const refunded = totals.refunded ? parseAmount(totals.refunded) : BigInt(0);
-  return invoiced === null || refunded === null ? totals.invoiced : amountString(invoiced + refunded);
+  const bounced = totals.bounced ? parseAmount(totals.bounced) : BigInt(0);
+  return invoiced === null || refunded === null || bounced === null ? totals.invoiced : amountString(invoiced + refunded + bounced);
 }
 
 /** The paid column's total: receipts or payments, and credit notes. */
@@ -25,7 +26,7 @@ export function takenOffTotal(totals: { paid: string; credited?: string }): stri
 }
 
 export type StatementEntry = {
-  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' | 'REFUND';
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' | 'REFUND' | 'BOUNCED_CHEQUE';
   id: string;
   number: string;
   date: string;

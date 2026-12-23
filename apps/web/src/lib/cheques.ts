@@ -15,6 +15,8 @@ export type Cheque = {
   party: { id: string; code: string; name: string; nameAr: string | null };
   amount: string; currency: string;
   cashAccount: { id: string; code: string; name: string } | null;
+  /** A received cheque that came back unpaid: the day (it is left out of the totals). */
+  bouncedOn?: string | null;
 };
 export type ChequeRegister = { kind: ChequeKind; from: string; to: string; cheques: Cheque[]; totals: Array<{ currency: string; count: number; amount: string }> };
 
@@ -25,6 +27,26 @@ export async function getCheques(token: string | null, entityId: string, kind: C
   });
   if (!response.ok) throw await readApiError(response, 'Unable to load the cheques');
   return response.json() as Promise<ChequeRegister>;
+}
+
+export type ChequeBounce = { date: string; reason: string };
+export type BounceDone = { id: string; number: string; receiptId: string; bouncedOn: string; journalId: string; reopened: Array<{ invoiceId: string; invoiceNumber: string; amount: string }> };
+
+/** What stops a bounce being recorded, or null: a day, not before the receipt's. */
+export function bounceProblem(form: ChequeBounce, receiptDate: string): MessageKey | null {
+  if (!form.date) return 'chq.bounceNeedsDate';
+  if (form.date < receiptDate) return 'chq.bounceEarly';
+  return null;
+}
+
+/** Record that a customer's cheque came back unpaid: the receipt is reversed that day and its invoices open again. */
+export async function bounceCheque(token: string, entityId: string, receiptId: string, form: ChequeBounce, idempotencyKey: string, fetcher: Fetch = fetch): Promise<BounceDone> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-receipts/${encodeURIComponent(receiptId)}/bounce`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date: form.date, ...(form.reason.trim() ? { reason: form.reason.trim() } : {}), idempotencyKey }),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to record the bounced cheque');
+  return response.json() as Promise<BounceDone>;
 }
 
 /** A cheque in words: "No. 100234, Bank Audi, dated 2027-01-15". */
@@ -45,13 +67,13 @@ export const chequeDue = (cheque: Pick<Cheque, 'dueDate'>, today: string) => che
 const asText = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
 export function chequesCsv(register: ChequeRegister, headings: {
-  dueDate: string; chequeNumber: string; bank: string; party: string; document: string; date: string; amount: string; currency: string; account: string;
+  dueDate: string; chequeNumber: string; bank: string; party: string; document: string; date: string; amount: string; currency: string; account: string; bounced: string;
 }, arabic = false): string {
   return toCsv([
-    [headings.dueDate, headings.chequeNumber, headings.bank, headings.party, headings.document, headings.date, headings.amount, headings.currency, headings.account],
+    [headings.dueDate, headings.chequeNumber, headings.bank, headings.party, headings.document, headings.date, headings.amount, headings.currency, headings.account, headings.bounced],
     ...register.cheques.map((c) => [
       c.dueDate, asText(c.chequeNumber), asText(c.bank ?? ''), asText(`${c.party.code} ${arabic && c.party.nameAr ? c.party.nameAr : c.party.name}`),
-      asText(c.documentNumber), c.documentDate, c.amount, c.currency, asText(c.cashAccount ? `${c.cashAccount.code} ${c.cashAccount.name}` : ''),
+      asText(c.documentNumber), c.documentDate, c.amount, c.currency, asText(c.cashAccount ? `${c.cashAccount.code} ${c.cashAccount.name}` : ''), c.bouncedOn ?? '',
     ]),
   ]);
 }

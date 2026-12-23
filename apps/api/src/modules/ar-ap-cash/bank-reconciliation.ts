@@ -36,7 +36,7 @@ const StatementSchema = z.object({
   importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
 });
-const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund']), id: z.string().uuid() });
+const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund', 'bounce']), id: z.string().uuid() });
 /** Booking a statement line the books did not have: against which income or expense account, at what rate (foreign currency). */
 const BookSchema = z.object({
   accountId: z.string().uuid(),
@@ -54,7 +54,7 @@ const amount = (v: unknown) => Money.toString(Money.round(String(v)));
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 type BookRow = { kind: BookMovement['kind']; id: string; number: string; date: unknown; signed: string; party: string; reference: string | null; line_id: string | null };
 type BookMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null; matchedLineId: string | null;
 };
 
@@ -95,6 +95,12 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
               (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
        FROM cash_transaction t
        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'REFUND'
+       UNION ALL
+       -- A customer's cheque that came back unpaid: money out on the day it bounced.
+       SELECT 'bounce', t.id, t.transaction_number, t.transaction_date, -t.amount, p.name, t.reference,
+              (SELECT b.id FROM bank_statement_line b WHERE b.matched_cash_transaction_id = t.id AND b.cash_account_id = $1)
+       FROM cash_transaction t JOIN ar_receipt d ON d.bounce_transaction_id = t.id JOIN customer p ON p.id = d.customer_id
+       WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'BOUNCE'
      ) m
      WHERE $3::date IS NULL OR date <= $3::date
      ORDER BY date, number`,

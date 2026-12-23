@@ -75,5 +75,6 @@ describe('refunds through a cash account', () => {
   it('adds refunds to the statement\'s invoiced column', () => {
     expect(addedTotal({ invoiced: '100.0000', refunded: '30.0000' })).toBe('130');
     expect(addedTotal({ invoiced: '100.0000' })).toBe('100');
+    expect(addedTotal({ invoiced: '100.0000', refunded: '30.0000', bounced: '150.0000' })).toBe('280');
   });
 });

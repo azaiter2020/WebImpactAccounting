@@ -48,7 +48,7 @@ export type Reconciliation = { asOfDate: string; currency: string; ar: Reconcili
 const SIDES = {
   ar: {
     party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', document: 'ar_receipt', documentDate: 'receipt_date',
-    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_WRITE_OFF', 'AR_APPLICATION', 'AR_REFUND'],
+    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_WRITE_OFF', 'AR_APPLICATION', 'AR_REFUND', 'AR_CHEQUE_BOUNCE'],
     // A receipt relieves the account by its cash less its realized gain; balances are debits.
     relief: '-', sign: 1,
   },
@@ -89,7 +89,13 @@ export function partyMovementsSql(kind: 'ar' | 'ap'): string {
        -- A refund puts the credit it pays back (at the rate it was left on the account at) back on the account.
        SELECT r.${s.partyColumn}, r.credit_func
        FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
-       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date`;
+       WHERE r.legal_entity_id = $1 AND r.side = '${kind.toUpperCase()}' AND t.transaction_date <= $2::date${kind === 'ar' ? `
+       UNION ALL
+       -- A receipt whose cheque bounced puts back all it took off (it cannot have been applied later or refunded).
+       SELECT d.customer_id, ROUND(d.amount * COALESCE(d.exchange_rate, 1), 4)
+                - COALESCE((SELECT SUM(a.realized_fx) FROM ar_receipt_allocation a WHERE a.receipt_id = d.id), 0)
+       FROM ar_receipt d
+       WHERE d.legal_entity_id = $1 AND d.bounced_on <= $2::date` : ''}`;
 }
 
 /** What a customer owes (ar) or a supplier is owed (ap) on posted documents, in the company's currency. */

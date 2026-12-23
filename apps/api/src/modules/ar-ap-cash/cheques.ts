@@ -1,7 +1,8 @@
 /**
  * The cheque register: receipts (received) or payments (issued) by cheque whose cheque is drawn for a
  * date in a window, earliest first, with each currency's total. A cheque with no date of its own
- * counts on its document's date.
+ * counts on its document's date. A received cheque that bounced is listed with the day it bounced,
+ * and left out of the totals.
  * - GET /entities/:entityId/cheques/received?from=&to=   (ar.invoice.read)
  * - GET /entities/:entityId/cheques/issued?from=&to=     (ap.invoice.read)
  */
@@ -21,6 +22,7 @@ const ChequeRow = z.object({
   party: z.object({ id: z.guid(), code: z.string(), name: z.string(), nameAr: z.string().nullable() }),
   amount: z.string(), currency: z.string(),
   cashAccount: z.object({ id: z.guid(), code: z.string(), name: z.string() }).nullable(),
+  bouncedOn: z.string().nullable(),
 });
 const Register = z.object({
   kind: z.enum(['received', 'issued']), from: z.string(), to: z.string(),
@@ -50,7 +52,8 @@ export async function chequeRoutes(app: FastifyInstance) {
       `SELECT d.id, d.${s.number} AS number, d.${s.date}::text AS date, COALESCE(d.cheque_due_date, d.${s.date})::text AS due_date,
               d.cheque_number, d.cheque_bank, d.amount::text AS amount, TRIM(d.currency) AS currency,
               p.id AS party_id, p.code AS party_code, p.name AS party_name, p.name_ar AS party_name_ar,
-              c.id AS cash_id, c.code AS cash_code, c.name AS cash_name
+              c.id AS cash_id, c.code AS cash_code, c.name AS cash_name,
+              ${kind === 'received' ? 'd.bounced_on::text' : 'NULL::text'} AS bounced_on
        FROM ${s.table} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
        LEFT JOIN cash_account c ON c.id = d.cash_account_id
        WHERE d.legal_entity_id = $1 AND d.cheque_number IS NOT NULL
@@ -59,7 +62,7 @@ export async function chequeRoutes(app: FastifyInstance) {
       [request.params.entityId, from, to]
     )).rows;
     const totals = new Map<string, { count: number; amount: Money }>();
-    for (const r of rows) {
+    for (const r of rows.filter((r) => !r.bounced_on)) {
       const t = totals.get(r.currency) ?? { count: 0, amount: Money.ZERO };
       totals.set(r.currency, { count: t.count + 1, amount: Money.add(t.amount, r.amount) });
     }
@@ -71,6 +74,7 @@ export async function chequeRoutes(app: FastifyInstance) {
         party: { id: r.party_id, code: r.party_code, name: r.party_name, nameAr: r.party_name_ar },
         amount: r.amount, currency: r.currency,
         cashAccount: r.cash_id ? { id: r.cash_id, code: r.cash_code, name: r.cash_name } : null,
+        bouncedOn: r.bounced_on ?? null,
       })),
       totals: [...totals.entries()].sort(([a], [b]) => a.localeCompare(b))
         .map(([currency, t]) => ({ currency, count: t.count, amount: Money.toString(t.amount) })),

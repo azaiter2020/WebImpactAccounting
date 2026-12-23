@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { RecordHistory } from './RecordHistory';
 import { RefundPanel } from './RefundPanel';
+import { ChequeBouncePanel } from './ChequeBouncePanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -287,7 +288,9 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
         {selected && (
           <section className="panel">
             <div className="topbar">
-              <h2>{tr(`set.${kind}.title`, { number: selected.number })} <span className="state tone-success">{tr('set.posted')}</span></h2>
+              <h2>{tr(`set.${kind}.title`, { number: selected.number })} {selected.bounce
+                ? <span className="state tone-danger">{tr('chq.bounced')}</span>
+                : <span className="state tone-success">{tr('set.posted')}</span>}</h2>
               <div className="actions">
                 <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
@@ -301,6 +304,10 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
               {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
               {selected.cheque && (<><dt>{tr('chq.cheque')}</dt><dd><bdi>{chequeText(selected.cheque, tr)}</bdi></dd></>)}
+              {selected.bounce && (<><dt>{tr('chq.bounced')}</dt><dd>
+                <bdi>{selected.bounce.date}</bdi>{selected.bounce.reason ? ` · ${selected.bounce.reason}` : ''}
+                {selected.bounce.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.bounce.journalId)}`}>{selected.bounce.number}</Link></>}
+              </dd></>)}
               {selected.cashAccount && (<><dt>{tr(`set.${kind}.cashAccount`)}</dt><dd><span className="account-code">{selected.cashAccount.code}</span> {selected.cashAccount.name}</dd></>)}
               <dt>{tr('set.onAccount')}</dt><dd>{formatAmount(selected.unapplied)} {selected.currency}</dd>
               {Number(selected.realizedFx) !== 0 && (<><dt>{tr('set.realized')}</dt><dd>{gainOrLoss(selected.realizedFx, baseCurrency, tr)}</dd></>)}
@@ -319,6 +326,17 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               </dd>
               {selected.journalId && (<><dt>{tr('set.journal')}</dt><dd><Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('set.openJournal')}</Link></dd></>)}
             </dl>
+            {entityId && kind === 'ar' && allowCreate && selected.cheque && !selected.bounce && (
+              <ChequeBouncePanel token={token} entityId={entityId} receipt={{ id: selected.id, number: selected.number, date: selected.date }}
+                onBounced={async (invoices) => {
+                  const page = await listSettlements(token, entityId, kind);
+                  setSettlements(page.settlements);
+                  setNextCursor(page.nextCursor);
+                  const fresh = page.settlements.find((s) => s.id === selected.id);
+                  if (fresh) setSelected(fresh);
+                  setNotice(tr('chq.bounceDone', { number: selected.number, count: invoices }));
+                }} />
+            )}
             {entityId && (
               <RefundPanel kind={kind} token={token} entityId={entityId} baseCurrency={baseCurrency} canRefund={allowCreate}
                 source={{ type: 'SETTLEMENT', id: selected.id, number: selected.number, date: selected.date, currency: selected.currency, available: selected.unapplied }}
@@ -358,7 +376,8 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                   {settlements.map((s) => (
                     <tr key={s.id} className={selected?.id === s.id ? 'selected' : undefined}>
                       <td>{s.date}</td>
-                      <td>{s.journalId ? <Link href={`/journals?id=${encodeURIComponent(s.journalId)}`}>{s.number}</Link> : s.number}</td>
+                      <td>{s.journalId ? <Link href={`/journals?id=${encodeURIComponent(s.journalId)}`}>{s.number}</Link> : s.number}
+                        {s.bounce && <> <span className="state tone-danger">{tr('chq.bounced')}</span></>}</td>
                       <td>{s.partyName}</td>
                       <td className="number">{formatAmount(s.amount)} {s.currency}</td>
                       <td className="number">{formatAmount(s.unapplied)}</td>

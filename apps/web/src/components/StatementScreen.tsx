@@ -213,7 +213,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
               {statement.entries.map((e) => (
                 <tr key={`${e.type}-${e.id}`}>
                   <td><bdi>{e.date}</bdi></td>
-                  <td>{t(e.type === 'INVOICE' ? 'stmt.invoice' : e.type === 'CREDIT_NOTE' ? 'stmt.creditNote' : e.type === 'REFUND' ? 'stmt.refund' : words.settlement, { number: e.number })}</td>
+                  <td>{t(e.type === 'INVOICE' ? 'stmt.invoice' : e.type === 'CREDIT_NOTE' ? 'stmt.creditNote' : e.type === 'REFUND' ? 'stmt.refund' : e.type === 'BOUNCED_CHEQUE' ? 'stmt.bounced' : words.settlement, { number: e.number })}</td>
                   <td className="invoice-muted">{e.type === 'INVOICE' ? t('stmt.due', { date: e.dueDate ?? '' }) : (e.reference ?? '')}</td>
                   <td className="number">{isZeroAmount(e.invoiced) ? '' : money(e.invoiced)}</td>
                   <td className="number">{isZeroAmount(e.paid) ? '' : money(e.paid)}</td>

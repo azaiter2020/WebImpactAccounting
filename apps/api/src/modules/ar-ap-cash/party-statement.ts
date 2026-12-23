@@ -41,7 +41,7 @@ const SHAPE = {
 } as const;
 
 export type StatementDocument = {
-  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' | 'REFUND';
+  type: 'INVOICE' | 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' | 'REFUND' | 'BOUNCED_CHEQUE';
   id: string;
   number: string;
   date: string;
@@ -144,6 +144,8 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
   const currency: string = bounds.currency ?? party.currency ?? String(party.base_currency).trim();
 
   const args = [partyId, entityId, currency, from, to];
+  // A customer's cheque that bounced puts its receipt's amount back on the day it bounced.
+  const bounced = side === 'customer' ? 'bounced_on' : 'NULL::date';
   const opening = (await pg.query(
     `SELECT
        COALESCE((SELECT SUM(total_amount) FROM ${s.invoice} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
@@ -153,7 +155,9 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
      - COALESCE((SELECT SUM(total_amount) FROM ${s.credit} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
                   AND status = 'POSTED' AND credit_date < $4::date), 0)
      + COALESCE((SELECT SUM(r.amount) FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
-                  WHERE r.${s.partyColumn} = $1 AND r.legal_entity_id = $2 AND t.currency = $3 AND t.transaction_date < $4::date), 0) AS opening`,
+                  WHERE r.${s.partyColumn} = $1 AND r.legal_entity_id = $2 AND t.currency = $3 AND t.transaction_date < $4::date), 0)
+     + COALESCE((SELECT SUM(amount) FROM ${s.settlement} WHERE ${s.partyColumn} = $1 AND legal_entity_id = $2 AND currency = $3
+                  AND ${bounced} < $4::date), 0) AS opening`,
     args.slice(0, 4)
   )).rows[0].opening;
   const invoices = (await pg.query(
@@ -174,6 +178,12 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
        AND status = 'POSTED' AND credit_date BETWEEN $4::date AND $5::date`,
     args
   )).rows;
+  const bounces = side === 'customer' ? (await pg.query(
+    `SELECT t.id, t.transaction_number AS number, d.bounced_on AS date, d.receipt_number AS receipt, d.amount
+     FROM ar_receipt d JOIN cash_transaction t ON t.id = d.bounce_transaction_id
+     WHERE d.customer_id = $1 AND d.legal_entity_id = $2 AND d.currency = $3 AND d.bounced_on BETWEEN $4::date AND $5::date`,
+    args
+  )).rows : [];
   const refunds = (await pg.query(
     `SELECT t.id, t.transaction_number AS number, t.transaction_date AS date, t.reference, r.amount
      FROM party_refund r JOIN cash_transaction t ON t.id = r.cash_transaction_id
@@ -198,6 +208,9 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
     ...credits.map((r): StatementDocument => ({
       type: 'CREDIT_NOTE', id: r.id, number: r.number, date: day(r.date), reference: r.reason, invoiced: 0, paid: r.total_amount,
     })),
+    ...bounces.map((r): StatementDocument => ({
+      type: 'BOUNCED_CHEQUE', id: r.id, number: r.number, date: day(r.date), reference: r.receipt ?? null, invoiced: r.amount, paid: 0,
+    })),
     ...refunds.map((r): StatementDocument => ({
       type: 'REFUND', id: r.id, number: r.number, date: day(r.date), reference: r.reference ?? null, invoiced: r.amount, paid: 0,
     })),
@@ -212,6 +225,7 @@ export async function readStatement(pg: Query, side: Side, entityId: string, par
       paid: str(Money.sum(settlements.map((r) => r.amount))),
       credited: str(Money.sum(credits.map((r) => r.total_amount))),
       refunded: str(Money.sum(refunds.map((r) => r.amount))),
+      bounced: str(Money.sum(bounces.map((r) => r.amount))),
     },
     closingBalance: closing,
     ageing: ageing(open.map((r) => ({ dueDate: day(r.due_date), open: r.open })), closing, to),

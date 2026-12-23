@@ -53,6 +53,7 @@ export function ChequesPanel() {
   const headings = {
     dueDate: t('chq.colDue'), chequeNumber: t('chq.colNumber'), bank: t('chq.colBank'), party: t(received ? 'chq.colCustomer' : 'chq.colSupplier'),
     document: t(received ? 'chq.colReceipt' : 'chq.colPayment'), date: t('chq.colDate'), amount: t('chq.colAmount'), currency: t('chq.colCurrency'), account: t('chq.colAccount'),
+    bounced: t('chq.bounceDate'),
   };
 
   return (
@@ -95,8 +96,10 @@ export function ChequesPanel() {
                 <tr key={c.documentId}>
                   <td className="nowrap">
                     <bdi>{c.dueDate}</bdi>{' '}
-                    {c.postDated && !chequeDue(c, today) && <span className="state tone-info">{t('chq.postDated')}</span>}
-                    {c.postDated && chequeDue(c, today) && <span className="state tone-warning">{t('chq.dueNow')}</span>}
+                    {c.bouncedOn ? <span className="state tone-danger">{t('chq.bouncedOn', { date: c.bouncedOn })}</span> : <>
+                      {c.postDated && !chequeDue(c, today) && <span className="state tone-info">{t('chq.postDated')}</span>}
+                      {c.postDated && chequeDue(c, today) && <span className="state tone-warning">{t('chq.dueNow')}</span>}
+                    </>}
                   </td>
                   <td><bdi>{c.chequeNumber}</bdi></td>
                   <td>{c.bank ?? <span className="muted">—</span>}</td>

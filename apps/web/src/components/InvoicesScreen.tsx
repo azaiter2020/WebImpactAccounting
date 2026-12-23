@@ -591,6 +591,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   {selected.settlements.map((s) => (
                     <li key={s.id}>
                       {tr(s.type === 'CREDIT_NOTE' ? 'inv.creditUsedLine' : `inv.${kind}.settlementLine`, { date: s.date, number: s.number, amount: formatAmount(s.amount), currency: selected.currency })}
+                      {s.bouncedOn && <> <span className="state tone-danger">{tr('chq.bouncedOn', { date: s.bouncedOn })}</span></>}
                       {Number(s.realizedFx) !== 0 && tr(Number(s.realizedFx) > 0 ? 'inv.realizedGain' : 'inv.realizedLoss', { amount: formatAmount(s.realizedFx.replace('-', '')), currency: baseCurrency })}
                     </li>
                   ))}

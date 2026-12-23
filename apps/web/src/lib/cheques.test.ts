@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chequeDue, chequeWindow, chequesCsv, getCheques, type ChequeRegister } from './cheques';
+import { bounceCheque, bounceProblem, chequeDue, chequeWindow, chequesCsv, getCheques, type ChequeRegister } from './cheques';
 
 const register: ChequeRegister = {
   kind: 'received', from: '2027-01-01', to: '2027-01-31',
@@ -22,11 +22,28 @@ describe('cheque register', () => {
   });
 
   it('writes the CSV in the reader\'s words, defusing formulas', () => {
-    const headings = { dueDate: 'Due', chequeNumber: 'Cheque', bank: 'Bank', party: 'Customer', document: 'Receipt', date: 'Date', amount: 'Amount', currency: 'Currency', account: 'Account' };
+    const headings = { dueDate: 'Due', chequeNumber: 'Cheque', bank: 'Bank', party: 'Customer', document: 'Receipt', date: 'Date', amount: 'Amount', currency: 'Currency', account: 'Account', bounced: 'Bounced' };
     expect(chequesCsv(register, headings, true).split('\r\n').slice(0, 2)).toEqual([
-      'Due,Cheque,Bank,Customer,Receipt,Date,Amount,Currency,Account',
-      "2027-01-15,'=100234,Bank Audi,C1 الأرز,R-1,2026-12-20,500.0000,USD,CHQ Cheques on hand",
+      'Due,Cheque,Bank,Customer,Receipt,Date,Amount,Currency,Account,Bounced',
+      "2027-01-15,'=100234,Bank Audi,C1 الأرز,R-1,2026-12-20,500.0000,USD,CHQ Cheques on hand,",
     ]);
+    const bounced = { ...register, cheques: [{ ...register.cheques[0]!, bouncedOn: '2027-01-20' }] };
+    expect(chequesCsv(bounced, headings).split('\r\n')[1]).toMatch(/,2027-01-20$/);
+  });
+
+  it('needs a day for a bounce, not before the receipt', () => {
+    expect(bounceProblem({ date: '', reason: '' }, '2026-12-03')).toBe('chq.bounceNeedsDate');
+    expect(bounceProblem({ date: '2026-12-02', reason: '' }, '2026-12-03')).toBe('chq.bounceEarly');
+    expect(bounceProblem({ date: '2026-12-03', reason: '' }, '2026-12-03')).toBeNull();
+  });
+
+  it('records a bounce with its reason, leaving out an empty one', async () => {
+    const fetcher = vi.fn(async (_url: string, _init: { body?: unknown }) => new Response(JSON.stringify({ id: 'b1' }), { status: 201 }));
+    await bounceCheque('t', 'e1', 'r1', { date: '2026-12-10', reason: ' Insufficient funds ' }, 'k1', fetcher as unknown as typeof fetch);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ar-receipts/r1/bounce');
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ date: '2026-12-10', reason: 'Insufficient funds', idempotencyKey: 'k1' });
+    await bounceCheque('t', 'e1', 'r1', { date: '2026-12-10', reason: '  ' }, 'k2', fetcher as unknown as typeof fetch);
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ date: '2026-12-10', idempotencyKey: 'k2' });
   });
 
   it('asks the API for one side and a window', async () => {

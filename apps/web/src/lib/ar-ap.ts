@@ -92,7 +92,7 @@ export type InvoiceDetail = Invoice & {
   /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
   /** A customer invoice made from a recurring invoice: which, and for which date. */
   recurringInvoice?: { id: string; code: string; name: string; date: string };
-  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE' }>;
+  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE'; bouncedOn?: string | null }>;
   /** A customer invoice's latest email to the customer (null: never emailed; older APIs leave it out). */
   email?: InvoiceEmail | null;
 };
@@ -122,6 +122,8 @@ export type Settlement = {
   journalId: string | null;
   createdAt: string;
   allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: string; realizedFx: string }>;
+  /** A customer's cheque that came back unpaid: the day, why, and the cash movement that reversed the receipt. */
+  bounce?: { date: string; reason: string | null; id: string; number: string; journalId: string | null } | null;
 };
 
 export type InvoiceFilter = { status?: string | undefined; partyId?: string | undefined };
@@ -206,7 +208,7 @@ export async function listCashAccounts(token: string, entityId: string, fetcher:
 
 /** A receipt taken into, a payment made from, or a transfer to or from one cash or bank account. */
 export type CashMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce'; id: string; number: string; date: string;
   /** The customer or supplier (also for a refund); for a transfer, the other account; for a bank entry, the income or expense account ("CODE name"). */
   partyName: string;
   amount: string; reference: string | null; paymentMethod: string; journalId: string | null;
@@ -229,6 +231,7 @@ export function movementParty(e: { kind: CashMovement['kind']; partyName: string
   if (e.kind === 'transfer_out') return t('cashact.transferTo', { account: e.partyName });
   if (e.kind === 'refund_in') return t('cashact.refundFrom', { party: e.partyName });
   if (e.kind === 'refund_out') return t('cashact.refundTo', { party: e.partyName });
+  if (e.kind === 'bounce') return t('cashact.bouncedFrom', { party: e.partyName });
   return e.partyName;
 }
 
