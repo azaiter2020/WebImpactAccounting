@@ -59,7 +59,7 @@ export const ArInvoiceSchema = z.object({
 export const ApInvoiceSchema = z.object({
   supplierId: z.string().uuid(),
   invoiceNumber: z.string().min(1).max(100),
-  supplierReference: z.string().max(255).optional(),
+  supplierReference: z.string().trim().max(255).optional(),
   invoiceDate: dateSchema,
   dueDate: dateSchema,
   currency: z.string().length(3).toUpperCase(),
@@ -103,7 +103,21 @@ export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mo
  * supplier missing (404) or inactive, an account or tax code not the company's or a tax code not
  * in effect on the invoice date, a line naming a goods receipt or sales order line it can't.
  */
-export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceKind, tenantId: string, entityId: string, body: InvoiceDraft): Promise<void> {
+/** The refusal for a supplier's own invoice number already on another of its invoices. */
+const referenceUsed = (reference: string, number?: string) =>
+  refusal('ap_invoice_reference_used', `The supplier's invoice ${reference} is already entered${number ? ` as ${number}` : ''}`, { reference, number: number ?? '' });
+
+/** The unique index on a supplier's own invoice numbers refused a second one (two saves at once). */
+export function duplicateReferenceRefusal(error: unknown, reference: string | undefined): Refusal | null {
+  const failure = error as { code?: string; constraint?: string } | null;
+  return failure?.code === '23505' && failure.constraint === 'ap_invoice_supplier_reference_once' ? new Refusal(409, referenceUsed(reference ?? '')) : null;
+}
+
+/**
+ * Whether a draft (`exceptId`: the invoice being changed) can be saved. A supplier invoice whose
+ * supplier's own number is already on another invoice from the same supplier is refused.
+ */
+export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceKind, tenantId: string, entityId: string, body: InvoiceDraft, exceptId?: string): Promise<void> {
   const notInUse = await currenciesNotInUse(fastify.pg, tenantId, [body.currency]);
   if (notInUse.length > 0) throw new Refusal(400, refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
 
@@ -113,6 +127,15 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   )).rows[0];
   if (!party) throw new Refusal(404, refusal(`${kind === 'ar' ? 'customer' : 'supplier'}_not_found`, kind === 'ar' ? 'Customer not found' : 'Supplier not found'));
   if (!party.is_active) throw new Refusal(400, refusal('party_inactive', `${party.name} is inactive`, { name: party.name }));
+  const reference = kind === 'ap' ? body.supplierReference?.trim() : '';
+  if (reference) {
+    const other = (await fastify.pg.query(
+      `SELECT invoice_number FROM ap_invoice WHERE legal_entity_id = $1 AND supplier_id = $2 AND lower(btrim(supplier_reference)) = lower($3)
+         AND ($4::uuid IS NULL OR id <> $4) LIMIT 1`,
+      [entityId, body.supplierId, reference, exceptId ?? null]
+    )).rows[0];
+    if (other) throw new Refusal(409, referenceUsed(reference, other.invoice_number));
+  }
 
   const records = await foreignRecordProblem(fastify.pg, entityId, [
     ['account', kind === 'ar' ? body.arAccountId : body.apAccountId],
@@ -255,6 +278,8 @@ export async function createInvoiceDraft(
       return header.rows[0] as SavedInvoice;
     });
   } catch (error) {
+    const duplicate = kind === 'ap' ? duplicateReferenceRefusal(error, body.supplierReference) : null;
+    if (duplicate) throw duplicate;
     // A number the company already used (the database's unique key decides).
     if ((error as { code?: string })?.code === '23505' && /invoice_number/.test(String((error as { constraint?: string })?.constraint ?? ''))) {
       throw new Refusal(409, refusal('invoice_number_used', 'That invoice number is already used'));

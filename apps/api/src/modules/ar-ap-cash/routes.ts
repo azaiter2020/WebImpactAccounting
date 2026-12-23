@@ -35,7 +35,7 @@ import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
 import { goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
 import {
-  ApInvoiceSchema, ArInvoiceSchema, EditApInvoiceSchema, EditArInvoiceSchema, RateFields, checkInvoiceDraft, createInvoiceDraft, insertInvoiceLines,
+  ApInvoiceSchema, ArInvoiceSchema, EditApInvoiceSchema, EditArInvoiceSchema, RateFields, checkInvoiceDraft, createInvoiceDraft, duplicateReferenceRefusal, insertInvoiceLines,
   invoiceTotals, receiptIds, type InvoiceDraft,
 } from './invoice-drafts.js';
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
@@ -293,7 +293,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     parseRequest(InvoiceParams, request.params);
     const body = parseRequest(kind === 'ar' ? EditArInvoiceSchema : EditApInvoiceSchema, request.body) as InvoiceDraft;
     return refusing(reply, async () => {
-      await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, paramsOf(request).entityId, body);
+      await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, paramsOf(request).entityId, body, paramsOf(request).id);
       const rate = await documentRate(fastify, paramsOf(request).entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
@@ -313,7 +313,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
             rate.rate, rate.rateId, request.tenantContext!.userId,
             ...(kind === 'ap' ? [body.supplierReference || null] : []),
           ]
-        );
+        ).catch((error: unknown) => { throw (kind === 'ap' ? duplicateReferenceRefusal(error, body.supplierReference) : null) ?? error; });
         await client.query(`DELETE FROM ${table}_line WHERE invoice_id = $1`, [paramsOf(request).id]);
         await insertInvoiceLines(client, kind, paramsOf(request).id, body.lines, lineAmounts);
       });

@@ -95,6 +95,8 @@ export type InvoiceDetail = Invoice & {
   settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE'; bouncedOn?: string | null }>;
   /** A customer invoice's latest email to the customer (null: never emailed; older APIs leave it out). */
   email?: InvoiceEmail | null;
+  /** A supplier invoice: other invoices from the same supplier for the same total within a week of it (older APIs leave it out). */
+  possibleDuplicates?: Array<{ id: string; number: string; supplierReference: string | null; date: string; total: string; status: 'DRAFT' | 'POSTED' | 'PAID' }>;
 };
 
 /** An invoice emailed to the customer: to whom, when, by whom, in which language, and how that email stands (PENDING, SENT, FAILED, CANCELLED). */

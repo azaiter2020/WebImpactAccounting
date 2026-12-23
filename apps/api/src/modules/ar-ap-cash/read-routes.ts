@@ -316,9 +316,23 @@ export async function arApReadRoutes(app: FastifyInstance) {
         )).rows[0];
         // A customer invoice's latest email to the customer.
         const email = kind === 'ar' ? await invoiceEmailState(fastify.pg, id) : null;
+        // A supplier invoice that may be the same bill entered twice: another from the same supplier
+        // for the same total in the same currency, dated within a week of it.
+        const lookalikes = kind === 'ap' ? (await fastify.pg.query(
+          `SELECT o.id, o.invoice_number, o.supplier_reference, o.invoice_date::text AS invoice_date, o.total_amount::text AS total, o.status
+           FROM ap_invoice i JOIN ap_invoice o ON o.legal_entity_id = i.legal_entity_id AND o.supplier_id = i.supplier_id AND o.id <> i.id
+             AND o.currency = i.currency AND o.total_amount = i.total_amount AND abs(o.invoice_date - i.invoice_date) <= 7
+           WHERE i.id = $1 ORDER BY o.invoice_date, o.invoice_number LIMIT 20`,
+          [id]
+        )).rows : [];
         return {
           ...invoiceOut(found.rows[0]),
           ...(kind === 'ar' ? { email } : {}),
+          ...(kind === 'ap' ? {
+            possibleDuplicates: lookalikes.map((o) => ({
+              id: o.id, number: o.invoice_number, supplierReference: o.supplier_reference ?? null, date: o.invoice_date, total: text(o.total), status: o.status,
+            })),
+          } : {}),
           ...(recurring ? { recurringInvoice: { id: recurring.id, code: recurring.code, name: recurring.name, date: recurring.date } } : {}),
           lines: lines.map((l) => ({
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),

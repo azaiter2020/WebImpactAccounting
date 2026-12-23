@@ -564,6 +564,22 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   })}</dd>
                 </>
               )}
+              {selected.possibleDuplicates && selected.possibleDuplicates.length > 0 && (
+                <>
+                  <dt>{tr('inv.possibleDuplicates')}</dt>
+                  <dd>
+                    <span className="warning-text">{tr('inv.possibleDuplicatesText')}</span>
+                    <ul className="step-facts duplicate-list">
+                      {selected.possibleDuplicates.map((d) => (
+                        <li key={d.id}>
+                          <button className="link-button" type="button" onClick={() => void open(d.id)}>{d.number}</button>
+                          {' '}{tr('inv.possibleDuplicateValue', { reference: d.supplierReference ?? '—', date: d.date, amount: formatAmount(d.total), currency: selected.currency, status: invoiceStatusLabel(d.status, locale) })}
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </>
+              )}
               <dt>{tr('inv.status')}</dt>
               <dd>
                 {invoiceStatusLabel(selected.status, locale)}
