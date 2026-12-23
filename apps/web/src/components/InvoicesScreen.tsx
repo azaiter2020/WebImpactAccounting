@@ -20,7 +20,7 @@ import {
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
-import { getOrder, invoiceFromOrder } from '../lib/orders';
+import { getOrder, invoiceFromOrder, listOrderItems, type OrderItem } from '../lib/orders';
 import { invoicePrintHref } from '../lib/invoice-print';
 import { emailStatusKey } from '../lib/payment-reminders';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
@@ -104,6 +104,16 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     return () => { current = false; };
   }, [token, entityId, mayReadProjects]);
   const projectName = (id: string) => { const p = projects.find((x) => x.id === id); return p ? itemLabel(p, locale) : '…'; };
+
+  // Items a line can name (none offered to someone who may not read items).
+  const [items, setItems] = useState<OrderItem[]>([]);
+  const mayReadItems = can(access, 'readItems');
+  useEffect(() => {
+    if (!token || !entityId || !mayReadItems || !form) return;
+    let current = true;
+    listOrderItems(token, entityId).then((list) => { if (current) setItems(list); }, () => { /* Then lines name no item. */ });
+    return () => { current = false; };
+  }, [token, entityId, mayReadItems, !!form]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A customer invoice waiting to be posted: what the customer owes against their limit.
   const creditFor = kind === 'ar' && selected?.status === 'DRAFT' ? selected.partyId : null;
@@ -308,6 +318,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const detailOrders = !!selected?.lines.some((l) => l.salesOrderNumber);
   const detailProjects = !!selected?.lines.some((l) => l.projectId);
   const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
+  const naming = items.some((i) => i.is_active) || !!form?.lines.some((l) => l.itemId);
+  const detailItems = !!selected?.lines.some((l) => l.itemCode);
+  const linked = (line: InvoiceLineForm) => !!line.goodsReceiptId || !!line.salesOrderLineId;
+  function chooseItem(index: number, itemId: string) {
+    const item = items.find((i) => i.id === itemId);
+    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, itemId, description: l.description.trim() || !item ? l.description : item.name } : l)) } : f));
+  }
 
   return (
     <div className="shell">
@@ -385,6 +402,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   <thead>
                     <tr>
                       {matching && <th>{tr('inv.receipt')}</th>}
+                      {naming && <th>{tr('inv.item')}</th>}
                       <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th>
                       <th>{tr(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{tr('jr.dim.projects')}</th>}<th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
                     </tr>
@@ -400,6 +418,18 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                                 <option value="">{tr('inv.noReceipt')}</option>
                                 {receipts.filter((r) => r.id === line.goodsReceiptId || supplierReceipts.includes(r)).map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
                               </select>
+                            </td>
+                          )}
+                          {naming && (
+                            <td>
+                              {linked(line)
+                                ? <span className="muted">{tr('inv.itemLinked')}</span>
+                                : (
+                                  <select style={{ width: '11rem' }} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.item') })} value={line.itemId ?? ''} onChange={(e) => chooseItem(index, e.target.value)}>
+                                    <option value="">—</option>
+                                    {items.filter((i) => i.is_active || i.id === line.itemId).map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+                                  </select>
+                                )}
                             </td>
                           )}
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.description') })} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
@@ -522,11 +552,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
-                      <td>{l.lineNumber}</td><td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
+                      <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
                       <td className="number">{formatAmount(l.unitPrice)}</td><td className="number">{formatAmount(l.taxAmount)}</td>
                       <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                     </tr>

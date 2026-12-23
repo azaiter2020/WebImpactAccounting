@@ -13,25 +13,25 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 
 export type CompanyRecordKind =
   | 'account' | 'customer' | 'supplier' | 'employee' | 'asset' | 'project'
-  | 'costCenter' | 'department' | 'profitCenter' | 'branch' | 'taxCode';
+  | 'costCenter' | 'department' | 'profitCenter' | 'branch' | 'taxCode' | 'item';
 
 const LABELS: Record<CompanyRecordKind, string> = {
   account: 'Account', customer: 'Customer', supplier: 'Supplier', employee: 'Employee', asset: 'Asset',
   project: 'Project', costCenter: 'Cost center', department: 'Department', profitCenter: 'Profit center',
-  branch: 'Branch', taxCode: 'Tax code',
+  branch: 'Branch', taxCode: 'Tax code', item: 'Item',
 };
 
 /** The web's rec.* label of each kind. */
 const RECORD_LABEL_KEYS: Record<CompanyRecordKind, string> = {
   account: 'account', customer: 'customer', supplier: 'supplier', employee: 'employee', asset: 'asset',
   project: 'project', costCenter: 'cost_center', department: 'department', profitCenter: 'profit_center',
-  branch: 'branch', taxCode: 'tax_code',
+  branch: 'branch', taxCode: 'tax_code', item: 'item',
 };
 
 const TABLES: Record<Exclude<CompanyRecordKind, 'account'>, string> = {
   customer: 'customer', supplier: 'supplier', employee: 'payroll_employee', asset: 'fixed_asset',
   project: 'project', costCenter: 'cost_center', department: 'department', profitCenter: 'profit_center',
-  branch: 'branch', taxCode: 'tax_code',
+  branch: 'branch', taxCode: 'tax_code', item: 'item',
 };
 
 /** The SQL that returns which of the ids ($1) are records of the kind in the company ($2). */

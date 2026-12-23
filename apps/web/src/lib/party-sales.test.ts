@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { changeText, getPartySales, monthStart, partySalesCsv, shareText, type PartySales } from './party-sales';
+import { changeText, getItemSales, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
 
 const report: PartySales = {
   from: '2026-12-01', to: '2026-12-31', previousFrom: '2026-10-31', previousTo: '2026-11-30', currency: 'USD',
@@ -9,6 +9,34 @@ const report: PartySales = {
   ],
   totals: { invoices: 2, invoiced: '320.0000', credited: '30.0000', net: '290.0000', tax: '8.0000', previousNet: '290.0000' },
 };
+
+const byItem: ItemSales = {
+  from: '2026-10-10', to: '2026-10-19', previousFrom: '2026-09-30', previousTo: '2026-10-09', currency: 'USD',
+  rows: [
+    { itemId: 'i1', code: 'JAR', name: 'Jar', nameAr: 'مرطبان', invoices: 2, quantity: '4.0000', invoiced: '70.0000', creditedQuantity: '1.0000', credited: '10.0000', net: '60.0000', previousNet: '7.0000' },
+    { itemId: null, code: null, name: null, nameAr: null, invoices: 1, quantity: '1.0000', invoiced: '5.0000', creditedQuantity: '0.0000', credited: '0.0000', net: '5.0000', previousNet: '0.0000' },
+  ],
+  totals: { invoiced: '75.0000', credited: '10.0000', net: '65.0000', previousNet: '7.0000' },
+};
+
+describe('sales and purchases by item', () => {
+  it('writes the CSV with the row of lines without an item named in the reader\'s words', () => {
+    const headings = { code: 'Code', item: 'Item', noItem: 'No item', invoices: 'Invoices', quantity: 'Quantity', invoiced: 'Invoiced', creditedQuantity: 'Qty credited', credited: 'Credited', net: 'Net', previous: 'Before', totals: 'Total' };
+    expect(itemSalesCsv(byItem, headings).split('\r\n')).toEqual([
+      'Code,Item,Invoices,Quantity,Invoiced,Qty credited,Credited,Net,Before',
+      'JAR,Jar,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000',
+      ',No item,1,1.0000,5.0000,0.0000,0.0000,5.0000,0.0000',
+      ',Total,,,75.0000,,10.0000,65.0000,7.0000',
+    ]);
+    expect(itemSalesCsv(byItem, headings, true).split('\r\n')[1]).toBe('JAR,مرطبان,2,4.0000,70.0000,1.0000,10.0000,60.0000,7.0000');
+  });
+
+  it('asks the side\'s by-item route for the period', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(byItem), { status: 200 }));
+    await getItemSales('tok', 'e1', 'ap', '2026-10-10', '2026-10-19', fetcher as unknown as typeof fetch);
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e1/suppliers/purchases-by-item?from=2026-10-10&to=2026-10-19');
+  });
+});
 
 describe('sales and purchases by party', () => {
   it('says the change from the period before as a whole percent, signed', () => {

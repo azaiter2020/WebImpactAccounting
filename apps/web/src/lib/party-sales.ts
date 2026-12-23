@@ -2,6 +2,8 @@
  * Sales by customer ('ar', API GET /entities/:id/customers/sales) and purchases by supplier ('ap',
  * GET /entities/:id/suppliers/purchases) over a period, in the company's currency: posted invoices
  * less posted credit notes, before tax, beside the period of equal length just before.
+ * By item (GET .../customers/sales-by-item, .../suppliers/purchases-by-item): the same from the
+ * documents' lines, per item, lines naming no item in one row.
  */
 import { readApiError } from './api-error';
 import { parseAmount } from './amounts';
@@ -20,6 +22,16 @@ export type PartySales = {
   totals: { invoices: number; invoiced: string; credited: string; net: string; tax: string; previousNet: string };
 };
 
+export type ItemSalesRow = {
+  itemId: string | null; code: string | null; name: string | null; nameAr: string | null;
+  invoices: number; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previousNet: string;
+};
+export type ItemSales = {
+  from: string; to: string; previousFrom: string; previousTo: string; currency: string | null;
+  rows: ItemSalesRow[];
+  totals: { invoiced: string; credited: string; net: string; previousNet: string };
+};
+
 /** A signed amount (the API's decimal strings) in ten-thousandths. */
 const signed = (v: string): bigint | null => {
   const negative = v.trim().startsWith('-');
@@ -34,6 +46,15 @@ const ROUTES: Record<Kind, string> = { ar: 'customers/sales', ap: 'suppliers/pur
 export async function getPartySales(token: string | null, entityId: string, kind: Kind, from: string, to: string, fetcher: Fetch = fetch): Promise<PartySales> {
   const query = new globalThis.URLSearchParams({ from, to });
   const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${ROUTES[kind]}?${query}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
+  });
+  if (!response.ok) throw await readApiError(response, kind === 'ar' ? 'Unable to load the sales' : 'Unable to load the purchases');
+  return response.json();
+}
+
+export async function getItemSales(token: string | null, entityId: string, kind: Kind, from: string, to: string, fetcher: Fetch = fetch): Promise<ItemSales> {
+  const query = new globalThis.URLSearchParams({ from, to });
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${ROUTES[kind]}-by-item?${query}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
   });
   if (!response.ok) throw await readApiError(response, kind === 'ar' ? 'Unable to load the sales' : 'Unable to load the purchases');
@@ -68,6 +89,20 @@ export function partySalesCsv(report: PartySales, headings: {
     [headings.code, headings.party, headings.invoices, headings.invoiced, headings.credited, headings.net, headings.tax, headings.previous],
     ...report.rows.map((r) => [asText(r.code), asText(arabic && r.nameAr ? r.nameAr : r.name), r.invoices, r.invoiced, r.credited, r.net, r.tax, r.previousNet]),
     ['', headings.totals, report.totals.invoices, report.totals.invoiced, report.totals.credited, report.totals.net, report.totals.tax, report.totals.previousNet],
+  ]);
+}
+
+/** The by-item report as CSV in the reader's words; `noItem` names the row of lines without an item. */
+export function itemSalesCsv(report: ItemSales, headings: {
+  code: string; item: string; noItem: string; invoices: string; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previous: string; totals: string;
+}, arabic = false): string {
+  return toCsv([
+    [headings.code, headings.item, headings.invoices, headings.quantity, headings.invoiced, headings.creditedQuantity, headings.credited, headings.net, headings.previous],
+    ...report.rows.map((r) => [
+      asText(r.code ?? ''), asText(r.itemId === null ? headings.noItem : (arabic && r.nameAr ? r.nameAr : r.name) ?? ''),
+      r.invoices, r.quantity, r.invoiced, r.creditedQuantity, r.credited, r.net, r.previousNet,
+    ]),
+    ['', headings.totals, '', '', report.totals.invoiced, '', report.totals.credited, report.totals.net, report.totals.previousNet],
   ]);
 }
 

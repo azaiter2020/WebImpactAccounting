@@ -82,6 +82,8 @@ const CreditLineSchema = z.object({
   goodsReturnId: z.string().uuid().optional(),
   /** The company's project whose income or cost this line takes back. */
   projectId: z.string().uuid().optional(),
+  /** The company's item the line takes back (for sales and purchases by item); a line crediting goods sent back takes that item. */
+  itemId: z.string().uuid().optional(),
 });
 
 const CreditNoteSchema = z.object({
@@ -199,7 +201,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     if (!header) return null;
     const lines = (await fastify.pg.query(
       `SELECT line_number, description, quantity::text AS quantity, unit_price::text AS unit_price, tax_amount::text AS tax_amount,
-              line_total::text AS line_total, ${s.lineAccount} AS account_id, l.project_id${kind === 'ap' ? ', l.goods_return_id, (SELECT movement_number FROM inventory_movement WHERE id = l.goods_return_id) AS goods_return_number' : ''}
+              line_total::text AS line_total, ${s.lineAccount} AS account_id, l.project_id, l.item_id, (SELECT code FROM item WHERE item.id = l.item_id) AS item_code${kind === 'ap' ? ', l.goods_return_id, (SELECT movement_number FROM inventory_movement WHERE id = l.goods_return_id) AS goods_return_number' : ''}
        FROM ${s.table}_line l WHERE credit_note_id = $1 ORDER BY line_number`,
       [id]
     )).rows;
@@ -209,6 +211,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
         lineNumber: l.line_number, description: l.description, quantity: l.quantity, unitPrice: l.unit_price,
         taxAmount: l.tax_amount, lineTotal: l.line_total, accountId: l.account_id,
         ...(l.project_id ? { projectId: l.project_id } : {}),
+        ...(l.item_id ? { itemId: l.item_id, itemCode: l.item_code } : {}),
         ...(kind === 'ap' ? { goodsReturnId: l.goods_return_id ?? null, goodsReturnNumber: l.goods_return_number ?? null } : {}),
       })),
     };
@@ -221,7 +224,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     fastify.post(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = parseRequest(CreditNoteSchema, request.body);
-      const problem = await foreignRecordProblem(fastify.pg, entityId, body.lines.flatMap((l): CompanyReference[] => [['account', l.accountId], ['project', l.projectId]]));
+      const problem = await foreignRecordProblem(fastify.pg, entityId, body.lines.flatMap((l): CompanyReference[] => [['account', l.accountId], ['project', l.projectId], ['item', l.itemId]]));
       if (problem) return reply.code(400).send(problem);
       const { amounts, subtotal, taxAmount, total } = creditTotals(body.lines);
       if (!Money.isPositive(total)) return reply.code(400).send(refusal('credit_note_empty', 'A credit note must credit something: its total is zero'));
@@ -275,10 +278,10 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           for (let index = 0; index < body.lines.length; index++) {
             const line = body.lines[index]!;
             await client.query(
-              `INSERT INTO ${s.table}_line (credit_note_id, line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount}, project_id${kind === 'ap' ? ', goods_return_id' : ''})
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${kind === 'ap' ? ',$10' : ''})`,
+              `INSERT INTO ${s.table}_line (credit_note_id, line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount}, project_id, item_id${kind === 'ap' ? ', goods_return_id' : ''})
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,${kind === 'ap' ? 'COALESCE($10::uuid, (SELECT item_id FROM inventory_movement WHERE id = $11)),$11' : '$10'})`,
               [header.id, index + 1, line.description ?? null, line.quantity, line.unitPrice,
-                Money.toString(amounts[index]!.tax), Money.toString(amounts[index]!.total), line.accountId, line.projectId ?? null,
+                Money.toString(amounts[index]!.tax), Money.toString(amounts[index]!.total), line.accountId, line.projectId ?? null, line.itemId ?? null,
                 ...(kind === 'ap' ? [line.goodsReturnId ?? null] : [])]
             );
           }

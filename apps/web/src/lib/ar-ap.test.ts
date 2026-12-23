@@ -194,6 +194,12 @@ describe('matching supplier invoice lines to goods receipts', () => {
     const form = filled({ lines: [line], taxAccountId: '' });
     expect(invoiceRequest(form, 'ap', parties, 'USD', null).lines[0]).toMatchObject({ goodsReceiptId: 'grn-1', quantity: '10', accountId: 'grni' });
     expect(invoiceRequest(form, 'ar', parties, 'USD', null).lines[0]).not.toHaveProperty('goodsReceiptId');
+    // A matched line takes the receipt's item: one chosen before is dropped.
+    expect(matchLineToReceipt({ ...blank, itemId: 'i1' }, receipt, 'grni')).not.toHaveProperty('itemId');
+    expect(invoiceRequest(filled({ lines: [{ ...blank, quantity: '1', unitPrice: '2', accountId: 'rev', itemId: 'i1' }], taxAccountId: '' }), 'ar', parties, 'USD', null).lines[0])
+      .toMatchObject({ itemId: 'i1' });
+    expect(invoiceRequest(filled({ lines: [{ ...blank, quantity: '1', unitPrice: '2', accountId: 'rev', itemId: 'i1', salesOrderLineId: 'sol-1' }], taxAccountId: '' }), 'ar', parties, 'USD', null).lines[0])
+      .not.toHaveProperty('itemId');
     expect(invoiceFormProblem(filled({ lines: [line, line], taxAccountId: '' }), 'ap', parties, 'USD')).toBe('Line 2: that goods receipt is already on line 1 or above; a receipt is invoiced once.');
   });
 

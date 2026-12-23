@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { InvoiceDetail } from './ar-ap';
 import {
   canPostCreditNote, createCreditNote, creditNoteDocument, creditSplit, creditableAmount, creditNotePrintHref, creditNoteProblem, creditNoteRequest, creditNoteTotal,
-  listCreditNotes, newCreditNoteForm, type CreditNote, type CreditNoteDetail, type CreditNoteForm,
+  invoiceItems, listCreditNotes, newCreditNoteForm, type CreditNote, type CreditNoteDetail, type CreditNoteForm,
   listReturnsToCredit, returnCreditLine, type GoodsReturnToCredit,
 } from './credit-notes';
 
@@ -45,6 +45,15 @@ describe('credit note form', () => {
     const sent = creditNoteRequest(form({ lines: [{ ...form().lines[0]!, projectId: 'p1' }, { ...form().lines[0]!, projectId: '' }] }), 'inv-1', 'ar', 'k1');
     expect(sent.lines[0]).toMatchObject({ projectId: 'p1' });
     expect(sent.lines[1]).not.toHaveProperty('projectId');
+  });
+
+  it("offers the invoice's items, starts on the first line's, and sends none for goods sent back", () => {
+    const named = { ...invoice, lines: [{ accountId: 'rev', itemId: 'i1', itemCode: 'JAR' }, { accountId: 'rev' }, { accountId: 'rev', itemId: 'i1', itemCode: 'JAR' }, { accountId: 'rev', itemId: 'i2', itemCode: 'LID' }] } as unknown as InvoiceDetail;
+    expect(invoiceItems(named)).toEqual([{ id: 'i1', code: 'JAR' }, { id: 'i2', code: 'LID' }]);
+    expect(newCreditNoteForm(named, '2026-12-15').lines[0]).toMatchObject({ itemId: 'i1' });
+    const sent = creditNoteRequest(form({ lines: [{ ...form().lines[0]!, itemId: 'i2' }, { ...form().lines[0]!, itemId: 'i1', goodsReturnId: 'gr-1' }] }), 'inv-1', 'ap', 'k1');
+    expect(sent.lines[0]).toMatchObject({ itemId: 'i2' });
+    expect(sent.lines[1]).not.toHaveProperty('itemId');
   });
 
   it('sends decimal strings, the supplier reference only for supplier notes, and the key it was given', () => {

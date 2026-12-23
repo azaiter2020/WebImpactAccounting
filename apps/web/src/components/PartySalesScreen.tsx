@@ -9,16 +9,17 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { errorText } from '../lib/api-error';
-import { formatAmount } from '../lib/amounts';
+import { formatAmount, isZeroAmount } from '../lib/amounts';
 import type { Kind } from '../lib/ar-ap';
 import { saveText } from '../lib/audit';
-import { changeText, getPartySales, monthStart, partySalesCsv, shareText, type PartySales } from '../lib/party-sales';
+import { changeText, getItemSales, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 
 /**
  * Sales by customer ('ar') or purchases by supplier ('ap') over a period, in the company's currency:
  * posted invoices less posted credit notes, before tax, biggest first, beside the period before.
+ * Shown by customer/supplier or by item.
  */
 export function PartySalesScreen({ kind }: { kind: Kind }) {
   const { token, entityId } = useSession();
@@ -27,18 +28,22 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   const today = localToday(new Date());
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);
+  const [view, setView] = useState<'party' | 'item'>('party');
   const [report, setReport] = useState<PartySales | null>(null);
+  const [byItem, setByItem] = useState<ItemSales | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(async (start: string, end: string) => {
+  const load = useCallback(async (start: string, end: string, by: 'party' | 'item') => {
     if (!token || !entityId) return;
     setBusy(true);
     setError('');
     try {
-      setReport(await getPartySales(token, entityId, kind, start, end));
+      if (by === 'item') { setByItem(await getItemSales(token, entityId, kind, start, end)); setReport(null); }
+      else { setReport(await getPartySales(token, entityId, kind, start, end)); setByItem(null); }
     } catch (e) {
       setReport(null);
+      setByItem(null);
       setError(errorText(e, t, t(kind === 'ar' ? 'psales.ar.failed' : 'psales.ap.failed')));
     } finally {
       setBusy(false);
@@ -46,14 +51,29 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   }, [token, entityId, kind, t]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(from, to); }, [load]);
+  useEffect(() => { void load(from, to, view); }, [load]);
 
   function show(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void load(from, to);
+    void load(from, to, view);
+  }
+
+  function choose(by: 'party' | 'item') {
+    if (by === view) return;
+    setView(by);
+    if (from && to && from <= to) void load(from, to, by);
   }
 
   function exportCsv() {
+    if (byItem) {
+      const csv = itemSalesCsv(byItem, {
+        code: t('psales.code'), item: t('inv.item'), noItem: t('psales.noItem'), invoices: t('psales.invoices'), quantity: t('psales.quantity'),
+        invoiced: t('psales.invoiced'), creditedQuantity: t('psales.creditedQuantity'), credited: t('psales.credited'),
+        net: t(`psales.${kind}.net`), previous: t('psales.previous'), totals: t('psales.totals'),
+      }, locale === 'ar');
+      saveText(`${kind === 'ar' ? 'sales-by-item' : 'purchases-by-item'}-${byItem.from}-${byItem.to}.csv`, csv);
+      return;
+    }
     if (!report) return;
     const csv = partySalesCsv(report, {
       code: t('psales.code'), party: t(`inv.${kind}.party`), invoices: t('psales.invoices'), invoiced: t('psales.invoiced'), credited: t('psales.credited'),
@@ -62,8 +82,10 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
     saveText(`${kind === 'ar' ? 'sales-by-customer' : 'purchases-by-supplier'}-${report.from}-${report.to}.csv`, csv);
   }
 
+  const isZero = (v: string) => isZeroAmount(v);
   const name = (r: { name: string; nameAr: string | null }) => (locale === 'ar' && r.nameAr ? r.nameAr : r.name);
-  const cur = report?.currency ?? '';
+  const shown = report ?? byItem;
+  const cur = shown?.currency ?? '';
   const change = (net: string, previous: string) => {
     const text = changeText(net, previous);
     if (!text) return <span className="muted">—</span>;
@@ -76,13 +98,17 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
       <main className="main">
         <PageHeader screen={screen} title={t(`psales.${kind}.title`)} actionsClassName="no-print"
           actions={
-            <button className="button secondary" type="button" disabled={!report || report.rows.length === 0} onClick={exportCsv}>
+            <button className="button secondary" type="button" disabled={!shown || shown.rows.length === 0} onClick={exportCsv}>
               <Download size={16} aria-hidden="true" /> {t('psales.csv')}
             </button>
           } />
         <SessionNotice />
 
         <section className="panel no-print">
+          <div className="tabs" role="tablist" aria-label={t('psales.view')} style={{ marginBottom: 12 }}>
+            <button type="button" role="tab" aria-selected={view === 'party'} className={`tab${view === 'party' ? ' active' : ''}`} onClick={() => choose('party')}>{t(`psales.${kind}.byParty`)}</button>
+            <button type="button" role="tab" aria-selected={view === 'item'} className={`tab${view === 'item' ? ' active' : ''}`} onClick={() => choose('item')}>{t('psales.byItem')}</button>
+          </div>
           <form className="inline-form" onSubmit={show}>
             <label htmlFor="psales-from">{t('psales.from')}</label>
             <input id="psales-from" type="date" required value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
@@ -94,7 +120,59 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
         </section>
 
         {error && <p className="error" role="alert">{error}</p>}
-        {busy && !report && <p className="muted" role="status">{t('print.loading')}</p>}
+        {busy && !shown && <p className="muted" role="status">{t('print.loading')}</p>}
+
+        {byItem && (
+          <section className="panel" aria-labelledby="psales-heading">
+            <h2 id="psales-heading">{t('psales.period', { from: byItem.from, to: byItem.to })}</h2>
+            <p className="muted">{t('psales.previousPeriod', { from: byItem.previousFrom, to: byItem.previousTo })}{cur ? ` ${t('psales.inCurrency', { currency: cur })}` : ''}</p>
+            {byItem.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t('inv.item')}</th>
+                      <th className="number">{t('psales.invoices')}</th><th className="number">{t('psales.quantity')}</th><th className="number">{t('psales.invoiced')}</th>
+                      <th className="number">{t('psales.creditedQuantity')}</th><th className="number">{t('psales.credited')}</th>
+                      <th className="number">{t(`psales.${kind}.net`)}</th><th className="number">{t('psales.share')}</th>
+                      <th className="number">{t('psales.previous')}</th><th className="number">{t('psales.change')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {byItem.rows.map((r) => (
+                      <tr key={r.itemId ?? 'none'}>
+                        <td>{r.itemId === null ? <span className="muted">{t('psales.noItem')}</span> : <><span className="account-code">{r.code}</span> {locale === 'ar' && r.nameAr ? r.nameAr : r.name}</>}</td>
+                        <td className="number">{r.invoices}</td>
+                        <td className="number">{formatAmount(r.quantity, 4)}</td>
+                        <td className="number">{formatAmount(r.invoiced)}</td>
+                        <td className="number">{isZero(r.creditedQuantity) ? <span className="muted">—</span> : formatAmount(r.creditedQuantity, 4)}</td>
+                        <td className="number">{isZero(r.credited) ? <span className="muted">—</span> : formatAmount(r.credited)}</td>
+                        <td className="number"><strong>{formatAmount(r.net)}</strong></td>
+                        <td className="number">{shareText(r.net, byItem.totals.net) ?? '—'}</td>
+                        <td className="number">{formatAmount(r.previousNet)}</td>
+                        <td className="number">{change(r.net, r.previousNet)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">{t('psales.totals')}</th>
+                      <td /><td />
+                      <td className="number">{formatAmount(byItem.totals.invoiced)}</td>
+                      <td />
+                      <td className="number">{formatAmount(byItem.totals.credited)}</td>
+                      <td className="number"><strong>{formatAmount(byItem.totals.net)} {cur}</strong></td>
+                      <td />
+                      <td className="number">{formatAmount(byItem.totals.previousNet)}</td>
+                      <td className="number">{change(byItem.totals.net, byItem.totals.previousNet)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+            {byItem.rows.length > 0 && <p className="muted">{t('psales.itemNote')}</p>}
+          </section>
+        )}
 
         {report && (
           <section className="panel" aria-labelledby="psales-heading">

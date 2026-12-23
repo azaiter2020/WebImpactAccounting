@@ -206,6 +206,7 @@ export const ACTION_PERMISSIONS = {
   manageCreditLoss: 'ar.allowance.manage',
   manageProjects: 'projects.project.manage',
   readProjects: 'projects.project.read',
+  readItems: 'inventory.item.read',
   readPayroll: 'payroll.run.read',
   managePayrollAccounts: 'payroll.accounts.manage',
   manageEmployees: 'payroll.employee.manage',

@@ -119,4 +119,53 @@ describe.skipIf(!integrationEnabled)('sales by customer, purchases by supplier',
     const long = await call(app, 'GET', `/entities/${T.entityId}/customers/sales?from=2010-01-01&to=2026-12-10`, { token: approver });
     expect([long.status, long.body.code]).toEqual([400, 'report_period_too_long']);
   });
+
+  it('adds up invoice and credit note lines per item, lines without an item apart, and refuses an inactive item', async () => {
+    const uom = (await data.owner.query(`INSERT INTO uom (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'EA', 'Each') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
+    const item = async (code: string, active = true) => (await data.owner.query(
+      `INSERT INTO item (tenant_id, legal_entity_id, code, name, name_ar, base_uom_id, is_active) VALUES ($1, $2, $3, $3, 'صنف', $4, $5) RETURNING id`,
+      [T.tenantId, T.entityId, code, uom, active])).rows[0].id as string;
+    const [jar, old] = [await item('PS-JAR'), await item('PS-OLD', false)];
+    // October open too, away from the December documents above.
+    await data.owner.query(
+      `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state)
+       SELECT fiscal_calendar_id, 10, '2026-10-01', '2026-10-31', 'OPEN' FROM period WHERE id = $1`, [T.periodId]);
+    const sell = async (date: string, lines: Array<Record<string, unknown>>, rate?: number) => {
+      const created = await call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
+        token: preparer,
+        body: { customerId, arAccountId: acc.receivable, taxAccountId: acc.tax, invoiceNumber: `IT-${randomUUID().slice(0, 8)}`, invoiceDate: date, dueDate: '2026-12-31',
+          currency: rate ? 'EUR' : 'USD', ...(rate ? { exchangeRate: rate } : {}), idempotencyKey: randomUUID(),
+          lines: lines.map((l) => ({ accountId: acc.revenue, ...l })) },
+      });
+      if (created.status !== 201) return created;
+      expect((await call(app, 'POST', `/entities/${T.entityId}/ar-invoices/${created.body.id}/post`, { token: approver, body: {} })).status).toBe(200);
+      return created;
+    };
+    await sell('2026-10-05', [{ itemId: jar, quantity: 1, unitPrice: 7 }]);
+    const first = await sell('2026-10-12', [{ itemId: jar, quantity: 3, unitPrice: 10, taxAmount: 1 }, { quantity: 1, unitPrice: 5 }]);
+    await sell('2026-10-14', [{ itemId: jar, quantity: 1, unitPrice: 20 }], 2);
+    const back = await call(app, 'POST', `/entities/${T.entityId}/ar-credit-notes`, {
+      token: preparer,
+      body: { invoiceId: first.body.id, creditNumber: `CN-${randomUUID().slice(0, 8)}`, creditDate: '2026-10-15', reason: 'Broken', idempotencyKey: randomUUID(),
+        lines: [{ itemId: jar, quantity: 1, unitPrice: 10, taxAmount: 1, accountId: acc.revenue }] },
+    });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ar-credit-notes/${back.body.id}`, { token: approver })).body.lines[0]).toMatchObject({ itemId: jar, itemCode: 'PS-JAR' });
+    expect((await call(app, 'POST', `/entities/${T.entityId}/ar-credit-notes/${back.body.id}/post`, { token: approver, body: {} })).status).toBe(200);
+
+    const inactive = await sell('2026-10-16', [{ itemId: old, quantity: 1, unitPrice: 1 }]);
+    expect([inactive.status, inactive.body.code, inactive.body.details]).toEqual([400, 'item_inactive', { item: 'PS-OLD' }]);
+
+    const res = await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item?from=2026-10-10&to=2026-10-19`, { token: approver });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.rows).toEqual([
+      { itemId: jar, code: 'PS-JAR', name: 'PS-JAR', nameAr: 'صنف', invoices: 2, quantity: '4.0000', invoiced: '70.0000', creditedQuantity: '1.0000',
+        credited: '10.0000', net: '60.0000', previousNet: '7.0000' },
+      { itemId: null, code: null, name: null, nameAr: null, invoices: 1, quantity: '1.0000', invoiced: '5.0000', creditedQuantity: '0.0000',
+        credited: '0.0000', net: '5.0000', previousNet: '0.0000' },
+    ]);
+    expect(res.body.totals).toEqual({ invoiced: '75.0000', credited: '10.0000', net: '65.0000', previousNet: '7.0000' });
+    expect((await call(app, 'GET', `/entities/${T.entityId}/suppliers/purchases-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).body.rows).toEqual([]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).status).toBe(403);
+  });
 });

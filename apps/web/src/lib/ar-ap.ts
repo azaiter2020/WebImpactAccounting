@@ -85,7 +85,9 @@ export type InvoiceDetail = Invoice & {
     /** A customer invoice line billing a sales order line. */
     salesOrderLineId?: string; salesOrderNumber?: string | null;
     /** The project the line is income or cost of. */
-    projectId?: string }>;
+    projectId?: string;
+    /** The item the line sells or buys (a line billing an order line or goods receipt has that one's). */
+    itemId?: string; itemCode?: string }>;
   /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
   /** A customer invoice made from a recurring invoice: which, and for which date. */
   recurringInvoice?: { id: string; code: string; name: string; date: string };
@@ -396,6 +398,8 @@ export type InvoiceLineForm = {
   description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string; salesOrderLineId?: string;
   /** The project the line is income or cost of ('' or left out for none). */
   projectId?: string;
+  /** The item the line sells or buys ('' or left out for none). A line matched to a goods receipt or order line takes that one's. */
+  itemId?: string;
 };
 export type InvoiceForm = {
   partyId: string;
@@ -418,8 +422,9 @@ export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quant
  */
 export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedReceipt | null, grniAccountId: string): InvoiceLineForm {
   if (!receipt) return { ...line, goodsReceiptId: '', accountId: line.goodsReceiptId ? '' : line.accountId };
+  const { itemId: _taken, ...rest } = line; // the receipt's item is the line's
   return {
-    ...line,
+    ...rest,
     goodsReceiptId: receipt.id,
     accountId: grniAccountId,
     quantity: plainDecimal(receipt.quantity),
@@ -523,6 +528,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       goodsReceiptId: l.goodsReceiptId ?? '',
       ...(l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
       ...(l.projectId ? { projectId: l.projectId } : {}),
+      ...(l.itemId && !l.goodsReceiptId && !l.salesOrderLineId ? { itemId: l.itemId } : {}),
     })),
   };
 }
@@ -554,6 +560,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
       ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
       ...(l.projectId ? { projectId: l.projectId } : {}),
+      ...(l.itemId && !(kind === 'ap' && l.goodsReceiptId) && !(kind === 'ar' && l.salesOrderLineId) ? { itemId: l.itemId } : {}),
     })),
     ...statedRate(form.rate, form.currency, baseCurrency),
   };

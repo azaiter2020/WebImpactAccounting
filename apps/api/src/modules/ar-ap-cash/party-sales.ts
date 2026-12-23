@@ -7,6 +7,13 @@
  * before, to compare. Customer write-offs (credit notes marking a bad debt) are not sales returns
  * and are left out. Document amounts are turned into the company's currency at each document's
  * own rate, as when it posted. Read only.
+ *
+ * By item, from the lines of the same documents:
+ * - GET /entities/:entityId/customers/sales-by-item?from=&to=
+ * - GET /entities/:entityId/suppliers/purchases-by-item?from=&to=
+ * Per item: quantity and amount before tax invoiced, credited, what that leaves, and the period
+ * before; lines naming no item are one row without an item. Each line is turned into the
+ * company's currency on its own, so totals may differ from the by-party report in the last digit.
  */
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -30,6 +37,16 @@ const ReplySchema = z.object({
   totals: z.object({ invoices: z.number().int(), invoiced: z.string(), credited: z.string(), net: z.string(), tax: z.string(), previousNet: z.string() }),
 });
 
+const ItemRowSchema = z.object({
+  itemId: z.guid().nullable(), code: z.string().nullable(), name: z.string().nullable(), nameAr: z.string().nullable(),
+  invoices: z.number().int(), quantity: z.string(), invoiced: z.string(), creditedQuantity: z.string(), credited: z.string(), net: z.string(), previousNet: z.string(),
+});
+const ItemReplySchema = z.object({
+  from: z.string(), to: z.string(), previousFrom: z.string(), previousTo: z.string(), currency: z.string().nullable(),
+  rows: z.array(ItemRowSchema),
+  totals: z.object({ invoiced: z.string(), credited: z.string(), net: z.string(), previousNet: z.string() }),
+});
+
 const SIDES = {
   customers: { route: 'sales', party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', credit: 'ar_credit_note', notWriteOff: 'AND NOT c.write_off', read: 'ar.invoice.read', tag: 'Accounts receivable' },
   suppliers: { route: 'purchases', party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', credit: 'ap_credit_note', notWriteOff: '', read: 'ap.invoice.read', tag: 'Accounts payable' },
@@ -50,6 +67,23 @@ export function previousPeriod(from: string, to: string): { from: string; to: st
 /** At most this many days per report (about 5 years). */
 const MAX_DAYS = 1830;
 
+/** The refusal for a period that is not one or is too long, or null. */
+function periodProblem(from: string, to: string) {
+  if (!isDay(from) || !isDay(to) || from > to) {
+    return refusal('report_period_invalid', `The period ${from} to ${to} is not a period: the start must be on or before the end`, { from, to });
+  }
+  if (Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1 > MAX_DAYS) {
+    return refusal('report_period_too_long', `At most ${MAX_DAYS} days per report`, { max: MAX_DAYS });
+  }
+  return null;
+}
+
+const money = (v: string) => Money.toString(Money.fromString(v));
+const baseCurrency = async (db: { query: (sql: string, params: unknown[]) => Promise<{ rows: Array<{ base_currency?: string | null }> }> }, entityId: string) => {
+  const currency = (await db.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0]?.base_currency ?? null;
+  return currency ? String(currency).trim() : null;
+};
+
 export async function partySalesRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
   for (const [path, s] of Object.entries(SIDES)) {
@@ -59,13 +93,9 @@ export async function partySalesRoutes(app: FastifyInstance) {
     }, async (request, reply) => {
       const { entityId } = request.params;
       const { from, to } = request.query;
-      if (!isDay(from) || !isDay(to) || from > to) {
-        return reply.code(400).send(refusal('report_period_invalid', `The period ${from} to ${to} is not a period: the start must be on or before the end`, { from, to }));
-      }
+      const problem = periodProblem(from, to);
+      if (problem) return reply.code(400).send(problem);
       const before = previousPeriod(from, to);
-      if (Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1 > MAX_DAYS) {
-        return reply.code(400).send(refusal('report_period_too_long', `At most ${MAX_DAYS} days per report`, { max: MAX_DAYS }));
-      }
       // $2..$3 the period, $4..$5 the one before; amounts before tax, at each document's rate.
       const rows = (await fastify.pg.query(
         `WITH docs AS (
@@ -95,7 +125,6 @@ export async function partySalesRoutes(app: FastifyInstance) {
         party_id: string; code: string; name: string; name_ar: string | null; invoices: number; invoiced: string; credits: number; credited: string;
         net: string; tax: string; previous_net: string; last_invoice: string | null;
       }>;
-      const money = (v: string) => Money.toString(Money.fromString(v));
       const list = rows
         .map((r) => ({
           partyId: r.party_id, code: r.code, name: r.name, nameAr: r.name_ar, invoices: r.invoices, invoiced: money(r.invoiced), credits: r.credits,
@@ -104,14 +133,66 @@ export async function partySalesRoutes(app: FastifyInstance) {
         // Biggest in the period first; parties with only earlier documents after, by what they had then.
         .sort((a, b) => Money.cmp(b.net, a.net) || Money.cmp(b.previousNet, a.previousNet) || a.code.localeCompare(b.code));
       const sum = (pick: (r: (typeof list)[number]) => string) => Money.toString(Money.sum(list.map(pick)));
-      const currency = (await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0]?.base_currency ?? null;
       return {
-        from, to, previousFrom: before.from, previousTo: before.to, currency: currency ? String(currency).trim() : null,
+        from, to, previousFrom: before.from, previousTo: before.to, currency: await baseCurrency(fastify.pg, entityId),
         rows: list,
         totals: {
           invoices: list.reduce((n, r) => n + r.invoices, 0), invoiced: sum((r) => r.invoiced), credited: sum((r) => r.credited),
           net: sum((r) => r.net), tax: sum((r) => r.tax), previousNet: sum((r) => r.previousNet),
         },
+      };
+    });
+
+    fastify.get(`/entities/:entityId/${path}/${s.route}-by-item`, {
+      schema: { params: Params, querystring: Query, response: { 200: ItemReplySchema, 400: RefusalSchema }, tags: [s.tag], security: [{ bearerAuth: [] }] },
+      preHandler: [requireEntityContext, requirePermission(s.read)],
+    }, async (request, reply) => {
+      const { entityId } = request.params;
+      const { from, to } = request.query;
+      const problem = periodProblem(from, to);
+      if (problem) return reply.code(400).send(problem);
+      const before = previousPeriod(from, to);
+      // Line amounts before tax (line total less its tax), at the document's rate.
+      const rows = (await fastify.pg.query(
+        `WITH lines AS (
+           SELECT l.item_id, i.id AS doc_id, i.invoice_date AS day, 1 AS invoice, l.quantity,
+                  ROUND((l.line_total - l.tax_amount) * COALESCE(i.exchange_rate, 1), 4) AS amount
+             FROM ${s.invoice}_line l JOIN ${s.invoice} i ON i.id = l.invoice_id
+            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date BETWEEN $4::date AND $3::date
+           UNION ALL
+           SELECT l.item_id, c.id, c.credit_date, 0, l.quantity,
+                  -ROUND((l.line_total - l.tax_amount) * COALESCE(c.exchange_rate, 1), 4)
+             FROM ${s.credit}_line l JOIN ${s.credit} c ON c.id = l.credit_note_id
+            WHERE c.legal_entity_id = $1 AND c.status = 'POSTED' ${s.notWriteOff} AND c.credit_date BETWEEN $4::date AND $3::date
+         )
+         SELECT x.item_id, it.code, it.name, it.name_ar,
+                COUNT(DISTINCT x.doc_id) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date)::int AS invoices,
+                COALESCE(SUM(x.quantity) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date), 0)::text AS quantity,
+                COALESCE(SUM(x.amount) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date), 0)::text AS invoiced,
+                COALESCE(SUM(x.quantity) FILTER (WHERE x.invoice = 0 AND x.day >= $2::date), 0)::text AS credited_quantity,
+                COALESCE(-SUM(x.amount) FILTER (WHERE x.invoice = 0 AND x.day >= $2::date), 0)::text AS credited,
+                COALESCE(SUM(x.amount) FILTER (WHERE x.day >= $2::date), 0)::text AS net,
+                COALESCE(SUM(x.amount) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_net
+           FROM lines x LEFT JOIN item it ON it.id = x.item_id
+          GROUP BY x.item_id, it.code, it.name, it.name_ar`,
+        [entityId, from, to, before.from, before.to]
+      )).rows as Array<{
+        item_id: string | null; code: string | null; name: string | null; name_ar: string | null; invoices: number; quantity: string; invoiced: string;
+        credited_quantity: string; credited: string; net: string; previous_net: string;
+      }>;
+      const quantity = (v: string) => Money.toString(Money.fromString(v));
+      const list = rows
+        .map((r) => ({
+          itemId: r.item_id, code: r.code, name: r.name, nameAr: r.name_ar, invoices: r.invoices, quantity: quantity(r.quantity), invoiced: money(r.invoiced),
+          creditedQuantity: quantity(r.credited_quantity), credited: money(r.credited), net: money(r.net), previousNet: money(r.previous_net),
+        }))
+        // Biggest first; lines without an item last.
+        .sort((a, b) => Number(a.itemId === null) - Number(b.itemId === null) || Money.cmp(b.net, a.net) || Money.cmp(b.previousNet, a.previousNet) || (a.code ?? '').localeCompare(b.code ?? ''));
+      const sum = (pick: (r: (typeof list)[number]) => string) => Money.toString(Money.sum(list.map(pick)));
+      return {
+        from, to, previousFrom: before.from, previousTo: before.to, currency: await baseCurrency(fastify.pg, entityId),
+        rows: list,
+        totals: { invoiced: sum((r) => r.invoiced), credited: sum((r) => r.credited), net: sum((r) => r.net), previousNet: sum((r) => r.previousNet) },
       };
     });
   }

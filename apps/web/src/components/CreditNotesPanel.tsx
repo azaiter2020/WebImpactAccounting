@@ -10,7 +10,7 @@ import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import type { InvoiceDetail, Kind } from '../lib/ar-ap';
 import {
-  canPostCreditNote, createCreditNote, creditNotePrintHref, creditNoteProblem, creditSplit, creditableAmount, creditNoteRequest, creditNoteTotal, deleteCreditNote, emptyCreditLine,
+  canPostCreditNote, createCreditNote, creditNotePrintHref, creditNoteProblem, creditSplit, creditableAmount, creditNoteRequest, creditNoteTotal, deleteCreditNote, emptyCreditLine, invoiceItems,
   listCreditNotes, listReturnsToCredit, newCreditNoteForm, postCreditNote, returnCreditLine, type CreditNote, type CreditNoteForm, type CreditLineForm, type ReturnsToCredit,
 } from '../lib/credit-notes';
 import type { Account } from '../lib/fx-revaluation';
@@ -83,6 +83,8 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
     return g && g.id === id ? `${g.code} ${locale === 'ar' && g.nameAr ? g.nameAr : g.nameEn}` : id;
   };
   const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
+  const itemChoices = invoiceItems(invoice);
+  const naming = itemChoices.length > 0;
   const creditableLeft = creditableAmount(invoice, notes ?? []);
   const creditable = notes !== null && (invoice.status === 'POSTED' || invoice.status === 'PAID') && Number(creditableLeft) > 0;
   const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }) : null;
@@ -253,11 +255,21 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
           <div className="table-wrap full-line">
             <table>
               <thead>
-                <tr><th>{t('inv.description')}</th><th>{t('inv.account')}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
+                <tr>{naming && <th>{t('inv.item')}</th>}<th>{t('inv.description')}</th><th>{t('inv.account')}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
               </thead>
               <tbody>
                 {form.lines.map((l, i) => (
                   <tr key={i}>
+                    {naming && (
+                      <td>
+                        {l.goodsReturnId ? <span className="muted">{t('inv.itemLinked')}</span> : (
+                          <select aria-label={t('inv.lineField', { n: i + 1, field: t('inv.item') })} value={l.itemId ?? ''} onChange={(e) => setLine(i, { itemId: e.target.value })}>
+                            <option value="">—</option>
+                            {itemChoices.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}
+                          </select>
+                        )}
+                      </td>
+                    )}
                     <td><input aria-label={t('cn.lineDescription', { n: String(i + 1) })} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
                     <td>
                       {l.goodsReturnNumber && <div className="muted">{t('cn.creditsReturn', { movement: l.goodsReturnNumber })}</div>}
@@ -290,7 +302,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
             </table>
           </div>
           <div className="actions full-line">
-            <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '', form.lines[0]?.projectId ?? '')] })}>
+            <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '', form.lines[0]?.projectId ?? '', form.lines[0]?.goodsReturnId ? '' : form.lines[0]?.itemId ?? '')] })}>
               <Plus size={16} aria-hidden="true" /> {t('cn.addLine')}
             </button>
             <span className="muted">{t('cn.formTotal', { amount: total === null ? '—' : formatAmount(amountString(total)), currency: invoice.currency })}</span>

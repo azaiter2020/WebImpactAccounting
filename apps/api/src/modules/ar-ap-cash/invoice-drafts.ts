@@ -37,6 +37,8 @@ export const InvoiceLineSchema = z.object({
   salesOrderLineId: z.string().uuid().optional(),
   /** The company's project the line is income or cost of; posting carries it onto the journal line. */
   projectId: z.string().uuid().optional(),
+  /** The company's item the line sells or buys (for sales and purchases by item). A line billing a sales order line or goods receipt takes that item. */
+  itemId: z.string().uuid().optional(),
 });
 
 export const ArInvoiceSchema = z.object({
@@ -111,7 +113,7 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   const records = await foreignRecordProblem(fastify.pg, entityId, [
     ['account', kind === 'ar' ? body.arAccountId : body.apAccountId],
     ['account', body.taxAccountId],
-    ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId], ['project', line.projectId]]),
+    ...body.lines.flatMap((line): CompanyReference[] => [['account', line.accountId], ['taxCode', line.taxCodeId], ['project', line.projectId], ['item', line.itemId]]),
   ]) ?? await taxCodeDateProblem(fastify.pg, entityId, body.lines.map((line) => line.taxCodeId), body.invoiceDate);
   if (records) throw new Refusal(400, records as unknown as Record<string, unknown>);
 
@@ -122,6 +124,34 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
       ? refusal('sales_order_customer_only', 'Only a customer invoice line can name a sales order line')
       : await goodsReceiptProblem(fastify.pg, entityId, lines, body.supplierId);
   if (linked) throw new Refusal(400, linked as unknown as Record<string, unknown>);
+  const itemProblem = await lineItemProblem(fastify.pg, kind, lines);
+  if (itemProblem) throw new Refusal(400, itemProblem as unknown as Record<string, unknown>);
+}
+
+/**
+ * A line's item must be active, and a line billing a sales order line or goods receipt may only
+ * name the item that order line or receipt is of (lines without an item take it when saved).
+ */
+export async function lineItemProblem(db: Client, kind: InvoiceKind, lines: Array<Pick<InvoiceLine, 'itemId' | 'salesOrderLineId' | 'goodsReceiptId'>>) {
+  const ids = [...new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
+  if (ids.length === 0) return null;
+  const items = new Map((await db.query('SELECT id, code, is_active FROM item WHERE id = ANY($1::uuid[])', [ids])).rows.map((r) => [String(r.id), r]));
+  for (const id of ids) {
+    const item = items.get(id);
+    if (item && !item.is_active) return refusal('item_inactive', `Item ${item.code} is not active`, { item: item.code });
+  }
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    const source = kind === 'ar' ? line.salesOrderLineId : line.goodsReceiptId;
+    if (!line.itemId || !source) continue;
+    const row = (await db.query(
+      kind === 'ar' ? 'SELECT item_id FROM sales_order_line WHERE id = $1' : 'SELECT item_id FROM inventory_movement WHERE id = $1', [source]
+    )).rows[0];
+    if (row?.item_id && String(row.item_id) !== line.itemId) {
+      return refusal('invoice_line_other_item', `Line ${index + 1} names an item other than the one its ${kind === 'ar' ? 'sales order line' : 'goods receipt'} is of`, { line: index + 1 });
+    }
+  }
+  return null;
 }
 
 export const receiptIds = (lines: Array<{ goodsReceiptId?: string | undefined }>) => lines.flatMap((l) => (l.goodsReceiptId ? [l.goodsReceiptId] : []));
@@ -135,14 +165,15 @@ export async function insertInvoiceLines(
     await client.query(
       `INSERT INTO ${table}_line (
         invoice_id, line_number, description, quantity, unit_price,
-        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}, project_id
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}, project_id, item_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+        COALESCE($12::uuid, (SELECT item_id FROM ${kind === 'ar' ? 'sales_order_line' : 'inventory_movement'} WHERE id = $10)))`,
       [
         invoiceId, index + 1, line.description || null, line.quantity,
         line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
         Money.toString(lineAmounts[index]!.total), line.accountId,
         kind === 'ar' ? line.salesOrderLineId ?? null : line.goodsReceiptId ?? null,
-        line.projectId ?? null,
+        line.projectId ?? null, line.itemId ?? null,
       ]
     );
   }

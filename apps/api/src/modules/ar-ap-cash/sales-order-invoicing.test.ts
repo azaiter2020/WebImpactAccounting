@@ -81,7 +81,8 @@ describe.skipIf(!integrationEnabled)('invoicing sales orders', () => {
     expect(first.status, JSON.stringify(first.body)).toBe(201);
     expect((await order()).lines[0].invoiced_quantity).toBe('3.000000');
     const detail = await call(app, 'GET', path(`ar-invoices/${first.body.id}`), { token });
-    expect(detail.body.lines[0]).toMatchObject({ salesOrderLineId: lineIds[0], salesOrderNumber: 'SO-1' });
+    // The line takes the order line's item.
+    expect(detail.body.lines[0]).toMatchObject({ salesOrderLineId: lineIds[0], salesOrderNumber: 'SO-1', itemId: item, itemCode: 'BOX' });
 
     const over = await invoice([bill(0, 3)]);
     expect(over.status).toBe(409);
@@ -100,6 +101,8 @@ describe.skipIf(!integrationEnabled)('invoicing sales orders', () => {
     expect((await invoice([bill(1, 1)], { customerId: otherCustomer })).body).toMatchObject({ code: 'sales_order_other_customer', details: { line: 1, order: 'SO-1' } });
     expect((await invoice([bill(1, 1), bill(1, 1)])).body).toMatchObject({ code: 'sales_order_line_repeated', details: { line: 2 } });
     expect((await invoice([bill(1, 1, { salesOrderLineId: randomUUID() })])).body.code).toBe('order_line_not_found');
+    const lid = (await call(app, 'POST', path('items'), { token, body: { code: 'LID', name: 'Lid', baseUomCode: 'EA' } })).body.id;
+    expect((await invoice([bill(1, 1, { itemId: lid })])).body).toMatchObject({ code: 'invoice_line_other_item', details: { line: 1 } });
     const ap = await call(app, 'POST', path('ap-invoices'), {
       token, body: { supplierId: supplier, apAccountId: acc.payable, invoiceNumber: 'AP-1', invoiceDate: '2026-12-10', dueDate: '2026-12-31', currency: 'USD',
         idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: 1, accountId: acc.expense, salesOrderLineId: lineIds[1] }] },
