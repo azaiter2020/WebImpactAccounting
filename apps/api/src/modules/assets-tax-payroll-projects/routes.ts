@@ -15,6 +15,7 @@ import { payrollRoutes } from './payroll-routes.js';
 import { assetDisposalRoutes, disposalAccountProblem } from './asset-disposal.js';
 import { assetImpairmentRoutes, impairmentAccountProblem } from './asset-impairment.js';
 import { employeeClearanceRoutes } from './employee-clearance.js';
+import { assetVerificationRoutes } from './asset-verification.js';
 import { assetPlacementRoutes, PLACEMENT_COLUMNS, PLACEMENT_JOINS, placementOf } from './asset-placement.js';
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
@@ -403,6 +404,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await assetImpairmentRoutes(fastify);
   await assetPlacementRoutes(fastify);
   await employeeClearanceRoutes(fastify);
+  await assetVerificationRoutes(fastify);
   await assetScheduleRoutes(fastify);
   await budgetRoutes(fastify);
   await projectRoutes(fastify);
