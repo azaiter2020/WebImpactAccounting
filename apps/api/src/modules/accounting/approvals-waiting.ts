@@ -5,7 +5,7 @@ import { moduleOfPermission } from '../../services/modules.js';
 
 /**
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
- * supplier payment runs, purchase requisitions, prepayment / deferred income schedules and employee expense claims that they hold the right to approve (in a module switched on)
+ * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -18,6 +18,7 @@ export const APPROVAL_KINDS = {
   purchase_requisition: 'purchase.requisition.approve',
   amortization_schedule: 'accounting.amortization.approve',
   expense_claim: 'ap.claim.approve',
+  employee_advance: 'ap.claim.approve',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -87,6 +88,13 @@ const QUERIES: Record<ApprovalKind, string> = {
     JOIN "user" u ON u.id = c.submitted_by
     WHERE c.legal_entity_id = $1 AND c.status = 'SUBMITTED' AND c.created_by <> $2 AND c.last_edited_by IS DISTINCT FROM $2
       AND c.submitted_by IS DISTINCT FROM $2`,
+  employee_advance: `
+    SELECT 'employee_advance' AS kind, d.id, d.advance_number AS reference, e.first_name || ' ' || e.last_name || ': ' || d.description AS detail,
+           d.advance_date::text AS date, d.amount::text AS amount, trim(le.base_currency) AS currency, COALESCE(d.last_edited_by, d.created_by) AS prepared_by_id,
+           ${NAME('u')} AS prepared_by, d.created_at AS since
+    FROM employee_advance d JOIN payroll_employee e ON e.id = d.employee_id JOIN legal_entity le ON le.id = d.legal_entity_id
+    JOIN "user" u ON u.id = COALESCE(d.last_edited_by, d.created_by)
+    WHERE d.legal_entity_id = $1 AND d.status = 'DRAFT' AND d.created_by <> $2 AND d.last_edited_by IS DISTINCT FROM $2`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));

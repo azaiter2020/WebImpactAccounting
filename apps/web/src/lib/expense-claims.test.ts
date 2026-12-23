@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  claimActions, claimForm, claimFormProblem, claimRequest, claimStep, formTotal, newClaimForm, newLine, payClaim, payFormProblem,
-  type Claim, type ClaimChoices, type ClaimForm,
+  cashLeft, claimActions, claimForm, claimFormProblem, claimRequest, claimStep, formTotal, newClaimForm, newLine, payClaim, payFormProblem, payRequest, suggestAdvances,
+  type Claim, type ClaimChoices, type ClaimForm, type PayForm,
 } from './expense-claims';
 
 const choices: ClaimChoices = {
@@ -74,10 +74,47 @@ describe('what may be done with a claim', () => {
   });
 
   it('checks the payment', () => {
-    const pay = { cashAccountId: 'c1', date: '2026-12-12', paymentNumber: 'EC-PAY-1', reference: '' };
-    expect(payFormProblem(pay, { claimDate: '2026-12-10' })).toBeNull();
-    expect(payFormProblem({ ...pay, date: '2026-12-09' }, { claimDate: '2026-12-10' })).toBe("The payment can't be dated before the claim.");
-    expect(payFormProblem({ ...pay, paymentNumber: ' ' }, { claimDate: '2026-12-10' })).toBe('Enter the payment number.');
+    const pay: PayForm = { cashAccountId: 'c1', date: '2026-12-12', paymentNumber: 'EC-PAY-1', reference: '', advances: [] };
+    const claim = { claimDate: '2026-12-10', total: '65.5000' };
+    expect(payFormProblem(pay, claim)).toBeNull();
+    expect(payFormProblem({ ...pay, date: '2026-12-09' }, claim)).toBe("The payment can't be dated before the claim.");
+    expect(payFormProblem({ ...pay, paymentNumber: ' ' }, claim)).toBe('Enter the payment number.');
+  });
+});
+
+describe('setting advances against a claim', () => {
+  const open = [{ id: 'a1', number: 'EA-000001', open: '50.0000' }, { id: 'a2', number: 'EA-000002', open: '30.0000' }];
+  const claim = { claimDate: '2026-12-10', total: '65.5000', version: 4 };
+  const pay = (advances: PayForm['advances']): PayForm => ({ cashAccountId: '', date: '2026-12-12', paymentNumber: '', reference: '', advances });
+
+  it('uses the oldest advances first, up to what the claim needs', () => {
+    expect(suggestAdvances(open, '65.5000')).toEqual([
+      { advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '50' },
+      { advanceId: 'a2', number: 'EA-000002', open: '30.0000', amount: '15.5' },
+    ]);
+    expect(suggestAdvances(open, '20').map((a) => a.amount)).toEqual(['20', '']);
+    expect(cashLeft('65.5000', suggestAdvances(open, '65.5000'))).toBe(BigInt(0));
+  });
+
+  it('needs no cash account when the advances cover the claim, and one when cash is left', () => {
+    const covered = pay(suggestAdvances(open, '65.5000'));
+    expect(payFormProblem(covered, claim)).toBeNull();
+    expect(payRequest(covered, claim, 'k')).toEqual({
+      expectedVersion: 4, date: '2026-12-12', idempotencyKey: 'k',
+      advances: [{ advanceId: 'a1', amount: '50' }, { advanceId: 'a2', amount: '15.5' }],
+    });
+    const partly = pay(suggestAdvances(open.slice(0, 1), '65.5000'));
+    expect(payFormProblem(partly, claim)).toBe('Choose the cash or bank account.');
+    const withCash = { ...partly, cashAccountId: 'c1', paymentNumber: ' P-1 ' };
+    expect(payRequest(withCash, claim, 'k')).toEqual({
+      expectedVersion: 4, date: '2026-12-12', idempotencyKey: 'k', advances: [{ advanceId: 'a1', amount: '50' }], cashAccountId: 'c1', paymentNumber: 'P-1',
+    });
+  });
+
+  it('refuses more than an advance has open, or more than the claim', () => {
+    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '50.01' }]), claim)).toBe("Advance EA-000001 doesn't have that much open.");
+    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '-1' }]), claim)).toBe('Advance EA-000001: enter zero or more.');
+    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '90.0000', amount: '70' }]), claim, 'ar')).toBe('مجموع السلف أكثر من المطالبة.');
   });
 });
 
@@ -85,11 +122,11 @@ describe('calls', () => {
   it('posts each step and the payment to the claim', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'c' }), { status: 200 }));
     await claimStep('tok', 'ent', 'c1', 'reject', { expectedVersion: 2, reason: 'Receipt' }, fetcher as unknown as typeof fetch);
-    await payClaim('tok', 'ent', 'c1', { expectedVersion: 3, cashAccountId: 'b', date: '2026-12-12', paymentNumber: 'P', idempotencyKey: 'k' }, fetcher as unknown as typeof fetch);
+    await payClaim('tok', 'ent', 'c1', { expectedVersion: 3, cashAccountId: 'b', date: '2026-12-12', paymentNumber: 'P', advances: [], idempotencyKey: 'k' }, fetcher as unknown as typeof fetch);
     const calls = fetcher.mock.calls as unknown as Array<[string, NonNullable<Parameters<typeof fetch>[1]>]>;
     expect(calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body))])).toEqual([
       ['/api/v1/entities/ent/expense-claims/c1/reject', 'POST', { expectedVersion: 2, reason: 'Receipt' }],
-      ['/api/v1/entities/ent/expense-claims/c1/pay', 'POST', { expectedVersion: 3, cashAccountId: 'b', date: '2026-12-12', paymentNumber: 'P', idempotencyKey: 'k' }],
+      ['/api/v1/entities/ent/expense-claims/c1/pay', 'POST', { expectedVersion: 3, cashAccountId: 'b', date: '2026-12-12', paymentNumber: 'P', advances: [], idempotencyKey: 'k' }],
     ]);
   });
 });

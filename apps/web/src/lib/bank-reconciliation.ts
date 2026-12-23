@@ -9,7 +9,7 @@ import { amountString, parseAmount } from './amounts';
 type Fetch = typeof fetch;
 
 export type BookEntry = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out' | 'advance_out'; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null;
 };
 

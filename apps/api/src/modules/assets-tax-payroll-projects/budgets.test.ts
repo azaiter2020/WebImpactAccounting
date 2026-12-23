@@ -325,7 +325,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     )).rows[0].id;
     const waiting = await call(app, 'GET', path('approvals/waiting'), { token: approver });
     expect(waiting.status).toBe(200);
-    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run', 'purchase_requisition', 'amortization_schedule', 'expense_claim']);
+    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run', 'purchase_requisition', 'amortization_schedule', 'expense_claim', 'employee_advance']);
     const ids = waiting.body.items.map((i: { id: string }) => i.id);
     expect(ids).toContain(draft.body.id);
     expect(ids).not.toContain(empty.body.id);
@@ -333,7 +333,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     expect(waiting.body.items.find((i: { id: string }) => i.id === draft.body.id)).toMatchObject({ kind: 'budget', reference: 'Waiting plan', detail: '1', amount: null });
     // The preparer (a chief accountant) may approve payroll runs and prepayment schedules, but not this run, and no budgets at all.
     const own = await call(app, 'GET', path('approvals/waiting'), { token: preparer });
-    expect(own.body.kinds).toEqual(['payroll_run', 'amortization_schedule', 'expense_claim']);
+    expect(own.body.kinds).toEqual(['payroll_run', 'amortization_schedule', 'expense_claim', 'employee_advance']);
     expect(own.body.items.map((i: { id: string }) => i.id)).not.toContain(run);
     expect((await call(app, 'GET', path('approvals/waiting'), { token: auditor })).status).toBe(403);
     await data.owner.query('DELETE FROM payroll_run WHERE id = $1', [run]);

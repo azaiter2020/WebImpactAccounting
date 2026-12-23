@@ -90,6 +90,7 @@ describe('other work waiting', () => {
     expect(waitingHref({ kind: 'payment_run', id: 'p1' })).toBe('/ap/payment-runs?id=p1');
     expect(waitingHref({ kind: 'amortization_schedule', id: 's1' })).toBe('/journals/prepayments?id=s1');
     expect(waitingHref({ kind: 'expense_claim', id: 's1' })).toBe('/ap/expense-claims?id=s1');
+    expect(waitingHref({ kind: 'employee_advance', id: 's1' })).toBe('/ap/employee-advances?id=s1');
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ kinds: ['budget'], items: [] }), { status: 200 }));
     expect((await loadWaitingApprovals('tok', 'e1', fetcher)).kinds).toEqual(['budget']);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/approvals/waiting', { headers: { Authorization: 'Bearer tok' }, cache: 'no-store' });

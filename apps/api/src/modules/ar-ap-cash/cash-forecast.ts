@@ -25,7 +25,9 @@ import { invoiceTotals, type InvoiceLine } from './invoice-drafts.js';
  * posted payroll runs not yet paid, on the payroll date. What payroll owes the
  * authorities (deductions withheld, employer contributions) is given as a total
  * but not placed in a week: when it is due is for the tax reviewer (PD-007). And employee expense
- * claims submitted or approved and not yet paid back, on the claim's date (most are due now). No orders.
+ * claims submitted or approved and not yet paid back, on the claim's date (most are due now), and
+ * approved advances not paid yet, on their date. Each employee's claims are netted against their open
+ * advances (cash already gone), on their earliest claim's date. No orders.
  */
 
 /** At most this many future invoices are projected from one template (a weekly horizon of 52 weeks needs 13 quarterly or 12 monthly). */
@@ -50,7 +52,7 @@ const Bucket = z.object({
   recurringReceipts: z.string(), recurringPayments: z.string(),
   /** Of the payments, net pay of payroll runs not yet paid. */
   payroll: z.string(),
-  /** Of the payments, employee expense claims submitted or approved and not yet paid back. */
+  /** Of the payments, employee expense claims submitted or approved and not yet paid back, and approved advances not yet paid. */
   claims: z.string(),
   net: z.string(), closing: z.string(),
   receiptCount: z.number().int(), paymentCount: z.number().int(),
@@ -208,8 +210,14 @@ export async function cashForecastRoutes(app: FastifyInstance) {
         [entityId]
       )).rows as ForecastItem[]);
       items.push(...(await fastify.pg.query(
-        `SELECT claim_date::text AS date, total::text AS amount, 'out' AS direction, true AS claim
-         FROM expense_claim WHERE legal_entity_id = $1 AND status IN ('SUBMITTED', 'APPROVED')`,
+        `SELECT min(c.claim_date)::text AS date, GREATEST(SUM(c.total) - COALESCE((
+                  SELECT SUM(d.amount - d.settled_amount) FROM employee_advance d
+                  WHERE d.legal_entity_id = $1 AND d.employee_id = c.employee_id AND d.status = 'PAID'), 0), 0)::text AS amount,
+                'out' AS direction, true AS claim
+         FROM expense_claim c WHERE c.legal_entity_id = $1 AND c.status IN ('SUBMITTED', 'APPROVED')
+         GROUP BY c.employee_id
+         UNION ALL
+         SELECT advance_date::text, amount::text, 'out', true FROM employee_advance WHERE legal_entity_id = $1 AND status = 'APPROVED'`,
         [entityId]
       )).rows as ForecastItem[]);
       const owed = (await fastify.pg.query(

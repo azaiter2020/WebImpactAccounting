@@ -214,7 +214,12 @@ export async function arApReadRoutes(app: FastifyInstance) {
         SELECT 'claim_out', t.id, t.transaction_number, t.transaction_date, t.amount, -t.amount,
                t.reference, 'CLAIM', e.first_name || ' ' || e.last_name, t.created_at, t.journal_id
         FROM cash_transaction t JOIN expense_claim c ON c.payment_transaction_id = t.id JOIN payroll_employee e ON e.id = c.employee_id
-        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'CLAIM_PAYMENT'`;
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'CLAIM_PAYMENT'
+        UNION ALL
+        SELECT 'advance_out', t.id, t.transaction_number, t.transaction_date, t.amount, -t.amount,
+               t.reference, 'ADVANCE', e.first_name || ' ' || e.last_name, t.created_at, t.journal_id
+        FROM cash_transaction t JOIN employee_advance d ON d.payment_transaction_id = t.id JOIN payroll_employee e ON e.id = d.employee_id
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE'`;
       const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
       const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
       const totals = (await fastify.pg.query(

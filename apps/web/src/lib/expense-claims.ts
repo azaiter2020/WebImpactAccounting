@@ -26,6 +26,8 @@ export type Claim = {
   id: string; number: string; employeeId: string; employeeNumber: string; employeeName: string; claimDate: string; description: string;
   payableAccountId: string; payableAccount: string; total: string; status: ClaimStatus; journalId: string | null; journalNumber: string | null;
   payment: { id: string; number: string; date: string; journalId: string | null; cashAccount: string } | null;
+  /** How it was settled (older replies leave these out): the date, its journal, and the advances set against it. */
+  paidDate?: string | null; settlementJournalId?: string | null; advanceApplied?: string; advances?: Array<{ id: string; number: string; amount: string }>;
   createdBy: Person; createdAt: string; lastEditedBy: Person; submittedBy: Person; submittedAt: string | null;
   approvedBy: Person; approvedAt: string | null; rejectedBy: Person; rejectedAt: string | null; rejectionReason: string | null;
   cancelledBy: Person; cancelledAt: string | null; version: number; lines: ClaimLine[];
@@ -38,13 +40,17 @@ export type ClaimChoices = {
   employees: Array<{ id: string; number: string; name: string; nameAr: string | null }>;
   projects: Array<{ id: string; code: string | null; name: string }>;
   expenseAccounts: ChoiceAccount[]; payableAccounts: ChoiceAccount[];
+  /** Asset accounts, for advances (older replies leave it out). */
+  advanceAccounts?: ChoiceAccount[];
   cashAccounts: Array<{ id: string; code: string; name: string }>;
 };
 
 export type LineForm = { expenseDate: string; accountId: string; description: string; amount: string; projectId: string };
 export type ClaimForm = { employeeId: string; claimDate: string; description: string; payableAccountId: string; lines: LineForm[] };
 export type ClaimRequest = Omit<ClaimForm, 'lines'> & { lines: Array<Omit<LineForm, 'projectId'> & { projectId: string | null }> };
-export type PayForm = { cashAccountId: string; date: string; paymentNumber: string; reference: string };
+/** An open advance offered against the claim, and how much of it to use. */
+export type PayAdvance = { advanceId: string; number: string; open: string; amount: string };
+export type PayForm = { cashAccountId: string; date: string; paymentNumber: string; reference: string; advances: PayAdvance[] };
 
 export const newLine = (date: string): LineForm => ({ expenseDate: date, accountId: '', description: '', amount: '', projectId: '' });
 
@@ -109,13 +115,49 @@ export function claimActions(c: Pick<Claim, 'status' | 'createdBy' | 'lastEdited
   return actions;
 }
 
-export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate'>, locale: Locale = 'en'): string | null {
-  const T = (key: Parameters<typeof translate>[1]) => translate(locale, key);
-  if (!form.cashAccountId) return T('ec.problem.cash');
+/** The employee's open advances, oldest first, each used up to what the claim still needs. */
+export function suggestAdvances(open: Array<{ id: string; number: string; open: string }>, total: string): PayAdvance[] {
+  let left = parseAmount(total) ?? BigInt(0);
+  return open.map((a) => {
+    const available = parseAmount(a.open) ?? BigInt(0);
+    const use = available < left ? available : left;
+    left -= use;
+    return { advanceId: a.id, number: a.number, open: a.open, amount: use > BigInt(0) ? plain(amountString(use)) : '' };
+  });
+}
+
+/** What the advances leave to pay in cash (scaled), from the claim's total. */
+export function cashLeft(total: string, advances: PayAdvance[]): bigint {
+  const used = advances.reduce((sum, a) => sum + (parseAmount(a.amount) ?? BigInt(0)), BigInt(0));
+  return (parseAmount(total) ?? BigInt(0)) - used;
+}
+
+export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate' | 'total'>, locale: Locale = 'en'): string | null {
+  const T = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return T('ec.problem.date');
   if (form.date < claim.claimDate) return T('ec.problem.payEarly');
-  if (!form.paymentNumber.trim()) return T('ec.problem.payNumber');
+  for (const a of form.advances) {
+    const amount = parseAmount(a.amount);
+    if (amount === null || amount < BigInt(0)) return T('ec.problem.advanceAmount', { number: a.number });
+    if (amount > (parseAmount(a.open) ?? BigInt(0))) return T('ec.problem.advanceOpen', { number: a.number });
+  }
+  const left = cashLeft(claim.total, form.advances);
+  if (left < BigInt(0)) return T('ec.problem.advancesOver');
+  if (left > BigInt(0)) {
+    if (!form.cashAccountId) return T('ec.problem.cash');
+    if (!form.paymentNumber.trim()) return T('ec.problem.payNumber');
+  }
   return null;
+}
+
+/** The pay request: the advances used (not those left at nothing), and the cash part only when something is left to pay. */
+export function payRequest(form: PayForm, claim: Pick<Claim, 'total' | 'version'>, idempotencyKey: string) {
+  const advances = form.advances.filter((a) => (parseAmount(a.amount) ?? BigInt(0)) > BigInt(0)).map((a) => ({ advanceId: a.advanceId, amount: a.amount.trim() }));
+  const cash = cashLeft(claim.total, form.advances) > BigInt(0);
+  return {
+    expectedVersion: claim.version, date: form.date, advances, idempotencyKey,
+    ...(cash ? { cashAccountId: form.cashAccountId, paymentNumber: form.paymentNumber.trim(), ...(form.reference.trim() ? { reference: form.reference.trim() } : {}) } : {}),
+  };
 }
 
 type Fetch = typeof fetch;
@@ -151,6 +193,6 @@ export const claimStep = (
 ) => send<Claim>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/${step}`, post(token, body), 'Unable to change the expense claim');
 
 export const payClaim = (
-  token: string, entityId: string, id: string, body: { expectedVersion: number; cashAccountId: string; date: string; paymentNumber: string; reference?: string; idempotencyKey: string },
+  token: string, entityId: string, id: string, body: ReturnType<typeof payRequest>,
   fetcher: Fetch = fetch,
 ) => send<Claim>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/pay`, post(token, body), 'Unable to pay the expense claim');

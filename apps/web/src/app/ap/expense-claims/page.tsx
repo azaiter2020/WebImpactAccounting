@@ -12,10 +12,11 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
-import { formatAmount } from '../../../lib/amounts';
+import { amountString, formatAmount } from '../../../lib/amounts';
+import { listAdvances } from '../../../lib/employee-advances';
 import {
   CLAIM_STATUSES, claimActions, claimChoices, claimForm, claimFormProblem, claimRequest, claimStep, createClaim, formTotal, getClaim, listClaims,
-  newClaimForm, newLine, payClaim, payFormProblem, updateClaim,
+  cashLeft, newClaimForm, newLine, payClaim, payFormProblem, payRequest, suggestAdvances, updateClaim,
   type Claim, type ClaimChoices, type ClaimForm, type ClaimStatus, type ClaimSummary, type LineForm, type PayForm,
 } from '../../../lib/expense-claims';
 import type { MessageKey } from '../../../lib/i18n';
@@ -152,14 +153,21 @@ export default function ExpenseClaimsPage() {
     }
   }
 
-  async function startPay() {
+  async function startPay(claim: Claim) {
     reset();
     const loaded = await loadChoices();
     if (!loaded) return;
+    let open: Awaited<ReturnType<typeof listAdvances>> = [];
+    try {
+      open = (await listAdvances(token, entityId, { employeeId: claim.employeeId, open: true })).sort((a, b) => a.advanceDate.localeCompare(b.advanceDate));
+    } catch (e) {
+      setError(errorText(e, t, t('ec.loadFailed')));
+      return;
+    }
     setSubmitted(false);
     setPayForm({
       cashAccountId: loaded.cashAccounts.length === 1 ? loaded.cashAccounts[0]!.id : '', date: localToday(new Date()), paymentNumber: '', reference: '',
-      key: globalThis.crypto.randomUUID(),
+      advances: suggestAdvances(open, claim.total), key: globalThis.crypto.randomUUID(),
     });
   }
 
@@ -172,10 +180,7 @@ export default function ExpenseClaimsPage() {
     setBusy(true);
     setError('');
     try {
-      const after = await payClaim(token, entityId, claim.id, {
-        expectedVersion: claim.version, cashAccountId: payForm.cashAccountId, date: payForm.date, paymentNumber: payForm.paymentNumber.trim(),
-        ...(payForm.reference.trim() ? { reference: payForm.reference.trim() } : {}), idempotencyKey: payForm.key,
-      });
+      const after = await payClaim(token, entityId, claim.id, payRequest(payForm, claim, payForm.key));
       setSelected(after);
       setPayForm(null);
       setNotice(t('ec.done.pay', { number: claim.number }));
@@ -246,6 +251,11 @@ export default function ExpenseClaimsPage() {
                 <div><dt>{t('ec.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})
                   {selected.journalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{selected.journalNumber}</a></>}</dd></div>
               )}
+              {selected.paidDate && !selected.payment && <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.settledOn', { date: selected.paidDate })}</dd></div>}
+              {(selected.advances ?? []).length > 0 && (
+                <div><dt>{t('ec.advancesUsed')}</dt><dd>{selected.advances!.map((a) => `${a.number} ${formatAmount(a.amount)}`).join(' · ')}
+                  {selected.settlementJournalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.settlementJournalId)}`}>{t('ec.journal')}</a></>}</dd></div>
+              )}
               {selected.payment && (
                 <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.paidValue', { number: selected.payment.number, date: selected.payment.date, account: selected.payment.cashAccount })}
                   {selected.payment.journalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</a></>}</dd></div>
@@ -272,7 +282,7 @@ export default function ExpenseClaimsPage() {
             <div className="actions">
               {actions.includes('submit') && <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'submit')}>{t('ec.submit')}</button>}
               {actions.includes('approve') && <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'approve')}>{t('ec.approve')}</button>}
-              {actions.includes('pay') && !payForm && <button className="button" type="button" disabled={busy} onClick={() => void startPay()}>{t('ec.pay')}</button>}
+              {actions.includes('pay') && !payForm && <button className="button" type="button" disabled={busy} onClick={() => void startPay(selected)}>{t('ec.pay')}</button>}
               {actions.includes('edit') && <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('ec.edit')}</button>}
               {actions.includes('reject') && (
                 <span className="inline-form">
@@ -292,6 +302,25 @@ export default function ExpenseClaimsPage() {
             {payForm && choices && (
               <div className="form">
                 <h3 className="full-line">{t('ec.payTitle', { amount: formatAmount(selected.total), currency: choices.baseCurrency ?? '' })}</h3>
+                {payForm.advances.length > 0 && (
+                  <div className="table-wrap full-line">
+                    <table className="journal-lines">
+                      <thead><tr><th>{t('ec.advance')}</th><th className="number">{t('ec.advanceOpen')}</th><th className="number">{t('ec.advanceUse')}</th></tr></thead>
+                      <tbody>
+                        {payForm.advances.map((a, i) => (
+                          <tr key={a.advanceId}>
+                            <td>{a.number}</td>
+                            <td className="number">{formatAmount(a.open)}</td>
+                            <td><input aria-label={`${t('ec.advanceUse')} ${a.number}`} className="number" inputMode="decimal" value={a.amount}
+                              onChange={(e) => setPayForm({ ...payForm, advances: payForm.advances.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)) })} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <p className="full-line">{t('ec.cashLeft', { amount: formatAmount(amountString(cashLeft(selected.total, payForm.advances))), currency: choices.baseCurrency ?? '' })}</p>
+                {cashLeft(selected.total, payForm.advances) > BigInt(0) && <>
                 {choices.cashAccounts.length === 0 && <p className="warning-text full-line">{t('ec.noCash', { currency: choices.baseCurrency ?? '' })}</p>}
                 <div className="field">
                   <label htmlFor="ec-cash">{t('ec.cashAccount')}</label>
@@ -312,6 +341,7 @@ export default function ExpenseClaimsPage() {
                   <label htmlFor="ec-pay-reference">{t('ec.payReference')}</label>
                   <input id="ec-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
                 </div>
+                </>}
                 {submitted && payProblem && <p className="error full-line">{payProblem}</p>}
                 <div className="actions full-line">
                   <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{t('ec.payConfirm')}</button>

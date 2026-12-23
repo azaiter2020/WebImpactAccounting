@@ -9,7 +9,8 @@
  * the employee. Sent back with a reason, it can be changed and submitted again; a draft or sent-back
  * claim can be cancelled.
  *
- * Reimbursing an approved claim is a cash_transaction of type CLAIM_PAYMENT out of a cash or bank
+ * Paying an approved claim may first set the employee's open advances against it (employee-advances.ts):
+ * DR claims payable, CR the advances account; what is left is a cash_transaction of type CLAIM_PAYMENT out of a cash or bank
  * account in the company's currency: DR claims payable (the employee), CR cash. The account's
  * activity and its bank reconciliation see it like any other movement.
  *
@@ -57,9 +58,12 @@ const VersionSchema = z.object({ expectedVersion: z.number().int().positive() })
 const EditSchema = ClaimSchema.extend(VersionSchema.shape);
 const RejectSchema = VersionSchema.extend({ reason: z.string().trim().min(1).max(500) });
 const PaySchema = VersionSchema.extend({
-  cashAccountId: z.string().uuid(),
+  /** Needed for what the advances set against the claim leave to pay in cash. */
+  cashAccountId: z.string().uuid().optional(),
   date: DateText,
-  paymentNumber: z.string().trim().min(1).max(100),
+  paymentNumber: z.string().trim().min(1).max(100).optional(),
+  /** The employee's paid advances to set against the claim, and how much of each. */
+  advances: z.array(z.object({ advanceId: z.string().uuid(), amount: decimal('positive') })).max(50).default([]),
   reference: z.string().trim().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),
 });
@@ -146,7 +150,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       `SELECT c.id, c.claim_number, c.employee_id, e.employee_number, e.first_name, e.last_name, c.claim_date::text AS claim_date, c.description,
               c.payable_account_id, pa.code AS payable_code, pa.name_en AS payable_name, c.total::text AS total, c.status, c.journal_id, j.journal_number,
               c.payment_transaction_id, t.transaction_number AS payment_number, t.transaction_date::text AS payment_date, t.journal_id AS payment_journal_id,
-              ca.code AS cash_code, ca.name AS cash_name,
+              ca.code AS cash_code, ca.name AS cash_name, c.paid_date::text AS paid_date, c.settlement_journal_id, c.advance_applied::text AS advance_applied,
               c.created_by, ${userName('cu')} AS created_name, c.created_at, c.last_edited_by, ${userName('lu')} AS edited_name,
               c.submitted_by, ${userName('su')} AS submitted_name, c.submitted_at, c.approved_by, ${userName('au')} AS approved_name, c.approved_at,
               c.rejected_by, ${userName('ru')} AS rejected_name, c.rejected_at, c.rejection_reason,
@@ -171,10 +175,14 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
        FROM expense_claim_line l JOIN account a ON a.id = l.account_id LEFT JOIN project p ON p.id = l.project_id
        WHERE l.claim_id = $1 ORDER BY l.line_number`, [id]
     )).rows;
-    return { row, lines };
+    const advances = (await db.query(
+      `SELECT a.id, a.advance_number, x.amount::text AS amount FROM expense_claim_advance x JOIN employee_advance a ON a.id = x.advance_id
+       WHERE x.claim_id = $1 ORDER BY a.advance_number`, [id]
+    )).rows;
+    return { row, lines, advances };
   }
 
-  function detail({ row: r, lines }: NonNullable<Awaited<ReturnType<typeof readOne>>>) {
+  function detail({ row: r, lines, advances }: NonNullable<Awaited<ReturnType<typeof readOne>>>) {
     return {
       id: r.id, number: r.claim_number, employeeId: r.employee_id, employeeNumber: r.employee_number,
       employeeName: `${r.first_name} ${r.last_name}`, claimDate: r.claim_date, description: r.description,
@@ -183,6 +191,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       payment: r.payment_transaction_id
         ? { id: r.payment_transaction_id, number: r.payment_number, date: r.payment_date, journalId: r.payment_journal_id, cashAccount: `${r.cash_code} ${r.cash_name}` }
         : null,
+      paidDate: r.paid_date ?? null, settlementJournalId: r.settlement_journal_id ?? null, advanceApplied: r.advance_applied,
+      advances: advances.map((a) => ({ id: a.id, number: a.advance_number, amount: a.amount })),
       createdBy: person(r.created_by, r.created_name), createdAt: r.created_at, lastEditedBy: person(r.last_edited_by, r.edited_name),
       submittedBy: person(r.submitted_by, r.submitted_name), submittedAt: r.submitted_at,
       approvedBy: person(r.approved_by, r.approved_name), approvedAt: r.approved_at,
@@ -230,7 +240,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
 
   /**
    * What a claim form chooses from: active employees (number and name only, no pay details), projects,
-   * expense and liability accounts open for posting, and the cash accounts in the company's currency.
+   * expense, liability and (for advances) asset accounts open for posting, and the cash accounts in the company's currency.
    */
   fastify.get('/entities/:entityId/expense-claims/choices', { preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
@@ -242,7 +252,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     const projects = (await db.query('SELECT id, code, name FROM project WHERE legal_entity_id = $1 ORDER BY code, name', [entityId])).rows;
     const accounts = (await db.query(
       `SELECT a.id, a.code, a.name_en, a.name_ar, a.account_type FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
-       WHERE c.legal_entity_id = $1 AND a.is_active AND NOT a.blocked_for_posting AND a.account_type IN ('EXPENSE', 'LIABILITY')
+       WHERE c.legal_entity_id = $1 AND a.is_active AND NOT a.blocked_for_posting AND a.account_type IN ('EXPENSE', 'LIABILITY', 'ASSET')
        ORDER BY a.code`, [entityId]
     )).rows;
     const cash = (await db.query(
@@ -255,6 +265,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       projects: projects.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })),
       expenseAccounts: accounts.filter((a) => a.account_type === 'EXPENSE').map(account),
       payableAccounts: accounts.filter((a) => a.account_type === 'LIABILITY').map(account),
+      advanceAccounts: accounts.filter((a) => a.account_type === 'ASSET').map(account),
       cashAccounts: cash.map((c) => ({ id: c.id, code: c.code, name: c.name })),
     };
   });
@@ -396,7 +407,10 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     return answer(reply, entityId, id);
   });
 
-  /** Pays an approved claim back to the employee from a cash or bank account in the company's currency. */
+  /**
+   * Pays an approved claim back to the employee: first from their paid advances named, then the rest
+   * from a cash or bank account in the company's currency. One journal, dated the payment's date.
+   */
   fastify.post('/entities/:entityId/expense-claims/:id/pay', { preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = parseRequest(PaySchema, request.body);
@@ -405,8 +419,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       const status = await fastify.pg.transaction(async (client) => {
         await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
         const done = (await client.query(
-          `SELECT c.id FROM cash_transaction t JOIN expense_claim c ON c.payment_transaction_id = t.id
-           WHERE t.legal_entity_id = $1 AND t.idempotency_key = $2 AND c.id = $3`, [entityId, body.idempotencyKey, id]
+          `SELECT c.id FROM expense_claim c JOIN journal_header j ON j.id = c.settlement_journal_id
+           WHERE c.legal_entity_id = $1 AND c.id = $2 AND j.document_reference->>'requestKey' = $3`, [entityId, id, body.idempotencyKey]
         )).rows[0];
         if (done) return 200;
         const claim = (await client.query(
@@ -425,37 +439,88 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
             { number: claim.claim_number, date: claim.claim_date }));
         }
         const base = (await client.query('SELECT trim(base_currency) AS c FROM legal_entity WHERE id = $1', [entityId])).rows[0].c as string;
-        const cash = (await client.query(
-          'SELECT id, code, gl_account_id, trim(currency) AS currency, is_active FROM cash_account WHERE id = $1 AND legal_entity_id = $2 FOR SHARE',
-          [body.cashAccountId, entityId]
-        )).rows[0];
-        if (!cash) throw new Refusal(404, refusal('cash_account_not_found', 'Cash account not found'));
-        if (!cash.is_active) throw new Refusal(400, refusal('cash_account_inactive', `Cash account ${cash.code} is retired`, { account: cash.code }));
-        if (cash.currency !== base) {
-          throw new Refusal(400, refusal('cash_account_currency', `Cash account ${cash.code} is in ${cash.currency}, not ${base}`,
-            { account: cash.code, accountCurrency: cash.currency, currency: base }));
-        }
         const name = `${claim.first_name} ${claim.last_name}`;
-        const created = (await client.query(
-          `INSERT INTO cash_transaction (
-             tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
-             amount, currency, exchange_rate, description, reference, status, idempotency_key, created_by
-           ) VALUES ($1,$2,$3,$4,$5,'CLAIM_PAYMENT','OUT',$6,$7,$8,1,$9,$10,'POSTED',$11,$12) RETURNING id`,
-          [tenantId, entityId, cash.id, body.paymentNumber, body.date, claim.payable_account_id, claim.total, base,
-            `Expense claim ${claim.claim_number}: ${name}`, body.reference || null, body.idempotencyKey, userId]
-        )).rows[0];
+
+        // The advances set against it: the employee's, paid, with that much still open.
+        const used: Array<{ id: string; number: string; accountId: string; amount: string }> = [];
+        for (const a of body.advances) {
+          const amount = Money.toString(Money.round(a.amount));
+          const advance = (await client.query(
+            `SELECT id, advance_number, employee_id, status, advance_account_id, (amount - settled_amount)::text AS open
+             FROM employee_advance WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [a.advanceId, entityId]
+          )).rows[0];
+          if (!advance || advance.employee_id !== claim.employee_id || advance.status !== 'PAID' || used.some((u) => u.id === advance.id)) {
+            throw new Refusal(400, refusal('expense_claim_advance_not_open', `That advance is not an open advance paid to ${name}`, { name }));
+          }
+          if (Money.gt(amount, advance.open)) {
+            throw new Refusal(400, refusal('expense_claim_advance_exceeds', `${advance.advance_number} has ${Money.toString(Money.fromString(advance.open))} open`,
+              { number: advance.advance_number, open: Money.toString(Money.fromString(advance.open)) }));
+          }
+          used.push({ id: advance.id, number: advance.advance_number, accountId: advance.advance_account_id, amount });
+        }
+        const applied = Money.toString(Money.sum(used.map((u) => u.amount)));
+        if (Money.gt(applied, claim.total)) {
+          throw new Refusal(400, refusal('expense_claim_advances_exceed', `The advances set against ${claim.claim_number} come to ${applied}, more than its ${Money.toString(Money.fromString(claim.total))}`,
+            { number: claim.claim_number, applied, total: Money.toString(Money.fromString(claim.total)) }));
+        }
+        const cashPart = Money.toString(Money.sub(claim.total, applied));
+
+        let cash: { id: string; code: string; gl_account_id: string } | null = null;
+        let payment: { id: string } | null = null;
+        if (Money.isPositive(cashPart)) {
+          if (!body.cashAccountId || !body.paymentNumber) {
+            throw new Refusal(400, refusal('claim_payment_cash_needed', `${cashPart} is left to pay in cash: name the cash or bank account and the payment number`, { amount: cashPart }));
+          }
+          cash = (await client.query(
+            'SELECT id, code, gl_account_id, trim(currency) AS currency, is_active FROM cash_account WHERE id = $1 AND legal_entity_id = $2 FOR SHARE',
+            [body.cashAccountId, entityId]
+          )).rows[0] ?? null;
+          if (!cash) throw new Refusal(404, refusal('cash_account_not_found', 'Cash account not found'));
+          const c = cash as typeof cash & { currency: string; is_active: boolean };
+          if (!c.is_active) throw new Refusal(400, refusal('cash_account_inactive', `Cash account ${c.code} is retired`, { account: c.code }));
+          if (c.currency !== base) {
+            throw new Refusal(400, refusal('cash_account_currency', `Cash account ${c.code} is in ${c.currency}, not ${base}`,
+              { account: c.code, accountCurrency: c.currency, currency: base }));
+          }
+          payment = (await client.query(
+            `INSERT INTO cash_transaction (
+               tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
+               amount, currency, exchange_rate, description, reference, status, idempotency_key, created_by
+             ) VALUES ($1,$2,$3,$4,$5,'CLAIM_PAYMENT','OUT',$6,$7,$8,1,$9,$10,'POSTED',$11,$12) RETURNING id`,
+            [tenantId, entityId, cash.id, body.paymentNumber, body.date, claim.payable_account_id, cashPart, base,
+              `Expense claim ${claim.claim_number}: ${name}`, body.reference || null, body.idempotencyKey, userId]
+          )).rows[0];
+        }
+
+        const lines: PostingLine[] = [
+          { accountId: claim.payable_account_id, side: 'debit', txn: claim.total, func: claim.total, employeeId: claim.employee_id },
+          ...used.map((u): PostingLine => ({ accountId: u.accountId, side: 'credit', txn: u.amount, func: u.amount, employeeId: claim.employee_id })),
+          ...(cash ? [{ accountId: cash.gl_account_id, side: 'credit' as const, txn: cashPart, func: cashPart }] : []),
+        ];
         const journal = await createPostedJournal(fastify, request, {
           entityId, accountingDate: body.date, transactionCurrency: base, exchangeRate: '1',
-          description: `Payment ${body.paymentNumber} of expense claim ${claim.claim_number}: ${name}`,
-          idempotencyKey: `expense-claim-pay:${created.id}`, source: 'CLAIM_PAYMENT',
-          documentReference: { expenseClaimId: id, claimNumber: claim.claim_number, paymentId: created.id, paymentNumber: body.paymentNumber },
-          lines: [
-            { accountId: claim.payable_account_id, side: 'debit', txn: claim.total, func: claim.total, employeeId: claim.employee_id },
-            { accountId: cash.gl_account_id, side: 'credit', txn: claim.total, func: claim.total },
-          ],
+          description: `${payment ? `Payment ${body.paymentNumber}` : 'Settlement'} of expense claim ${claim.claim_number}: ${name}`,
+          idempotencyKey: `expense-claim-settle:${id}`, source: 'CLAIM_PAYMENT',
+          documentReference: {
+            expenseClaimId: id, claimNumber: claim.claim_number, requestKey: body.idempotencyKey,
+            ...(payment ? { paymentId: payment.id, paymentNumber: body.paymentNumber } : {}), advances: used.map((u) => u.number),
+          },
+          lines,
         });
-        await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, created.id]);
-        await client.query(`UPDATE expense_claim SET status = 'PAID', payment_transaction_id = $2, version = version + 1 WHERE id = $1`, [id, created.id]);
+        if (payment) await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, payment.id]);
+        for (const u of used) {
+          await client.query('INSERT INTO expense_claim_advance (tenant_id, claim_id, advance_id, amount) VALUES ($1, $2, $3, $4)', [tenantId, id, u.id, u.amount]);
+          await client.query(
+            `UPDATE employee_advance SET settled_amount = settled_amount + $2,
+               status = CASE WHEN settled_amount + $2 = amount THEN 'SETTLED' ELSE status END, version = version + 1 WHERE id = $1`,
+            [u.id, u.amount]
+          );
+        }
+        await client.query(
+          `UPDATE expense_claim SET status = 'PAID', payment_transaction_id = $2, advance_applied = $3, paid_date = $4, settlement_journal_id = $5,
+             version = version + 1 WHERE id = $1`,
+          [id, payment?.id ?? null, applied, body.date, journal.id]
+        );
         return 201;
       });
       return answer(reply, entityId, id, status);
@@ -463,7 +528,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
       const failure = error as { code?: string; constraint?: string };
       if (failure.code === '23505' && failure.constraint === 'cash_transaction_legal_entity_id_transaction_number_key') {
-        return reply.code(409).send(refusal('claim_payment_number_used', `Number ${body.paymentNumber} is already used by another cash movement`, { number: body.paymentNumber }));
+        return reply.code(409).send(refusal('claim_payment_number_used', `Number ${body.paymentNumber} is already used by another cash movement`, { number: body.paymentNumber ?? '' }));
       }
       throw error;
     }
