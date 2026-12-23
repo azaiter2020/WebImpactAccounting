@@ -92,4 +92,18 @@ describe.skipIf(!integrationEnabled)('the prices an item was sold and bought at'
     expect([none.status, none.body.code]).toEqual([404, 'item_not_found']);
     expect((await call(app, 'GET', `/entities/${T.entityId}/items/${jar}/sales-prices?limit=0`, { token: approver })).status).toBe(400);
   });
+
+  it('gives the last price paid to a supplier for each item, in the currency asked', async () => {
+    await invoice('ap', '2026-12-12', [{ itemId: jar, quantity: 4, unitPrice: 1.4 }]);
+    await invoice('ap', '2026-12-13', [{ itemId: jar, quantity: 4, unitPrice: 9 }], undefined, false); // a draft is no price
+    await invoice('ap', '2026-12-14', [{ itemId: jar, quantity: 4, unitPrice: 1.1 }], 1.2);
+    const usd = await call(app, 'GET', `/entities/${T.entityId}/suppliers/${supplierId}/last-prices?currency=usd`, { token: buyer });
+    expect(usd.status, JSON.stringify(usd.body)).toBe(200);
+    expect(usd.body.currency).toBe('USD');
+    expect(usd.body.prices).toEqual([expect.objectContaining({ itemId: jar, unitPrice: '1.4000', date: '2026-12-12' })]);
+    const eur = (await call(app, 'GET', `/entities/${T.entityId}/suppliers/${supplierId}/last-prices?currency=EUR`, { token: buyer })).body;
+    expect(eur.prices.map((p: { unitPrice: string }) => p.unitPrice)).toEqual(['1.1000']);
+    const other = await call(app, 'GET', `/entities/${T.entityId}/suppliers/${randomUUID()}/last-prices?currency=USD`, { token: buyer });
+    expect([other.status, other.body.code]).toEqual([404, 'supplier_not_found']);
+  });
 });

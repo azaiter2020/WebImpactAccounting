@@ -7,6 +7,8 @@ import { EmptyState } from './EmptyState';
 import { OrderBookPanel } from './OrderBookPanel';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
+import { useLastPrices } from './useLastPrices';
+import { lastPriceMap } from '../lib/item-prices';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
@@ -89,10 +91,17 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const edit = (change: Partial<OrderForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   // The customer's price list: lines start at its prices (a price arriving late fills lines still without one).
   const lookup = usePriceLookup(token, entityId, kind === 'ar' && form ? { customerId: form.partyId, date: form.orderDate, currency: form.currency } : null, can(access, 'readPrices'));
+  // A supplier's last prices: purchase order lines start at what was last paid to them in the order's currency.
+  const last = useLastPrices(token, entityId, kind === 'ap' && form ? { supplierId: form.partyId, currency: form.currency } : null, can(access, 'readPurchaseInvoices'));
+  const startPrices = kind === 'ap' ? lastPriceMap(last) : priceMap(lookup);
+  const startKey = JSON.stringify(startPrices);
   useEffect(() => {
-    const prices = priceMap(lookup);
+    const prices = JSON.parse(startKey) as Record<string, string>;
     if (Object.keys(prices).length > 0) setForm((f) => (f ? { ...f, lines: fillEmptyPrices(f.lines, prices) } : f));
-  }, [lookup]);
+  }, [startKey]);
+  const startNote = kind === 'ap'
+    ? (last && last.prices.length > 0 ? tr('ord.lastPrices', { currency: last.currency }) : null)
+    : priceNote(lookup, locale);
 
   function chooseParty(partyId: string) {
     const party = parties.find((p) => p.id === partyId);
@@ -247,7 +256,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
 
               <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(next) => edit({ lines: next })}
                 items={items} warehouses={warehouses} discounts={discounts}
-                listPrices={lookup ? priceMap(lookup) : undefined} priceNote={priceNote(lookup, locale)} />
+                listPrices={kind === 'ap' ? (last ? startPrices : undefined) : (lookup ? startPrices : undefined)} priceNote={startNote} />
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('ord.save')}</button>

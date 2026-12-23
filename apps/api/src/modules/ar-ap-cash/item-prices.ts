@@ -6,6 +6,10 @@
  * in the company's (at the invoice's rate). With the lowest, highest and quantity-weighted average
  * unit price in the company's currency over the lines given. Credit notes are left out: they say
  * what was given back, not a price. Read only.
+ *
+ * And per supplier, the last price paid for each item in one currency, for a purchase order's lines
+ * to start at: GET /entities/:entityId/suppliers/:supplierId/last-prices?currency= (who may read
+ * supplier invoices). The newest posted invoice line naming the item, in that currency.
  */
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -35,8 +39,38 @@ const SIDES = [
   { route: 'purchase-prices', invoice: 'ap_invoice', party: 'supplier', partyColumn: 'supplier_id', read: 'ap.invoice.read', tag: 'Accounts payable' },
 ] as const;
 
+const LastPricesReply = z.object({
+  currency: z.string(),
+  prices: z.array(z.object({ itemId: z.guid(), unitPrice: z.string(), date: z.string(), invoiceNumber: z.string() })),
+});
+
 export async function itemPriceRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
+  fastify.get('/entities/:entityId/suppliers/:supplierId/last-prices', {
+    schema: {
+      params: z.object({ entityId: z.guid(), supplierId: z.guid() }),
+      querystring: z.object({ currency: z.string().length(3).toUpperCase() }),
+      response: { 200: LastPricesReply, 404: RefusalSchema }, tags: ['Accounts payable'], security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('ap.invoice.read')],
+  }, async (request, reply) => {
+    const { entityId, supplierId } = request.params;
+    const { currency } = request.query;
+    const supplier = (await fastify.pg.query('SELECT id FROM supplier WHERE id = $1 AND legal_entity_id = $2', [supplierId, entityId])).rows[0];
+    if (!supplier) return reply.code(404).send(refusal('supplier_not_found', 'Supplier not found'));
+    const rows = (await fastify.pg.query(
+      `SELECT DISTINCT ON (l.item_id) l.item_id, l.unit_price::text AS unit_price, i.invoice_date::text AS date, i.invoice_number
+         FROM ap_invoice_line l JOIN ap_invoice i ON i.id = l.invoice_id
+        WHERE i.legal_entity_id = $1 AND i.supplier_id = $2 AND i.journal_id IS NOT NULL AND l.item_id IS NOT NULL AND TRIM(i.currency) = $3
+        ORDER BY l.item_id, i.invoice_date DESC, i.created_at DESC, l.line_number DESC`,
+      [entityId, supplierId, currency]
+    )).rows as Array<{ item_id: string; unit_price: string; date: string; invoice_number: string }>;
+    return {
+      currency,
+      prices: rows.map((r) => ({ itemId: r.item_id, unitPrice: Money.toString(Money.fromString(r.unit_price)), date: r.date, invoiceNumber: r.invoice_number })),
+    };
+  });
+
   for (const s of SIDES) {
     fastify.get(`/entities/:entityId/items/:itemId/${s.route}`, {
       schema: { params: Params, querystring: Query, response: { 200: ReplySchema, 404: RefusalSchema }, tags: [s.tag], security: [{ bearerAuth: [] }] },
