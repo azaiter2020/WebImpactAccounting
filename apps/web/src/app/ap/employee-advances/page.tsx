@@ -260,6 +260,12 @@ export default function EmployeeAdvancesPage() {
                 <label htmlFor="ea-amount">{t('ec.col.amount')}</label>
                 <input id="ea-amount" className="number" inputMode="decimal" value={editor.form.amount} onChange={(e) => setEditor({ ...editor, form: { ...editor.form, amount: e.target.value } })} />
               </div>
+              <div className="field">
+                <label htmlFor="ea-instalment">{t('adv.instalment')}</label>
+                <input id="ea-instalment" className="number" inputMode="decimal" aria-describedby="ea-instalment-hint" value={editor.form.instalment}
+                  onChange={(e) => setEditor({ ...editor, form: { ...editor.form, instalment: e.target.value } })} />
+                <small id="ea-instalment-hint" className="muted">{t('adv.instalmentHint')}</small>
+              </div>
             </div>
             {submitted && problem && <p className="error">{problem}</p>}
             <div className="actions">
@@ -282,6 +288,7 @@ export default function EmployeeAdvancesPage() {
               <div><dt>{t('adv.account')}</dt><dd>{selected.advanceAccount}</dd></div>
               <div><dt>{t('ec.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
               <div><dt>{t('adv.col.open')}</dt><dd className="number">{formatAmount(selected.open)}</dd></div>
+              {selected.instalment && <div><dt>{t('adv.instalment')}</dt><dd className="number">{formatAmount(selected.instalment)}</dd></div>}
               <div><dt>{t('ec.preparedBy')}</dt><dd>{selected.createdBy?.name ?? '—'}{selected.lastEditedBy ? ` · ${t('ec.changedBy', { name: selected.lastEditedBy.name ?? '—' })}` : ''}</dd></div>
               {selected.approvedBy && <div><dt>{t('ec.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})</dd></div>}
               {selected.payment && (

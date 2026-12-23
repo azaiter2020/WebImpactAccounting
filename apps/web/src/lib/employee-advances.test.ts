@@ -4,12 +4,12 @@ import {
   type Advance, type AdvanceForm,
 } from './employee-advances';
 
-const filled = (): AdvanceForm => ({ employeeId: 'e1', advanceDate: '2026-12-10', description: ' Trip to Tripoli ', advanceAccountId: 'a1', amount: '200' });
+const filled = (): AdvanceForm => ({ employeeId: 'e1', advanceDate: '2026-12-10', description: ' Trip to Tripoli ', advanceAccountId: 'a1', amount: '200', instalment: '' });
 const person = (id: string) => ({ id, name: id });
 
 describe('the advance form', () => {
   it('starts today and takes the only advances account', () => {
-    expect(newAdvanceForm('2026-12-23', [{ id: 'a1' }])).toEqual({ employeeId: '', advanceDate: '2026-12-23', description: '', advanceAccountId: 'a1', amount: '' });
+    expect(newAdvanceForm('2026-12-23', [{ id: 'a1' }])).toEqual({ employeeId: '', advanceDate: '2026-12-23', description: '', advanceAccountId: 'a1', amount: '', instalment: '' });
     expect(newAdvanceForm('2026-12-23', [{ id: 'a1' }, { id: 'a2' }]).advanceAccountId).toBe('');
   });
 
@@ -19,12 +19,17 @@ describe('the advance form', () => {
     expect(advanceFormProblem({ ...filled(), description: ' ' })).toBe('Say what the advance is for.');
     expect(advanceFormProblem({ ...filled(), advanceAccountId: '' })).toBe('Choose the advances account.');
     expect(advanceFormProblem({ ...filled(), amount: '0' }, 'ar')).toBe('أدخل مبلغاً أكبر من صفر.');
+    expect(advanceFormProblem({ ...filled(), instalment: '50' })).toBeNull();
+    expect(advanceFormProblem({ ...filled(), instalment: '200.01' })).toBe('The instalment must be above zero and not more than the advance.');
+    expect(advanceFormProblem({ ...filled(), instalment: '0' })).toBe('The instalment must be above zero and not more than the advance.');
   });
 
   it('trims what it sends and reads a saved advance back', () => {
-    expect(advanceRequest(filled())).toEqual({ ...filled(), description: 'Trip to Tripoli' });
-    const saved = { employeeId: 'e1', advanceDate: '2026-12-10', description: 'Trip', advanceAccountId: 'a1', amount: '200.5000' } as Advance;
-    expect(advanceForm(saved).amount).toBe('200.5');
+    expect(advanceRequest(filled())).toEqual({ ...filled(), description: 'Trip to Tripoli', instalment: null });
+    expect(advanceRequest({ ...filled(), instalment: ' 50 ' }).instalment).toBe('50');
+    const saved = { employeeId: 'e1', advanceDate: '2026-12-10', description: 'Trip', advanceAccountId: 'a1', amount: '200.5000', instalment: '50.0000' } as Advance;
+    expect(advanceForm(saved)).toMatchObject({ amount: '200.5', instalment: '50' });
+    expect(advanceForm({ ...saved, instalment: null }).instalment).toBe('');
   });
 });
 

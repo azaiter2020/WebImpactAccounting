@@ -7,7 +7,7 @@ import { amountString, formatAmount, parseAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
 import {
-  changeRunLine, createRun, deleteRun, getRun, lineToPay, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries,
+  changeRunLine, createRun, deleteRun, getRun, instalmentRecoveries, lineToPay, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries,
   type Employee, type RunDetail, type RunLine, type RunStep,
 } from '../lib/payroll';
 import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
@@ -157,6 +157,7 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
   const [typed, setTyped] = useState<Record<string, string>>(() => Object.fromEntries(run.lines.flatMap((l) =>
     (l.advanceRecoveries ?? []).map((x) => [x.advanceId, amountString(parseAmount(x.amount) ?? BigInt(0))]))));
   const [problem, setProblem] = useState('');
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -195,7 +196,17 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
     }
   }
 
+  function fillInstalments() {
+    if (!open) return;
+    const proposed = instalmentRecoveries(open, run.lines);
+    const count = Object.keys(proposed).length;
+    if (count === 0) { setNote(t('pr.rec.noInstalments')); return; }
+    setTyped((s) => ({ ...s, ...proposed }));
+    setNote(t('pr.rec.filled', { count: String(count) }));
+  }
+
   const lineOf = (employeeId: string) => run.lines.find((l) => l.employeeId === employeeId);
+  const anyInstalment = (open ?? []).some((a) => a.instalment);
   return (
     <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.rec.title')}>
       <h3 className="full-line">{t('pr.rec.title')}</h3>
@@ -205,7 +216,7 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
       {open && open.length > 0 && (
         <div className="table-wrap full-line">
           <table className="journal-lines">
-            <thead><tr><th>{t('pay.emp.name')}</th><th>{t('pr.rec.advance')}</th><th className="number">{t('pr.rec.open')}</th><th className="number">{t('pay.run.net')}</th><th className="number">{t('pr.rec.amount')}</th></tr></thead>
+            <thead><tr><th>{t('pay.emp.name')}</th><th>{t('pr.rec.advance')}</th><th className="number">{t('pr.rec.open')}</th>{anyInstalment && <th className="number">{t('pr.rec.instalment')}</th>}<th className="number">{t('pay.run.net')}</th><th className="number">{t('pr.rec.amount')}</th></tr></thead>
             <tbody>
               {open.map((a) => {
                 const line = lineOf(a.employeeId);
@@ -214,6 +225,7 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
                     <td>{line ? ((locale === 'ar' && line.nameAr) || `${line.firstName} ${line.lastName}`) : a.employeeName}</td>
                     <td><span className="account-code">{a.number}</span> {a.description}</td>
                     <td className="number">{formatAmount(a.open)}</td>
+                    {anyInstalment && <td className="number">{a.instalment ? formatAmount(a.instalment) : ''}</td>}
                     <td className="number">{line ? formatAmount(line.netPay) : ''}</td>
                     <td><input aria-label={t('pr.rec.amountFor', { number: a.number })} className="number" inputMode="decimal" value={typed[a.id] ?? ''}
                       onChange={(e) => setTyped((s) => ({ ...s, [a.id]: e.target.value }))} /></td>
@@ -224,9 +236,11 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
           </table>
         </div>
       )}
+      {note && <p className="muted full-line" role="status">{note}</p>}
       {problem && <p className="error full-line" role="alert">{problem}</p>}
       <div className="actions">
         <button className="button" type="submit" disabled={busy || !open}>{t('pr.rec.save')}</button>
+        {anyInstalment && <button className="button secondary" type="button" disabled={busy} onClick={fillInstalments}>{t('pr.rec.fill')}</button>}
         <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
       </div>
     </form>

@@ -9,6 +9,10 @@
  * (migration 20261224140000: an ADVANCE_RETURN cash movement, DR cash, CR the advances account) is
  * `returned`; when the two come to the whole amount it is SETTLED. A draft or approved advance not paid
  * yet can be cancelled. Same permissions as claims; recording a return needs ap.claim.pay.
+ *
+ * An advance may carry an instalment (migration 20261224160000): how much comes out of each pay, agreed
+ * while it is a draft and so approved with it, never more than the amount. Payroll runs propose it as
+ * the advance's recovery (payroll-advance-recovery.ts); blank means recovered only as typed in.
  * Registered inside arApCashRoutes, so its authentication hook applies.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -33,6 +37,7 @@ const AdvanceSchema = z.object({
   description: z.string().trim().min(1).max(500),
   advanceAccountId: z.string().uuid(),
   amount: decimal('positive'),
+  instalment: decimal('positive').nullable().optional(),
 });
 const VersionSchema = z.object({ expectedVersion: z.number().int().positive() });
 const PaySchema = VersionSchema.extend({
@@ -105,6 +110,10 @@ async function advanceProblem(db: Q, entityId: string, body: Advance) {
   if (!a) return refusal('account_not_found', `Account ${body.advanceAccountId} not found`, { account: body.advanceAccountId });
   if (!a.is_active) return refusal('account_inactive', `Account ${a.code} is inactive`, { account: a.code });
   if (a.blocked_for_posting) return refusal('account_blocked', `Account ${a.code} is blocked for posting`, { account: a.code });
+  if (body.instalment && Money.gt(body.instalment, body.amount)) {
+    return refusal('employee_advance_instalment_exceeds', `An instalment of ${body.instalment} is more than the advance of ${body.amount}`,
+      { instalment: body.instalment, amount: body.amount });
+  }
   if (a.account_type !== 'ASSET') {
     return refusal('employee_advance_account_type', `Account ${a.code} is ${a.account_type}; advances are kept on an ASSET account`, { account: a.code, type: a.account_type });
   }
@@ -119,7 +128,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return (await db.query(
       `SELECT d.id, d.advance_number, d.employee_id, e.employee_number, e.first_name, e.last_name, d.advance_date::text AS advance_date, d.description,
               d.advance_account_id, ac.code AS account_code, ac.name_en AS account_name, d.amount::text AS amount, d.settled_amount::text AS settled,
-              d.returned_amount::text AS returned, d.status, d.payment_transaction_id, t.transaction_number AS payment_number, t.transaction_date::text AS payment_date, t.journal_id AS payment_journal_id,
+              d.returned_amount::text AS returned, d.instalment::text AS instalment, d.status, d.payment_transaction_id, t.transaction_number AS payment_number, t.transaction_date::text AS payment_date, t.journal_id AS payment_journal_id,
               ca.code AS cash_code, ca.name AS cash_name,
               d.created_by, ${userName('cu')} AS created_name, d.created_at, d.last_edited_by, ${userName('lu')} AS edited_name,
               d.approved_by, ${userName('au')} AS approved_name, d.approved_at, d.cancelled_by, ${userName('xu')} AS cancelled_name, d.cancelled_at, d.version,
@@ -149,7 +158,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return {
       id: r.id, number: r.advance_number, employeeId: r.employee_id, employeeNumber: r.employee_number, employeeName: `${r.first_name} ${r.last_name}`,
       advanceDate: r.advance_date, description: r.description, advanceAccountId: r.advance_account_id, advanceAccount: `${r.account_code} ${r.account_name}`,
-      amount: r.amount, settled: r.settled, returned: r.returned, open: openOf(r), status: r.status,
+      amount: r.amount, settled: r.settled, returned: r.returned, open: openOf(r), instalment: (r.instalment as string | null) ?? null, status: r.status,
       payment: r.payment_transaction_id
         ? { id: r.payment_transaction_id, number: r.payment_number, date: r.payment_date, journalId: r.payment_journal_id, cashAccount: `${r.cash_code} ${r.cash_name}` }
         : null,
@@ -177,7 +186,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     if (query.open === 'true') where.push(`d.status = 'PAID'`);
     const rows = (await db.query(
       `SELECT d.id, d.advance_number, d.employee_id, e.first_name, e.last_name, d.advance_date::text AS advance_date, d.description,
-              d.amount::text AS amount, d.settled_amount::text AS settled, d.returned_amount::text AS returned, d.status, d.created_by, d.last_edited_by
+              d.amount::text AS amount, d.settled_amount::text AS settled, d.returned_amount::text AS returned, d.instalment::text AS instalment, d.status, d.created_by, d.last_edited_by
        FROM employee_advance d JOIN payroll_employee e ON e.id = d.employee_id
        WHERE ${where.join(' AND ')}
        ORDER BY d.advance_date DESC, d.advance_number DESC LIMIT 500`,
@@ -186,7 +195,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return {
       advances: rows.map((r) => ({
         id: r.id, number: r.advance_number, employeeId: r.employee_id, employeeName: `${r.first_name} ${r.last_name}`, advanceDate: r.advance_date,
-        description: r.description, amount: r.amount, settled: r.settled, returned: r.returned, open: openOf(r), status: r.status,
+        description: r.description, amount: r.amount, settled: r.settled, returned: r.returned, open: openOf(r), instalment: r.instalment ?? null, status: r.status,
         createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null,
       })),
     };
@@ -212,10 +221,10 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
         `SELECT max(substring(advance_number FROM '^EA-([0-9]+)$')::int) AS n FROM employee_advance WHERE legal_entity_id = $1`, [entityId]
       )).rows[0]?.n;
       const created = (await client.query(
-        `INSERT INTO employee_advance (tenant_id, legal_entity_id, advance_number, employee_id, advance_date, description, advance_account_id, amount, idempotency_key, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        `INSERT INTO employee_advance (tenant_id, legal_entity_id, advance_number, employee_id, advance_date, description, advance_account_id, amount, idempotency_key, created_by, instalment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [tenantId, entityId, `EA-${String(Number(last ?? 0) + 1).padStart(6, '0')}`, body.employeeId, body.advanceDate, body.description,
-          body.advanceAccountId, Money.toString(Money.round(body.amount)), body.idempotencyKey, userId]
+          body.advanceAccountId, Money.toString(Money.round(body.amount)), body.idempotencyKey, userId, body.instalment ? Money.toString(Money.round(body.instalment)) : null]
       )).rows[0];
       return { id: created.id as string, status: 201 };
     });
@@ -233,9 +242,10 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     if (problem) return reply.code(400).send(problem);
     const saved = await db.query(
       `UPDATE employee_advance SET employee_id = $3, advance_date = $4, description = $5, advance_account_id = $6, amount = $7,
-         last_edited_by = $8, version = version + 1
+         last_edited_by = $8, instalment = $9, version = version + 1
        WHERE id = $1 AND version = $2 AND status = 'DRAFT' RETURNING id`,
-      [id, body.expectedVersion, body.employeeId, body.advanceDate, body.description, body.advanceAccountId, Money.toString(Money.round(body.amount)), who(request).userId]
+      [id, body.expectedVersion, body.employeeId, body.advanceDate, body.description, body.advanceAccountId, Money.toString(Money.round(body.amount)), who(request).userId,
+        body.instalment ? Money.toString(Money.round(body.instalment)) : null]
     );
     if (saved.rows.length === 0) return reply.code(409).send(changed);
     return answer(reply, entityId, id);

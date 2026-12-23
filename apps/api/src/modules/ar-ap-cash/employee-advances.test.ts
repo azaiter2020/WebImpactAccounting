@@ -224,4 +224,18 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     expect((await call(app, 'GET', path(`employee-balances/${rana}?from=2026-12-10&to=2026-12-01`), { token: alice })).body.code).toBe('validation_date_range');
     expect((await call(app, 'GET', path(`employee-balances/${randomUUID()}`), { token: alice })).status).toBe(404);
   });
+  it('carries an instalment agreed while it is a draft, never more than the advance', async () => {
+    const over = await call(app, 'POST', path('employee-advances'), { token: alice, body: advance({ instalment: '301' }) });
+    expect(over.body).toMatchObject({ code: 'employee_advance_instalment_exceeds', details: { instalment: '301', amount: '300' } });
+    const draft = await call(app, 'POST', path('employee-advances'), { token: alice, body: advance({ instalment: '100' }) });
+    expect(draft.status, JSON.stringify(draft.body)).toBe(201);
+    expect(draft.body.instalment).toBe('100.0000');
+    const listed = (await call(app, 'GET', path(`employee-advances?employeeId=${rana}`), { token: alice })).body.advances.find((a: { id: string }) => a.id === draft.body.id);
+    expect(listed.instalment).toBe('100.0000');
+    const { idempotencyKey: _key, ...body } = advance();
+    const cleared = await call(app, 'PUT', path(`employee-advances/${draft.body.id}`), { token: alice, body: { ...body, instalment: null, expectedVersion: 1 } });
+    expect(cleared.body).toMatchObject({ instalment: null, version: 2 });
+    await expect(data.owner.query('UPDATE employee_advance SET instalment = 0 WHERE id = $1', [draft.body.id])).rejects.toThrow(/employee_advance_instalment_range/);
+    await call(app, 'POST', path(`employee-advances/${draft.body.id}/cancel`), { token: alice, body: { expectedVersion: 2 } });
+  });
 });

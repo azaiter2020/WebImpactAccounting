@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   blankEmployee, blankPayrollAccounts, blankRun, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
-  lineToPay, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, type Employee, type PayrollReconciliation, type RunForm,
+  instalmentRecoveries, lineToPay, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, type Employee, type PayrollReconciliation, type RunForm,
 } from './payroll';
 
 const employee = (over: Partial<Employee>): Employee => ({
@@ -101,6 +101,18 @@ describe('advances recovered through payroll', () => {
     const posted = { status: 'POSTED', created_by: 'a', submitted_by: 'b', paid_date: null, journal_id: 'j', net_total: '900.0000' };
     expect(runActions({ ...posted, net_to_pay: '650.0000' }, 'c', { run: true, approve: true, pay: true }).pay).toBe(true);
     expect(runActions({ ...posted, net_to_pay: '0.0000' }, 'c', { run: true, approve: true, pay: true }).pay).toBe(false);
+  });
+
+  it('proposes each agreed instalment, oldest advance first, within what is open and the net pay', () => {
+    const adv = (id: string, employeeId: string, advanceDate: string, open: string, instalment: string | null) => ({ id, employeeId, advanceDate, number: id, open, instalment });
+    const lines = [{ employeeId: 'e1', netPay: '500.0000' }, { employeeId: 'e2', netPay: '900.0000' }];
+    expect(instalmentRecoveries([
+      adv('A2', 'e1', '2026-11-01', '1000.0000', '400.0000'),
+      adv('A1', 'e1', '2026-10-01', '300.0000', '350.0000'), // older: first, only 300 open
+      adv('A3', 'e2', '2026-10-01', '1000.0000', null), // no instalment
+      adv('A4', 'e2', '2026-10-01', '0.0000', '50.0000'), // nothing open
+      adv('A5', 'e3', '2026-10-01', '1000.0000', '50.0000'), // not on the run
+    ], lines)).toEqual({ A1: '300', A2: '200' }); // 500 net: 300 then the 200 left
   });
 
   it('replaces the run’s recoveries', async () => {

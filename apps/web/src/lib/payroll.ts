@@ -348,6 +348,31 @@ export const lineToPay = (l: Pick<RunLine, 'netPay' | 'advanceRecovery'>) =>
 export const runRecovers = (run: Pick<PayrollRun, 'advance_recovery_total'>) => (parseAmount(run.advance_recovery_total ?? '0') ?? BigInt(0)) > BigInt(0);
 export type RunDetail = PayrollRun & { lines: RunLine[] };
 
+/**
+ * What each open advance's agreed instalment proposes to take out of pay on a run: per employee, oldest
+ * advance first, the smallest of the instalment, what is still open and the net pay not yet taken.
+ * Advances without an instalment, and employees not on the run, are left out. Amounts as typed text.
+ */
+export function instalmentRecoveries(
+  advances: Array<{ id: string; employeeId: string; advanceDate: string; number: string; open: string; instalment?: string | null }>,
+  lines: Array<Pick<RunLine, 'employeeId' | 'netPay'>>,
+): Record<string, string> {
+  const left = new Map(lines.map((l) => [l.employeeId, parseAmount(l.netPay) ?? BigInt(0)]));
+  const proposed: Record<string, string> = {};
+  const oldestFirst = [...advances].sort((a, b) => a.advanceDate.localeCompare(b.advanceDate) || a.number.localeCompare(b.number));
+  for (const a of oldestFirst) {
+    const net = left.get(a.employeeId);
+    const instalment = a.instalment ? parseAmount(a.instalment) : null;
+    if (net === undefined || instalment === null || instalment <= BigInt(0)) continue;
+    const open = parseAmount(a.open) ?? BigInt(0);
+    const take = [instalment, open, net].reduce((x, y) => (y < x ? y : x));
+    if (take <= BigInt(0)) continue;
+    proposed[a.id] = amountString(take);
+    left.set(a.employeeId, net - take);
+  }
+  return proposed;
+}
+
 /** What a person may do with a run now. Whoever prepared or submitted it cannot approve it. */
 export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'submitted_by' | 'paid_date' | 'journal_id' | 'net_total' | 'net_to_pay'>, userId: string | null, can: { run: boolean; approve: boolean; pay: boolean }) {
   const draft = run.status === 'DRAFT';

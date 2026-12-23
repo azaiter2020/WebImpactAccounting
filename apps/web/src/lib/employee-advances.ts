@@ -2,6 +2,7 @@
  * Employee advances (API: employee-advances): money given to an employee before they spend it,
  * approved by someone else, paid out of a cash or bank account, then set against their expense
  * claims when those are paid (lib/expense-claims.ts); what the employee did not spend comes back in cash.
+ * An instalment, agreed on the draft, is what payroll runs propose to take out of each pay (lib/payroll.ts).
  */
 import { readApiError } from './api-error';
 import { parseAmount } from './amounts';
@@ -15,6 +16,8 @@ type Person = { id: string; name: string | null } | null;
 export type AdvanceSummary = {
   id: string; number: string; employeeId: string; employeeName: string; advanceDate: string; description: string;
   amount: string; settled: string; returned: string; open: string; status: AdvanceStatus; createdBy: string; lastEditedBy: string | null;
+  /** How much comes out of each pay; null when none was agreed. */
+  instalment?: string | null;
 };
 export type Advance = Omit<AdvanceSummary, 'createdBy' | 'lastEditedBy'> & {
   employeeNumber: string; advanceAccountId: string; advanceAccount: string;
@@ -26,15 +29,17 @@ export type Advance = Omit<AdvanceSummary, 'createdBy' | 'lastEditedBy'> & {
   cancelledBy: Person; cancelledAt: string | null; version: number;
 };
 
-export type AdvanceForm = { employeeId: string; advanceDate: string; description: string; advanceAccountId: string; amount: string };
+export type AdvanceForm = { employeeId: string; advanceDate: string; description: string; advanceAccountId: string; amount: string; instalment: string };
 
 export const newAdvanceForm = (today: string, advanceAccounts: Array<{ id: string }> = []): AdvanceForm => ({
-  employeeId: '', advanceDate: today, description: '', advanceAccountId: advanceAccounts.length === 1 ? advanceAccounts[0]!.id : '', amount: '',
+  employeeId: '', advanceDate: today, description: '', advanceAccountId: advanceAccounts.length === 1 ? advanceAccounts[0]!.id : '', amount: '', instalment: '',
 });
+
+const plain = (amount: string) => (amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount);
 
 export const advanceForm = (a: Advance): AdvanceForm => ({
   employeeId: a.employeeId, advanceDate: a.advanceDate, description: a.description, advanceAccountId: a.advanceAccountId,
-  amount: a.amount.includes('.') ? a.amount.replace(/\.?0+$/, '') : a.amount,
+  amount: plain(a.amount), instalment: a.instalment ? plain(a.instalment) : '',
 });
 
 export function advanceFormProblem(form: AdvanceForm, locale: Locale = 'en'): string | null {
@@ -45,10 +50,18 @@ export function advanceFormProblem(form: AdvanceForm, locale: Locale = 'en'): st
   if (!form.advanceAccountId) return T('adv.problem.account');
   const amount = parseAmount(form.amount);
   if (amount === null || amount <= BigInt(0)) return T('adv.problem.amount');
+  if (form.instalment.trim()) {
+    const instalment = parseAmount(form.instalment);
+    if (instalment === null || instalment <= BigInt(0) || instalment > amount) return T('adv.problem.instalment');
+  }
   return null;
 }
 
-export const advanceRequest = (form: AdvanceForm) => ({ ...form, description: form.description.trim(), amount: form.amount.trim() });
+export type AdvanceRequest = Omit<AdvanceForm, 'instalment'> & { instalment: string | null };
+
+export const advanceRequest = (form: AdvanceForm): AdvanceRequest => ({
+  ...form, description: form.description.trim(), amount: form.amount.trim(), instalment: form.instalment.trim() || null,
+});
 
 export type AdvanceAction = 'edit' | 'approve' | 'pay' | 'return' | 'cancel';
 
@@ -87,10 +100,10 @@ export const listAdvances = async (token: string, entityId: string, filter: { em
 export const getAdvance = (token: string, entityId: string, id: string, fetcher: Fetch = fetch) =>
   send<Advance>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}`, { headers: headers(token) }, 'Unable to load the advance');
 
-export const createAdvance = (token: string, entityId: string, body: AdvanceForm & { idempotencyKey: string }, fetcher: Fetch = fetch) =>
+export const createAdvance = (token: string, entityId: string, body: AdvanceRequest & { idempotencyKey: string }, fetcher: Fetch = fetch) =>
   send<Advance>(fetcher, base(entityId), post(token, body), 'Unable to save the advance');
 
-export const updateAdvance = (token: string, entityId: string, id: string, body: AdvanceForm & { expectedVersion: number }, fetcher: Fetch = fetch) =>
+export const updateAdvance = (token: string, entityId: string, id: string, body: AdvanceRequest & { expectedVersion: number }, fetcher: Fetch = fetch) =>
   send<Advance>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}`, { method: 'PUT', headers: headers(token, true), body: JSON.stringify(body) }, 'Unable to save the advance');
 
 export const advanceStep = (token: string, entityId: string, id: string, step: 'approve' | 'cancel', body: { expectedVersion: number }, fetcher: Fetch = fetch) =>
