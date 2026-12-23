@@ -24,6 +24,7 @@ import {
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
 import { fillEmptyPrices, priceMap, priceNote } from '../lib/price-lists';
+import { deliveryNoteHref } from '../lib/delivery-note';
 import { orderPrintHref } from '../lib/order-print';
 import { listEntities } from '../lib/session';
 
@@ -234,6 +235,9 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
               <div className="actions">
                 <Link className="button secondary" href={orderPrintHref(kind, selected.id)}>{tr('oprint.link')}</Link>
+                {kind === 'ar' && selected.lines.some((l) => !/^0(\.0*)?$/.test(l.delivered_quantity ?? '0')) && (
+                  <Link className="button secondary" href={deliveryNoteHref(selected.id)}>{tr('dnote.link')}</Link>
+                )}
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>

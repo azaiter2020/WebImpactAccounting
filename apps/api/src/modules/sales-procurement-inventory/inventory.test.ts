@@ -455,6 +455,17 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(listed[0]).toMatchObject({ movement_type: 'RETURN', order_number: 'SO-BOLT' });
     expect(await reconcile('2026-12-28')).toMatchObject({ unexplained: '0.0000' });
   });
+  it('gives a sales order its delivery notes: what went out each day, from where, and what is still to come after it', async () => {
+    const order = (await data.owner.query("SELECT id FROM sales_order WHERE order_number = 'SO-BOLT' AND legal_entity_id = $1", [T.entityId])).rows[0].id;
+    const notes = await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${order}/deliveries`, { token });
+    expect(notes.status, JSON.stringify(notes.body)).toBe(200);
+    expect(notes.body.order).toMatchObject({ id: order, orderNumber: 'SO-BOLT', orderDate: '2026-12-10' });
+    // 3 of 4 went out on the 11th; the 3 that came back on the 28th are not on that day's note.
+    expect(notes.body.deliveries).toEqual([{ date: '2026-12-11', lines: [expect.objectContaining({
+      movementNumbers: [expect.any(String)], lineNumber: 1, itemCode: 'BOLT', itemName: 'Bolt', unit: 'EA', ordered: '4', quantity: '3', toCome: '1', warehouseCode: 'MAIN',
+    })] }]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${randomUUID()}/deliveries`, { token })).body.code).toBe('order_not_found');
+  });
   it('writes stock down to its net realisable value: to cost of sales, the quantity kept, later issues at the lower cost', async () => {
     const washer = await call(app, 'POST', `/entities/${T.entityId}/items`, {
       token, body: { code: 'GASKET', name: 'Gasket', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
