@@ -4,8 +4,8 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { moduleOfPermission } from '../../services/modules.js';
 
 /**
- * Work outside journals waiting for the reader's approval: budgets, payroll runs and
- * supplier payment runs that they hold the right to approve (in a module switched on)
+ * Work outside journals waiting for the reader's approval: budgets, payroll runs,
+ * supplier payment runs and purchase requisitions that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -15,6 +15,7 @@ export const APPROVAL_KINDS = {
   budget: 'budget.approve',
   payroll_run: 'payroll.run.approve',
   payment_run: 'ap.payment.release',
+  purchase_requisition: 'purchase.requisition.approve',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -64,6 +65,12 @@ const QUERIES: Record<ApprovalKind, string> = {
       AND EXISTS (SELECT 1 FROM ap_payment_run_line l WHERE l.run_id = r.id)
       AND NOT EXISTS (SELECT 1 FROM ap_payment_run_line l JOIN supplier s ON s.id = l.supplier_id
                       WHERE l.run_id = r.id AND s.bank_details_changed_by = $2)`,
+  purchase_requisition: `
+    SELECT 'purchase_requisition' AS kind, r.id, r.requisition_number AS reference, r.purpose AS detail, r.request_date::text AS date,
+           r.estimated_total::text AS amount, trim(r.currency) AS currency, r.created_by AS prepared_by_id, ${NAME('u')} AS prepared_by,
+           COALESCE(r.submitted_at, r.updated_at) AS since
+    FROM purchase_requisition r JOIN "user" u ON u.id = r.created_by
+    WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));

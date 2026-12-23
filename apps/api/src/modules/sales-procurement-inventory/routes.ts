@@ -19,6 +19,7 @@ import { reorderLevelRoutes } from './reorder-levels.js';
 import { stockCountRoutes } from './stock-counts.js';
 import { orderRoutes } from './orders.js';
 import { salesQuotationRoutes } from './sales-quotations.js';
+import { purchaseRequisitionRoutes } from './purchase-requisitions.js';
 
 
 
@@ -288,6 +289,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   await orderRoutes(fastify);
   await salesQuotationRoutes(fastify);
+  await purchaseRequisitionRoutes(fastify);
   await inventoryRoutes(fastify);
   await itemImportRoutes(fastify);
   await productionRoutes(fastify);

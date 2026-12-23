@@ -230,6 +230,7 @@ export class TestData {
           SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE o.tenant_id = ANY($1::uuid[]))`, [this.tenants]);
         // Quotations name sales orders and items: clear them (and their lines) before both.
         await this.owner.query('DELETE FROM sales_quotation WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        await this.owner.query('DELETE FROM purchase_requisition WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // Order lines -> items do not cascade: clear the orders (and their lines) first.
         await this.owner.query('DELETE FROM sales_order WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM purchase_order WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);

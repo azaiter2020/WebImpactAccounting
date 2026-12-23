@@ -63,14 +63,16 @@ const Params = z.object({ entityId: z.string().uuid() });
 const OrderParams = z.object({ entityId: z.string().uuid(), orderId: z.string().uuid() });
 
 /** What is wrong with the order's references, or null: party, items, warehouses and currency must be the company's own and usable. */
-export async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, entityId: string, kind: Kind, partyId: string,
+export async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, entityId: string, kind: Kind, partyId: string | null,
   currency: string, lines: Array<{ itemId: string; warehouseId?: string | undefined }>): Promise<Refusal | null> {
   const k = KIND[kind];
   const notInUse = await currenciesNotInUse(db, tenantId, [currency]);
   if (notInUse.length > 0) {
     return new Refusal(400, refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
   }
-  const party = (await db.query(`SELECT name, is_active FROM ${k.party} WHERE id = $1 AND legal_entity_id = $2`, [partyId, entityId])).rows[0];
+  // No party (a requisition with no supplier in mind): only the items, warehouses and currency.
+  const party = partyId === null ? { name: '', is_active: true }
+    : (await db.query(`SELECT name, is_active FROM ${k.party} WHERE id = $1 AND legal_entity_id = $2`, [partyId, entityId])).rows[0];
   if (!party) return new Refusal(404, refusal(`${k.party}_not_found`, kind === 'sales' ? 'Customer not found' : 'Supplier not found'));
   if (!party.is_active) return new Refusal(400, refusal('party_inactive', `${party.name} is inactive`, { name: party.name }));
 

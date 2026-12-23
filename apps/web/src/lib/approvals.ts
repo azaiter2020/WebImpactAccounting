@@ -102,10 +102,10 @@ export function batchSummary(results: BatchResult[], action: BatchAction, t: Tra
   return t('apr.sum.failed', { head, count: failed.length, list: failed.map((f) => `${f.journalNumber} (${f.error})`).join('; ') });
 }
 
-// ---------- Other work waiting: budgets, payroll runs, supplier payment runs ----------
+// ---------- Other work waiting: budgets, payroll runs, supplier payment runs, purchase requisitions ----------
 
 /** The permission that approves each kind (GET …/approvals/waiting answers those the user holds). */
-export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release' } as const;
+export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve' } as const;
 export type OtherApprovalKind = keyof typeof OTHER_APPROVALS;
 
 /** One piece of work the user may approve and did not prepare; amount null for a budget. */
@@ -131,5 +131,6 @@ export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'>): string {
   const id = encodeURIComponent(item.id);
   if (item.kind === 'budget') return `/phase4?section=budgets&budget=${id}`;
   if (item.kind === 'payroll_run') return `/phase4?section=payroll&run=${id}`;
+  if (item.kind === 'purchase_requisition') return `/ap/requisitions?id=${id}`;
   return `/ap/payment-runs?id=${id}`;
 }
