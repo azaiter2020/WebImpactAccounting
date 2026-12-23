@@ -27,6 +27,8 @@ export const CreateJournalSchema = z.object({
   description: z.string().min(1).max(500),
   descriptionAr: z.string().max(500).optional(),
   attachmentIds: z.array(z.string().uuid()).optional(),
+  /** An accrual: the day its full reversal is posted by itself (after the accounting date). */
+  reverseOn: dateSchema.optional(),
   lines: z.array(z.object({
     accountId: z.string().uuid(),
     debitTxn: decimal('nonnegative').optional(),
@@ -72,6 +74,9 @@ export async function checkJournalDraft(
   options: { period?: boolean } = {}
 ): Promise<Refusal | { amounts: Array<{ debitFunc: Money; creditFunc: Money }>; periodId: string }> {
   const { lines, accountingDate } = draft;
+  if (draft.reverseOn && draft.reverseOn <= accountingDate) {
+    return refusal('journal_reverse_on_before', `The reversal day ${draft.reverseOn} must come after the accounting date ${accountingDate}`, { date: draft.reverseOn, accountingDate });
+  }
   const amounts = lines.map((line) => ({
     debitFunc: Money.round(line.debitFunc ?? 0),
     creditFunc: Money.round(line.creditFunc ?? 0),
@@ -258,8 +263,8 @@ export async function insertManualJournal(client: Client, input: {
   const journalNumber = `JE-${String(next.rows[0].next_number).padStart(6, '0')}`;
 
   const header = await client.query(
-    `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
-     VALUES ($1, $2, $3, 'MANUAL', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'DRAFT', $14, $15, $16, NOW())
+    `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at, reverse_on)
+     VALUES ($1, $2, $3, 'MANUAL', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'DRAFT', $14, $15, $16, NOW(), $17)
      RETURNING id, journal_number, status, accounting_date, version`,
     [
       tenantId, entityId, journalNumber,
@@ -267,7 +272,7 @@ export async function insertManualJournal(client: Client, input: {
       draft.accountingDate, draft.documentDate || draft.accountingDate, periodId,
       draft.transactionCurrency, draft.exchangeRate, functionalCurrency,
       draft.description, draft.descriptionAr || null, draft.attachmentIds || [],
-      draft.postingRuleVersion || '1.0.0', idempotencyKey, userId,
+      draft.postingRuleVersion || '1.0.0', idempotencyKey, userId, draft.reverseOn ?? null,
     ]
   );
   await insertJournalLines(client, header.rows[0].id, draft.lines, amounts);

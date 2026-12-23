@@ -15,7 +15,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 
-const TemplateSchema = JournalDraftSchema.omit({ accountingDate: true, documentDate: true, attachmentIds: true });
+const TemplateSchema = JournalDraftSchema.omit({ accountingDate: true, documentDate: true, attachmentIds: true, reverseOn: true });
 
 const ScheduleFields = {
   frequency: z.enum(FREQUENCIES),

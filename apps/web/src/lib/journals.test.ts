@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
-  VersionConflictError, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
+  VersionConflictError, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, firstOfNextMonth, formTotals, getJournal, journalAction,
   journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
@@ -171,6 +171,19 @@ describe('the journal form', () => {
     const line = journal().lines[0]!;
     expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: '1.15', lines: [{ ...line, currency: 'EUR', exchangeRate: '1.2' }] }))).toBe(false);
     expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: '1.15', lines: [{ ...line, currency: 'GBP', exchangeRate: '1.15' }] }))).toBe(false);
+  });
+
+  it('reverses an accrual itself on a later day, the first of the next month by default', () => {
+    expect(firstOfNextMonth('2026-11-30')).toBe('2026-12-01');
+    expect(firstOfNextMonth('2026-12-08')).toBe('2027-01-01');
+    const rows: Row[] = [['a', '10', ''], ['b', '', '10']];
+    expect(journalFormProblem(form(rows, { reverseOn: '2026-12-08' }), 'USD')).toBe('The reversal day must come after the accounting date.');
+    expect(journalFormProblem(form(rows, { reverseOn: '2026-12' }), 'USD')).toBe('Give the day the journal reverses itself.');
+    expect(journalFormProblem(form(rows, { reverseOn: '2027-01-01' }), 'USD')).toBeNull();
+    expect(journalRequest(form(rows, { reverseOn: '2027-01-01' }), 'USD').reverseOn).toBe('2027-01-01');
+    expect(journalRequest(form(rows, { reverseOn: '' }), 'USD')).not.toHaveProperty('reverseOn');
+    expect(journalForm(journal({ reverseOn: '2027-01-01' })).reverseOn).toBe('2027-01-01');
+    expect(journalForm(journal()).reverseOn).toBe('');
   });
 
   it('accepts a balanced journal, to the ten-thousandth', () => {

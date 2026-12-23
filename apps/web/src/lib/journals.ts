@@ -102,6 +102,9 @@ export type Journal = {
   reversalJournalId: string | null;
   reversalReason: string | null;
   reversesJournalId: string | null;
+  /** An accrual: the day its full reversal is posted by itself, and why that is not done yet when it is due (older replies leave them out). */
+  reverseOn?: string | null;
+  autoReversalProblem?: { error: string; code?: string; details?: Record<string, unknown> } | null;
   /** The recurring journal it was made from (lib/recurring-journals.ts); absent from older replies. */
   recurringJournal?: { id: string; code: string; occurrence: string } | null;
   journalImport?: { id: string; fileName: string; reference: string } | null;
@@ -337,7 +340,9 @@ export const hasDimensions = (lines: Array<Pick<JournalLine, DimensionField>>) =
   lines.some((l) => LINE_DIMENSIONS.some(({ field }) => Boolean(l[field])));
 
 /** The journal as typed. `currency` is the journal's currency; `rate` is ignored when it is the entity's own. */
-export type JournalForm = { accountingDate: string; description: string; currency: string; rate: string; lines: LineForm[] };
+export type JournalForm = { accountingDate: string; description: string; currency: string; rate: string; lines: LineForm[];
+  /** An accrual: the day it reverses itself ('' or absent: never). */
+  reverseOn?: string };
 
 /** The body of a create or edit. */
 export type JournalRequest = {
@@ -346,6 +351,7 @@ export type JournalRequest = {
   /** Amounts and rates go as decimal strings, so large LBP amounts keep every digit. */
   exchangeRate: string;
   description: string;
+  reverseOn?: string;
   lines: Array<{
     accountId: string;
     debitTxn?: string;
@@ -367,6 +373,12 @@ let lineKey = 0;
 export function emptyLine(base = false): LineForm {
   lineKey += 1;
   return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base, dimensions: noDimensions() };
+}
+
+/** The usual day an accrual reverses: the first day of the month after `date` (YYYY-MM-DD). */
+export function firstOfNextMonth(date: string): string {
+  const [y, m] = date.split('-').map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 }
 
 export function newJournalForm(today: string, functionalCurrency: string): JournalForm {
@@ -402,6 +414,7 @@ export function journalForm(journal: Journal): JournalForm {
     description: journal.description,
     currency: journal.transactionCurrency,
     rate: foreign ? numberText(journal.exchangeRate) : '',
+    reverseOn: journal.reverseOn ?? '',
     lines: journal.lines.map((l) => {
       const base = foreign && l.currency === journal.functionalCurrency;
       const inJournalCurrency = foreign && !base;
@@ -464,6 +477,8 @@ const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
 export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en'): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, { base: functionalCurrency, currency: form.currency, ...vars });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return T('jf.date');
+  if (form.reverseOn && !/^\d{4}-\d{2}-\d{2}$/.test(form.reverseOn)) return T('jf.reverseOn');
+  if (form.reverseOn && form.reverseOn <= form.accountingDate) return T('jf.reverseOnAfter');
   if (!form.description.trim()) return T('jf.description');
   if (form.description.trim().length > 500) return T('jf.descriptionLong');
   if (!/^[A-Z]{3}$/.test(form.currency)) return T('jf.currency');
@@ -503,6 +518,7 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
     transactionCurrency: form.currency,
     exchangeRate: rateString(rate),
     description,
+    ...(form.reverseOn ? { reverseOn: form.reverseOn } : {}),
     lines: form.lines.map((line) => {
       const a = lineAmounts(line, form, functionalCurrency);
       const side = a.debit > BigInt(0) ? 'debit' : 'credit';

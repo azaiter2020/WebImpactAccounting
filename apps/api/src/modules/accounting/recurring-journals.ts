@@ -16,7 +16,7 @@ export type Frequency = (typeof FREQUENCIES)[number];
 const MONTHS: Record<Frequency, number> = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
 
 /** The journal a template makes, less its dates (the occurrence's) and idempotency key. */
-export type JournalTemplate = Omit<JournalDraft, 'accountingDate' | 'documentDate' | 'attachmentIds'>;
+export type JournalTemplate = Omit<JournalDraft, 'accountingDate' | 'documentDate' | 'attachmentIds' | 'reverseOn'>;
 
 /** The permission whoever prepares the journals must hold. */
 export const PREPARE_PERMISSION = 'accounting.journal.create';

@@ -126,6 +126,18 @@ describe('notifications in the reader\'s language', () => {
     const decided = n('period_reopen_decision', { periodId: 'p', periodName: 'November', fiscalYear: 2026, status: 'REJECTED', toState: 'OPEN', resolvedBy: 'cfo@x.test', note: 'No evidence' });
     expect(notificationText(decided, tr('en'))).toEqual({ title: 'Reopening November 2026: rejected', body: 'Your request to reopen November 2026 was rejected by cfo@x.test: No evidence' });
   });
+  it('words an accrual whose reversal waits, and leads to the journal', () => {
+    const waiting = n('journal_auto_reversal_waiting', { journalId: '11111111-1111-4111-a111-111111111111', number: 'JE-000042', date: '2027-01-01', error: 'x',
+      errorCode: 'auto_reversal_period_not_open', errorDetails: { date: '2027-01-01', state: 'FUTURE' } });
+    expect(notificationText(waiting, tr('en'))).toEqual({
+      title: 'Journal JE-000042 is not reversed yet',
+      body: 'Its reversal on 2027-01-01 could not be posted: The period of 2027-01-01, the day the journal is to be reversed, is not open (state: Future).',
+    });
+    expect(notificationText(waiting, tr('ar')).title).toContain('JE-000042');
+    expect(notificationLink(waiting)).toMatchObject({ href: '/journals?id=11111111-1111-4111-a111-111111111111', key: 'notif.link.journal' });
+    expect(notificationText(n('journal_auto_reversal_waiting', {}), tr('en')).body).toBe('Stored body');
+  });
+
   it('words a paused recurring template with its refusal in the reader\'s language', () => {
     const paused = n('recurring_invoice_paused', { recurringInvoiceId: 'r', kind: 'ap', code: 'RENT', date: '2027-01-31', error: 'No period', errorCode: 'period_missing' });
     expect(notificationText(paused, tr('en')).title).toBe('Recurring supplier invoice RENT is paused');

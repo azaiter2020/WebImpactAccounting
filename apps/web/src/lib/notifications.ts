@@ -97,6 +97,7 @@ const KIND_LABELS: Record<string, string> = {
   period_reopen_decision: 'Reopen request',
   recurring_journal_paused: 'Recurring journal',
   recurring_invoice_paused: 'Recurring invoice',
+  journal_auto_reversal_waiting: 'Journal reversal',
 };
 
 /** The kind's name, in the reader's language when `t` is given and the catalogue has it. */
@@ -113,6 +114,10 @@ export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href
   const templateId = n.data['recurringJournalId'];
   if (n.kind === 'recurring_journal_paused' && typeof templateId === 'string' && /^[0-9a-f-]{36}$/i.test(templateId)) {
     return { href: `/journals/recurring?id=${templateId}`, label: 'Open recurring journal', key: 'notif.link.recurringJournal' };
+  }
+  const journalId = n.data['journalId'];
+  if (n.kind === 'journal_auto_reversal_waiting' && typeof journalId === 'string' && /^[0-9a-f-]{36}$/i.test(journalId)) {
+    return { href: `/journals?id=${journalId}`, label: 'Open journal', key: 'notif.link.journal' };
   }
   const invoiceTemplateId = n.data['recurringInvoiceId'];
   if (n.kind === 'recurring_invoice_paused' && typeof invoiceTemplateId === 'string' && /^[0-9a-f-]{36}$/i.test(invoiceTemplateId)) {
@@ -182,6 +187,13 @@ export function notificationText(n: Pick<Notification, 'kind' | 'data' | 'title'
         : status === 'REJECTED' ? t('notif.decision.rejected', { period, who: text(d['resolvedBy']) ? d['resolvedBy'] : t('notif.someone'), note })
           : t('notif.decision.cancelled', { period, note }),
     };
+  }
+  if (n.kind === 'journal_auto_reversal_waiting') {
+    if (!text(d['number']) || !text(d['date']) || !text(d['error'])) return stored;
+    const details = d['errorDetails'] && typeof d['errorDetails'] === 'object' ? d['errorDetails'] : undefined;
+    const worded = errorText(apiErrorOf({ code: d['errorCode'], details }, d['error']), t, d['error']);
+    const why = /\{\w+\}/.test(worded) ? d['error'] : worded;
+    return { title: t('notif.autoReversal.title', { number: d['number'] }), body: t('notif.autoReversal.body', { date: d['date'], why }) };
   }
   if (n.kind === 'recurring_journal_paused' || n.kind === 'recurring_invoice_paused') {
     if (!text(d['code']) || !text(d['date']) || !text(d['error'])) return stored;

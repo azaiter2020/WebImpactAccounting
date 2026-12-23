@@ -12,6 +12,7 @@ import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-fe
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
 import { createEmailTransport, deliverPendingEmails, mailTransportSetting } from '../services/email.js';
 import { runDueRecurringJournals } from '../modules/accounting/recurring-journals.js';
+import { runDueAutoReversals } from '../modules/accounting/auto-reversal.js';
 import { runDueRecurringInvoices } from '../modules/ar-ap-cash/recurring-invoices.js';
 
 declare module 'fastify' {
@@ -49,6 +50,7 @@ async function queuePlugin(fastify: FastifyInstance) {
     'report_run',
     'report_schedule_tick',
     'recurring_journals',
+    'journal_auto_reversals',
     'recurring_invoices',
     'webhook_delivery',
     'data_import',
@@ -126,6 +128,13 @@ async function queuePlugin(fastify: FastifyInstance) {
     if (results.length > 0) fastify.log.info({ today, results }, 'Recurring journals done');
   }));
 
+  // Each morning: posts the reversals of accruals whose reversal day has come (auto-reversal.ts).
+  boss.work('journal_auto_reversals', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const results = await runDueAutoReversals(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Automatic journal reversals done');
+  }));
+
   // Each morning: makes the draft customer invoices recurring invoices are due to make (recurring-invoices.ts).
   boss.work('recurring_invoices', eachJob(async (data: { today?: string }) => {
     const today = data?.today ?? new Date().toISOString().slice(0, 10);
@@ -181,6 +190,7 @@ async function queuePlugin(fastify: FastifyInstance) {
   await boss.schedule('email_delivery', '*/5 * * * *', {});
   await boss.schedule('report_schedule_tick', '* * * * *', {});
   await boss.schedule('recurring_journals', '30 1 * * *', {});
+  await boss.schedule('journal_auto_reversals', '15 1 * * *', {});
   await boss.schedule('recurring_invoices', '45 1 * * *', {});
   await boss.schedule('webhook_delivery', '* * * * *', {});
 

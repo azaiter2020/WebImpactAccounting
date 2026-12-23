@@ -15,7 +15,7 @@ import { listAccounts, type Account } from '../../lib/fx-revaluation';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
   JOURNAL_STATUSES, VersionConflictError, describeTags, hasDimensions, createJournal, describeSource, describeStatus, editableHere,
-  getJournal, journalAction, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
+  firstOfNextMonth, getJournal, journalAction, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
   reverseJournal, updateJournal,
   type Journal, type JournalFilter, type JournalForm, type JournalSummary, type WorkflowAction,
 } from '../../lib/journals';
@@ -26,7 +26,7 @@ import { loadTagLists, type TagLists } from '../../lib/structure';
 
 type Dimensions = TagLists;
 
-import { errorText } from '../../lib/api-error';
+import { apiErrorOf, errorText } from '../../lib/api-error';
 import { JournalEditor, accountName } from '../../components/JournalEditor';
 import { JournalImportPanel } from '../../components/JournalImportPanel';
 import type { JournalImportResult } from '../../lib/journal-import';
@@ -269,7 +269,24 @@ export default function JournalsPage() {
             <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} token={token} busy={busy}
               locale={locale} t={t}
               onChange={(form) => setEditor({ ...editor, form })}
-              onSave={() => void save()} onCancel={() => setEditor(null)} />
+              onSave={() => void save()} onCancel={() => setEditor(null)}
+              extraFields={(
+                <div className="field">
+                  <label className="checkbox">
+                    <input type="checkbox" checked={Boolean(editor.form.reverseOn)}
+                      onChange={(e) => setEditor({ ...editor, form: { ...editor.form, reverseOn: e.target.checked && /^\d{4}-\d{2}-\d{2}$/.test(editor.form.accountingDate) ? firstOfNextMonth(editor.form.accountingDate) : '' } })} />
+                    {' '}{t('jr.autoReverse')}
+                  </label>
+                  {editor.form.reverseOn && (
+                    <>
+                      <label htmlFor="je-reverse-on">{t('jr.reverseOn')}</label>
+                      <input id="je-reverse-on" type="date" required value={editor.form.reverseOn} min={editor.form.accountingDate || undefined}
+                        onChange={(e) => setEditor({ ...editor, form: { ...editor.form, reverseOn: e.target.value } })} />
+                      <p className="muted">{t('jr.reverseOnHint')}</p>
+                    </>
+                  )}
+                </div>
+              )} />
           </section>
         )}
 
@@ -423,6 +440,19 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
         )}
         {journal.reversesJournalId && (
           <><dt>{t('jr.reverses')}</dt><dd><button className="link" type="button" onClick={() => onOpen(journal.reversesJournalId!)}>{t('jr.original')}</button></dd></>
+        )}
+        {journal.reverseOn && !journal.reversalJournalId && (
+          <>
+            <dt>{t('jr.reverseOn')}</dt>
+            <dd>
+              {t('jr.reverseOnValue', { date: journal.reverseOn })}
+              {journal.autoReversalProblem && (
+                <span className="warning-text"> {t('jr.reverseWaiting', {
+                  why: errorText(apiErrorOf(journal.autoReversalProblem, journal.autoReversalProblem.error), t, journal.autoReversalProblem.error),
+                })}</span>
+              )}
+            </dd>
+          </>
         )}
         {journal.reversalJournalId && (
           <><dt>{t('jr.reversedBy')}</dt><dd><button className="link" type="button" onClick={() => onOpen(journal.reversalJournalId!)}>{t('jr.reversal')}</button></dd></>
