@@ -35,6 +35,26 @@ export type ItemSales = {
   totals: { invoiced: string; credited: string; net: string; previousNet: string; cost?: string | null; previousCost?: string | null };
 };
 
+/** One item's lines by customer or supplier (GET .../sales-by-item/:itemId; 'none': lines without an item). */
+export type ItemParties = {
+  from: string; to: string; previousFrom: string; previousTo: string; currency: string | null;
+  item: { id: string; code: string; name: string; nameAr: string | null } | null;
+  rows: Array<{
+    partyId: string; code: string; name: string; nameAr: string | null;
+    invoices: number; quantity: string; invoiced: string; creditedQuantity: string; credited: string; net: string; previousNet: string;
+  }>;
+  totals: { quantity: string; invoiced: string; credited: string; net: string; previousNet: string };
+};
+
+export async function getItemParties(token: string | null, entityId: string, kind: Kind, itemId: string | null, from: string, to: string, fetcher: Fetch = fetch): Promise<ItemParties> {
+  const query = new globalThis.URLSearchParams({ from, to });
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${ROUTES[kind]}-by-item/${encodeURIComponent(itemId ?? 'none')}?${query}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
+  });
+  if (!response.ok) throw await readApiError(response, kind === 'ar' ? 'Unable to load the sales' : 'Unable to load the purchases');
+  return response.json();
+}
+
 /** Whether the report carries costs (sales by item from an API that gives them). */
 export const hasCost = (report: ItemSales) => report.totals.cost !== null && report.totals.cost !== undefined;
 

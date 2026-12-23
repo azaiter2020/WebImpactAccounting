@@ -14,6 +14,8 @@
  * Per item: quantity and amount before tax invoiced, credited, what that leaves, and the period
  * before; lines naming no item are one row without an item. Each line is turned into the
  * company's currency on its own, so totals may differ from the by-party report in the last digit.
+ * One item by party (GET .../customers/sales-by-item/:itemId, .../suppliers/purchases-by-item/:itemId,
+ * :itemId 'none' for lines without an item): the same line figures per customer or supplier.
  * Sales by item also give each item's cost of goods delivered in the period (stock issued, less
  * customers' returns, at the cost the stock records booked) and so the gross margin. Cost follows
  * the delivery date and sales the invoice date, so goods delivered in one period and invoiced in
@@ -30,6 +32,17 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Params = z.object({ entityId: z.guid() });
 const Query = z.object({ from: day, to: day });
+const ItemParams = z.object({ entityId: z.guid(), itemId: z.union([z.guid(), z.literal('none')]) });
+const ItemPartyRowSchema = z.object({
+  partyId: z.guid(), code: z.string(), name: z.string(), nameAr: z.string().nullable(),
+  invoices: z.number().int(), quantity: z.string(), invoiced: z.string(), creditedQuantity: z.string(), credited: z.string(), net: z.string(), previousNet: z.string(),
+});
+const ItemPartiesReplySchema = z.object({
+  from: z.string(), to: z.string(), previousFrom: z.string(), previousTo: z.string(), currency: z.string().nullable(),
+  item: z.object({ id: z.guid(), code: z.string(), name: z.string(), nameAr: z.string().nullable() }).nullable(),
+  rows: z.array(ItemPartyRowSchema),
+  totals: z.object({ quantity: z.string(), invoiced: z.string(), credited: z.string(), net: z.string(), previousNet: z.string() }),
+});
 const RowSchema = z.object({
   partyId: z.guid(), code: z.string(), name: z.string(), nameAr: z.string().nullable(),
   invoices: z.number().int(), invoiced: z.string(), credits: z.number().int(), credited: z.string(), net: z.string(), tax: z.string(),
@@ -210,6 +223,67 @@ export async function partySalesRoutes(app: FastifyInstance) {
           invoiced: sum((r) => r.invoiced), credited: sum((r) => r.credited), net: sum((r) => r.net), previousNet: sum((r) => r.previousNet),
           cost: s.cost ? sum((r) => r.cost ?? '0') : null, previousCost: s.cost ? sum((r) => r.previousCost ?? '0') : null,
         },
+      };
+    });
+
+    fastify.get(`/entities/:entityId/${path}/${s.route}-by-item/:itemId`, {
+      schema: {
+        params: ItemParams, querystring: Query, response: { 200: ItemPartiesReplySchema, 400: RefusalSchema, 404: RefusalSchema },
+        tags: [s.tag], security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requireEntityContext, requirePermission(s.read)],
+    }, async (request, reply) => {
+      const { entityId, itemId } = request.params;
+      const { from, to } = request.query;
+      const problem = periodProblem(from, to);
+      if (problem) return reply.code(400).send(problem);
+      const item = itemId === 'none' ? null : (await fastify.pg.query(
+        'SELECT id, code, name, name_ar FROM item WHERE id = $1 AND legal_entity_id = $2', [itemId, entityId]
+      )).rows[0] as { id: string; code: string; name: string; name_ar: string | null } | undefined;
+      if (item === undefined) return reply.code(404).send(refusal('item_not_found', 'Item not found'));
+      const before = previousPeriod(from, to);
+      // $6: the item, or NULL for lines naming none.
+      const rows = (await fastify.pg.query(
+        `WITH lines AS (
+           SELECT i.${s.partyColumn} AS party_id, i.id AS doc_id, i.invoice_date AS day, 1 AS invoice, l.quantity,
+                  ROUND((l.line_total - l.tax_amount) * COALESCE(i.exchange_rate, 1), 4) AS amount
+             FROM ${s.invoice}_line l JOIN ${s.invoice} i ON i.id = l.invoice_id
+            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date BETWEEN $4::date AND $3::date
+              AND l.item_id IS NOT DISTINCT FROM $6::uuid
+           UNION ALL
+           SELECT c.${s.partyColumn}, c.id, c.credit_date, 0, l.quantity,
+                  -ROUND((l.line_total - l.tax_amount) * COALESCE(c.exchange_rate, 1), 4)
+             FROM ${s.credit}_line l JOIN ${s.credit} c ON c.id = l.credit_note_id
+            WHERE c.legal_entity_id = $1 AND c.status = 'POSTED' ${s.notWriteOff} AND c.credit_date BETWEEN $4::date AND $3::date
+              AND l.item_id IS NOT DISTINCT FROM $6::uuid
+         )
+         SELECT p.id AS party_id, p.code, p.name, p.name_ar,
+                COUNT(DISTINCT x.doc_id) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date)::int AS invoices,
+                COALESCE(SUM(x.quantity) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date), 0)::text AS quantity,
+                COALESCE(SUM(x.amount) FILTER (WHERE x.invoice = 1 AND x.day >= $2::date), 0)::text AS invoiced,
+                COALESCE(SUM(x.quantity) FILTER (WHERE x.invoice = 0 AND x.day >= $2::date), 0)::text AS credited_quantity,
+                COALESCE(-SUM(x.amount) FILTER (WHERE x.invoice = 0 AND x.day >= $2::date), 0)::text AS credited,
+                COALESCE(SUM(x.amount) FILTER (WHERE x.day >= $2::date), 0)::text AS net,
+                COALESCE(SUM(x.amount) FILTER (WHERE x.day <= $5::date), 0)::text AS previous_net
+           FROM lines x JOIN ${s.party} p ON p.id = x.party_id
+          GROUP BY p.id, p.code, p.name, p.name_ar`,
+        [entityId, from, to, before.from, before.to, item?.id ?? null]
+      )).rows as Array<{
+        party_id: string; code: string; name: string; name_ar: string | null; invoices: number; quantity: string; invoiced: string;
+        credited_quantity: string; credited: string; net: string; previous_net: string;
+      }>;
+      const list = rows
+        .map((r) => ({
+          partyId: r.party_id, code: r.code, name: r.name, nameAr: r.name_ar, invoices: r.invoices, quantity: money(r.quantity), invoiced: money(r.invoiced),
+          creditedQuantity: money(r.credited_quantity), credited: money(r.credited), net: money(r.net), previousNet: money(r.previous_net),
+        }))
+        .sort((a, b) => Money.cmp(b.net, a.net) || Money.cmp(b.previousNet, a.previousNet) || a.code.localeCompare(b.code));
+      const sum = (pick: (r: (typeof list)[number]) => string) => Money.toString(Money.sum(list.map(pick)));
+      return {
+        from, to, previousFrom: before.from, previousTo: before.to, currency: await baseCurrency(fastify.pg, entityId),
+        item: item ? { id: item.id, code: item.code, name: item.name, nameAr: item.name_ar } : null,
+        rows: list,
+        totals: { quantity: sum((r) => r.quantity), invoiced: sum((r) => r.invoiced), credited: sum((r) => r.credited), net: sum((r) => r.net), previousNet: sum((r) => r.previousNet) },
       };
     });
   }

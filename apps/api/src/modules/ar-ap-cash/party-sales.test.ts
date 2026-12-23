@@ -185,5 +185,17 @@ describe.skipIf(!integrationEnabled)('sales by customer, purchases by supplier',
     const bought = (await call(app, 'GET', `/entities/${T.entityId}/suppliers/purchases-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).body;
     expect([bought.rows, bought.totals.cost]).toEqual([[], null]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item?from=2026-10-10&to=2026-10-19`, { token: buyer })).status).toBe(403);
+
+    // One item by customer; lines without an item likewise; an item of no one's 404.
+    const one = await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item/${jar}?from=2026-10-10&to=2026-10-19`, { token: approver });
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(one.body.item).toEqual({ id: jar, code: 'PS-JAR', name: 'PS-JAR', nameAr: 'صنف' });
+    expect(one.body.rows).toEqual([{ partyId: customerId, code: 'PS-C', name: 'Cedar Foods', nameAr: 'أرز للأغذية', invoices: 2, quantity: '4.0000', invoiced: '70.0000',
+      creditedQuantity: '1.0000', credited: '10.0000', net: '60.0000', previousNet: '7.0000' }]);
+    expect(one.body.totals).toEqual({ quantity: '4.0000', invoiced: '70.0000', credited: '10.0000', net: '60.0000', previousNet: '7.0000' });
+    const none = (await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item/none?from=2026-10-10&to=2026-10-19`, { token: approver })).body;
+    expect([none.item, none.rows.map((r: { net: string }) => r.net)]).toEqual([null, ['5.0000']]);
+    const missing = await call(app, 'GET', `/entities/${T.entityId}/customers/sales-by-item/${randomUUID()}?from=2026-10-10&to=2026-10-19`, { token: approver });
+    expect([missing.status, missing.body.code]).toEqual([404, 'item_not_found']);
   });
 });

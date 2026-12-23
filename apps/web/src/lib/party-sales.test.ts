@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { changeText, getItemSales, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
+import { changeText, getItemParties, getItemSales, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from './party-sales';
 
 const report: PartySales = {
   from: '2026-12-01', to: '2026-12-31', previousFrom: '2026-10-31', previousTo: '2026-11-30', currency: 'USD',
@@ -52,6 +52,16 @@ describe('sales and purchases by item', () => {
       'Code,Item,Invoices,Quantity,Invoiced,Qty credited,Credited,Net,Cost,Margin,Margin %,Before',
       'JAR,Jar,2,4.0000,70.0000,1.0000,10.0000,60.0000,18.0000,42.0000,70%,7.0000',
       ',Total,,,75.0000,,10.0000,65.0000,18.0000,47.0000,72%,7.0000',
+    ]);
+  });
+
+  it('asks for one item by party, or the lines without one', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ rows: [] }), { status: 200 }));
+    await getItemParties('tok', 'e1', 'ar', 'i1', '2026-10-10', '2026-10-19', fetcher as unknown as typeof fetch);
+    await getItemParties('tok', 'e1', 'ap', null, '2026-10-10', '2026-10-19', fetcher as unknown as typeof fetch);
+    expect((fetcher.mock.calls as unknown as Array<[string]>).map((c) => c[0])).toEqual([
+      '/api/v1/entities/e1/customers/sales-by-item/i1?from=2026-10-10&to=2026-10-19',
+      '/api/v1/entities/e1/suppliers/purchases-by-item/none?from=2026-10-10&to=2026-10-19',
     ]);
   });
 

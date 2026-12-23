@@ -12,7 +12,7 @@ import { errorText } from '../lib/api-error';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
 import type { Kind } from '../lib/ar-ap';
 import { saveText } from '../lib/audit';
-import { changeText, getItemSales, hasCost, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
+import { changeText, getItemParties, getItemSales, type ItemParties, hasCost, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 
@@ -31,6 +31,21 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   const [view, setView] = useState<'party' | 'item'>('party');
   const [report, setReport] = useState<PartySales | null>(null);
   const [byItem, setByItem] = useState<ItemSales | null>(null);
+  // One item opened from the by-item table: who bought it (customers) or who it was bought from (suppliers).
+  const [opened, setOpened] = useState<{ itemId: string | null; label: string } | null>(null);
+  const [parties, setParties] = useState<ItemParties | null>(null);
+  const [partiesError, setPartiesError] = useState('');
+  useEffect(() => {
+    setParties(null);
+    setPartiesError('');
+    if (!opened || !byItem || !token || !entityId) return;
+    let current = true;
+    getItemParties(token, entityId, kind, opened.itemId, byItem.from, byItem.to).then(
+      (p) => { if (current) setParties(p); },
+      (e) => { if (current) setPartiesError(errorText(e, t, t(kind === 'ar' ? 'psales.ar.failed' : 'psales.ap.failed'))); },
+    );
+    return () => { current = false; };
+  }, [opened, byItem, token, entityId, kind, t]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -39,6 +54,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
     setBusy(true);
     setError('');
     try {
+      setOpened(null);
       if (by === 'item') { setByItem(await getItemSales(token, entityId, kind, start, end)); setReport(null); }
       else { setReport(await getPartySales(token, entityId, kind, start, end)); setByItem(null); }
     } catch (e) {
@@ -156,7 +172,18 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                   <tbody>
                     {byItem.rows.map((r) => (
                       <tr key={r.itemId ?? 'none'}>
-                        <td>{r.itemId === null ? <span className="muted">{t('psales.noItem')}</span> : <><span className="account-code">{r.code}</span> {locale === 'ar' && r.nameAr ? r.nameAr : r.name}</>}</td>
+                        <td>
+                          {(() => {
+                            const label = r.itemId === null ? t('psales.noItem') : `${r.code} ${(locale === 'ar' && r.nameAr ? r.nameAr : r.name) ?? ''}`;
+                            const open = opened?.itemId === r.itemId;
+                            return (
+                              <button type="button" className="link-button" aria-expanded={open} disabled={r.invoices === 0 && isZero(r.credited)}
+                                onClick={() => setOpened(open ? null : { itemId: r.itemId, label })}>
+                                {r.itemId === null ? <span className="muted">{label}</span> : <><span className="account-code">{r.code}</span> {locale === 'ar' && r.nameAr ? r.nameAr : r.name}</>}
+                              </button>
+                            );
+                          })()}
+                        </td>
                         <td className="number">{r.invoices}</td>
                         <td className="number">{formatAmount(r.quantity, 4)}</td>
                         <td className="number">{formatAmount(r.invoiced)}</td>
@@ -186,6 +213,43 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                   </tfoot>
                 </table>
               </div>
+            )}
+            {opened && (
+              <section style={{ marginTop: 20 }} aria-labelledby="psales-item-heading">
+                <h3 id="psales-item-heading">{t(`psales.${kind}.itemParties`, { item: opened.label })}</h3>
+                {partiesError && <p className="error" role="alert">{partiesError}</p>}
+                {!parties && !partiesError && <p className="muted" role="status">{t('print.loading')}</p>}
+                {parties && (parties.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t(`inv.${kind}.party`)}</th>
+                          <th className="number">{t('psales.invoices')}</th><th className="number">{t('psales.quantity')}</th><th className="number">{t('psales.invoiced')}</th>
+                          <th className="number">{t('psales.credited')}</th><th className="number">{t(`psales.${kind}.net`)}</th><th className="number">{t('psales.share')}</th>
+                          <th className="number">{t('psales.previous')}</th><th className="number">{t('psales.change')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {parties.rows.map((p) => (
+                          <tr key={p.partyId}>
+                            <td><span className="account-code">{p.code}</span> <Link href={statementHref(kind, p.partyId, { from: parties.from, to: parties.to })}>{name(p)}</Link></td>
+                            <td className="number">{p.invoices}</td>
+                            <td className="number">{formatAmount(p.quantity, 4)}</td>
+                            <td className="number">{formatAmount(p.invoiced)}</td>
+                            <td className="number">{isZero(p.credited) ? <span className="muted">—</span> : formatAmount(p.credited)}</td>
+                            <td className="number"><strong>{formatAmount(p.net)}</strong></td>
+                            <td className="number">{shareText(p.net, parties.totals.net) ?? '—'}</td>
+                            <td className="number">{formatAmount(p.previousNet)}</td>
+                            <td className="number">{change(p.net, p.previousNet)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+                <button type="button" className="button secondary small" onClick={() => setOpened(null)}>{t('inv.close')}</button>
+              </section>
             )}
             {byItem.rows.length > 0 && <p className="muted">{t('psales.itemNote')}{costed ? ` ${t('psales.costNote')}` : ''}</p>}
           </section>
