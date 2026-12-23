@@ -238,4 +238,18 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     await expect(data.owner.query('UPDATE employee_advance SET instalment = 0 WHERE id = $1', [draft.body.id])).rejects.toThrow(/employee_advance_instalment_range/);
     await call(app, 'POST', path(`employee-advances/${draft.body.id}/cancel`), { token: alice, body: { expectedVersion: 2 } });
   });
+  it('lists what is outstanding with an employee before they leave', async () => {
+    const clearance = (id: string) => call(app, 'GET', path(`payroll-employees/${id}/clearance`), { token: alice });
+    // Karim's claim is approved and not paid back: owed to him.
+    const karimNow = (await clearance(karim)).body;
+    expect(karimNow).toMatchObject({ assets: [], advances: [], balance: { owes: '0.0000', owed: '10.0000' }, clear: false });
+    expect(karimNow.claims).toEqual([expect.objectContaining({ status: 'APPROVED', amount: '10.0000' })]);
+    // Rana's advances are used up or handed back, her claims paid: nothing left.
+    expect((await clearance(rana)).body).toMatchObject({ assets: [], advances: [], claims: [], clear: true });
+    // An advance waiting for approval is outstanding too.
+    const draft = (await call(app, 'POST', path('employee-advances'), { token: alice, body: advance() })).body;
+    expect((await clearance(rana)).body).toMatchObject({ advances: [{ number: draft.number, status: 'DRAFT', open: '300.0000' }], clear: false });
+    await call(app, 'POST', path(`employee-advances/${draft.id}/cancel`), { token: alice, body: { expectedVersion: 1 } });
+    expect((await clearance(randomUUID())).status).toBe(404);
+  });
 });

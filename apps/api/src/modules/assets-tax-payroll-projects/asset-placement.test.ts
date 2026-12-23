@@ -100,6 +100,8 @@ describe.skipIf(!integrationEnabled)('fixed asset placement', () => {
     const listed = (await call(app, 'GET', `/entities/${T.entityId}/assets`, { token: clerk })).body.assets;
     expect(listed.find((a: { id: string }) => a.id === placed).placement).toMatchObject({ branch: { name: 'Beirut' }, custodian: { name: 'Rana Haddad' } });
     expect(listed.find((a: { id: string }) => a.id === assets.loose).placement).toBeNull();
+    const held = (await call(app, 'GET', `/entities/${T.entityId}/payroll-employees/${dim.rana}/clearance`, { token })).body;
+    expect(held).toMatchObject({ assets: [{ id: placed, number: 'FA-1', since: '2026-11-01' }], clear: false });
   });
 
   it('charges depreciation to where each asset is on the run date, and no move goes back before it', async () => {

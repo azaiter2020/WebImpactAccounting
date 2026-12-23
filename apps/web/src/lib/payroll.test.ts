@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   blankEmployee, blankPayrollAccounts, blankRun, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
-  instalmentRecoveries, lineToPay, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, type Employee, type PayrollReconciliation, type RunForm,
+  instalmentRecoveries, lineToPay, loadClearance, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, type Employee, type PayrollReconciliation, type RunForm,
 } from './payroll';
 
 const employee = (over: Partial<Employee>): Employee => ({
@@ -122,5 +122,14 @@ describe('advances recovered through payroll', () => {
     expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
       '/api/v1/entities/ent/payroll-runs/r1/advance-recoveries', 'PUT', { recoveries: [{ employeeId: 'e1', advanceId: 'a1', amount: '250' }] },
     ]);
+  });
+});
+
+describe('what is outstanding with an employee', () => {
+  it('reads it from the employee', async () => {
+    const body = { assets: [], advances: [], claims: [], balance: { owes: '0.0000', owed: '0.0000' }, clear: true };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+    expect(await loadClearance('tok', 'ent', 'e 1', fetcher as unknown as typeof fetch)).toEqual(body);
+    expect((fetcher.mock.calls as unknown as Array<[string]>)[0]![0]).toBe('/api/v1/entities/ent/payroll-employees/e%201/clearance');
   });
 });

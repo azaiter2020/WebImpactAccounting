@@ -11,6 +11,7 @@ import {
   type ElementForm, type EmployeeDetail, type PayElement, type Remittances,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
+import { EmployeeClearancePanel } from './EmployeeClearance';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 
@@ -231,6 +232,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         {employee.bank_account_ref && (<><dt>{t('pe.bank')}</dt><dd>{employee.bank_account_ref}</dd></>)}
       </dl>
       {problem && <p className="error" role="alert">{problem}</p>}
+      {!active && <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version={employee.contract_end_date ?? ''} />}
       {canManage && active && !details && !ending && (
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => setDetails({
@@ -276,6 +278,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
           <div className="field"><label htmlFor="pe-end-date">{t('pe.end')}</label><input id="pe-end-date" type="date" value={ending.endDate} onChange={(e) => setEnding({ ...ending, endDate: e.target.value })} /></div>
           <div className="field"><label htmlFor="pe-end-reason">{t('pe.reason')}</label><input id="pe-end-reason" maxLength={500} value={ending.reason} onChange={(e) => setEnding({ ...ending, reason: e.target.value })} autoFocus /></div>
           <p className="muted full-line">{t('pe.endNote')}</p>
+          <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version="ending" />
           <div className="actions">
             <button className="button danger" type="submit" disabled={busy}>{t('pe.endContract')}</button>
             <button className="button secondary" type="button" onClick={() => setEnding(null)}>{t('p4.cancel')}</button>

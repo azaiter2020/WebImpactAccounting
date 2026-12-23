@@ -1,0 +1,49 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { formatAmount, isZeroAmount } from '../lib/amounts';
+import { errorText } from '../lib/api-error';
+import { loadClearance, type EmployeeClearance } from '../lib/payroll';
+import { useLocale } from './LocaleProvider';
+
+/**
+ * What is still outstanding with an employee: assets they hold, advances and expense claims not
+ * finished, and their ledger balance. Shown when a contract is ended (it does not stop it) and after.
+ */
+export function EmployeeClearancePanel({ token, entityId, employeeId, version }: { token: string | null; entityId: string; employeeId: string; version: string }) {
+  const { t } = useLocale();
+  const [data, setData] = useState<EmployeeClearance | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    loadClearance(token, entityId, employeeId).then(
+      (c) => { if (current) { setData(c); setError(''); } },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('clr.loadFailed'))); },
+    );
+    return () => { current = false; };
+  }, [token, entityId, employeeId, version, t]);
+
+  if (error) return <p className="error full-line" role="alert">{error}</p>;
+  if (!data) return <p className="muted full-line" role="status">{t('pr.loading')}</p>;
+  if (data.clear) return <p className="muted full-line" role="status">{t('clr.clear')}</p>;
+  const status = (s: string) => t(`clr.status.${s}` as 'clr.status.DRAFT');
+  return (
+    <div className="full-line" role="region" aria-label={t('clr.title')}>
+      <h3>{t('clr.title')}</h3>
+      <p className="muted">{t('clr.intro')}</p>
+      <ul className="clearance-list">
+        {data.assets.map((a) => (
+          <li key={a.id}>{t('clr.asset', { number: a.number, name: a.name, date: a.since })}</li>
+        ))}
+        {data.advances.map((a) => (
+          <li key={a.id}><a href={`/ap/employee-advances?id=${encodeURIComponent(a.id)}`}>{a.number}</a> {t('clr.advance', { status: status(a.status), open: formatAmount(a.open) })}</li>
+        ))}
+        {data.claims.map((c) => (
+          <li key={c.id}><a href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</a> {t('clr.claim', { status: status(c.status), amount: formatAmount(c.amount) })}</li>
+        ))}
+        {!isZeroAmount(data.balance.owes) && <li>{t('clr.owes', { amount: formatAmount(data.balance.owes) })}</li>}
+        {!isZeroAmount(data.balance.owed) && <li>{t('clr.owed', { amount: formatAmount(data.balance.owed) })}</li>}
+      </ul>
+    </div>
+  );
+}

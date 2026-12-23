@@ -482,3 +482,19 @@ export const listRemittances = (token: string | null, entityId: string, fetcher:
   send<Remittances>(token, `${base(entityId)}/payroll-remittances`, 'GET', undefined, 'Unable to load the payments to the authorities', fetcher);
 export const createRemittance = (token: string | null, entityId: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
   send<Remittance>(token, `${base(entityId)}/payroll-remittances`, 'POST', body, 'Unable to record the payment', fetcher);
+
+/** What is still outstanding with an employee before they leave (GET …/payroll-employees/:id/clearance). */
+export type EmployeeClearance = {
+  assets: Array<{ id: string; number: string; name: string; since: string }>;
+  advances: Array<{ id: string; number: string; status: string; amount: string; open: string }>;
+  claims: Array<{ id: string; number: string; status: string; amount: string }>;
+  /** From the ledger: what they owe the company, and what it owes them. */
+  balance: { owes: string; owed: string };
+  clear: boolean;
+};
+
+export async function loadClearance(token: string | null, entityId: string, employeeId: string, fetcher: Fetch = fetch): Promise<EmployeeClearance> {
+  const response = await fetcher(`${base(entityId)}/payroll-employees/${encodeURIComponent(employeeId)}/clearance`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load what is outstanding');
+  return response.json();
+}
