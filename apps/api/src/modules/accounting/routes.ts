@@ -23,6 +23,7 @@ import { statementLayoutRoutes } from './statement-layout-routes.js';
 import { statementRunRoutes } from './statement-run-routes.js';
 import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
 import { recurringJournalRoutes } from './recurring-journal-routes.js';
+import { amortizationRoutes } from './amortization.js';
 import { journalImportRoutes } from './journal-import-routes.js';
 import { coaTransferRoutes } from './coa-transfer-routes.js';
 import { generalLedgerRoutes } from './general-ledger-routes.js';
@@ -2017,6 +2018,7 @@ export async function accountingRoutes(app: FastifyInstance) {
   await statementRunRoutes(fastify);
   await fxRevaluationRoutes(fastify);
   await recurringJournalRoutes(fastify);
+  await amortizationRoutes(fastify);
   await journalImportRoutes(fastify);
   await accountRoutes(fastify);
   await coaTransferRoutes(fastify);
