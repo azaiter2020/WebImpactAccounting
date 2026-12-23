@@ -68,6 +68,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/ap/recurring': ['ap.invoice.read'],
   '/ap/payment-runs': ['ap.payment.create', 'ap.payment.release', 'ap.invoice.read'],
   '/ap/orders': ['purchase.order.read'],
+  '/ap/orders/print': ['purchase.order.read'],
   '/ap/requisitions': ['purchase.requisition.read'],
   '/cash': ['accounting.reconcile'],
   '/cash/bank': ['accounting.reconcile'],

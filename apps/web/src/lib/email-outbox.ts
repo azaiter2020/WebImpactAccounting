@@ -46,6 +46,7 @@ export const KIND_LABEL: Record<string, MessageKey> = {
   customer_invoice: 'outbox.kind.customer_invoice',
   customer_receipt: 'outbox.kind.customer_receipt',
   customer_quotation: 'outbox.kind.customer_quotation',
+  supplier_purchase_order: 'outbox.kind.supplier_purchase_order',
   customer_statement: 'outbox.kind.customer_statement',
   payment_reminder: 'outbox.kind.payment_reminder',
   payment_advice: 'outbox.kind.payment_advice',

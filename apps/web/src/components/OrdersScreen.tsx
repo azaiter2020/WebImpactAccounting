@@ -22,6 +22,7 @@ import {
   type Order, type OrderDetail, type OrderForm, type OrderItem,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
+import { purchaseOrderPrintHref } from '../lib/purchase-order-print';
 import { listEntities } from '../lib/session';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `ord-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -60,6 +61,9 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
     listCurrencies(token).then(keep(setCurrencies), () => {});
     listOrders(token, entityId, kind).then(keep(setOrders), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOrders'))); });
+    // An order named in the address (from its printout or a requisition) opens on load.
+    const id = new URL(globalThis.location.href).searchParams.get('id');
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) getOrder(token, entityId, kind, id).then(keep(setSelected), () => { /* Then the list shows. */ });
     return () => { current = false; };
   }, [token, entityId, kind, tr]);
 
@@ -220,6 +224,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
             <div className="topbar">
               <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
               <div className="actions">
+                {kind === 'ap' && <Link className="button secondary" href={purchaseOrderPrintHref(selected.id)}>{tr('poprint.link')}</Link>}
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>

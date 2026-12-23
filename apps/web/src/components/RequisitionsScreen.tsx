@@ -300,7 +300,7 @@ export function RequisitionsScreen() {
               <dt>{tr('inv.status')}</dt><dd>{badge(selected.status)}</dd>
               {selected.decided_by && <><dt>{tr(selected.status === 'REJECTED' ? 'preq.rejectedBy' : 'preq.approvedBy')}</dt><dd>{selected.decided_by}</dd></>}
               {selected.decision_note && <><dt>{tr('preq.decisionNote')}</dt><dd>{selected.decision_note}</dd></>}
-              {selected.purchase_order_number && <><dt>{tr('preq.order')}</dt><dd><Link href="/ap/orders">{selected.purchase_order_number}</Link></dd></>}
+              {selected.purchase_order_number && <><dt>{tr('preq.order')}</dt><dd><Link href={selected.purchase_order_id ? `/ap/orders?id=${encodeURIComponent(selected.purchase_order_id)}` : '/ap/orders'}>{selected.purchase_order_number}</Link></dd></>}
               {selected.purpose && <><dt>{tr('preq.purpose')}</dt><dd>{selected.purpose}</dd></>}
             </dl>
             <div className="table-wrap">
