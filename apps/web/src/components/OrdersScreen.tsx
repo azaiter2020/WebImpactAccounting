@@ -4,6 +4,7 @@ import { ClipboardList, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { OrderBookPanel } from './OrderBookPanel';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
 import { useLocale } from './LocaleProvider';
@@ -19,7 +20,7 @@ import { listParties, type Kind, type Party } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import {
-  createOrder, endAction, endOrder, getOrder, leftToInvoice, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
+  createOrder, endAction, endOrder, getOrder, leftToInvoice, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, setDeliveryDate,
   type Order, type OrderDetail, type OrderForm, type OrderItem,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
@@ -51,6 +52,8 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const [selected, setSelected] = useState<OrderDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [showBook, setShowBook] = useState(false);
+  const [dateEdit, setDateEdit] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -71,6 +74,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   }, [token, entityId, kind, tr]);
 
   async function open(id: string) {
+    setDateEdit(null);
     setError('');
     setConfirmEnd(false);
     try {
@@ -112,6 +116,23 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     setSelected(null);
     setError('');
     setNotice('');
+  }
+
+  async function saveDeliveryDate(order: OrderDetail, date: string) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await setDeliveryDate(token, entityId, kind, order.id, date || null);
+      setSelected({ ...order, delivery_date: saved.delivery_date });
+      setDateEdit(null);
+      setNotice(tr('ord.deliveryDateSaved', { number: order.order_number }));
+      setOrders(await listOrders(token, entityId, kind));
+    } catch (e) {
+      setError(errorText(e, tr, tr('fail.changeDeliveryDate')));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -182,6 +203,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
           actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/invoices' : '/ap/invoices'}>{tr(`ord.${kind}.invoices`)}</Link>
+            <button className="button secondary" type="button" aria-pressed={showBook} disabled={!entityId} onClick={() => setShowBook(!showBook)}>{tr(`obook.${kind}.open`)}</button>
             {newButton}
           </>} />
 
@@ -209,6 +231,12 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               <div className="field">
                 <label htmlFor="ord-date">{tr('ord.date')}</label>
                 <input id="ord-date" type="date" required value={form.orderDate} onChange={(e) => edit({ orderDate: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="ord-delivery">{tr('ord.deliveryDate')}</label>
+                <input id="ord-delivery" type="date" min={form.orderDate || undefined} value={form.deliveryDate ?? ''} aria-describedby="ord-delivery-help"
+                  onChange={(e) => edit({ deliveryDate: e.target.value })} />
+                <span id="ord-delivery-help" className="muted">{tr(`ord.${kind}.deliveryHelp`)}</span>
               </div>
               <div className="field">
                 <label htmlFor="ord-currency">{tr('inv.currency')}</label>
@@ -244,6 +272,23 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
             <dl className="facts">
               <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.party_name}</dd>
               <dt>{tr('ord.date')}</dt><dd>{selected.order_date}</dd>
+              <dt>{tr('ord.deliveryDate')}</dt>
+              <dd>
+                {dateEdit !== null ? (
+                  <span className="inline-form">
+                    <input type="date" aria-label={tr('ord.deliveryDate')} min={selected.order_date} value={dateEdit} onChange={(e) => setDateEdit(e.target.value)} />
+                    <button className="button secondary" type="button" disabled={busy} onClick={() => void saveDeliveryDate(selected, dateEdit)}>{tr('ord.saveDeliveryDate')}</button>
+                    <button className="button secondary" type="button" onClick={() => setDateEdit(null)}>{tr('inv.cancel')}</button>
+                  </span>
+                ) : (
+                  <>
+                    {selected.delivery_date ?? <span className="muted">{tr('ord.noDeliveryDate')}</span>}
+                    {canCreate && selected.status === 'DRAFT' && (
+                      <> <button className="link" type="button" onClick={() => setDateEdit(selected.delivery_date ?? '')}>{tr('ord.changeDeliveryDate')}</button></>
+                    )}
+                  </>
+                )}
+              </dd>
               <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(selected.subtotal)} {selected.currency}</dd>
               <dt>{tr('inv.tax')}</dt><dd>{formatAmount(selected.tax_amount)} {selected.currency}</dd>
               <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(selected.total_amount)} {selected.currency}</strong></dd>
@@ -304,6 +349,11 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
             )}
             <RecordHistory token={token} subjectType={kind === 'ar' ? 'sales_order' : 'purchase_order'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>
+        )}
+
+        {showBook && entityId && (
+          <OrderBookPanel kind={kind} token={token} entityId={entityId} today={localToday(new Date())}
+            onOpen={(id) => { void open(id); globalThis.scrollTo({ top: 0 }); }} onClose={() => setShowBook(false)} />
         )}
 
         <section className="panel">

@@ -47,6 +47,8 @@ export const OrderLineSchema = z.object({
 const orderFields = {
   orderNumber: z.string().trim().min(1).max(100),
   orderDate: dateSchema,
+  /** When the goods are expected (promised to the customer, or from the supplier); optional. */
+  deliveryDate: dateSchema.nullable().optional(),
   currency: z.string().length(3).transform((c) => c.toUpperCase()),
   lines: z.array(OrderLineSchema).min(1).max(500),
   idempotencyKey: z.string().min(1).max(255),
@@ -118,6 +120,10 @@ export async function orderRoutes(fastify: FastifyInstance) {
     /** The order's totals, or why it cannot be taken: what create and edit both check before writing. */
     async function checkOrder(request: FastifyRequest, entityId: string, body: Body) {
       const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
+      if (body.deliveryDate && body.deliveryDate < body.orderDate) {
+        return { refused: new Refusal(400, refusal('order_delivery_before_order', `The delivery date ${body.deliveryDate} is before the order date ${body.orderDate}`,
+          { date: body.deliveryDate, orderDate: body.orderDate })) };
+      }
       // A purchase order line has nowhere to keep a discount: the price is the net price.
       const discounted = body.lines.findIndex((l) => Money.isPositive(l.discountAmount));
       if (!k.hasDiscount && discounted >= 0) {
@@ -186,9 +192,9 @@ export async function orderRoutes(fastify: FastifyInstance) {
           }
           await client.query(
             `UPDATE ${k.table} SET ${k.partyColumn} = $2, order_number = $3, order_date = $4, currency = $5,
-               subtotal = $6, tax_amount = $7, total_amount = $8, updated_at = now() WHERE id = $1`,
+               subtotal = $6, tax_amount = $7, total_amount = $8, delivery_date = $9, updated_at = now() WHERE id = $1`,
             [orderId, checked.partyId, body.orderNumber, body.orderDate, body.currency,
-              Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total)]
+              Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.deliveryDate ?? null]
           );
           await client.query(`DELETE FROM ${k.lineTable} WHERE order_id = $1`, [orderId]);
           await insertLines(client, orderId, body, checked.lineAmounts);
@@ -220,11 +226,11 @@ export async function orderRoutes(fastify: FastifyInstance) {
           if (existing.rows.length > 0) return existing.rows[0];
           const header = await client.query(
             `INSERT INTO ${k.table} (tenant_id, legal_entity_id, ${k.partyColumn}, order_number, order_date,
-               currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11)
+               currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by, delivery_date)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11,$12)
              RETURNING id, order_number, status`,
             [tenantId, entityId, partyId, body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal),
-              Money.toString(taxAmount), Money.toString(total), body.idempotencyKey, request.tenantContext!.userId]
+              Money.toString(taxAmount), Money.toString(total), body.idempotencyKey, request.tenantContext!.userId, body.deliveryDate ?? null]
           );
           await insertLines(client, header.rows[0].id, body, lineAmounts);
           return header.rows[0];
@@ -237,13 +243,34 @@ export async function orderRoutes(fastify: FastifyInstance) {
       }
     });
 
+    // Change when the goods are expected on an open order (null: no date), even once some have moved.
+    fastify.post(`/entities/:entityId/${k.path}/:orderId/delivery-date`, {
+      preHandler: [requireEntityContext, requirePermission(k.create)],
+    }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
+      const { deliveryDate } = parseRequest(z.object({ deliveryDate: dateSchema.nullable() }), request.body);
+      const order = (await fastify.pg.query(`SELECT order_number, order_date::text AS order_date, status FROM ${k.table} WHERE id = $1 AND legal_entity_id = $2`,
+        [orderId, entityId])).rows[0] as { order_number: string; order_date: string; status: string } | undefined;
+      if (!order) return reply.code(404).send(refusal('order_not_found', 'Order not found'));
+      if (order.status !== 'DRAFT') {
+        return reply.code(409).send(refusal('order_not_open', `Order ${order.order_number} is ${order.status.toLowerCase()} already`,
+          { number: order.order_number, status: order.status }));
+      }
+      if (deliveryDate && deliveryDate < order.order_date) {
+        return reply.code(400).send(refusal('order_delivery_before_order', `The delivery date ${deliveryDate} is before the order date ${order.order_date}`,
+          { date: deliveryDate, orderDate: order.order_date }));
+      }
+      await fastify.pg.query(`UPDATE ${k.table} SET delivery_date = $2, updated_at = now() WHERE id = $1`, [orderId, deliveryDate]);
+      return { id: orderId, delivery_date: deliveryDate };
+    });
+
     // The company's orders, newest first.
     fastify.get(`/entities/:entityId/${k.path}`, {
       preHandler: [requireEntityContext, requirePermission(k.read)],
     }, async (request: FastifyRequest) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
       const result = await fastify.pg.query(
-        `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.currency, o.subtotal, o.tax_amount, o.total_amount, o.status,
+        `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.delivery_date::text AS delivery_date, o.currency, o.subtotal, o.tax_amount, o.total_amount, o.status,
                 o.${k.partyColumn} AS party_id, p.name AS party_name
            FROM ${k.table} o JOIN ${k.party} p ON p.id = o.${k.partyColumn}
           WHERE o.legal_entity_id = $1
@@ -260,7 +287,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
       const header = await fastify.pg.query(
-        `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.currency, o.subtotal, o.tax_amount, o.total_amount, o.status,
+        `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.delivery_date::text AS delivery_date, o.currency, o.subtotal, o.tax_amount, o.total_amount, o.status,
                 o.${k.partyColumn} AS party_id, p.name AS party_name
            FROM ${k.table} o JOIN ${k.party} p ON p.id = o.${k.partyColumn}
           WHERE o.id = $1 AND o.legal_entity_id = $2`,

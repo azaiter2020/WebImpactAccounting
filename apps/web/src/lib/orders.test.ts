@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOrder, endAction, endOrder, getOrder, invoiceFromOrder, leftToInvoice, orderEditForm, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
+import { createOrder, endAction, endOrder, getOrder, invoiceFromOrder, leftToInvoice, listOpenLines, orderEditForm, setDeliveryDate, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
 import { invoiceRequest } from './ar-ap';
 
 const filled = (change: Partial<OrderForm> = {}): OrderForm => ({
@@ -52,7 +52,7 @@ describe('order form problems', () => {
 describe('order request', () => {
   it('names the customer and keeps the discount on a sales order', () => {
     expect(orderRequest(filled(), 'ar', 'k1')).toEqual({
-      customerId: 'p1', orderNumber: 'SO-1', orderDate: '2026-12-17', currency: 'USD', idempotencyKey: 'k1',
+      customerId: 'p1', orderNumber: 'SO-1', orderDate: '2026-12-17', deliveryDate: null, currency: 'USD', idempotencyKey: 'k1',
       lines: [{ itemId: 'i1', quantity: '3', unitPrice: '10.005', taxAmount: '2', discountAmount: '1.5' }],
     });
   });
@@ -116,7 +116,7 @@ describe('changing an order', () => {
       lines: [{ line_number: 1, item_id: 'i1', item_code: 'I', item_name: 'I', warehouse_id: null, quantity: '2.500000', unit_price: '10.0000',
         discount_amount: '0.0000', tax_amount: '1.2500', line_total: '0' }],
     });
-    expect(form).toEqual({ partyId: 'c1', orderNumber: 'SO-9', orderDate: '2026-12-05', currency: 'USD',
+    expect(form).toEqual({ partyId: 'c1', orderNumber: 'SO-9', orderDate: '2026-12-05', deliveryDate: '', currency: 'USD',
       lines: [{ itemId: 'i1', warehouseId: '', quantity: '2.5', unitPrice: '10', discountAmount: '', taxAmount: '1.25' }] });
     expect(orderRequest(form, 'ar', null)).not.toHaveProperty('idempotencyKey');
   });
@@ -160,5 +160,32 @@ describe('invoicing a sales order', () => {
   it('knows what is left to invoice', () => {
     expect(leftToInvoice(order([{ invoiced_quantity: '1.5' }]).lines[0]!)).toBe(BigInt(3_500_000));
     expect(leftToInvoice(order([{ invoiced_quantity: '9' }]).lines[0]!)).toBe(BigInt(0));
+  });
+});
+
+describe('delivery dates and the order book', () => {
+  const form: OrderForm = { partyId: 'c', orderNumber: 'SO-1', orderDate: '2026-12-10', deliveryDate: '', currency: 'USD',
+    lines: [{ itemId: 'i', warehouseId: '', quantity: '1', unitPrice: '5', discountAmount: '', taxAmount: '' }] };
+
+  it('sends the delivery date an order form has, null when left empty, none from forms without one', () => {
+    expect(orderRequest(form, 'ar', 'k').deliveryDate).toBeNull();
+    expect(orderRequest({ ...form, deliveryDate: '2026-12-20' }, 'ar', 'k').deliveryDate).toBe('2026-12-20');
+    const { deliveryDate: _, ...quotationLike } = form;
+    expect('deliveryDate' in orderRequest(quotationLike, 'ar', 'k')).toBe(false);
+  });
+
+  it('refuses a delivery date before the order date', () => {
+    expect(orderFormProblem({ ...form, deliveryDate: '2026-12-09' }, 'ar')).toBe('The delivery date 2026-12-09 is before the order date 2026-12-10.');
+    expect(orderFormProblem({ ...form, deliveryDate: '2026-12-10' }, 'ar')).toBeNull();
+  });
+
+  it('changes the date on an order and reads the open lines on a day', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ id: 'o', delivery_date: null }), { status: 200 }));
+    await setDeliveryDate('t', 'e', 'ap', 'o', null, fetcher as unknown as typeof fetch);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect([url, init.method, JSON.parse(init.body)]).toEqual(['/api/v1/entities/e/purchase-orders/o/delivery-date', 'POST', { deliveryDate: null }]);
+    const book = vi.fn(async () => new Response(JSON.stringify({ asOf: '2026-12-10', lines: [], truncated: false }), { status: 200 }));
+    expect((await listOpenLines('t', 'e', 'ar', '2026-12-10', book as unknown as typeof fetch)).lines).toEqual([]);
+    expect((book.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e/sales-orders/open-lines?asOf=2026-12-10');
   });
 });

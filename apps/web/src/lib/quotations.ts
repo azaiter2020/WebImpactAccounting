@@ -80,7 +80,9 @@ export function newQuotationForm(today: string, currency: string): QuotationForm
 }
 
 export function quotationEditForm(q: QuotationDetail): QuotationForm {
-  const order = orderEditForm({ ...q, order_number: q.quotation_number, order_date: q.quotation_date } as unknown as OrderDetail);
+  const order: OrderForm = orderEditForm({ ...q, order_number: q.quotation_number, order_date: q.quotation_date } as unknown as OrderDetail);
+  // A quotation has no delivery date of its own.
+  delete order.deliveryDate;
   return { ...order, validUntil: q.valid_until, note: q.note ?? '' };
 }
 

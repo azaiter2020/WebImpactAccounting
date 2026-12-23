@@ -17,6 +17,8 @@ export type Order = {
   id: string;
   order_number: string;
   order_date: string;
+  /** When the goods are expected; null when the order names no day. */
+  delivery_date?: string | null;
   currency: string;
   subtotal: string;
   tax_amount: string;
@@ -107,6 +109,7 @@ export function orderEditForm(order: OrderDetail): OrderForm {
     partyId: order.party_id,
     orderNumber: order.order_number,
     orderDate: order.order_date,
+    deliveryDate: order.delivery_date ?? '',
     currency: order.currency.trim(),
     lines: order.lines.map((l) => ({
       itemId: l.item_id,
@@ -204,12 +207,12 @@ export async function listOrderItems(token: string | null, entityId: string, fet
 // ---------- The form ----------
 
 export type OrderLineForm = { itemId: string; warehouseId: string; quantity: string; unitPrice: string; discountAmount: string; taxAmount: string };
-export type OrderForm = { partyId: string; orderNumber: string; orderDate: string; currency: string; lines: OrderLineForm[] };
+export type OrderForm = { partyId: string; orderNumber: string; orderDate: string; /** Orders only (quotations have none). */ deliveryDate?: string; currency: string; lines: OrderLineForm[] };
 
 export const emptyOrderLine = (): OrderLineForm => ({ itemId: '', warehouseId: '', quantity: '1', unitPrice: '', discountAmount: '', taxAmount: '' });
 
 export function newOrderForm(today: string, currency: string): OrderForm {
-  return { partyId: '', orderNumber: '', orderDate: today, currency, lines: [emptyOrderLine()] };
+  return { partyId: '', orderNumber: '', orderDate: today, deliveryDate: '', currency, lines: [emptyOrderLine()] };
 }
 
 const FACTOR = BigInt(10000);
@@ -239,6 +242,7 @@ export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = '
   if (!form.partyId) return T(`arap.${kind}.chooseParty`);
   if (!form.orderNumber.trim()) return T('ord.problem.number');
   if (!form.orderDate) return T('ord.problem.date');
+  if (form.deliveryDate && form.deliveryDate < form.orderDate) return T('err.order_delivery_before_order', { date: form.deliveryDate, orderDate: form.orderDate });
   if (!form.currency) return T('arap.currency');
   if (form.lines.length === 0) return T('arap.addLine');
   const totals = orderFormTotals(form);
@@ -265,6 +269,7 @@ export function orderRequest(form: OrderForm, kind: Kind, idempotencyKey: string
     ...(kind === 'ar' ? { customerId: form.partyId } : { supplierId: form.partyId }),
     orderNumber: form.orderNumber.trim(),
     orderDate: form.orderDate,
+    ...(form.deliveryDate !== undefined ? { deliveryDate: form.deliveryDate || null } : {}),
     currency: form.currency,
     ...(idempotencyKey !== null ? { idempotencyKey } : {}),
     lines: form.lines.map((l) => ({
@@ -276,4 +281,26 @@ export function orderRequest(form: OrderForm, kind: Kind, idempotencyKey: string
       ...(kind === 'ar' ? { discountAmount: number(l.discountAmount) } : {}),
     })),
   };
+}
+
+/** Change when the goods are expected on an open order (null: no date). */
+export async function setDeliveryDate(token: string | null, entityId: string, kind: Kind, id: string, deliveryDate: string | null, fetcher: Fetch = fetch): Promise<{ id: string; delivery_date: string | null }> {
+  const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}/delivery-date`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify({ deliveryDate }),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to change the delivery date');
+  return response.json();
+}
+
+/** An open order line with goods still to deliver ('ar') or receive ('ap'). available/covered: sales only. */
+export type OpenOrderLine = {
+  orderId: string; orderNumber: string; orderDate: string; deliveryDate: string | null; partyName: string;
+  lineNumber: number; itemCode: string; itemName: string; warehouseCode: string | null;
+  ordered: string; moved: string; remaining: string; currency: string; remainingValue: string;
+  daysLate: number | null; available: string | null; covered: boolean | null;
+};
+
+/** The order book on a day: open lines still to move, the soonest expected first. */
+export function listOpenLines(token: string | null, entityId: string, kind: Kind, asOf: string, fetcher: Fetch = fetch): Promise<{ asOf: string; lines: OpenOrderLine[]; truncated: boolean }> {
+  return read(`${base(entityId)}/${PATH[kind]}/open-lines?asOf=${encodeURIComponent(asOf)}`, token, 'Unable to load the open order lines', fetcher);
 }
