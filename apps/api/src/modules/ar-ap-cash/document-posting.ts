@@ -99,6 +99,8 @@ export type PostingLine = {
   rate?: string;
   customerId?: string;
   supplierId?: string;
+  /** The employee the line is owed to or by (an expense claim). */
+  employeeId?: string;
   /** The project the line is income or cost of. */
   projectId?: string;
 };
@@ -188,8 +190,8 @@ export async function createPostedJournal(
       await client.query(
         `INSERT INTO journal_line (
           journal_id, line_number, account_id, debit_txn, credit_txn,
-          debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, project_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, project_id, employee_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [
           header.rows[0].id, index + 1, line.accountId,
           line.side === 'debit' ? txn : null,
@@ -201,6 +203,7 @@ export async function createPostedJournal(
           line.customerId || null,
           line.supplierId || null,
           line.projectId || null,
+          line.employeeId || null,
         ]
       );
     }

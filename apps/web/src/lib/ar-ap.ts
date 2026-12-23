@@ -210,7 +210,7 @@ export async function listCashAccounts(token: string, entityId: string, fetcher:
 
 /** A receipt taken into, a payment made from, or a transfer to or from one cash or bank account. */
 export type CashMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out'; id: string; number: string; date: string;
   /** The customer or supplier (also for a refund); for a transfer, the other account; for a bank entry, the income or expense account ("CODE name"). */
   partyName: string;
   amount: string; reference: string | null; paymentMethod: string; journalId: string | null;
@@ -235,6 +235,7 @@ export function movementParty(e: { kind: CashMovement['kind']; partyName: string
   if (e.kind === 'refund_out') return t('cashact.refundTo', { party: e.partyName });
   if (e.kind === 'bounce') return t('cashact.bouncedFrom', { party: e.partyName });
   if (e.kind === 'void_in') return t('cashact.voidedTo', { party: e.partyName });
+  if (e.kind === 'claim_out') return t('cashact.claimTo', { party: e.partyName });
   return e.partyName;
 }
 

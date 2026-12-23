@@ -1,0 +1,153 @@
+/**
+ * Employee expense claims (API: expense-claims). A claim is prepared and submitted, approved (posted)
+ * by someone else or sent back with a reason, then paid back to the employee from a cash or bank
+ * account in the company's currency.
+ */
+import { readApiError } from './api-error';
+import { parseAmount, amountString } from './amounts';
+import { translate, type Locale } from './i18n';
+
+export type ClaimStatus = 'DRAFT' | 'SUBMITTED' | 'REJECTED' | 'APPROVED' | 'PAID' | 'CANCELLED';
+export const CLAIM_STATUSES: ClaimStatus[] = ['DRAFT', 'SUBMITTED', 'REJECTED', 'APPROVED', 'PAID', 'CANCELLED'];
+
+type Person = { id: string; name: string | null } | null;
+
+export type ClaimSummary = {
+  id: string; number: string; employeeId: string; employeeName: string; claimDate: string; description: string; total: string; status: ClaimStatus;
+  createdBy: string; lastEditedBy: string | null; submittedBy: string | null;
+};
+export type ClaimLine = {
+  id: string; lineNumber: number; expenseDate: string; accountId: string; account: string; description: string; amount: string;
+  projectId: string | null; project: string | null;
+};
+export type Claim = {
+  id: string; number: string; employeeId: string; employeeNumber: string; employeeName: string; claimDate: string; description: string;
+  payableAccountId: string; payableAccount: string; total: string; status: ClaimStatus; journalId: string | null; journalNumber: string | null;
+  payment: { id: string; number: string; date: string; journalId: string | null; cashAccount: string } | null;
+  createdBy: Person; createdAt: string; lastEditedBy: Person; submittedBy: Person; submittedAt: string | null;
+  approvedBy: Person; approvedAt: string | null; rejectedBy: Person; rejectedAt: string | null; rejectionReason: string | null;
+  cancelledBy: Person; cancelledAt: string | null; version: number; lines: ClaimLine[];
+};
+
+type ChoiceAccount = { id: string; code: string; nameEn: string; nameAr: string | null };
+export type ClaimChoices = {
+  baseCurrency: string | null;
+  employees: Array<{ id: string; number: string; name: string; nameAr: string | null }>;
+  projects: Array<{ id: string; code: string | null; name: string }>;
+  expenseAccounts: ChoiceAccount[]; payableAccounts: ChoiceAccount[];
+  cashAccounts: Array<{ id: string; code: string; name: string }>;
+};
+
+export type LineForm = { expenseDate: string; accountId: string; description: string; amount: string; projectId: string };
+export type ClaimForm = { employeeId: string; claimDate: string; description: string; payableAccountId: string; lines: LineForm[] };
+export type ClaimRequest = Omit<ClaimForm, 'lines'> & { lines: Array<Omit<LineForm, 'projectId'> & { projectId: string | null }> };
+export type PayForm = { cashAccountId: string; date: string; paymentNumber: string; reference: string };
+
+export const newLine = (date: string): LineForm => ({ expenseDate: date, accountId: '', description: '', amount: '', projectId: '' });
+
+/** A new claim: today, and the claims payable account when there is only one. */
+export const newClaimForm = (today: string, choices?: ClaimChoices | null): ClaimForm => ({
+  employeeId: choices?.employees.length === 1 ? choices.employees[0]!.id : '', claimDate: today, description: '',
+  payableAccountId: choices?.payableAccounts.length === 1 ? choices.payableAccounts[0]!.id : '', lines: [newLine(today)],
+});
+
+const plain = (amount: string) => (amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount);
+
+export const claimForm = (c: Claim): ClaimForm => ({
+  employeeId: c.employeeId, claimDate: c.claimDate, description: c.description, payableAccountId: c.payableAccountId,
+  lines: c.lines.map((l) => ({ expenseDate: l.expenseDate, accountId: l.accountId, description: l.description, amount: plain(l.amount), projectId: l.projectId ?? '' })),
+});
+
+/** The lines' total as the form stands (lines without a readable amount count nothing). */
+export function formTotal(form: ClaimForm): string {
+  const minor = form.lines.reduce((sum, l) => {
+    const v = parseAmount(l.amount);
+    return v !== null && v > BigInt(0) ? sum + v : sum;
+  }, BigInt(0));
+  return amountString(minor);
+}
+
+/** What stops the form being saved (the API checks more), or null. */
+export function claimFormProblem(form: ClaimForm, locale: Locale = 'en'): string | null {
+  const T = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
+  if (!form.employeeId) return T('ec.problem.employee');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.claimDate)) return T('ec.problem.date');
+  if (!form.description.trim()) return T('ec.problem.description');
+  if (!form.payableAccountId) return T('ec.problem.payable');
+  if (form.lines.length === 0) return T('ec.problem.noLines');
+  for (const [i, l] of form.lines.entries()) {
+    const n = i + 1;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.expenseDate)) return T('ec.problem.lineDate', { n });
+    if (l.expenseDate > form.claimDate) return T('ec.problem.lineAfter', { n });
+    if (!l.accountId) return T('ec.problem.lineAccount', { n });
+    if (!l.description.trim()) return T('ec.problem.lineDescription', { n });
+    const amount = parseAmount(l.amount);
+    if (amount === null || amount <= BigInt(0)) return T('ec.problem.lineAmount', { n });
+  }
+  return null;
+}
+
+export const claimRequest = (form: ClaimForm): ClaimRequest => ({
+  ...form, description: form.description.trim(),
+  lines: form.lines.map((l) => ({ expenseDate: l.expenseDate, accountId: l.accountId, description: l.description.trim(), amount: l.amount.trim(), projectId: l.projectId || null })),
+});
+
+export type ClaimAction = 'edit' | 'submit' | 'approve' | 'reject' | 'cancel' | 'pay';
+
+/** What the person may do with the claim now; approving and sending back are for someone who neither prepared, changed nor submitted it. */
+export function claimActions(c: Pick<Claim, 'status' | 'createdBy' | 'lastEditedBy' | 'submittedBy'>, may: { create: boolean; approve: boolean; pay: boolean }, userId: string | null): ClaimAction[] {
+  const actions: ClaimAction[] = [];
+  const open = c.status === 'DRAFT' || c.status === 'REJECTED';
+  if (open && may.create) actions.push('edit', 'submit');
+  const involved = [c.createdBy?.id, c.lastEditedBy?.id, c.submittedBy?.id].includes(userId ?? undefined);
+  if (c.status === 'SUBMITTED' && may.approve && !involved) actions.push('approve', 'reject');
+  if (c.status === 'APPROVED' && may.pay) actions.push('pay');
+  if (open && may.create) actions.push('cancel');
+  return actions;
+}
+
+export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate'>, locale: Locale = 'en'): string | null {
+  const T = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+  if (!form.cashAccountId) return T('ec.problem.cash');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return T('ec.problem.date');
+  if (form.date < claim.claimDate) return T('ec.problem.payEarly');
+  if (!form.paymentNumber.trim()) return T('ec.problem.payNumber');
+  return null;
+}
+
+type Fetch = typeof fetch;
+const headers = (token: string, json = false): Record<string, string> => ({
+  ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}),
+});
+const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/expense-claims`;
+
+async function send<T>(fetcher: Fetch, url: string, init: NonNullable<Parameters<Fetch>[1]>, fallback: string): Promise<T> {
+  const response = await fetcher(url, { cache: 'no-store', ...init });
+  if (!response.ok) throw await readApiError(response, fallback);
+  return response.json() as Promise<T>;
+}
+const post = (token: string, body: unknown) => ({ method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
+
+export const listClaims = async (token: string, entityId: string, status: ClaimStatus | '' = '', fetcher: Fetch = fetch) =>
+  (await send<{ claims: ClaimSummary[] }>(fetcher, `${base(entityId)}${status ? `?status=${status}` : ''}`, { headers: headers(token) }, 'Unable to load the expense claims')).claims;
+
+export const claimChoices = (token: string, entityId: string, fetcher: Fetch = fetch) =>
+  send<ClaimChoices>(fetcher, `${base(entityId)}/choices`, { headers: headers(token) }, 'Unable to load the claim form');
+
+export const getClaim = (token: string, entityId: string, id: string, fetcher: Fetch = fetch) =>
+  send<Claim>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}`, { headers: headers(token) }, 'Unable to load the expense claim');
+
+export const createClaim = (token: string, entityId: string, body: ClaimRequest & { idempotencyKey: string }, fetcher: Fetch = fetch) =>
+  send<Claim>(fetcher, base(entityId), post(token, body), 'Unable to save the expense claim');
+
+export const updateClaim = (token: string, entityId: string, id: string, body: ClaimRequest & { expectedVersion: number }, fetcher: Fetch = fetch) =>
+  send<Claim>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}`, { method: 'PUT', headers: headers(token, true), body: JSON.stringify(body) }, 'Unable to save the expense claim');
+
+export const claimStep = (
+  token: string, entityId: string, id: string, step: 'submit' | 'approve' | 'reject' | 'cancel', body: { expectedVersion: number; reason?: string }, fetcher: Fetch = fetch,
+) => send<Claim>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/${step}`, post(token, body), 'Unable to change the expense claim');
+
+export const payClaim = (
+  token: string, entityId: string, id: string, body: { expectedVersion: number; cashAccountId: string; date: string; paymentNumber: string; reference?: string; idempotencyKey: string },
+  fetcher: Fetch = fetch,
+) => send<Claim>(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/pay`, post(token, body), 'Unable to pay the expense claim');
