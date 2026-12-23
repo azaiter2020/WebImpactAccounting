@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from 'vitest';
+import { changeText, getPartySales, monthStart, partySalesCsv, shareText, type PartySales } from './party-sales';
+
+const report: PartySales = {
+  from: '2026-12-01', to: '2026-12-31', previousFrom: '2026-10-31', previousTo: '2026-11-30', currency: 'USD',
+  rows: [
+    { partyId: 'a', code: 'C1', name: 'Cedar, Foods', nameAr: 'أرز', invoices: 2, invoiced: '320.0000', credits: 1, credited: '20.0000', net: '300.0000', tax: '8.0000', previousNet: '250.0000', lastInvoice: '2026-12-15' },
+    { partyId: 'b', code: '=X', name: '+Olive', nameAr: null, invoices: 0, invoiced: '0.0000', credits: 1, credited: '10.0000', net: '-10.0000', tax: '0.0000', previousNet: '40.0000', lastInvoice: null },
+  ],
+  totals: { invoices: 2, invoiced: '320.0000', credited: '30.0000', net: '290.0000', tax: '8.0000', previousNet: '290.0000' },
+};
+
+describe('sales and purchases by party', () => {
+  it('says the change from the period before as a whole percent, signed', () => {
+    expect(changeText('300.0000', '250.0000')).toBe('+20%');
+    expect(changeText('-10.0000', '40.0000')).toBe('-125%');
+    expect(changeText('290.0000', '290.0000')).toBe('0%');
+    expect(changeText('100.0000', '0.0000')).toBeNull();
+    expect(changeText('1.0000', '3.0000')).toBe('-67%');
+  });
+
+  it('gives each party its share of a positive total', () => {
+    expect(shareText('300.0000', '290.0000')).toBe('103%');
+    expect(shareText('145.0000', '290.0000')).toBe('50%');
+    expect(shareText('10.0000', '0.0000')).toBeNull();
+  });
+
+  it('writes the CSV in the reader\'s words and keeps names that look like formulas as text', () => {
+    const headings = { code: 'Code', party: 'Customer', invoices: 'Invoices', invoiced: 'Invoiced', credited: 'Credit notes', net: 'Net sales', tax: 'Tax', previous: 'Period before', totals: 'Total' };
+    expect(partySalesCsv(report, headings).split('\r\n')).toEqual([
+      'Code,Customer,Invoices,Invoiced,Credit notes,Net sales,Tax,Period before',
+      'C1,"Cedar, Foods",2,320.0000,20.0000,300.0000,8.0000,250.0000',
+      "'=X,'+Olive,0,0.0000,10.0000,-10.0000,0.0000,40.0000",
+      ',Total,2,320.0000,30.0000,290.0000,8.0000,290.0000',
+    ]);
+    expect(partySalesCsv(report, headings, true).split('\r\n')[1]).toBe('C1,أرز,2,320.0000,20.0000,300.0000,8.0000,250.0000');
+  });
+
+  it('asks the side\'s route for the period', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(report), { status: 200 }));
+    await getPartySales('t', 'e', 'ap', '2026-12-01', '2026-12-31', fetcher as unknown as typeof fetch);
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e/suppliers/purchases?from=2026-12-01&to=2026-12-31');
+    expect(monthStart('2026-12-23')).toBe('2026-12-01');
+  });
+});

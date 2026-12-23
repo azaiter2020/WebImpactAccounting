@@ -1,0 +1,75 @@
+/**
+ * Sales by customer ('ar', API GET /entities/:id/customers/sales) and purchases by supplier ('ap',
+ * GET /entities/:id/suppliers/purchases) over a period, in the company's currency: posted invoices
+ * less posted credit notes, before tax, beside the period of equal length just before.
+ */
+import { readApiError } from './api-error';
+import { parseAmount } from './amounts';
+import type { Kind } from './ar-ap';
+import { toCsv } from './reports';
+
+type Fetch = typeof fetch;
+
+export type PartySalesRow = {
+  partyId: string; code: string; name: string; nameAr: string | null;
+  invoices: number; invoiced: string; credits: number; credited: string; net: string; tax: string; previousNet: string; lastInvoice: string | null;
+};
+export type PartySales = {
+  from: string; to: string; previousFrom: string; previousTo: string; currency: string | null;
+  rows: PartySalesRow[];
+  totals: { invoices: number; invoiced: string; credited: string; net: string; tax: string; previousNet: string };
+};
+
+/** A signed amount (the API's decimal strings) in ten-thousandths. */
+const signed = (v: string): bigint | null => {
+  const negative = v.trim().startsWith('-');
+  const amount = parseAmount(v.trim().replace(/^-/, ''));
+  return amount === null ? null : negative ? -amount : amount;
+};
+/** Text a spreadsheet would run as a formula is kept as text. */
+const asText = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+
+const ROUTES: Record<Kind, string> = { ar: 'customers/sales', ap: 'suppliers/purchases' };
+
+export async function getPartySales(token: string | null, entityId: string, kind: Kind, from: string, to: string, fetcher: Fetch = fetch): Promise<PartySales> {
+  const query = new globalThis.URLSearchParams({ from, to });
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${ROUTES[kind]}?${query}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
+  });
+  if (!response.ok) throw await readApiError(response, kind === 'ar' ? 'Unable to load the sales' : 'Unable to load the purchases');
+  return response.json();
+}
+
+/** The change from the period before as a whole percent ('+12%', '-3%'); null when there was nothing before or neither moved. */
+export function changeText(net: string, previous: string): string | null {
+  const now = signed(net);
+  const then = signed(previous);
+  if (now === null || then === null || then === BigInt(0)) return null;
+  const sign = then < BigInt(0) ? -BigInt(1) : BigInt(1);
+  // (now - then) / |then| x 100, rounded half away from zero.
+  const scaled = ((now - then) * BigInt(200) * sign) / then;
+  const percent = (scaled + (scaled >= BigInt(0) ? BigInt(1) : -BigInt(1))) / BigInt(2);
+  return `${percent > BigInt(0) ? '+' : ''}${percent}%`;
+}
+
+/** Each party's share of the period's net, as a whole percent; null when the total is not positive. */
+export function shareText(net: string, total: string): string | null {
+  const part = signed(net);
+  const all = signed(total);
+  if (part === null || all === null || all <= BigInt(0)) return null;
+  return `${(part * BigInt(200) / all + BigInt(1)) / BigInt(2)}%`;
+}
+
+/** The report as CSV in the reader's words: one row per party, then the totals. */
+export function partySalesCsv(report: PartySales, headings: {
+  code: string; party: string; invoices: string; invoiced: string; credited: string; net: string; tax: string; previous: string; totals: string;
+}, arabic = false): string {
+  return toCsv([
+    [headings.code, headings.party, headings.invoices, headings.invoiced, headings.credited, headings.net, headings.tax, headings.previous],
+    ...report.rows.map((r) => [asText(r.code), asText(arabic && r.nameAr ? r.nameAr : r.name), r.invoices, r.invoiced, r.credited, r.net, r.tax, r.previousNet]),
+    ['', headings.totals, report.totals.invoices, report.totals.invoiced, report.totals.credited, report.totals.net, report.totals.tax, report.totals.previousNet],
+  ]);
+}
+
+/** The first day of the month `today` is in. */
+export const monthStart = (today: string) => `${today.slice(0, 8)}01`;
