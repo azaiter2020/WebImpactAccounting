@@ -22,6 +22,7 @@ import { salesQuotationRoutes } from './sales-quotations.js';
 import { purchaseRequisitionRoutes } from './purchase-requisitions.js';
 import { orderEmailRoutes } from './order-email.js';
 import { priceListRoutes } from './price-lists.js';
+import { priceListImportRoutes } from './price-list-import-routes.js';
 
 
 
@@ -294,6 +295,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   await purchaseRequisitionRoutes(fastify);
   await orderEmailRoutes(fastify);
   await priceListRoutes(fastify);
+  await priceListImportRoutes(fastify);
   await inventoryRoutes(fastify);
   await itemImportRoutes(fastify);
   await productionRoutes(fastify);

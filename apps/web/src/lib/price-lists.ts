@@ -8,6 +8,7 @@
 import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
+import { csvExport, csvSample, runCsvImport, type CsvImportFile, type CsvImportOutcome } from './csv-import';
 
 type Fetch = typeof fetch;
 
@@ -127,3 +128,19 @@ export function priceRowsProblem(rows: PriceRow[], locale: Locale = 'en'): strin
 
 export const priceRowsRequest = (rows: PriceRow[]) =>
   rows.map((r) => ({ itemId: r.itemId, validFrom: r.validFrom, unitPrice: amountString(parseAmount(r.unitPrice)!) }));
+
+/** A price read from a CSV file: replaces is the price the list already has for that item and date, if any. */
+export type ImportedPrice = { itemCode: string; itemName: string; validFrom: string; unitPrice: string; replaces: string | null };
+
+const listUrl = (entityId: string, id: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/price-lists/${encodeURIComponent(id)}`;
+
+/** Check a file of prices for the list (dryRun) or set them, all or none. */
+export function importPrices(token: string, entityId: string, id: string, file: CsvImportFile, dryRun: boolean, fetcher: Fetch = fetch): Promise<CsvImportOutcome<ImportedPrice>> {
+  return runCsvImport<ImportedPrice>(token, `${listUrl(entityId, id)}/import`, file, dryRun, { rowsKey: 'prices', subject: 'item' }, fetcher);
+}
+
+export const samplePriceCsv = (token: string, entityId: string, fetcher: Fetch = fetch) =>
+  csvSample(token, `/api/v1/entities/${encodeURIComponent(entityId)}/price-lists/import/sample`, fetcher);
+
+/** Every price on the list (all dates) as CSV, in the import's columns. */
+export const exportPrices = (token: string, entityId: string, id: string, fetcher: Fetch = fetch) => csvExport(token, `${listUrl(entityId, id)}/export`, fetcher);

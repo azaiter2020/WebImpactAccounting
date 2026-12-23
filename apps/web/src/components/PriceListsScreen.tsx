@@ -1,7 +1,8 @@
 'use client';
 
-import { Plus, Tags, Trash2 } from 'lucide-react';
+import { Download, Plus, Tags, Trash2, Upload } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
+import { CsvImportPanel } from './CsvImportPanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -11,14 +12,15 @@ import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
+import { saveText } from '../lib/audit';
 import { formatAmount } from '../lib/amounts';
 import { listParties, type Party } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listOrderItems, type OrderItem } from '../lib/orders';
 import { localToday } from '../lib/periods';
 import {
-  addListCustomer, changePriceList, createPriceList, getPriceList, listPriceLists, priceRowsProblem, priceRowsRequest, removeListCustomer, removePrice,
-  setPrices, type PriceList, type PriceListDetail, type PriceRow,
+  addListCustomer, changePriceList, createPriceList, exportPrices, getPriceList, importPrices, listPriceLists, priceRowsProblem, priceRowsRequest, removeListCustomer, removePrice,
+  samplePriceCsv, setPrices, type ImportedPrice, type PriceList, type PriceListDetail, type PriceRow,
 } from '../lib/price-lists';
 import { listEntities } from '../lib/session';
 
@@ -39,6 +41,7 @@ export function PriceListsScreen() {
   const [selected, setSelected] = useState<PriceListDetail | null>(null);
   const [day, setDay] = useState(today);
   const [rows, setRows] = useState<PriceRow[] | null>(null);
+  const [importing, setImporting] = useState(false);
   const [tried, setTried] = useState(false);
   const [adding, setAdding] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,6 +116,12 @@ export function PriceListsScreen() {
     }, tr('fail.savePrices'));
   }
 
+  function download(list: PriceListDetail) {
+    void run(async () => {
+      saveText(`price-list-${list.code}-${today}.csv`, (await exportPrices(token, entityId, list.id)).csv);
+    }, tr('exp.failed'));
+  }
+
   const onList = new Set(selected?.customers.map((c) => c.id) ?? []);
   const otherList = (c: Party) => !!c.price_list_id && c.price_list_id !== selected?.id;
   const newButton = mayManage && !newList && (
@@ -172,7 +181,7 @@ export function PriceListsScreen() {
                     {tr(selected.is_active ? 'plist.stop' : 'plist.restart')}
                   </button>
                 )}
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+                <button className="button secondary" type="button" onClick={() => { setSelected(null); setImporting(false); }}>{tr('inv.close')}</button>
               </div>
             </div>
             <dl className="facts">
@@ -224,10 +233,44 @@ export function PriceListsScreen() {
               </div>
             )}
 
-            {mayManage && !rows && (
+            {!rows && !importing && (
               <div className="actions">
-                <button className="button" type="button" onClick={() => { setRows([emptyRow(today)]); setTried(false); }}>{tr('plist.setPrices')}</button>
+                {mayManage && <button className="button" type="button" onClick={() => { setRows([emptyRow(today)]); setTried(false); }}>{tr('plist.setPrices')}</button>}
+                {mayManage && (
+                  <button className="button secondary" type="button" onClick={() => { setImporting(true); setNotice(''); setError(''); }}>
+                    <Upload size={16} aria-hidden="true" /> {tr('jimp.open')}
+                  </button>
+                )}
+                {selected.prices.length > 0 && (
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => download(selected)}>
+                    <Download size={16} aria-hidden="true" /> {tr('exp.button')}
+                  </button>
+                )}
               </div>
+            )}
+            {mayManage && importing && (
+              <CsvImportPanel<ImportedPrice> id="plimp" t={tr} title={tr('plimp.title', { code: selected.code })} sub={tr('plimp.sub', { currency: selected.currency })}
+                columns={tr('plimp.columns')}
+                run={(file, dryRun) => importPrices(token, entityId, selected.id, file, dryRun)}
+                sample={() => samplePriceCsv(token, entityId)} sampleName="price-list-sample.csv"
+                head={<tr><th>{tr('ord.item')}</th><th>{tr('plist.from')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('plimp.before')}</th></tr>}
+                rowKey={(p) => `${p.itemCode}|${p.validFrom}`}
+                row={(p) => (
+                  <>
+                    <td><span className="account-code">{p.itemCode}</span> {p.itemName}</td>
+                    <td className="nowrap">{p.validFrom}</td>
+                    <td className="number">{formatAmount(p.unitPrice)} {selected.currency}</td>
+                    <td className="number">{p.replaces === null ? <span className="muted">{tr('plimp.new')}</span> : `${formatAmount(p.replaces)} ${selected.currency}`}</td>
+                  </>
+                )}
+                summary={(n) => tr(n === 1 ? 'plimp.readyOne' : 'plimp.readyMany', { n })}
+                saveLabel={(n) => tr(n === 1 ? 'plimp.saveOne' : 'plimp.saveMany', { n })}
+                onCancel={() => setImporting(false)}
+                onDone={(outcome) => {
+                  setImporting(false);
+                  setNotice(outcome.existed ? tr('pimp.addedBefore') : tr('plist.pricesSaved', { count: outcome.rows.length }));
+                  void refresh(selected.id);
+                }} />
             )}
             {mayManage && rows && (
               <form className="form" onSubmit={savePrices}>
@@ -329,7 +372,7 @@ export function PriceListsScreen() {
                       <td><strong className="cell-title">{l.code}</strong></td><td>{l.name}</td><td>{l.currency}</td>
                       <td className="number">{l.item_count ?? 0}</td><td className="number">{l.customer_count ?? 0}</td>
                       <td><span className={`state ${l.is_active ? 'tone-success' : 'tone-neutral'}`}>{tr(l.is_active ? 'plist.active' : 'plist.inactive')}</span></td>
-                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => { setRows(null); void open(l.id); }}>{tr('inv.open')}</button></td>
+                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => { setRows(null); setImporting(false); void open(l.id); }}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>
