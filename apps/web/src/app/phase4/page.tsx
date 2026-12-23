@@ -64,6 +64,10 @@ export default function PhaseFourPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [disposing, setDisposing] = useState<string | null>(null);
+  // A write-off started from an asset count is dated that count's day.
+  const [disposeDate, setDisposeDate] = useState<string | undefined>(undefined);
+  // Bumped after a disposal or impairment so an open asset count shows the asset's new state.
+  const [assetsChanged, setAssetsChanged] = useState(0);
   const [impairing, setImpairing] = useState<string | null>(null);
   const [reversing, setReversing] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -272,14 +276,14 @@ export default function PhaseFourPage() {
               </section>
             )}
             {disposingAsset && entityId && (
-              <DisposeForm token={token} entityId={entityId} accounts={accounts} notify={notify}
+              <DisposeForm key={`${disposingAsset.id}-${disposeDate ?? ''}`} initialDate={disposeDate} token={token} entityId={entityId} accounts={accounts} notify={notify}
                 asset={{ id: disposingAsset.id, assetNumber: text(disposingAsset['asset_number']), name: text(disposingAsset.name), bookValue: text(disposingAsset['current_book_value']) }}
-                onClose={() => setDisposing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
+                onClose={() => setDisposing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); setAssetsChanged((n) => n + 1); }} />
             )}
             {impairingAsset && entityId && (
               <ImpairForm token={token} entityId={entityId} notify={notify} reversing={reversing} key={`${impairingAsset.id}-${reversing}`}
                 asset={{ id: impairingAsset.id, assetNumber: text(impairingAsset['asset_number']), name: text(impairingAsset.name), bookValue: text(impairingAsset['current_book_value']) }}
-                onClose={() => setImpairing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); }} />
+                onClose={() => setImpairing(null)} onDone={async () => { await Promise.all([loadData(), loadAssetRec()]); setAssetsChanged((n) => n + 1); }} />
             )}
             {viewedAsset && entityId && (() => {
               const status = text(viewedAsset.status);
@@ -399,7 +403,7 @@ export default function PhaseFourPage() {
                                 {t('p4.view.open')}
                               </button>{' '}
                               {mayDispose && (status === 'ACTIVE' || status === 'FULLY_DEPRECIATED') && (
-                                  <button className="button secondary" type="button" onClick={() => { setDisposing(a.id); setImpairing(null); setAdding(false); setMessage(null); }}>
+                                  <button className="button secondary" type="button" onClick={() => { setDisposing(a.id); setDisposeDate(undefined); setImpairing(null); setAdding(false); setMessage(null); }}>
                                     {t('p4.disp.button')}
                                   </button>
                               )}{' '}
@@ -435,7 +439,10 @@ export default function PhaseFourPage() {
               } />
             )}
             {entityId && <AssetSchedulePanel token={token} entityId={entityId} />}
-            {entityId && <AssetCountsPanel token={token} entityId={entityId} canManage={can(access, 'manageAssetCounts')} canComplete={can(access, 'completeAssetCounts')} notify={notify} />}
+            {entityId && <AssetCountsPanel token={token} entityId={entityId} canManage={can(access, 'manageAssetCounts')} canComplete={can(access, 'completeAssetCounts')} notify={notify}
+              refresh={assetsChanged}
+              onWriteOff={mayDispose ? (id, date) => { setDisposing(id); setDisposeDate(date); setImpairing(null); setAdding(false); setMessage(null); } : undefined}
+              onImpair={mayImpair ? (id) => { setImpairing(id); setReversing(false); setDisposing(null); setAdding(false); setMessage(null); } : undefined} />}
           </>
         )}
 

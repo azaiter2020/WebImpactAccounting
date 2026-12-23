@@ -275,11 +275,13 @@ function SideTable({ title, side }: { title: string; side: AssetReconciliationSi
 export type DisposableAsset = { id: string; assetNumber: string; name: string; bookValue: string };
 
 /** Selling or writing off one asset: the date, what it fetched and where that went; shows the gain or loss. */
-export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, onClose }: {
+export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, onClose, initialDate }: {
   token: string | null; entityId: string; asset: DisposableAsset; accounts: Account[] | null;
   notify: Notify; onDone: () => Promise<void>; onClose: () => void;
+  /** The day to start from (a count's day, for a write-off); today otherwise. */
+  initialDate?: string | undefined;
 }) {
-  const [form, setForm] = useState<DisposalForm>({ disposalDate: today(), proceeds: '', proceedsAccountId: '' });
+  const [form, setForm] = useState<DisposalForm>({ disposalDate: initialDate ?? today(), proceeds: '', proceedsAccountId: '' });
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();

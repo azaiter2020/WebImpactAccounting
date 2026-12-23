@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { changedLines, fillVerification, nextNumber, type Verification } from './asset-verification';
+import { changedLines, fillVerification, followUp, nextNumber, type Verification } from './asset-verification';
 
 const sheet = {
   lines: [
@@ -29,5 +29,21 @@ describe('asset counts', () => {
     expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
       '/api/v1/entities/ent/asset-verifications/v1/lines', 'PUT', { lines: [{ assetId: 'a2', result: 'MISSING', note: null }] },
     ]);
+  });
+});
+
+describe('following up a completed count', () => {
+  const done = { status: 'COMPLETED' as const };
+  it('offers a write-off for missing assets and an impairment for damaged ones with a book value', () => {
+    expect(followUp(done, { result: 'MISSING', assetStatus: 'ACTIVE', bookValue: '0' })).toBe('writeOff');
+    expect(followUp(done, { result: 'MISSING', assetStatus: 'FULLY_DEPRECIATED', bookValue: '0' })).toBe('writeOff');
+    expect(followUp(done, { result: 'DAMAGED', assetStatus: 'ACTIVE', bookValue: '10.0000' })).toBe('impair');
+    expect(followUp(done, { result: 'DAMAGED', assetStatus: 'ACTIVE', bookValue: '0.0000' })).toBeNull();
+  });
+  it('offers nothing before completion, for found assets, or once disposed', () => {
+    expect(followUp({ status: 'DRAFT' }, { result: 'MISSING', assetStatus: 'ACTIVE', bookValue: '5' })).toBeNull();
+    expect(followUp(done, { result: 'FOUND', assetStatus: 'ACTIVE', bookValue: '5' })).toBeNull();
+    expect(followUp(done, { result: 'MISSING', assetStatus: 'DISPOSED', bookValue: '0' })).toBe('disposed');
+    expect(followUp(done, { result: 'MISSING', assetStatus: 'DRAFT', bookValue: '5' })).toBeNull();
   });
 });

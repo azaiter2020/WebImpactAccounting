@@ -41,6 +41,20 @@ export function changedLines(sheet: Verification, typed: Record<string, { result
   });
 }
 
+export type FollowUp = 'writeOff' | 'impair' | 'disposed' | null;
+
+/**
+ * What a completed count leaves to do for an asset: write off one found missing, impair one found
+ * damaged that still has a book value. 'disposed' once the asset has gone from the register.
+ */
+export function followUp(sheet: Pick<Verification, 'status'>, line: Pick<VerificationLine, 'result' | 'assetStatus' | 'bookValue'>): FollowUp {
+  if (sheet.status !== 'COMPLETED' || (line.result !== 'MISSING' && line.result !== 'DAMAGED')) return null;
+  if (line.assetStatus === 'DISPOSED') return 'disposed';
+  if (line.assetStatus !== 'ACTIVE' && line.assetStatus !== 'FULLY_DEPRECIATED') return null;
+  if (line.result === 'MISSING') return 'writeOff';
+  return Number(line.bookValue) > 0 ? 'impair' : null;
+}
+
 /** A new sheet's number from the day: AV-YYYYMMDD, with -2, -3 … when taken. */
 export function nextNumber(day: string, taken: string[]): string {
   const stem = `AV-${day.replace(/-/g, '')}`;

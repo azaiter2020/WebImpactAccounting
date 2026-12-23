@@ -5,7 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
-  RESULTS, changedLines, createVerification, fillVerification, getVerification, listVerifications, nextNumber, verificationStep,
+  RESULTS, changedLines, createVerification, fillVerification, followUp, getVerification, listVerifications, nextNumber, verificationStep,
   type CountResult, type Verification, type VerificationSummary,
 } from '../lib/asset-verification';
 import { today } from '../lib/reconciliation';
@@ -20,10 +20,17 @@ const RESULT_TONE = { FOUND: 'tone-success', MISSING: 'tone-danger', DAMAGED: 't
 /**
  * Asset counts: a sheet for a day (a branch, or every asset), each asset marked found, missing or
  * damaged, completed by someone who neither made nor filled it in. Nothing is posted; missing or
- * damaged assets are followed up by disposing of or impairing them from the register.
+ * damaged assets are followed up from a completed sheet: a write-off (disposal for nothing) for one
+ * missing, an impairment for one damaged. The register's own forms do the posting.
  */
-export function AssetCountsPanel({ token, entityId, canManage, canComplete, notify }: {
+export function AssetCountsPanel({ token, entityId, canManage, canComplete, notify, onWriteOff, onImpair, refresh = 0 }: {
   token: string | null; entityId: string; canManage: boolean; canComplete: boolean; notify: Notify;
+  /** Opens the disposal form for the asset, dated the count's day; absent without the right to dispose. */
+  onWriteOff?: ((assetId: string, date: string) => void) | undefined;
+  /** Opens the impairment form for the asset; absent without the right to impair. */
+  onImpair?: ((assetId: string) => void) | undefined;
+  /** Bumped by the page after a disposal or impairment, so the open sheet shows the asset's new state. */
+  refresh?: number;
 }) {
   const { t, locale } = useLocale();
   const [list, setList] = useState<VerificationSummary[] | null>(null);
@@ -52,6 +59,13 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
     if (id && /^[0-9a-f-]{36}$/i.test(id)) void getVerification(token, entityId, id).then(show, (e: unknown) => setError(errorText(e, t, t('acount.loadFailed'))));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
   }, []);
+
+  // After a write-off or impairment from the open sheet, show where its assets stand now.
+  useEffect(() => {
+    if (!refresh || !open) return;
+    void getVerification(token, entityId, open.id).then(setOpen, () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the page says something changed
+  }, [refresh]);
 
   async function startNew() {
     setMaking({ date: today(), branchId: '', note: '', key: globalThis.crypto.randomUUID() });
@@ -129,7 +143,9 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
         </form>
       )}
 
-      {open && (
+      {open && (() => {
+        const followsUp = open.lines.some((l) => followUp(open, l) !== null);
+        return (
         <div className="run-view" role="region" aria-label={open.number}>
           <div className="panel-head">
             <h3>{open.number} · {open.date} · {branchName(open.branch)} <span className={`state ${TONE[open.status]}`}>{t(`acount.status.${open.status}`)}</span></h3>
@@ -141,7 +157,8 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
           <div className="table-wrap">
             <table>
               <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('acount.expectedAt')}</th><th>{t('aplace.custodian')}</th>
-                <th className="number">{t('p4.bookValue')}</th><th>{t('acount.result')}</th><th>{t('acount.note')}</th></tr></thead>
+                <th className="number">{t('p4.bookValue')}</th><th>{t('acount.result')}</th><th>{t('acount.note')}</th>
+                {followsUp && <th>{t('acount.followUpCol')}</th>}</tr></thead>
               <tbody>
                 {open.lines.map((l) => {
                   const now = typed[l.assetId] ?? { result: '', note: '' };
@@ -163,6 +180,13 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
                         <input aria-label={t('acount.noteFor', { number: l.assetNumber })} maxLength={500} value={now.note}
                           onChange={(e) => setTyped({ ...typed, [l.assetId]: { ...now, note: e.target.value } })} />
                       ) : l.note ?? ''}</td>
+                      {followsUp && <td className="nowrap">{(() => {
+                        const next = followUp(open, l);
+                        if (next === 'disposed') return <span className="muted">{t('acount.writtenOff')}</span>;
+                        if (next === 'writeOff' && onWriteOff) return <button className="button secondary" type="button" onClick={() => onWriteOff(l.assetId, open.date)}>{t('acount.writeOff')}</button>;
+                        if (next === 'impair' && onImpair) return <button className="button secondary" type="button" onClick={() => onImpair(l.assetId)}>{t('acount.impair')}</button>;
+                        return null;
+                      })()}</td>}
                     </tr>
                   );
                 })}
@@ -182,7 +206,8 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {list && list.length === 0 && !making && <p className="muted">{t('acount.none')}</p>}
       {list && list.length > 0 && (
