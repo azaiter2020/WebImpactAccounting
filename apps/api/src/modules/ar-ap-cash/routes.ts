@@ -23,6 +23,7 @@ import { applicationRoutes } from './applications.js';
 import { refundRoutes } from './refunds.js';
 import { expenseClaimRoutes } from './expense-claims.js';
 import { employeeAdvanceRoutes } from './employee-advances.js';
+import { employeeBalanceRoutes } from './employee-balances.js';
 import { recurringInvoiceRoutes } from './recurring-invoice-routes.js';
 import { paymentRunRoutes } from './payment-runs.js';
 import { paymentReminderRoutes } from './payment-reminders.js';
@@ -172,6 +173,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   await refundRoutes(fastify);
   await expenseClaimRoutes(fastify);
   await employeeAdvanceRoutes(fastify);
+  await employeeBalanceRoutes(fastify);
   await recurringInvoiceRoutes(fastify);
   await paymentRunRoutes(fastify);
   await paymentReminderRoutes(fastify);

@@ -207,4 +207,21 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     expect(cancelled.body).toMatchObject({ status: 'CANCELLED' });
     expect((await call(app, 'POST', path(`employee-advances/${ea.id}/cancel`), { token: alice, body: { expectedVersion: 99 } })).body.code).toBe('employee_advance_not_cancellable');
   });
+
+  it('shows what each employee owes and is owed, from the ledger, with a statement', async () => {
+    // Rana's advances are all used or handed back and her claims paid; Karim's claim is approved and unpaid.
+    const now = (await call(app, 'GET', path('employee-balances'), { token: alice })).body;
+    expect(now.employees).toEqual([expect.objectContaining({ name: 'Karim Haddad', owes: '0.0000', owed: '10.0000', net: '-10.0000' })]);
+    expect(now.totals).toEqual({ owes: '0.0000', owed: '10.0000', net: '-10.0000' });
+    // On the day the first advance went out, Rana owed all of it.
+    const then = (await call(app, 'GET', path('employee-balances?asOf=2026-12-01'), { token: alice })).body;
+    expect(then.employees).toEqual([expect.objectContaining({ name: 'Rana Haddad', owes: '300.0000', owed: '0.0000', net: '300.0000' })]);
+
+    const statement = (await call(app, 'GET', path(`employee-balances/${rana}?from=2026-12-02`), { token: alice })).body;
+    expect(statement).toMatchObject({ employee: { name: 'Rana Haddad' }, broughtForward: '300.0000', closing: '0.0000' });
+    expect(statement.lines[0]).toMatchObject({ date: '2026-12-02', source: 'EMPLOYEE_ADVANCE', debit: '100.0000', balance: '400.0000', account: { code: '1450' } });
+    expect(statement.lines.at(-1).balance).toBe('0.0000');
+    expect((await call(app, 'GET', path(`employee-balances/${rana}?from=2026-12-10&to=2026-12-01`), { token: alice })).body.code).toBe('validation_date_range');
+    expect((await call(app, 'GET', path(`employee-balances/${randomUUID()}`), { token: alice })).status).toBe(404);
+  });
 });

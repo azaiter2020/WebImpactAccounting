@@ -2,6 +2,7 @@
 
 import { HandCoins, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { EmployeeBalancesPanel } from '../../../components/EmployeeBalancesPanel';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -47,10 +48,12 @@ export default function EmployeeAdvancesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState(0);
 
   const reload = useCallback(async () => {
     if (!entityId) return;
     setList(await listAdvances(token, entityId));
+    setChanges((n) => n + 1);
   }, [token, entityId]);
 
   useEffect(() => {
@@ -389,6 +392,7 @@ export default function EmployeeAdvancesPage() {
             </div>
           )}
         </section>
+        {entityId && <EmployeeBalancesPanel token={token} entityId={entityId} refresh={changes} />}
       </main>
     </div>
   );

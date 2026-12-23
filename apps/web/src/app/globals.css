@@ -1182,6 +1182,7 @@ fieldset.form-group > p { margin: 0; }
 .bracket-row { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto minmax(70px, 120px) auto; gap: 8px; align-items: center; }
 td .link-button { margin-top: 0; font-size: inherit; }
 .run-view { border-inline-start: 3px solid var(--brand-600); }
+.employee-statement { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .payslip-net { margin-top: 12px; }
 .payslip-net th { text-align: start; }
 @media (max-width: 600px) { .bracket-row { grid-template-columns: auto 1fr; } }
