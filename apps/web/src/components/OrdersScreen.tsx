@@ -4,6 +4,7 @@ import { ClipboardList, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { OrderLinesEditor } from './OrderLinesEditor';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
@@ -12,13 +13,13 @@ import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { can } from '../lib/access';
 import { errorText, hasMessage } from '../lib/api-error';
-import { amountString, formatAmount } from '../lib/amounts';
+import { formatAmount } from '../lib/amounts';
 import { listParties, type Kind, type Party } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import {
-  createOrder, emptyOrderLine, endAction, endOrder, getOrder, leftToInvoice, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
-  type Order, type OrderDetail, type OrderForm, type OrderItem, type OrderLineForm,
+  createOrder, endAction, endOrder, getOrder, leftToInvoice, orderEditForm, updateOrder, listOrderItems, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest,
+  type Order, type OrderDetail, type OrderForm, type OrderItem,
 } from '../lib/orders';
 import { localToday } from '../lib/periods';
 import { listEntities } from '../lib/session';
@@ -75,8 +76,6 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const problem = form ? orderFormProblem(form, kind, locale) : null;
   const totals = form ? orderFormTotals(form) : null;
   const edit = (change: Partial<OrderForm>) => setForm((f) => (f ? { ...f, ...change } : f));
-  const editLine = (index: number, change: Partial<OrderLineForm>) =>
-    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) } : f));
 
   function chooseParty(partyId: string) {
     const party = parties.find((p) => p.id === partyId);
@@ -152,8 +151,6 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     const w = warehouses.find((x) => x.id === id);
     return w ? `${w.code} ${w.name}` : '';
   };
-  const activeItems = items.filter((i) => i.is_active);
-  const activeWarehouses = warehouses.filter((w) => w.is_active);
   const shown = orders?.filter((o) => !partyFilter || o.party_id === partyFilter) ?? null;
   const discounts = kind === 'ar';
   const detailDiscounts = discounts && !!selected?.lines.some((l) => Number(l.discount_amount) !== 0);
@@ -207,60 +204,8 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                 </select>
               </div>
 
-              <div className="table-wrap full-line">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>{tr('ord.item')}</th><th>{tr('ord.warehouse')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>
-                      {discounts && <th className="number">{tr('ord.discount')}</th>}
-                      <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {form.lines.map((line, index) => {
-                      const amounts = totals.lines[index];
-                      const label = (field: string) => tr('inv.lineField', { n: index + 1, field });
-                      return (
-                        <tr key={index}>
-                          <td>
-                            <select aria-label={label(tr('ord.item'))} value={line.itemId} onChange={(e) => editLine(index, { itemId: e.target.value })}>
-                              <option value="">{tr('inv.choose')}</option>
-                              {activeItems.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
-                            </select>
-                          </td>
-                          <td>
-                            <select aria-label={label(tr('ord.warehouse'))} value={line.warehouseId} onChange={(e) => editLine(index, { warehouseId: e.target.value })}>
-                              <option value="">{tr('ord.noWarehouse')}</option>
-                              {activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}
-                            </select>
-                          </td>
-                          <td><input aria-label={label(tr('inv.quantity'))} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
-                          <td><input aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
-                          {discounts && (
-                            <td><input aria-label={label(tr('ord.discount'))} className="number" inputMode="decimal" value={line.discountAmount} onChange={(e) => editLine(index, { discountAmount: e.target.value })} /></td>
-                          )}
-                          <td><input aria-label={label(tr('inv.tax'))} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
-                          <td className="number">{amounts ? formatAmount(amountString(amounts.net + amounts.tax)) : '-'}</td>
-                          <td className="row-actions">
-                            {form.lines.length > 1 && (
-                              <button className="button secondary" type="button" onClick={() => edit({ lines: form.lines.filter((_, i) => i !== index) })}>{tr('inv.remove')}</button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {items.length === 0 && <p className="muted full-line">{tr('ord.noItems')} <Link href="/inventory">{tr('ord.addItems')}</Link>.</p>}
-              <div className="actions full-line">
-                <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyOrderLine()] })}>{tr('inv.addLine')}</button>
-              </div>
-              <dl className="facts full-line">
-                <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(amountString(totals.subtotal))} {form.currency}</dd>
-                <dt>{tr('inv.tax')}</dt><dd>{formatAmount(amountString(totals.tax))} {form.currency}</dd>
-                <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(amountString(totals.total))} {form.currency}</strong></dd>
-              </dl>
+              <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(next) => edit({ lines: next })}
+                items={items} warehouses={warehouses} discounts={discounts} />
               {submitted && problem && <p className="error full-line">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('ord.save')}</button>

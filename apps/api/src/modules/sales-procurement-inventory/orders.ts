@@ -35,7 +35,7 @@ export function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mone
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 // Decimal strings kept exact, or JSON numbers as before (gap G-14).
 const amount = decimal;
-const OrderLineSchema = z.object({
+export const OrderLineSchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid().optional(),
   quantity: amount('positive'),
@@ -63,7 +63,7 @@ const Params = z.object({ entityId: z.string().uuid() });
 const OrderParams = z.object({ entityId: z.string().uuid(), orderId: z.string().uuid() });
 
 /** What is wrong with the order's references, or null: party, items, warehouses and currency must be the company's own and usable. */
-async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, entityId: string, kind: Kind, partyId: string,
+export async function referenceProblem(db: FastifyInstance['pg'], tenantId: string, entityId: string, kind: Kind, partyId: string,
   currency: string, lines: Array<{ itemId: string; warehouseId?: string | undefined }>): Promise<Refusal | null> {
   const k = KIND[kind];
   const notInUse = await currenciesNotInUse(db, tenantId, [currency]);

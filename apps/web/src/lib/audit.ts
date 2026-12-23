@@ -182,7 +182,7 @@ export const AUDIT_SUBJECTS = [
   'cash_account', 'cash_transaction', 'chart_of_accounts', 'consolidation_group', 'cost_center', 'customer', 'department', 'depreciation_run',
   'exchange_rate', 'fiscal_calendar', 'fixed_asset', 'fx_revaluation_policy', 'fx_revaluation_run', 'goods_receipt', 'inventory_movement', 'item',
   'journal_header', 'legal_entity', 'membership', 'payroll_employee', 'payroll_run', 'period', 'period_reopen_request', 'profit_center', 'project',
-  'purchase_order', 'report_schedule', 'role', 'role_assignment', 'sales_order', 'sod_rule', 'statement_layout', 'supplier', 'tax_code',
+  'purchase_order', 'report_schedule', 'role', 'role_assignment', 'sales_order', 'sales_quotation', 'sod_rule', 'statement_layout', 'supplier', 'tax_code',
   'tenant_currency', 'user', 'user_session', 'warehouse', 'webhook_subscription',
 ] as const;
 
