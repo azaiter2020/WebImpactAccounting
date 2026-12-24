@@ -105,13 +105,15 @@ export function batchSummary(results: BatchResult[], action: BatchAction, t: Tra
 // ---------- Other work waiting: budgets, payroll runs, supplier payment runs, purchase requisitions, prepayment schedules, expense claims ----------
 
 /** The permission that approves each kind (GET …/approvals/waiting answers those the user holds). */
-export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve', project_time: 'projects.time.approve' } as const;
+export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve', project_time: 'projects.time.approve', ar_invoice: 'ar.invoice.approve', ap_invoice: 'ap.invoice.approve', ar_credit_note: 'ar.invoice.approve', ap_credit_note: 'ap.invoice.approve' } as const;
 export type OtherApprovalKind = keyof typeof OTHER_APPROVALS;
 
 /** One piece of work the user may approve and did not prepare; amount null for a budget. */
 export type WaitingItem = {
   kind: OtherApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
   preparedBy: { id: string; name: string }; since: string;
+  /** A credit note: the invoice it credits, whose screen posts it. */
+  parentId?: string | null;
 };
 
 /** Whether the user approves any kind of work besides journals. */
@@ -127,7 +129,7 @@ export async function loadWaitingApprovals(token: string | null, entityId: strin
 }
 
 /** Where the item is approved. */
-export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'> & { date?: string }): string {
+export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'> & { date?: string; parentId?: string | null }): string {
   const id = encodeURIComponent(item.id);
   if (item.kind === 'budget') return `/phase4?section=budgets&budget=${id}`;
   if (item.kind === 'payroll_run') return `/phase4?section=payroll&run=${id}`;
@@ -138,6 +140,9 @@ export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'> & { date?: st
   if (item.kind === 'stock_count') return `/inventory?count=${id}`;
   if (item.kind === 'asset_verification') return `/phase4?section=assets&count=${id}`;
   if (item.kind === 'employee_leave') return `/phase4?section=payroll&leave=${id}`;
+  // Invoices open on their screen; a credit note opens the invoice it credits, where it is posted.
+  if (item.kind === 'ar_invoice' || item.kind === 'ap_invoice') return `/${item.kind.slice(0, 2)}/invoices?id=${id}`;
+  if (item.kind === 'ar_credit_note' || item.kind === 'ap_credit_note') return `/${item.kind.slice(0, 2)}/invoices${item.parentId ? `?id=${encodeURIComponent(item.parentId)}` : ''}`;
   // Project hours: the project, from the earliest day waiting.
   if (item.kind === 'project_time') return `/phase4?section=projects&time=${id}${item.date ? `&from=${encodeURIComponent(item.date)}` : ''}`;
   return `/ap/payment-runs?id=${id}`;

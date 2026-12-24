@@ -7,7 +7,7 @@ import { moduleOfPermission } from '../../services/modules.js';
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
  * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances, and stock and
  * asset counts filled in for every line (to post or complete), leave, and project hours (one item per project, the hours as
- * its amount) that they hold the right to approve (in a module switched on)
+ * its amount), and draft customer and supplier invoices and credit notes to post, that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -25,12 +25,18 @@ export const APPROVAL_KINDS = {
   asset_verification: 'assets.verification.complete',
   employee_leave: 'payroll.leave.approve',
   project_time: 'projects.time.approve',
+  ar_invoice: 'ar.invoice.approve',
+  ap_invoice: 'ap.invoice.approve',
+  ar_credit_note: 'ar.invoice.approve',
+  ap_credit_note: 'ap.invoice.approve',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
 type Row = {
   kind: ApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
   prepared_by_id: string; prepared_by: string; since: Date | string;
+  /** A credit note: the invoice it credits (where it is posted). */
+  parent_id?: string | null;
 };
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
@@ -38,6 +44,8 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 export type WaitingItem = {
   kind: ApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
   preparedBy: { id: string; name: string }; since: string;
+  /** A credit note: the invoice it credits, whose screen posts it; null otherwise. */
+  parentId: string | null;
 };
 type User = { userId: string; permissions: string[]; modulesOff?: string[] };
 
@@ -132,6 +140,31 @@ const QUERIES: Record<ApprovalKind, string> = {
     FROM project_time t JOIN project p ON p.id = t.project_id JOIN "user" u ON u.id = COALESCE(t.last_edited_by, t.created_by)
     WHERE t.legal_entity_id = $1 AND t.status = 'DRAFT' AND t.created_by <> $2 AND t.last_edited_by IS DISTINCT FROM $2
     GROUP BY p.id, p.code, p.name`,
+  // Draft invoices and credit notes, posted by someone who neither wrote nor (an invoice) last changed them.
+  ar_invoice: `
+    SELECT 'ar_invoice' AS kind, i.id, i.invoice_number AS reference, p.name AS detail, i.invoice_date::text AS date, i.total_amount::text AS amount,
+           trim(i.currency) AS currency, COALESCE(i.last_edited_by, i.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
+           COALESCE(i.last_edited_at, i.created_at) AS since
+    FROM ar_invoice i JOIN customer p ON p.id = i.customer_id JOIN "user" u ON u.id = COALESCE(i.last_edited_by, i.created_by)
+    WHERE i.legal_entity_id = $1 AND i.status = 'DRAFT' AND i.created_by <> $2 AND i.last_edited_by IS DISTINCT FROM $2`,
+  ap_invoice: `
+    SELECT 'ap_invoice' AS kind, i.id, i.invoice_number AS reference, p.name AS detail, i.invoice_date::text AS date, i.total_amount::text AS amount,
+           trim(i.currency) AS currency, COALESCE(i.last_edited_by, i.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
+           COALESCE(i.last_edited_at, i.created_at) AS since
+    FROM ap_invoice i JOIN supplier p ON p.id = i.supplier_id JOIN "user" u ON u.id = COALESCE(i.last_edited_by, i.created_by)
+    WHERE i.legal_entity_id = $1 AND i.status = 'DRAFT' AND i.created_by <> $2 AND i.last_edited_by IS DISTINCT FROM $2`,
+  ar_credit_note: `
+    SELECT 'ar_credit_note' AS kind, c.id, c.credit_number AS reference, p.name || ' · ' || i.invoice_number AS detail, c.credit_date::text AS date,
+           c.total_amount::text AS amount, trim(c.currency) AS currency, c.created_by AS prepared_by_id, ${NAME('u')} AS prepared_by, c.created_at AS since,
+           c.invoice_id AS parent_id
+    FROM ar_credit_note c JOIN ar_invoice i ON i.id = c.invoice_id JOIN customer p ON p.id = c.customer_id JOIN "user" u ON u.id = c.created_by
+    WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2`,
+  ap_credit_note: `
+    SELECT 'ap_credit_note' AS kind, c.id, c.credit_number AS reference, p.name || ' · ' || i.invoice_number AS detail, c.credit_date::text AS date,
+           c.total_amount::text AS amount, trim(c.currency) AS currency, c.created_by AS prepared_by_id, ${NAME('u')} AS prepared_by, c.created_at AS since,
+           c.invoice_id AS parent_id
+    FROM ap_credit_note c JOIN ap_invoice i ON i.id = c.invoice_id JOIN supplier p ON p.id = c.supplier_id JOIN "user" u ON u.id = c.created_by
+    WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
@@ -145,6 +178,7 @@ export async function approvalsWaiting(db: Queryable, entityId: string, user: Us
       items.push({
         kind: row.kind, id: row.id, reference: row.reference, detail: row.detail ?? null, date: row.date, amount: row.amount ?? null,
         currency: row.currency ?? null, preparedBy: { id: row.prepared_by_id, name: row.prepared_by }, since: stamp(row.since)!,
+        parentId: row.parent_id ?? null,
       });
     }
   }

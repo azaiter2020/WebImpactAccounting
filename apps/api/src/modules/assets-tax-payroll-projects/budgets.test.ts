@@ -325,7 +325,8 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     )).rows[0].id;
     const waiting = await call(app, 'GET', path('approvals/waiting'), { token: approver });
     expect(waiting.status).toBe(200);
-    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run', 'purchase_requisition', 'amortization_schedule', 'expense_claim', 'employee_advance', 'employee_leave', 'project_time']);
+    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run', 'purchase_requisition', 'amortization_schedule', 'expense_claim', 'employee_advance', 'employee_leave', 'project_time', 'ar_invoice', 'ap_invoice',
+      'ar_credit_note', 'ap_credit_note']);
     const ids = waiting.body.items.map((i: { id: string }) => i.id);
     expect(ids).toContain(draft.body.id);
     expect(ids).not.toContain(empty.body.id);

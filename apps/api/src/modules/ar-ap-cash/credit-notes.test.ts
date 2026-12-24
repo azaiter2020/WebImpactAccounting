@@ -117,6 +117,23 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
     expect(own.status).toBe(403);
     expect(own.body.code).toBe('sod_own_credit_note');
 
+    // The approvals inbox lists it, with its invoice, for the one who may post it, and not for its writer.
+    const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? []) as
+      Array<{ kind: string; id: string; parentId: string | null; amount: string; reference: string }>;
+    expect((await inbox(approver)).find((i) => i.id === created.body.id)).toMatchObject({ kind: 'ar_credit_note', parentId: inv, amount: '22.0000' });
+    expect((await inbox(preparer)).some((i) => i.id === created.body.id)).toBe(false);
+    // A draft invoice waits there too, until it is posted.
+    const waitingInvoice = await call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
+      token: preparer,
+      body: { customerId, arAccountId: acc.receivable, invoiceNumber: `ar-${randomUUID().slice(0, 8)}`, invoiceDate: '2026-12-03', dueDate: '2026-12-31',
+        currency: 'USD', idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: 30, taxAmount: 0, accountId: acc.revenue }] },
+    });
+    expect((await inbox(approver)).find((i) => i.id === waitingInvoice.body.id)).toMatchObject({ kind: 'ar_invoice', parentId: null, amount: '30.0000' });
+    expect((await inbox(preparer)).some((i) => i.id === waitingInvoice.body.id)).toBe(false);
+    // Deleted, it no longer waits (and the later tests keep one customer invoice in dollars).
+    expect((await call(app, 'DELETE', `/entities/${T.entityId}/ar-invoices/${waitingInvoice.body.id}`, { token: preparer })).status).toBe(204);
+    expect((await inbox(approver)).some((i) => i.id === waitingInvoice.body.id)).toBe(false);
+
     const posted = await post('ar', created.body.id);
     expect(posted.status).toBe(200);
     expect(posted.body).toMatchObject({ status: 'POSTED', journalId: expect.any(String) });
