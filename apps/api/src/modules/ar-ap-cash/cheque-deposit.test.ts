@@ -118,6 +118,14 @@ describe.skipIf(!integrationEnabled)('depositing cheques', () => {
       .toEqual({ id: done.body.id, number: 'DEP-1', date: '2026-12-06', account: { id: cash.bank, code: 'BANK', name: 'bank' } });
     expect(register.cheques.find((c: { documentId: string }) => c.documentId === r3).deposit).toBeNull();
 
+    // The transfer read lists the cheques paid in, for the printed deposit slip.
+    const slip = await call(app, 'GET', path(`cash-transfers/${done.body.id}`), { token: approver });
+    expect(slip.status, JSON.stringify(slip.body)).toBe(200);
+    expect(slip.body).toMatchObject({ number: 'DEP-1', amount: '150.0000' });
+    expect(slip.body.cheques.map((c: { receiptId: string }) => c.receiptId).sort()).toEqual([r1, r2].sort());
+    expect(slip.body.cheques.find((c: { receiptId: string }) => c.receiptId === r1))
+      .toMatchObject({ chequeNumber: '5001', dueDate: '2026-12-05', amount: '100.0000', bouncedOn: null, customer: { id: customerId, code: 'DP-C' } });
+
     // The slip's statement line clears both cheques.
     const statement = await call(app, 'POST', path('bank-statements'), {
       token: approver,

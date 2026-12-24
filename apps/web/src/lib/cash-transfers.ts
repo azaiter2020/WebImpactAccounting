@@ -16,6 +16,15 @@ export type CashTransfer = {
   createdBy: string; createdAt: string;
   /** Who recorded it, by name (absent from older replies). */
   createdByName?: string | null;
+  /** A cheque deposit (GET of one transfer): the customers' cheques paid in. Empty for any other transfer. */
+  cheques?: DepositedCheque[];
+};
+
+export type DepositedCheque = {
+  receiptId: string; receiptNumber: string; receiptDate: string; chequeNumber: string; bank: string | null; dueDate: string; amount: string;
+  /** The day it came back unpaid, after the deposit. */
+  bouncedOn: string | null;
+  customer: { id: string; code: string; name: string; nameAr: string | null };
 };
 
 export type TransferForm = {

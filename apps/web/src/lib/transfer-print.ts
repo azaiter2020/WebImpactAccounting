@@ -1,12 +1,13 @@
 /**
  * The printable cash transfer voucher: money moved between two of the company's own cash or bank
  * accounts, as it goes into the file, signed by who handed it over and who received it. Worked out
- * from the transfer and the company; the page (app/cash/transfers/print) only lays it out.
+ * from the transfer and the company; the page (app/cash/transfers/print) only lays it out. A cheque
+ * deposit prints as the deposit slip: the same, with the customers' cheques paid in listed.
  */
 import { amountInWords } from './amount-words';
 import { formatAmount } from './amounts';
 import type { CashTransfer } from './cash-transfers';
-import { translate, type Locale } from './i18n';
+import { translate, type Locale, type MessageKey } from './i18n';
 import type { PrintSeller } from './invoice-print';
 
 export type TransferDocument = {
@@ -20,6 +21,9 @@ export type TransferDocument = {
   company: { name: string; details: string[] };
   /** Who recorded it ('' when not known) and the day. */
   recordedBy: string; recordedOn: string;
+  title: MessageKey;
+  /** The cheques paid in, for a cheque deposit; empty otherwise. */
+  cheques: Array<{ receipt: string; cheque: string; bank: string; dueDate: string; customer: string; amount: string; bouncedOn: string | null }>;
 };
 
 const present = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
@@ -40,6 +44,12 @@ export function transferDocument(transfer: CashTransfer, company: PrintSeller, b
         present(company.registrationNumber) ? T('print.registration', company.registrationNumber) : null].filter(present),
     },
     recordedBy: transfer.createdByName ?? '', recordedOn: transfer.createdAt.slice(0, 10),
+    title: transfer.cheques?.length ? 'xprint.depositTitle' : 'xprint.title',
+    cheques: (transfer.cheques ?? []).map((c) => ({
+      receipt: c.receiptNumber, cheque: c.chequeNumber, bank: present(c.bank) ? c.bank.trim() : '', dueDate: c.dueDate,
+      customer: `${c.customer.code} ${locale === 'ar' && present(c.customer.nameAr) ? c.customer.nameAr : c.customer.name}`,
+      amount: formatAmount(c.amount), bouncedOn: c.bouncedOn,
+    })),
   };
 }
 

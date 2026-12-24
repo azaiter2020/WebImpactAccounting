@@ -31,7 +31,7 @@ export default function PrintTransferPage() {
   }, [token, entityId, transferId, t]);
 
   const doc = transfer && company ? transferDocument(transfer, company.seller, company.baseCurrency, locale) : null;
-  const heading = doc ? `${t('xprint.title')} ${doc.number}` : null;
+  const heading = doc ? `${t(doc.title)} ${doc.number}` : null;
   // The title names the file the print dialog saves.
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
@@ -56,7 +56,7 @@ export default function PrintTransferPage() {
               {doc.company.details.map((line) => <div key={line} className="invoice-muted">{line}</div>)}
             </div>
             <div className="receipt-title">
-              <h1 className="invoice-title">{t('xprint.title')}</h1>
+              <h1 className="invoice-title">{t(doc.title)}</h1>
               <div className="invoice-muted"><bdi>{doc.number}</bdi> · <bdi>{doc.date}</bdi></div>
             </div>
           </header>
@@ -76,9 +76,35 @@ export default function PrintTransferPage() {
             <dt>{t('xprint.recordedBy')}</dt><dd>{doc.recordedBy && <><bdi>{doc.recordedBy}</bdi> · </>}<bdi>{doc.recordedOn}</bdi></dd>
           </dl>
 
+          {doc.cheques.length > 0 && (
+            <>
+              <h2 className="invoice-label">{t('xprint.chequesIn', { count: String(doc.cheques.length) })}</h2>
+              <table className="invoice-lines">
+                <thead>
+                  <tr>
+                    <th>{t('xprint.chequeNo')}</th><th>{t('xprint.bank')}</th><th>{t('xprint.dueDate')}</th><th>{t('xprint.drawer')}</th>
+                    <th>{t('xprint.receipt')}</th><th className="number">{t('xfer.amount')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {doc.cheques.map((c) => (
+                    <tr key={c.receipt}>
+                      <td><bdi>{c.cheque}</bdi></td><td>{c.bank}</td><td><bdi dir="ltr">{c.dueDate}</bdi></td><td><bdi>{c.customer}</bdi></td>
+                      <td><bdi>{c.receipt}</bdi>{c.bouncedOn && <span className="invoice-muted"> · {t('xprint.bouncedOn', { date: c.bouncedOn })}</span>}</td>
+                      <td className="number"><bdi dir="ltr">{c.amount}</bdi></td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr><th colSpan={5} scope="row">{t('pay.run.total')}</th><th className="number"><bdi dir="ltr">{doc.amount} {doc.currency}</bdi></th></tr>
+                </tfoot>
+              </table>
+            </>
+          )}
+
           <div className="receipt-signatures">
-            <div><span>{t('xprint.handedOver')}</span></div>
-            <div><span>{t('xprint.received')}</span></div>
+            <div><span>{t(doc.cheques.length > 0 ? 'xprint.depositedBy' : 'xprint.handedOver')}</span></div>
+            <div><span>{t(doc.cheques.length > 0 ? 'xprint.bankStamp' : 'xprint.received')}</span></div>
           </div>
         </article>
       )}

@@ -3,7 +3,7 @@
 import { Download } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { can } from '../lib/access';
+import { can, canOpen } from '../lib/access';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { saveText } from '../lib/audit';
@@ -13,6 +13,7 @@ import {
 } from '../lib/cheques';
 import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
+import { transferPrintHref } from '../lib/transfer-print';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { useSeries } from './useSeries';
@@ -177,7 +178,9 @@ export function ChequesPanel() {
                   <td>{c.cashAccount ? <><span className="account-code">{c.cashAccount.code}</span> {c.cashAccount.name}</> : <span className="muted">—</span>}</td>
                   {received && (
                     <td>{c.deposit
-                      ? <><bdi>{c.deposit.date}</bdi> <span className="account-code">{c.deposit.account.code}</span> <span className="muted"><bdi>{c.deposit.number}</bdi></span></>
+                      ? <><bdi>{c.deposit.date}</bdi> <span className="account-code">{c.deposit.account.code}</span> {canOpen(transferPrintHref(c.deposit.id), access)
+                        ? <Link href={transferPrintHref(c.deposit.id)} aria-label={t('chq.depositSlip', { number: c.deposit.number })}><bdi>{c.deposit.number}</bdi></Link>
+                        : <span className="muted"><bdi>{c.deposit.number}</bdi></span>}</>
                       : <span className="muted">—</span>}</td>
                   )}
                 </tr>

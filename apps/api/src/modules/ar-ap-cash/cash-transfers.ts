@@ -155,7 +155,7 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
     }
   );
 
-  // One transfer (its printed voucher).
+  // One transfer (its printed voucher). A cheque deposit also lists the cheques paid in (its deposit slip).
   fastify.get(
     '/entities/:entityId/cash-transfers/:id',
     { preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
@@ -163,7 +163,19 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
       const { entityId, id } = parseRequest(EntityParams.extend({ id: z.guid() }), request.params, 'params');
       const row = (await fastify.pg.query(`${TRANSFER_SELECT} AND t.id = $2`, [entityId, id])).rows[0];
       if (!row) return reply.code(404).send(refusal('cash_transfer_not_found', 'Transfer not found'));
-      return transferOf(row);
+      const cheques = (await fastify.pg.query(
+        `SELECT d.id, d.receipt_number, d.receipt_date::text AS receipt_date, d.cheque_number, d.cheque_bank,
+                COALESCE(d.cheque_due_date, d.receipt_date)::text AS due_date, d.amount::text AS amount, d.bounced_on::text AS bounced_on,
+                c.id AS customer_id, c.code AS customer_code, c.name AS customer_name, c.name_ar AS customer_name_ar
+         FROM ar_receipt d JOIN customer c ON c.id = d.customer_id
+         WHERE d.legal_entity_id = $1 AND d.deposit_transaction_id = $2 ORDER BY d.receipt_number`,
+        [entityId, id]
+      )).rows.map((c) => ({
+        receiptId: c.id, receiptNumber: c.receipt_number, receiptDate: c.receipt_date, chequeNumber: c.cheque_number, bank: c.cheque_bank ?? null,
+        dueDate: c.due_date, amount: c.amount, bouncedOn: c.bounced_on ?? null,
+        customer: { id: c.customer_id, code: c.customer_code, name: c.customer_name, nameAr: c.customer_name_ar ?? null },
+      }));
+      return { ...transferOf(row), cheques };
     }
   );
 }
