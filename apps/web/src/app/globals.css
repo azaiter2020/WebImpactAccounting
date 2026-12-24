@@ -961,6 +961,7 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 /* Printable customer invoice (app/ar/invoices/print): an A4 sheet on screen, the page itself when printed. */
 .print-page { min-height: 100vh; padding: 24px 16px 48px; background: var(--gray-100, #f3f4f6); }
 .print-toolbar { max-width: 210mm; margin: 0 auto 16px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.print-toolbar .checkbox { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .print-page > .error, .print-page > .muted { max-width: 210mm; margin: 0 auto; }
 .invoice-sheet {
   position: relative; max-width: 210mm; min-height: 270mm; margin: 0 auto; padding: 18mm 16mm; overflow: hidden;

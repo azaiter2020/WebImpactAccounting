@@ -2,8 +2,10 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { ClipboardList, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
+import { stockCountPrintHref } from '../lib/stock-count-print';
 import { quantityText, type Item, type Warehouse } from '../lib/inventory';
 import { localToday } from '../lib/periods';
 import {
@@ -281,7 +283,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
             {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('save')}>{t('stc.save')}</button>}
             {draft && canPost && <button className="button" type="button" disabled={busy} onClick={() => void act('post')}>{t('stc.post')}</button>}
             {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('cancel')}>{t('stc.cancel')}</button>}
-            <button className="button secondary" type="button" onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('stc.print')}</button>
+            <Link className="button secondary" href={stockCountPrintHref(open.id)}><Printer size={16} aria-hidden="true" /> {t('stc.print')}</Link>
             <button className="button secondary" type="button" onClick={() => { setOpen(null); setProblem(''); setNotice(''); }}>{t('stc.close')}</button>
           </div>
         </div>
