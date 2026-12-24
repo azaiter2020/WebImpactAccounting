@@ -13,6 +13,8 @@ describe.skipIf(!integrationEnabled)('a cancelled supplier cheque', () => {
   let T: TestTenant;
   let preparer: string;
   let approver: string;
+  let preparerEmail: string;
+  let approverEmail: string;
   const acc: Record<string, string> = {};
   let supplierId: string;
   let bank: string;
@@ -48,8 +50,10 @@ describe.skipIf(!integrationEnabled)('a cancelled supplier cheque', () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('chqvoid');
-    preparer = (await login(app, (await data.user('cv-preparer', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
-    approver = (await login(app, (await data.user('cv-approver', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    preparerEmail = (await data.user('cv-preparer', { tenant: T, role: 'tenant_admin' })).email;
+    preparer = (await login(app, preparerEmail)).accessToken;
+    approverEmail = (await data.user('cv-approver', { tenant: T, role: 'tenant_admin' })).email;
+    approver = (await login(app, approverEmail)).accessToken;
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Void test') RETURNING id`, [T.entityId])).rows[0].id;
     for (const [key, code, type, normal] of [
       ['bank', '1000', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'], ['expense', '6000', 'EXPENSE', 'DEBIT'],
@@ -91,7 +95,11 @@ describe.skipIf(!integrationEnabled)('a cancelled supplier cheque', () => {
 
     expect((await call(app, 'GET', path(`ap-payments/${payment}`), { token: approver })).body)
       .toMatchObject({ unapplied: '0.0000', bounce: { date: '2026-12-09', reason: 'Lost in the post', id: done.body.id } });
-    expect((await call(app, 'GET', path(`ap-invoices/${inv}`), { token: approver })).body).toMatchObject({ status: 'POSTED', paid: '0.0000' });
+    const detail = (await call(app, 'GET', path(`ap-invoices/${inv}`), { token: approver })).body;
+    expect(detail).toMatchObject({ status: 'POSTED', paid: '0.0000' });
+    // Who entered and posted it, its journal and each line's account, for the printed voucher.
+    expect(detail).toMatchObject({ createdByName: preparerEmail, postedByName: approverEmail, journalNumber: expect.any(String), postedAt: expect.any(String) });
+    expect(detail.lines[0].account).toMatchObject({ code: expect.any(String), name: expect.any(String) });
 
     const ageing = async (asOf: string) => (await call(app, 'GET', path(`suppliers/ageing?asOf=${asOf}&currency=USD`), { token: approver })).body.rows
       .find((r: { partyId: string }) => r.partyId === supplierId);

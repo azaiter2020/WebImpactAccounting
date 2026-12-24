@@ -88,7 +88,9 @@ export type InvoiceDetail = Invoice & {
     /** The project the line is income or cost of. */
     projectId?: string;
     /** The item the line sells or buys (a line billing an order line or goods receipt has that one's). */
-    itemId?: string; itemCode?: string }>;
+    itemId?: string; itemCode?: string;
+    /** The line's income or expense account (older APIs leave it out). */
+    account?: { code: string; name: string; nameAr: string | null } | null }>;
   /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
   /** A customer invoice made from a recurring invoice: which, and for which date. */
   recurringInvoice?: { id: string; code: string; name: string; date: string };
@@ -97,6 +99,8 @@ export type InvoiceDetail = Invoice & {
   email?: InvoiceEmail | null;
   /** A supplier invoice: other invoices from the same supplier for the same total within a week of it (older APIs leave it out). */
   possibleDuplicates?: Array<{ id: string; number: string; supplierReference: string | null; date: string; total: string; status: 'DRAFT' | 'POSTED' | 'PAID' }>;
+  /** Its journal and the people, by name (older APIs leave them out). */
+  journalNumber?: string | null; createdByName?: string | null; lastEditedByName?: string | null; postedByName?: string | null; postedAt?: string | null;
 };
 
 /** An invoice emailed to the customer: to whom, when, by whom, in which language, and how that email stands (PENDING, SENT, FAILED, CANCELLED). */

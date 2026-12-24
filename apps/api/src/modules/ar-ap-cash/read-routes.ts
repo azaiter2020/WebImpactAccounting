@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { refusal } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -301,6 +302,9 @@ export async function arApReadRoutes(app: FastifyInstance) {
         if (found.rows.length === 0) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
         const lines = (await fastify.pg.query(
           `SELECT line_number, description, quantity, unit_price, tax_amount, line_total, ${s.lineAccount} AS account_id, project_id,
+                  (SELECT a.code FROM account a WHERE a.id = ${s.lineAccount}) AS account_code,
+                  (SELECT a.name_en FROM account a WHERE a.id = ${s.lineAccount}) AS account_name,
+                  (SELECT a.name_ar FROM account a WHERE a.id = ${s.lineAccount}) AS account_name_ar,
                   item_id, (SELECT code FROM item WHERE item.id = item_id) AS item_code,
                   ${kind === 'ap'
                     ? 'goods_receipt_id, (SELECT movement_number FROM inventory_movement m WHERE m.id = goods_receipt_id) AS goods_receipt_number'
@@ -330,6 +334,13 @@ export async function arApReadRoutes(app: FastifyInstance) {
            WHERE o.invoice_id = $1 AND o.outcome = 'CREATED' AND r.kind = $2 LIMIT 1`,
           [id, kind.toUpperCase()]
         )).rows[0];
+        // Who entered it and who posted it, by name, and its journal, for the printed voucher.
+        const people = (await fastify.pg.query(
+          `SELECT ${personNameSql('i.created_by')} AS created_by_name, ${personNameSql('i.last_edited_by')} AS last_edited_by_name,
+                  j.journal_number, ${personNameSql('j.posted_by')} AS posted_by_name, j.posted_at
+           FROM ${s.invoice} i LEFT JOIN journal_header j ON j.id = i.journal_id WHERE i.id = $1`,
+          [id]
+        )).rows[0];
         // A customer invoice's latest email to the customer.
         const email = kind === 'ar' ? await invoiceEmailState(fastify.pg, id) : null;
         // A supplier invoice that may be the same bill entered twice: another from the same supplier
@@ -343,6 +354,8 @@ export async function arApReadRoutes(app: FastifyInstance) {
         )).rows : [];
         return {
           ...invoiceOut(found.rows[0]),
+          journalNumber: people.journal_number ?? null, createdByName: people.created_by_name ?? null, lastEditedByName: people.last_edited_by_name ?? null,
+          postedByName: people.posted_by_name ?? null, postedAt: people.posted_at ? new Date(people.posted_at).toISOString() : null,
           ...(kind === 'ar' ? { email } : {}),
           ...(kind === 'ap' ? {
             possibleDuplicates: lookalikes.map((o) => ({
@@ -353,6 +366,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
           lines: lines.map((l) => ({
             lineNumber: l.line_number, description: l.description, quantity: text(l.quantity), unitPrice: text(l.unit_price),
             taxAmount: text(l.tax_amount), lineTotal: text(l.line_total), accountId: l.account_id,
+            account: l.account_code ? { code: l.account_code, name: l.account_name, nameAr: l.account_name_ar ?? null } : null,
             ...(kind === 'ar' && Number(l.discount_amount) !== 0 ? { discountAmount: text(l.discount_amount) } : {}),
             ...(l.goods_receipt_id ? { goodsReceiptId: l.goods_receipt_id, goodsReceiptNumber: l.goods_receipt_number } : {}),
             ...(l.sales_order_line_id ? { salesOrderLineId: l.sales_order_line_id, salesOrderNumber: l.sales_order_number } : {}),

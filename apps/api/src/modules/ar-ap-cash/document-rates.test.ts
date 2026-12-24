@@ -250,8 +250,10 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
 
     const detail = await get(`ar-invoices/${invoiceAt110}`);
     expect(detail.lines).toEqual([
-      { lineNumber: 1, description: null, quantity: '1.000000', unitPrice: '600.0000', taxAmount: '0.0000', lineTotal: '600.0000', accountId: accounts['4000'] },
-      { lineNumber: 2, description: null, quantity: '1.000000', unitPrice: '400.0000', taxAmount: '0.0000', lineTotal: '400.0000', accountId: accounts['4000'] },
+      { lineNumber: 1, description: null, quantity: '1.000000', unitPrice: '600.0000', taxAmount: '0.0000', lineTotal: '600.0000', accountId: accounts['4000'],
+        account: { code: '4000', name: '4000', nameAr: '4000' } },
+      { lineNumber: 2, description: null, quantity: '1.000000', unitPrice: '400.0000', taxAmount: '0.0000', lineTotal: '400.0000', accountId: accounts['4000'],
+        account: { code: '4000', name: '4000', nameAr: '4000' } },
     ]);
     expect(detail.settlements).toHaveLength(1);
     expect(detail.settlements[0]).toMatchObject({ amount: '1000.0000', settledFunc: '1100.0000', realizedFx: '20.0000' });

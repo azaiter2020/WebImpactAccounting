@@ -26,6 +26,7 @@ import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
 import { getOrder, invoiceFromOrder, listOrderItems, type OrderItem } from '../lib/orders';
 import { invoicePrintHref } from '../lib/invoice-print';
+import { purchaseVoucherHref } from '../lib/purchase-invoice-print';
 import { emailStatusKey } from '../lib/payment-reminders';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
@@ -534,9 +535,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             <div className="topbar">
               <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
               <div className="actions">
-                {kind === 'ar' && (
-                  <Link className="button secondary" href={invoicePrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
-                )}
+                <Link className="button secondary" href={kind === 'ar' ? invoicePrintHref(selected.id) : purchaseVoucherHref(selected.id)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>
