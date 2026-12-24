@@ -1,6 +1,7 @@
 'use client';
 
 import { Plus, Upload } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
@@ -12,6 +13,7 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { can } from '../../lib/access';
 import { amountString, formatAmount, parseAmount } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
+import { journalPrintHref } from '../../lib/journal-print';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
   JOURNAL_STATUSES, VersionConflictError, describeTags, hasDimensions, createJournal, describeSource, describeStatus, editableHere,
@@ -408,7 +410,10 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
         <h2>
           {journal.journalNumber} <span className={`state journal-${journal.status.toLowerCase()}`}>{describeStatus(journal.status, locale)}</span>
         </h2>
-        <button className="button secondary" type="button" onClick={onClose}>{t('jr.close')}</button>
+        <div className="actions">
+          <Link className="button secondary" href={journalPrintHref(journal.id)}>{t('jvprint.open')}</Link>
+          <button className="button secondary" type="button" onClick={onClose}>{t('jr.close')}</button>
+        </div>
       </div>
       <dl className="facts">
         <dt>{t('jr.description')}</dt><dd>{journal.description || '—'}</dd>

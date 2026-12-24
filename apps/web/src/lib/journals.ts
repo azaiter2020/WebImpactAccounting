@@ -116,6 +116,8 @@ export type Journal = {
   lastEditedBy: string | null;
   lastEditedAt: string | null;
   version: number;
+  /** The name of each person on the journal, by user id (absent from older replies). */
+  people?: Record<string, string>;
   lines: JournalLine[];
 };
 

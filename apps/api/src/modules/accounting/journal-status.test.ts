@@ -210,6 +210,11 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
       const posted = await send(id, 'post', reviewer.token, approved.body.version);
       expect(posted.status).toBe(200);
       expect(posted.body).toMatchObject({ status: 'POSTED', version: 4 });
+      // The journal names everyone on it (here by email: they have no profile name), for the printed voucher.
+      const got = await call(app, 'GET', `/journals/${id}`, { token: preparer.token });
+      expect(got.body).toMatchObject({ submittedBy: preparer.id, approvedBy: reviewer.id, postedBy: reviewer.id });
+      expect(Object.keys(got.body.people).sort()).toEqual([got.body.createdBy, preparer.id, reviewer.id].filter((u, i, all) => all.indexOf(u) === i).sort());
+      expect(got.body.people[reviewer.id]).toMatch(/js-reviewer.*@/);
     });
 
     it('stops a reviewer approving figures they have not seen', async () => {

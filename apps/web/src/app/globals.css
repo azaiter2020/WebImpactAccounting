@@ -1058,6 +1058,9 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 .receipt-amount .amount-words { flex-basis: 100%; padding-top: 8px; border-top: 1px dotted var(--border-strong); }
 .invoice-words { margin-top: 16px; text-align: end; }
 .invoice-words .invoice-label { display: inline; margin-inline-end: 6px; }
+.voucher-steps { margin-top: 16px; font-size: 13px; }
+.voucher-steps p { margin: 4px 0; }
+.voucher-steps .invoice-label { display: inline-block; min-width: 96px; margin-inline-end: 6px; }
 .receipt-facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; margin: 0; }
 .receipt-facts dt { color: #6b7280; }
 .receipt-facts dd { margin: 0; padding-bottom: 10px; border-bottom: 1px dotted #d1d5db; }

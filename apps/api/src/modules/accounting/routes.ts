@@ -829,6 +829,8 @@ export async function accountingRoutes(app: FastifyInstance) {
           lastEditedBy: z.guid().nullable(),
           lastEditedAt: z.string().nullable(),
           version: z.number().int(),
+          /** The name of each person named above (prepared, submitted, approved, posted…), by user id: for the printed voucher. */
+          people: z.record(z.string(), z.string()),
           lines: z.array(z.object({
             id: z.string().uuid(),
             lineNumber: z.number(),
@@ -881,6 +883,15 @@ export async function accountingRoutes(app: FastifyInstance) {
     }
 
     const header = headerResult.rows[0];
+
+    const peopleIds = [...new Set([header.created_by, header.submitted_by, header.approved_by, header.posted_by, header.reversed_by,
+      header.rejected_by, header.cancelled_by, header.last_edited_by].filter((u): u is string => !!u))];
+    const peopleResult = await fastify.pg.query(
+      `SELECT id, COALESCE(NULLIF(trim(concat_ws(' ', profile->>'firstName', profile->>'lastName')), ''), email) AS name
+       FROM "user" WHERE id = ANY($1::uuid[])`,
+      [peopleIds]
+    );
+    const people = Object.fromEntries(peopleResult.rows.map((u: { id: string; name: string }) => [u.id, u.name]));
 
     const linesResult = await fastify.pg.query(
       `SELECT jl.*, a.code as account_code, a.name_en as account_name_en
@@ -936,6 +947,7 @@ export async function accountingRoutes(app: FastifyInstance) {
       lastEditedBy: header.last_edited_by,
       lastEditedAt: header.last_edited_at,
       version: header.version,
+      people,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,

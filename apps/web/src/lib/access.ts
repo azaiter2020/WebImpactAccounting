@@ -91,6 +91,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/periods': ['organization.period.read'],
   '/fiscal-years': ['organization.period.read'],
   '/journals': ['accounting.journal.read'],
+  '/journals/print': ['accounting.journal.read'],
   '/journals/recurring': ['accounting.journal.read'],
   '/journals/prepayments': ['accounting.journal.read'],
   '/accounts': ['accounting.coa.read'],
