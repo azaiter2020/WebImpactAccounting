@@ -32,6 +32,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { notify, withdraw } from '../notifications/notify.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
+import { takeSeriesNumber } from './document-series.js';
 
 export const CLAIM_CREATE = 'ap.claim.create';
 export const CLAIM_APPROVE = 'ap.claim.approve';
@@ -415,6 +416,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = parseRequest(PaySchema, request.body);
     const { tenantId, userId } = who(request);
+    let number = body.paymentNumber ?? '';
     try {
       const status = await fastify.pg.transaction(async (client) => {
         await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
@@ -468,7 +470,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         let cash: { id: string; code: string; gl_account_id: string } | null = null;
         let payment: { id: string } | null = null;
         if (Money.isPositive(cashPart)) {
-          if (!body.cashAccountId || !body.paymentNumber) {
+          number = body.paymentNumber || (body.cashAccountId ? await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH') : null) || '';
+          if (!body.cashAccountId || !number) {
             throw new Refusal(400, refusal('claim_payment_cash_needed', `${cashPart} is left to pay in cash: name the cash or bank account and the payment number`, { amount: cashPart }));
           }
           cash = (await client.query(
@@ -487,7 +490,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
                tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
                amount, currency, exchange_rate, description, reference, status, idempotency_key, created_by
              ) VALUES ($1,$2,$3,$4,$5,'CLAIM_PAYMENT','OUT',$6,$7,$8,1,$9,$10,'POSTED',$11,$12) RETURNING id`,
-            [tenantId, entityId, cash.id, body.paymentNumber, body.date, claim.payable_account_id, cashPart, base,
+            [tenantId, entityId, cash.id, number, body.date, claim.payable_account_id, cashPart, base,
               `Expense claim ${claim.claim_number}: ${name}`, body.reference || null, body.idempotencyKey, userId]
           )).rows[0];
         }
@@ -499,11 +502,11 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         ];
         const journal = await createPostedJournal(fastify, request, {
           entityId, accountingDate: body.date, transactionCurrency: base, exchangeRate: '1',
-          description: `${payment ? `Payment ${body.paymentNumber}` : 'Settlement'} of expense claim ${claim.claim_number}: ${name}`,
+          description: `${payment ? `Payment ${number}` : 'Settlement'} of expense claim ${claim.claim_number}: ${name}`,
           idempotencyKey: `expense-claim-settle:${id}`, source: 'CLAIM_PAYMENT',
           documentReference: {
             expenseClaimId: id, claimNumber: claim.claim_number, requestKey: body.idempotencyKey,
-            ...(payment ? { paymentId: payment.id, paymentNumber: body.paymentNumber } : {}), advances: used.map((u) => u.number),
+            ...(payment ? { paymentId: payment.id, paymentNumber: number } : {}), advances: used.map((u) => u.number),
           },
           lines,
         });
@@ -528,7 +531,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
       const failure = error as { code?: string; constraint?: string };
       if (failure.code === '23505' && failure.constraint === 'cash_transaction_legal_entity_id_transaction_number_key') {
-        return reply.code(409).send(refusal('claim_payment_number_used', `Number ${body.paymentNumber} is already used by another cash movement`, { number: body.paymentNumber ?? '' }));
+        return reply.code(409).send(refusal('claim_payment_number_used', `Number ${number} is already used by another cash movement`, { number }));
       }
       throw error;
     }

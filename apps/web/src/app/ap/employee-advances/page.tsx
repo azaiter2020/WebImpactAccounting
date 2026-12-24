@@ -11,6 +11,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
+import { useSeries } from '../../../components/useSeries';
 import { errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
 import { advancePrintHref } from '../../../lib/advance-print';
@@ -49,6 +50,8 @@ export default function EmployeeAdvancesPage() {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // The employee cash series: a payment or money handed back left without a number takes its next one.
+  const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null);
   const [busy, setBusy] = useState(false);
   const [changes, setChanges] = useState(0);
 
@@ -177,7 +180,7 @@ export default function EmployeeAdvancesPage() {
       if (amount === null || amount <= BigInt(0)) return t('adv.problem.amount');
       if (amount > (parseAmount(advance.open) ?? BigInt(0))) return t('adv.problem.returnOver', { amount: formatAmount(advance.open) });
     }
-    if (!form.paymentNumber.trim()) return form.mode === 'pay' ? t('ec.problem.payNumber') : t('adv.problem.receiptNumber');
+    if (!form.paymentNumber.trim() && !series) return form.mode === 'pay' ? t('ec.problem.payNumber') : t('adv.problem.receiptNumber');
     return null;
   }
 
@@ -341,7 +344,9 @@ export default function EmployeeAdvancesPage() {
                 </div>
                 <div className="field">
                   <label htmlFor="ea-pay-number">{payForm.mode === 'pay' ? t('ec.payNumber') : t('adv.receiptNumber')}</label>
-                  <input id="ea-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })} />
+                  <input id="ea-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })}
+                    placeholder={series?.next} aria-describedby={series ? 'ea-pay-number-hint' : undefined} />
+                  {series && <span className="muted" id="ea-pay-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
                 </div>
                 {payForm.mode === 'return' && (
                   <div className="field">

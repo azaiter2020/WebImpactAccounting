@@ -132,7 +132,7 @@ export function cashLeft(total: string, advances: PayAdvance[]): bigint {
   return (parseAmount(total) ?? BigInt(0)) - used;
 }
 
-export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate' | 'total'>, locale: Locale = 'en'): string | null {
+export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate' | 'total'>, locale: Locale = 'en', /** The company numbers employee cash left empty. */ numbered = false): string | null {
   const T = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return T('ec.problem.date');
   if (form.date < claim.claimDate) return T('ec.problem.payEarly');
@@ -145,7 +145,7 @@ export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate' | '
   if (left < BigInt(0)) return T('ec.problem.advancesOver');
   if (left > BigInt(0)) {
     if (!form.cashAccountId) return T('ec.problem.cash');
-    if (!form.paymentNumber.trim()) return T('ec.problem.payNumber');
+    if (!form.paymentNumber.trim() && !numbered) return T('ec.problem.payNumber');
   }
   return null;
 }

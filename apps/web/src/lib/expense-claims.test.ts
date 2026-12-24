@@ -79,6 +79,8 @@ describe('what may be done with a claim', () => {
     expect(payFormProblem(pay, claim)).toBeNull();
     expect(payFormProblem({ ...pay, date: '2026-12-09' }, claim)).toBe("The payment can't be dated before the claim.");
     expect(payFormProblem({ ...pay, paymentNumber: ' ' }, claim)).toBe('Enter the payment number.');
+    // With an employee cash series the number may be left empty: the next one is taken.
+    expect(payFormProblem({ ...pay, paymentNumber: ' ' }, claim, 'en', true)).toBeNull();
   });
 });
 

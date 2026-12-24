@@ -14,7 +14,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 const USED: Record<SeriesType, { table: string; column: string }> = {
   AR_INVOICE: { table: 'ar_invoice', column: 'invoice_number' },
@@ -27,6 +27,7 @@ const USED: Record<SeriesType, { table: string; column: string }> = {
   STOCK_MOVEMENT: { table: 'inventory_movement', column: 'movement_number' },
   PURCHASE_REQUISITION: { table: 'purchase_requisition', column: 'requisition_number' },
   CASH_TRANSFER: { table: 'cash_transaction', column: 'transaction_number' },
+  EMPLOYEE_CASH: { table: 'cash_transaction', column: 'transaction_number' },
 };
 /** How far past numbers already used a series looks before giving up. */
 const MAX_SKIP = 1000;
@@ -78,7 +79,7 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
     { preHandler: [requireEntityContext, requireAnyPermission('ar.series.manage', 'ar.invoice.create', 'ar.invoice.read',
       'sales.quotation.create', 'sales.quotation.read', 'sales.order.create', 'sales.order.read', 'purchase.order.create', 'purchase.order.read',
       'ar.receipt.create', 'ap.payment.create', 'inventory.movement.create',
-      'purchase.requisition.create', 'cash.transfer.create')] },
+      'purchase.requisition.create', 'cash.transfer.create', 'ap.claim.pay')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(

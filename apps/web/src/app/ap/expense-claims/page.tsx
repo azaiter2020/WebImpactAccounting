@@ -11,6 +11,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
+import { useSeries } from '../../../components/useSeries';
 import { errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
 import { amountString, formatAmount } from '../../../lib/amounts';
@@ -45,6 +46,8 @@ export default function ExpenseClaimsPage() {
   const [payForm, setPayForm] = useState<(PayForm & { key: string }) | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // The employee cash series: a cash payment left without a number takes its next one.
+  const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null);
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(async () => {
@@ -173,7 +176,7 @@ export default function ExpenseClaimsPage() {
     });
   }
 
-  const payProblem = payForm && selected ? payFormProblem(payForm, selected, locale) : null;
+  const payProblem = payForm && selected ? payFormProblem(payForm, selected, locale, series !== null) : null;
 
   async function pay(claim: Claim) {
     if (!payForm) return;
@@ -338,7 +341,9 @@ export default function ExpenseClaimsPage() {
                 </div>
                 <div className="field">
                   <label htmlFor="ec-pay-number">{t('ec.payNumber')}</label>
-                  <input id="ec-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })} />
+                  <input id="ec-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })}
+                    placeholder={series?.next} aria-describedby={series ? 'ec-pay-number-hint' : undefined} />
+                  {series && <span className="muted" id="ec-pay-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
                 </div>
                 <div className="field">
                   <label htmlFor="ec-pay-reference">{t('ec.payReference')}</label>

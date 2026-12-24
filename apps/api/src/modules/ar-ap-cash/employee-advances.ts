@@ -28,6 +28,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
 import { CLAIM_APPROVE, CLAIM_CREATE, CLAIM_PAY } from './expense-claims.js';
+import { takeSeriesNumber } from './document-series.js';
 
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
 const DateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
@@ -43,14 +44,16 @@ const VersionSchema = z.object({ expectedVersion: z.number().int().positive() })
 const PaySchema = VersionSchema.extend({
   cashAccountId: z.string().uuid(),
   date: DateText,
-  paymentNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's employee cash series. */
+  paymentNumber: z.string().trim().max(100).default(''),
   reference: z.string().trim().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),
 });
 const ReturnSchema = VersionSchema.extend({
   cashAccountId: z.string().uuid(),
   date: DateText,
-  receiptNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's employee cash series. */
+  receiptNumber: z.string().trim().max(100).default(''),
   amount: decimal('positive'),
   reference: z.string().trim().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),
@@ -290,6 +293,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = parseRequest(PaySchema, request.body);
     const { tenantId, userId } = who(request);
+    let number = body.paymentNumber;
     try {
       const status = await fastify.pg.transaction(async (client) => {
         await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
@@ -314,20 +318,22 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
             { number: advance.advance_number, date: advance.advance_date }));
         }
         const { base, cash } = await companyCashAccount(client, entityId, body.cashAccountId);
+        number = body.paymentNumber || await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH') || '';
+        if (!number) throw new Refusal(400, refusal('payment_number_needed', 'Give the payment a number: the company has no numbering series for employee cash'));
         const name = `${advance.first_name} ${advance.last_name}`;
         const created = (await client.query(
           `INSERT INTO cash_transaction (
              tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
              amount, currency, exchange_rate, description, reference, status, idempotency_key, created_by
            ) VALUES ($1,$2,$3,$4,$5,'ADVANCE','OUT',$6,$7,$8,1,$9,$10,'POSTED',$11,$12) RETURNING id`,
-          [tenantId, entityId, cash.id, body.paymentNumber, body.date, advance.advance_account_id, advance.amount, base,
+          [tenantId, entityId, cash.id, number, body.date, advance.advance_account_id, advance.amount, base,
             `Advance ${advance.advance_number}: ${name}`, body.reference || null, body.idempotencyKey, userId]
         )).rows[0];
         const journal = await createPostedJournal(fastify, request, {
           entityId, accountingDate: body.date, transactionCurrency: base, exchangeRate: '1',
           description: `Advance ${advance.advance_number} paid to ${name}`,
           idempotencyKey: `employee-advance-pay:${created.id}`, source: 'EMPLOYEE_ADVANCE',
-          documentReference: { employeeAdvanceId: id, advanceNumber: advance.advance_number, paymentId: created.id, paymentNumber: body.paymentNumber },
+          documentReference: { employeeAdvanceId: id, advanceNumber: advance.advance_number, paymentId: created.id, paymentNumber: number },
           lines: [
             { accountId: advance.advance_account_id, side: 'debit', txn: advance.amount, func: advance.amount, employeeId: advance.employee_id },
             { accountId: cash.gl_account_id, side: 'credit', txn: advance.amount, func: advance.amount },
@@ -340,7 +346,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       return answer(reply, entityId, id, status);
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
-      const used = numberUsed(error, body.paymentNumber);
+      const used = numberUsed(error, number);
       if (used) return reply.code(409).send(used);
       throw error;
     }
@@ -354,6 +360,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = parseRequest(ReturnSchema, request.body);
     const { tenantId, userId } = who(request);
+    let number = body.receiptNumber;
     try {
       const status = await fastify.pg.transaction(async (client) => {
         await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
@@ -383,6 +390,8 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
           throw new Refusal(400, refusal('employee_advance_return_exceeds', `${advance.advance_number} has ${open} open`, { number: advance.advance_number, open }));
         }
         const { base, cash } = await companyCashAccount(client, entityId, body.cashAccountId);
+        number = body.receiptNumber || await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH') || '';
+        if (!number) throw new Refusal(400, refusal('receipt_number_needed', 'Give the receipt a number: the company has no numbering series for employee cash'));
         const name = `${advance.first_name} ${advance.last_name}`;
         const text = Money.toString(amount);
         const created = (await client.query(
@@ -390,14 +399,14 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
              tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
              amount, currency, exchange_rate, description, reference, status, idempotency_key, created_by
            ) VALUES ($1,$2,$3,$4,$5,'ADVANCE_RETURN','IN',$6,$7,$8,1,$9,$10,'POSTED',$11,$12) RETURNING id`,
-          [tenantId, entityId, cash.id, body.receiptNumber, body.date, advance.advance_account_id, text, base,
+          [tenantId, entityId, cash.id, number, body.date, advance.advance_account_id, text, base,
             `Advance ${advance.advance_number} handed back: ${name}`, body.reference || null, body.idempotencyKey, userId]
         )).rows[0];
         const journal = await createPostedJournal(fastify, request, {
           entityId, accountingDate: body.date, transactionCurrency: base, exchangeRate: '1',
           description: `Advance ${advance.advance_number} handed back by ${name}`,
           idempotencyKey: `employee-advance-return:${created.id}`, source: 'EMPLOYEE_ADVANCE_RETURN',
-          documentReference: { employeeAdvanceId: id, advanceNumber: advance.advance_number, receiptId: created.id, receiptNumber: body.receiptNumber },
+          documentReference: { employeeAdvanceId: id, advanceNumber: advance.advance_number, receiptId: created.id, receiptNumber: number },
           lines: [
             { accountId: cash.gl_account_id, side: 'debit', txn: text, func: text },
             { accountId: advance.advance_account_id, side: 'credit', txn: text, func: text, employeeId: advance.employee_id },
@@ -418,7 +427,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       return answer(reply, entityId, id, status);
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
-      const used = numberUsed(error, body.receiptNumber);
+      const used = numberUsed(error, number);
       if (used) return reply.code(409).send(used);
       throw error;
     }

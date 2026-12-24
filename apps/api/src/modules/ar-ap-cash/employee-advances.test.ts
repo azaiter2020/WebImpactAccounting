@@ -252,4 +252,33 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     await call(app, 'POST', path(`employee-advances/${draft.id}/cancel`), { token: alice, body: { expectedVersion: 1 } });
     expect((await clearance(randomUUID())).status).toBe(404);
   });
+
+  it('numbers employee cash from the company\'s series when the number is left empty', async () => {
+    const created = (await call(app, 'POST', path('employee-advances'), { token: alice, body: advance({ employeeId: karim, amount: '50', advanceDate: '2026-12-03' }) })).body;
+    const approved = (await call(app, 'POST', path(`employee-advances/${created.id}/approve`), { token: bob, body: { expectedVersion: 1 } })).body;
+    const pay = (key = randomUUID()) => call(app, 'POST', path(`employee-advances/${created.id}/pay`), {
+      token: bob, body: { expectedVersion: approved.version, cashAccountId: bank, date: '2026-12-03', idempotencyKey: key },
+    });
+    expect((await pay()).body.code).toBe('payment_number_needed');
+    const set = await call(app, 'PUT', path('document-series/EMPLOYEE_CASH'), { token: alice, body: { prefix: 'EP-', nextNumber: 1, digits: 3 } });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    const key = randomUUID();
+    const paid = await pay(key);
+    expect(paid.status, JSON.stringify(paid.body)).toBe(201);
+    expect(paid.body.payment.number).toBe('EP-001');
+    expect((await pay(key)).body.payment.number).toBe('EP-001');
+
+    const back = await call(app, 'POST', path(`employee-advances/${created.id}/return`), {
+      token: bob, body: { expectedVersion: paid.body.version, cashAccountId: bank, date: '2026-12-04', amount: '20', idempotencyKey: randomUUID() },
+    });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    expect(back.body.returns).toEqual([expect.objectContaining({ number: 'EP-002', amount: '20.0000' })]);
+
+    const claim = await approvedClaim('12', karim);
+    const settled = await call(app, 'POST', path(`expense-claims/${claim.id}/pay`), {
+      token: bob, body: { expectedVersion: claim.version, date: '2026-12-12', cashAccountId: bank, idempotencyKey: randomUUID() },
+    });
+    expect(settled.status, JSON.stringify(settled.body)).toBe(201);
+    expect(settled.body.payment.number).toBe('EP-003');
+  });
 });
