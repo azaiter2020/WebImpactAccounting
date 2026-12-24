@@ -1,6 +1,6 @@
 'use client';
 
-import { Calculator, Check, Download, FileText, Send, Trash2, Undo2, WalletMinimal, X } from 'lucide-react';
+import { Calculator, Check, Download, FileText, Printer, Send, Trash2, Undo2, WalletMinimal, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount, parseAmount } from '../lib/amounts';
@@ -13,6 +13,7 @@ import {
 import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
 import { dayCount } from '../lib/employee-leave';
 import { today } from '../lib/reconciliation';
+import { registerPrintHref } from '../lib/register-print';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 
@@ -359,6 +360,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         )}
         {may.pay && <button className="button secondary" type="button" onClick={() => onPay(run.id)}>{t('pay.pay.button')}</button>}
         <button className="button secondary" type="button" onClick={register}><Download size={16} aria-hidden="true" /> {t('pr.register')}</button>
+        <Link className="button secondary" href={registerPrintHref(run.id)}><Printer size={16} aria-hidden="true" /> {t('pr.registerPrint')}</Link>
         {may.remove && (
           <button className="button danger" type="button" disabled={busy} onClick={() => {
             if (!globalThis.confirm(t('pr.deleteConfirm', { number: run.run_number }))) return;

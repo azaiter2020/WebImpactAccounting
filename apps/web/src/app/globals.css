@@ -1076,6 +1076,10 @@ h2.invoice-label { margin: 20px 0 0; }
 .tick-box { display: inline-block; width: 11px; height: 11px; border: 1px solid #374151; vertical-align: -1px; }
 .invoice-lines .count-note { width: 20%; }
 .invoice-lines .blank-row td { height: 30px; }
+/* A payroll register: many money columns, so smaller type; the total to pay stands out. */
+.register-lines { font-size: 12px; }
+.register-lines th { white-space: normal; vertical-align: bottom; }
+.register-total { margin: 12px 0 4px; font-size: 16px; font-weight: 600; }
 /* An employee clearance: three people sign, and each row has room for initials. */
 .clearance-signatures { grid-template-columns: repeat(3, 1fr); gap: 32px; }
 .invoice-lines .clearance-tick { width: 22%; }
