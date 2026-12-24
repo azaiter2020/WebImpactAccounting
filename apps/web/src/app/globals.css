@@ -1052,6 +1052,13 @@ h2.invoice-label { margin: 20px 0 0; }
 
 /* Receipt voucher (app/ar/receipts/print): half a page, on the invoice sheet. */
 .receipt-sheet { min-height: 0; }
+/* Wide working papers (app/inventory/valuation): an A4 landscape sheet. */
+.landscape-page .print-toolbar, .landscape-sheet { max-width: 297mm; }
+.landscape-sheet { min-height: 0; padding: 14mm 12mm; }
+.landscape-sheet .invoice-lines th, .landscape-sheet .invoice-lines td { padding: 6px 5px; font-size: 12px; }
+.invoice-lines th.center { text-align: center; }
+@page landscape { size: A4 landscape; }
+@media print { .landscape-sheet { page: landscape; padding: 0; } }
 /* Timesheets (app/phase4/timesheet): one sheet per employee, each on its own page. */
 .timesheet-sheet { min-height: 0; }
 .timesheet-sheet + .timesheet-sheet { margin-top: 24px; }

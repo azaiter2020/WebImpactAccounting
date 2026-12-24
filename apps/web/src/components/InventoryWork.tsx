@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRightLeft, Download, Plus, ScrollText } from 'lucide-react';
+import { ArrowRightLeft, Download, Plus, Printer, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
@@ -12,6 +12,7 @@ import {
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { movementPrintHref } from '../lib/movement-print';
+import { valuationPrintHref } from '../lib/valuation-print';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
@@ -564,6 +565,9 @@ export function StockValuationPanel({ token, entityId }: { token: string | null;
           <label htmlFor="sv-to">{t('rep.to')}</label>
           <input id="sv-to" type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
           <button type="button" className="button secondary" disabled={!valuation} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+          {valuation && fromDate <= toDate && (
+            <Link className="button secondary" href={valuationPrintHref(fromDate, toDate)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>
+          )}
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
