@@ -36,4 +36,15 @@ describe('registerDocument', () => {
     expect(doc).toMatchObject({ recovers: false, stamp: 'regprint.stamp.unapproved', status: 'بانتظار الاعتماد' });
     expect(doc.lines[0]!.name).toBe('عمر سعد');
   });
+
+  it('names who prepared, submitted and approved the run, leaving out steps not taken', () => {
+    const named = { ...run, created_by_name: 'Rana', submitted_by_name: 'Rana', submitted_at: '2026-12-20T12:00:00.000Z', approved_by_name: 'chief@x.test', approved_at: '2026-12-22T12:00:00.000Z' };
+    expect(registerDocument(named, company, 'USD').steps).toEqual([
+      { label: 'regprint.preparedBy', name: 'Rana', on: '' },
+      { label: 'regprint.submittedBy', name: 'Rana', on: '2026-12-20' },
+      { label: 'regprint.approvedBy', name: 'chief@x.test', on: '2026-12-22' },
+    ]);
+    expect(registerDocument({ ...named, approved_by_name: null, approved_at: null }, company, 'USD').steps.map((s) => s.label)).toEqual(['regprint.preparedBy', 'regprint.submittedBy']);
+    expect(registerDocument(run, company, 'USD').steps).toEqual([]);
+  });
 });

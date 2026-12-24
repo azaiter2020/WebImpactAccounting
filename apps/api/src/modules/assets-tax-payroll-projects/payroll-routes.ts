@@ -169,10 +169,16 @@ async function openPeriod(pg: Queryable, entityId: string, date: string) {
   return period;
 }
 
+/** The name a person is shown by: their profile name, else their email. */
+const personName = (column: string) =>
+  `(SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) FROM "user" u WHERE u.id = ${column})`;
+
 const RUN_COLUMNS = `r.id, r.run_number, r.payroll_date::text AS payroll_date, r.status, r.gross_total, r.deduction_total,
   r.net_total, r.employer_cost_total, r.advance_recovery_total, (r.net_total - r.advance_recovery_total) AS net_to_pay, r.journal_id, j.journal_number, r.paid_date::text AS paid_date,
   r.payment_journal_id, pj.journal_number AS payment_journal_number,
   r.created_by, r.submitted_by, r.submitted_at, r.approved_by, r.approved_at, r.returned_reason,
+  ${personName('r.created_by')} AS created_by_name, ${personName('r.submitted_by')} AS submitted_by_name,
+  ${personName('r.approved_by')} AS approved_by_name,
   (SELECT count(*)::int FROM payroll_line l WHERE l.run_id = r.id) AS employee_count`;
 const RUN_FROM = `payroll_run r LEFT JOIN journal_header j ON j.id = r.journal_id LEFT JOIN journal_header pj ON pj.id = r.payment_journal_id`;
 

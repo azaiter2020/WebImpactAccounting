@@ -53,6 +53,12 @@ export type PayrollRun = {
   created_by?: string;
   submitted_by?: string | null;
   approved_by?: string | null;
+  submitted_at?: string | null;
+  approved_at?: string | null;
+  /** The people's names (profile name, else email). */
+  created_by_name?: string | null;
+  submitted_by_name?: string | null;
+  approved_by_name?: string | null;
   returned_reason?: string | null;
 };
 

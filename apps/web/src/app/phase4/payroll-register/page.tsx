@@ -110,6 +110,16 @@ export default function PrintPayrollRegisterPage() {
           </p>
           {doc.inWords && <p className="amount-words">{doc.inWords}</p>}
 
+          {doc.steps.length > 0 && (
+            <div className="voucher-steps">
+              {doc.steps.map((s) => (
+                <p key={s.label}>
+                  <span className="invoice-label">{t(s.label)}</span> <bdi>{s.name}</bdi>{s.on && <> · <bdi dir="ltr">{s.on}</bdi></>}
+                </p>
+              ))}
+            </div>
+          )}
+
           <div className="receipt-signatures clearance-signatures">
             <div><span>{t('regprint.preparedBy')}</span></div>
             <div><span>{t('regprint.approvedBy')}</span></div>

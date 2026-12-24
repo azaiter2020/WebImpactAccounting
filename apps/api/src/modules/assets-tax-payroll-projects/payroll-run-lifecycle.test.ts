@@ -14,6 +14,8 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
   let T: TestTenant;
   let adminToken: string;
   let officerToken: string;
+  let officerEmail: string;
+  let chiefEmail: string;
   let chiefToken: string;
   let auditorToken: string;
   const acc: Record<string, string> = {};
@@ -31,8 +33,10 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     data = new TestData();
     T = await data.tenant('payroll-calc');
     adminToken = (await login(app, (await data.user('pc-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
-    officerToken = (await login(app, (await data.user('pc-officer', { tenant: T, role: 'payroll_officer' })).email)).accessToken;
-    chiefToken = (await login(app, (await data.user('pc-chief', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
+    officerEmail = (await data.user('pc-officer', { tenant: T, role: 'payroll_officer' })).email;
+    officerToken = (await login(app, officerEmail)).accessToken;
+    chiefEmail = (await data.user('pc-chief', { tenant: T, role: 'chief_accountant' })).email;
+    chiefToken = (await login(app, chiefEmail)).accessToken;
     auditorToken = (await login(app, (await data.user('pc-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Payroll') RETURNING id`, [T.entityId])).rows[0].id;
     for (const [key, code, type, normal] of [
@@ -205,6 +209,8 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     const approved = await call(app, 'POST', path(`payroll-runs/${runId}/approve`), { token: chiefToken, body: {} });
     expect(approved.status).toBe(200);
     expect(approved.body).toMatchObject({ status: 'POSTED', gross_total: '2400.0000', journal_number: expect.stringMatching(/^PAYROLL-/) });
+    // The people are named (by email when they have no profile name), for the printed register.
+    expect(approved.body).toMatchObject({ created_by_name: officerEmail, submitted_by_name: officerEmail, approved_by_name: chiefEmail });
 
     const slip = await call(app, 'GET', path(`payroll-runs/${runId}/payslips/${emp['E-1']}`), { token: auditorToken });
     expect(slip.status).toBe(200);

@@ -9,6 +9,7 @@ import { amountString, formatAmount, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import type { PrintSeller } from './invoice-print';
 import { lineToPay, runRecovers, type RunDetail } from './payroll';
+import { localToday } from './periods';
 
 export type RegisterDocument = {
   number: string; date: string; status: string; currency: string;
@@ -19,11 +20,14 @@ export type RegisterDocument = {
   lines: Array<{ number: string; name: string; jobTitle: string | null; gross: string; deductions: string; contributions: string; net: string; recovered: string; toPay: string }>;
   totals: { gross: string; deductions: string; contributions: string; net: string; recovered: string; toPay: string };
   inWords: string | null;
+  /** Who prepared, submitted and approved the run, with the day of each step taken. */
+  steps: Array<{ label: MessageKey; name: string; on: string }>;
   /** Across the page while the run is not approved. */
   stamp: MessageKey | null;
 };
 
 const present = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
+const day = (value: string | null | undefined) => (value ? localToday(new Date(value)) : '');
 
 export function registerDocument(run: RunDetail, company: PrintSeller, currency: string, locale: Locale = 'en'): RegisterDocument {
   const T = (key: MessageKey, params?: Record<string, string>) => translate(locale, key, params);
@@ -49,6 +53,11 @@ export function registerDocument(run: RunDetail, company: PrintSeller, currency:
       net: formatAmount(run.net_total), recovered: formatAmount(run.advance_recovery_total ?? '0'), toPay: formatAmount(toPayTotal),
     },
     inWords: currency.trim() ? amountInWords(toPayTotal, currency.trim(), locale) : null,
+    steps: [
+      { label: 'regprint.preparedBy' as MessageKey, name: run.created_by_name, on: '' },
+      { label: 'regprint.submittedBy' as MessageKey, name: run.submitted_by_name, on: day(run.submitted_at) },
+      { label: 'regprint.approvedBy' as MessageKey, name: run.approved_by_name, on: day(run.approved_at) },
+    ].filter((s): s is { label: MessageKey; name: string; on: string } => present(s.name)),
     stamp: run.status === 'POSTED' ? null : 'regprint.stamp.unapproved',
   };
 }
