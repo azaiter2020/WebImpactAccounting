@@ -1,6 +1,7 @@
 'use client';
 
 import { Paperclip, Plus, Receipt } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { EmptyState } from '../../../components/EmptyState';
@@ -13,6 +14,7 @@ import { SessionNotice } from '../../../components/SessionNotice';
 import { errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
 import { amountString, formatAmount } from '../../../lib/amounts';
+import { claimPrintHref } from '../../../lib/claim-print';
 import { listAdvances } from '../../../lib/employee-advances';
 import {
   CLAIM_STATUSES, claimActions, claimChoices, claimForm, claimFormProblem, claimRequest, claimStep, createClaim, formTotal, getClaim, listClaims,
@@ -292,6 +294,7 @@ export default function ExpenseClaimsPage() {
                 </span>
               )}
               {actions.includes('cancel') && <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('ec.cancel')}</button>}
+              <Link className="button secondary" href={claimPrintHref(selected.id)}>{t('ecprint.open')}</Link>
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setPayForm(null); }}>{t('ec.close')}</button>
             </div>
             {selected.status === 'SUBMITTED' && may.approve && involved && <p className="muted">{t('ec.notYours')}</p>}
