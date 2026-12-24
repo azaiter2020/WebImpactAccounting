@@ -252,7 +252,8 @@ export default function ApprovalsPage() {
                         <td>{item.date}</td>
                         <td>{item.preparedBy.name}</td>
                         <td>{waitingFor(item.since, now, locale)}</td>
-                        <td className="number">{item.amount === null ? '—' : `${formatAmount(item.amount)} ${item.currency ?? ''}`.trim()}</td>
+                        <td className="number">{item.amount === null ? '—' : item.kind === 'project_time' ? t('approvals.hours', { hours: formatAmount(item.amount) })
+                          : `${formatAmount(item.amount)} ${item.currency ?? ''}`.trim()}</td>
                         <td className="row-actions"><Link className="button secondary" href={waitingHref(item)}>{t('approvals.open')}</Link></td>
                       </tr>
                     ))}

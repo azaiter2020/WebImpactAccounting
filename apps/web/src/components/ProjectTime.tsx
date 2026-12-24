@@ -6,7 +6,7 @@ import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
 import { listProjectTasks, projectName, type Project, type ProjectTask } from '../lib/projects';
 import {
-  approvable, approveTime, blankTime, changeTime, hoursText, listTime, listWorkers, monthOf, recordTime, rejectTime, removeTime, summaryTotals,
+  approvable, approveTime, blankTime, changeTime, hoursText, listTime, listWorkers, monthOf, waitingRange, recordTime, rejectTime, removeTime, summaryTotals,
   timeForm, timeProblem, timeSummary, timeSummaryCsv, type TimeEntry, type TimeForm, type TimePerson, type TimeStatus, type TimeSummaryRow, type Worker,
 } from '../lib/project-time';
 import { today } from '../lib/reconciliation';
@@ -19,8 +19,10 @@ const TONE: Record<TimeStatus, string> = { DRAFT: 'tone-warning', APPROVED: 'ton
  * Hours worked on projects: recorded by day, approved by someone who neither recorded nor changed them,
  * and counted by project, task and employee. Hours are not costed.
  */
-export function ProjectTimePanel({ token, entityId, projects, userId, canRecord, canApprove, notify }: {
+export function ProjectTimePanel({ token, entityId, projects, userId, canRecord, canApprove, notify, linked = null }: {
   token: string | null; entityId: string; projects: readonly Project[]; userId: string | null; canRecord: boolean; canApprove: boolean; notify: Notify;
+  /** Opened from the approvals inbox: the project, from the earliest day waiting. */
+  linked?: { projectId: string; from: string } | null;
 }) {
   const { locale, t } = useLocale();
   const [range, setRange] = useState(() => monthOf(today()));
@@ -51,6 +53,11 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
     }
   }, [token, entityId, range, projectId, t]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!linked) return;
+    setProjectId(linked.projectId);
+    setRange(waitingRange(linked.from, today()));
+  }, [linked]);
 
   useEffect(() => {
     if (!canRecord) return;

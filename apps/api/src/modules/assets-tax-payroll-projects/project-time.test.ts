@@ -87,6 +87,16 @@ describe.skipIf(!integrationEnabled)('project hours', () => {
     expect((await call(app, 'POST', path('/approve'), { token: admin, body: { ids: [ranas[0]!.id, samis.id] } })).body)
       .toMatchObject({ code: 'sod_own_project_time', details: { employee: 'E-2', date: '2026-06-02' } });
     expect((await list()).every((e) => e.status === 'DRAFT')).toBe(true);
+    // The approvals inbox: one item for the project, with the hours each reader may approve.
+    const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { kind: string }) => i.kind === 'project_time') as Array<{ id: string; reference: string; detail: string; date: string; amount: string }>;
+    const sum = (rows: Array<{ hours: string }>) => rows.reduce((s, e) => s + Number(e.hours), 0);
+    const forChief = await inbox(chief);
+    expect(forChief).toHaveLength(1);
+    expect(forChief[0]).toMatchObject({ id: project, reference: 'P-1', detail: 'Project P-1', date: '2026-06-01' });
+    expect(Number(forChief[0]!.amount)).toBe(sum(await list()));
+    const forAdmin = await inbox(admin);
+    expect(Number(forAdmin[0]!.amount)).toBe(sum(ranas));
     // The chief neither recorded nor changed any of them.
     const both = await call(app, 'POST', path('/approve'), { token: chief, body: { ids: [ranas[0]!.id, ranas[1]!.id, samis.id] } });
     expect(both.body).toEqual({ approved: 3 });

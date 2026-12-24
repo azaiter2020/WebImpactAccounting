@@ -325,7 +325,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     )).rows[0].id;
     const waiting = await call(app, 'GET', path('approvals/waiting'), { token: approver });
     expect(waiting.status).toBe(200);
-    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run', 'purchase_requisition', 'amortization_schedule', 'expense_claim', 'employee_advance', 'employee_leave']);
+    expect(waiting.body.kinds).toEqual(['budget', 'payroll_run', 'purchase_requisition', 'amortization_schedule', 'expense_claim', 'employee_advance', 'employee_leave', 'project_time']);
     const ids = waiting.body.items.map((i: { id: string }) => i.id);
     expect(ids).toContain(draft.body.id);
     expect(ids).not.toContain(empty.body.id);
@@ -334,7 +334,7 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     // The preparer (a chief accountant) may approve payroll runs, prepayment schedules, claims and advances, and post or complete
     // stock and asset counts, but not this run, and no budgets at all.
     const own = await call(app, 'GET', path('approvals/waiting'), { token: preparer });
-    expect(own.body.kinds).toEqual(['payroll_run', 'amortization_schedule', 'expense_claim', 'employee_advance', 'stock_count', 'asset_verification', 'employee_leave']);
+    expect(own.body.kinds).toEqual(['payroll_run', 'amortization_schedule', 'expense_claim', 'employee_advance', 'stock_count', 'asset_verification', 'employee_leave', 'project_time']);
     expect(own.body.items.map((i: { id: string }) => i.id)).not.toContain(run);
     expect((await call(app, 'GET', path('approvals/waiting'), { token: auditor })).status).toBe(403);
     await data.owner.query('DELETE FROM payroll_run WHERE id = $1', [run]);

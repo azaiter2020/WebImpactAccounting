@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approvable, approveTime, blankTime, hoursText, monthOf, summaryTotals, timeProblem, timeRequest, timeSummaryCsv, type Worker } from './project-time';
+import { approvable, approveTime, blankTime, hoursText, monthOf, summaryTotals, timeProblem, timeRequest, timeSummaryCsv, waitingRange, type Worker } from './project-time';
 
 const workers: Worker[] = [{ id: 'e1', number: 'E-1', name: 'Rana Haddad', nameAr: null, start: '2026-03-01', end: '2026-06-30' }];
 const form = (over: Record<string, string>) => ({ ...blankTime('2026-06-01', 'p1'), employeeId: 'e1', hours: '7.5', ...over });
@@ -27,6 +27,11 @@ describe('project hours', () => {
 
   it('gives the month, totals and CSV', () => {
     expect(monthOf('2026-02-14')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+    // From the approvals inbox: the earliest day waiting to today, within a year.
+    expect(waitingRange('2026-06-01', '2026-12-25')).toEqual({ from: '2026-06-01', to: '2026-12-25' });
+    expect(waitingRange('2025-01-10', '2026-12-25')).toEqual({ from: '2025-01-10', to: '2026-01-10' });
+    expect(waitingRange('2026-12-30', '2026-12-25')).toEqual({ from: '2026-12-30', to: '2026-12-30' });
+    expect(waitingRange('', '2026-12-25')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
     expect(monthOf('2028-02-03')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
     expect(hoursText('7.50')).toBe('7.5');
     const rows = [

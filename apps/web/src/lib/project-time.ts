@@ -60,6 +60,17 @@ export function monthOf(day: string): { from: string; to: string } {
   return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, '0')}` };
 }
 
+/**
+ * The range shown when opened from the approvals inbox: from the earliest day waiting to today, or (to stay
+ * within the year the list allows) to 365 days after it.
+ */
+export function waitingRange(from: string, today: string): { from: string; to: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return monthOf(today);
+  const last = new Date(Date.parse(`${from}T00:00:00Z`) + 365 * 86_400_000).toISOString().slice(0, 10);
+  const to = today < from ? from : today > last ? last : today;
+  return { from, to };
+}
+
 export const SUMMARY_CSV_COLUMNS = ['project', 'task', 'number', 'employee', 'approved', 'waiting'] as const;
 const guard = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 export function timeSummaryCsv(rows: readonly TimeSummaryRow[], heading: (c: (typeof SUMMARY_CSV_COLUMNS)[number]) => string, name: (p: TimePerson) => string): string {

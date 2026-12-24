@@ -6,7 +6,8 @@ import { moduleOfPermission } from '../../services/modules.js';
 /**
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
  * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances, and stock and
- * asset counts filled in for every line (to post or complete) that they hold the right to approve (in a module switched on)
+ * asset counts filled in for every line (to post or complete), leave, and project hours (one item per project, the hours as
+ * its amount) that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -23,6 +24,7 @@ export const APPROVAL_KINDS = {
   stock_count: 'inventory.count.post',
   asset_verification: 'assets.verification.complete',
   employee_leave: 'payroll.leave.approve',
+  project_time: 'projects.time.approve',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -120,6 +122,16 @@ const QUERIES: Record<ApprovalKind, string> = {
            COALESCE(l.last_edited_at, l.created_at) AS since
     FROM employee_leave l JOIN payroll_employee e ON e.id = l.employee_id JOIN "user" u ON u.id = COALESCE(l.last_edited_by, l.created_by)
     WHERE l.legal_entity_id = $1 AND l.status = 'DRAFT' AND l.created_by <> $2 AND l.last_edited_by IS DISTINCT FROM $2`,
+  // One item per project: the hours waiting (as the amount, no currency), from the earliest day, prepared by whoever touched the oldest entry.
+  project_time: `
+    SELECT 'project_time' AS kind, p.id, p.code AS reference, p.name AS detail, MIN(t.work_date)::text AS date, SUM(t.hours)::text AS amount,
+           NULL::text AS currency,
+           (array_agg(COALESCE(t.last_edited_by, t.created_by) ORDER BY COALESCE(t.last_edited_at, t.created_at), t.id))[1] AS prepared_by_id,
+           (array_agg(${NAME('u')} ORDER BY COALESCE(t.last_edited_at, t.created_at), t.id))[1] AS prepared_by,
+           MIN(COALESCE(t.last_edited_at, t.created_at)) AS since
+    FROM project_time t JOIN project p ON p.id = t.project_id JOIN "user" u ON u.id = COALESCE(t.last_edited_by, t.created_by)
+    WHERE t.legal_entity_id = $1 AND t.status = 'DRAFT' AND t.created_by <> $2 AND t.last_edited_by IS DISTINCT FROM $2
+    GROUP BY p.id, p.code, p.name`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
