@@ -16,6 +16,7 @@ import { chequeRoutes } from './cheques.js';
 import { chequeBounceRoutes } from './cheque-bounce.js';
 import { chequeDepositRoutes } from './cheque-deposit.js';
 import { partyRoutes } from './parties.js';
+import { partyContactRoutes } from './party-contacts.js';
 import { cashTransferRoutes } from './cash-transfers.js';
 import { bankReconciliationRoutes } from './bank-reconciliation.js';
 import { creditNoteRoutes } from './credit-notes.js';
@@ -158,6 +159,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   await arApReadRoutes(fastify);
 
   await partyRoutes(fastify);
+  await partyContactRoutes(fastify);
   await goodsReceiptRoutes(fastify);
   await partyStatementRoutes(fastify);
   await partyAgeingRoutes(fastify);

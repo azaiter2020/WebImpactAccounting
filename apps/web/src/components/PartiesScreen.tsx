@@ -1,12 +1,13 @@
 'use client';
 
-import { Contact, Download, FileText, Pencil, Plus, Search, Truck, Upload } from 'lucide-react';
+import { Contact, Download, FileText, Pencil, Plus, Search, Truck, Upload, Users } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
+import { PartyContactsPanel } from './PartyContacts';
 import { PartyImportPanel } from './PartyImportPanel';
 import { saveText } from '../lib/audit';
 import { exportParties } from '../lib/party-import';
@@ -45,6 +46,8 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
+  /** The party whose contacts are open. */
+  const [contactsOf, setContactsOf] = useState<PartyRecord | null>(null);
   /** The account chosen for the parties that have none. */
   const [backfillAccount, setBackfillAccount] = useState('');
 
@@ -281,6 +284,12 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           </section>
         )}
 
+        {contactsOf && entityId && (
+          <PartyContactsPanel key={contactsOf.id} token={token} entityId={entityId} kind={kind} canEdit={canEdit}
+            party={{ id: contactsOf.id, code: contactsOf.code, name: locale === 'ar' && contactsOf.name_ar ? contactsOf.name_ar : contactsOf.name }}
+            onClose={() => setContactsOf(null)} />
+        )}
+
         <section className="panel">
           <div className="toolbar">
             <h2>{t(`party.${kind}.list`)} <span className="tab-count">{shown.length}</span></h2>
@@ -316,7 +325,8 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td>{t('party.days', { count: r.payment_term_days })}</td>
                     <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span></td>
-                    <td className="row-actions">{canStatement && (
+                    <td className="row-actions"><button className="icon-button" type="button" onClick={() => setContactsOf(contactsOf?.id === r.id ? null : r)}
+                      aria-pressed={contactsOf?.id === r.id} title={t('pcon.open', { name: r.name })} aria-label={t('pcon.open', { name: r.name })}><Users size={16} aria-hidden="true" /></button>{canStatement && (
                       <Link className="icon-button" href={statementHref(kind, r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
                     )}{canEdit && (
                       <button className="icon-button" type="button" onClick={() => open(r)} title={t('party.edit', { code: r.code })} aria-label={t('party.edit', { code: r.code })}><Pencil size={16} aria-hidden="true" /></button>
