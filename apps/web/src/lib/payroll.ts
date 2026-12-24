@@ -418,6 +418,10 @@ export type Payslip = {
   run: { id: string; runNumber: string; payrollDate: string; status: string };
   employee: { id: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null; socialSecurityNumber: string | null; bankAccountRef: string | null };
   line: RunLine;
+  /** Approved leave of every kind overlapping the month of the payroll date. */
+  leave?: Array<{ leaveType: string; startDate: string; endDate: string; days: string }>;
+  /** The year's annual leave, when the company set an entitlement for the employee. */
+  annualLeave?: { year: number; entitlement: string; taken: string; left: string } | null;
 };
 
 /** A payslip's items grouped as earnings, deductions and the employer's contributions. */

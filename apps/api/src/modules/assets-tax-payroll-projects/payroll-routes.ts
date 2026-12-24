@@ -682,8 +682,22 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       if (!run) return reply.code(404).send(refusal('payroll_run_not_found', 'Payroll run not found'));
       const line = (await runLines(runId)).find((l) => l.employeeId === employeeId);
       if (!line) return reply.code(404).send(refusal('payroll_line_not_found', 'This employee is not on the run'));
-      const employee = (await pg.query(`SELECT ${EMPLOYEE_COLUMNS} FROM payroll_employee WHERE id = $1`, [employeeId])).rows[0];
+      const employee = (await pg.query(`SELECT ${EMPLOYEE_COLUMNS}, annual_leave_days::text AS annual_leave_days FROM payroll_employee WHERE id = $1`, [employeeId])).rows[0];
       const company = (await pg.query('SELECT name, base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0];
+      // Approved leave of every kind overlapping the month of the payroll date, and the year's annual leave
+      // when the company set an entitlement: shown on the slip, pay is not worked out from it.
+      const leave = (await pg.query(
+        `SELECT leave_type, start_date::text AS start_date, end_date::text AS end_date, days::text AS days FROM employee_leave
+         WHERE employee_id = $1 AND status = 'APPROVED'
+           AND start_date < (date_trunc('month', $2::date) + interval '1 month')::date AND end_date >= date_trunc('month', $2::date)::date
+         ORDER BY start_date`, [employeeId, run.payroll_date]
+      )).rows.map((l) => ({ leaveType: String(l.leave_type), startDate: String(l.start_date), endDate: String(l.end_date), days: String(l.days) }));
+      const year = Number(String(run.payroll_date).slice(0, 4));
+      const taken = employee.annual_leave_days === null || employee.annual_leave_days === undefined ? null : String((await pg.query(
+        `SELECT COALESCE(SUM(days), 0)::text AS taken FROM employee_leave
+         WHERE employee_id = $1 AND status = 'APPROVED' AND leave_type = 'ANNUAL' AND extract(year FROM start_date) = $2::int`, [employeeId, year]
+      )).rows[0].taken);
+      const entitlement = taken === null ? null : String(employee.annual_leave_days);
       return {
         company: { name: company.name, currency: String(company.base_currency).trim() },
         run: { id: run.id, runNumber: run.run_number, payrollDate: run.payroll_date, status: run.status },
@@ -693,6 +707,9 @@ export async function payrollRoutes(fastify: FastifyInstance) {
           bankAccountRef: employee.bank_account_ref ?? null,
         },
         line,
+        leave,
+        annualLeave: entitlement === null || taken === null ? null
+          : { year, entitlement, taken, left: (Math.round((Number(entitlement) - Number(taken)) * 100) / 100).toFixed(2) },
       };
     }
   );

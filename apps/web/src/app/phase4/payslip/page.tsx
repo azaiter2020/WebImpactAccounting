@@ -8,6 +8,7 @@ import { useSession } from '../../../components/SessionProvider';
 import { amountInWords } from '../../../lib/amount-words';
 import { formatAmount } from '../../../lib/amounts';
 import { errorText } from '../../../lib/api-error';
+import { dayCount } from '../../../lib/employee-leave';
 import { getPayslip, lineToPay, payslipGroups, type PayDetail, type Payslip } from '../../../lib/payroll';
 
 /**
@@ -134,6 +135,27 @@ export default function PayslipPage() {
             ? section(t('slip.employer'), groups.contributions, slip.line.employerContributions)
             : <p className="invoice-muted">{t('slip.employer')}: {money(slip.line.employerContributions)}</p>}
           {slip.employee.bankAccountRef && <p className="invoice-muted">{t('slip.paidTo', { account: slip.employee.bankAccountRef })}</p>}
+          {((slip.leave ?? []).length > 0 || slip.annualLeave) && (
+            <section aria-label={t('slip.leave')}>
+              <h2 className="statement-subhead">{t('slip.leave')}</h2>
+              {(slip.leave ?? []).length > 0 && (
+                <table className="invoice-lines">
+                  <thead><tr><th>{t('leave.type')}</th><th>{t('leave.from')}</th><th>{t('leave.to')}</th><th className="number">{t('leave.days')}</th></tr></thead>
+                  <tbody>
+                    {(slip.leave ?? []).map((l) => (
+                      <tr key={`${l.leaveType}-${l.startDate}`}>
+                        <td>{t(`leave.type.${l.leaveType}` as 'leave.type.ANNUAL')}</td><td><bdi>{l.startDate}</bdi></td><td><bdi>{l.endDate}</bdi></td>
+                        <td className="number">{dayCount(l.days)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {slip.annualLeave && (
+                <p className="invoice-muted">{t('slip.annualLeave', { year: String(slip.annualLeave.year), taken: dayCount(slip.annualLeave.taken), entitlement: dayCount(slip.annualLeave.entitlement), left: dayCount(slip.annualLeave.left) })}</p>
+              )}
+            </section>
+          )}
           <div className="receipt-signatures">
             <div><span>{t('slip.preparedBy')}</span></div>
             <div><span>{t('slip.received')}</span></div>

@@ -146,6 +146,19 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect(line(run, emp['E-1']!).unpaidLeave).toEqual([{ id: december, startDate: '2026-11-30', endDate: '2026-12-02', days: '3.00' }]);
     expect(line(run, emp['E-2']!).unpaidLeave).toEqual([]);
     expect(amounts(line(run, emp['E-1']!))).toEqual([1300, 115.1, 104, 1184.9]);
+
+    // The payslip lists approved leave of every kind in the month, and the year's annual leave once an entitlement is set.
+    const slip = async () => (await call(app, 'GET', path(`payroll-runs/${runId}/payslips/${emp['E-1']}`), { token: chiefToken })).body;
+    expect(await slip()).toMatchObject({
+      leave: [
+        { leaveType: 'UNPAID', startDate: '2026-11-30', endDate: '2026-12-02', days: '3.00' },
+        { leaveType: 'SICK', startDate: '2026-12-14', endDate: '2026-12-14', days: '1.00' },
+      ],
+      annualLeave: null,
+    });
+    await call(app, 'PUT', path(`payroll-employees/${emp['E-1']}/leave-entitlement`), { token: officerToken, body: { annualLeaveDays: '20' } });
+    await leave('2026-08-03', '2026-08-05', '2.5', 'ANNUAL');
+    expect((await slip()).annualLeave).toEqual({ year: 2026, entitlement: '20.00', taken: '2.50', left: '17.50' });
   });
 
   it('changes a draft: typed amounts, a changed salary worked in, an employee taken off and put back', async () => {
