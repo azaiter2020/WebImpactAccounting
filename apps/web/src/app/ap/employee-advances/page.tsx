@@ -1,6 +1,7 @@
 'use client';
 
 import { HandCoins, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmployeeBalancesPanel } from '../../../components/EmployeeBalancesPanel';
 import { EmptyState } from '../../../components/EmptyState';
@@ -12,6 +13,7 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
+import { advancePrintHref } from '../../../lib/advance-print';
 import { formatAmount, parseAmount } from '../../../lib/amounts';
 import {
   ADVANCE_STATUSES, advanceActions, advanceForm, advanceFormProblem, advanceRequest, advanceStep, createAdvance, getAdvance, listAdvances,
@@ -315,6 +317,7 @@ export default function EmployeeAdvancesPage() {
               {actions.includes('return') && !payForm && <button className="button secondary" type="button" disabled={busy} onClick={() => void startPay('return', selected)}>{t('adv.return')}</button>}
               {actions.includes('edit') && <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('ec.edit')}</button>}
               {actions.includes('cancel') && <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('adv.cancel')}</button>}
+              <Link className="button secondary" href={advancePrintHref(selected.id)}>{t('advprint.open')}</Link>
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setPayForm(null); }}>{t('ec.close')}</button>
             </div>
             {selected.status === 'DRAFT' && may.approve && involved && <p className="muted">{t('adv.notYours')}</p>}
