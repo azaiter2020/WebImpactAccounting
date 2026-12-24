@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, ListChecks, Mail, Plus } from 'lucide-react';
+import { Download, ListChecks, Mail, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -24,6 +24,7 @@ import { saveText } from '../lib/audit';
 import { emailStatusKey } from '../lib/payment-reminders';
 import { formatIban } from '@impact-erp/domain/bank-account';
 import { localToday } from '../lib/periods';
+import { runPrintHref } from '../lib/run-print';
 import { listEntities } from '../lib/session';
 
 const STATUS_TONE: Record<RunStatus, string> = { DRAFT: 'tone-warning', RELEASED: 'tone-success', CANCELLED: 'tone-neutral' };
@@ -371,6 +372,7 @@ export function PaymentRunsScreen() {
               {view.actions.includes('cancel') && (
                 <button className="button secondary" type="button" disabled={busy} onClick={() => void act(selected, 'cancel')}>{t('prun.cancel')}</button>
               )}
+              <Link className="button secondary" href={runPrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {t('prun.print')}</Link>
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setChanging(null); }}>{t('prun.close')}</button>
             </div>
             {changing && (
