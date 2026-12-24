@@ -78,6 +78,8 @@ describe.skipIf(!integrationEnabled)('sales price lists', () => {
     expect(one.customers.map((c: { code: string }) => c.code)).toEqual(['C-1']);
     expect(one.prices.map((p: { item_code: string; valid_from: string; current: boolean }) => [p.item_code, p.valid_from, p.current]))
       .toEqual([['BOX', '2026-07-01', true], ['BOX', '2026-01-01', false], ['TAPE', '2026-03-01', true]]);
+    // The printed list names each item in Arabic too and gives its unit.
+    expect(Object.keys(one.prices[0])).toEqual(expect.arrayContaining(['item_name_ar', 'uom']));
     const listed = (await call(app, 'GET', base(), { token: clerk })).body.priceLists.find((l: { id: string }) => l.id === id);
     expect(listed).toMatchObject({ item_count: 2, customer_count: 1 });
 

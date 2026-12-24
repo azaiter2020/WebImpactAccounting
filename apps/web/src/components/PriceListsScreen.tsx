@@ -1,6 +1,7 @@
 'use client';
 
-import { Download, Plus, Tags, Trash2, Upload } from 'lucide-react';
+import { Download, Plus, Printer, Tags, Trash2, Upload } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { CsvImportPanel } from './CsvImportPanel';
 import { EmptyState } from './EmptyState';
@@ -9,6 +10,7 @@ import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
+import { priceListPrintHref } from '../lib/price-list-print';
 import { Sidebar } from './Sidebar';
 import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
@@ -245,6 +247,11 @@ export function PriceListsScreen() {
                   <button className="button secondary" type="button" disabled={busy} onClick={() => download(selected)}>
                     <Download size={16} aria-hidden="true" /> {tr('exp.button')}
                   </button>
+                )}
+                {selected.prices.length > 0 && (
+                  <Link className="button secondary" href={priceListPrintHref(selected.id, selected.date)}>
+                    <Printer size={16} aria-hidden="true" /> {tr('plprint.open')}
+                  </Link>
                 )}
               </div>
             )}

@@ -110,10 +110,10 @@ export async function priceListRoutes(fastify: FastifyInstance) {
     if (!list) return reply.code(404).send(notFound);
     const day = date ?? new Date().toISOString().slice(0, 10);
     const prices = (await fastify.pg.query(
-      `SELECT p.id, p.item_id, i.code AS item_code, i.name AS item_name, p.valid_from::text AS valid_from, p.unit_price::text AS unit_price,
+      `SELECT p.id, p.item_id, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar, u.code AS uom, p.valid_from::text AS valid_from, p.unit_price::text AS unit_price,
               p.valid_from = (SELECT max(q.valid_from) FROM price_list_price q WHERE q.price_list_id = p.price_list_id AND q.item_id = p.item_id AND q.valid_from <= $2::date)
                 AS current
-         FROM price_list_price p JOIN item i ON i.id = p.item_id
+         FROM price_list_price p JOIN item i ON i.id = p.item_id LEFT JOIN uom u ON u.id = i.base_uom_id
         WHERE p.price_list_id = $1 ORDER BY i.code, p.valid_from DESC`, [listId, day]
     )).rows;
     const customers = (await fastify.pg.query(

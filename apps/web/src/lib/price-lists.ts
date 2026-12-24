@@ -13,7 +13,10 @@ import { csvExport, csvSample, runCsvImport, type CsvImportFile, type CsvImportO
 type Fetch = typeof fetch;
 
 export type PriceList = { id: string; code: string; name: string; currency: string; is_active: boolean; item_count?: number; customer_count?: number };
-export type ListPrice = { id: string; item_id: string; item_code: string; item_name: string; valid_from: string; unit_price: string; current: boolean };
+export type ListPrice = {
+  id: string; item_id: string; item_code: string; item_name: string; item_name_ar?: string | null; uom?: string | null;
+  valid_from: string; unit_price: string; current: boolean;
+};
 export type PriceListDetail = PriceList & {
   date: string; prices: ListPrice[]; customers: Array<{ id: string; code: string; name: string; currency: string }>;
 };
