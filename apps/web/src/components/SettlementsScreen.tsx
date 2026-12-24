@@ -28,6 +28,7 @@ import { RateField } from './RateField';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
+import { useSeries } from './useSeries';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `set-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -108,7 +109,10 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   }
 
   const edit = (change: Partial<SettlementForm>) => setForm((f) => (f ? { ...f, ...change } : f));
-  const problem = form ? settlementFormProblem(kind, form, openInvoices, cashAccount, baseCurrency, locale) : null;
+  // The receipt or payment series, read again after each one recorded so the next number shown is current.
+  const series = useSeries(token, entityId, kind === 'ar' ? 'AR_RECEIPT' : 'AP_PAYMENT', allowCreate, formKey);
+  const numbered = series !== null;
+  const problem = form ? settlementFormProblem(kind, form, openInvoices, cashAccount, baseCurrency, locale, numbered) : null;
   const preview = form && currency ? settlementPreview(kind, form, openInvoices, currency, baseCurrency) : null;
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -123,7 +127,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     try {
       const saved = await createSettlement(token, entityId, kind, settlementRequest(kind, form, cashAccount, baseCurrency, formKey));
       const realized = Number(saved.realizedFx) !== 0 ? tr('set.realizedSuffix', { value: gainOrLoss(saved.realizedFx, baseCurrency, tr) }) : '';
-      setNotice(tr(`set.${kind}.recorded`, { number: form.number.trim(), realized }));
+      setNotice(tr(`set.${kind}.recorded`, { number: saved.number || form.number.trim(), realized }));
       setForm(null);
       setSubmitted(false);
       setFormKey(newKey());
@@ -185,7 +189,9 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
               </div>
               <div className="field">
                 <label htmlFor="set-number">{tr(`set.${kind}.number`)}</label>
-                <input id="set-number" required maxLength={100} value={form.number} onChange={(e) => edit({ number: e.target.value })} />
+                <input id="set-number" required={!numbered} maxLength={100} value={form.number} onChange={(e) => edit({ number: e.target.value })}
+                  placeholder={series?.next} aria-describedby={series ? "set-number-hint" : undefined} />
+                {series && <span className="muted" id="set-number-hint">{tr("dseries.leaveEmpty", { next: series.next })}</span>}
               </div>
               <div className="field">
                 <label htmlFor="set-date">{tr('set.date')}</label>

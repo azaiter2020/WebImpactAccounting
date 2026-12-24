@@ -101,7 +101,8 @@ const ChequeSchema = z.object({
 
 const ReceiptSchema = z.object({
   customerId: z.string().uuid(),
-  receiptNumber: z.string().min(1).max(100),
+  /** Empty: the next number of the receipt series (an error without one). */
+  receiptNumber: z.string().trim().max(100).default(''),
   receiptDate: dateSchema,
   currency: z.string().length(3).toUpperCase(),
   ...RateFields,
@@ -119,7 +120,8 @@ const ReceiptSchema = z.object({
 
 const PaymentSchema = z.object({
   supplierId: z.string().uuid(),
-  paymentNumber: z.string().min(1).max(100),
+  /** Empty: the next number of the payment series (an error without one). */
+  paymentNumber: z.string().trim().max(100).default(''),
   paymentDate: dateSchema,
   currency: z.string().length(3).toUpperCase(),
   ...RateFields,

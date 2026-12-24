@@ -147,4 +147,35 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
     const listed = (await call(app, 'GET', `/entities/${T.entityId}/document-series`, { token: clerk })).body.series.map((x: { next: string }) => x.next);
     expect(listed).toEqual(expect.arrayContaining(['Q00002', 'SO-03', 'PO-3']));
   });
+  it('numbers customer receipts and supplier payments, and gives the number back', async () => {
+    const glBank = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       SELECT chart_of_accounts_id, '1000', 'Bank', 'Bank', 'ASSET', 'DEBIT', '2026-01-01' FROM account WHERE id = $1 RETURNING id`, [acc.receivable]
+    )).rows[0].id;
+    const bank = (await call(app, 'POST', `/entities/${T.entityId}/cash-accounts`, {
+      token: preparer, body: { code: 'DS-BANK', name: 'Bank', accountType: 'BANK', currency: 'USD', glAccountId: glBank },
+    })).body.id;
+    const money = { currency: 'USD', amount: 25, paymentMethod: 'BANK_TRANSFER', cashAccountId: bank, allocations: [] };
+    const receipt = (body: object = {}, idempotencyKey = randomUUID()) => call(app, 'POST', `/entities/${T.entityId}/ar-receipts`, {
+      token: preparer, body: { customerId, receiptDate: '2026-12-05', ...money, idempotencyKey, ...body } });
+    const payment = (body: object = {}) => call(app, 'POST', `/entities/${T.entityId}/ap-payments`, {
+      token: preparer, body: { supplierId, paymentDate: '2026-12-05', ...money, idempotencyKey: randomUUID(), ...body } });
+
+    expect((await receipt()).body.code).toBe('receipt_number_needed');
+    expect((await payment()).body.code).toBe('payment_number_needed');
+    await series('AR_RECEIPT', { prefix: 'RC-', nextNumber: 1, digits: 4 });
+    await series('AP_PAYMENT', { prefix: 'PV-', nextNumber: 1, digits: 4 });
+    expect((await receipt({ receiptNumber: 'RC-0002' })).body.number).toBe('RC-0002');
+    const key = randomUUID();
+    const first = await receipt({}, key);
+    expect(first.status).toBe(201);
+    expect(first.body.number).toBe('RC-0001');
+    // Asked again with the same key: the same receipt and number, and the series does not move.
+    expect((await receipt({}, key)).body).toMatchObject({ id: first.body.id, number: 'RC-0001' });
+    expect((await receipt()).body.number).toBe('RC-0003');
+    expect((await payment()).body.number).toBe('PV-0001');
+    const journal = (await data.owner.query('SELECT description FROM journal_header WHERE id = (SELECT journal_id FROM ap_payment WHERE payment_number = $1 AND legal_entity_id = $2)',
+      ['PV-0001', T.entityId])).rows[0];
+    expect(journal.description).toBe('Supplier payment PV-0001');
+  });
 });

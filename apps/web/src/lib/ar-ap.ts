@@ -373,7 +373,7 @@ export async function getCustomerCredit(token: string, entityId: string, custome
 }
 
 export async function createSettlement(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {
-  return postJson<{ id: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }>(
+  return postJson<{ id: string; number: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }>(
     `${base(entityId)}/${KIND_TEXT[kind].settlementPath}`, token, body, `Unable to record the ${KIND_TEXT[kind].settlement}`, fetcher,
   );
 }
@@ -697,10 +697,11 @@ export function settlementPreview(kind: Kind, form: SettlementForm, open: Invoic
 
 export function settlementFormProblem(
   kind: Kind, form: SettlementForm, open: Invoice[], cashAccount: CashAccount | undefined, baseCurrency: string, locale: Locale = 'en',
+  /** The company numbers these when the number is left empty. */ numbered = false,
 ): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   if (!form.partyId) return T(`arap.${kind}.chooseParty`);
-  if (!form.number.trim()) return T(`arap.${kind}.settlementNumber`);
+  if (!form.number.trim() && !numbered) return T(`arap.${kind}.settlementNumber`);
   if (!form.date) return T('arap.date');
   if (!cashAccount) return T('arap.cashAccount');
   const amount = parseAmount(form.amount);

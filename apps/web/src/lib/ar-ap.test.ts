@@ -201,6 +201,9 @@ describe('receipts and payments', () => {
     expect(settlementFormProblem('ar', form, open, eurBank, 'USD')).toBe('Give the exchange rate: how much 1 EUR is in USD.');
     const rated = { ...form, rate: { ...noRate(), rate: '1.15' } };
     expect(settlementFormProblem('ar', rated, open, eurBank, 'USD')).toBeNull();
+    // A number left empty: asked for, unless the company numbers receipts.
+    expect(settlementFormProblem('ar', { ...rated, number: ' ' }, open, eurBank, 'USD')).toBe('Give the receipt number.');
+    expect(settlementFormProblem('ar', { ...rated, number: '' }, open, eurBank, 'USD', 'en', true)).toBeNull();
     expect(settlementFormProblem('ar', { ...rated, allocations: { a: '700' } }, open, eurBank, 'USD')).toMatch(/more than it still owes/);
     expect(settlementFormProblem('ar', { ...rated, amount: '500' }, open, eurBank, 'USD')).toMatch(/add up to more/);
     expect(settlementRequest('ap', rated, eurBank, 'USD', 'k')).toEqual({

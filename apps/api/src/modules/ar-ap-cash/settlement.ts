@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Money } from '@impact-erp/domain';
 import { settledFuncSql } from './credit-notes.js';
+import { takeSeriesNumber } from './document-series.js';
 import { settle, type OpenInvoice } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type GivenRate, type PostingLine } from './document-posting.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
@@ -67,7 +68,7 @@ export interface SettlementInput {
   rate: GivenRate;
 }
 
-export interface SettlementResult { id: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }
+export interface SettlementResult { id: string; number: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }
 
 /**
  * Records and posts the receipt or payment. Run it inside a transaction: it locks
@@ -97,14 +98,14 @@ export async function recordSettlement(fastify: FastifyInstance, request: Fastif
 
   await lockIdempotencyKey(db, table, entityId, input.idempotencyKey);
   const existing = await db.query(
-    `SELECT id, status, journal_id, exchange_rate::text AS exchange_rate,
+    `SELECT id, ${ar ? 'receipt_number' : 'payment_number'} AS number, status, journal_id, exchange_rate::text AS exchange_rate,
             (SELECT COALESCE(SUM(realized_fx), 0)::text FROM ${allocationTable} WHERE ${documentColumn} = d.id) AS realized_fx
      FROM ${table} d WHERE legal_entity_id = $1 AND idempotency_key = $2`,
     [entityId, input.idempotencyKey]
   );
   if (existing.rows.length > 0) {
     const row = existing.rows[0];
-    return { id: row.id, status: row.status, journalId: row.journal_id, exchangeRate: row.exchange_rate, realizedFx: Money.toString(row.realized_fx) };
+    return { id: row.id, number: row.number, status: row.status, journalId: row.journal_id, exchangeRate: row.exchange_rate, realizedFx: Money.toString(row.realized_fx) };
   }
 
   const rate = await documentRate(fastify, entityId, input.currency, input.date, input.rate, true);
@@ -148,6 +149,12 @@ export async function recordSettlement(fastify: FastifyInstance, request: Fastif
   const settlement = settle(ar ? 'receivable' : 'payable', Money.toString(amount), docRate, open);
   const fxAccounts = Money.isZero(settlement.realizedFx) ? null : await realizedFxAccounts(fastify, entityId);
 
+  // Left empty: the next number of the company's series, taken in this transaction.
+  const number = input.number || await takeSeriesNumber(db as never, entityId, ar ? 'AR_RECEIPT' : 'AP_PAYMENT');
+  if (!number) {
+    throw new Refusal(400, ar ? refusal('receipt_number_needed', 'Give the receipt a number: the company has no numbering series for receipts')
+      : refusal('payment_number_needed', 'Give the payment a number: the company has no numbering series for payments'));
+  }
   const header = await db.query(
     `INSERT INTO ${table} (
       tenant_id, legal_entity_id, ${partyColumn}, ${ar ? 'receipt_number, receipt_date' : 'payment_number, payment_date'}, currency,
@@ -156,7 +163,7 @@ export async function recordSettlement(fastify: FastifyInstance, request: Fastif
     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13,$14,$15,$16,$17,$18)
     RETURNING id, status`,
     [
-      request.tenantContext!.tenantId, entityId, partyId, input.number, input.date, input.currency,
+      request.tenantContext!.tenantId, entityId, partyId, number, input.date, input.currency,
       Money.toString(amount), Money.toString(Money.sub(amount, allocationTotal)), input.paymentMethod, input.reference,
       input.idempotencyKey, request.tenantContext!.userId, docRate, rate.rateId, input.cashAccount.id,
       input.cheque?.number ?? null, input.cheque?.bank ?? null, input.cheque?.dueDate ?? null,
@@ -197,12 +204,12 @@ export async function recordSettlement(fastify: FastifyInstance, request: Fastif
     accountingDate: input.date,
     transactionCurrency: input.currency,
     exchangeRate: docRate,
-    description: `${ar ? 'Customer receipt' : 'Supplier payment'} ${input.number}`,
+    description: `${ar ? 'Customer receipt' : 'Supplier payment'} ${number}`,
     idempotencyKey: `${ar ? 'ar-receipt' : 'ap-payment'}-post:${documentId}`,
     source: ar ? 'AR_RECEIPT' : 'AP_PAYMENT',
-    documentReference: ar ? { receiptId: documentId, receiptNumber: input.number } : { paymentId: documentId, paymentNumber: input.number },
+    documentReference: ar ? { receiptId: documentId, receiptNumber: number } : { paymentId: documentId, paymentNumber: number },
     lines,
   });
   await db.query(`UPDATE ${table} SET journal_id = $1 WHERE id = $2`, [journal.id, documentId]);
-  return { id: documentId, status: header.rows[0].status, journalId: journal.id, exchangeRate: docRate, realizedFx: settlement.realizedFx };
+  return { id: documentId, number, status: header.rows[0].status, journalId: journal.id, exchangeRate: docRate, realizedFx: settlement.realizedFx };
 }
