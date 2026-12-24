@@ -39,6 +39,10 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
   const engage = (userId: string) => call(app, 'PUT', `/external-auditors/${userId}`, {
     token: users['admin']!.token, body: { endDate: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10) },
   });
+  const waiting = async (who: string) => {
+    const res = await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token: users[who]!.token });
+    return (res.body.items ?? []).filter((i: { kind: string }) => i.kind === 'period_reopen');
+  };
   const inbox = async (who: string) => (await data.owner.query(
     'SELECT kind, title, body, data FROM notification WHERE user_id = $1 ORDER BY updated_at', [users[who]!.id]
   )).rows;
@@ -95,6 +99,10 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
     expect((await inbox('controller'))[0].data).toMatchObject({ periodName: 'November', fiscalYear: 2026, fromState: 'CLOSED', toState: 'OPEN', reason: 'Late supplier invoice', outstanding: ['FINANCE_DIRECTOR', 'CONTROLLER'] });
     expect(await inbox('director')).toEqual([]);
     expect(await inbox('clerk')).toEqual([]);
+    // The approvals inbox lists the request for each approver, never for the requester.
+    expect(await waiting('controller')).toMatchObject([{ id, reference: 'November', detail: 'CLOSED > OPEN', parentId: periods['November'], preparedBy: { id: users['director']!.id } }]);
+    expect((await waiting('admin')).map((i: { id: string }) => i.id)).toEqual([id]);
+    expect(await waiting('director')).toEqual([]);
 
     expect((await ask('admin', periods['November']!, { reason: 'Again' })).body.error).toBe('This period already has a pending reopen request');
     expect((await decide('director', id, 'approve')).body.error).toBe('Segregation of duties: you cannot approve your own reopen request');
@@ -106,6 +114,8 @@ describe.skipIf(!integrationEnabled)('period reopen approvals', () => {
     expect(first.body).toMatchObject({ status: 'PENDING', outstandingCapacities: ['CONTROLLER'] });
     expect(first.body.approvals).toMatchObject([{ capacity: 'FINANCE_DIRECTOR', approver: { id: users['admin']!.id }, note: 'Agreed' }]);
     expect(await state(periods['November']!)).toBe('CLOSED');
+    expect(await waiting('admin')).toEqual([]);
+    expect((await waiting('controller')).map((i: { id: string }) => i.id)).toEqual([id]);
     expect((await decide('admin', id, 'approve', { capacity: 'CONTROLLER' })).body.error).toBe('You have already approved this request');
 
     const last = await decide('controller', id, 'approve');

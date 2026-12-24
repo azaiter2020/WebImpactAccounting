@@ -7,7 +7,8 @@ import { moduleOfPermission } from '../../services/modules.js';
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
  * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances, and stock and
  * asset counts filled in for every line (to post or complete), leave, and project hours (one item per project, the hours as
- * its amount), and draft customer and supplier invoices and credit notes to post, that they hold the right to approve (in a module switched on)
+ * its amount), draft customer and supplier invoices and credit notes to post, and period reopen requests (in a capacity
+ * still needed), that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor last
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
@@ -29,7 +30,21 @@ export const APPROVAL_KINDS = {
   ap_invoice: 'ap.invoice.approve',
   ar_credit_note: 'ar.invoice.approve',
   ap_credit_note: 'ap.invoice.approve',
+  // A period reopen request: approved in any capacity it still needs that the reader holds.
+  period_reopen: [
+    'organization.period.reopen_approve_controller', 'organization.period.reopen_approve_finance_director',
+    'organization.period.reopen_approve_cfo', 'organization.period.reopen_approve_external_auditor',
+  ],
 } as const;
+/** Each reopen capacity and the permission that approves in it. */
+const REOPEN_CAPACITIES: Record<string, string> = {
+  CONTROLLER: 'organization.period.reopen_approve_controller', FINANCE_DIRECTOR: 'organization.period.reopen_approve_finance_director',
+  CFO: 'organization.period.reopen_approve_cfo', EXTERNAL_AUDITOR: 'organization.period.reopen_approve_external_auditor',
+};
+const permissionsOf = (kind: keyof typeof APPROVAL_KINDS): readonly string[] => {
+  const p = APPROVAL_KINDS[kind];
+  return typeof p === 'string' ? [p] : p;
+};
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
 type Row = {
@@ -52,13 +67,12 @@ type User = { userId: string; permissions: string[]; modulesOff?: string[] };
 const NAME = (alias: string) =>
   `COALESCE(NULLIF(trim(concat_ws(' ', ${alias}.profile->>'firstName', ${alias}.profile->>'lastName')), ''), ${alias}.email)`;
 
-/** The kinds the user may approve now: the permission held and its module on. */
+/** The kinds the user may approve now: a permission held (for a reopen request, any capacity) and its module on. */
 export function approvableKinds(user: Pick<User, 'permissions' | 'modulesOff'>): ApprovalKind[] {
-  return (Object.keys(APPROVAL_KINDS) as ApprovalKind[]).filter((kind) => {
-    const permission = APPROVAL_KINDS[kind];
+  return (Object.keys(APPROVAL_KINDS) as ApprovalKind[]).filter((kind) => permissionsOf(kind).some((permission) => {
     const module = moduleOfPermission(permission);
     return user.permissions.includes(permission) && !(module && (user.modulesOff ?? []).includes(module));
-  });
+  }));
 }
 
 const QUERIES: Record<ApprovalKind, string> = {
@@ -165,6 +179,17 @@ const QUERIES: Record<ApprovalKind, string> = {
            c.invoice_id AS parent_id
     FROM ap_credit_note c JOIN ap_invoice i ON i.id = c.invoice_id JOIN supplier p ON p.id = c.supplier_id JOIN "user" u ON u.id = c.created_by
     WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2`,
+  // Pending reopen requests asked by someone else, not yet approved by the reader, still needing a capacity the reader holds ($3).
+  period_reopen: `
+    SELECT 'period_reopen' AS kind, r.id, p.name AS reference, r.from_state || ' > ' || r.to_state AS detail, p.start_date::text AS date,
+           NULL::text AS amount, NULL::text AS currency, r.requested_by AS prepared_by_id, ${NAME('u')} AS prepared_by, r.requested_at AS since,
+           r.period_id AS parent_id
+    FROM period_reopen_request r JOIN period p ON p.id = r.period_id JOIN "user" u ON u.id = r.requested_by
+    WHERE r.legal_entity_id = $1 AND r.status = 'PENDING' AND r.requested_by <> $2
+      AND NOT EXISTS (SELECT 1 FROM period_reopen_approval a WHERE a.request_id = r.id AND a.approver_id = $2)
+      AND EXISTS (SELECT 1 FROM unnest(r.required_capacities) AS c(capacity)
+                  WHERE c.capacity = ANY($3::text[])
+                    AND NOT EXISTS (SELECT 1 FROM period_reopen_approval a WHERE a.request_id = r.id AND a.capacity = c.capacity))`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
@@ -174,7 +199,8 @@ export async function approvalsWaiting(db: Queryable, entityId: string, user: Us
   const kinds = approvableKinds(user);
   const items: WaitingItem[] = [];
   for (const kind of kinds) {
-    for (const row of (await db.query(QUERIES[kind], [entityId, user.userId])).rows) {
+    const held = Object.keys(REOPEN_CAPACITIES).filter((c) => user.permissions.includes(REOPEN_CAPACITIES[c]!));
+    for (const row of (await db.query(QUERIES[kind], kind === 'period_reopen' ? [entityId, user.userId, held] : [entityId, user.userId])).rows) {
       items.push({
         kind: row.kind, id: row.id, reference: row.reference, detail: row.detail ?? null, date: row.date, amount: row.amount ?? null,
         currency: row.currency ?? null, preparedBy: { id: row.prepared_by_id, name: row.prepared_by }, since: stamp(row.since)!,
@@ -190,7 +216,7 @@ export async function approvalsWaitingRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/approvals/waiting',
-    { preHandler: [requireEntityContext, requireAnyPermission(...Object.values(APPROVAL_KINDS))] },
+    { preHandler: [requireEntityContext, requireAnyPermission(...Object.values(APPROVAL_KINDS).flat())] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) =>
       approvalsWaiting(pg, request.params.entityId, (request as unknown as { user: User }).user),
   );

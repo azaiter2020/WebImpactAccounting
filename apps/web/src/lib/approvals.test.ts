@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approvesOtherWork, batchSummary, isOwnWork, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref } from './approvals';
+import { approvesOtherWork, batchSummary, isOwnWork, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, waitingReference } from './approvals';
 import type { JournalSummary } from './journals';
 import { translate, type Translate } from './i18n';
 
@@ -84,6 +84,7 @@ describe('other work waiting', () => {
   it('is for those who approve budgets, payroll runs or supplier payment runs, and links each to where it is approved', async () => {
     expect(approvesOtherWork({ roles: [], permissions: ['ap.payment.release'] })).toBe(true);
     expect(approvesOtherWork({ roles: [], permissions: ['accounting.journal.approve'] })).toBe(false);
+    expect(approvesOtherWork({ roles: [], permissions: ['organization.period.reopen_approve_cfo'] })).toBe(true);
     expect(approvesOtherWork(null)).toBe(false);
     expect(waitingHref({ kind: 'budget', id: 'b 1' })).toBe('/phase4?section=budgets&budget=b%201');
     expect(waitingHref({ kind: 'payroll_run', id: 'r1' })).toBe('/phase4?section=payroll&run=r1');
@@ -98,6 +99,12 @@ describe('other work waiting', () => {
     expect(waitingHref({ kind: 'project_time', id: 'p1' })).toBe('/phase4?section=projects&time=p1');
     expect(waitingHref({ kind: 'ap_invoice', id: 'i1' })).toBe('/ap/invoices?id=i1');
     expect(waitingHref({ kind: 'ar_credit_note', id: 'c1', parentId: 'i1' })).toBe('/ar/invoices?id=i1');
+    expect(waitingHref({ kind: 'period_reopen', id: 'r1', parentId: 'p1' })).toBe('/periods#period-p1');
+    expect(waitingHref({ kind: 'period_reopen', id: 'r1' })).toBe('/periods');
+    const en: Translate = (key, vars) => translate('en', key, vars);
+    expect(waitingReference({ kind: 'period_reopen', reference: 'November', detail: 'CLOSED > OPEN' }, en)).toBe('November: Closed → Open');
+    expect(waitingReference({ kind: 'budget', reference: 'Plan', detail: '2' }, en)).toBe(en('approvals.budgetRef', { name: 'Plan', version: '2' }));
+    expect(waitingReference({ kind: 'ar_invoice', reference: 'INV-1', detail: 'Cedar' }, en)).toBe('INV-1');
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ kinds: ['budget'], items: [] }), { status: 200 }));
     expect((await loadWaitingApprovals('tok', 'e1', fetcher)).kinds).toEqual(['budget']);
     expect(fetcher).toHaveBeenCalledWith('/api/v1/entities/e1/approvals/waiting', { headers: { Authorization: 'Bearer tok' }, cache: 'no-store' });

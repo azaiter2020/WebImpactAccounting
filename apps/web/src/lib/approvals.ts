@@ -6,6 +6,9 @@ import { can, type Access } from './access';
 import type { Locale, Translate } from './i18n';
 import type { JournalSummary } from './journals';
 import { readApiError } from './api-error';
+import type { PeriodState } from './periods';
+
+const PERIOD_STATES: readonly PeriodState[] = ['FUTURE', 'OPEN', 'SOFT_CLOSE', 'CLOSED', 'LOCKED'];
 
 export type ReviewQueue = {
   /** Submitted by someone else: this user may approve or reject them. */
@@ -104,21 +107,23 @@ export function batchSummary(results: BatchResult[], action: BatchAction, t: Tra
 
 // ---------- Other work waiting: budgets, payroll runs, supplier payment runs, purchase requisitions, prepayment schedules, expense claims ----------
 
-/** The permission that approves each kind (GET …/approvals/waiting answers those the user holds). */
-export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve', project_time: 'projects.time.approve', ar_invoice: 'ar.invoice.approve', ap_invoice: 'ap.invoice.approve', ar_credit_note: 'ar.invoice.approve', ap_credit_note: 'ap.invoice.approve' } as const;
+/** The permission that approves each kind, or the permissions of which any one does (GET …/approvals/waiting answers those the user holds). */
+export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve', project_time: 'projects.time.approve', ar_invoice: 'ar.invoice.approve', ap_invoice: 'ap.invoice.approve', ar_credit_note: 'ar.invoice.approve', ap_credit_note: 'ap.invoice.approve',
+  // A period reopen request: approved in a capacity (controller, finance director, CFO, external auditor), each its own permission.
+  period_reopen: ['organization.period.reopen_approve_controller', 'organization.period.reopen_approve_finance_director', 'organization.period.reopen_approve_cfo', 'organization.period.reopen_approve_external_auditor'] } as const;
 export type OtherApprovalKind = keyof typeof OTHER_APPROVALS;
 
 /** One piece of work the user may approve and did not prepare; amount null for a budget. */
 export type WaitingItem = {
   kind: OtherApprovalKind; id: string; reference: string; detail: string | null; date: string; amount: string | null; currency: string | null;
   preparedBy: { id: string; name: string }; since: string;
-  /** A credit note: the invoice it credits, whose screen posts it. */
+  /** A credit note: the invoice it credits, whose screen posts it. A period reopen request: its period. */
   parentId?: string | null;
 };
 
 /** Whether the user approves any kind of work besides journals. */
 export const approvesOtherWork = (access: Access | null): boolean =>
-  !!access && Object.values(OTHER_APPROVALS).some((p) => access.permissions.includes(p));
+  !!access && Object.values(OTHER_APPROVALS).flat().some((p) => access.permissions.includes(p));
 
 export async function loadWaitingApprovals(token: string | null, entityId: string, fetcher: typeof fetch = fetch): Promise<{ kinds: OtherApprovalKind[]; items: WaitingItem[] }> {
   const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/approvals/waiting`, {
@@ -126,6 +131,15 @@ export async function loadWaitingApprovals(token: string | null, entityId: strin
   });
   if (!response.ok) throw await readApiError(response, 'Unable to load the work waiting for approval');
   return response.json();
+}
+
+/** The reference shown in the inbox: a budget with its version, a reopen request with the move it asks for. */
+export function waitingReference(item: Pick<WaitingItem, 'kind' | 'reference' | 'detail'>, t: Translate): string {
+  if (item.kind === 'budget' && item.detail) return t('approvals.budgetRef', { name: item.reference, version: item.detail });
+  const [from, to] = item.kind === 'period_reopen' ? (item.detail ?? '').split(' > ') : [];
+  const isState = (s: string | undefined): s is PeriodState => !!s && (PERIOD_STATES as readonly string[]).includes(s);
+  if (isState(from) && isState(to)) return t('approvals.reopenRef', { name: item.reference, from: t(`state.${from}`), to: t(`state.${to}`) });
+  return item.reference;
 }
 
 /** Where the item is approved. */
@@ -143,6 +157,8 @@ export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'> & { date?: st
   // Invoices open on their screen; a credit note opens the invoice it credits, where it is posted.
   if (item.kind === 'ar_invoice' || item.kind === 'ap_invoice') return `/${item.kind.slice(0, 2)}/invoices?id=${id}`;
   if (item.kind === 'ar_credit_note' || item.kind === 'ap_credit_note') return `/${item.kind.slice(0, 2)}/invoices${item.parentId ? `?id=${encodeURIComponent(item.parentId)}` : ''}`;
+  // A period reopen request opens on the periods screen, at its period (which opens the request).
+  if (item.kind === 'period_reopen') return item.parentId ? `/periods#period-${encodeURIComponent(item.parentId)}` : '/periods';
   // Project hours: the project, from the earliest day waiting.
   if (item.kind === 'project_time') return `/phase4?section=projects&time=${id}${item.date ? `&from=${encodeURIComponent(item.date)}` : ''}`;
   return `/ap/payment-runs?id=${id}`;

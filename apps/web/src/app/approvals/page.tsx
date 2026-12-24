@@ -14,7 +14,7 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { errorText } from '../../lib/api-error';
 import {
-  approvesOtherWork, batchSummary, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, type BatchAction, type BatchResult, type WaitingItem,
+  approvesOtherWork, batchSummary, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, waitingReference, type BatchAction, type BatchResult, type WaitingItem,
 } from '../../lib/approvals';
 import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
 
@@ -248,7 +248,7 @@ export default function ApprovalsPage() {
                     {other.map((item) => (
                       <tr key={`${item.kind}/${item.id}`}>
                         <td>{t(`approvals.kind.${item.kind}`)}</td>
-                        <td><strong>{item.kind === 'budget' && item.detail ? t('approvals.budgetRef', { name: item.reference, version: item.detail }) : item.reference}</strong></td>
+                        <td><strong>{waitingReference(item, t)}</strong></td>
                         <td>{item.date}</td>
                         <td>{item.preparedBy.name}</td>
                         <td>{waitingFor(item.since, now, locale)}</td>
