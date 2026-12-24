@@ -176,9 +176,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                     {n.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(n.journalId)}`}>{t('inv.journal')}</Link></>}
                   </td>
                   <td className="nowrap">
-                    {kind === 'ar' && (
-                      <Link className="button secondary small" href={creditNotePrintHref(n.id)}><Printer size={14} aria-hidden="true" /> {t('print.open')}</Link>
-                    )}
+                    <Link className="button secondary small" href={creditNotePrintHref(n.id, kind)}><Printer size={14} aria-hidden="true" /> {t('print.open')}</Link>
                     {canPost && n.status === 'DRAFT' && (canPostCreditNote(n, userId)
                       ? <button className="button small" type="button" disabled={busy} onClick={() => void act(n, 'post')}>{t('cn.post')}</button>
                       : <span className="muted"> {t('cn.ownWork')}</span>)}

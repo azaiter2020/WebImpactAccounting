@@ -249,6 +249,12 @@ export function creditNoteRequest(form: CreditNoteForm, invoiceId: string, kind:
 
 export type CreditNoteDocument = {
   title: MessageKey;
+  /** Who the other side is: the customer billed, or the supplier the note came from. */
+  partyLabel: MessageKey;
+  /** A supplier's credit note: their own number for it. */
+  supplierReference: string | null;
+  /** A supplier's credit note is the company's record of it: signed by who entered and who approved it. */
+  signatures: boolean;
   draft: boolean;
   number: string;
   date: string;
@@ -273,12 +279,18 @@ function net(lineTotal: string, tax: string): string {
   return total === null || taxed === null ? lineTotal : amountString(total - taxed);
 }
 
-/** A customer credit note laid out for the customer, in either language. */
-export function creditNoteDocument(note: CreditNoteDetail, seller: PrintSeller, buyer: PrintParty | null, baseCurrency: string, locale: Locale = 'en'): CreditNoteDocument {
+/**
+ * A customer credit note laid out for the customer, or (ap) a supplier's credit note as the company files
+ * it, in either language.
+ */
+export function creditNoteDocument(note: CreditNoteDetail, seller: PrintSeller, buyer: PrintParty | null, baseCurrency: string, locale: Locale = 'en', kind: Kind = 'ar'): CreditNoteDocument {
   const T = (key: MessageKey, params?: Record<string, string>) => translate(locale, key, params);
   const buyerName = (locale === 'ar' && nonEmpty(buyer?.name_ar) ? buyer.name_ar : buyer?.name) ?? note.partyName ?? '';
   return {
-    title: isZero(note.taxAmount) ? 'cn.print.title' : 'cn.print.taxTitle',
+    title: kind === 'ap' ? 'cn.print.apTitle' : isZero(note.taxAmount) ? 'cn.print.title' : 'cn.print.taxTitle',
+    partyLabel: kind === 'ap' ? 'apvprint.supplier' : 'print.billTo',
+    supplierReference: kind === 'ap' && nonEmpty(note.supplierReference) ? note.supplierReference.trim() : null,
+    signatures: kind === 'ap',
     draft: note.status === 'DRAFT',
     number: note.creditNumber,
     date: note.creditDate,
@@ -316,5 +328,5 @@ export function creditNoteDocument(note: CreditNoteDetail, seller: PrintSeller, 
   };
 }
 
-/** The printable page for a customer credit note. */
-export const creditNotePrintHref = (id: string) => `/ar/credit-notes/print?id=${encodeURIComponent(id)}`;
+/** The printable page for a customer credit note, or (ap) a supplier's. */
+export const creditNotePrintHref = (id: string, kind: Kind = 'ar') => `/${kind}/credit-notes/print?id=${encodeURIComponent(id)}`;

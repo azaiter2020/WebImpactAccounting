@@ -139,4 +139,11 @@ describe('printable credit note', () => {
     expect(doc).toMatchObject({ title: 'cn.print.title', draft: true, inBase: null, buyer: { name: 'Cedar Foods' } });
     expect(creditNotePrintHref('a b')).toBe('/ar/credit-notes/print?id=a%20b');
   });
+
+  it('files a supplier\'s credit note with their reference, the supplier label and lines to sign', () => {
+    const doc = creditNoteDocument({ ...note, supplierReference: ' SCN-55 ' }, seller, null, 'USD', 'en', 'ap');
+    expect(doc).toMatchObject({ title: 'cn.print.apTitle', partyLabel: 'apvprint.supplier', supplierReference: 'SCN-55', signatures: true, buyer: { name: 'Cedar Foods' } });
+    expect(creditNoteDocument(note, seller, null, 'USD')).toMatchObject({ partyLabel: 'print.billTo', supplierReference: null, signatures: false });
+    expect(creditNotePrintHref('a b', 'ap')).toBe('/ap/credit-notes/print?id=a%20b');
+  });
 });
