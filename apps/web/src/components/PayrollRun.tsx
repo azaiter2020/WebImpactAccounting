@@ -326,6 +326,9 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         {run.journal_number && (<><dt>{t('cash.col.journal')}</dt><dd>{run.journal_number}</dd></>)}
         {recovers && (<><dt>{t('pr.rec.total')}</dt><dd>{formatAmount(run.advance_recovery_total ?? '0')} · {t('pr.rec.toPay', { amount: formatAmount(run.net_to_pay ?? run.net_total) })}</dd></>)}
         {run.paid_date && (<><dt>{t('pay.run.payment')}</dt><dd>{t('pay.run.paidOn', { date: run.paid_date })}</dd></>)}
+        {run.created_by_name && (<><dt>{t('regprint.preparedBy')}</dt><dd><bdi>{run.created_by_name}</bdi></dd></>)}
+        {run.submitted_by_name && (<><dt>{t('regprint.submittedBy')}</dt><dd><bdi>{run.submitted_by_name}</bdi></dd></>)}
+        {run.approved_by_name && (<><dt>{t('regprint.approvedBy')}</dt><dd><bdi>{run.approved_by_name}</bdi></dd></>)}
       </dl>
       {run.status === 'DRAFT' && run.returned_reason && <p className="state tone-warning">{t('pr.returnedBecause', { reason: run.returned_reason })}</p>}
       {may.approveOwn && <p className="muted">{t('pr.ownRun')}</p>}
