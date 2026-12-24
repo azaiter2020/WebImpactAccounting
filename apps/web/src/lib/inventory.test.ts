@@ -138,6 +138,7 @@ describe('recording a movement', () => {
     expect(movementRequest(form({ movementType: 'ISSUE', quantity: '0' }), 'k')).toEqual({ problem: 'quantity' });
     expect(movementRequest(form({ quantity: '-1' }), 'k')).toEqual({ problem: 'quantity' });
     expect(movementRequest(form({ movementNumber: ' ' }), 'k')).toEqual({ problem: 'number' });
+    expect(movementRequest(form({ movementNumber: '' }), 'k', true)).not.toHaveProperty('problem');
     expect(movementRequest(form({ itemId: '' }), 'k')).toEqual({ problem: 'item' });
   });
 

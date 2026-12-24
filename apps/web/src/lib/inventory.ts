@@ -253,9 +253,9 @@ const decimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
  * The movement to send, or the first field that is missing or wrong. A count
  * takes the quantity counted (zero allowed); anything else a quantity above zero.
  */
-export function movementRequest(form: MovementForm, idempotencyKey: string):
+export function movementRequest(form: MovementForm, idempotencyKey: string, /** The company numbers movements left empty. */ numbered = false):
   { body: Record<string, unknown> } | { problem: MovementProblem } {
-  if (!form.movementNumber.trim()) return { problem: 'number' };
+  if (!form.movementNumber.trim() && !numbered) return { problem: 'number' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.movementDate)) return { problem: 'date' };
   if (form.movementType === 'RETURN' && !form.orderLineId) return { problem: 'returnLine' };
   if (form.movementType === 'SUPPLIER_RETURN' && !form.orderLineId) return { problem: 'receipt' };

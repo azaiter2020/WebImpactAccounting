@@ -1,6 +1,6 @@
 /**
  * Numbering series for customer invoices, credit notes, sales quotations, sales orders, purchase orders,
- * customer receipts and supplier payments (migrations 20261225130000, 20261225150000, 20261225170000): a prefix, the
+ * customer receipts, supplier payments and stock movements (migrations 20261225130000 to 20261225190000): a prefix, the
  * next number and its digits. A document saved without a number takes the next free one of its series,
  * inside the transaction that saves it: the series row is locked, numbers already used are skipped, and
  * the series moves past the one given. A draft deleted later leaves its number unused. Numbers typed in
@@ -13,7 +13,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 const USED: Record<SeriesType, { table: string; column: string }> = {
   AR_INVOICE: { table: 'ar_invoice', column: 'invoice_number' },
@@ -23,6 +23,7 @@ const USED: Record<SeriesType, { table: string; column: string }> = {
   PURCHASE_ORDER: { table: 'purchase_order', column: 'order_number' },
   AR_RECEIPT: { table: 'ar_receipt', column: 'receipt_number' },
   AP_PAYMENT: { table: 'ap_payment', column: 'payment_number' },
+  STOCK_MOVEMENT: { table: 'inventory_movement', column: 'movement_number' },
 };
 /** How far past numbers already used a series looks before giving up. */
 const MAX_SKIP = 1000;
@@ -73,7 +74,7 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
   fastify.get('/entities/:entityId/document-series',
     { preHandler: [requireEntityContext, requireAnyPermission('ar.series.manage', 'ar.invoice.create', 'ar.invoice.read',
       'sales.quotation.create', 'sales.quotation.read', 'sales.order.create', 'sales.order.read', 'purchase.order.create', 'purchase.order.read',
-      'ar.receipt.create', 'ap.payment.create')] },
+      'ar.receipt.create', 'ap.payment.create', 'inventory.movement.create')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(

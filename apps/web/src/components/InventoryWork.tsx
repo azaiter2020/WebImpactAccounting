@@ -12,6 +12,7 @@ import {
 } from '../lib/inventory';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 import { CategorySelect } from './ItemCategoriesPanel';
 import { categoryPath, inCategory, type ItemCategory } from '../lib/item-categories';
 
@@ -150,6 +151,8 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const { t } = useLocale();
+  // The stock movement series, read again after each movement recorded so the next number shown is current.
+  const series = useSeries(token, entityId, 'STOCK_MOVEMENT', canRecord, key);
   const movable = movableItems(items ?? []);
   const activeWarehouses = (warehouses ?? []).filter((w) => w.is_active);
   const cost = unitCostField(form);
@@ -175,14 +178,14 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const request = movementRequest(form, key);
+    const request = movementRequest(form, key, series !== null);
     notify('', true);
     if ('problem' in request) { setProblem(t(`stk.mv.problem.${request.problem}`)); return; }
     setProblem('');
     setBusy(true);
     try {
-      await recordMovement(token, entityId, request.body);
-      notify(t('stk.mv.recorded', { number: form.movementNumber.trim() }), true);
+      const recorded = await recordMovement(token, entityId, request.body);
+      notify(t('stk.mv.recorded', { number: recorded.movement_number || form.movementNumber.trim() }), true);
       setForm({ ...blankMovement(), movementType: form.movementType, movementDate: form.movementDate, warehouseId: form.warehouseId });
       setKey(newKey());
       setOpen(false);
@@ -262,7 +265,9 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
             {items && movable.length === 0 && <p className="error">{t('stk.mv.noItems')}</p>}
           </div>
           <p className="muted full-line">{t(`stk.mv.help.${form.movementType}`)}</p>
-          <div className="field"><label htmlFor="mv-number">{t('stk.mv.number')}</label><input id="mv-number" value={form.movementNumber} maxLength={100} onChange={(e) => set({ movementNumber: e.target.value })} /></div>
+          <div className="field"><label htmlFor="mv-number">{t('stk.mv.number')}</label><input id="mv-number" value={form.movementNumber} maxLength={100} onChange={(e) => set({ movementNumber: e.target.value })}
+            placeholder={series?.next} aria-describedby={series ? "mv-number-hint" : undefined} />
+            {series && <span className="muted" id="mv-number-hint">{t("dseries.leaveEmpty", { next: series.next })}</span>}</div>
           <div className="field"><label htmlFor="mv-date">{t('stk.mv.date')}</label><input id="mv-date" type="date" value={form.movementDate} onChange={(e) => set({ movementDate: e.target.value })} /></div>
           <div className="field">
             <label htmlFor="mv-warehouse">{form.movementType === 'TRANSFER' ? t('stk.mv.from') : t('stk.mv.warehouse')}</label>

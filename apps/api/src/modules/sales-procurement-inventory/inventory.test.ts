@@ -612,5 +612,22 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await call(app, 'GET', `/entities/${T.entityId}/landed-costs`, { token })).body.landedCosts[0]).toMatchObject({ landedCostNumber: 'LC-1' });
     expect(await reconcile('2026-12-31')).toMatchObject({ unexplained: '0.0000' });
   });
-});
 
+  it('numbers a movement left without a number from the stock movement series', async () => {
+    const made = await call(app, 'POST', `/entities/${T.entityId}/items`, {
+      token, body: { code: 'SERIES-NUT', name: 'Series nut', baseUomCode: 'EA', inventoryAccountId: acc.inventory, cogsAccountId: acc.cogs },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const nut = made.body.id as string;
+    const moveNut = (body: Record<string, unknown>) => move({ itemId: nut, movementType: 'RECEIPT', movementDate: '2026-12-31', quantity: 1, unitCost: 2, ...body });
+    expect((await moveNut({ movementNumber: '' })).body.code).toBe('movement_number_needed');
+    const set = await call(app, 'PUT', `/entities/${T.entityId}/document-series/STOCK_MOVEMENT`, { token, body: { prefix: 'SM-', nextNumber: 1, digits: 3 } });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect((await moveNut({ movementNumber: 'SM-001' })).body.movement_number).toBe('SM-001');
+    const numbered = await moveNut({ movementNumber: '' });
+    expect(numbered.status).toBe(201);
+    expect(numbered.body.movement_number).toBe('SM-002');
+    const journal = (await data.owner.query('SELECT description FROM journal_header WHERE id = $1', [numbered.body.journal_id])).rows[0];
+    expect(journal.description).toBe('Inventory receipt SM-002');
+  });
+});

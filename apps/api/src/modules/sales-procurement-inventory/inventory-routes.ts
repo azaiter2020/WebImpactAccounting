@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 
@@ -27,7 +28,8 @@ import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const MovementSchema = z.object({
-  movementNumber: z.string().min(1).max(100),
+  /** Empty (POST only): the next number of the stock movement series (an error without one). */
+  movementNumber: z.string().trim().max(100).default(''),
   movementDate: dateSchema,
   movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN', 'WRITE_DOWN', 'WRITE_DOWN_REVERSAL']),
   warehouseId: z.string().uuid(),
@@ -535,7 +537,11 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         if (existing.rows.length > 0) return reply.code(200).send(existing.rows[0]);
         try {
           // Stock, movement and journal together, or none of them.
-          const movement = await fastify.pg.transaction(() => recordMovement(request, body));
+          const movement = await fastify.pg.transaction(async () => {
+            const movementNumber = body.movementNumber || await takeSeriesNumber(fastify.pg as never, request.params.entityId, 'STOCK_MOVEMENT');
+            if (!movementNumber) throw new Refusal(400, refusal('movement_number_needed', 'Give the movement a number: the company has no numbering series for stock movements'));
+            return recordMovement(request, { ...body, movementNumber });
+          });
           return reply.code(201).send(movement);
         } catch (error) {
           if (error instanceof Refusal) return reply.code(error.status).send(error.body);
