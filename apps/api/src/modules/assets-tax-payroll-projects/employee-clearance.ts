@@ -2,7 +2,10 @@
  * What is still outstanding with an employee, to settle before or as they leave: the fixed assets in
  * their custody (asset-placement.ts), their advances not yet settled or cancelled, their expense claims
  * not yet paid or ended, and their balance in the ledger (lines tagged with them, as on the employee
- * statement: what they owe on asset accounts, what is owed to them on liability accounts).
+ * statement: what they owe on asset accounts, what is owed to them on liability accounts), their leave
+ * requests still waiting for a decision, and — when they have a set entitlement — the annual leave left
+ * (or taken beyond it) in the year their contract ends (this year while it has no end date). Whether
+ * unused leave is paid out is for the payroll officer; nothing here computes pay.
  *
  * Ending a contract does not wait for any of it (people do leave with things to settle); the screen
  * shows the list when the contract is ended, and the list stays readable afterwards.
@@ -25,7 +28,9 @@ export async function employeeClearanceRoutes(fastify: FastifyInstance): Promise
     { preHandler: [requireEntityContext, requireAnyPermission('payroll.employee.manage', 'payroll.run.read')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, employeeId } = parseRequest(Params, request.params, 'params');
-      const employee = (await rows<{ id: string }>('SELECT id FROM payroll_employee WHERE id = $1 AND legal_entity_id = $2', [employeeId, entityId]))[0];
+      const employee = (await rows<{ id: string; entitlement: string | null; year: number }>(
+        `SELECT id, annual_leave_days::text AS entitlement, extract(year FROM COALESCE(contract_end_date, current_date))::int AS year
+         FROM payroll_employee WHERE id = $1 AND legal_entity_id = $2`, [employeeId, entityId]))[0];
       if (!employee) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
 
       // Each asset's latest move (even one dated ahead): held by the employee when that names them.
@@ -52,13 +57,29 @@ export async function employeeClearanceRoutes(fastify: FastifyInstance): Promise
          FROM journal_line l JOIN journal_header j ON j.id = l.journal_id JOIN account a ON a.id = l.account_id
          WHERE j.legal_entity_id = $1 AND j.status = 'POSTED' AND l.employee_id = $2`, [entityId, employeeId]
       ))[0]!;
+      const waitingLeave = await rows<{ id: string; leave_type: string; start_date: string; end_date: string; days: string }>(
+        `SELECT id, leave_type, start_date::text AS start_date, end_date::text AS end_date, days::text AS days
+         FROM employee_leave WHERE legal_entity_id = $1 AND employee_id = $2 AND status = 'DRAFT' ORDER BY start_date`, [entityId, employeeId]
+      );
+      let leave: { year: number; entitlement: string; taken: string; left: string } | null = null;
+      if (employee.entitlement !== null) {
+        const taken = (await rows<{ taken: string }>(
+          `SELECT COALESCE(SUM(days), 0)::text AS taken FROM employee_leave
+           WHERE legal_entity_id = $1 AND employee_id = $2 AND leave_type = 'ANNUAL' AND status = 'APPROVED' AND extract(year FROM start_date) = $3::int`,
+          [entityId, employeeId, employee.year]
+        ))[0]!.taken;
+        leave = { year: employee.year, entitlement: employee.entitlement, taken, left: (Math.round((Number(employee.entitlement) - Number(taken)) * 100) / 100).toFixed(2) };
+      }
       const zero = (x: string) => /^-?0(\.0+)?$/.test(x);
       return {
         assets: assets.map((a) => ({ id: a.id, number: a.asset_number, name: a.name, since: a.since })),
         advances: advances.map((a) => ({ id: a.id, number: a.advance_number, status: a.status, amount: a.amount, open: a.open })),
         claims: claims.map((c) => ({ id: c.id, number: c.claim_number, status: c.status, amount: c.amount })),
         balance,
-        clear: assets.length === 0 && advances.length === 0 && claims.length === 0 && zero(balance.owes) && zero(balance.owed),
+        waitingLeave: waitingLeave.map((l) => ({ id: l.id, leaveType: l.leave_type, startDate: l.start_date, endDate: l.end_date, days: l.days })),
+        leave,
+        clear: assets.length === 0 && advances.length === 0 && claims.length === 0 && zero(balance.owes) && zero(balance.owed)
+          && waitingLeave.length === 0 && (leave === null || zero(leave.left)),
       };
     });
 }

@@ -490,6 +490,10 @@ export type EmployeeClearance = {
   claims: Array<{ id: string; number: string; status: string; amount: string }>;
   /** From the ledger: what they owe the company, and what it owes them. */
   balance: { owes: string; owed: string };
+  /** Leave requests not yet approved or refused. */
+  waitingLeave: Array<{ id: string; leaveType: string; startDate: string; endDate: string; days: string }>;
+  /** Annual leave in the year the contract ends (this year without an end date); null without a set entitlement. */
+  leave: { year: number; entitlement: string; taken: string; left: string } | null;
   clear: boolean;
 };
 

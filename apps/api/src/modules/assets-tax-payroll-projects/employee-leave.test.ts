@@ -111,4 +111,18 @@ describe.skipIf(!integrationEnabled)('employee leave', () => {
     const listed = (await call(app, 'GET', path(`?year=2026&employeeId=${rana}`), { token: chief })).body.leave;
     expect(listed.map((l: { status: string }) => l.status)).toEqual(['REJECTED', 'APPROVED', 'CANCELLED', 'CANCELLED', 'DRAFT']);
   });
+
+  it('shows in the clearance: requests waiting, and annual leave left in the year the contract ends', async () => {
+    const clearance = async (id: string) => (await call(app, 'GET', `/entities/${T.entityId}/payroll-employees/${id}/clearance`, { token: chief })).body;
+    // Rana's April request still waits for a decision.
+    const rana1 = await clearance(rana);
+    expect(rana1.clear).toBe(false);
+    expect(rana1.waitingLeave).toEqual([expect.objectContaining({ leaveType: 'ANNUAL', startDate: '2026-04-06', endDate: '2026-04-10', days: '5.00' })]);
+    // Sami has no entitlement: nothing about annual leave.
+    expect(await clearance(sami)).toMatchObject({ leave: null, waitingLeave: [], clear: true });
+    await call(app, 'PUT', `/entities/${T.entityId}/payroll-employees/${sami}/leave-entitlement`, { token: officer, body: { annualLeaveDays: '10' } });
+    const taken = (await record({ employeeId: sami, startDate: '2026-05-04', endDate: '2026-05-06', days: '3' })).body;
+    await decide(taken.id, 'approve');
+    expect(await clearance(sami)).toMatchObject({ leave: { year: 2026, entitlement: '10.00', taken: '3.00', left: '7.00' }, clear: false });
+  });
 });

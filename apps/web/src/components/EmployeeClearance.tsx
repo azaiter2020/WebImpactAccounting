@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
+import { dayCount } from '../lib/employee-leave';
 import { loadClearance, type EmployeeClearance } from '../lib/payroll';
 import { useLocale } from './LocaleProvider';
 
@@ -27,6 +28,7 @@ export function EmployeeClearancePanel({ token, entityId, employeeId, version }:
   if (!data) return <p className="muted full-line" role="status">{t('pr.loading')}</p>;
   if (data.clear) return <p className="muted full-line" role="status">{t('clr.clear')}</p>;
   const status = (s: string) => t(`clr.status.${s}` as 'clr.status.DRAFT');
+  const leftOver = data.leave ? Number(data.leave.left) : 0;
   return (
     <div className="full-line" role="region" aria-label={t('clr.title')}>
       <h3>{t('clr.title')}</h3>
@@ -43,6 +45,11 @@ export function EmployeeClearancePanel({ token, entityId, employeeId, version }:
         ))}
         {!isZeroAmount(data.balance.owes) && <li>{t('clr.owes', { amount: formatAmount(data.balance.owes) })}</li>}
         {!isZeroAmount(data.balance.owed) && <li>{t('clr.owed', { amount: formatAmount(data.balance.owed) })}</li>}
+        {data.waitingLeave.map((l) => (
+          <li key={l.id}><a href={`/phase4?section=payroll&leave=${encodeURIComponent(l.id)}`}>{t('clr.leaveWaiting', { type: t(`leave.type.${l.leaveType}` as 'leave.type.ANNUAL'), from: l.startDate, to: l.endDate, days: dayCount(l.days) })}</a></li>
+        ))}
+        {data.leave && leftOver > 0 && <li>{t('clr.leaveLeft', { left: dayCount(leftOver), year: String(data.leave.year), taken: dayCount(data.leave.taken), entitlement: dayCount(data.leave.entitlement) })}</li>}
+        {data.leave && leftOver < 0 && <li>{t('clr.leaveOver', { over: dayCount(-leftOver), year: String(data.leave.year), entitlement: dayCount(data.leave.entitlement) })}</li>}
       </ul>
     </div>
   );
