@@ -27,6 +27,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
 import { creditsOf } from './applications.js';
 import { takeSeriesNumber } from './document-series.js';
@@ -113,6 +114,34 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
           partyId: r.party_id, partyName: r.party_name, cashAccount: `${r.cash_code} ${r.cash_name}`,
           sourceType: r.source_type, sourceId: r.source_id, sourceNumber: r.source_number,
         })),
+      };
+    });
+
+    // One refund (by its id in the list or the id its creation answered with), for its printed voucher: the party, the cash account, what it refunded, the journal and who recorded it.
+    fastify.get(`/entities/:entityId/${s.path}/:id`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, id } = parseRequest(EntityParams.extend({ id: z.string().uuid() }), request.params, 'params');
+      const r = (await fastify.pg.query(
+        `SELECT r.id, t.transaction_number, t.transaction_date, r.amount::text AS amount, trim(t.currency) AS currency, t.exchange_rate::text AS rate,
+                r.credit_func::text AS credit_func, r.realized_fx::text AS realized_fx, t.reference, j.journal_number, t.created_at,
+                ${personNameSql('t.created_by')} AS created_by_name,
+                p.id AS party_id, p.code AS party_code, p.name AS party_name, p.name_ar AS party_name_ar, c.code AS cash_code, c.name AS cash_name,
+                CASE WHEN r.${s.settlementColumn} IS NULL THEN 'CREDIT_NOTE' ELSE 'SETTLEMENT' END AS source_type,
+                COALESCE(r.${s.settlementColumn}, r.${s.creditColumn}) AS source_id, COALESCE(d.${s.settlementNumber}, n.credit_number) AS source_number
+         FROM party_refund r
+         JOIN cash_transaction t ON t.id = r.cash_transaction_id JOIN cash_account c ON c.id = t.cash_account_id
+         JOIN ${s.party} p ON p.id = r.${s.partyColumn}
+         LEFT JOIN ${s.settlement} d ON d.id = r.${s.settlementColumn} LEFT JOIN ${s.credit} n ON n.id = r.${s.creditColumn}
+         LEFT JOIN journal_header j ON j.id = t.journal_id
+         WHERE r.legal_entity_id = $1 AND r.side = '${s.side}' AND (r.id = $2 OR r.cash_transaction_id = $2)`,
+        [entityId, id]
+      )).rows[0];
+      if (!r) return reply.code(404).send(refusal('refund_not_found', 'Refund not found'));
+      return {
+        id: r.id, number: r.transaction_number, date: day(r.transaction_date), amount: r.amount, currency: r.currency, exchangeRate: r.rate,
+        creditFunc: r.credit_func, realizedFx: r.realized_fx, reference: r.reference ?? null, journalNumber: r.journal_number ?? null,
+        party: { id: r.party_id, code: r.party_code, name: r.party_name, nameAr: r.party_name_ar ?? null },
+        cashAccount: `${r.cash_code} ${r.cash_name}`, sourceType: r.source_type, sourceId: r.source_id, sourceNumber: r.source_number,
+        createdByName: r.created_by_name ?? null, createdAt: new Date(r.created_at).toISOString(),
       };
     });
 

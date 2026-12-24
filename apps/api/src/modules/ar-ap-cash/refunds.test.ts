@@ -155,6 +155,15 @@ describe.skipIf(!integrationEnabled)('refunding credit left on the account', () 
       number: 'RF-USD-1', date: '2026-12-05', amount: '30.0000', currency: 'USD', sourceType: 'SETTLEMENT', sourceId: receipt, partyName: 'RF-C', cashAccount: 'B-USD USD',
     })]);
 
+    // One refund, for its printed voucher.
+    const one = await call(app, 'GET', `/entities/${T.entityId}/ar-refunds/${done.body.id}`, { token: approver });
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(one.body).toMatchObject({
+      number: 'RF-USD-1', date: '2026-12-05', amount: '30.0000', currency: 'USD', sourceType: 'SETTLEMENT', sourceId: receipt,
+      party: { id: customerId, code: 'RF-C' }, cashAccount: 'B-USD USD', journalNumber: expect.any(String), createdByName: expect.any(String),
+    });
+    expect((await call(app, 'GET', `/entities/${T.entityId}/ap-refunds/${done.body.id}`, { token: approver })).body.code).toBe('refund_not_found');
+
     // Ageing: 50 unapplied before the refund, 20 after.
     const ageing = async (asOf: string) => (await call(app, 'GET', `/entities/${T.entityId}/customers/ageing?asOf=${asOf}&currency=USD`, { token: approver })).body.rows
       .find((r: { partyId: string }) => r.partyId === customerId);

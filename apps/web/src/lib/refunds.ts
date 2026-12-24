@@ -44,6 +44,18 @@ export async function listRefunds(token: string, entityId: string, kind: Kind, s
   return (await response.json()).refunds;
 }
 
+/** One refund as GET ar-refunds|ap-refunds/:id gives it, for its printed voucher. */
+export type RefundDetail = Omit<Refund, 'journalId' | 'partyId' | 'partyName'> & {
+  journalNumber: string | null; party: { id: string; code: string; name: string; nameAr: string | null };
+  createdByName: string | null; createdAt: string;
+};
+
+export async function getRefund(token: string, entityId: string, kind: Kind, id: string, fetcher: Fetch = fetch): Promise<RefundDetail> {
+  const response = await fetcher(`${base(entityId, kind)}/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the refund');
+  return response.json() as Promise<RefundDetail>;
+}
+
 export async function createRefund(token: string, entityId: string, kind: Kind, body: ReturnType<typeof refundRequest>, fetcher: Fetch = fetch) {
   const response = await fetcher(base(entityId, kind), {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),

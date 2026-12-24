@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
@@ -8,6 +9,7 @@ import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { listCashAccounts, type CashAccount, type Kind } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
+import { refundPrintHref } from '../lib/refund-print';
 import {
   createRefund, listRefunds, newRefundForm, refundAccounts, refundProblem, refundRequest, type Refund, type RefundForm, type RefundSource,
 } from '../lib/refunds';
@@ -101,7 +103,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>{t('refund.col.number')}</th><th>{t('refund.col.date')}</th><th>{t('refund.col.account')}</th><th className="number">{t('refund.col.amount')}</th></tr>
+              <tr><th>{t('refund.col.number')}</th><th>{t('refund.col.date')}</th><th>{t('refund.col.account')}</th><th className="number">{t('refund.col.amount')}</th><th><span className="visually-hidden">{t('rfprint.print')}</span></th></tr>
             </thead>
             <tbody>
               {refunds.map((r) => (
@@ -110,6 +112,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
                   <td className="nowrap">{r.date}</td>
                   <td><bdi>{r.cashAccount}</bdi></td>
                   <td className="number nowrap">{formatAmount(r.amount)} {r.currency}</td>
+                  <td className="nowrap"><Link className="button secondary small" href={refundPrintHref(r.id, kind)} aria-label={t('rfprint.printOne', { number: r.number })}>{t('rfprint.print')}</Link></td>
                 </tr>
               ))}
             </tbody>
