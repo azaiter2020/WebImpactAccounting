@@ -78,6 +78,12 @@ export type ProductionOrder = {
   released_by: string | null;
   completed_by: string | null;
   cancelled_reason: string | null;
+  created_at?: string;
+  released_at?: string | null;
+  /** The people's names (profile name, else email). */
+  created_by_name?: string | null;
+  released_by_name?: string | null;
+  completed_by_name?: string | null;
   wip_value: string;
 };
 

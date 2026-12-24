@@ -95,6 +95,14 @@ export default function ManufacturingPage() {
     }
   }
 
+  // An order named in the address (?order=, from its printed page) opens once the company is known.
+  useEffect(() => {
+    if (!entityId) return;
+    const id = new URL(globalThis.location.href).searchParams.get('order');
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) void openOrder(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the company is known
+  }, [entityId]);
+
   async function afterChange(order: OrderDetail | null) {
     if (order) setOpen(order);
     await Promise.all([loadOrders(), loadWipNow()]);

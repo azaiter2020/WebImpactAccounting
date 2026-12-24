@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
+import { personNameSql } from '../../utils/person-name.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
@@ -75,7 +76,9 @@ const ORDER_COLUMNS = `o.id, o.order_number, o.bom_id, b.code AS bom_code, o.fin
   o.output_warehouse_id, ow.code AS output_warehouse_code, o.status, o.notes, o.produced_quantity::text AS produced_quantity,
   o.completed_date::text AS completed_date, o.material_cost::text AS material_cost, o.conversion_cost::text AS conversion_cost,
   o.finished_value::text AS finished_value, o.completion_journal_id, cj.journal_number AS completion_journal_number,
-  o.created_by, o.released_by, o.completed_by, o.cancelled_reason, o.created_at,
+  o.created_by, o.released_by, o.completed_by, o.cancelled_reason, o.created_at, o.released_at,
+  ${personNameSql('o.created_by')} AS created_by_name, ${personNameSql('o.released_by')} AS released_by_name,
+  ${personNameSql('o.completed_by')} AS completed_by_name,
   CASE WHEN o.status = 'COMPLETED' THEN '0.0000'
     ELSE (SELECT COALESCE(SUM(l.issued_value), 0)::text FROM production_order_line l WHERE l.order_id = o.id) END AS wip_value`;
 const ORDER_FROM = `production_order o JOIN bom b ON b.id = o.bom_id JOIN item i ON i.id = o.finished_item_id

@@ -13,6 +13,7 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
   let data: TestData;
   let T: TestTenant;
   const token: Record<string, string> = {};
+  const email: Record<string, string> = {};
   const acc: Record<string, string> = {};
   const item: Record<string, string> = {};
   let main: string;
@@ -37,7 +38,8 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
     data = new TestData();
     T = await data.tenant('manufacturing');
     for (const [key, role] of [['admin', 'tenant_admin'], ['production', 'production_manager'], ['operator', 'warehouse_operator'], ['chief', 'chief_accountant'], ['auditor', 'auditor']] as const) {
-      token[key] = (await login(app, (await data.user(`mfg-${key}`, { tenant: T, role })).email)).accessToken;
+      email[key] = (await data.user(`mfg-${key}`, { tenant: T, role })).email;
+      token[key] = (await login(app, email[key]!)).accessToken;
     }
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Manufacturing') RETURNING id`, [T.entityId])).rows[0].id;
     for (const [key, code, type, normal] of [
@@ -157,6 +159,8 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
     expect(done.status).toBe(201);
     // Materials 98 (flour 49 x 2) + 60 (sugar) = 158, plus 42 conversion: 200 for 25 cakes, 8 each.
     expect(done.body).toMatchObject({ status: 'COMPLETED', material_cost: '158.0000', conversion_cost: '42.0000', finished_value: '200.0000', wip_value: '0.0000' });
+    // The people are named (by email when they have no profile name), for the printed order.
+    expect(done.body).toMatchObject({ created_by_name: email.production, released_by_name: email.production, completed_by_name: email.operator, released_at: expect.any(String) });
     const journalId = done.body.completion_journal_id;
     expect(await journalLines(journalId)).toEqual([
       { code: '1320', debit: '200.0000', credit: '0.0000', source: 'PRODUCTION' },

@@ -1,12 +1,14 @@
 'use client';
 
-import { Archive, ArchiveRestore, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Plus, Printer, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { accountLabel, accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import type { Item, Warehouse } from '../lib/inventory';
 import { describeSource } from '../lib/journals';
+import { productionOrderPrintHref } from '../lib/production-order-print';
 import {
   CONVERSION_ACCOUNT_TYPES, PRODUCTION_MOVEMENT_TYPES, WIP_ACCOUNT_TYPES, blankBom, blankBomLine, bomForm, bomRequest, cancelOrder, completeOrder,
   createBom, createOrder, getBom, issueMaterials, materialLines, orderActions, plannedNeeds, productionItems, releaseOrder, returnMaterials,
@@ -401,7 +403,10 @@ export function OrderView({ token, entityId, order, may, notify, onChanged, onCl
     <section className="panel run-view">
       <div className="toolbar">
         <h2>{t('mf.order.title', { number })} <span className={`state ${ORDER_TONE[order.status]}`}>{t(`mf.order.status.${order.status}`)}</span></h2>
-        <button className="button secondary" type="button" onClick={onClose}>{t('mf.close')}</button>
+        <div className="actions">
+          <Link className="button secondary" href={productionOrderPrintHref(order.id)}><Printer size={16} aria-hidden="true" /> {t('poprint.print')}</Link>
+          <button className="button secondary" type="button" onClick={onClose}>{t('mf.close')}</button>
+        </div>
       </div>
       <dl className="facts">
         <dt>{t('mf.order.makes')}</dt><dd>{quantity(order.planned_quantity)} × {itemName(order, locale)} <span className="muted">({t('mf.order.bomCode', { code: order.bom_code })})</span></dd>
