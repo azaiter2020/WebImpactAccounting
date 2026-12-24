@@ -1,8 +1,10 @@
 'use client';
 
-import { ClipboardCheck, Plus } from 'lucide-react';
+import { ClipboardCheck, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
+import { assetCountPrintHref } from '../lib/asset-count-print';
 import { errorText } from '../lib/api-error';
 import {
   RESULTS, changedLines, createVerification, fillVerification, followUp, getVerification, listVerifications, nextNumber, verificationStep,
@@ -149,7 +151,10 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
         <div className="run-view" role="region" aria-label={open.number}>
           <div className="panel-head">
             <h3>{open.number} · {open.date} · {branchName(open.branch)} <span className={`state ${TONE[open.status]}`}>{t(`acount.status.${open.status}`)}</span></h3>
-            <button className="button secondary" type="button" onClick={() => setOpen(null)}>{t('p4.view.close')}</button>
+            <div className="actions">
+              <Link className="button secondary" href={assetCountPrintHref(open.id)}><Printer size={16} aria-hidden="true" /> {t('acount.print')}</Link>
+              <button className="button secondary" type="button" onClick={() => setOpen(null)}>{t('p4.view.close')}</button>
+            </div>
           </div>
           <p className="muted">{t('acount.tally', { found: open.totals.found, missing: open.totals.missing, damaged: open.totals.damaged, open: open.totals.open })}
             {' · '}{t('acount.madeBy', { name: open.createdBy })}{open.countedBy ? ` · ${t('acount.countedBy', { name: open.countedBy })}` : ''}

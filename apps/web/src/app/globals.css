@@ -1070,6 +1070,12 @@ h2.invoice-label { margin: 20px 0 0; }
 .receipt-settles { margin: 0; padding: 0; list-style: none; }
 .receipt-settles bdi, .receipt-facts dd > div > bdi { font-variant-numeric: tabular-nums; font-weight: 600; }
 .receipt-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; }
+/* An asset count sheet: boxes to tick, and room to write a note. */
+.tick-boxes { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.tick-boxes > span { white-space: nowrap; }
+.tick-box { display: inline-block; width: 11px; height: 11px; border: 1px solid #374151; vertical-align: -1px; }
+.invoice-lines .count-note { width: 20%; }
+.invoice-lines .blank-row td { height: 30px; }
 /* An employee clearance: three people sign, and each row has room for initials. */
 .clearance-signatures { grid-template-columns: repeat(3, 1fr); gap: 32px; }
 .invoice-lines .clearance-tick { width: 22%; }
