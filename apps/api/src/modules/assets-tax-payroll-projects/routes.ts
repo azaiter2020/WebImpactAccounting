@@ -21,6 +21,7 @@ import { assetPlacementRoutes, PLACEMENT_COLUMNS, PLACEMENT_JOINS, placementOf }
 import { refusal } from '../../utils/refusal.js';
 import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
+import { projectTimeRoutes } from './project-time.js';
 import { projectProfitRoutes } from './project-profit.js';
 import { taxRoutes } from './tax.js';
 
@@ -410,5 +411,6 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   await assetScheduleRoutes(fastify);
   await budgetRoutes(fastify);
   await projectRoutes(fastify);
+  await projectTimeRoutes(fastify);
   await projectProfitRoutes(fastify);
 }

@@ -13,6 +13,7 @@ import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } f
 import { PayItemsPanel, RemittancesPanel } from '../../components/PayrollSetup';
 import { EmptyState } from '../../components/EmptyState';
 import { ProjectProfitPanel, ProjectsPanel, TaskChoice } from '../../components/ProjectWork';
+import { ProjectTimePanel } from '../../components/ProjectTime';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -547,6 +548,10 @@ export default function PhaseFourPage() {
               addAction={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}
               onChanged={loadData} notify={notify} />
             {entityId && <ProjectProfitPanel token={token} entityId={entityId} />}
+            {entityId && (
+              <ProjectTimePanel token={token} entityId={entityId} projects={projects} userId={session?.user?.id ?? null}
+                canRecord={can(access, 'recordProjectTime')} canApprove={can(access, 'approveProjectTime')} notify={notify} />
+            )}
             {mayManageProjects && projects.some((p) => p.status === 'ACTIVE') && (
               <section className="panel">
                 <h2>{t('p4.recordCost')}</h2>
