@@ -5,6 +5,7 @@
  * less the annual leave approved that year. Nothing is posted and pay is not changed.
  */
 import { readApiError } from './api-error';
+import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -17,7 +18,7 @@ export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'UNPAID', 'OTHER'] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 export type LeaveStatus = 'DRAFT' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
-type Person = { id: string; number: string; name: string; nameAr: string | null };
+export type Person = { id: string; number: string; name: string; nameAr: string | null };
 export type Leave = {
   id: string; employee: Person; leaveType: LeaveType; startDate: string; endDate: string; days: string; note: string | null; status: LeaveStatus;
   createdBy: string; createdAt: string; lastEditedBy: string | null; lastEditedAt: string | null;
@@ -83,6 +84,39 @@ export function daysOver(l: Pick<Leave, 'leaveType' | 'days' | 'status'>, b: Pic
 
 /** A days figure for the screen: whole numbers without decimals, halves as 2.5. */
 export const dayCount = (v: string | number) => String(Math.round(Number(v) * 100) / 100);
+
+/** Typed text a spreadsheet would run as a formula starts with an apostrophe instead. */
+const text = (v: string | null | undefined) => (v && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v ?? '');
+
+export const BALANCE_CSV_COLUMNS = ['number', 'name', 'entitlement', 'taken', 'waiting', 'left', 'sick', 'unpaid', 'other'] as const;
+export const REQUEST_CSV_COLUMNS = ['number', 'name', 'type', 'from', 'to', 'days', 'status', 'recordedBy', 'decidedBy', 'note'] as const;
+
+/** The year's balances as CSV; days as plain numbers, an entitlement not set left empty. */
+export function leaveBalancesCsv(
+  balances: readonly LeaveBalance[], heading: (c: (typeof BALANCE_CSV_COLUMNS)[number]) => string, name: (p: Person) => string,
+): string {
+  return toCsv([
+    BALANCE_CSV_COLUMNS.map(heading),
+    ...balances.map((b) => [
+      text(b.employee.number), text(name(b.employee)), b.entitlement === null ? '' : dayCount(b.entitlement), dayCount(b.annualTaken),
+      dayCount(b.annualWaiting), b.annualLeft === null ? '' : dayCount(b.annualLeft), dayCount(b.sick), dayCount(b.unpaid), dayCount(b.other),
+    ]),
+  ]);
+}
+
+/** The year's requests as CSV, in the order listed. */
+export function leaveRequestsCsv(
+  leave: readonly Leave[], heading: (c: (typeof REQUEST_CSV_COLUMNS)[number]) => string, name: (p: Person) => string,
+  typeLabel: (t: LeaveType) => string, statusLabel: (s: LeaveStatus) => string,
+): string {
+  return toCsv([
+    REQUEST_CSV_COLUMNS.map(heading),
+    ...leave.map((l) => [
+      text(l.employee.number), text(name(l.employee)), typeLabel(l.leaveType), l.startDate, l.endDate, dayCount(l.days), statusLabel(l.status),
+      text(l.createdBy), text(l.decidedBy), text(l.note),
+    ]),
+  ]);
+}
 
 async function send<T>(token: string | null, url: string, method: string, body: unknown, fallback: string, fetcher: Fetch): Promise<T> {
   const response = await fetcher(url, { method, headers: headers(token, body !== undefined), ...(body !== undefined ? { body: JSON.stringify(body) } : {}), cache: 'no-store' });

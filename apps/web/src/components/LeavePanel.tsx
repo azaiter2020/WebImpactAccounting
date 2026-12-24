@@ -1,10 +1,11 @@
 'use client';
 
-import { CalendarDays, Plus } from 'lucide-react';
+import { CalendarDays, Download, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { errorText } from '../lib/api-error';
+import { saveText } from '../lib/audit';
 import {
-  LEAVE_TYPES, blankLeave, changeLeave, dayCount, daysOver, leaveBalances, leaveForm, leaveProblem, leaveStep, listLeave, recordLeave,
+  LEAVE_TYPES, blankLeave, changeLeave, dayCount, daysOver, leaveBalances, leaveBalancesCsv, leaveForm, leaveProblem, leaveRequestsCsv, leaveStep, listLeave, recordLeave,
   setEntitlement, weekdays, type Leave, type LeaveBalance, type LeaveForm, type LeaveStatus,
 } from '../lib/employee-leave';
 import type { Employee } from '../lib/payroll';
@@ -161,7 +162,15 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
         </form>
       )}
 
-      <h3>{t('leave.balances', { year })}</h3>
+      <div className="panel-head">
+        <h3>{t('leave.balances', { year })}</h3>
+        {balances && balances.length > 0 && (
+          <button className="button secondary" type="button"
+            onClick={() => saveText(`leave-balances_${year}.csv`, leaveBalancesCsv(balances, (c) => t(`leave.csv.${c}`), name))}>
+            <Download size={16} aria-hidden="true" /> {t('leave.csvBalances')}
+          </button>
+        )}
+      </div>
       {balances && balances.length === 0 && <p className="muted">{t('leave.noEmployees')}</p>}
       {balances && balances.length > 0 && (
         <div className="table-wrap">
@@ -195,7 +204,16 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
         </div>
       )}
 
-      <h3>{t('leave.requests', { year })}</h3>
+      <div className="panel-head">
+        <h3>{t('leave.requests', { year })}</h3>
+        {leave && leave.length > 0 && (
+          <button className="button secondary" type="button"
+            onClick={() => saveText(`leave-requests_${year}.csv`, leaveRequestsCsv(leave, (c) => t(`leave.csv.${c}`), name,
+              (k) => t(`leave.type.${k}`), (s) => t(`leave.status.${s}`)))}>
+            <Download size={16} aria-hidden="true" /> {t('leave.csvRequests')}
+          </button>
+        )}
+      </div>
       {leave && leave.length === 0 && <p className="muted"><CalendarDays size={14} aria-hidden="true" /> {t('leave.none')}</p>}
       {leave && leave.length > 0 && (
         <div className="table-wrap">

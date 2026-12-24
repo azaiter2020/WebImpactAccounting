@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blankLeave, calendarDays, dayCount, daysOver, leaveProblem, leaveStep, recordLeave, weekdays, type LeaveForm } from './employee-leave';
+import { blankLeave, calendarDays, dayCount, daysOver, leaveBalancesCsv, leaveProblem, leaveRequestsCsv, leaveStep, recordLeave, weekdays, type LeaveForm } from './employee-leave';
 
 const form = (over: Partial<LeaveForm>): LeaveForm => ({ ...blankLeave('2026-03-02'), employeeId: 'e1', ...over });
 
@@ -42,5 +42,27 @@ describe('employee leave', () => {
       ['/api/v1/entities/ent/employee-leave', 'POST', JSON.stringify({ employeeId: 'e1', leaveType: 'ANNUAL', startDate: '2026-03-02', endDate: '2026-03-02', days: '1', note: null, idempotencyKey: 'k1' })],
       ['/api/v1/entities/ent/employee-leave/l1/approve', 'POST', '{}'],
     ]);
+  });
+});
+
+describe('leave as CSV', () => {
+  const E = { id: 'e1', number: 'E-1', name: 'Rana Haddad', nameAr: null };
+  it('writes balances with days as numbers and an entitlement not set left empty', () => {
+    const csv = leaveBalancesCsv([
+      { employee: E, active: true, entitlement: '15.00', annualTaken: '4.50', annualWaiting: '0', annualLeft: '10.50', sick: '2.00', unpaid: '0', other: '0' },
+      { employee: { ...E, id: 'e2', number: 'E-2', name: 'Sami, Jr' }, active: false, entitlement: null, annualTaken: '0', annualWaiting: '0', annualLeft: null, sick: '0', unpaid: '1.00', other: '0' },
+    ], (c) => c, (p) => p.name);
+    expect(csv.split('\r\n')).toEqual([
+      'number,name,entitlement,taken,waiting,left,sick,unpaid,other',
+      'E-1,Rana Haddad,15,4.5,0,10.5,2,0,0',
+      'E-2,"Sami, Jr",,0,0,,0,1,0',
+    ]);
+  });
+  it('writes requests with words for type and status, and guards typed text a spreadsheet would run', () => {
+    const csv = leaveRequestsCsv([{
+      id: 'l1', employee: E, leaveType: 'UNPAID', startDate: '2026-12-01', endDate: '2026-12-02', days: '2.00', note: '=HYPERLINK(1)', status: 'APPROVED',
+      createdBy: 'Officer', createdAt: '', lastEditedBy: null, lastEditedAt: null, decidedBy: 'Chief', decidedAt: null, decisionNote: null,
+    }], (c) => c, (p) => p.name, (t) => t.toLowerCase(), (s) => s.toLowerCase());
+    expect(csv.split('\r\n')[1]).toBe("E-1,Rana Haddad,unpaid,2026-12-01,2026-12-02,2,approved,Officer,Chief,'=HYPERLINK(1)");
   });
 });
