@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { recordMovementIn, type EntityRequest } from './inventory-routes.js';
 
@@ -25,7 +26,8 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const CountSchema = z.object({
-  countNumber: z.string().trim().min(1).max(50),
+  /** Empty: the next number of the company's stock count series. */
+  countNumber: z.string().trim().max(50).default(''),
   warehouseId: z.string().uuid(),
   countDate: dateSchema,
   note: z.string().trim().max(1000).optional(),
@@ -155,8 +157,10 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
           await pg.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`stock-count:${entityId}:${body.idempotencyKey}`]);
           const again = (await pg.query('SELECT id FROM stock_count WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
           if (again) return { status: 200, id: again.id as string };
-          if ((await pg.query('SELECT 1 FROM stock_count WHERE legal_entity_id = $1 AND count_number = $2', [entityId, body.countNumber])).rows[0]) {
-            throw new Refusal(409, refusal('stock_count_number_taken', `Stock count ${body.countNumber} already exists`, { number: body.countNumber }));
+          const number = body.countNumber || await takeSeriesNumber(pg as never, entityId, 'STOCK_COUNT') || '';
+          if (!number) throw new Refusal(400, refusal('stock_count_number_needed', 'Give the stock count a number: the company has no numbering series for stock counts'));
+          if ((await pg.query('SELECT 1 FROM stock_count WHERE legal_entity_id = $1 AND count_number = $2', [entityId, number])).rows[0]) {
+            throw new Refusal(409, refusal('stock_count_number_taken', `Stock count ${number} already exists`, { number }));
           }
           const warehouse = (await pg.query('SELECT code, is_active FROM warehouse WHERE id = $1 AND legal_entity_id = $2', [body.warehouseId, entityId])).rows[0];
           if (!warehouse) throw new Refusal(404, refusal('warehouse_not_found', 'Warehouse not found'));
@@ -175,7 +179,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
           const made = (await pg.query(
             `INSERT INTO stock_count (tenant_id, legal_entity_id, count_number, warehouse_id, count_date, note, idempotency_key, created_by)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-            [tenantId, entityId, body.countNumber, body.warehouseId, body.countDate, body.note || null, body.idempotencyKey, userId]
+            [tenantId, entityId, number, body.warehouseId, body.countDate, body.note || null, body.idempotencyKey, userId]
           )).rows[0] as { id: string };
           await pg.query(
             `INSERT INTO stock_count_line (tenant_id, legal_entity_id, count_id, line_number, item_id, expected_quantity)

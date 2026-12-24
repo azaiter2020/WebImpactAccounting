@@ -186,9 +186,14 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
   });
 
   it('deletes a draft, but no posted run', async () => {
-    const draft = await call(app, 'POST', path('payroll-runs'), {
-      token: officerToken, body: { runNumber: 'PR-DEL', payrollDate: '2026-12-25', idempotencyKey: randomUUID() },
+    const make = () => call(app, 'POST', path('payroll-runs'), {
+      token: officerToken, body: { runNumber: '', payrollDate: '2026-12-25', idempotencyKey: randomUUID() },
     });
+    expect((await make()).body.code).toBe('payroll_run_number_needed');
+    // Left empty, a run takes the series' next free number (a series cannot start on PR-12, already used).
+    expect((await call(app, 'PUT', path('document-series/PAYROLL_RUN'), { token: adminToken, body: { prefix: 'PR-', nextNumber: 13, digits: 1 } })).status).toBe(200);
+    const draft = await make();
+    expect(draft.body.run_number).toBe('PR-13');
     expect((await call(app, 'DELETE', path(`payroll-runs/${draft.body.id}`), { token: auditorToken })).status).toBe(403);
     expect((await call(app, 'DELETE', path(`payroll-runs/${draft.body.id}`), { token: officerToken })).status).toBe(204);
     expect((await call(app, 'GET', path(`payroll-runs/${draft.body.id}`), { token: officerToken })).status).toBe(404);

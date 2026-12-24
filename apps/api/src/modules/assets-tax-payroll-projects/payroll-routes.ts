@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { checkedRecoveries, netPayByEmployee, payrollRecoveryRoutes, recoveriesByEmployee, recoveryJournalLines, settleRecoveries } from './payroll-advance-recovery.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import {
@@ -56,7 +57,8 @@ const ManualLine = z.object({
 });
 
 const RunSchema = z.object({
-  runNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's payroll run series. */
+  runNumber: z.string().trim().max(100).default(''),
   payrollDate: dateSchema,
   /** Optional: the period covering the payroll date, which is the one used. */
   periodId: z.string().uuid().optional(),
@@ -343,14 +345,16 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       throw new Refusal(400, refusal('payroll_run_empty', 'The run pays nothing'));
     }
 
-    await lockIdempotencyKey(fastify.pg, 'payroll-run-number', entityId, body.runNumber);
-    const taken = await pg.query('SELECT 1 FROM payroll_run WHERE legal_entity_id = $1 AND run_number = $2', [entityId, body.runNumber]);
-    if (taken.rows.length > 0) throw new Refusal(409, refusal('payroll_run_number_used', `Payroll run ${body.runNumber} already exists`, { run: body.runNumber }));
+    const number = body.runNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PAYROLL_RUN') || '';
+    if (!number) throw new Refusal(400, refusal('payroll_run_number_needed', 'Give the payroll run a number: the company has no numbering series for payroll runs'));
+    await lockIdempotencyKey(fastify.pg, 'payroll-run-number', entityId, number);
+    const taken = await pg.query('SELECT 1 FROM payroll_run WHERE legal_entity_id = $1 AND run_number = $2', [entityId, number]);
+    if (taken.rows.length > 0) throw new Refusal(409, refusal('payroll_run_number_used', `Payroll run ${number} already exists`, { run: number }));
 
     const run = (await pg.query(
       `INSERT INTO payroll_run (tenant_id, legal_entity_id, period_id, run_number, payroll_date, status, idempotency_key, created_by)
        VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7) RETURNING id`,
-      [tenantId, entityId, period.id, body.runNumber, body.payrollDate, body.idempotencyKey, userId]
+      [tenantId, entityId, period.id, number, body.payrollDate, body.idempotencyKey, userId]
     )).rows[0] as { id: string };
     for (const line of lines) await writeLine(run.id, line.employeeId, line.amounts, line.details);
     await retotal(run.id);

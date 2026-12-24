@@ -14,6 +14,7 @@ import {
 import { today } from '../lib/reconciliation';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 import { NewCalculatedRun, RUN_TONE, RunView, type RunStatus } from './PayrollRun';
 import { EmployeeEditor } from './PayrollSetup';
 
@@ -241,6 +242,8 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const { t } = useLocale();
+  // The payroll run series: a run left without a number takes its next one.
+  const series = useSeries(token, entityId, 'PAYROLL_RUN', true);
   const byId = new Map(employees.map((e) => [e.id, e]));
   const totals = runFormTotals(form);
   const setLine = (index: number, change: Partial<RunForm['lines'][number]>) =>
@@ -248,7 +251,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const request = runRequest(form, key);
+    const request = runRequest(form, key, series !== null);
     if ('problem' in request) { setProblem(t(`pay.run.problem.${request.problem}`)); return; }
     setProblem('');
     setBusy(true);
@@ -266,7 +269,9 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
 
   return (
     <form className="form" onSubmit={(e) => void save(e)} noValidate>
-      <div className="field"><label htmlFor="run-number">{t('pay.run.number')}</label><input id="run-number" maxLength={100} value={form.runNumber} onChange={(e) => setForm({ ...form, runNumber: e.target.value })} autoFocus /></div>
+      <div className="field"><label htmlFor="run-number">{t('pay.run.number')}</label><input id="run-number" maxLength={100} value={form.runNumber} onChange={(e) => setForm({ ...form, runNumber: e.target.value })} autoFocus
+        placeholder={series?.next} aria-describedby={series ? 'run-number-hint' : undefined} />
+        {series && <span className="muted" id="run-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
       <div className="field"><label htmlFor="run-date">{t('pay.run.date')}</label><input id="run-date" type="date" value={form.payrollDate} onChange={(e) => setForm({ ...form, payrollDate: e.target.value })} /></div>
       <div className="table-wrap full-line">
         <table>

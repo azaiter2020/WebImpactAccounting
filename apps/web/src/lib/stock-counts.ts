@@ -23,8 +23,8 @@ export type StockCount = StockCountHeader & { lines: StockCountLine[] };
 export type NewCountForm = { countNumber: string; warehouseId: string; countDate: string; note: string; includeZero: boolean };
 export type NewCountProblem = 'number' | 'warehouse' | 'date';
 
-export function newCountRequest(form: NewCountForm, idempotencyKey: string): { body: Record<string, unknown> } | { problem: NewCountProblem } {
-  if (!form.countNumber.trim()) return { problem: 'number' };
+export function newCountRequest(form: NewCountForm, idempotencyKey: string, /** The company numbers these left empty. */ numbered = false): { body: Record<string, unknown> } | { problem: NewCountProblem } {
+  if (!form.countNumber.trim() && !numbered) return { problem: 'number' };
   if (!form.warehouseId) return { problem: 'warehouse' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.countDate)) return { problem: 'date' };
   return {

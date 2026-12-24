@@ -20,6 +20,7 @@ describe('document numbering', () => {
     expect([blankSeries('PURCHASE_REQUISITION').prefix, blankSeries('CASH_TRANSFER').prefix]).toEqual(['PR-', 'TR-']);
     expect(blankSeries('EMPLOYEE_CASH').prefix).toBe('EP-');
     expect([blankSeries('REFUND').prefix, blankSeries('PAYMENT_RUN').prefix]).toEqual(['RF-', 'RUN-']);
+    expect((['STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN'] as const).map((t) => blankSeries(t).prefix)).toEqual(['SC-', 'LC-', 'MO-', 'PAY-']);
   });
 
   it('sends numbers as numbers, and finds no series when the list fails', async () => {

@@ -19,6 +19,9 @@ describe('landed cost form', () => {
   it('names the first thing wrong', () => {
     const problem = (f: Partial<typeof filled>) => landedCostRequest({ ...filled, ...f }, receipts, 'k', false);
     expect(problem({ landedCostNumber: ' ' })).toEqual({ problem: 'number' });
+    // A preview needs no number; with a series a posting needs none either.
+    expect(landedCostRequest({ ...filled, landedCostNumber: '' }, receipts, 'k', true)).toHaveProperty('body');
+    expect(landedCostRequest({ ...filled, landedCostNumber: '' }, receipts, 'k', false, true)).toHaveProperty('body.landedCostNumber', '');
     expect(problem({ landedCostDate: '' })).toEqual({ problem: 'date' });
     expect(problem({ description: '' })).toEqual({ problem: 'description' });
     expect(problem({ amount: '0' })).toEqual({ problem: 'amount' });

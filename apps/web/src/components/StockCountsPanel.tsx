@@ -11,6 +11,7 @@ import {
   type CountEntry, type CountLineError, type NewCountForm, type StockCount, type StockCountStatus, type StockCountSummary,
 } from '../lib/stock-counts';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 
 const newKey = () => globalThis.crypto.randomUUID();
 const COUNT_TONE: Record<StockCountStatus, string> = { DRAFT: 'tone-neutral', POSTED: 'tone-success', CANCELLED: 'tone-warning' };
@@ -28,6 +29,8 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   const [reload, setReload] = useState(0);
   const [form, setForm] = useState<NewCountForm | null>(null);
   const [key, setKey] = useState(newKey);
+  // The stock count series: a sheet left without a number takes its next one.
+  const series = useSeries(token, entityId, 'STOCK_COUNT', canManage, key);
   const [open, setOpen] = useState<StockCount | null>(null);
   const [entries, setEntries] = useState<Record<string, CountEntry>>({});
   const [adding, setAdding] = useState('');
@@ -69,7 +72,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   async function make(e: FormEvent) {
     e.preventDefault();
     if (!form) return;
-    const request = newCountRequest(form, key);
+    const request = newCountRequest(form, key, series !== null);
     if ('problem' in request) { setProblem(t(`stc.problem.${request.problem}`)); return; }
     setBusy(true);
     try {
@@ -165,7 +168,9 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
         <form className="form" onSubmit={(e) => void make(e)} noValidate>
           <div className="field">
             <label htmlFor="stc-number">{t('stc.number')}</label>
-            <input id="stc-number" value={form.countNumber} maxLength={50} onChange={(e) => setForm({ ...form, countNumber: e.target.value })} />
+            <input id="stc-number" value={form.countNumber} maxLength={50} onChange={(e) => setForm({ ...form, countNumber: e.target.value })}
+              placeholder={series?.next} aria-describedby={series ? 'stc-number-hint' : undefined} />
+            {series && <span className="muted" id="stc-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
           </div>
           <div className="field">
             <label htmlFor="stc-warehouse">{t('stk.mv.warehouse')}</label>

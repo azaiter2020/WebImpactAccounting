@@ -117,8 +117,8 @@ const cents = (n: number) => Math.round(n * 10000);
 export type RunProblem = 'number' | 'date' | 'noLines' | 'amount' | 'deductions' | 'nothing';
 
 /** The run to send, or the first problem. Deductions may not exceed gross pay (the API checks the same). */
-export function runRequest(form: RunForm, idempotencyKey: string): { body: Record<string, unknown> } | { problem: RunProblem } {
-  if (!form.runNumber.trim()) return { problem: 'number' };
+export function runRequest(form: RunForm, idempotencyKey: string, /** The company numbers these left empty. */ numbered = false): { body: Record<string, unknown> } | { problem: RunProblem } {
+  if (!form.runNumber.trim() && !numbered) return { problem: 'number' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.payrollDate)) return { problem: 'date' };
   const included = form.lines.filter((l) => l.include);
   if (included.length === 0) return { problem: 'noLines' };

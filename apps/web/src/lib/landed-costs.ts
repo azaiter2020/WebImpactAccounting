@@ -37,9 +37,9 @@ export function landedCostForm(today: string): LandedCostForm {
 }
 
 /** The request to send, or the first thing missing or wrong. Never dated before a chosen receipt. */
-export function landedCostRequest(form: LandedCostForm, receipts: LandedReceipt[], idempotencyKey: string, dryRun: boolean):
+export function landedCostRequest(form: LandedCostForm, receipts: LandedReceipt[], idempotencyKey: string, dryRun: boolean, /** The company numbers these left empty. */ numbered = false):
   { body: Record<string, unknown> } | { problem: LandedCostProblem } {
-  if (!form.landedCostNumber.trim()) return { problem: 'number' };
+  if (!form.landedCostNumber.trim() && !numbered && !dryRun) return { problem: 'number' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.landedCostDate)) return { problem: 'date' };
   if (!form.description.trim()) return { problem: 'description' };
   const amount = form.amount.trim();

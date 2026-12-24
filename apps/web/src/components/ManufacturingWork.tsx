@@ -15,6 +15,7 @@ import {
 } from '../lib/manufacturing';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 
 /**
  * The working parts of the manufacturing screen: bills of materials, adding a
@@ -258,6 +259,8 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
 }) {
   const active = boms.filter((b) => b.is_active);
   const usable = warehouses.filter((w) => w.is_active);
+  // The production order series: an order left without a number takes its next one.
+  const series = useSeries(token, entityId, 'PRODUCTION_ORDER', true);
   const [form, setForm] = useState({
     orderNumber: '', bomId: '', quantity: '', plannedDate: today(), materialsWarehouseId: usable[0]?.id ?? '', outputWarehouseId: usable[0]?.id ?? '', notes: '',
   });
@@ -283,7 +286,7 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form.orderNumber.trim()) { setProblem(t('mf.order.problem.number')); return; }
+    if (!form.orderNumber.trim() && !series) { setProblem(t('mf.order.problem.number')); return; }
     if (!form.bomId) { setProblem(t('mf.order.problem.bom')); return; }
     if (!/^\d+(\.\d{1,6})?$/.test(form.quantity.trim()) || Number(form.quantity) <= 0) { setProblem(t('mf.order.problem.quantity')); return; }
     if (!form.materialsWarehouseId || !form.outputWarehouseId) { setProblem(t('mf.order.problem.warehouse')); return; }
@@ -310,7 +313,9 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
       {active.length === 0 && <p className="warning-text">{t('mf.order.noBoms')}</p>}
       <form className="form" onSubmit={(e) => void save(e)}>
         <div className="field"><label htmlFor="po-number">{t('mf.order.number')}</label>
-          <input id="po-number" value={form.orderNumber} maxLength={100} onChange={(e) => setForm({ ...form, orderNumber: e.target.value })} required autoFocus /></div>
+          <input id="po-number" value={form.orderNumber} maxLength={100} onChange={(e) => setForm({ ...form, orderNumber: e.target.value })} required={!series} autoFocus
+            placeholder={series?.next} aria-describedby={series ? 'po-number-hint' : undefined} />
+          {series && <span className="muted" id="po-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
         <div className="field"><label htmlFor="po-bom">{t('mf.order.bom')}</label>
           <select id="po-bom" value={form.bomId} onChange={(e) => { setForm({ ...form, bomId: e.target.value, quantity: '' }); setBom(null); }} required>
             <option value="">{t('mf.choose')}</option>

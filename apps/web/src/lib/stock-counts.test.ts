@@ -17,6 +17,7 @@ describe('stock count sheet', () => {
     const form = { countNumber: ' SC-1 ', warehouseId: 'w', countDate: '2026-12-05', note: '', includeZero: true };
     expect(newCountRequest(form, 'k')).toEqual({ body: { countNumber: 'SC-1', warehouseId: 'w', countDate: '2026-12-05', includeZero: true, idempotencyKey: 'k' } });
     expect(newCountRequest({ ...form, countNumber: '' }, 'k')).toEqual({ problem: 'number' });
+    expect(newCountRequest({ ...form, countNumber: '' }, 'k', true)).toHaveProperty('body.countNumber', '');
     expect(newCountRequest({ ...form, warehouseId: '' }, 'k')).toEqual({ problem: 'warehouse' });
   });
 

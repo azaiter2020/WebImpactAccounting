@@ -14,6 +14,7 @@ import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
 import { dayCount } from '../lib/employee-leave';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 
 type Notify = (text: string, ok: boolean) => void;
 type Common = { token: string | null; entityId: string; notify: Notify; onChanged: () => Promise<void> };
@@ -32,11 +33,13 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
+  // The payroll run series: a run left without a number takes its next one.
+  const series = useSeries(token, entityId, 'PAYROLL_RUN', true);
   const onDate = employees.filter((e) => e.contract_start_date <= payrollDate && (!e.contract_end_date || e.contract_end_date >= `${payrollDate.slice(0, 8)}01`));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!runNumber.trim()) { setProblem(t('pay.run.problem.number')); return; }
+    if (!runNumber.trim() && !series) { setProblem(t('pay.run.problem.number')); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(payrollDate)) { setProblem(t('pay.run.problem.date')); return; }
     const ids = onDate.filter((e) => chosen.has(e.id)).map((e) => e.id);
     if (ids.length === 0) { setProblem(t('pay.run.problem.noLines')); return; }
@@ -57,7 +60,9 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
 
   return (
     <form className="form" onSubmit={(e) => void save(e)} noValidate>
-      <div className="field"><label htmlFor="crun-number">{t('pay.run.number')}</label><input id="crun-number" maxLength={100} value={runNumber} onChange={(e) => setRunNumber(e.target.value)} autoFocus /></div>
+      <div className="field"><label htmlFor="crun-number">{t('pay.run.number')}</label><input id="crun-number" maxLength={100} value={runNumber} onChange={(e) => setRunNumber(e.target.value)} autoFocus
+        placeholder={series?.next} aria-describedby={series ? 'crun-number-hint' : undefined} />
+        {series && <span className="muted" id="crun-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
       <div className="field"><label htmlFor="crun-date">{t('pay.run.date')}</label><input id="crun-date" type="date" value={payrollDate} onChange={(e) => setPayrollDate(e.target.value)} /></div>
       <fieldset className="full-line checkbox-list">
         <legend>{t('pr.whoIsPaid', { count: onDate.filter((e) => chosen.has(e.id)).length })}</legend>

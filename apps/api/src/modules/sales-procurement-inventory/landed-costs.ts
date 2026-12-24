@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { changeStockOf, lockStock } from './inventory-routes.js';
 
@@ -29,7 +30,8 @@ import { changeStockOf, lockStock } from './inventory-routes.js';
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const LandedCostSchema = z.object({
-  landedCostNumber: z.string().trim().min(1).max(50),
+  /** Empty: the next number of the company's landed cost series (a dry run takes none). */
+  landedCostNumber: z.string().trim().max(50).default(''),
   landedCostDate: dateSchema,
   description: z.string().trim().min(1, 'A reason is required').max(2000),
   amount: decimal('positive'),
@@ -148,14 +150,17 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
       const body = parseRequest(LandedCostSchema, request.body);
       const { tenantId, userId } = request.tenantContext!;
       const receiptIds = [...new Set(body.receiptIds)];
+      let number = body.landedCostNumber;
       try {
         const outcome = await pg.transaction(async () => {
           await pg.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`landed-cost:${entityId}:${body.idempotencyKey}`]);
           if (!body.dryRun) {
             const again = (await pg.query('SELECT id FROM landed_cost WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
             if (again) return { status: 200, id: again.id as string };
-            const taken = (await pg.query('SELECT 1 FROM landed_cost WHERE legal_entity_id = $1 AND landed_cost_number = $2', [entityId, body.landedCostNumber])).rows[0];
-            if (taken) throw new Refusal(409, refusal('landed_cost_number_taken', `Landed cost ${body.landedCostNumber} already exists`, { number: body.landedCostNumber }));
+            number = body.landedCostNumber || await takeSeriesNumber(pg as never, entityId, 'LANDED_COST') || '';
+            if (!number) throw new Refusal(400, refusal('landed_cost_number_needed', 'Give the landed cost a number: the company has no numbering series for landed costs'));
+            const taken = (await pg.query('SELECT 1 FROM landed_cost WHERE legal_entity_id = $1 AND landed_cost_number = $2', [entityId, number])).rows[0];
+            if (taken) throw new Refusal(409, refusal('landed_cost_number_taken', `Landed cost ${number} already exists`, { number }));
           }
           const clearing = (await pg.query(
             `SELECT a.id, a.code, a.name_en, a.name_ar, a.is_control_account FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
@@ -236,7 +241,7 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
             return {
               status: 200,
               preview: voucherOut({
-                id: null, landed_cost_number: body.landedCostNumber, landed_cost_date: body.landedCostDate, method: body.method,
+                id: null, landed_cost_number: number, landed_cost_date: body.landedCostDate, method: body.method,
                 amount: Money.toString(body.amount), to_stock: toStock, to_cost_of_sales: toCogs, description: body.description,
                 journal_id: null, journal_number: null, account_id: clearing.id, account_code: clearing.code, account_name: clearing.name_en,
                 account_name_ar: clearing.name_ar, created_at: null,
@@ -251,7 +256,7 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
             `INSERT INTO landed_cost (tenant_id, legal_entity_id, landed_cost_number, landed_cost_date, period_id, clearing_account_id, method,
                amount, to_stock, to_cost_of_sales, description, idempotency_key, created_by)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-            [tenantId, entityId, body.landedCostNumber, body.landedCostDate, period.id, clearing.id, body.method, Money.toString(body.amount),
+            [tenantId, entityId, number, body.landedCostDate, period.id, clearing.id, body.method, Money.toString(body.amount),
               toStock, toCogs, body.description, body.idempotencyKey, userId]
           )).rows[0] as { id: string };
           const debits = new Map<string, Money>();
@@ -265,7 +270,7 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
                 `INSERT INTO inventory_movement (tenant_id, legal_entity_id, movement_number, movement_date, movement_type, to_warehouse_id, item_id,
                    quantity, unit_cost, quantity_change, value_change, reference_type, reference_id, status, idempotency_key, created_by)
                  VALUES ($1,$2,$3,$4,'LANDED_COST',$5,$6,$7,$8,0,$9,'landed_cost',$10,'POSTED',$11,$12) RETURNING id`,
-                [tenantId, entityId, `${body.landedCostNumber}-${index + 1}`, body.landedCostDate, s.receipt.warehouse_id, s.receipt.item_id, s.kept,
+                [tenantId, entityId, `${number}-${index + 1}`, body.landedCostDate, s.receipt.warehouse_id, s.receipt.item_id, s.kept,
                   Money.toString(Money.round(Money.div(s.toStock, s.kept))), s.toStock, voucher.id, `landed-cost:${voucher.id}:${index + 1}`, userId]
               )).rows[0] as { id: string }).id;
               debit(s.receipt.inventory_account_id!, s.toStock);
@@ -286,10 +291,10 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
             accountingDate: body.landedCostDate,
             transactionCurrency: currency,
             exchangeRate: '1',
-            description: `Landed cost ${body.landedCostNumber}: ${body.description}`,
+            description: `Landed cost ${number}: ${body.description}`,
             idempotencyKey: `landed-cost:${voucher.id}`,
             source: 'INVENTORY',
-            documentReference: { landedCostId: voucher.id, landedCostNumber: body.landedCostNumber },
+            documentReference: { landedCostId: voucher.id, landedCostNumber: number },
             lines,
           });
           await pg.query('UPDATE landed_cost SET journal_id = $1 WHERE id = $2', [journal.id, voucher.id]);

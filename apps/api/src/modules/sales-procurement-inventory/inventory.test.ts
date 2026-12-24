@@ -589,6 +589,10 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(byReceipt(preview.body)).toEqual({ r1: ['20.0000', '0.0000', '20.0000'], r2: ['10.0000', '8.0000', '2.0000'], r3: ['20.0000', '20.0000', '0.0000'] });
     expect(await crateStock(main)).toEqual({ quantity: '8.000000', value: '60.0000' });
 
+    // Left without a number: a preview needs none, a real one is refused while the company has no landed cost series.
+    expect((await land({ landedCostNumber: '', dryRun: true })).status).toBe(200);
+    expect((await land({ landedCostNumber: '' })).body.code).toBe('landed_cost_number_needed');
+
     const key = randomUUID();
     const posted = await land({ idempotencyKey: key });
     expect(posted.status).toBe(201);

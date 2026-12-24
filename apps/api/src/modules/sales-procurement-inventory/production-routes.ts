@@ -8,6 +8,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { refusal } from '../../utils/refusal.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, valueMovement } from './inventory-valuation.js';
 import { changeStockOf, lockStock } from './inventory-routes.js';
 import { finishedCost, requiredQuantity, returnedValue } from './production.js';
@@ -43,7 +44,8 @@ const BomChange = z.object({
 }).strict();
 
 const OrderCreate = z.object({
-  orderNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's production order series. */
+  orderNumber: z.string().trim().max(100).default(''),
   bomId: z.string().uuid(),
   quantity,
   plannedDate: dateSchema,
@@ -445,16 +447,18 @@ export async function productionRoutes(fastify: FastifyInstance) {
             await stockItem(entityId, bom.finished_item_id);
             await activeWarehouse(entityId, body.materialsWarehouseId);
             await activeWarehouse(entityId, body.outputWarehouseId);
-            await lockIdempotencyKey(fastify.pg, 'production-order-number', entityId, body.orderNumber);
-            if ((await pg.query('SELECT 1 FROM production_order WHERE legal_entity_id = $1 AND order_number = $2', [entityId, body.orderNumber])).rows.length) {
-              throw new Refusal(409, refusal('production_order_number_used', `Production order ${body.orderNumber} already exists`, { order: body.orderNumber }));
+            const number = body.orderNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PRODUCTION_ORDER') || '';
+            if (!number) throw new Refusal(400, refusal('production_order_number_needed', 'Give the production order a number: the company has no numbering series for production orders'));
+            await lockIdempotencyKey(fastify.pg, 'production-order-number', entityId, number);
+            if ((await pg.query('SELECT 1 FROM production_order WHERE legal_entity_id = $1 AND order_number = $2', [entityId, number])).rows.length) {
+              throw new Refusal(409, refusal('production_order_number_used', `Production order ${number} already exists`, { order: number }));
             }
             const { tenantId, userId } = request.tenantContext!;
             const order = (await pg.query(
               `INSERT INTO production_order (tenant_id, legal_entity_id, order_number, bom_id, finished_item_id, planned_quantity, planned_date,
                  materials_warehouse_id, output_warehouse_id, notes, idempotency_key, created_by)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-              [tenantId, entityId, body.orderNumber, bom.id, bom.finished_item_id, Money.toString(body.quantity, QUANTITY_SCALE), body.plannedDate,
+              [tenantId, entityId, number, bom.id, bom.finished_item_id, Money.toString(body.quantity, QUANTITY_SCALE), body.plannedDate,
                 body.materialsWarehouseId, body.outputWarehouseId, body.notes ?? null, body.idempotencyKey, userId]
             )).rows[0];
             for (const line of bom.lines as Array<{ line_number: number; item_id: string; quantity: string; scrap_percent: string }>) {

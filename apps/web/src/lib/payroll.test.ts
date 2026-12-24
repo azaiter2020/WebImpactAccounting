@@ -43,6 +43,7 @@ describe('payroll runs', () => {
     expect(runRequest(line({ grossPay: 'abc' }), 'k')).toEqual({ problem: 'amount' });
     expect(runRequest(line({ grossPay: '0' }), 'k')).toEqual({ problem: 'nothing' });
     expect(runRequest(form({ runNumber: ' ' }), 'k')).toEqual({ problem: 'number' });
+    expect(runRequest(form({ runNumber: ' ' }), 'k', true)).toHaveProperty('body.runNumber', '');
     expect(runRequest(form({ lines: [] }), 'k')).toEqual({ problem: 'noLines' });
   });
 

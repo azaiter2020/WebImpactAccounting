@@ -136,4 +136,13 @@ describe.skipIf(!integrationEnabled)('stock counts', () => {
     expect((await post(made.body.id)).body.status).toBe('POSTED');
     expect(await stock('PIPE')).toEqual({ quantity: '7.000000', value: '35.0000' });
   });
+
+  it('numbers a sheet saved without a number from the company\'s stock count series', async () => {
+    expect((await sheet({ countNumber: '' })).body.code).toBe('stock_count_number_needed');
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/STOCK_COUNT`, { token: admin, body: { prefix: 'SC-', nextNumber: 1, digits: 4 } })).status).toBe(200);
+    const made = await sheet({ countNumber: '' });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body.countNumber).toBe('SC-0001');
+    await call(app, 'POST', `/entities/${T.entityId}/stock-counts/${made.body.id}/cancel`, { token: storeman });
+  });
 });

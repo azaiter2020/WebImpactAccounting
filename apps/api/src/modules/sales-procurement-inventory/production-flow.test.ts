@@ -194,10 +194,15 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
   });
 
   it('cancels an order that holds nothing', async () => {
-    const order = await call(app, 'POST', path('production-orders'), {
+    const plan = (orderNumber: string) => call(app, 'POST', path('production-orders'), {
       token: token.production!,
-      body: { orderNumber: 'PO-2', bomId, quantity: '10', plannedDate: '2026-12-09', materialsWarehouseId: main, outputWarehouseId: store, idempotencyKey: randomUUID() },
+      body: { orderNumber, bomId, quantity: '10', plannedDate: '2026-12-09', materialsWarehouseId: main, outputWarehouseId: store, idempotencyKey: randomUUID() },
     });
+    expect((await plan('')).body.code).toBe('production_order_number_needed');
+    // A series cannot start on PO-1, already used.
+    expect((await call(app, 'PUT', path('document-series/PRODUCTION_ORDER'), { token: token.admin!, body: { prefix: 'PO-', nextNumber: 2, digits: 1 } })).status).toBe(200);
+    const order = await plan('');
+    expect(order.body.order_number).toBe('PO-2');
     const cancelled = await call(app, 'POST', path(`production-orders/${order.body.id}/cancel`), { token: token.production!, body: { reason: 'Not needed' } });
     expect(cancelled.body).toMatchObject({ status: 'CANCELLED', cancelled_reason: 'Not needed' });
     expect((await call(app, 'GET', path('production-orders'), { token: token.auditor! })).body.orders.map((o: { order_number: string; status: string }) => [o.order_number, o.status]))

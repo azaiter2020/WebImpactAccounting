@@ -13,6 +13,7 @@ import {
 } from '../lib/landed-costs';
 import { localToday } from '../lib/periods';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 
 const newKey = () => globalThis.crypto.randomUUID();
 
@@ -31,6 +32,8 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
   const [fromDate, setFromDate] = useState('');
   const [receipts, setReceipts] = useState<LandedReceipt[] | null>(null);
   const [key, setKey] = useState(newKey);
+  // The landed cost series: one posted without a number takes its next one.
+  const series = useSeries(token, entityId, 'LANDED_COST', canPost, key);
   const [preview, setPreview] = useState<LandedCost | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,7 +91,7 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
   async function submit(e: FormEvent, dryRun: boolean) {
     e.preventDefault();
     if (!form) return;
-    const request = landedCostRequest(form, receipts ?? [], key, dryRun);
+    const request = landedCostRequest(form, receipts ?? [], key, dryRun, series !== null);
     if ('problem' in request) { setProblem(t(`lc.problem.${request.problem}`)); return; }
     setProblem('');
     setBusy(true);
@@ -138,7 +141,9 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
         <form className="form" onSubmit={(e) => void submit(e, true)} noValidate>
           <div className="field">
             <label htmlFor="lc-number">{t('lc.number')}</label>
-            <input id="lc-number" value={form.landedCostNumber} maxLength={50} onChange={(e) => change({ landedCostNumber: e.target.value })} />
+            <input id="lc-number" value={form.landedCostNumber} maxLength={50} onChange={(e) => change({ landedCostNumber: e.target.value })}
+              placeholder={series?.next} aria-describedby={series ? 'lc-number-hint' : undefined} />
+            {series && <span className="muted" id="lc-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
           </div>
           <div className="field">
             <label htmlFor="lc-date">{t('lc.date')}</label>
