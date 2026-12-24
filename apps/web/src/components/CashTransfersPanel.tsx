@@ -15,6 +15,7 @@ import {
   type CashTransfer, type TransferForm,
 } from '../lib/cash-transfers';
 import { today } from '../lib/reconciliation';
+import { transferPrintHref } from '../lib/transfer-print';
 import { listEntities } from '../lib/session';
 import { useSeries } from './useSeries';
 
@@ -138,7 +139,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
             <thead>
               <tr>
                 <th>{t('cashact.col.date')}</th><th>{t('cashact.col.number')}</th><th>{t('xfer.from')}</th><th>{t('xfer.to')}</th>
-                <th>{t('cashact.col.reference')}</th><th className="number">{t('xfer.amount')}</th>
+                <th>{t('cashact.col.reference')}</th><th className="number">{t('xfer.amount')}</th><th><span className="visually-hidden">{t('xfer.print')}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -150,6 +151,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
                   <td><span className="account-code">{x.to.code}</span> {x.to.name}</td>
                   <td>{x.reference ?? ''}</td>
                   <td className="number">{formatAmount(x.amount)} {x.currency}</td>
+                  <td><Link href={transferPrintHref(x.id)} aria-label={t('xfer.printOne', { number: x.number })}>{t('xfer.print')}</Link></td>
                 </tr>
               ))}
             </tbody>

@@ -126,30 +126,44 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
     }
   );
 
-  // Transfers, newest first, with both accounts named.
+  // A transfer as listed and shown: both accounts named, and who recorded it.
+  const TRANSFER_SELECT = `SELECT t.id, t.transaction_number, t.transaction_date, t.amount::text AS amount, t.currency, t.exchange_rate::text AS exchange_rate,
+                t.reference, t.description, t.journal_id, t.created_by, t.created_at,
+                COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) AS created_by_name,
+                f.id AS from_id, f.code AS from_code, f.name AS from_name, d.id AS to_id, d.code AS to_code, d.name AS to_name
+         FROM cash_transaction t JOIN cash_account f ON f.id = t.cash_account_id JOIN cash_account d ON d.id = t.counter_cash_account_id
+         LEFT JOIN "user" u ON u.id = t.created_by
+         WHERE t.legal_entity_id = $1 AND t.transaction_type = 'TRANSFER'`;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const transferOf = (r: any) => ({
+    id: r.id, number: r.transaction_number, date: day(r.transaction_date), amount: r.amount, currency: String(r.currency).trim(),
+    exchangeRate: r.exchange_rate, reference: r.reference ?? null, description: r.description ?? null, journalId: r.journal_id,
+    from: { id: r.from_id, code: r.from_code, name: r.from_name }, to: { id: r.to_id, code: r.to_code, name: r.to_name },
+    createdBy: r.created_by, createdByName: r.created_by_name ?? null, createdAt: new Date(r.created_at).toISOString(),
+  });
+
+  // Transfers, newest first.
   fastify.get(
     '/entities/:entityId/cash-transfers',
     { preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const { limit } = parseRequest(z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }), request.query ?? {});
-      const rows = (await fastify.pg.query(
-        `SELECT t.id, t.transaction_number, t.transaction_date, t.amount::text AS amount, t.currency, t.exchange_rate::text AS exchange_rate,
-                t.reference, t.description, t.journal_id, t.created_by, t.created_at,
-                f.id AS from_id, f.code AS from_code, f.name AS from_name, d.id AS to_id, d.code AS to_code, d.name AS to_name
-         FROM cash_transaction t JOIN cash_account f ON f.id = t.cash_account_id JOIN cash_account d ON d.id = t.counter_cash_account_id
-         WHERE t.legal_entity_id = $1 AND t.transaction_type = 'TRANSFER'
-         ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC LIMIT $2`,
-        [entityId, limit]
-      )).rows;
-      return {
-        transfers: rows.map((r) => ({
-          id: r.id, number: r.transaction_number, date: day(r.transaction_date), amount: r.amount, currency: String(r.currency).trim(),
-          exchangeRate: r.exchange_rate, reference: r.reference ?? null, description: r.description ?? null, journalId: r.journal_id,
-          from: { id: r.from_id, code: r.from_code, name: r.from_name }, to: { id: r.to_id, code: r.to_code, name: r.to_name },
-          createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
-        })),
-      };
+      const rows = (await fastify.pg.query(`${TRANSFER_SELECT}
+         ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC LIMIT $2`, [entityId, limit])).rows;
+      return { transfers: rows.map(transferOf) };
+    }
+  );
+
+  // One transfer (its printed voucher).
+  fastify.get(
+    '/entities/:entityId/cash-transfers/:id',
+    { preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, id } = parseRequest(EntityParams.extend({ id: z.guid() }), request.params, 'params');
+      const row = (await fastify.pg.query(`${TRANSFER_SELECT} AND t.id = $2`, [entityId, id])).rows[0];
+      if (!row) return reply.code(404).send(refusal('cash_transfer_not_found', 'Transfer not found'));
+      return transferOf(row);
     }
   );
 }

@@ -89,6 +89,13 @@ describe.skipIf(!integrationEnabled)('cash transfers', () => {
     expect(listed.find((t: { id: string }) => t.id === made.body.id)).toMatchObject({
       number: 'TR-1', amount: '250.5000', currency: 'USD', from: { code: 'TILL' }, to: { code: 'BANK' }, reference: 'DEP-7',
     });
+    // One transfer, for its printed voucher: who recorded it is named.
+    const one = await call(app, 'GET', path(`cash-transfers/${made.body.id}`), { token: cashier });
+    expect(one.status).toBe(200);
+    expect(one.body).toMatchObject({ id: made.body.id, number: 'TR-1', from: { code: 'TILL' }, to: { code: 'BANK' }, journalId: made.body.journalId });
+    expect(one.body.createdByName).toMatch(/@/);
+    expect((await call(app, 'GET', path(`cash-transfers/${randomUUID()}`), { token: cashier })).status).toBe(404);
+    expect((await call(app, 'GET', path(`cash-transfers/${made.body.id}`), { token: clerk })).status).toBe(403);
   });
 
   it('keeps a foreign-currency transfer at the rate it states, and never picks one', async () => {

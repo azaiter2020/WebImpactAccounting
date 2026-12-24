@@ -14,6 +14,8 @@ export type CashTransfer = {
   reference: string | null; description: string | null; journalId: string | null;
   from: { id: string; code: string; name: string }; to: { id: string; code: string; name: string };
   createdBy: string; createdAt: string;
+  /** Who recorded it, by name (absent from older replies). */
+  createdByName?: string | null;
 };
 
 export type TransferForm = {
@@ -79,4 +81,10 @@ export async function listTransfers(token: string, entityId: string, fetcher: Fe
   const response = await fetcher(`${base(entityId)}/cash-transfers?limit=20`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await readApiError(response, 'Unable to load the transfers');
   return ((await response.json()) as { transfers: CashTransfer[] }).transfers;
+}
+
+export async function getTransfer(token: string, entityId: string, id: string, fetcher: Fetch = fetch): Promise<CashTransfer> {
+  const response = await fetcher(`${base(entityId)}/cash-transfers/${encodeURIComponent(id)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to load the transfer');
+  return response.json();
 }
