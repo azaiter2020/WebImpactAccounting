@@ -19,6 +19,7 @@ import { assetVerificationRoutes } from './asset-verification.js';
 import { employeeLeaveRoutes } from './employee-leave.js';
 import { assetPlacementRoutes, PLACEMENT_COLUMNS, PLACEMENT_JOINS, placementOf } from './asset-placement.js';
 import { refusal } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
 import { projectTimeRoutes } from './project-time.js';
@@ -301,6 +302,48 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       );
       // Where each asset is today (the latest move not in the future), or null when never placed.
       return { assets: result.rows.map((a: { placement: Parameters<typeof placementOf>[0] | null }) => ({ ...a, placement: a.placement ? placementOf(a.placement) : null })) };
+    }
+  );
+
+  // One asset with its category and every month's depreciation charged, for its printed asset card.
+  fastify.get<{ Params: { entityId: string; assetId: string } }>(
+    '/entities/:entityId/assets/:assetId',
+    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    async (request, reply) => {
+      const { assetId } = parseRequest(z.object({ assetId: z.guid() }), { assetId: request.params.assetId }, 'params');
+      const a = (await fastify.pg.query(
+        `SELECT f.id, f.asset_number, f.name, f.description, f.status, f.acquisition_date::text AS acquisition_date, f.in_service_date::text AS in_service_date,
+                f.acquisition_cost::text AS acquisition_cost, f.residual_value::text AS residual_value, f.accumulated_depreciation::text AS accumulated_depreciation,
+                f.accumulated_impairment::text AS accumulated_impairment, f.current_book_value::text AS current_book_value, f.total_units::text AS total_units,
+                f.disposal_date::text AS disposal_date, f.disposal_proceeds::text AS disposal_proceeds, f.disposal_gain_loss::text AS disposal_gain_loss,
+                aj.journal_number AS journal_number, dj.journal_number AS disposal_journal_number, f.created_at, ${personNameSql('f.created_by')} AS created_by_name,
+                c.id AS category_id, c.code AS category_code, c.name AS category_name, c.depreciation_method, c.useful_life_months,
+                c.declining_balance_factor::text AS declining_balance_factor
+         FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
+         LEFT JOIN journal_header aj ON aj.id = f.journal_id LEFT JOIN journal_header dj ON dj.id = f.disposal_journal_id
+         WHERE f.id = $1 AND f.legal_entity_id = $2`,
+        [assetId, request.params.entityId]
+      )).rows[0];
+      if (!a) return reply.code(404).send(refusal('asset_not_found', 'Asset not found'));
+      const depreciation = (await fastify.pg.query(
+        `SELECT p.name AS period_name, p.end_date::text AS period_end, r.run_date::text AS run_date, l.amount::text AS amount,
+                l.opening_book_value::text AS opening, l.closing_book_value::text AS closing, j.journal_number
+         FROM depreciation_line l JOIN depreciation_run r ON r.id = l.run_id JOIN period p ON p.id = r.period_id
+         LEFT JOIN journal_header j ON j.id = r.journal_id
+         WHERE l.asset_id = $1 ORDER BY p.end_date, r.run_date`,
+        [assetId]
+      )).rows.map((d) => ({ period: d.period_name, periodEnd: d.period_end, runDate: d.run_date, amount: d.amount, opening: d.opening, closing: d.closing, journalNumber: d.journal_number ?? null }));
+      return {
+        id: a.id, number: a.asset_number, name: a.name, description: a.description ?? null, status: a.status,
+        acquisitionDate: a.acquisition_date, inServiceDate: a.in_service_date ?? null,
+        cost: a.acquisition_cost, residualValue: a.residual_value, accumulatedDepreciation: a.accumulated_depreciation,
+        accumulatedImpairment: a.accumulated_impairment, bookValue: a.current_book_value, totalUnits: a.total_units ?? null,
+        category: { id: a.category_id, code: a.category_code, name: a.category_name, method: a.depreciation_method, usefulLifeMonths: a.useful_life_months, decliningFactor: a.declining_balance_factor ?? null },
+        journalNumber: a.journal_number ?? null,
+        disposal: a.disposal_date ? { date: a.disposal_date, proceeds: a.disposal_proceeds, gainLoss: a.disposal_gain_loss, journalNumber: a.disposal_journal_number ?? null } : null,
+        createdByName: a.created_by_name ?? null, createdAt: new Date(a.created_at).toISOString(),
+        depreciation,
+      };
     }
   );
 

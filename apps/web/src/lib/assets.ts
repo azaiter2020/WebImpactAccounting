@@ -272,6 +272,24 @@ export async function listImpairments(token: string | null, entityId: string, as
   return (await response.json()).impairments;
 }
 
+/** One asset as GET assets/:assetId gives it, with every month's depreciation, for its printed asset card. */
+export type AssetDetail = {
+  id: string; number: string; name: string; description: string | null; status: string;
+  acquisitionDate: string; inServiceDate: string | null;
+  cost: string; residualValue: string; accumulatedDepreciation: string; accumulatedImpairment: string; bookValue: string; totalUnits: string | null;
+  category: { id: string; code: string; name: string; method: string; usefulLifeMonths: number | null; decliningFactor: string | null };
+  journalNumber: string | null;
+  disposal: { date: string; proceeds: string; gainLoss: string; journalNumber: string | null } | null;
+  createdByName: string | null; createdAt: string;
+  depreciation: Array<{ period: string; periodEnd: string; runDate: string; amount: string; opening: string; closing: string; journalNumber: string | null }>;
+};
+
+export async function getAsset(token: string | null, entityId: string, assetId: string, fetcher: Fetch = fetch): Promise<AssetDetail> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the asset');
+  return response.json() as Promise<AssetDetail>;
+}
+
 // ---------- Movement schedule (GET /entities/:entityId/asset-schedule) ----------
 
 export type ScheduleFigures = Record<

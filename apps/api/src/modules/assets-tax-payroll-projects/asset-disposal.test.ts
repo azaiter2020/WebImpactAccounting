@@ -149,6 +149,21 @@ describe.skipIf(!integrationEnabled)('fixed asset disposals', () => {
     expect(again.status).toBe(200);
     expect(again.body.disposal_journal_id).toBe(sold.body.disposal_journal_id);
     expect((await dispose('FA-A', { disposalDate: '2026-12-31', proceeds: 3000, proceedsAccountId: acc.receivable })).status).toBe(409);
+
+    // The asset card: category, every month's depreciation and the disposal.
+    const card = await call(app, 'GET', `/entities/${T.entityId}/assets/${assets['FA-A']}`, { token: accountantToken });
+    expect(card.status, JSON.stringify(card.body)).toBe(200);
+    expect(card.body).toMatchObject({
+      number: 'FA-A', status: 'DISPOSED', acquisitionDate: '2026-11-01', cost: '3600.0000', bookValue: '0.0000',
+      category: { code: 'EQ', method: 'STRAIGHT_LINE', usefulLifeMonths: 36 },
+      disposal: { date: '2026-12-31', proceeds: '3500.0000', gainLoss: '100.0000', journalNumber: expect.any(String) },
+      createdByName: expect.any(String),
+    });
+    expect(card.body.depreciation.map((d: { periodEnd: string; amount: string; opening: string; closing: string }) => [d.periodEnd, d.amount, d.opening, d.closing])).toEqual([
+      ['2026-11-30', '100.0000', '3600.0000', '3500.0000'],
+      ['2026-12-31', '100.0000', '3500.0000', '3400.0000'],
+    ]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/assets/${randomUUID()}`, { token })).body.code).toBe('asset_not_found');
   });
 
   it('writes an asset off at a loss, leaving nothing to depreciate', async () => {

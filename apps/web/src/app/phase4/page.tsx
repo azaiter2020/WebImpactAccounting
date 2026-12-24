@@ -1,6 +1,7 @@
 'use client';
 
-import { Building, CircleDollarSign, Download, Package, Plus, Receipt, Users } from 'lucide-react';
+import { Building, CircleDollarSign, Download, Package, Plus, Printer, Receipt, Users } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
@@ -21,6 +22,7 @@ import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
+import { assetCardPrintHref } from '../../lib/asset-card-print';
 import { formatAmount, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
 import {
@@ -298,7 +300,10 @@ export default function PhaseFourPage() {
                       <span className="account-code">{text(viewedAsset['asset_number'])}</span> {text(viewedAsset.name)}{' '}
                       <span className={`state ${known ? ASSET_TONE[known] : 'tone-neutral'}`}>{known ? t(`p4.status.${known}`) : words(status)}</span>
                     </h2>
-                    <button className="button secondary" type="button" onClick={() => setViewing(null)}>{t('p4.view.close')}</button>
+                    <div className="actions">
+                      <Link className="button secondary" href={assetCardPrintHref(viewedAsset.id)}><Printer size={16} aria-hidden="true" /> {t('acard.print')}</Link>
+                      <button className="button secondary" type="button" onClick={() => setViewing(null)}>{t('p4.view.close')}</button>
+                    </div>
                   </div>
                   <dl className="facts">
                     <dt>{t('p4.acquisitionDate')}</dt><dd>{text(viewedAsset['acquisition_date']).slice(0, 10)}</dd>
