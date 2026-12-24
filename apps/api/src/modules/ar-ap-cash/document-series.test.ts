@@ -1,0 +1,107 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { seriesNumber } from './document-series.js';
+
+describe('series numbers', () => {
+  it('writes the prefix then the number padded to its digits', () => {
+    expect(seriesNumber('INV-', 5, 4)).toBe('INV-0005');
+    expect(seriesNumber('', 12345, 3)).toBe('12345');
+    expect(seriesNumber('CN', 1n, 1)).toBe('CN1');
+  });
+});
+
+describe.skipIf(!integrationEnabled)('numbering series for customer invoices and credit notes', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let preparer: string;
+  let approver: string;
+  let clerk: string;
+  const acc: Record<string, string> = {};
+  let customerId: string;
+  let supplierId: string;
+
+  const series = (type: string, body: Record<string, unknown>, token = approver) =>
+    call(app, 'PUT', `/entities/${T.entityId}/document-series/${type}`, { token, body });
+  const invoice = (invoiceNumber?: string) => call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
+    token: preparer,
+    body: {
+      customerId, arAccountId: acc.receivable, ...(invoiceNumber !== undefined ? { invoiceNumber } : {}), invoiceDate: '2026-12-02', dueDate: '2026-12-31',
+      currency: 'USD', idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: 100, taxAmount: 0, accountId: acc.revenue }],
+    },
+  });
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('document-series');
+    preparer = (await login(app, (await data.user('ds-preparer', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    approver = (await login(app, (await data.user('ds-approver', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    clerk = (await login(app, (await data.user('ds-clerk', { tenant: T, role: 'ar_clerk' })).email)).accessToken;
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Series test') RETURNING id`, [T.entityId])).rows[0].id;
+    for (const [key, code, type, normal] of [
+      ['receivable', '1100', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'], ['revenue', '4000', 'REVENUE', 'CREDIT'], ['expense', '6000', 'EXPENSE', 'DEBIT'],
+    ] as const) {
+      acc[key] = (await data.owner.query(
+        `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+         VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
+      )).rows[0].id;
+    }
+    customerId = (await data.owner.query(
+      `INSERT INTO customer (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'DS-C', 'Customer', $3) RETURNING id`, [T.tenantId, T.entityId, acc.receivable]
+    )).rows[0].id;
+    supplierId = (await data.owner.query(
+      `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'DS-S', 'Supplier', $3) RETURNING id`, [T.tenantId, T.entityId, acc.payable]
+    )).rows[0].id;
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('numbers customer invoices from the series, skipping numbers already used', async () => {
+    expect((await invoice()).body.code).toBe('invoice_number_needed');
+    expect((await invoice('')).body.code).toBe('invoice_number_needed');
+    expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 5, digits: 4 }, clerk)).status).toBe(403);
+    expect((await series('AR_INVOICE', { prefix: 'INV 1', nextNumber: 5, digits: 4 })).status).toBe(400);
+    expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 5, digits: 4 })).body).toEqual({ type: 'AR_INVOICE', prefix: 'INV-', nextNumber: 5, digits: 4, next: 'INV-0005' });
+
+    // A number typed in is kept, and the series does not move for it.
+    expect((await invoice('INV-0006')).body.invoice_number).toBe('INV-0006');
+    expect((await invoice()).body.invoice_number).toBe('INV-0005');
+    expect((await invoice()).body.invoice_number).toBe('INV-0007');
+    // Two at once take two numbers.
+    const both = await Promise.all([invoice(), invoice()]);
+    expect(both.map((b) => b.body.invoice_number).sort()).toEqual(['INV-0008', 'INV-0009']);
+    const listed = (await call(app, 'GET', `/entities/${T.entityId}/document-series`, { token: clerk })).body.series;
+    expect(listed).toEqual([{ type: 'AR_INVOICE', prefix: 'INV-', nextNumber: 10, digits: 4, next: 'INV-0010' }]);
+    // Starting the series on a number already used is refused.
+    expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 6, digits: 4 })).body).toMatchObject({ code: 'series_number_used', details: { number: 'INV-0006' } });
+    // Supplier invoices still need their number.
+    const ap = await call(app, 'POST', `/entities/${T.entityId}/ap-invoices`, {
+      token: preparer,
+      body: { supplierId, apAccountId: acc.payable, invoiceDate: '2026-12-02', dueDate: '2026-12-31', currency: 'USD', idempotencyKey: randomUUID(),
+        lines: [{ quantity: 1, unitPrice: 50, taxAmount: 0, accountId: acc.expense }] },
+    });
+    expect(ap.status).toBe(400);
+  });
+
+  it('numbers customer credit notes from their own series', async () => {
+    const made = await invoice();
+    expect((await call(app, 'POST', `/entities/${T.entityId}/ar-invoices/${made.body.id}/post`, { token: approver, body: {} })).status).toBe(200);
+    const credit = () => call(app, 'POST', `/entities/${T.entityId}/ar-credit-notes`, {
+      token: preparer,
+      body: { invoiceId: made.body.id, creditDate: '2026-12-04', reason: 'Returned', idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: 10, taxAmount: 0, accountId: acc.revenue }] },
+    });
+    expect((await credit()).body.code).toBe('credit_number_needed');
+    await series('AR_CREDIT_NOTE', { prefix: 'CN', nextNumber: 1, digits: 3 });
+    expect((await credit()).body.creditNumber).toBe('CN001');
+    expect((await credit()).body.creditNumber).toBe('CN002');
+    // Without a series, an empty number is asked for again.
+    expect((await call(app, 'DELETE', `/entities/${T.entityId}/document-series/AR_CREDIT_NOTE`, { token: approver })).status).toBe(204);
+    expect((await credit()).body.code).toBe('credit_number_needed');
+  });
+});

@@ -6,7 +6,7 @@
 import {
   ArrowLeftRight, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
   ChartLine, ChartPie, ClipboardList, ClipboardPen, Coins, Contact, Factory, FileInput, FileOutput, FileSignature, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network, Receipt,
-  Gauge, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Tags, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, WalletMinimal, type LucideIcon,
+  Gauge, Hash, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Tags, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, WalletMinimal, type LucideIcon,
 } from 'lucide-react';
 import { canOpen, type Access } from './access';
 import type { Locale } from './i18n';
@@ -117,6 +117,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
       { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
       { key: 'tax-codes', href: '/tax-codes', label: 'Tax codes', icon: Percent, keywords: 'vat wht withholding income tax rates' },
+      { key: 'numbering', href: '/settings/numbering', label: 'Document numbering', icon: Hash, keywords: 'invoice number series sequence credit note prefix' },
       { key: 'entities', href: '/entities', label: 'Legal entities', icon: Building, keywords: 'companies company deactivate inactive registration tax id' },
       { key: 'structure', href: '/structure', label: 'Company structure', icon: Building2, keywords: 'branches departments cost centres centers profit dimensions' },
       { key: 'users', href: '/users', label: 'Users', icon: Users, keywords: 'people roles permissions team' },
@@ -143,7 +144,7 @@ export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-sales' | 'ap-purchases' | 'ar-orders' | 'ar-quotations' | 'ar-price-lists' | 'ap-orders' | 'ap-requisitions' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ap-expense-claims' | 'ap-employee-advances' | 'ar-reminders' | 'cash-forecast'
   | 'accounts' | 'journals' | 'recurring-journals' | 'amortization' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
   | 'trial-balance' | 'general-ledger' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
-  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks' | 'emails'
+  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'webhooks' | 'emails' | 'numbering'
   | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
 
 /** Screens outside the menu: reached from the header instead. */
@@ -164,7 +165,7 @@ const LABEL_AR: Record<string, string> = {
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'general-ledger': 'دفتر الأستاذ العام', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
-  'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', audit: 'سجل التدقيق', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',
+  'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', numbering: 'ترقيم المستندات', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', audit: 'سجل التدقيق', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',
   'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', 'platform-tenants': 'الجهات المشتركة', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };
 

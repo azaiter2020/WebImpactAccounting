@@ -39,6 +39,7 @@ import { refusal } from '../../utils/refusal.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
 import { invoiceFunctional } from './document-fx.js';
 import { settledSql } from './applications.js';
+import { takeSeriesNumber } from './document-series.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 import { creditedReturns, goodsReturnProblem, lockReturns, returnCreditPosting } from './goods-receipt-matching.js';
 
@@ -88,7 +89,8 @@ const CreditLineSchema = z.object({
 
 const CreditNoteSchema = z.object({
   invoiceId: z.string().uuid(),
-  creditNumber: z.string().trim().min(1).max(100),
+  /** Left empty on a customer credit note: the next number of the company's credit note series (document-series.ts). */
+  creditNumber: z.string().trim().max(100).default(''),
   creditDate: dateSchema,
   reason: z.string().trim().min(1, 'A reason is required').max(2000),
   supplierReference: z.string().max(255).optional(),
@@ -264,13 +266,18 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             throw new Refusal(400, refusal('credit_exceeds_invoice', `Invoice ${invoice.invoice_number} can be credited ${Money.toString(Money.fromString(invoice.creditable))} more: its total less its posted credit notes`,
               { invoice: invoice.invoice_number, creditable: Money.toString(Money.fromString(invoice.creditable)) }));
           }
+          const creditNumber = body.creditNumber || (kind === 'ar' ? await takeSeriesNumber(client, entityId, 'AR_CREDIT_NOTE') : null);
+          if (!creditNumber) {
+            throw new Refusal(400, refusal('credit_number_needed', kind === 'ar'
+              ? 'Give the credit note a number, or set a numbering series for customer credit notes' : 'Give the credit note a number'));
+          }
           const header = (await client.query(
             `INSERT INTO ${s.table} (tenant_id, legal_entity_id, ${s.partyColumn}, invoice_id, credit_number, ${kind === 'ap' ? 'supplier_reference, ' : ''}
                credit_date, reason, currency, exchange_rate, subtotal, tax_amount, total_amount, idempotency_key, created_by)
              VALUES ($1,$2,$3,$4,$5,${kind === 'ap' ? '$14,' : ''}$6,$7,$8,$9,$10,$11,$12,$13,${kind === 'ap' ? '$15' : '$14'})
              RETURNING id, credit_number, status`,
             [
-              request.tenantContext!.tenantId, entityId, invoice.party_id, invoice.id, body.creditNumber, body.creditDate, body.reason,
+              request.tenantContext!.tenantId, entityId, invoice.party_id, invoice.id, creditNumber, body.creditDate, body.reason,
               String(invoice.currency).trim(), invoice.rate, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total),
               body.idempotencyKey, ...(kind === 'ap' ? [body.supplierReference ?? null] : []), request.tenantContext!.userId,
             ]

@@ -32,6 +32,7 @@ import { localToday } from '../lib/periods';
 import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '../lib/structure';
 import { listEntities } from '../lib/session';
 import { RateField } from './RateField';
+import { seriesFor, type Series } from '../lib/document-series';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
@@ -81,6 +82,15 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [billing, setBilling] = useState<{ number: string; inexact: boolean } | null>(null);
 
   // Opened from a sales order (/ar/invoices?fromOrder=<id>): the form starts with what is left to invoice on it.
+  // The customer invoice series, read again after each save so the next number shown is current.
+  const [series, setSeries] = useState<Series | null>(null);
+  useEffect(() => {
+    if (kind !== 'ar' || !token || !entityId || !allowed.create) return;
+    let current = true;
+    void seriesFor(token, entityId, 'AR_INVOICE').then((s) => { if (current) setSeries(s); });
+    return () => { current = false; };
+  }, [kind, token, entityId, allowed.create, formKey]);
+
   useEffect(() => {
     if (kind !== 'ar' || !token || !entityId || !allowed.create) return;
     const orderId = new globalThis.URLSearchParams(globalThis.location.search).get('fromOrder');
@@ -217,7 +227,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     setForm((f) => (f && grniAccountId ? { ...f, lines: f.lines.map((l, i) => (i === index ? matchLineToReceipt(l, receipt, grniAccountId) : l)) } : f));
   }
 
-  const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency, locale) : null;
+  const numbered = kind === 'ar' && !editingId && series !== null;
+  const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency, locale, numbered) : null;
   const totals = form ? invoiceTotals(form) : null;
   const edit = (change: Partial<InvoiceForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   const editLine = (index: number, change: Partial<InvoiceLineForm>) =>
@@ -383,7 +394,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               </div>
               <div className="field">
                 <label htmlFor="inv-number">{tr('inv.number')}</label>
-                <input id="inv-number" required maxLength={100} value={form.invoiceNumber} onChange={(e) => edit({ invoiceNumber: e.target.value })} />
+                <input id="inv-number" required={!numbered} maxLength={100} value={form.invoiceNumber} onChange={(e) => edit({ invoiceNumber: e.target.value })}
+                  placeholder={numbered && series ? series.next : undefined} aria-describedby={numbered ? 'inv-number-hint' : undefined} />
+                {numbered && series && <span className="muted" id="inv-number-hint">{tr('dseries.leaveEmpty', { next: series.next })}</span>}
               </div>
               {kind === 'ap' && (
                 <div className="field">

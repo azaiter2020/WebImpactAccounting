@@ -16,6 +16,7 @@ import {
 import type { Account } from '../lib/fx-revaluation';
 import { activeChoices, itemLabel, type StructureItem } from '../lib/structure';
 import { localToday } from '../lib/periods';
+import { seriesFor, type Series } from '../lib/document-series';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -75,6 +76,15 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
 
   useEffect(() => { setForm(null); setWritingOff(false); setError(''); setNotice(''); }, [invoice.id]);
 
+  // The customer credit note series, read again after each save so the next number shown is current.
+  const [series, setSeries] = useState<Series | null>(null);
+  useEffect(() => {
+    if (kind !== 'ar') return;
+    let current = true;
+    void seriesFor(token, entityId, 'AR_CREDIT_NOTE').then((s) => { if (current) setSeries(s); });
+    return () => { current = false; };
+  }, [token, entityId, kind, reloads]);
+
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const accountName = (id: string) => {
     const a = accounts.find((x) => x.id === id);
@@ -87,7 +97,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   const naming = itemChoices.length > 0;
   const creditableLeft = creditableAmount(invoice, notes ?? []);
   const creditable = notes !== null && (invoice.status === 'POSTED' || invoice.status === 'PAID') && Number(creditableLeft) > 0;
-  const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }) : null;
+  const problem = form ? creditNoteProblem(form, { invoiceDate: invoice.invoiceDate, creditable: creditableLeft }, series !== null) : null;
   const total = form ? creditNoteTotal(form) : null;
   const split = total !== null && total > BigInt(0) ? creditSplit(total, invoice.open) : null;
   const writeOffAllowed = kind === 'ar' && canWriteOff && notes !== null && invoice.status === 'POSTED' && Number(invoice.open) > 0
@@ -216,7 +226,9 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
           <p className="muted full-line">{t('cn.intro', { creditable: formatAmount(creditableLeft), open: formatAmount(invoice.open), currency: invoice.currency })}</p>
           <div className="field">
             <label htmlFor="cn-number">{t('cn.number')}</label>
-            <input id="cn-number" value={form.creditNumber} onChange={(e) => setForm({ ...form, creditNumber: e.target.value })} required />
+            <input id="cn-number" value={form.creditNumber} onChange={(e) => setForm({ ...form, creditNumber: e.target.value })} required={series === null}
+              placeholder={series?.next} aria-describedby={series ? 'cn-number-hint' : undefined} />
+            {series && <span className="muted" id="cn-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
           </div>
           <div className="field">
             <label htmlFor="cn-date">{t('cn.date')}</label>

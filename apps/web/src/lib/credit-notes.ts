@@ -209,8 +209,11 @@ export function creditSplit(total: bigint, open: string): { applied: bigint; lef
 }
 
 /** What stops the form being sent, checked before the API sees it; `creditable` is what the invoice can still be credited. */
-export function creditNoteProblem(form: CreditNoteForm, invoice: Pick<InvoiceDetail, 'invoiceDate'> & { creditable: string }): { key: MessageKey; params?: Record<string, string> } | null {
-  if (!form.creditNumber.trim()) return { key: 'cn.needNumber' };
+export function creditNoteProblem(
+  form: CreditNoteForm, invoice: Pick<InvoiceDetail, 'invoiceDate'> & { creditable: string }, numbered = false,
+): { key: MessageKey; params?: Record<string, string> } | null {
+  // `numbered`: the company numbers these credit notes from a series, so the number may be left empty.
+  if (!form.creditNumber.trim() && !numbered) return { key: 'cn.needNumber' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.creditDate)) return { key: 'cn.needDate' };
   if (form.creditDate < invoice.invoiceDate) return { key: 'err.credit_before_invoice', params: { date: invoice.invoiceDate } };
   if (!form.reason.trim()) return { key: 'cn.needReason' };

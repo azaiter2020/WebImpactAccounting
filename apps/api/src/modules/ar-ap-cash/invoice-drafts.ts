@@ -15,6 +15,7 @@ import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal, documentRate } from './document-posting.js';
 import { goodsReceiptProblem, lockReceipts } from './goods-receipt-matching.js';
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
+import { takeSeriesNumber } from './document-series.js';
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -45,7 +46,8 @@ export const InvoiceLineSchema = z.object({
 
 export const ArInvoiceSchema = z.object({
   customerId: z.string().uuid(),
-  invoiceNumber: z.string().min(1).max(100),
+  /** Left empty: the next number of the company's customer invoice series (document-series.ts). */
+  invoiceNumber: z.string().trim().max(100).default(''),
   invoiceDate: dateSchema,
   dueDate: dateSchema,
   currency: z.string().length(3).toUpperCase(),
@@ -247,6 +249,10 @@ export async function createInvoiceDraft(
       if (existing.rows.length > 0) return existing.rows[0] as SavedInvoice;
       await lockReceipts(client, entityId, null, receiptIds(body.lines));
       if (kind === 'ar') await lockSalesOrderLines(client, entityId, null, body.customerId, body.currency, body.lines);
+      const invoiceNumber = body.invoiceNumber.trim() || (kind === 'ar' ? await takeSeriesNumber(client, entityId, 'AR_INVOICE') : null);
+      if (!invoiceNumber) {
+        throw new Refusal(400, refusal('invoice_number_needed', 'Give the invoice a number, or set a numbering series for customer invoices'));
+      }
       const header = kind === 'ar'
         ? await client.query(
           `INSERT INTO ar_invoice (
@@ -256,7 +262,7 @@ export async function createInvoiceDraft(
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'DRAFT',$11,$12,$13,$14,$15)
           RETURNING id, invoice_number, status, exchange_rate::text AS exchange_rate`,
           [
-            tenantId, entityId, body.customerId, body.invoiceNumber, body.invoiceDate, body.dueDate, body.currency,
+            tenantId, entityId, body.customerId, invoiceNumber, body.invoiceDate, body.dueDate, body.currency,
             Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
             body.idempotencyKey, userId, rate.rate, rate.rateId,
           ]

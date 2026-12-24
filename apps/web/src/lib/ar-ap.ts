@@ -521,12 +521,13 @@ export function functionalTotal(total: bigint, form: { currency: string; rate: R
   return rate === null ? null : convert(total, rate);
 }
 
-export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, locale: Locale = 'en'): string | null {
+/** `numbered`: the company numbers these invoices from a series, so the number may be left empty. */
+export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, locale: Locale = 'en', numbered = false): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   const party = parties.find((p) => p.id === form.partyId);
   if (!party) return T(`arap.${kind}.chooseParty`);
   if (!party.account_id) return T(`arap.${kind}.noAccount`, { name: party.name });
-  if (!form.invoiceNumber.trim()) return T('arap.invoiceNumber');
+  if (!form.invoiceNumber.trim() && !numbered) return T('arap.invoiceNumber');
   if (!form.invoiceDate) return T('arap.invoiceDate');
   if (!form.dueDate || form.dueDate < form.invoiceDate) return T('arap.dueDate');
   if (!form.currency) return T('arap.currency');
