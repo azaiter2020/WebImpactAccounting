@@ -178,4 +178,39 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
       ['PV-0001', T.entityId])).rows[0];
     expect(journal.description).toBe('Supplier payment PV-0001');
   });
+
+  it('numbers purchase requisitions and cash transfers', async () => {
+    const item = (await data.owner.query("SELECT id FROM item WHERE legal_entity_id = $1 AND code = 'DS-BOX'", [T.entityId])).rows[0].id;
+    const requisition = (extra: object = {}) => call(app, 'POST', `/entities/${T.entityId}/purchase-requisitions`, {
+      token: preparer, body: { requestDate: '2026-12-10', currency: 'USD', idempotencyKey: randomUUID(), lines: [{ itemId: item, quantity: '1', estimatedPrice: '5' }], ...extra },
+    });
+    expect((await requisition()).body.code).toBe('requisition_number_needed');
+    await series('PURCHASE_REQUISITION', { prefix: 'PR-', nextNumber: 1, digits: 3 });
+    const made = (await requisition()).body;
+    expect(made.requisition_number).toBe('PR-001');
+    const changed = await call(app, 'PUT', `/entities/${T.entityId}/purchase-requisitions/${made.id}`, {
+      token: preparer, body: { requestDate: '2026-12-11', currency: 'USD', lines: [{ itemId: item, quantity: '2', estimatedPrice: '5' }] },
+    });
+    expect(changed.body.requisition_number).toBe('PR-001');
+
+    const gl = async (code: string) => (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       SELECT chart_of_accounts_id, $2, $2, $2, 'ASSET', 'DEBIT', '2026-01-01' FROM account WHERE id = $1 RETURNING id`, [acc.receivable, code]
+    )).rows[0].id;
+    const cash = async (code: string) => (await call(app, 'POST', `/entities/${T.entityId}/cash-accounts`, {
+      token: preparer, body: { code, name: code, accountType: 'BANK', currency: 'USD', glAccountId: await gl(code) },
+    })).body.id;
+    const [from, to] = [await cash('DS-T1'), await cash('DS-T2')];
+    const transfer = (key = randomUUID()) => call(app, 'POST', `/entities/${T.entityId}/cash-transfers`, {
+      token: preparer, body: { fromAccountId: from, toAccountId: to, transferDate: '2026-12-06', amount: '10', idempotencyKey: key },
+    });
+    expect((await transfer()).body.code).toBe('transfer_number_needed');
+    await series('CASH_TRANSFER', { prefix: 'TR-', nextNumber: 7, digits: 2 });
+    const key = randomUUID();
+    const moved = await transfer(key);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(201);
+    expect(moved.body.number).toBe('TR-07');
+    expect((await transfer(key)).body).toMatchObject({ id: moved.body.id, number: 'TR-07' });
+    expect((await transfer()).body.number).toBe('TR-08');
+  });
 });

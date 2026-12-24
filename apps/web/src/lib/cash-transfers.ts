@@ -32,14 +32,14 @@ export const transferCurrency = (form: TransferForm, accounts: CashAccount[]) =>
   accounts.find((a) => a.id === form.fromAccountId)?.currency ?? '';
 
 /** What stops the form being sent, checked in the order the fields appear. */
-export function transferProblem(form: TransferForm, accounts: CashAccount[], baseCurrency: string): TransferProblem | null {
+export function transferProblem(form: TransferForm, accounts: CashAccount[], baseCurrency: string, /** The company numbers transfers left empty. */ numbered = false): TransferProblem | null {
   const from = accounts.find((a) => a.id === form.fromAccountId);
   const to = accounts.find((a) => a.id === form.toAccountId);
   if (!from) return 'from';
   if (!to) return 'to';
   if (from.id === to.id) return 'same';
   if (from.currency !== to.currency) return 'currency';
-  if (!form.transferNumber.trim()) return 'number';
+  if (!form.transferNumber.trim() && !numbered) return 'number';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.transferDate)) return 'date';
   const amount = parseAmount(form.amount);
   if (amount === null || amount <= BigInt(0)) return 'amount';
@@ -69,7 +69,7 @@ const headers = (token: string, json = false): Record<string, string> =>
 
 export async function createTransfer(
   token: string, entityId: string, body: ReturnType<typeof transferRequest>, fetcher: Fetch = fetch,
-): Promise<{ id: string; journalId: string; exchangeRate: string }> {
+): Promise<{ id: string; number?: string; journalId: string; exchangeRate: string }> {
   const response = await fetcher(`${base(entityId)}/cash-transfers`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) throw await readApiError(response, 'Unable to record the transfer');
   return response.json();

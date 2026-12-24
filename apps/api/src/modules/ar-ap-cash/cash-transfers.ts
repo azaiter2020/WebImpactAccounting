@@ -8,6 +8,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
+import { takeSeriesNumber } from './document-series.js';
 
 /**
  * Money moved between two of the company's own cash or bank accounts: cash
@@ -23,7 +24,8 @@ import { Refusal, createPostedJournal, documentRate } from './document-posting.j
 const TransferSchema = z.object({
   fromAccountId: z.string().uuid(),
   toAccountId: z.string().uuid(),
-  transferNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the cash transfer series (an error without one). */
+  transferNumber: z.string().trim().max(100).default(''),
   transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount: decimal('positive'),
   exchangeRate: decimal('positive').optional(),
@@ -55,10 +57,10 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
         const result = await fastify.pg.transaction(async (client) => {
           await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
           const existing = (await client.query(
-            `SELECT id, journal_id, exchange_rate::text AS exchange_rate FROM cash_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2`,
+            `SELECT id, transaction_number, journal_id, exchange_rate::text AS exchange_rate FROM cash_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2`,
             [entityId, body.idempotencyKey]
           )).rows[0];
-          if (existing) return { status: 200, body: { id: existing.id, journalId: existing.journal_id, exchangeRate: existing.exchange_rate } };
+          if (existing) return { status: 200, body: { id: existing.id, number: existing.transaction_number, journalId: existing.journal_id, exchangeRate: existing.exchange_rate } };
 
           // Both accounts, locked so neither is retired or changed while the money moves.
           const accounts = (await client.query(
@@ -81,6 +83,8 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
 
           const rate = await documentRate(fastify, entityId, currency, body.transferDate, body, true);
           const func = Money.toString(Money.round(Money.mul(amount, rate.rate!)));
+          const number = body.transferNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER');
+          if (!number) throw new Refusal(400, refusal('transfer_number_needed', 'Give the transfer a number: the company has no numbering series for transfers'));
           const created = (await client.query(
             `INSERT INTO cash_transaction (
                tenant_id, legal_entity_id, cash_account_id, counter_cash_account_id, transaction_number, transaction_date, transaction_type,
@@ -88,7 +92,7 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
              ) VALUES ($1,$2,$3,$4,$5,$6,'TRANSFER',$7,$8,$9,$10,$11,$12,'POSTED',$13,$14)
              RETURNING id`,
             [
-              request.tenantContext!.tenantId, entityId, from.id, to.id, body.transferNumber, body.transferDate,
+              request.tenantContext!.tenantId, entityId, from.id, to.id, number, body.transferDate,
               Money.toString(amount), currency, rate.rate, rate.rateId, body.description || null, body.reference || null,
               body.idempotencyKey, request.tenantContext!.userId,
             ]
@@ -98,17 +102,17 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
             accountingDate: body.transferDate,
             transactionCurrency: currency,
             exchangeRate: rate.rate!,
-            description: `Transfer ${body.transferNumber}: ${from.code} to ${to.code}`,
+            description: `Transfer ${number}: ${from.code} to ${to.code}`,
             idempotencyKey: `cash-transfer-post:${created.id}`,
             source: 'CASH_TRANSFER',
-            documentReference: { cashTransferId: created.id, transferNumber: body.transferNumber },
+            documentReference: { cashTransferId: created.id, transferNumber: number },
             lines: [
               { accountId: to.gl_account_id, side: 'debit', txn: Money.toString(amount), func },
               { accountId: from.gl_account_id, side: 'credit', txn: Money.toString(amount), func },
             ],
           });
           await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, created.id]);
-          return { status: 201, body: { id: created.id, journalId: journal.id, exchangeRate: rate.rate } };
+          return { status: 201, body: { id: created.id, number, journalId: journal.id, exchangeRate: rate.rate } };
         });
         return reply.code(result.status).send(result.body);
       } catch (error) {

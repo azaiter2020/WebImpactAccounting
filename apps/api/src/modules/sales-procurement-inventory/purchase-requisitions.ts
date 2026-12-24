@@ -9,6 +9,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
+import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { orderTotals, referenceProblem } from './orders.js';
 
 /**
@@ -27,7 +28,8 @@ const LineSchema = z.object({
   estimatedPrice: decimal('nonnegative').optional(),
 });
 const RequisitionSchema = z.object({
-  requisitionNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the requisition series (an error without one); on a change, the number stays. */
+  requisitionNumber: z.string().trim().max(100).default(''),
   requestDate: dateSchema,
   neededBy: dateSchema.optional(),
   purpose: z.string().trim().max(2000).optional(),
@@ -143,11 +145,13 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         const existing = (await client.query('SELECT id, requisition_number, status FROM purchase_requisition WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [entityId, body.idempotencyKey])).rows[0];
         if (existing) return existing;
+        const number = body.requisitionNumber || await takeSeriesNumber(client, entityId, 'PURCHASE_REQUISITION');
+        if (!number) throw new Refusal(400, refusal('requisition_number_needed', 'Give the requisition a number: the company has no numbering series for requisitions'));
         const header = (await client.query(
           `INSERT INTO purchase_requisition (tenant_id, legal_entity_id, requisition_number, request_date, needed_by, purpose, suggested_supplier_id, currency,
              estimated_total, idempotency_key, created_by)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, requisition_number, status`,
-          [tenantId, entityId, body.requisitionNumber, body.requestDate, body.neededBy ?? null, body.purpose || null, body.suggestedSupplierId ?? null,
+          [tenantId, entityId, number, body.requestDate, body.neededBy ?? null, body.purpose || null, body.suggestedSupplierId ?? null,
             body.currency, estimatedTotal(body.lines), body.idempotencyKey, userId]
         )).rows[0];
         await insertLines(client, header.id, tenantId, entityId, body.lines);
@@ -155,6 +159,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
       });
       return reply.code(201).send(created);
     } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
       const taken = numberTaken(error, body.requisitionNumber);
       if (taken) return reply.code(409).send(taken);
       throw error;
@@ -176,14 +181,14 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         if (!r) return notFound;
         if (r.status !== 'DRAFT') return wrongStatus(r);
         await client.query(
-          `UPDATE purchase_requisition SET requisition_number = $2, request_date = $3, needed_by = $4, purpose = $5, suggested_supplier_id = $6,
+          `UPDATE purchase_requisition SET requisition_number = COALESCE(NULLIF($2, ''), requisition_number), request_date = $3, needed_by = $4, purpose = $5, suggested_supplier_id = $6,
              currency = $7, estimated_total = $8, updated_at = now() WHERE id = $1`,
           [requisitionId, body.requisitionNumber, body.requestDate, body.neededBy ?? null, body.purpose || null, body.suggestedSupplierId ?? null,
             body.currency, estimatedTotal(body.lines)]
         );
         await client.query('DELETE FROM purchase_requisition_line WHERE requisition_id = $1', [requisitionId]);
         await insertLines(client, requisitionId, tenantId, entityId, body.lines);
-        return { status: 200, body: { id: requisitionId, requisition_number: body.requisitionNumber, status: 'DRAFT' } };
+        return { status: 200, body: { id: requisitionId, requisition_number: body.requisitionNumber || r.requisition_number, status: 'DRAFT' } };
       });
       return reply.code(outcome.status).send(outcome.body);
     } catch (error) {

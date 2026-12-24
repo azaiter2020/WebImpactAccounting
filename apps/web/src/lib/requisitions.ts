@@ -115,9 +115,9 @@ export function requisitionEstimate(lines: RequisitionLineForm[]): bigint {
 }
 
 /** What stops the requisition being saved, in the locale, or null. */
-export function requisitionFormProblem(form: RequisitionForm, locale: Locale = 'en'): string | null {
+export function requisitionFormProblem(form: RequisitionForm, locale: Locale = 'en', /** A new requisition the series numbers when left empty. */ numbered = false): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (!form.requisitionNumber.trim()) return T('preq.problem.number');
+  if (!form.requisitionNumber.trim() && !numbered) return T('preq.problem.number');
   if (!form.requestDate) return T('preq.problem.date');
   if (form.neededBy && form.neededBy < form.requestDate) return T('err.requisition_needed_before_date');
   if (!form.currency) return T('arap.currency');

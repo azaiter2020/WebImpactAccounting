@@ -15,6 +15,7 @@ describe('cash transfer form', () => {
     expect(transferProblem(filled({ toAccountId: 'till' }), accounts, 'USD')).toBe('same');
     expect(transferProblem(filled({ toAccountId: 'eur' }), accounts, 'USD')).toBe('currency');
     expect(transferProblem(filled({ transferNumber: '  ' }), accounts, 'USD')).toBe('number');
+    expect(transferProblem(filled({ transferNumber: '' }), accounts, 'USD', true)).toBeNull();
     expect(transferProblem(filled({ transferDate: '' }), accounts, 'USD')).toBe('date');
     for (const amount of ['', '0', '-5', '1.23456', 'ten']) expect(transferProblem(filled({ amount }), accounts, 'USD')).toBe('amount');
     expect(transferProblem(filled(), accounts, 'USD')).toBeNull();

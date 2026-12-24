@@ -88,7 +88,10 @@ export function RequisitionsScreen() {
     await open(id);
   }
 
-  const problem = form ? requisitionFormProblem(form, locale) : null;
+  // The requisition series, read again after each save so the next number shown is current.
+  const reqSeries = useSeries(token, entityId, 'PURCHASE_REQUISITION', may.create, formKey);
+  const reqNumbered = !editing && reqSeries !== null;
+  const problem = form ? requisitionFormProblem(form, locale, reqNumbered) : null;
   const edit = (change: Partial<RequisitionForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   const editLine = (index: number, change: Partial<RequisitionLineForm>) =>
     setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) } : f));
@@ -205,7 +208,9 @@ export function RequisitionsScreen() {
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="preq-number">{tr('preq.number')}</label>
-                <input id="preq-number" required maxLength={100} value={form.requisitionNumber} onChange={(e) => edit({ requisitionNumber: e.target.value })} />
+                <input id="preq-number" required={!reqNumbered} maxLength={100} value={form.requisitionNumber} onChange={(e) => edit({ requisitionNumber: e.target.value })}
+                  placeholder={reqNumbered && reqSeries ? reqSeries.next : undefined} aria-describedby={reqNumbered ? "preq-number-hint" : undefined} />
+                {reqNumbered && reqSeries && <span className="muted" id="preq-number-hint">{tr("dseries.leaveEmpty", { next: reqSeries.next })}</span>}
               </div>
               <div className="field">
                 <label htmlFor="preq-date">{tr('preq.date')}</label>

@@ -25,6 +25,7 @@ describe('requisition form', () => {
   it('names what stops saving', () => {
     const form = { ...newRequisitionForm('2026-12-10', 'USD'), requisitionNumber: 'PR-1' };
     expect(requisitionFormProblem({ ...form, requisitionNumber: ' ' })).toBe('Give the requisition number.');
+    expect(requisitionFormProblem({ ...form, requisitionNumber: '' }, 'en', true)).toBe('Line 1: choose the item.');
     expect(requisitionFormProblem({ ...form, neededBy: '2026-12-01' })).toMatch(/must not be before/);
     expect(requisitionFormProblem(form)).toBe('Line 1: choose the item.');
     const line = { itemId: 'i1', warehouseId: '', quantity: '0', estimatedPrice: '' };

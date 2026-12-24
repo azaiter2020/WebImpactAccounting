@@ -17,6 +17,7 @@ describe('document numbering', () => {
     expect(['SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER'].map((t) => blankSeries(t as 'SALES_ORDER').prefix)).toEqual(['Q-', 'SO-', 'PO-']);
     expect([blankSeries('AR_RECEIPT').prefix, blankSeries('AP_PAYMENT').prefix]).toEqual(['RV-', 'PV-']);
     expect(blankSeries('STOCK_MOVEMENT').prefix).toBe('SM-');
+    expect([blankSeries('PURCHASE_REQUISITION').prefix, blankSeries('CASH_TRANSFER').prefix]).toEqual(['PR-', 'TR-']);
   });
 
   it('sends numbers as numbers, and finds no series when the list fails', async () => {

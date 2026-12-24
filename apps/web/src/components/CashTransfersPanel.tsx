@@ -16,6 +16,7 @@ import {
 } from '../lib/cash-transfers';
 import { today } from '../lib/reconciliation';
 import { listEntities } from '../lib/session';
+import { useSeries } from './useSeries';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `xfer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -33,6 +34,8 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
   const [form, setForm] = useState<TransferForm | null>(null);
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
+  // The transfer series, read again after each transfer so the next number shown is current.
+  const series = useSeries(token, entityId, 'CASH_TRANSFER', canTransfer, key);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const load = useCallback(async () => {
@@ -59,12 +62,12 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form) return;
-    const problem = transferProblem(form, active, baseCurrency);
+    const problem = transferProblem(form, active, baseCurrency, series !== null);
     if (problem) { setMessage({ text: t(`xfer.problem.${problem}`), ok: false }); return; }
     setBusy(true);
     try {
-      await createTransfer(token, entityId, transferRequest(form, active, baseCurrency, key));
-      setMessage({ text: t('xfer.done', { number: form.transferNumber.trim() }), ok: true });
+      const made = await createTransfer(token, entityId, transferRequest(form, active, baseCurrency, key));
+      setMessage({ text: t('xfer.done', { number: made.number || form.transferNumber.trim() }), ok: true });
       setForm(null);
       setKey(newKey());
       await load();
@@ -110,7 +113,9 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
               {targets.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
             </select>
           </div>
-          <div className="field"><label htmlFor="xfer-number">{t('xfer.number')}</label><input id="xfer-number" maxLength={100} value={form.transferNumber} onChange={(e) => edit({ transferNumber: e.target.value })} /></div>
+          <div className="field"><label htmlFor="xfer-number">{t('xfer.number')}</label><input id="xfer-number" maxLength={100} value={form.transferNumber} onChange={(e) => edit({ transferNumber: e.target.value })}
+            placeholder={series?.next} aria-describedby={series ? "xfer-number-hint" : undefined} />
+            {series && <span className="muted" id="xfer-number-hint">{t("dseries.leaveEmpty", { next: series.next })}</span>}</div>
           <div className="field"><label htmlFor="xfer-date">{t('xfer.date')}</label><input id="xfer-date" type="date" value={form.transferDate} onChange={(e) => edit({ transferDate: e.target.value })} /></div>
           <div className="field">
             <label htmlFor="xfer-amount">{currency ? t('xfer.amountIn', { currency }) : t('xfer.amount')}</label>
