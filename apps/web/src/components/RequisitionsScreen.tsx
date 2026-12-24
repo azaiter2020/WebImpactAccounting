@@ -12,6 +12,7 @@ import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { can } from '../lib/access';
 import { useSeries } from './useSeries';
+import { requisitionPrintHref } from '../lib/requisition-print';
 import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import { listParties, type Party } from '../lib/ar-ap';
@@ -407,6 +408,7 @@ export function RequisitionsScreen() {
 
             {actions && !deciding && !ordering && !form && (
               <div className="actions">
+                <Link className="button secondary" href={requisitionPrintHref(selected.id)}>{tr('rqprint.open')}</Link>
                 {actions.decide && <button className="button" type="button" disabled={busy} onClick={() => setDeciding({ move: 'approve', note: '', tried: false })}>{tr('preq.approve')}</button>}
                 {actions.decide && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'reject', note: '', tried: false })}>{tr('preq.reject')}</button>}
                 {actions.order && (
