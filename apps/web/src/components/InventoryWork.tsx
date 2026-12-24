@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowRightLeft, Download, Plus, ScrollText } from 'lucide-react';
+import Link from 'next/link';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount, sumAmounts } from '../lib/amounts';
@@ -10,6 +11,7 @@ import {
   type StockValuation, type StockValuationItem,
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
+import { movementPrintHref } from '../lib/movement-print';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
@@ -322,7 +324,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               <tr>
                 <th>{t('stk.mv.date')}</th><th>{t('stk.mv.number')}</th><th>{t('stk.mv.type')}</th><th>{t('stk.mv.item')}</th>
                 <th>{t('stk.mv.colWhere')}</th><th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.unitCost')}</th>
-                <th className="number">{t('stk.mv.colValue')}</th><th>{t('stk.mv.colJournal')}</th>
+                <th className="number">{t('stk.mv.colValue')}</th><th>{t('stk.mv.colJournal')}</th><th><span className="visually-hidden">{t('mvprint.print')}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -336,6 +338,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
                   <td className="number">{formatAmount(m.unit_cost)}</td>
                   <td className="number">{formatAmount(m.value_change)}</td>
                   <td className="nowrap">{m.journal_number ?? '—'}</td>
+                  <td><Link href={movementPrintHref(m.id)} aria-label={t('mvprint.printOne', { number: m.movement_number })}>{t('mvprint.print')}</Link></td>
                 </tr>
               ))}
             </tbody>

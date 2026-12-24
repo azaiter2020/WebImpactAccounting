@@ -10,6 +10,7 @@ import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/do
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 
 /**
  * Stock movements at moving weighted average cost, the accounts they post to,
@@ -687,6 +688,44 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         [request.params.entityId, query.itemId ?? null, query.limit]
       )).rows;
       return { movements: rows };
+    }
+  );
+
+  // One movement, for its printed voucher (goods issue, receipt, transfer note): item, warehouses and who recorded it.
+  fastify.get<{ Params: { entityId: string; id: string } }>(
+    '/entities/:entityId/inventory-movements/:id',
+    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    async (request, reply) => {
+      const { id } = parseRequest(z.object({ id: z.guid() }), { id: request.params.id }, 'params');
+      const m = (await fastify.pg.query(
+        `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, m.movement_type, m.status,
+                i.id AS item_id, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar, u.code AS uom,
+                fw.code AS from_code, fw.name AS from_name, fw.name_ar AS from_name_ar, tw.code AS to_code, tw.name AS to_name, tw.name_ar AS to_name_ar,
+                m.quantity::text AS quantity, m.unit_cost::text AS unit_cost, m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
+                j.journal_number, COALESCE(po.order_number, so.order_number) AS order_number, m.created_at, ${personNameSql('m.created_by')} AS created_by_name
+         FROM inventory_movement m
+         JOIN item i ON i.id = m.item_id
+         LEFT JOIN uom u ON u.id = i.base_uom_id
+         LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
+         LEFT JOIN purchase_order po ON po.id = pl.order_id
+         LEFT JOIN sales_order_line sl ON m.reference_type = 'sales_order_line' AND sl.id = m.reference_id
+         LEFT JOIN sales_order so ON so.id = sl.order_id
+         LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
+         LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
+         LEFT JOIN journal_header j ON j.id = m.journal_id
+         WHERE m.legal_entity_id = $1 AND m.id = $2`,
+        [request.params.entityId, id]
+      )).rows[0];
+      if (!m) return reply.code(404).send(refusal('inventory_movement_not_found', 'Stock movement not found'));
+      const place = (code: string | null, name: string | null, nameAr: string | null) => (code ? { code, name, nameAr: nameAr ?? null } : null);
+      return {
+        id: m.id, number: m.movement_number, date: m.movement_date, type: m.movement_type, status: m.status,
+        item: { id: m.item_id, code: m.item_code, name: m.item_name, nameAr: m.item_name_ar ?? null, uom: m.uom ?? null },
+        from: place(m.from_code, m.from_name, m.from_name_ar), to: place(m.to_code, m.to_name, m.to_name_ar),
+        quantity: m.quantity, unitCost: m.unit_cost, quantityChange: m.quantity_change, valueChange: m.value_change,
+        journalNumber: m.journal_number ?? null, orderNumber: m.order_number ?? null,
+        createdByName: m.created_by_name ?? null, createdAt: new Date(m.created_at).toISOString(),
+      };
     }
   );
 

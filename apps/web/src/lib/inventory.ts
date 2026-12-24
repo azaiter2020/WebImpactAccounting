@@ -182,6 +182,19 @@ async function send<T>(fetcher: Fetch, url: string, method: string, token: strin
   return response.json();
 }
 
+/** One stock movement as GET inventory-movements/:id gives it, for its printed voucher. */
+export type MovementDetail = {
+  id: string; number: string; date: string; type: string; status: string;
+  item: { id: string; code: string; name: string; nameAr: string | null; uom: string | null };
+  from: { code: string; name: string; nameAr: string | null } | null;
+  to: { code: string; name: string; nameAr: string | null } | null;
+  quantity: string; unitCost: string; quantityChange: string; valueChange: string;
+  journalNumber: string | null; orderNumber: string | null; createdByName: string | null; createdAt: string;
+};
+
+export const getMovement = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>
+  read<MovementDetail>(fetcher, `${base(entityId)}/inventory-movements/${encodeURIComponent(id)}`, token, 'Unable to load the stock movement');
+
 async function read<T>(fetcher: Fetch, url: string, token: string | null, fallback: string): Promise<T> {
   const response = await fetcher(url, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, fallback);

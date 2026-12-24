@@ -136,6 +136,18 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(res.body).toMatchObject({ journal_id: null, quantity_change: '0.000000', value_change: '0.0000' });
     expect(await stock(main)).toEqual({ quantity: '20.000000', value: '240.0000', average: '12.0000' });
     expect(await stock(branch)).toEqual({ quantity: '3.000000', value: '36.0000', average: '12.0000' });
+
+    // One movement, for its printed transfer note.
+    const one = await call(app, 'GET', `/entities/${T.entityId}/inventory-movements/${res.body.id}`, { token });
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(one.body).toMatchObject({
+      id: res.body.id, type: 'TRANSFER', date: '2026-12-04', quantity: '3.000000', valueChange: '0.0000', journalNumber: null,
+      item: { id: itemId, code: 'BOLT', name: 'Bolt', uom: 'EA' }, from: { code: 'MAIN', name: 'MAIN' }, to: { code: 'BRANCH', name: 'BRANCH' },
+      createdByName: expect.any(String),
+    });
+    const missing = await call(app, 'GET', `/entities/${T.entityId}/inventory-movements/${randomUUID()}`, { token });
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe('inventory_movement_not_found');
   });
 
   it('books a count shortfall to the adjustment account', async () => {
