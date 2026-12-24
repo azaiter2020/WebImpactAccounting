@@ -10,6 +10,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { salesOrderInvoiced } from '../ar-ap-cash/sales-order-invoicing.js';
 import { orderEmailState } from './order-email.js';
 
@@ -45,7 +46,8 @@ export const OrderLineSchema = z.object({
   discountAmount: amount('nonnegative').default('0'),
 });
 const orderFields = {
-  orderNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's series (an error without one); on a change, the number stays. */
+  orderNumber: z.string().trim().max(100).default(''),
   orderDate: dateSchema,
   /** When the goods are expected (promised to the customer, or from the supplier); optional. */
   deliveryDate: dateSchema.nullable().optional(),
@@ -58,8 +60,8 @@ const PurchaseOrderSchema = z.object({ supplierId: z.string().uuid(), ...orderFi
 
 type Kind = 'sales' | 'purchase';
 const KIND = {
-  sales: { table: 'sales_order', lineTable: 'sales_order_line', party: 'customer', partyColumn: 'customer_id', path: 'sales-orders', create: 'sales.order.create', read: 'sales.order.read', hasDiscount: true },
-  purchase: { table: 'purchase_order', lineTable: 'purchase_order_line', party: 'supplier', partyColumn: 'supplier_id', path: 'purchase-orders', create: 'purchase.order.create', read: 'purchase.order.read', hasDiscount: false },
+  sales: { series: 'SALES_ORDER', table: 'sales_order', lineTable: 'sales_order_line', party: 'customer', partyColumn: 'customer_id', path: 'sales-orders', create: 'sales.order.create', read: 'sales.order.read', hasDiscount: true },
+  purchase: { series: 'PURCHASE_ORDER', table: 'purchase_order', lineTable: 'purchase_order_line', party: 'supplier', partyColumn: 'supplier_id', path: 'purchase-orders', create: 'purchase.order.create', read: 'purchase.order.read', hasDiscount: false },
 } as const;
 
 const Params = z.object({ entityId: z.string().uuid() });
@@ -191,14 +193,14 @@ export async function orderRoutes(fastify: FastifyInstance) {
                 : refusal('order_delivered_fixed', `Goods were delivered on order ${order.order_number}: it can no longer change`, { number: order.order_number }) };
           }
           await client.query(
-            `UPDATE ${k.table} SET ${k.partyColumn} = $2, order_number = $3, order_date = $4, currency = $5,
+            `UPDATE ${k.table} SET ${k.partyColumn} = $2, order_number = COALESCE(NULLIF($3, ''), order_number), order_date = $4, currency = $5,
                subtotal = $6, tax_amount = $7, total_amount = $8, delivery_date = $9, updated_at = now() WHERE id = $1`,
             [orderId, checked.partyId, body.orderNumber, body.orderDate, body.currency,
               Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.deliveryDate ?? null]
           );
           await client.query(`DELETE FROM ${k.lineTable} WHERE order_id = $1`, [orderId]);
           await insertLines(client, orderId, body, checked.lineAmounts);
-          return { status: 200, body: { id: orderId, order_number: body.orderNumber, status: order.status } };
+          return { status: 200, body: { id: orderId, order_number: body.orderNumber || order.order_number, status: order.status } };
         });
         return reply.code(outcome.status).send(outcome.body);
       } catch (error) {
@@ -224,12 +226,14 @@ export async function orderRoutes(fastify: FastifyInstance) {
           const existing = await client.query(`SELECT id, order_number, status FROM ${k.table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
             [entityId, body.idempotencyKey]);
           if (existing.rows.length > 0) return existing.rows[0];
+          const number = body.orderNumber || await takeSeriesNumber(client, entityId, k.series);
+          if (!number) throw new Refusal(400, refusal('order_number_needed', 'Give the order a number: the company has no numbering series for it'));
           const header = await client.query(
             `INSERT INTO ${k.table} (tenant_id, legal_entity_id, ${k.partyColumn}, order_number, order_date,
                currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by, delivery_date)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11,$12)
              RETURNING id, order_number, status`,
-            [tenantId, entityId, partyId, body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal),
+            [tenantId, entityId, partyId, number, body.orderDate, body.currency, Money.toString(subtotal),
               Money.toString(taxAmount), Money.toString(total), body.idempotencyKey, request.tenantContext!.userId, body.deliveryDate ?? null]
           );
           await insertLines(client, header.rows[0].id, body, lineAmounts);
@@ -237,6 +241,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
         });
         return reply.code(201).send(order);
       } catch (error) {
+        if (error instanceof Refusal) return reply.code(error.status).send(error.body);
         const taken = numberTaken(error, body.orderNumber);
         if (taken) return reply.code(409).send(taken);
         throw error;

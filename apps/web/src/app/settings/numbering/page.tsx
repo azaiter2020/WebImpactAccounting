@@ -13,7 +13,7 @@ import {
 } from '../../../lib/document-series';
 
 /**
- * Settings › Document numbering: the series customer invoices and credit notes take their numbers from
+ * Settings › Document numbering: the series customer invoices, credit notes, quotations and orders take their numbers from
  * when they are saved without one.
  */
 export default function NumberingPage() {

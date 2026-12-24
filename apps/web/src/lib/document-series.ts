@@ -1,18 +1,19 @@
 /**
- * Numbering series for customer invoices and credit notes (API: document-series): a prefix, the next
+ * Numbering series for customer invoices, credit notes, quotations and orders (API: document-series): a prefix, the next
  * number and its digits. A document saved without a number takes the next free one; numbers already
  * used are skipped, and a number typed in is kept without moving the series.
  */
 import { readApiError } from './api-error';
 
 type Fetch = typeof fetch;
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 export type Series = { type: SeriesType; prefix: string; nextNumber: number; digits: number; next: string };
 export type SeriesForm = { prefix: string; nextNumber: string; digits: string };
 export type SeriesProblem = 'prefix' | 'next' | 'digits';
 
-export const blankSeries = (type: SeriesType): SeriesForm => ({ prefix: type === 'AR_INVOICE' ? 'INV-' : 'CN-', nextNumber: '1', digits: '6' });
+const PREFIX: Record<SeriesType, string> = { AR_INVOICE: 'INV-', AR_CREDIT_NOTE: 'CN-', SALES_QUOTATION: 'Q-', SALES_ORDER: 'SO-', PURCHASE_ORDER: 'PO-' };
+export const blankSeries = (type: SeriesType): SeriesForm => ({ prefix: PREFIX[type], nextNumber: '1', digits: '6' });
 export const seriesForm = (s: Series): SeriesForm => ({ prefix: s.prefix, nextNumber: String(s.nextNumber), digits: String(s.digits) });
 
 /** A number as the series writes it. */

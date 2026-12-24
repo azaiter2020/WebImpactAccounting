@@ -18,6 +18,7 @@ describe('quotations', () => {
   it('asks for a number, dates in order, then what an order needs', () => {
     expect(quotationFormProblem(filled())).toBeNull();
     expect(quotationFormProblem({ ...filled(), orderNumber: ' ' })).toMatch(/number/);
+    expect(quotationFormProblem({ ...filled(), orderNumber: '' }, 'en', true)).toBeNull();
     expect(quotationFormProblem({ ...filled(), validUntil: '' })).toMatch(/valid/i);
     expect(quotationFormProblem({ ...filled(), validUntil: '2026-12-09' })).toMatch(/valid/i);
     expect(quotationFormProblem({ ...filled(), partyId: '' })).toBeTruthy();

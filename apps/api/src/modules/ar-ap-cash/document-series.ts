@@ -1,5 +1,6 @@
 /**
- * Numbering series for customer invoices and credit notes (migration 20261225130000): a prefix, the
+ * Numbering series for customer invoices, credit notes, sales quotations, sales orders and purchase orders
+ * (migrations 20261225130000, 20261225150000): a prefix, the
  * next number and its digits. A document saved without a number takes the next free one of its series,
  * inside the transaction that saves it: the series row is locked, numbers already used are skipped, and
  * the series moves past the one given. A draft deleted later leaves its number unused. Numbers typed in
@@ -12,11 +13,14 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 const USED: Record<SeriesType, { table: string; column: string }> = {
   AR_INVOICE: { table: 'ar_invoice', column: 'invoice_number' },
   AR_CREDIT_NOTE: { table: 'ar_credit_note', column: 'credit_number' },
+  SALES_QUOTATION: { table: 'sales_quotation', column: 'quotation_number' },
+  SALES_ORDER: { table: 'sales_order', column: 'order_number' },
+  PURCHASE_ORDER: { table: 'purchase_order', column: 'order_number' },
 };
 /** How far past numbers already used a series looks before giving up. */
 const MAX_SKIP = 1000;
@@ -65,7 +69,8 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
   };
 
   fastify.get('/entities/:entityId/document-series',
-    { preHandler: [requireEntityContext, requireAnyPermission('ar.series.manage', 'ar.invoice.create', 'ar.invoice.read')] },
+    { preHandler: [requireEntityContext, requireAnyPermission('ar.series.manage', 'ar.invoice.create', 'ar.invoice.read',
+      'sales.quotation.create', 'sales.quotation.read', 'sales.order.create', 'sales.order.read', 'purchase.order.create', 'purchase.order.read')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(

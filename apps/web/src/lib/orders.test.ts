@@ -34,6 +34,8 @@ describe('order form problems', () => {
   it('asks for the party, number, item and a positive quantity', () => {
     expect(orderFormProblem(filled({ partyId: '' }), 'ar')).toBe('Choose the customer.');
     expect(orderFormProblem(filled({ orderNumber: '  ' }), 'ap')).toBe('Give the order number.');
+    // A new order a series numbers may leave it empty.
+    expect(orderFormProblem(filled({ orderNumber: '' }), 'ar', 'en', true)).toBeNull();
     expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, itemId: '' }] }), 'ar')).toBe('Line 1: choose the item.');
     expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, quantity: '0' }] }), 'ar')).toMatch(/^Line 1: the quantity/);
   });

@@ -71,6 +71,10 @@ describe('ordering a requisition', () => {
     const priced = { ...plan, lines: [plan.lines[0]!, { line: 2, unitPrice: '3', taxAmount: '1.5' }] };
     expect(orderPlanProblem(priced)).toBeNull();
     expect(orderPlanProblem({ ...priced, supplierId: '' })).toBe('Choose the supplier.');
+    // With a purchase order series the number starts empty and may stay so.
+    expect(orderPlan(detail, '2026-12-12', true).orderNumber).toBe('');
+    expect(orderPlanProblem({ ...priced, orderNumber: '' })).toBe('Give the order number.');
+    expect(orderPlanProblem({ ...priced, orderNumber: '' }, 'en', true)).toBeNull();
     expect(orderPlanTotal(detail, priced)).toBe(BigInt(1180000));
     expect(orderPlanRequest(priced, 'k')).toEqual({ supplierId: 's1', orderNumber: 'PO-7', orderDate: '2026-12-12', currency: 'USD', idempotencyKey: 'k',
       prices: [{ line: 1, unitPrice: '2.5', taxAmount: '0' }, { line: 2, unitPrice: '3', taxAmount: '1.5' }] });

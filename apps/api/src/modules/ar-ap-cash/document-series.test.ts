@@ -12,7 +12,7 @@ describe('series numbers', () => {
   });
 });
 
-describe.skipIf(!integrationEnabled)('numbering series for customer invoices and credit notes', () => {
+describe.skipIf(!integrationEnabled)('numbering series', () => {
   let app: FastifyInstance;
   let data: TestData;
   let T: TestTenant;
@@ -103,5 +103,48 @@ describe.skipIf(!integrationEnabled)('numbering series for customer invoices and
     // Without a series, an empty number is asked for again.
     expect((await call(app, 'DELETE', `/entities/${T.entityId}/document-series/AR_CREDIT_NOTE`, { token: approver })).status).toBe(204);
     expect((await credit()).body.code).toBe('credit_number_needed');
+  });
+  it('numbers quotations, sales orders and purchase orders, also those made from a quotation or a requisition', async () => {
+    const post = async (path: string, body: object) => (await call(app, 'POST', `/entities/${T.entityId}/${path}`, { token: preparer, body }));
+    const item = (await post('items', { code: 'DS-BOX', name: 'Box', baseUomCode: 'EA' })).body.id;
+    const warehouse = (await post('warehouses', { code: 'DS-MAIN', name: 'Main' })).body.id;
+    const lines = [{ itemId: item, warehouseId: warehouse, quantity: '1', unitPrice: '10' }];
+    const quote = (extra: object = {}) => post('sales-quotations', { customerId, quotationDate: '2026-12-10', validUntil: '2026-12-31', currency: 'USD',
+      idempotencyKey: randomUUID(), lines, ...extra });
+    const order = (path: string, party: object) => post(path, { ...party, orderDate: '2026-12-10', currency: 'USD', idempotencyKey: randomUUID(), lines });
+
+    expect((await quote()).body.code).toBe('quotation_number_needed');
+    expect((await order('sales-orders', { customerId })).body.code).toBe('order_number_needed');
+    expect((await order('purchase-orders', { supplierId })).body.code).toBe('order_number_needed');
+    await series('SALES_QUOTATION', { prefix: 'Q', nextNumber: 1, digits: 5 });
+    await series('SALES_ORDER', { prefix: 'SO-', nextNumber: 1, digits: 2 });
+    await series('PURCHASE_ORDER', { prefix: 'PO-', nextNumber: 1, digits: 1 });
+
+    const q = (await quote()).body;
+    expect(q.quotation_number).toBe('Q00001');
+    // A change with the number left empty keeps it.
+    const changed = await call(app, 'PUT', `/entities/${T.entityId}/sales-quotations/${q.id}`, {
+      token: preparer, body: { customerId, quotationDate: '2026-12-11', validUntil: '2026-12-31', currency: 'USD', lines },
+    });
+    expect(changed.body.quotation_number).toBe('Q00001');
+    const accepted = await post(`sales-quotations/${q.id}/accept`, { orderDate: '2026-12-12', idempotencyKey: randomUUID() });
+    expect(accepted.body.orderNumber).toBe('SO-01');
+    const so = (await order('sales-orders', { customerId })).body;
+    expect(so.order_number).toBe('SO-02');
+    const soChanged = await call(app, 'PUT', `/entities/${T.entityId}/sales-orders/${so.id}`, {
+      token: preparer, body: { customerId, orderDate: '2026-12-13', currency: 'USD', lines },
+    });
+    expect(soChanged.body.order_number).toBe('SO-02');
+    expect((await order('purchase-orders', { supplierId })).body.order_number).toBe('PO-1');
+
+    // A purchase order made from an approved requisition (approved by someone else).
+    const req = (await post('purchase-requisitions', { requisitionNumber: 'DS-R1', requestDate: '2026-12-10', currency: 'USD',
+      idempotencyKey: randomUUID(), lines: [{ itemId: item, warehouseId: warehouse, quantity: '1', estimatedPrice: '5' }] })).body;
+    expect((await post(`purchase-requisitions/${req.id}/submit`, {})).status).toBe(200);
+    expect((await call(app, 'POST', `/entities/${T.entityId}/purchase-requisitions/${req.id}/approve`, { token: approver, body: {} })).status).toBe(200);
+    const ordered = await post(`purchase-requisitions/${req.id}/order`, { supplierId, orderDate: '2026-12-14', currency: 'USD', idempotencyKey: randomUUID() });
+    expect(ordered.body.orderNumber).toBe('PO-2');
+    const listed = (await call(app, 'GET', `/entities/${T.entityId}/document-series`, { token: clerk })).body.series.map((x: { next: string }) => x.next);
+    expect(listed).toEqual(expect.arrayContaining(['Q00002', 'SO-03', 'PO-3']));
   });
 });

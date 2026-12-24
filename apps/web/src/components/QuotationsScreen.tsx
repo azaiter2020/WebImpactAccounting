@@ -7,6 +7,7 @@ import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
+import { useSeries } from './useSeries';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
 import { SessionNotice } from './SessionNotice';
@@ -80,7 +81,11 @@ export function QuotationsScreen() {
   }
 
   const reset = () => { setSubmitted(false); setError(''); setNotice(''); };
-  const problem = form ? quotationFormProblem(form, locale) : null;
+  // The quotation and sales order series, read again after each save so the next numbers shown are current.
+  const series = useSeries(token, entityId, 'SALES_QUOTATION', canCreate, formKey);
+  const orderSeries = useSeries(token, entityId, 'SALES_ORDER', canOrder, accepting?.key ?? formKey);
+  const numbered = !editing && series !== null;
+  const problem = form ? quotationFormProblem(form, locale, numbered) : null;
   const edit = (change: Partial<QuotationForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   // The customer's price list: lines start at its prices (a price arriving late fills lines still without one).
   const lookup = usePriceLookup(token, entityId, form ? { customerId: form.partyId, date: form.orderDate, currency: form.currency } : null, can(access, 'readPrices'));
@@ -157,7 +162,7 @@ export function QuotationsScreen() {
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || !accepting) return;
-    if (!accepting.orderNumber.trim() || !accepting.orderDate) { setAccepting({ ...accepting, tried: true }); return; }
+    if ((!accepting.orderNumber.trim() && !orderSeries) || !accepting.orderDate) { setAccepting({ ...accepting, tried: true }); return; }
     setBusy(true);
     setError('');
     setNotice('');
@@ -223,7 +228,9 @@ export function QuotationsScreen() {
               </div>
               <div className="field">
                 <label htmlFor="quo-number">{tr('quo.number')}</label>
-                <input id="quo-number" required maxLength={100} value={form.orderNumber} onChange={(e) => edit({ orderNumber: e.target.value })} />
+                <input id="quo-number" required={!numbered} maxLength={100} value={form.orderNumber} onChange={(e) => edit({ orderNumber: e.target.value })}
+                  placeholder={numbered && series ? series.next : undefined} aria-describedby={numbered ? 'quo-number-hint' : undefined} />
+                {numbered && series && <span className="muted" id="quo-number-hint">{tr('dseries.leaveEmpty', { next: series.next })}</span>}
               </div>
               <div className="field">
                 <label htmlFor="quo-date">{tr('quo.date')}</label>
@@ -305,13 +312,15 @@ export function QuotationsScreen() {
                 <p className="muted full-line">{tr('quo.acceptNote')}</p>
                 <div className="field">
                   <label htmlFor="quo-order-number">{tr('quo.orderNumber')}</label>
-                  <input id="quo-order-number" required maxLength={100} value={accepting.orderNumber} onChange={(e) => setAccepting({ ...accepting, orderNumber: e.target.value })} />
+                  <input id="quo-order-number" required={!orderSeries} maxLength={100} value={accepting.orderNumber} onChange={(e) => setAccepting({ ...accepting, orderNumber: e.target.value })}
+                    placeholder={orderSeries?.next} aria-describedby={orderSeries ? 'quo-order-number-hint' : undefined} />
+                  {orderSeries && <span className="muted" id="quo-order-number-hint">{tr('dseries.leaveEmpty', { next: orderSeries.next })}</span>}
                 </div>
                 <div className="field">
                   <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
                   <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
                 </div>
-                {accepting.tried && !accepting.orderNumber.trim() && <p className="error full-line">{tr('quo.problem.orderNumber')}</p>}
+                {accepting.tried && !accepting.orderNumber.trim() && !orderSeries && <p className="error full-line">{tr('quo.problem.orderNumber')}</p>}
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
                   <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>
@@ -333,7 +342,7 @@ export function QuotationsScreen() {
                   <>
                     {actions.accept && canOrder && (
                       <button className="button" type="button" disabled={busy} onClick={() => setAccepting({
-                        orderNumber: suggestedOrderNumber(selected.quotation_number), orderDate: localToday(new Date()) > selected.valid_until ? selected.valid_until : localToday(new Date()),
+                        orderNumber: orderSeries ? '' : suggestedOrderNumber(selected.quotation_number), orderDate: localToday(new Date()) > selected.valid_until ? selected.valid_until : localToday(new Date()),
                         key: newKey(), tried: false,
                       })}>{tr('quo.accept')}</button>
                     )}

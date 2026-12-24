@@ -7,7 +7,8 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
-import type { Refusal } from '../ar-ap-cash/document-posting.js';
+import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { OrderLineSchema, orderTotals, referenceProblem } from './orders.js';
 import { quotationEmail } from './quotation-email.js';
 
@@ -22,7 +23,8 @@ import { quotationEmail } from './quotation-email.js';
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const QuotationSchema = z.object({
   customerId: z.string().uuid(),
-  quotationNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's series (an error without one); on a change, the number stays. */
+  quotationNumber: z.string().trim().max(100).default(''),
   quotationDate: dateSchema,
   validUntil: dateSchema,
   currency: z.string().length(3).transform((c) => c.toUpperCase()),
@@ -32,7 +34,8 @@ const QuotationSchema = z.object({
 });
 const ChangeSchema = QuotationSchema.omit({ idempotencyKey: true });
 const AcceptSchema = z.object({
-  orderNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the sales order series. */
+  orderNumber: z.string().trim().max(100).default(''),
   orderDate: dateSchema,
   idempotencyKey: z.string().min(1).max(255),
 });
@@ -170,11 +173,13 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
         const existing = (await client.query('SELECT id, quotation_number, status FROM sales_quotation WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [entityId, body.idempotencyKey])).rows[0];
         if (existing) return existing;
+        const number = body.quotationNumber || await takeSeriesNumber(client, entityId, 'SALES_QUOTATION');
+        if (!number) throw new Refusal(400, refusal('quotation_number_needed', 'Give the quotation a number: the company has no numbering series for quotations'));
         const header = (await client.query(
           `INSERT INTO sales_quotation (tenant_id, legal_entity_id, customer_id, quotation_number, quotation_date, valid_until, currency,
              subtotal, tax_amount, total_amount, note, idempotency_key, created_by)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, quotation_number, status`,
-          [tenantId, entityId, body.customerId, body.quotationNumber, body.quotationDate, body.validUntil, body.currency,
+          [tenantId, entityId, body.customerId, number, body.quotationDate, body.validUntil, body.currency,
             Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.note || null, body.idempotencyKey, userId]
         )).rows[0];
         await insertLines(client, 'sales_quotation_line', header.id, tenantId, entityId, linesOf(body, checked.lineAmounts));
@@ -182,6 +187,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
       });
       return reply.code(201).send(created);
     } catch (error) {
+      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
       const taken = quotationNumberTaken(error, body.quotationNumber);
       if (taken) return reply.code(409).send(taken);
       throw error;
@@ -202,14 +208,14 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
         const open = await lockOpen(client, entityId, quotationId);
         if ('refused' in open) return open.refused;
         await client.query(
-          `UPDATE sales_quotation SET customer_id = $2, quotation_number = $3, quotation_date = $4, valid_until = $5, currency = $6,
+          `UPDATE sales_quotation SET customer_id = $2, quotation_number = COALESCE(NULLIF($3, ''), quotation_number), quotation_date = $4, valid_until = $5, currency = $6,
              subtotal = $7, tax_amount = $8, total_amount = $9, note = $10, updated_at = now() WHERE id = $1`,
           [quotationId, body.customerId, body.quotationNumber, body.quotationDate, body.validUntil, body.currency,
             Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.note || null]
         );
         await client.query('DELETE FROM sales_quotation_line WHERE quotation_id = $1', [quotationId]);
         await insertLines(client, 'sales_quotation_line', quotationId, tenantId, entityId, linesOf(body, checked.lineAmounts));
-        return { status: 200, body: { id: quotationId, quotation_number: body.quotationNumber, status: open.q.status } };
+        return { status: 200, body: { id: quotationId, quotation_number: body.quotationNumber || open.q.quotation_number, status: open.q.status } };
       });
       return reply.code(outcome.status).send(outcome.body);
     } catch (error) {
@@ -275,11 +281,13 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
           lines.map((l) => (l.warehouse_id ? { itemId: l.item_id, warehouseId: l.warehouse_id } : { itemId: l.item_id })));
         if (problem) return { status: problem.status, body: problem.body };
         await lockIdempotencyKey(client, 'sales_order', entityId, body.idempotencyKey);
+        const orderNumber = body.orderNumber || await takeSeriesNumber(client, entityId, 'SALES_ORDER');
+        if (!orderNumber) return { status: 400, body: refusal('order_number_needed', 'Give the order a number: the company has no numbering series for it') };
         const order = (await client.query(
           `INSERT INTO sales_order (tenant_id, legal_entity_id, customer_id, order_number, order_date, currency, subtotal, tax_amount, total_amount,
              status, idempotency_key, created_by)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11) RETURNING id, order_number`,
-          [tenantId, entityId, q.customer_id, body.orderNumber, body.orderDate, q.currency, q.subtotal, q.tax_amount, q.total_amount, body.idempotencyKey, userId]
+          [tenantId, entityId, q.customer_id, orderNumber, body.orderDate, q.currency, q.subtotal, q.tax_amount, q.total_amount, body.idempotencyKey, userId]
         )).rows[0];
         await insertLines(client, 'sales_order_line', order.id, tenantId, entityId, lines.map((l) => ({
           itemId: l.item_id, warehouseId: l.warehouse_id, quantity: l.quantity, unitPrice: l.unit_price, discountAmount: l.discount_amount,

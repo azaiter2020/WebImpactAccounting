@@ -87,13 +87,13 @@ export function quotationEditForm(q: QuotationDetail): QuotationForm {
 }
 
 /** What stops the quotation being saved, in the locale, or null. */
-export function quotationFormProblem(form: QuotationForm, locale: Locale = 'en'): string | null {
+export function quotationFormProblem(form: QuotationForm, locale: Locale = 'en', /** A new quotation the series numbers when left empty. */ numbered = false): string | null {
   const T = (key: MessageKey) => translate(locale, key);
-  if (!form.orderNumber.trim()) return T('quo.problem.number');
+  if (!form.orderNumber.trim() && !numbered) return T('quo.problem.number');
   if (!form.orderDate) return T('quo.problem.date');
   if (!form.validUntil) return T('quo.problem.validUntil');
   if (form.validUntil < form.orderDate) return T('err.quotation_valid_before_date');
-  return orderFormProblem(form, 'ar', locale);
+  return orderFormProblem(form, 'ar', locale, numbered);
 }
 
 /** The body of POST (with its key) or PUT (key null). */

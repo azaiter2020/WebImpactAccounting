@@ -7,6 +7,7 @@ import { EmptyState } from './EmptyState';
 import { OrderBookPanel } from './OrderBookPanel';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
+import { useSeries } from './useSeries';
 import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
 import { useLocale } from './LocaleProvider';
@@ -86,7 +87,10 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const problem = form ? orderFormProblem(form, kind, locale) : null;
+  // The order series, read again after each save so the next number shown is current.
+  const series = useSeries(token, entityId, kind === 'ar' ? 'SALES_ORDER' : 'PURCHASE_ORDER', canCreate, formKey);
+  const numbered = !editing && series !== null;
+  const problem = form ? orderFormProblem(form, kind, locale, numbered) : null;
   const totals = form ? orderFormTotals(form) : null;
   const edit = (change: Partial<OrderForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   // The customer's price list: lines start at its prices (a price arriving late fills lines still without one).
@@ -235,7 +239,9 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               </div>
               <div className="field">
                 <label htmlFor="ord-number">{tr('ord.number')}</label>
-                <input id="ord-number" required maxLength={100} value={form.orderNumber} onChange={(e) => edit({ orderNumber: e.target.value })} />
+                <input id="ord-number" required={!numbered} maxLength={100} value={form.orderNumber} onChange={(e) => edit({ orderNumber: e.target.value })}
+                  placeholder={numbered && series ? series.next : undefined} aria-describedby={numbered ? 'ord-number-hint' : undefined} />
+                {numbered && series && <span className="muted" id="ord-number-hint">{tr('dseries.leaveEmpty', { next: series.next })}</span>}
               </div>
               <div className="field">
                 <label htmlFor="ord-date">{tr('ord.date')}</label>

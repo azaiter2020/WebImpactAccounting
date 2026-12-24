@@ -239,10 +239,10 @@ export function orderFormTotals(form: OrderForm): OrderTotals {
 }
 
 /** What stops the order being saved, in the locale, or null. */
-export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = 'en'): string | null {
+export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = 'en', /** A new order the series numbers when left empty. */ numbered = false): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   if (!form.partyId) return T(`arap.${kind}.chooseParty`);
-  if (!form.orderNumber.trim()) return T('ord.problem.number');
+  if (!form.orderNumber.trim() && !numbered) return T('ord.problem.number');
   if (!form.orderDate) return T('ord.problem.date');
   if (form.deliveryDate && form.deliveryDate < form.orderDate) return T('err.order_delivery_before_order', { date: form.deliveryDate, orderDate: form.orderDate });
   if (!form.currency) return T('arap.currency');

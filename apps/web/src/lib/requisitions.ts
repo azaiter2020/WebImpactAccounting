@@ -180,10 +180,13 @@ export type OrderPlan = {
 /** The order number offered: the requisition's own, as PO-<number>. */
 export const suggestedPurchaseOrderNumber = (requisitionNumber: string) => `PO-${requisitionNumber.replace(/^(PR|REQ|PREQ)-/i, '')}`;
 
-/** The plan offered: the suggested supplier, the requisition's currency, each line at its estimate and no tax. */
-export function orderPlan(r: RequisitionDetail, today: string): OrderPlan {
+/**
+ * The plan offered: the suggested supplier, the requisition's currency, each line at its estimate and no tax.
+ * With a purchase order series the number starts empty (the series gives it); otherwise PO-<requisition>.
+ */
+export function orderPlan(r: RequisitionDetail, today: string, numbered = false): OrderPlan {
   return {
-    supplierId: r.suggested_supplier_id ?? '', orderNumber: suggestedPurchaseOrderNumber(r.requisition_number), orderDate: today, currency: r.currency.trim(),
+    supplierId: r.suggested_supplier_id ?? '', orderNumber: numbered ? '' : suggestedPurchaseOrderNumber(r.requisition_number), orderDate: today, currency: r.currency.trim(),
     lines: r.lines.map((l) => ({
       line: l.line_number,
       unitPrice: l.estimated_price === null ? '' : amountString(parseAmount(trim4(l.estimated_price)) ?? BigInt(0)),
@@ -193,10 +196,10 @@ export function orderPlan(r: RequisitionDetail, today: string): OrderPlan {
 }
 
 /** What stops the order being made, in the locale, or null. */
-export function orderPlanProblem(plan: OrderPlan, locale: Locale = 'en'): string | null {
+export function orderPlanProblem(plan: OrderPlan, locale: Locale = 'en', numbered = false): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   if (!plan.supplierId) return T('arap.ap.chooseParty');
-  if (!plan.orderNumber.trim()) return T('ord.problem.number');
+  if (!plan.orderNumber.trim() && !numbered) return T('ord.problem.number');
   if (!plan.orderDate) return T('ord.problem.date');
   for (const l of plan.lines) {
     if (!l.unitPrice.trim()) return T('err.requisition_price_missing', { line: l.line });

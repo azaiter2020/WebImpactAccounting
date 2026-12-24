@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -39,7 +40,8 @@ const ChangeSchema = RequisitionSchema.omit({ idempotencyKey: true });
 const DecisionSchema = z.object({ note: z.string().trim().max(2000).optional() });
 const OrderSchema = z.object({
   supplierId: z.string().uuid(),
-  orderNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the purchase order series. */
+  orderNumber: z.string().trim().max(100).default(''),
   orderDate: dateSchema,
   currency: z.string().length(3).transform((c) => c.toUpperCase()),
   /** Price and tax per requisition line (by line number); a line left out takes its estimate and no tax. */
@@ -266,11 +268,13 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         if (problem) return { status: problem.status, body: problem.body };
         const { lineAmounts, subtotal, taxAmount, total } = orderTotals(orderLines);
         await lockIdempotencyKey(client, 'purchase_order', entityId, body.idempotencyKey);
+        const orderNumber = body.orderNumber || await takeSeriesNumber(client, entityId, 'PURCHASE_ORDER');
+        if (!orderNumber) return { status: 400, body: refusal('order_number_needed', 'Give the order a number: the company has no numbering series for it') };
         const order = (await client.query(
           `INSERT INTO purchase_order (tenant_id, legal_entity_id, supplier_id, order_number, order_date, currency, subtotal, tax_amount, total_amount,
              status, idempotency_key, created_by)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11) RETURNING id, order_number`,
-          [tenantId, entityId, body.supplierId, body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
+          [tenantId, entityId, body.supplierId, orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
             Money.toString(total), body.idempotencyKey, userId]
         )).rows[0];
         for (const [index, line] of orderLines.entries()) {

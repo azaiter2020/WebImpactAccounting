@@ -11,6 +11,7 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { can } from '../lib/access';
+import { useSeries } from './useSeries';
 import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import { listParties, type Party } from '../lib/ar-ap';
@@ -146,7 +147,9 @@ export function RequisitionsScreen() {
     void move(selected, deciding.move, deciding.note);
   }
 
-  const planProblem = ordering ? orderPlanProblem(ordering.plan, locale) : null;
+  // The purchase order series, read again for each order made so the next number shown is current.
+  const series = useSeries(token, entityId, 'PURCHASE_ORDER', may.order, ordering?.key ?? null);
+  const planProblem = ordering ? orderPlanProblem(ordering.plan, locale, series !== null) : null;
   const editPlan = (change: Partial<OrderPlan>) => setOrdering((o) => (o ? { ...o, plan: { ...o.plan, ...change } } : o));
   const editPrice = (line: number, change: { unitPrice?: string; taxAmount?: string }) =>
     setOrdering((o) => (o ? { ...o, plan: { ...o.plan, lines: o.plan.lines.map((l) => (l.line === line ? { ...l, ...change } : l)) } } : o));
@@ -351,7 +354,9 @@ export function RequisitionsScreen() {
                 </div>
                 <div className="field">
                   <label htmlFor="preq-order-number">{tr('preq.orderNumber')}</label>
-                  <input id="preq-order-number" maxLength={100} value={ordering.plan.orderNumber} onChange={(e) => editPlan({ orderNumber: e.target.value })} />
+                  <input id="preq-order-number" maxLength={100} value={ordering.plan.orderNumber} onChange={(e) => editPlan({ orderNumber: e.target.value })}
+                    placeholder={series?.next} aria-describedby={series ? 'preq-order-number-hint' : undefined} />
+                  {series && <span className="muted" id="preq-order-number-hint">{tr('dseries.leaveEmpty', { next: series.next })}</span>}
                 </div>
                 <div className="field">
                   <label htmlFor="preq-order-date">{tr('preq.orderDate')}</label>
@@ -401,7 +406,7 @@ export function RequisitionsScreen() {
                 {actions.decide && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'reject', note: '', tried: false })}>{tr('preq.reject')}</button>}
                 {actions.order && (
                   <button className="button" type="button" disabled={busy}
-                    onClick={() => setOrdering({ plan: orderPlan(selected, localToday(new Date())), key: newKey(), tried: false })}>{tr('preq.orderAction')}</button>
+                    onClick={() => setOrdering({ plan: orderPlan(selected, localToday(new Date()), series !== null), key: newKey(), tried: false })}>{tr('preq.orderAction')}</button>
                 )}
                 {actions.submit && <button className="button" type="button" disabled={busy} onClick={() => void move(selected, 'submit')}>{tr('preq.submit')}</button>}
                 {actions.edit && <button className="button secondary" type="button" disabled={busy} onClick={() => begin(requisitionEditForm(selected), selected)}>{tr('preq.edit')}</button>}

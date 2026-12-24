@@ -14,6 +14,7 @@ describe('document numbering', () => {
     expect(seriesProblem({ ...f, digits: '13' })).toBe('digits');
     expect(seriesPreview({ ...f, digits: '' })).toBeNull();
     expect(blankSeries('AR_CREDIT_NOTE').prefix).toBe('CN-');
+    expect(['SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER'].map((t) => blankSeries(t as 'SALES_ORDER').prefix)).toEqual(['Q-', 'SO-', 'PO-']);
   });
 
   it('sends numbers as numbers, and finds no series when the list fails', async () => {
