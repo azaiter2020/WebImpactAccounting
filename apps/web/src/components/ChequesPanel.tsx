@@ -15,6 +15,7 @@ import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
+import { useSeries } from './useSeries';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `dep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -36,6 +37,8 @@ export function ChequesPanel() {
   const [accounts, setAccounts] = useState<CashAccount[]>([]);
   const [deposit, setDeposit] = useState<ChequeDeposit | null>(null);
   const [depositKey, setDepositKey] = useState(newKey);
+  // A deposit is a transfer: left without a number it takes the transfer series' next one.
+  const series = useSeries(token, entityId, 'CASH_TRANSFER', canDeposit, depositKey);
   const [depositTried, setDepositTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -78,7 +81,7 @@ export function ChequesPanel() {
   const picked = shown ? shown.cheques.filter((c) => chosen.includes(c.documentId)) : [];
   const holding = depositHolding(picked);
   const banks = holding ? accounts.filter((a) => a.id !== holding.accountId && a.currency === holding.currency) : [];
-  const depositIssue = deposit ? depositFormProblem(deposit, picked) : null;
+  const depositIssue = deposit ? depositFormProblem(deposit, picked, series !== null) : null;
   const toggle = (id: string) => setChosen((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
 
   async function makeDeposit(event: FormEvent<HTMLFormElement>) {
@@ -211,7 +214,9 @@ export function ChequesPanel() {
           </div>
           <div className="field">
             <label htmlFor="chq-dep-number">{t('chq.depositNumber')}</label>
-            <input id="chq-dep-number" maxLength={100} value={deposit.depositNumber} onChange={(e) => setDeposit({ ...deposit, depositNumber: e.target.value })} />
+            <input id="chq-dep-number" maxLength={100} value={deposit.depositNumber} onChange={(e) => setDeposit({ ...deposit, depositNumber: e.target.value })}
+            placeholder={series?.next} aria-describedby={series ? 'chq-dep-number-hint' : undefined} />
+            {series && <span className="muted" id={'chq-dep-number-hint'}>{t('dseries.leaveEmpty', { next: series.next })}</span>}
           </div>
           <div className="field">
             <label htmlFor="chq-dep-reference">{t('chq.depositReference')}</label>

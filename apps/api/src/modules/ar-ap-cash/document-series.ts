@@ -14,7 +14,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 const USED: Record<SeriesType, { table: string; column: string }> = {
   AR_INVOICE: { table: 'ar_invoice', column: 'invoice_number' },
@@ -28,6 +28,8 @@ const USED: Record<SeriesType, { table: string; column: string }> = {
   PURCHASE_REQUISITION: { table: 'purchase_requisition', column: 'requisition_number' },
   CASH_TRANSFER: { table: 'cash_transaction', column: 'transaction_number' },
   EMPLOYEE_CASH: { table: 'cash_transaction', column: 'transaction_number' },
+  REFUND: { table: 'cash_transaction', column: 'transaction_number' },
+  PAYMENT_RUN: { table: 'ap_payment_run', column: 'run_number' },
 };
 /** How far past numbers already used a series looks before giving up. */
 const MAX_SKIP = 1000;

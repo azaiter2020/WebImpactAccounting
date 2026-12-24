@@ -159,9 +159,9 @@ export function pickedTotals(form: RunForm, invoices: ProposedInvoice[]): { tota
 }
 
 /** What stops the run being saved, in words; null when it can be. */
-export function runFormProblem(form: RunForm, invoices: ProposedInvoice[] | null, locale: Locale = 'en'): string | null {
+export function runFormProblem(form: RunForm, invoices: ProposedInvoice[] | null, locale: Locale = 'en', /** The company numbers these left empty. */ numbered = false): string | null {
   const tr = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) => translate(locale, key, values);
-  if (!form.runNumber.trim()) return tr('prun.problem.number');
+  if (!form.runNumber.trim() && !numbered) return tr('prun.problem.number');
   if (!form.cashAccountId) return tr('prun.problem.account');
   if (!form.paymentDate) return tr('prun.problem.date');
   if (!invoices) return tr('prun.problem.list');

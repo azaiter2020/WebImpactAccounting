@@ -78,6 +78,7 @@ describe('cheque register', () => {
     expect(depositFormProblem(form, [c])).toBeNull();
     expect(depositFormProblem({ ...form, toAccountId: '' }, [c])).toBe('chq.depositNeedsAccount');
     expect(depositFormProblem({ ...form, depositNumber: ' ' }, [c])).toBe('chq.depositNeedsNumber');
+    expect(depositFormProblem({ ...form, depositNumber: ' ' }, [c], true)).toBeNull();
     expect(depositFormProblem({ ...form, date: '2027-01-14' }, [c])).toBe('chq.depositNotDue');
   });
 

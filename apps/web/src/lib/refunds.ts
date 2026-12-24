@@ -49,7 +49,7 @@ export async function createRefund(token: string, entityId: string, kind: Kind, 
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   if (!response.ok) throw await failure(response, 'Unable to record the refund');
-  return response.json() as Promise<{ id: string; refunded: string; realizedFx: string; journalId: string; exchangeRate: string }>;
+  return response.json() as Promise<{ id: string; number?: string; refunded: string; realizedFx: string; journalId: string; exchangeRate: string }>;
 }
 
 /** The cash and bank accounts a refund of `source` can go through: active, in its currency. */
@@ -66,10 +66,10 @@ export function newRefundForm(source: RefundSource, accounts: CashAccount[], tod
 }
 
 /** What stops the refund being sent, in the reader's language; checked before the API sees it. */
-export function refundProblem(form: RefundForm, source: RefundSource, accounts: CashAccount[], baseCurrency: string, locale: Locale = 'en'): string | null {
+export function refundProblem(form: RefundForm, source: RefundSource, accounts: CashAccount[], baseCurrency: string, locale: Locale = 'en', /** The company numbers these left empty. */ numbered = false): string | null {
   const T = (key: Parameters<typeof translate>[1], vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   if (!refundAccounts(source, accounts).some((a) => a.id === form.cashAccountId)) return T('refund.needAccount', { currency: source.currency });
-  if (!form.refundNumber.trim()) return T('refund.needNumber');
+  if (!form.refundNumber.trim() && !numbered) return T('refund.needNumber');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return T('refund.needDate');
   if (form.date < source.date) return T('err.refund_too_early', { number: source.number, date: source.date });
   const amount = parseAmount(form.amount);

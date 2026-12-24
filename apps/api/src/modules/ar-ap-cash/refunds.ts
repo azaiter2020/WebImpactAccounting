@@ -29,6 +29,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
 import { creditsOf } from './applications.js';
+import { takeSeriesNumber } from './document-series.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 
 type Kind = 'ar' | 'ap';
@@ -65,7 +66,8 @@ const RefundSchema = z.object({
   sourceType: z.enum(['SETTLEMENT', 'CREDIT_NOTE']),
   sourceId: z.string().uuid(),
   cashAccountId: z.string().uuid(),
-  refundNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's refund series. */
+  refundNumber: z.string().trim().max(100).default(''),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
   amount: decimal('positive'),
   exchangeRate: decimal('positive').optional(),
@@ -119,16 +121,17 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
       const body = parseRequest(RefundSchema, request.body);
       const amount = Money.toString(Money.round(body.amount));
       const settlement = body.sourceType === 'SETTLEMENT';
+      let number = body.refundNumber;
       try {
         const result = await fastify.pg.transaction(async (client) => {
           await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
           const done = (await client.query(
-            `SELECT t.id, t.journal_id, r.amount::text AS amount, r.realized_fx::text AS realized_fx
+            `SELECT t.id, t.journal_id, t.transaction_number, r.amount::text AS amount, r.realized_fx::text AS realized_fx
              FROM cash_transaction t JOIN party_refund r ON r.cash_transaction_id = t.id
              WHERE t.legal_entity_id = $1 AND t.idempotency_key = $2`,
             [entityId, body.idempotencyKey]
           )).rows[0];
-          if (done) return { status: 200, body: { id: done.id, refunded: done.amount, realizedFx: done.realized_fx, journalId: done.journal_id } };
+          if (done) return { status: 200, body: { id: done.id, number: done.transaction_number, refunded: done.amount, realizedFx: done.realized_fx, journalId: done.journal_id } };
 
           const credit = (await creditsOf(client, kind, entityId, { id: body.sourceId, type: body.sourceType }, true))[0];
           if (!credit) {
@@ -158,12 +161,14 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
           const fx = refundFx(kind, amount, rate.rate!, credit);
           const fxAccounts = Money.isZero(fx.realizedFx) ? null : await realizedFxAccounts(fastify, entityId);
 
+          number = body.refundNumber || await takeSeriesNumber(client, entityId, 'REFUND') || '';
+          if (!number) throw new Refusal(400, refusal('refund_number_needed', 'Give the refund a number: the company has no numbering series for refunds'));
           const created = (await client.query(
             `INSERT INTO cash_transaction (
                tenant_id, legal_entity_id, cash_account_id, transaction_number, transaction_date, transaction_type, direction, offset_account_id,
                amount, currency, exchange_rate, exchange_rate_id, description, reference, status, idempotency_key, created_by
              ) VALUES ($1,$2,$3,$4,$5,'REFUND',$6,$7,$8,$9,$10,$11,$12,$13,'POSTED',$14,$15) RETURNING id`,
-            [request.tenantContext!.tenantId, entityId, cash.id, body.refundNumber, body.date, s.direction, partyAccount,
+            [request.tenantContext!.tenantId, entityId, cash.id, number, body.date, s.direction, partyAccount,
               amount, credit.currency, rate.rate, rate.rateId, `Refund of ${credit.number}`, body.reference || null, body.idempotencyKey, request.tenantContext!.userId]
           )).rows[0];
           await client.query(
@@ -187,21 +192,21 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
           }
           const journal = await createPostedJournal(fastify, request, {
             entityId, accountingDate: body.date, transactionCurrency: credit.currency, exchangeRate: rate.rate!,
-            description: `Refund ${body.refundNumber} of ${credit.number}`,
+            description: `Refund ${number} of ${credit.number}`,
             idempotencyKey: `${s.path}-post:${created.id}`,
             source: s.source,
-            documentReference: { refundId: created.id, refundNumber: body.refundNumber, sourceType: body.sourceType, sourceId: credit.id, sourceNumber: credit.number },
+            documentReference: { refundId: created.id, refundNumber: number, sourceType: body.sourceType, sourceId: credit.id, sourceNumber: credit.number },
             lines,
           });
           await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, created.id]);
-          return { status: 201, body: { id: created.id, refunded: amount, realizedFx: fx.realizedFx, journalId: journal.id, exchangeRate: rate.rate } };
+          return { status: 201, body: { id: created.id, number, refunded: amount, realizedFx: fx.realizedFx, journalId: journal.id, exchangeRate: rate.rate } };
         });
         return reply.code(result.status).send(result.body);
       } catch (error) {
         if (error instanceof Refusal) return reply.code(error.status).send(error.body);
         const failure = error as { code?: string; constraint?: string };
         if (failure.code === '23505' && failure.constraint === 'cash_transaction_legal_entity_id_transaction_number_key') {
-          return reply.code(409).send(refusal('refund_number_used', `Number ${body.refundNumber} is already used by another cash movement`, { number: body.refundNumber }));
+          return reply.code(409).send(refusal('refund_number_used', `Number ${number} is already used by another cash movement`, { number }));
         }
         throw error;
       }

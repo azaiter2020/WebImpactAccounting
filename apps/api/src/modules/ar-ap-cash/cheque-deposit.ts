@@ -24,12 +24,14 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
+import { takeSeriesNumber } from './document-series.js';
 
 const Params = z.object({ entityId: z.string().uuid() });
 const DepositSchema = z.object({
   receiptIds: z.array(z.string().uuid()).min(1).max(200),
   toAccountId: z.string().uuid(),
-  depositNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's transfer series (a deposit is a transfer). */
+  depositNumber: z.string().trim().max(100).default(''),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
   reference: z.string().trim().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),
@@ -62,14 +64,15 @@ export async function chequeDepositRoutes(fastify: FastifyInstance) {
       const { entityId } = parseRequest(Params, request.params, 'params');
       const body = parseRequest(DepositSchema, request.body);
       const ids = [...new Set(body.receiptIds)];
+      let number = body.depositNumber;
       try {
         const result = await fastify.pg.transaction(async (client) => {
           await lockIdempotencyKey(client, 'cash_transaction', entityId, body.idempotencyKey);
           const done = (await client.query(
-            `SELECT id, journal_id, amount::text AS amount, TRIM(currency) AS currency FROM cash_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2`,
+            `SELECT id, journal_id, transaction_number, amount::text AS amount, TRIM(currency) AS currency FROM cash_transaction WHERE legal_entity_id = $1 AND idempotency_key = $2`,
             [entityId, body.idempotencyKey]
           )).rows[0];
-          if (done) return { status: 200, body: { id: done.id, journalId: done.journal_id, amount: done.amount, currency: done.currency, count: ids.length } };
+          if (done) return { status: 200, body: { id: done.id, number: done.transaction_number, journalId: done.journal_id, amount: done.amount, currency: done.currency, count: ids.length } };
 
           const rows = (await client.query(
             `SELECT d.id, d.receipt_number, d.receipt_date::text AS date, COALESCE(d.cheque_due_date, d.receipt_date)::text AS due_date,
@@ -111,20 +114,22 @@ export async function chequeDepositRoutes(fastify: FastifyInstance) {
           const func = Money.toString(Money.sum(rows.map((r) => r.func)));
           const rate = new D(func).div(amount).toFixed(8);
           const numbers = rows.map((r) => r.cheque_number).join(', ');
+          number = body.depositNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER') || '';
+          if (!number) throw new Refusal(400, refusal('transfer_number_needed', 'Give the deposit a number: the company has no numbering series for transfers'));
           const created = (await client.query(
             `INSERT INTO cash_transaction (
                tenant_id, legal_entity_id, cash_account_id, counter_cash_account_id, transaction_number, transaction_date, transaction_type,
                amount, currency, exchange_rate, description, reference, status, idempotency_key, created_by
              ) VALUES ($1,$2,$3,$4,$5,$6,'TRANSFER',$7,$8,$9,$10,$11,'POSTED',$12,$13) RETURNING id`,
-            [request.tenantContext!.tenantId, entityId, from.id, to.id, body.depositNumber, body.date, amount, currency, rate,
+            [request.tenantContext!.tenantId, entityId, from.id, to.id, number, body.date, amount, currency, rate,
               `Cheques deposited: ${numbers}`.slice(0, 1000), body.reference || null, body.idempotencyKey, request.tenantContext!.userId]
           )).rows[0];
           const journal = await createPostedJournal(fastify, request, {
             entityId, accountingDate: body.date, transactionCurrency: currency, exchangeRate: rate,
-            description: `Deposit ${body.depositNumber}: ${rows.length} cheque(s) from ${from.code} to ${to.code}`,
+            description: `Deposit ${number}: ${rows.length} cheque(s) from ${from.code} to ${to.code}`,
             idempotencyKey: `cash-transfer-post:${created.id}`,
             source: 'CASH_TRANSFER',
-            documentReference: { cashTransferId: created.id, transferNumber: body.depositNumber, receiptIds: rows.map((r) => r.id) },
+            documentReference: { cashTransferId: created.id, transferNumber: number, receiptIds: rows.map((r) => r.id) },
             lines: [
               { accountId: to.gl_account_id, side: 'debit', txn: amount, func },
               { accountId: from.gl_account_id, side: 'credit', txn: amount, func },
@@ -132,14 +137,14 @@ export async function chequeDepositRoutes(fastify: FastifyInstance) {
           });
           await client.query('UPDATE cash_transaction SET journal_id = $1 WHERE id = $2', [journal.id, created.id]);
           await client.query('UPDATE ar_receipt SET deposit_transaction_id = $1 WHERE id = ANY($2::uuid[])', [created.id, rows.map((r) => r.id)]);
-          return { status: 201, body: { id: created.id, journalId: journal.id, amount, currency, count: rows.length } };
+          return { status: 201, body: { id: created.id, number, journalId: journal.id, amount, currency, count: rows.length } };
         });
         return reply.code(result.status).send(result.body);
       } catch (error) {
         if (error instanceof Refusal) return reply.code(error.status).send(error.body);
         const failure = error as { code?: string; constraint?: string };
         if (failure.code === '23505' && failure.constraint === 'cash_transaction_legal_entity_id_transaction_number_key') {
-          return reply.code(409).send(refusal('transfer_number_used', `Transfer number ${body.depositNumber} is already used`, { number: body.depositNumber }));
+          return reply.code(409).send(refusal('transfer_number_used', `Transfer number ${number} is already used`, { number }));
         }
         throw error;
       }

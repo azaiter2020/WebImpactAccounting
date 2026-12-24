@@ -343,4 +343,14 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     expect(later.payees.find((p: { supplier: { code: string } }) => p.supplier.code === 'S5').advice.status).toBe('SENT');
     expect((await call(app, 'POST', path(`ap-payment-runs/${randomUUID()}/advice-emails`), { token: clerk, body: {} })).status).toBe(404);
   });
+
+  it('numbers a run saved without a number from the company\'s payment run series', async () => {
+    const due = await invoice('S1', '2026-12-18', 40);
+    const unnumbered = await createRun([{ invoiceId: due, amount: 40 }], { runNumber: '' });
+    expect(unnumbered.body.code).toBe('payment_run_number_needed');
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/PAYMENT_RUN`, { token: admin, body: { prefix: 'RUN-', nextNumber: 5, digits: 2 } })).status).toBe(200);
+    const made = await createRun([{ invoiceId: due, amount: 40 }], { runNumber: '' });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body.runNumber).toBe('RUN-05');
+  });
 });

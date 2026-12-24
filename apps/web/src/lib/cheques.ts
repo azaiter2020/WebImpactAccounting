@@ -92,9 +92,9 @@ export function depositHolding(cheques: Cheque[]): { accountId: string; currency
 export type ChequeDeposit = { toAccountId: string; depositNumber: string; date: string; reference: string };
 
 /** What stops a deposit being made, or null. */
-export function depositFormProblem(form: ChequeDeposit, cheques: Cheque[]): MessageKey | null {
+export function depositFormProblem(form: ChequeDeposit, cheques: Cheque[], /** The company numbers these left empty. */ numbered = false): MessageKey | null {
   if (!form.toAccountId) return 'chq.depositNeedsAccount';
-  if (!form.depositNumber.trim()) return 'chq.depositNeedsNumber';
+  if (!form.depositNumber.trim() && !numbered) return 'chq.depositNeedsNumber';
   if (!form.date) return 'chq.depositNeedsDate';
   if (cheques.some((c) => c.dueDate > form.date)) return 'chq.depositNotDue';
   return null;

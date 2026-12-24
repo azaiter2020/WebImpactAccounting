@@ -34,6 +34,7 @@ describe('a new payment run', () => {
     const form = { ...newRunForm('2026-12-20'), cashAccountId: 'b', picks: pickAll(proposal) };
     expect(runFormProblem(form, proposal)).toBeNull();
     expect(runFormProblem({ ...form, runNumber: ' ' }, proposal)).toMatch(/number/);
+    expect(runFormProblem({ ...form, runNumber: ' ' }, proposal, 'en', true)).toBeNull();
     expect(runFormProblem({ ...form, cashAccountId: '' }, proposal)).toMatch(/account/);
     expect(runFormProblem(form, null)).toMatch(/invoices due/);
     expect(runFormProblem({ ...form, picks: {} }, proposal)).toMatch(/at least one/);

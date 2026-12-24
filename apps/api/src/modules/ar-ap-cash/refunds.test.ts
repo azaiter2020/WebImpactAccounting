@@ -265,4 +265,17 @@ describe.skipIf(!integrationEnabled)('refunding credit left on the account', () 
     expect((await data.owner.query('SELECT unapplied_amount::text AS u FROM ar_receipt WHERE id = $1', [receipt])).rows[0].u).toBe('40.0000');
     await expectReconciled(['2026-12-17']);
   });
+
+  it('numbers a refund saved without a number from the company\'s refund series', async () => {
+    const owed = await invoice('ar', '2026-12-20', 'USD', 10);
+    const receipt = await settle('ar', '2026-12-21', 'USD', 30, [{ invoiceId: owed, amount: 10 }]);
+    const body = { sourceType: 'SETTLEMENT', sourceId: receipt, cashAccountId: banks.USD, refundNumber: '', date: '2026-12-22', amount: 5 };
+    expect((await refund('ar', body)).body.code).toBe('refund_number_needed');
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/REFUND`, { token: preparer, body: { prefix: 'RF-', nextNumber: 1, digits: 3 } })).status).toBe(200);
+    const key = randomUUID();
+    const done = await refund('ar', { ...body, idempotencyKey: key });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect(done.body.number).toBe('RF-001');
+    expect((await refund('ar', { ...body, idempotencyKey: key })).body).toMatchObject({ id: done.body.id, number: 'RF-001' });
+  });
 });

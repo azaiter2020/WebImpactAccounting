@@ -25,6 +25,7 @@ describe('refunding what is left on an account', () => {
     expect(refundProblem(form, receipt, accounts, 'USD')).toBeNull();
     expect(refundProblem({ ...form, cashAccountId: 'usd' }, receipt, accounts, 'USD')).toBe('Choose a EUR cash or bank account');
     expect(refundProblem({ ...form, refundNumber: ' ' }, receipt, accounts, 'USD')).toBe('Give the refund a number');
+    expect(refundProblem({ ...form, refundNumber: ' ' }, receipt, accounts, 'USD', 'en', true)).toBeNull();
     expect(refundProblem({ ...form, date: '2026-12-04' }, receipt, accounts, 'USD')).toBe('R-1 is dated 2026-12-05: it can be refunded from then on');
     expect(refundProblem({ ...form, amount: '0' }, receipt, accounts, 'USD')).toBe('Give an amount above zero');
     expect(refundProblem({ ...form, amount: '50.01' }, receipt, accounts, 'USD')).toBe('R-1 has 50.00 left on the account');

@@ -21,6 +21,7 @@ import {
   type ChangeForm, type PaymentRun, type PaymentRunDetail, type Proposal, type RunForm, type RunStatus,
 } from '../lib/payment-runs';
 import { saveText } from '../lib/audit';
+import { useSeries } from './useSeries';
 import { emailStatusKey } from '../lib/payment-reminders';
 import { formatIban } from '@impact-erp/domain/bank-account';
 import { localToday } from '../lib/periods';
@@ -41,6 +42,8 @@ export function PaymentRunsScreen() {
   const [selected, setSelected] = useState<PaymentRunDetail | null>(null);
   const [form, setForm] = useState<RunForm | null>(null);
   const [formKey, setFormKey] = useState(newKey);
+  // The payment run series: a run saved without a number takes its next one.
+  const series = useSeries(token, entityId, 'PAYMENT_RUN', mayPrepare, formKey);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [cashAccounts, setCashAccounts] = useState<CashAccount[] | null>(null);
   const [baseCurrency, setBaseCurrency] = useState<string | null>(null);
@@ -93,7 +96,7 @@ export function PaymentRunsScreen() {
       const accounts = cashAccounts ?? await listCashAccounts(token, entityId);
       setCashAccounts(accounts);
       const active = accounts.filter((a) => a.isActive);
-      setForm({ ...newRunForm(localToday(new Date())), cashAccountId: active.length === 1 ? active[0]!.id : '' });
+      setForm({ ...newRunForm(localToday(new Date())), ...(series ? { runNumber: '' } : {}), cashAccountId: active.length === 1 ? active[0]!.id : '' });
       setFormKey(newKey());
     } catch (e) {
       setError(errorText(e, t, t('prun.loadFailed')));
@@ -112,7 +115,7 @@ export function PaymentRunsScreen() {
     }
   }
 
-  const problem = form ? runFormProblem(form, proposal?.invoices ?? null, locale) : null;
+  const problem = form ? runFormProblem(form, proposal?.invoices ?? null, locale, series !== null) : null;
 
   async function save() {
     setSubmitted(true);
@@ -235,8 +238,12 @@ export function PaymentRunsScreen() {
             <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
               <div className="field">
                 <label htmlFor="prun-number">{t('prun.col.number')}</label>
-                <input id="prun-number" required maxLength={50} value={form.runNumber} onChange={(e) => edit({ runNumber: e.target.value })} />
-                <span className="muted">{t('prun.numberHint', { example: `${form.runNumber.trim() || 'PR'}-1` })}</span>
+                <input id="prun-number" required={!series} maxLength={50} value={form.runNumber} onChange={(e) => edit({ runNumber: e.target.value })}
+                  placeholder={series?.next} aria-describedby="prun-number-hint" />
+                <span className="muted" id="prun-number-hint">
+                  {series && !form.runNumber.trim() && <>{t('dseries.leaveEmpty', { next: series.next })} </>}
+                  {t('prun.numberHint', { example: `${form.runNumber.trim() || series?.next || 'PR'}-1` })}
+                </span>
               </div>
               <div className="field">
                 <label htmlFor="prun-account">{t('prun.account')}</label>

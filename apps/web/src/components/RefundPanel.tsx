@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 import { RateField } from './RateField';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
@@ -34,6 +35,8 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
   const [accounts, setAccounts] = useState<CashAccount[]>([]);
   const [form, setForm] = useState<RefundForm | null>(null);
   const [key, setKey] = useState(newKey);
+  // The refund series: a refund left without a number takes its next one.
+  const series = useSeries(token, entityId, 'REFUND', canRefund, key);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -59,7 +62,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
   useEffect(() => { setForm(null); setNotice(''); setError(''); }, [source.id]);
 
   const fits = refundAccounts(source, accounts);
-  const problem = form ? refundProblem(form, source, accounts, baseCurrency, locale) : null;
+  const problem = form ? refundProblem(form, source, accounts, baseCurrency, locale, series !== null) : null;
   const edit = (change: Partial<RefundForm>) => setForm((f) => (f ? { ...f, ...change } : f));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -72,7 +75,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
     try {
       const done = await createRefund(token, entityId, kind, refundRequest(form, source, baseCurrency, key));
       const fx = Number(done.realizedFx);
-      setNotice(t('refund.done', { number: form.refundNumber.trim(), amount: formatAmount(done.refunded), currency: source.currency })
+      setNotice(t('refund.done', { number: done.number || form.refundNumber.trim(), amount: formatAmount(done.refunded), currency: source.currency })
         + (fx !== 0 ? ` ${t(fx > 0 ? 'apl.gain' : 'apl.loss', { amount: formatAmount(done.realizedFx.replace('-', '')) })}` : ''));
       setForm(null);
       setKey(newKey());
@@ -133,7 +136,9 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
           </div>
           <div className="field">
             <label htmlFor={`${id}-number`}>{t('refund.number')}</label>
-            <input id={`${id}-number`} value={form.refundNumber} onChange={(e) => edit({ refundNumber: e.target.value })} />
+            <input id={`${id}-number`} value={form.refundNumber} onChange={(e) => edit({ refundNumber: e.target.value })}
+            placeholder={series?.next} aria-describedby={series ? `${id}-number-hint` : undefined} />
+            {series && <span className="muted" id={`${id}-number-hint`}>{t('dseries.leaveEmpty', { next: series.next })}</span>}
           </div>
           <div className="field">
             <label htmlFor={`${id}-date`}>{t('refund.date')}</label>

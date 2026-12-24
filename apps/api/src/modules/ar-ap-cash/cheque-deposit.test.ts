@@ -172,4 +172,13 @@ describe.skipIf(!integrationEnabled)('depositing cheques', () => {
     expect((await deposit([plain], 'bank', '2026-12-06')).body.code).toBe('bounce_not_cheque');
     expect((await deposit([randomUUID()], 'bank', '2026-12-06')).status).toBe(404);
   });
+
+  it('numbers a deposit saved without a number from the company\'s transfer series', async () => {
+    const cheque = await receive('held', '2026-12-03', 'USD', 25);
+    expect((await deposit([cheque], 'bank', '2026-12-06', { depositNumber: '' })).body.code).toBe('transfer_number_needed');
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/CASH_TRANSFER`, { token: clerk, body: { prefix: 'DEP-', nextNumber: 1, digits: 4 } })).status).toBe(200);
+    const done = await deposit([cheque], 'bank', '2026-12-06', { depositNumber: '' });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect(done.body.number).toBe('DEP-0001');
+  });
 });

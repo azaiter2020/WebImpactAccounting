@@ -10,6 +10,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal } from './document-posting.js';
 import { creditsOf } from './applications.js';
+import { takeSeriesNumber } from './document-series.js';
 import { RateFields } from './invoice-drafts.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
 import { paymentAdviceEmail } from './payment-advice-email.js';
@@ -31,7 +32,8 @@ const ItemParams = EntityParams.extend({ id: z.guid() });
 const LineInput = z.object({ invoiceId: z.guid(), amount: decimal('positive') });
 
 const CreateSchema = z.object({
-  runNumber: z.string().trim().min(1).max(50),
+  /** Empty: the next number of the company's payment run series. */
+  runNumber: z.string().trim().max(50).default(''),
   paymentDate: day,
   dueBy: day.optional(),
   cashAccountId: z.guid(),
@@ -428,11 +430,13 @@ export async function paymentRunRoutes(app: FastifyInstance) {
         const existing = await fastify.pg.query('SELECT id FROM ap_payment_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey]);
         if (existing.rows.length > 0) return existing.rows[0].id as string;
         const lines = await checkLines(fastify.pg, entityId, null, currency, body.lines);
+        const number = body.runNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PAYMENT_RUN') || '';
+        if (!number) throw new Refusal(400, refusal('payment_run_number_needed', 'Give the payment run a number: the company has no numbering series for payment runs'));
         const created = await fastify.pg.query(
           `INSERT INTO ap_payment_run (tenant_id, legal_entity_id, run_number, payment_date, due_by, cash_account_id, currency, payment_method, note,
              idempotency_key, created_by)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-          [tenantId, entityId, body.runNumber, body.paymentDate, body.dueBy ?? null, body.cashAccountId, currency, body.paymentMethod,
+          [tenantId, entityId, number, body.paymentDate, body.dueBy ?? null, body.cashAccountId, currency, body.paymentMethod,
             body.note || null, body.idempotencyKey, userId]
         );
         await saveLines(fastify.pg, tenantId, created.rows[0].id, lines);
