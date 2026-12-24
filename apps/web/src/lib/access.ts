@@ -221,6 +221,8 @@ export const ACTION_PERMISSIONS = {
   runPayroll: 'payroll.run.create',
   payPayroll: 'payroll.run.pay',
   approvePayroll: 'payroll.run.approve',
+  manageLeave: 'payroll.leave.manage',
+  approveLeave: 'payroll.leave.approve',
   managePayItems: 'payroll.element.manage',
   remitPayroll: 'payroll.remittance.create',
   manageBoms: 'manufacturing.bom.manage',

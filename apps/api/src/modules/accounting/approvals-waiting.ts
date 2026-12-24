@@ -22,6 +22,7 @@ export const APPROVAL_KINDS = {
   employee_advance: 'ap.claim.approve',
   stock_count: 'inventory.count.post',
   asset_verification: 'assets.verification.complete',
+  employee_leave: 'payroll.leave.approve',
 } as const;
 export type ApprovalKind = keyof typeof APPROVAL_KINDS;
 
@@ -113,6 +114,12 @@ const QUERIES: Record<ApprovalKind, string> = {
     FROM asset_verification v LEFT JOIN branch b ON b.id = v.branch_id JOIN "user" u ON u.id = COALESCE(v.counted_by, v.created_by)
     WHERE v.legal_entity_id = $1 AND v.status = 'DRAFT' AND v.created_by <> $2 AND v.counted_by IS DISTINCT FROM $2
       AND NOT EXISTS (SELECT 1 FROM asset_verification_line l WHERE l.verification_id = v.id AND l.result IS NULL)`,
+  employee_leave: `
+    SELECT 'employee_leave' AS kind, l.id, e.employee_number AS reference, e.first_name || ' ' || e.last_name AS detail, l.start_date::text AS date,
+           NULL::text AS amount, NULL::text AS currency, COALESCE(l.last_edited_by, l.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
+           COALESCE(l.last_edited_at, l.created_at) AS since
+    FROM employee_leave l JOIN payroll_employee e ON e.id = l.employee_id JOIN "user" u ON u.id = COALESCE(l.last_edited_by, l.created_by)
+    WHERE l.legal_entity_id = $1 AND l.status = 'DRAFT' AND l.created_by <> $2 AND l.last_edited_by IS DISTINCT FROM $2`,
 };
 
 const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));

@@ -6,6 +6,7 @@ import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, Imp
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { AssetPlacementPanel } from '../../components/AssetPlacement';
 import { AssetCountsPanel } from '../../components/AssetCounts';
+import { LeavePanel } from '../../components/LeavePanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
@@ -47,13 +48,13 @@ const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).t
 export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
-  const [linked, setLinked] = useState<{ budget: string | null; run: string | null }>({ budget: null, run: null });
+  const [linked, setLinked] = useState<{ budget: string | null; run: string | null; leave: string | null }>({ budget: null, run: null, leave: null });
   useEffect(() => {
     const params = new URL(globalThis.location.href).searchParams;
     const named = params.get('section');
     if (named && (SECTIONS as string[]).includes(named)) setSection(named as Section);
     const id = (key: string) => { const v = params.get(key); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
-    setLinked({ budget: id('budget'), run: id('run') });
+    setLinked({ budget: id('budget'), run: id('run'), leave: id('leave') });
   }, []);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
@@ -505,6 +506,8 @@ export default function PhaseFourPage() {
               accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} openRunId={linked.run} />
             <EmployeesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} employees={employees}
               canManage={can(access, 'manageEmployees')} canManageItems={can(access, 'managePayItems')} />
+            <LeavePanel key={linked.leave ?? 'leave'} token={token} entityId={entityId} employees={employees} notify={notify}
+              canManage={can(access, 'manageLeave')} canApprove={can(access, 'approveLeave')} openLeaveId={linked.leave} />
             <PayItemsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayItems')} />
             <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               canRemit={can(access, 'remitPayroll')} version={payrollVersion} />

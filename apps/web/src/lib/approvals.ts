@@ -105,7 +105,7 @@ export function batchSummary(results: BatchResult[], action: BatchAction, t: Tra
 // ---------- Other work waiting: budgets, payroll runs, supplier payment runs, purchase requisitions, prepayment schedules, expense claims ----------
 
 /** The permission that approves each kind (GET …/approvals/waiting answers those the user holds). */
-export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete' } as const;
+export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve' } as const;
 export type OtherApprovalKind = keyof typeof OTHER_APPROVALS;
 
 /** One piece of work the user may approve and did not prepare; amount null for a budget. */
@@ -137,5 +137,6 @@ export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'>): string {
   if (item.kind === 'employee_advance') return `/ap/employee-advances?id=${id}`;
   if (item.kind === 'stock_count') return `/inventory?count=${id}`;
   if (item.kind === 'asset_verification') return `/phase4?section=assets&count=${id}`;
+  if (item.kind === 'employee_leave') return `/phase4?section=payroll&leave=${id}`;
   return `/ap/payment-runs?id=${id}`;
 }
