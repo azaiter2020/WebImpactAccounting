@@ -8,6 +8,7 @@ import { formatAmount } from '../lib/amounts';
 import { accountLabel, accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import type { Item, Warehouse } from '../lib/inventory';
 import { describeSource } from '../lib/journals';
+import { bomPrintHref } from '../lib/bom-print';
 import { productionOrderPrintHref } from '../lib/production-order-print';
 import {
   CONVERSION_ACCOUNT_TYPES, PRODUCTION_MOVEMENT_TYPES, WIP_ACCOUNT_TYPES, blankBom, blankBomLine, bomForm, bomRequest, cancelOrder, completeOrder,
@@ -96,6 +97,9 @@ export function BomsPanel({ token, entityId, boms, items, canManage, notify, onC
                     <td><span className={`state ${bom.is_active ? 'tone-success' : 'tone-neutral'}`}>{bom.is_active ? t('stk.active') : t('stk.inactive')}</span></td>
                     <td className="row-actions">
                       <button className="button secondary" type="button" onClick={() => void open(bom.id)}>{canManage ? t('mf.bom.edit') : t('mf.open')}</button>
+                      <Link className="icon-button" href={bomPrintHref(bom.id)} title={t('bomprint.printOne', { code: bom.code })} aria-label={t('bomprint.printOne', { code: bom.code })}>
+                        <Printer size={16} aria-hidden="true" />
+                      </Link>
                       {canManage && (
                         <button className="icon-button" type="button" disabled={busy} title={t(bom.is_active ? 'stk.wh.retire' : 'stk.wh.restore')}
                           aria-label={`${t(bom.is_active ? 'stk.wh.retire' : 'stk.wh.restore')} ${bom.code}`} onClick={() => void toggle(bom)}>
