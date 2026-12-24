@@ -1052,6 +1052,10 @@ h2.invoice-label { margin: 20px 0 0; }
 
 /* Receipt voucher (app/ar/receipts/print): half a page, on the invoice sheet. */
 .receipt-sheet { min-height: 0; }
+/* Timesheets (app/phase4/timesheet): one sheet per employee, each on its own page. */
+.timesheet-sheet { min-height: 0; }
+.timesheet-sheet + .timesheet-sheet { margin-top: 24px; }
+@media print { .timesheet-sheet + .timesheet-sheet { margin-top: 0; break-before: page; } }
 .receipt-title { text-align: end; }
 .voucher-returned { margin: 12px 0 0; padding: 8px 12px; border: 2px solid #b91c1c; border-radius: 6px; color: #b91c1c; text-align: center; letter-spacing: 0.02em; }
 .receipt-amount { margin: 20px 0; padding: 14px 18px; border: 2px solid #111827; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }

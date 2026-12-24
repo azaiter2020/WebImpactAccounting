@@ -1,6 +1,7 @@
 'use client';
 
-import { Check, Clock, Download, Plus } from 'lucide-react';
+import { Check, Clock, Download, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
@@ -10,6 +11,7 @@ import {
   timeForm, timeProblem, timeSummary, timeSummaryCsv, type TimeEntry, type TimeForm, type TimePerson, type TimeStatus, type TimeSummaryRow, type Worker,
 } from '../lib/project-time';
 import { today } from '../lib/reconciliation';
+import { timesheetPrintHref } from '../lib/timesheet-print';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -170,6 +172,11 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
             onClick={() => saveText(`project-hours_${range.from}_${range.to}.csv`, timeSummaryCsv(summary, (c) => t(`ptime.csv.${c}`), name))}>
             <Download size={16} aria-hidden="true" /> {t('report.exportCsv')}
           </button>
+        )}
+        {summary && summary.length > 0 && range.from <= range.to && (
+          <Link className="button secondary" href={timesheetPrintHref(range, projectId)}>
+            <Printer size={16} aria-hidden="true" /> {t('tsprint.open')}
+          </Link>
         )}
       </div>
       {summary && summary.length === 0 && <p className="muted">{t('ptime.none')}</p>}
