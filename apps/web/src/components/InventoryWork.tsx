@@ -12,6 +12,7 @@ import {
   type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { movementPrintHref } from '../lib/movement-print';
+import { slowStockPrintHref } from '../lib/slow-stock-print';
 import { valuationPrintHref } from '../lib/valuation-print';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
@@ -677,6 +678,7 @@ export function SlowStockPanel({ token, entityId }: { token: string | null; enti
           <label htmlFor="slow-days">{t('stk.slow.days')}</label>
           <input id="slow-days" type="number" min="0" max="3650" step="1" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
           <button type="button" className="button secondary" disabled={!slow} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+          {slow && <Link className="button secondary" href={slowStockPrintHref(slow.asOfDate, slow.days)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>}
         </div>
       </div>
       {dayCount === null && <p className="error" role="alert">{t('stk.slow.badDays')}</p>}

@@ -1058,6 +1058,8 @@ h2.invoice-label { margin: 20px 0 0; }
 .landscape-sheet .invoice-lines th, .landscape-sheet .invoice-lines td { padding: 6px 5px; font-size: 12px; }
 .invoice-lines th.center { text-align: center; }
 @page landscape { size: A4 landscape; }
+/* A blank column for the reviewer to write in. */
+.invoice-lines .review-cell { width: 22%; }
 @media print { .landscape-sheet { page: landscape; padding: 0; } }
 /* Timesheets (app/phase4/timesheet): one sheet per employee, each on its own page. */
 .timesheet-sheet { min-height: 0; }
