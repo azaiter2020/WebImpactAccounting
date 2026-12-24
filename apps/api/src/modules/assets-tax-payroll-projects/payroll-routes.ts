@@ -186,6 +186,20 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   async function runLines(runId: string) {
     const recovered = await recoveriesByEmployee(pg, runId);
+    // Approved unpaid leave overlapping the run's month (that of its payroll date), for the officer to reflect in pay:
+    // nothing is deducted on its own.
+    const unpaid = new Map<string, Array<{ id: string; startDate: string; endDate: string; days: string }>>();
+    for (const u of (await pg.query(
+      `SELECT l.employee_id, lv.id, lv.start_date::text AS start_date, lv.end_date::text AS end_date, lv.days::text AS days
+       FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
+       JOIN employee_leave lv ON lv.employee_id = l.employee_id AND lv.status = 'APPROVED' AND lv.leave_type = 'UNPAID'
+         AND lv.start_date < (date_trunc('month', r.payroll_date) + interval '1 month')::date AND lv.end_date >= date_trunc('month', r.payroll_date)::date
+       WHERE l.run_id = $1 ORDER BY lv.start_date`, [runId]
+    )).rows) {
+      const list = unpaid.get(u.employee_id) ?? [];
+      list.push({ id: u.id, startDate: u.start_date, endDate: u.end_date, days: u.days });
+      unpaid.set(u.employee_id, list);
+    }
     return (await pg.query(
       `SELECT l.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, e.job_title,
               l.gross_pay::text AS gross_pay, l.employee_deductions::text AS employee_deductions,
@@ -202,6 +216,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       overrides: (l.details?.overrides ?? {}) as Record<string, string>,
       advanceRecoveries: recovered.get(l.employee_id) ?? [],
       advanceRecovery: Money.toString(Money.sum((recovered.get(l.employee_id) ?? []).map((x) => x.amount))),
+      unpaidLeave: unpaid.get(l.employee_id) ?? [],
     }));
   }
 

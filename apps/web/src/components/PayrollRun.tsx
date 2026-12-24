@@ -7,10 +7,11 @@ import { amountString, formatAmount, parseAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
 import {
-  changeRunLine, createRun, deleteRun, getRun, instalmentRecoveries, lineToPay, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries,
+  changeRunLine, createRun, deleteRun, getRun, instalmentRecoveries, lineToPay, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries, unpaidLeaveDays,
   type Employee, type RunDetail, type RunLine, type RunStep,
 } from '../lib/payroll';
 import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
+import { dayCount } from '../lib/employee-leave';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 
@@ -377,6 +378,19 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         </form>
       )}
 
+      {run.lines.some((l) => unpaidLeaveDays(l) > 0) && (
+        <div className="warning-text" role="note" aria-label={t('pr.unpaid.title')}>
+          <p><strong>{t('pr.unpaid.title')}</strong> {run.status === 'DRAFT' ? t('pr.unpaid.intro') : t('pr.unpaid.introDone')}</p>
+          <ul>
+            {run.lines.filter((l) => unpaidLeaveDays(l) > 0).flatMap((l) => (l.unpaidLeave ?? []).map((u) => (
+              <li key={u.id}>
+                <span className="account-code">{l.employeeNumber}</span> {name(l)}: {t('pr.unpaid.item', { days: dayCount(u.days), from: u.startDate, to: u.endDate })}
+              </li>
+            )))}
+          </ul>
+        </div>
+      )}
+
       <div className="table-wrap">
         <table>
           <thead>
@@ -392,7 +406,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
             {run.lines.map((l) => (
               <tr key={l.employeeId}>
                 <td><span className="account-code">{l.employeeNumber}</span></td>
-                <td>{name(l)}{!l.calculated && <span className="muted"> · {t('pr.typedIn')}</span>}{Object.keys(l.overrides).length > 0 && <span className="muted"> · {t('pr.hasTyped')}</span>}</td>
+                <td>{name(l)}{!l.calculated && <span className="muted"> · {t('pr.typedIn')}</span>}{Object.keys(l.overrides).length > 0 && <span className="muted"> · {t('pr.hasTyped')}</span>}{unpaidLeaveDays(l) > 0 && <span className="muted"> · {t('pr.unpaid.mark', { days: dayCount(unpaidLeaveDays(l)) })}</span>}</td>
                 <td className="number">{formatAmount(l.grossPay)}</td>
                 <td className="number">{formatAmount(l.employeeDeductions)}</td>
                 <td className="number">{formatAmount(l.employerContributions)}</td>

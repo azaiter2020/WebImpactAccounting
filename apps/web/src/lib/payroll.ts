@@ -340,7 +340,13 @@ export type RunLine = {
   calculated: boolean; items: PayDetail[]; overrides: Record<string, string>;
   /** What comes out of the net pay towards the employee's open advances. */
   advanceRecovery?: string; advanceRecoveries?: Array<{ advanceId: string; advanceNumber: string; amount: string }>;
+  /** Approved unpaid leave overlapping the run's month. Shown for the officer; pay is not reduced on its own. */
+  unpaidLeave?: Array<{ id: string; startDate: string; endDate: string; days: string }>;
 };
+
+/** Days of approved unpaid leave on a line (whole requests, as recorded). */
+export const unpaidLeaveDays = (l: Pick<RunLine, 'unpaidLeave'>) =>
+  Math.round((l.unpaidLeave ?? []).reduce((sum, u) => sum + Number(u.days), 0) * 100) / 100;
 
 /** What is paid to the employee: the net pay less what is recovered for advances. */
 export const lineToPay = (l: Pick<RunLine, 'netPay' | 'advanceRecovery'>) =>

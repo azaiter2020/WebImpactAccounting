@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   blankEmployee, blankPayrollAccounts, blankRun, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
-  instalmentRecoveries, lineToPay, loadClearance, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, type Employee, type PayrollReconciliation, type RunForm,
+  instalmentRecoveries, lineToPay, loadClearance, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, unpaidLeaveDays, type Employee, type PayrollReconciliation, type RunForm,
 } from './payroll';
 
 const employee = (over: Partial<Employee>): Employee => ({
@@ -131,5 +131,12 @@ describe('what is outstanding with an employee', () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
     expect(await loadClearance('tok', 'ent', 'e 1', fetcher as unknown as typeof fetch)).toEqual(body);
     expect((fetcher.mock.calls as unknown as Array<[string]>)[0]![0]).toBe('/api/v1/entities/ent/payroll-employees/e%201/clearance');
+  });
+});
+
+describe('unpaid leave on a run line', () => {
+  it('adds up the approved requests, none when there are none', () => {
+    expect(unpaidLeaveDays({})).toBe(0);
+    expect(unpaidLeaveDays({ unpaidLeave: [{ id: 'a', startDate: '2026-12-01', endDate: '2026-12-02', days: '2.00' }, { id: 'b', startDate: '2026-12-10', endDate: '2026-12-10', days: '0.50' }] })).toBe(2.5);
   });
 });

@@ -126,6 +126,28 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     })).body.code).toBe('employee_not_started');
   });
 
+  it('shows approved unpaid leave in the run month on the line, without changing pay', async () => {
+    const leave = async (start: string, end: string, days: string, leaveType = 'UNPAID') => {
+      const made = await call(app, 'POST', path('employee-leave'), {
+        token: officerToken, body: { employeeId: emp['E-1'], leaveType, startDate: start, endDate: end, days, idempotencyKey: randomUUID() },
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      expect((await call(app, 'POST', path(`employee-leave/${made.body.id}/approve`), { token: chiefToken, body: {} })).status).toBe(200);
+      return made.body.id as string;
+    };
+    const december = await leave('2026-11-30', '2026-12-02', '3');
+    await leave('2026-11-10', '2026-11-11', '2');
+    await leave('2026-12-14', '2026-12-14', '1', 'SICK');
+    // Recorded but not approved: not shown.
+    await call(app, 'POST', path('employee-leave'), {
+      token: officerToken, body: { employeeId: emp['E-1'], leaveType: 'UNPAID', startDate: '2026-12-21', endDate: '2026-12-21', days: '1', idempotencyKey: randomUUID() },
+    });
+    const run = (await call(app, 'GET', path(`payroll-runs/${runId}`), { token: chiefToken })).body;
+    expect(line(run, emp['E-1']!).unpaidLeave).toEqual([{ id: december, startDate: '2026-11-30', endDate: '2026-12-02', days: '3.00' }]);
+    expect(line(run, emp['E-2']!).unpaidLeave).toEqual([]);
+    expect(amounts(line(run, emp['E-1']!))).toEqual([1300, 115.1, 104, 1184.9]);
+  });
+
   it('changes a draft: typed amounts, a changed salary worked in, an employee taken off and put back', async () => {
     const put = (employee: string, body: Record<string, unknown>) => call(app, 'PUT', path(`payroll-runs/${runId}/lines/${employee}`), { token: officerToken, body });
     const typed = await put(emp['E-2']!, { overrides: [{ elementId: item.housing, amount: '300' }] });
