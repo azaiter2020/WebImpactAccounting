@@ -1,9 +1,12 @@
 'use client';
 
+import { Printer } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { dayCount } from '../lib/employee-leave';
+import { clearancePrintHref } from '../lib/clearance-print';
 import { loadClearance, type EmployeeClearance } from '../lib/payroll';
 import { useLocale } from './LocaleProvider';
 
@@ -26,7 +29,13 @@ export function EmployeeClearancePanel({ token, entityId, employeeId, version }:
 
   if (error) return <p className="error full-line" role="alert">{error}</p>;
   if (!data) return <p className="muted full-line" role="status">{t('pr.loading')}</p>;
-  if (data.clear) return <p className="muted full-line" role="status">{t('clr.clear')}</p>;
+  // Not while the contract is being ended: leaving would lose what was typed there.
+  const print = version === 'ending' ? null : (
+    <div className="actions">
+      <Link className="button secondary" href={clearancePrintHref(employeeId)}><Printer size={16} aria-hidden="true" /> {t('clr.print')}</Link>
+    </div>
+  );
+  if (data.clear) return <div className="full-line"><p className="muted" role="status">{t('clr.clear')}</p>{print}</div>;
   const status = (s: string) => t(`clr.status.${s}` as 'clr.status.DRAFT');
   const leftOver = data.leave ? Number(data.leave.left) : 0;
   return (
@@ -51,6 +60,7 @@ export function EmployeeClearancePanel({ token, entityId, employeeId, version }:
         {data.leave && leftOver > 0 && <li>{t('clr.leaveLeft', { left: dayCount(leftOver), year: String(data.leave.year), taken: dayCount(data.leave.taken), entitlement: dayCount(data.leave.entitlement) })}</li>}
         {data.leave && leftOver < 0 && <li>{t('clr.leaveOver', { over: dayCount(-leftOver), year: String(data.leave.year), entitlement: dayCount(data.leave.entitlement) })}</li>}
       </ul>
+      {print}
     </div>
   );
 }

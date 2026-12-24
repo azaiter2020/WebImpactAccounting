@@ -1070,6 +1070,10 @@ h2.invoice-label { margin: 20px 0 0; }
 .receipt-settles { margin: 0; padding: 0; list-style: none; }
 .receipt-settles bdi, .receipt-facts dd > div > bdi { font-variant-numeric: tabular-nums; font-weight: 600; }
 .receipt-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; }
+/* An employee clearance: three people sign, and each row has room for initials. */
+.clearance-signatures { grid-template-columns: repeat(3, 1fr); gap: 32px; }
+.invoice-lines .clearance-tick { width: 22%; }
+.invoice-lines td.clearance-tick { border-inline-start: 1px solid #e5e7eb; }
 .receipt-signatures div { padding-top: 8px; border-top: 1px solid #111827; color: #4b5563; font-size: 12px; }
 
 /* Bank reconciliation sheet (app/cash/bank/print). */
