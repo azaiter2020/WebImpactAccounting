@@ -18,7 +18,7 @@ import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, movementParty, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, statementFromAddress,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, sameBankAccount, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
@@ -202,7 +202,10 @@ export default function BankReconciliationPage() {
     setMt({ statements, chosen, format: kind });
     setFormat(kind);
     setPasting(null);
-    setMessage(unread.length
+    const otherAccount = sameBankAccount(s.account, account?.iban) === false;
+    setMessage(otherAccount
+      ? { text: t('bank.mt.otherAccount', { file: s.account, iban: account?.iban ?? '' }), ok: false }
+      : unread.length
       ? { text: t('bank.mt.readSkipped', { format: FORMAT_NAME[kind], count: s.lines.length, date: s.closingDate, rows: unread.join(', ') }), ok: false }
       : { text: t('bank.mt.read', { format: FORMAT_NAME[kind], count: s.lines.length, date: s.closingDate }), ok: true });
   }

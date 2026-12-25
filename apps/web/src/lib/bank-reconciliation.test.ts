@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
-  reconciliationRows, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
+  reconciliationRows, sameBankAccount, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
 const form = (over: Partial<StatementForm> = {}): StatementForm => ({
@@ -199,5 +199,19 @@ describe('statement addresses', () => {
     expect(statementFromAddress('')).toBeNull();
     expect(statementFromAddress(`?account=${account}`)).toBeNull();
     expect(statementFromAddress(`?account=${account}&statement=x'1`)).toBeNull();
+  });
+});
+
+describe('sameBankAccount', () => {
+  const iban = 'LB62 0999 0000 0001 0019 0122 9114';
+  it('matches the IBAN however the bank writes the account', () => {
+    expect(sameBankAccount('LB62099900000001001901229114', iban)).toBe(true);
+    expect(sameBankAccount('0001001901229114', iban)).toBe(true);
+    expect(sameBankAccount('BANKLBBE/0001001901229114', iban)).toBe(true);
+  });
+  it('says when the file is for another account, and nothing when either is unknown', () => {
+    expect(sameBankAccount('LB62099900000001001901229999', iban)).toBe(false);
+    expect(sameBankAccount('', iban)).toBeNull();
+    expect(sameBankAccount('0001001901229114', null)).toBeNull();
   });
 });

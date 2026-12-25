@@ -236,6 +236,20 @@ export function statementRequest(form: StatementForm, cashAccountId: string, ide
 }
 
 /** The book entries a line can be matched to: unmatched, of exactly its amount. */
+/**
+ * Whether the account a bank's export names (an IBAN, an account number, or
+ * "BANKCODE/ACCOUNT") is the account's IBAN: true when one ends with the other
+ * (at least 6 characters), false when both are known and differ, null when
+ * either is missing.
+ */
+export function sameBankAccount(fileAccount: string, iban: string | null | undefined): boolean | null {
+  const norm = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const ours = norm(iban ?? '');
+  const parts = fileAccount.split('/').map(norm).filter(Boolean);
+  if (!ours || parts.length === 0) return null;
+  return parts.some((theirs) => theirs === ours || (theirs.length >= 6 && ours.endsWith(theirs)) || (ours.length >= 6 && theirs.endsWith(ours)));
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The bank screen opened on one statement of one account. */
