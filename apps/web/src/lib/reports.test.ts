@@ -190,6 +190,9 @@ describe('formatting and export', () => {
 
   it('quotes CSV cells that need it', () => {
     expect(toCsv([['a', 'b,c', 'say "hi"', 1, null]])).toBe('a,"b,c","say ""hi""",1,');
+    // Formulas are defused; numbers, negative ones too, are not.
+    expect(toCsv([['=HYPERLINK("x")', '@SUM(A1)', '+1+1', '-2+3', '-1,250.00', '-5%', '+7', -3]]))
+      .toBe(`"'=HYPERLINK(""x"")",'@SUM(A1),'+1+1,'-2+3,"-1,250.00",-5%,+7,-3`);
   });
 
   it('exports each report with raw numbers', () => {

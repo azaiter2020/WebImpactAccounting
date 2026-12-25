@@ -434,9 +434,18 @@ export function percent(value: number | null | undefined): string {
 export const sourceLabel = (source: string, locale: Locale = 'en'): string => describeSource(source, locale);
 
 /** Comma-separated text with quoting, for a spreadsheet. */
+/** A number as text ("-1,250.00", "-5%"): left as it is, so a spreadsheet still reads it as a number. */
+const NUMBER_TEXT = /^[-+]?[\d,]*\.?\d+%?$/;
+
+/**
+ * Rows as CSV. Text a spreadsheet would run as a formula (starting =, +, -, @,
+ * a tab or a return) is written after an apostrophe, so opening an export runs
+ * nothing a customer, supplier or account name smuggled in; numbers stay numbers.
+ */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const cell = (v: string | number | null | undefined) => {
-    const text = v === null || v === undefined ? '' : String(v);
+    const raw = v === null || v === undefined ? '' : String(v);
+    const text = typeof v === 'string' && /^[=+\-@\t\r]/.test(raw) && !NUMBER_TEXT.test(raw) ? `'${raw}` : raw;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
