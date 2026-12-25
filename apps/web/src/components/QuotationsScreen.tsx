@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { PartyHoldNote } from './PartyHold';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
 import { useSeries } from './useSeries';
@@ -228,6 +229,7 @@ export function QuotationsScreen() {
                   <option value="">{tr('inv.ar.chooseParty')}</option>
                   {parties.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
                 </select>
+                <PartyHoldNote party={parties.find((p) => p.id === form.partyId)} kind="ar" />
                 {parties.length === 0 && <span className="muted">{tr('inv.ar.noParties')} <Link href="/ar">{tr('inv.addOne')}</Link>.</span>}
               </div>
               <div className="field">

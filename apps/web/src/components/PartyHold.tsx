@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { errorText } from '../lib/api-error';
-import type { Kind } from '../lib/ar-ap';
+import { heldReason, type Kind, type Party } from '../lib/ar-ap';
 import { holdOf, setPartyHold, type PartyRecord } from '../lib/parties';
 import { useLocale } from './LocaleProvider';
 
@@ -59,4 +59,12 @@ export function PartyHold({ token, entityId, kind, record, canHold, onChanged }:
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
+}
+
+/** Under a form's customer or supplier picker: says the chosen party is held, and what that refuses. */
+export function PartyHoldNote({ party, kind }: { party: Party | undefined; kind: Kind }) {
+  const { t } = useLocale();
+  const reason = heldReason(party, kind);
+  if (reason === null) return null;
+  return <span className="warning-text" role="note">{t(`hold.${kind}.formWarn`, { reason })}</span>;
 }

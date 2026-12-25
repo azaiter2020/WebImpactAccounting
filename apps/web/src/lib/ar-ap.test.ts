@@ -7,7 +7,7 @@ import {
   settlementFormProblem, settlementPreview, settlementRequest, statedRate,
   type CashAccount, type Invoice, type InvoiceDetail, type InvoiceForm, type Party, type UnmatchedReceipt,
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
-  cashAccountActivity, getCustomerCredit, paymentTerms, termsDueDate,
+  cashAccountActivity, getCustomerCredit, heldReason, paymentTerms, termsDueDate,
 } from './ar-ap';
 import { fillInvoicePrices, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
 
@@ -154,6 +154,12 @@ describe('an item on an invoice line', () => {
 describe('payment terms', () => {
   it('sets the due date from the party\'s terms, when they have any', () => {
     expect(paymentTerms({ payment_term_days: 45 })).toBe(45);
+    const party = { id: 'p', code: 'C1', name: 'Cedar', currency: null, account_id: null, is_active: true };
+    expect(heldReason({ ...party, sales_hold: true, sales_hold_reason: 'Disputed' }, 'ar')).toBe('Disputed');
+    expect(heldReason({ ...party, sales_hold: true, sales_hold_reason: 'Disputed' }, 'ap')).toBeNull();
+    expect(heldReason({ ...party, payment_hold: true, payment_hold_reason: 'Bank check' }, 'ap')).toBe('Bank check');
+    expect(heldReason(party, 'ar')).toBeNull();
+    expect(heldReason(undefined, 'ap')).toBeNull();
     expect(paymentTerms({ payment_term_days: 0 })).toBeNull();
     expect(paymentTerms(undefined)).toBeNull();
     expect(termsDueDate('2026-12-20', { payment_term_days: 45 })).toBe('2027-02-03');

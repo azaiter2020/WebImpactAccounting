@@ -9,6 +9,7 @@ import { ApplyCreditsPanel } from './ApplyCreditsPanel';
 import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { PartyHoldNote } from './PartyHold';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
 import { ApiError, errorText } from '../lib/api-error';
@@ -394,6 +395,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   <option value="">{tr(`inv.${kind}.chooseParty`)}</option>
                   {parties.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
                 </select>
+                <PartyHoldNote party={parties.find((p) => p.id === form.partyId)} kind={kind} />
                 {parties.length === 0 && <span className="muted">{tr(`inv.${kind}.noParties`)} <Link href={kind === 'ar' ? '/ar' : '/ap'}>{tr('inv.addOne')}</Link>.</span>}
               </div>
               <div className="field">

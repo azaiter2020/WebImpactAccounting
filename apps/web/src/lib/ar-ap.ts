@@ -32,7 +32,18 @@ export type Party = {
   id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean; payment_term_days?: number;
   /** Customers: the sales price list they follow, if any. */
   price_list_id?: string | null;
+  /** A customer's sales hold, a supplier's payment hold (older APIs leave them out). */
+  sales_hold?: boolean; sales_hold_reason?: string | null;
+  payment_hold?: boolean; payment_hold_reason?: string | null;
 };
+
+/** Why the party is held (a customer's sales hold, a supplier's payment hold), or null when it is not. */
+export function heldReason(party: Party | undefined, kind: Kind): string | null {
+  if (!party) return null;
+  return kind === 'ar'
+    ? (party.sales_hold ? party.sales_hold_reason ?? '' : null)
+    : (party.payment_hold ? party.payment_hold_reason ?? '' : null);
+}
 
 /** The party's payment terms in days, or null when none were set (0). */
 export const paymentTerms = (party: Pick<Party, 'payment_term_days'> | undefined): number | null =>
