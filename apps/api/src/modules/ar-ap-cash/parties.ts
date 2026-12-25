@@ -57,6 +57,11 @@ const CreateSchema = {
 };
 
 /** Put on payment hold (with why), or lift the hold. */
+/** The hold each kind of party can be put on. */
+const HOLD = {
+  customer: { column: 'sales_hold', path: 'sales-hold', permission: 'ar.customer.hold', words: 'sales hold' },
+  supplier: { column: 'payment_hold', path: 'payment-hold', permission: 'ap.supplier.hold', words: 'payment hold' },
+} as const;
 const HoldSchema = z.object({ hold: z.boolean(), reason: z.string().trim().max(500).optional() });
 
 /** A field left out is unchanged; null clears an optional one. The code does not change. */
@@ -178,10 +183,10 @@ export async function partyRoutes(fastify: FastifyInstance) {
            p.${SHAPE[kind].extra}, p.account_id, p.is_active, ${LOCKED_SQL(kind, 'p.id')} AS account_locked${kind === 'customer' ? ', p.price_list_id' : ''}${kind === 'supplier' ? `,
            p.bank_name, p.bank_account_name, p.bank_account_number, p.iban, p.swift_bic, p.bank_details_changed_at,
            (SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email)
-            FROM "user" u WHERE u.id = p.bank_details_changed_by) AS bank_details_changed_by_name,
-           p.payment_hold, p.payment_hold_reason, p.payment_hold_at,
+            FROM "user" u WHERE u.id = p.bank_details_changed_by) AS bank_details_changed_by_name` : ''},
+           p.${HOLD[kind].column}, p.${HOLD[kind].column}_reason, p.${HOLD[kind].column}_at,
            (SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email)
-            FROM "user" u WHERE u.id = p.payment_hold_by) AS payment_hold_by_name` : ''}
+            FROM "user" u WHERE u.id = p.${HOLD[kind].column}_by) AS ${HOLD[kind].column}_by_name
     FROM ${SHAPE[kind].table} p`;
 
   for (const kind of ['customer', 'supplier'] as Kind[]) {
@@ -314,26 +319,31 @@ export async function partyRoutes(fastify: FastifyInstance) {
     );
   }
 
-  // A supplier put on payment hold is paid nothing (no payment, no payment run) until the hold is lifted.
-  fastify.post(
-    '/entities/:entityId/suppliers/:partyId/payment-hold',
-    { preHandler: [requireEntityContext, requirePermission('ap.supplier.hold')] },
-    async (request, reply) => {
-      const { entityId, partyId } = parseRequest(PartyParams, request.params);
-      const body = parseRequest(HoldSchema, request.body ?? {});
-      return refusing(reply, 'supplier', async () => {
-        const current = (await fastify.pg.query('SELECT id FROM supplier WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [partyId, entityId])).rows[0];
-        if (!current) throw new Refused(404, 'Supplier not found', 'supplier_not_found');
-        if (body.hold && !body.reason) throw new Refused(400, 'Say why the supplier is on payment hold', 'payment_hold_reason_needed');
-        await fastify.pg.query(
-          body.hold
-            ? 'UPDATE supplier SET payment_hold = true, payment_hold_reason = $2, payment_hold_by = $3, payment_hold_at = now(), updated_at = now() WHERE id = $1'
-            : 'UPDATE supplier SET payment_hold = false, payment_hold_reason = NULL, payment_hold_by = NULL, payment_hold_at = NULL, updated_at = now() WHERE id = $1',
-          body.hold ? [partyId, body.reason, request.tenantContext!.userId] : [partyId]
-        );
-        return (await fastify.pg.query(`${listSelect('supplier')} WHERE p.id = $1`, [partyId])).rows[0];
-      });
-    }
-  );
+  // A supplier on payment hold is paid nothing (no payment, no payment run); a customer on sales hold
+  // gets no sales order and no posted invoice. Until the hold is lifted.
+  for (const kind of ['customer', 'supplier'] as Kind[]) {
+    const h = HOLD[kind];
+    fastify.post(
+      `/entities/:entityId/${SHAPE[kind].path}/:partyId/${h.path}`,
+      { preHandler: [requireEntityContext, requirePermission(h.permission)] },
+      async (request, reply) => {
+        const { entityId, partyId } = parseRequest(PartyParams, request.params);
+        const body = parseRequest(HoldSchema, request.body ?? {});
+        return refusing(reply, kind, async () => {
+          const current = (await fastify.pg.query(`SELECT id FROM ${kind} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [partyId, entityId])).rows[0];
+          if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`, `${kind}_not_found`);
+          if (body.hold && !body.reason) throw new Refused(400, `Say why the ${kind} is on ${h.words}`, `${h.column}_reason_needed`);
+          const c = h.column;
+          await fastify.pg.query(
+            body.hold
+              ? `UPDATE ${kind} SET ${c} = true, ${c}_reason = $2, ${c}_by = $3, ${c}_at = now(), updated_at = now() WHERE id = $1`
+              : `UPDATE ${kind} SET ${c} = false, ${c}_reason = NULL, ${c}_by = NULL, ${c}_at = NULL, updated_at = now() WHERE id = $1`,
+            body.hold ? [partyId, body.reason, request.tenantContext!.userId] : [partyId]
+          );
+          return (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1`, [partyId])).rows[0];
+        });
+      }
+    );
+  }
   await partyImportRoutes(fastify);
 }

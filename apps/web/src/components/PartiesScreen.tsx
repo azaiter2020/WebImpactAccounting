@@ -9,7 +9,7 @@ import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { PartyContactsPanel } from './PartyContacts';
 import { PartyImportPanel } from './PartyImportPanel';
-import { SupplierHold } from './SupplierHold';
+import { PartyHold } from './PartyHold';
 import { saveText } from '../lib/audit';
 import { exportParties } from '../lib/party-import';
 import { localToday } from '../lib/periods';
@@ -26,7 +26,7 @@ import { screenLabel } from '../lib/navigation';
 import { listEntities } from '../lib/session';
 import { statementHref } from '../lib/statements';
 import {
-  PARTY_TEXT, accountLockReason, assignControlAccount, bankDetailsChanged, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
+  PARTY_TEXT, accountLockReason, holdOf, assignControlAccount, bankDetailsChanged, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
   updateParty, updatePartyRequest, type PartyForm, type PartyRecord,
 } from '../lib/parties';
 
@@ -55,7 +55,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
 
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
-  const canHold = kind === 'ap' && can(access, 'holdSupplier');
+  const canHold = can(access, kind === 'ar' ? 'holdCustomer' : 'holdSupplier');
   // The customer or supplier series: one added without a code takes its next code.
   const [added, setAdded] = useState(0);
   const series = useSeries(token, entityId, kind === 'ar' ? 'CUSTOMER' : 'SUPPLIER', canCreate, added);
@@ -293,8 +293,8 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                 <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('party.cancel')}</button>
               </div>
             </form>
-            {kind === 'ap' && editing.record && token && entityId && (
-              <SupplierHold token={token} entityId={entityId} record={editing.record} canHold={canHold}
+            {editing.record && token && entityId && (
+              <PartyHold token={token} entityId={entityId} kind={kind} record={editing.record} canHold={canHold}
                 onChanged={(changed, text) => {
                   setEditing((e) => (e ? { ...e, record: changed } : e));
                   setRecords((all) => all.map((r) => (r.id === changed.id ? changed : r)));
@@ -354,7 +354,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td>{t('party.days', { count: r.payment_term_days })}</td>
                     <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span>
-                      {r.payment_hold && <span className="tag warn" title={r.payment_hold_reason ?? undefined}>{t('hold.tag')}</span>}</td>
+                      {holdOf(r, kind).held && <span className="tag warn" title={holdOf(r, kind).reason ?? undefined}>{t(`hold.${kind}.tag`)}</span>}</td>
                     <td className="row-actions no-print"><button className="icon-button" type="button" onClick={() => setContactsOf(contactsOf?.id === r.id ? null : r)}
                       aria-pressed={contactsOf?.id === r.id} title={t('pcon.open', { name: r.name })} aria-label={t('pcon.open', { name: r.name })}><Users size={16} aria-hidden="true" /></button>{canStatement && (
                       <Link className="icon-button" href={statementHref(kind, r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>

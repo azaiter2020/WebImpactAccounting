@@ -40,6 +40,11 @@ export type PartyRecord = {
   payment_hold_reason?: string | null;
   payment_hold_at?: string | null;
   payment_hold_by_name?: string | null;
+  /** Customers on sales hold: no sales order, no posted invoice. Why, who held them and when. */
+  sales_hold?: boolean;
+  sales_hold_reason?: string | null;
+  sales_hold_at?: string | null;
+  sales_hold_by_name?: string | null;
 };
 
 export type PartyForm = {
@@ -95,12 +100,19 @@ export async function createParty(token: string, entityId: string, kind: Kind, b
   return response.json();
 }
 
-/** Puts a supplier on payment hold (a reason is needed), or lifts the hold. */
-export async function setPaymentHold(token: string, entityId: string, id: string, hold: boolean, reason: string, fetcher: Fetch = fetch): Promise<PartyRecord> {
-  const response = await fetcher(`${url(entityId, 'ap', id)}/payment-hold`, {
+/** A party's hold, whichever kind: a customer's sales hold, a supplier's payment hold. */
+export function holdOf(record: PartyRecord, kind: Kind): { held: boolean; reason: string | null; at: string | null; by: string | null } {
+  return kind === 'ar'
+    ? { held: Boolean(record.sales_hold), reason: record.sales_hold_reason ?? null, at: record.sales_hold_at ?? null, by: record.sales_hold_by_name ?? null }
+    : { held: Boolean(record.payment_hold), reason: record.payment_hold_reason ?? null, at: record.payment_hold_at ?? null, by: record.payment_hold_by_name ?? null };
+}
+
+/** Puts a customer on sales hold or a supplier on payment hold (a reason is needed), or lifts the hold. */
+export async function setPartyHold(token: string, entityId: string, kind: Kind, id: string, hold: boolean, reason: string, fetcher: Fetch = fetch): Promise<PartyRecord> {
+  const response = await fetcher(`${url(entityId, kind, id)}/${kind === 'ar' ? 'sales-hold' : 'payment-hold'}`, {
     method: 'POST', headers: headers(token, true), body: JSON.stringify(hold ? { hold, reason } : { hold }),
   });
-  if (!response.ok) throw await failure(response, 'Unable to change the payment hold');
+  if (!response.ok) throw await failure(response, 'Unable to change the hold');
   return response.json();
 }
 

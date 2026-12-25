@@ -1,20 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  accountLockReason, assignControlAccount, bankDetailsChanged, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, setPaymentHold, updateParty, updatePartyRequest, type PartyRecord,
+  accountLockReason, assignControlAccount, bankDetailsChanged, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, holdOf, setPartyHold, updateParty, updatePartyRequest, type PartyRecord,
 } from './parties';
 
-describe('supplier payment hold', () => {
+describe('customer and supplier holds', () => {
   it('sends the reason only when putting on hold, and reads the refusal', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 's1', payment_hold: true }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 's1', payment_hold: false }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Say why', code: 'payment_hold_reason_needed' }), { status: 400 }));
-    expect((await setPaymentHold('tok', 'e 1', 's1', true, 'Disputed', fetcher)).payment_hold).toBe(true);
+    expect((await setPartyHold('tok', 'e 1', 'ap', 's1', true, 'Disputed', fetcher)).payment_hold).toBe(true);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e%201/suppliers/s1/payment-hold');
     expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ hold: true, reason: 'Disputed' });
-    await setPaymentHold('tok', 'e 1', 's1', false, 'ignored', fetcher);
+    await setPartyHold('tok', 'e 1', 'ar', 's1', false, 'ignored', fetcher);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e%201/customers/s1/sales-hold');
     expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ hold: false });
-    await expect(setPaymentHold('tok', 'e 1', 's1', true, '', fetcher)).rejects.toMatchObject({ code: 'payment_hold_reason_needed' });
+    await expect(setPartyHold('tok', 'e 1', 'ap', 's1', true, '', fetcher)).rejects.toMatchObject({ code: 'payment_hold_reason_needed' });
+  });
+
+  it('reads the hold of either kind', () => {
+    const record = customer({ sales_hold: true, sales_hold_reason: 'Dispute', sales_hold_at: '2026-12-25T10:00:00Z', sales_hold_by_name: 'Rana' });
+    expect(holdOf(record, 'ar')).toEqual({ held: true, reason: 'Dispute', at: '2026-12-25T10:00:00Z', by: 'Rana' });
+    expect(holdOf(record, 'ap')).toEqual({ held: false, reason: null, at: null, by: null });
   });
 });
 

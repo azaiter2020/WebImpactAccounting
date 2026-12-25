@@ -28,6 +28,8 @@ describe.skipIf(!integrationEnabled)('customer credit limits at posting', () => 
   const accounts: Record<string, string> = {};
   let customerId: string;
   let openCustomerId: string;
+  let heldCustomerId: string;
+  let admin: string;
 
   const path = (p: string) => `/entities/${T.entityId}/${p}`;
   const draft = async (customer: string, amount: number) => {
@@ -79,17 +81,44 @@ describe.skipIf(!integrationEnabled)('customer credit limits at posting', () => 
          VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, balance]
       )).rows[0].id;
     }
-    const admin = (await login(app, (await user('cl-admin', 'tenant_admin')).email)).accessToken;
+    admin = (await login(app, (await user('cl-admin', 'tenant_admin')).email)).accessToken;
     const party = async (code: string, creditLimit: number) => (await call(app, 'POST', path('customers'), {
       token: admin, body: { code, name: `Customer ${code}`, accountId: accounts['1100'], creditLimit },
     })).body.id as string;
     customerId = await party('LIM', 1000);
     openCustomerId = await party('OPEN', 0);
+    heldCustomerId = await party('HELD', 0);
   });
 
   afterAll(async () => {
     await data?.cleanup();
     await app?.close();
+  });
+
+  it('makes no sales order and posts no invoice for a customer on sales hold, until the hold is lifted', async () => {
+    const hold = (body: object, token = admin) => call(app, 'POST', path(`customers/${heldCustomerId}/sales-hold`), { token, body });
+    const invoice = await draft(heldCustomerId, 50);
+    expect((await hold({ hold: true, reason: 'Disputed balance' }, clerk)).status).toBe(403);
+    expect((await hold({ hold: true })).body.code).toBe('sales_hold_reason_needed');
+    const held = await hold({ hold: true, reason: 'Disputed balance' });
+    expect(held.status, JSON.stringify(held.body)).toBe(200);
+    expect(held.body).toMatchObject({ sales_hold: true, sales_hold_reason: 'Disputed balance' });
+    expect(held.body.sales_hold_by_name).toBeTruthy();
+
+    const refused = await post(invoice, approverOnly);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'customer_sales_hold', details: { name: 'Customer HELD', reason: 'Disputed balance' } });
+    expect((await data.owner.query('SELECT status FROM ar_invoice WHERE id = $1', [invoice])).rows[0].status).toBe('DRAFT');
+    const item = (await call(app, 'POST', path('items'), { token: admin, body: { code: 'SVC-H', name: 'Service', baseUomCode: 'EA', itemType: 'SERVICE' } })).body.id;
+    const order = () => call(app, 'POST', path('sales-orders'), {
+      token: admin, body: { customerId: heldCustomerId, orderNumber: `SO-${randomUUID().slice(0, 8)}`, orderDate: '2026-12-10', currency: 'USD',
+        idempotencyKey: randomUUID(), lines: [{ itemId: item, quantity: 1, unitPrice: 10 }] },
+    });
+    expect((await order()).body.code).toBe('customer_sales_hold');
+
+    expect((await hold({ hold: false })).body).toMatchObject({ sales_hold: false, sales_hold_reason: null });
+    expect((await order()).status).toBe(201);
+    expect((await post(invoice, approverOnly)).status).toBe(200);
   });
 
   it('posts within the limit and refuses past it, saying by how much', async () => {

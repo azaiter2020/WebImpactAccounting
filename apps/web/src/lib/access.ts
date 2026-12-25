@@ -212,6 +212,7 @@ export const ACTION_PERMISSIONS = {
   editCustomer: 'ar.customer.update',
   editSupplier: 'ap.supplier.update',
   holdSupplier: 'ap.supplier.hold',
+  holdCustomer: 'ar.customer.hold',
   createArInvoice: 'ar.invoice.create',
   postArInvoice: 'ar.invoice.approve',
   overrideCreditLimit: 'ar.credit.override',

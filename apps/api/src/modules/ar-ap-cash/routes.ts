@@ -426,9 +426,13 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
       // One transaction (the request's queries share a connection), so a
       // rejected status change can't leave a posted journal behind.
       const journal = await fastify.pg.transaction(async () => {
-        // A customer's credit limit: checked with the customer locked, so two invoices posted at once can't both pass.
+        // A customer on sales hold, then the credit limit: checked with the customer locked, so two invoices posted at once can't both pass.
         let creditOverride: Record<string, unknown> | null = null;
         if (kind === 'ar') {
+          const held = (await fastify.pg.query('SELECT name, sales_hold_reason FROM customer WHERE id = $1 AND sales_hold FOR UPDATE', [invoice.customer_id])).rows[0];
+          if (held) {
+            throw new Refusal(409, refusal('customer_sales_hold', `${held.name} is on sales hold: ${held.sales_hold_reason}`, { name: held.name, reason: held.sales_hold_reason }));
+          }
           const credit = await customerCredit(fastify.pg, paramsOf(request).entityId, invoice.customer_id, { lock: true });
           const excess = credit ? creditExcess(credit, valued.total) : null;
           if (credit && excess?.over) {
