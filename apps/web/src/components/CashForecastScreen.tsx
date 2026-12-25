@@ -1,5 +1,6 @@
 'use client';
 
+import { Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -55,12 +56,16 @@ export function CashForecastScreen() {
     <div className="shell">
       <Sidebar active="cash-forecast" />
       <main className="main">
-        <PageHeader screen="cash-forecast" title="Cash forecast" actions={<Link className="button secondary" href="/cash">{t('cf.cash')}</Link>} />
+        <PageHeader screen="cash-forecast" title="Cash forecast" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!forecast} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
+          <Link className="button secondary" href="/cash">{t('cf.cash')}</Link>
+        </>} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
 
         <section className="panel">
-          <form className="inline-form" onSubmit={(e) => e.preventDefault()}>
+          {forecast && <h2 className="print-only">{t('cf.printHeading', { date: forecast.asOf, weeks: String(forecast.weeks), currency: forecast.currency })}</h2>}
+          <form className="inline-form no-print" onSubmit={(e) => e.preventDefault()}>
             <label htmlFor="cf-as-of">{t('cf.asOf')}</label>
             <input id="cf-as-of" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
             <label htmlFor="cf-weeks">{t('cf.weeks')}</label>
