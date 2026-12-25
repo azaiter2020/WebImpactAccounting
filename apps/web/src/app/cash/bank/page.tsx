@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
+import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Paperclip, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
@@ -58,6 +58,8 @@ export default function BankReconciliationPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});
+  /** The statement line whose booked bank entry's files are shown. */
+  const [filesOf, setFilesOf] = useState<string | null>(null);
   /** A statement the address asks to open (from the close checklist), until it is opened. */
   const wanted = useRef<{ accountId: string; statementId: string } | null>(null);
 
@@ -399,9 +401,21 @@ export default function BankReconciliationPage() {
                         onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
                         onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
                         onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))}
+                        filesOpen={filesOf === line.id}
+                        onFiles={can(access, 'readAttachments') && line.match && bookedFromLine(line.match)
+                          ? () => setFilesOf(filesOf === line.id ? null : line.id) : null}
                         onBook={mayBook && booking?.lineId !== line.id
                           ? () => { setMessage(null); setBooking({ lineId: line.id, accountId: '', description: line.description ?? '', rate: noRate() }); }
                           : null} />
+                      {filesOf === line.id && line.match && entityId && (
+                        <tr className="booking-row">
+                          <td colSpan={5}>
+                            <p className="muted">{t('bank.entryFiles', { number: line.match.number })}</p>
+                            <AttachmentsPanel token={token} entityId={entityId} ownerType="cash_transaction" ownerId={line.match.id} status="POSTED"
+                              canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                          </td>
+                        </tr>
+                      )}
                       {booking?.lineId === line.id && (
                         <tr className="booking-row">
                           <td colSpan={5}>
@@ -495,11 +509,13 @@ export default function BankReconciliationPage() {
   );
 }
 
-function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, label }: {
+function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, onFiles, filesOpen, label }: {
   line: StatementLine; book: BookEntry[]; busy: boolean; choice: string; label: (e: BookEntry) => string;
   onChoose: (id: string) => void; onMatch: (entry: BookEntry) => void; onUndo: () => void;
   /** Book the line against an income or expense account (null: not offered). */
   onBook: (() => void) | null;
+  /** Show or hide the files of the bank entry booked from this line (null: not offered). */
+  onFiles: (() => void) | null; filesOpen: boolean;
 }) {
   const { t } = useLocale();
   const options = matchesFor(line, book);
@@ -516,6 +532,10 @@ function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, 
             <span className="state tone-success"><Check size={14} aria-hidden="true" /> {label(line.match)}</span>
             {!bookedFromLine(line.match) && (
               <button className="icon-button" type="button" disabled={busy} title={t('bank.undo')} aria-label={`${t('bank.undo')} ${line.lineNumber}`} onClick={onUndo}><Undo2 size={16} aria-hidden="true" /></button>
+            )}
+            {onFiles && (
+              <button className="icon-button" type="button" aria-pressed={filesOpen} onClick={onFiles}
+                title={t('bank.entryFiles', { number: line.match.number })} aria-label={t('bank.entryFiles', { number: line.match.number })}><Paperclip size={16} aria-hidden="true" /></button>
             )}
           </span>
         ) : options.length === 0 ? (
