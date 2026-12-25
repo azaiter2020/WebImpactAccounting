@@ -9,6 +9,7 @@ import {
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
   cashAccountActivity, getCustomerCredit, heldReason, paymentTerms, termsDueDate,
 } from './ar-ap';
+import { settlementFromAddress, settlementHref } from './ar-ap';
 import { fillInvoicePrices, invoiceFilterFromAddress, invoicesHref, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -434,5 +435,26 @@ describe('emailing a customer invoice', () => {
     expect(url).toBe('/api/v1/entities/e%201/ar-invoices/i%2F1/email');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ language: 'ar' });
+  });
+});
+
+describe('recording a bank statement line as a receipt or payment', () => {
+  const cash = '516456c0-aad4-4983-864f-fad1182d1b7f';
+  it('sends money in to a receipt and money out to a payment, filled in from the line', () => {
+    expect(settlementHref(cash, { lineNumber: 2, date: '2026-12-15', reference: 'TRF-1', amount: '500000.5000' }))
+      .toBe(`/ar/receipts?new=1&cashAccountId=${cash}&amount=500000.5&date=2026-12-15&line=2&reference=TRF-1`);
+    expect(settlementHref(cash, { lineNumber: 3, date: '2026-12-16', reference: null, amount: '-750000.0000' }))
+      .toBe(`/ap/payments?new=1&cashAccountId=${cash}&amount=750000&date=2026-12-16&line=3`);
+  });
+
+  it('reads the form back from the address, keeping only well-formed values', () => {
+    const href = settlementHref(cash, { lineNumber: 2, date: '2026-12-15', reference: 'TRF-1', amount: '500000.5000' });
+    const read = settlementFromAddress(href.slice(href.indexOf('?')), '2026-12-26');
+    expect(read?.line).toBe(2);
+    expect(read?.form).toMatchObject({ cashAccountId: cash, amount: '500000.5', date: '2026-12-15', reference: 'TRF-1', partyId: '', paymentMethod: 'BANK_TRANSFER' });
+    expect(settlementFromAddress('?cashAccountId=x', '2026-12-26')).toBeNull();
+    expect(settlementFromAddress('?new=1&cashAccountId=nope&amount=1e5&date=15/12/2026&line=-1', '2026-12-26')).toEqual({
+      form: expect.objectContaining({ cashAccountId: '', amount: '', date: '2026-12-26', reference: '' }), line: null,
+    });
   });
 });

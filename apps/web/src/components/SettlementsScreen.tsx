@@ -1,8 +1,8 @@
 'use client';
 
-import { HandCoins, Paperclip, Plus, Printer, Wallet } from 'lucide-react';
+import { HandCoins, Landmark, Paperclip, Plus, Printer, Wallet } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { withFileCount } from '../lib/attachments';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { RecordHistory } from './RecordHistory';
@@ -17,7 +17,7 @@ import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, MissingRealizedAccountsError, PAYMENT_METHODS, autoAllocate, paymentMethodLabel, createSettlement, listCashAccounts,
-  listOpenInvoices, listParties, listSettlements, newSettlementForm, noRate, settlementFormProblem, settlementPreview, settlementRequest,
+  listOpenInvoices, listParties, listSettlements, newSettlementForm, noRate, settlementFromAddress, settlementFormProblem, settlementPreview, settlementRequest,
   type CashAccount, type Invoice, type Kind, type Party, type Settlement, type SettlementForm,
 } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
@@ -121,6 +121,19 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
+  // A bank statement line sent here (settlementHref) opens the form filled in from it, once.
+  const [fromLine, setFromLine] = useState<number | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!allowCreate || asked.current) return;
+    asked.current = true;
+    const wanted = settlementFromAddress(globalThis.location?.search ?? '', localToday(new Date()));
+    if (!wanted) return;
+    setForm(wanted.form);
+    setFromLine(wanted.line);
+    setSubmitted(false);
+  }, [allowCreate]);
+
   const edit = (change: Partial<SettlementForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   // The receipt or payment series, read again after each one recorded so the next number shown is current.
   const series = useSeries(token, entityId, kind === 'ar' ? 'AR_RECEIPT' : 'AP_PAYMENT', allowCreate, formKey);
@@ -142,6 +155,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       const realized = Number(saved.realizedFx) !== 0 ? tr('set.realizedSuffix', { value: gainOrLoss(saved.realizedFx, baseCurrency, tr) }) : '';
       setNotice(tr(`set.${kind}.recorded`, { number: saved.number || form.number.trim(), realized }));
       setForm(null);
+      setFromLine(null);
       setSubmitted(false);
       setFormKey(newKey());
       await reload();
@@ -155,7 +169,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setSubmitted(false); };
+  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setSubmitted(false); };
 
   return (
     <div className="shell">
@@ -184,6 +198,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           <section className="panel">
             <h2>{tr(`set.${kind}.new`)}</h2>
             <p className="muted">{tr(`set.${kind}.intro`)}</p>
+            {fromLine !== null && <p className="warning-text" role="note"><Landmark size={16} aria-hidden="true" /> {tr('set.fromBank', { line: fromLine })}</p>}
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="set-party">{tr(`inv.${kind}.party`)}</label>

@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Paperclip, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
+import { BookOpen, Check, HandCoins, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Paperclip, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
@@ -16,7 +16,7 @@ import { accountLabel, listAccounts, postableAccounts, profitAndLossAccounts, ty
 import { listEntities } from '../../../lib/session';
 import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
-import { listCashAccounts, movementParty, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
+import { listCashAccounts, movementParty, noRate, settlementHref, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
   blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, lineSpan, listKnownLines, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, repeatedLines, sameBankAccount, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
@@ -487,6 +487,7 @@ export default function BankReconciliationPage() {
                         filesOpen={filesOf === line.id}
                         onFiles={can(access, 'readAttachments') && line.match && bookedFromLine(line.match)
                           ? () => setFilesOf(filesOf === line.id ? null : line.id) : null}
+                        recordHref={can(access, line.amount.trim().startsWith('-') ? 'createPayment' : 'createReceipt') ? settlementHref(selected.cashAccount.id, line) : null}
                         onBook={mayBook && booking?.lineId !== line.id
                           ? () => { setMessage(null); setBooking({ lineId: line.id, accountId: '', description: line.description ?? '', rate: noRate() }); }
                           : null} />
@@ -592,13 +593,15 @@ export default function BankReconciliationPage() {
   );
 }
 
-function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, onFiles, filesOpen, label }: {
+function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, onFiles, filesOpen, label, recordHref }: {
   line: StatementLine; book: BookEntry[]; busy: boolean; choice: string; label: (e: BookEntry) => string;
   onChoose: (id: string) => void; onMatch: (entry: BookEntry) => void; onUndo: () => void;
   /** Book the line against an income or expense account (null: not offered). */
   onBook: (() => void) | null;
   /** Show or hide the files of the bank entry booked from this line (null: not offered). */
   onFiles: (() => void) | null; filesOpen: boolean;
+  /** Where the line is recorded as a customer receipt or supplier payment (null: not offered). */
+  recordHref: string | null;
 }) {
   const { t } = useLocale();
   const options = matchesFor(line, book);
@@ -625,6 +628,7 @@ function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, 
           <span className="match-cell">
             <span className="muted">{t('bank.noCandidate')}</span>
             {onBook && <button className="button secondary" type="button" disabled={busy} onClick={onBook}><FilePlus2 size={16} aria-hidden="true" /> {t('bank.book.open')}</button>}
+            {recordHref && <Link className="button secondary" href={recordHref}><HandCoins size={16} aria-hidden="true" /> {t(line.amount.trim().startsWith('-') ? 'bank.record.ap' : 'bank.record.ar')}</Link>}
           </span>
         ) : (
           <span className="match-cell">

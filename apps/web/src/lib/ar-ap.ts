@@ -706,6 +706,35 @@ export function newSettlementForm(today: string): SettlementForm {
   return { partyId: '', number: '', date: today, cashAccountId: '', amount: '', rate: noRate(), paymentMethod: 'BANK_TRANSFER', reference: '', allocations: {} };
 }
 
+/**
+ * Where a bank statement line that the books do not hold yet is recorded: money
+ * in as a customer receipt, money out as a supplier payment, the form filled in
+ * from the line (the party is left to choose).
+ */
+export function settlementHref(cashAccountId: string, line: { lineNumber: number; date: string; reference: string | null; amount: string }): string {
+  const negative = line.amount.trim().startsWith('-');
+  const amount = line.amount.trim().replace(/^[-+]/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  const query = new globalThis.URLSearchParams({ new: '1', cashAccountId, amount, date: line.date, line: String(line.lineNumber) });
+  if (line.reference) query.set('reference', line.reference.slice(0, 255));
+  return `${negative ? '/ap/payments' : '/ar/receipts'}?${query}`;
+}
+
+/** The receipt or payment form an address asks to begin (see settlementHref), or null. */
+export function settlementFromAddress(search: string, today: string): { form: SettlementForm; line: number | null } | null {
+  const query = new globalThis.URLSearchParams(search);
+  if (query.get('new') !== '1') return null;
+  const form = newSettlementForm(today);
+  const cash = query.get('cashAccountId') ?? '';
+  if (/^[0-9a-f-]{36}$/i.test(cash)) form.cashAccountId = cash;
+  const amount = query.get('amount') ?? '';
+  if (/^\d+(\.\d+)?$/.test(amount)) form.amount = amount;
+  const date = query.get('date') ?? '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) form.date = date;
+  form.reference = (query.get('reference') ?? '').slice(0, 255);
+  const line = Number(query.get('line'));
+  return { form, line: Number.isInteger(line) && line > 0 ? line : null };
+}
+
 /** Spreads the amount over the open invoices, oldest due first. */
 export function autoAllocate(amountText: string, open: Invoice[]): Record<string, string> {
   let left = parseAmount(amountText) ?? BigInt(0);
