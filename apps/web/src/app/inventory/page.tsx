@@ -1,7 +1,7 @@
 'use client';
 
 import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, Printer, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
-import { errorText } from '../../lib/api-error';
+import { errorText, readApiError } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
@@ -20,6 +20,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useLocale } from '../../components/LocaleProvider';
 import { useSession } from '../../components/SessionProvider';
+import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
@@ -81,6 +82,9 @@ export default function InventoryPage() {
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
   const mayCreate = can(access, 'createItem');
+  // The item series: an item added without a code takes its next code.
+  const [itemsAdded, setItemsAdded] = useState(0);
+  const itemSeries = useSeries(token, entityId, 'ITEM', mayCreate, itemsAdded);
   const sides = priceSides(can(access, 'readSalesInvoices'), can(access, 'readPurchaseInvoices'));
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
   const mayRecord = can(access, 'recordMovement');
@@ -202,13 +206,15 @@ export default function InventoryPage() {
       }),
     });
     if (!response.ok) {
-      setMessage({ text: (await response.json().catch(() => ({}))).error || t('stk.createFailed'), ok: false });
+      setMessage({ text: errorText(await readApiError(response, 'Unable to add the item'), t, t('stk.createFailed')), ok: false });
       return;
     }
+    const made = await response.json() as { code: string };
     formElement.reset();
     setNewItemAccounts(NO_ITEM_ACCOUNTS);
     setAdding(false);
-    setMessage({ text: t('stk.created', { code: String(form.get('code')) }), ok: true });
+    setItemsAdded((n) => n + 1);
+    setMessage({ text: t('stk.created', { code: made.code }), ok: true });
     await loadInventory();
   }
 
@@ -287,7 +293,9 @@ export default function InventoryPage() {
           <section className="panel">
             <h2>{t('stk.new')}</h2>
             <form className="form" onSubmit={createItem}>
-              <div className="field"><label htmlFor="code">{t('stk.code')}</label><input id="code" name="code" required autoFocus /></div>
+              <div className="field"><label htmlFor="code">{t('stk.code')}</label><input id="code" name="code" required={!itemSeries} autoFocus
+                placeholder={itemSeries?.next} aria-describedby={itemSeries ? 'code-hint' : undefined} />
+                {itemSeries && <span className="muted" id="code-hint">{t('dseries.leaveEmpty', { next: itemSeries.next })}</span>}</div>
               <div className="field"><label htmlFor="name">{t('stk.name')}</label><input id="name" name="name" required /></div>
               <div className="field"><label htmlFor="barcode">{t('stk.barcode')}</label><input id="barcode" name="barcode" /></div>
               <div className="field"><label htmlFor="baseUomCode">{t('stk.baseUnit')}</label><input id="baseUomCode" name="baseUomCode" defaultValue="EA" required /></div>

@@ -8,6 +8,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
 import { itemImportRoutes } from './item-import-routes.js';
 import { productionRoutes } from './production-routes.js';
@@ -30,7 +31,8 @@ import { categoryProblem, itemCategoryRoutes } from './item-categories.js';
 
 
 const ItemSchema = z.object({
-  code: z.string().min(1).max(50),
+  /** Empty: the next code of the company's item series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
   barcode: z.string().max(100).optional(),
@@ -111,30 +113,37 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
         );
         uomId = created.rows[0].id;
       }
-      const taken = () => reply.code(409).send(refusal('item_code_taken', `An item with code ${body.code} already exists`, { code: body.code }));
-      const existing = await fastify.pg.query('SELECT 1 FROM item WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code]);
-      if (existing.rows.length > 0) return taken();
-      const result = await fastify.pg.query(
-        `INSERT INTO item (
-          tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
-          valuation_method, base_uom_id, sales_account_id, cogs_account_id,
-          inventory_account_id, standard_cost, is_active, production_role, category_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15)
-        RETURNING id, code, name, item_type, valuation_method, is_active, production_role, category_id, created_at`,
-        [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
-          body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
-          uomId, body.salesAccountId || null, body.cogsAccountId || null,
-          body.inventoryAccountId || null, body.standardCost,
-          body.itemType === 'STOCK' ? body.productionRole ?? null : null, body.categoryId ?? null,
-        ]
-      ).catch((error: { code?: string; constraint?: string }) => {
-        // Two requests with the same code at once: the second meets the constraint.
-        if (error.code === '23505' && error.constraint === 'item_legal_entity_id_code_key') return null;
+      const taken = (code: string) => reply.code(409).send(refusal('item_code_taken', `An item with code ${code} already exists`, { code }));
+      // The code and the item are saved together; the reply is sent after the transaction.
+      const made = await fastify.pg.transaction(async () => {
+        const code = body.code || await takeSeriesNumber(fastify.pg as never, request.params.entityId, 'ITEM') || '';
+        if (!code) return { needed: true as const };
+        const existing = await fastify.pg.query('SELECT 1 FROM item WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, code]);
+        if (existing.rows.length > 0) return { taken: code };
+        const result = await fastify.pg.query(
+          `INSERT INTO item (
+            tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
+            valuation_method, base_uom_id, sales_account_id, cogs_account_id,
+            inventory_account_id, standard_cost, is_active, production_role, category_id
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15)
+          RETURNING id, code, name, item_type, valuation_method, is_active, production_role, category_id, created_at`,
+          [
+            request.tenantContext!.tenantId, request.params.entityId, code, body.name,
+            body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
+            uomId, body.salesAccountId || null, body.cogsAccountId || null,
+            body.inventoryAccountId || null, body.standardCost,
+            body.itemType === 'STOCK' ? body.productionRole ?? null : null, body.categoryId ?? null,
+          ]
+        );
+        return { item: result.rows[0] };
+      }).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint (and its transaction is rolled back).
+        if (error.code === '23505' && error.constraint === 'item_legal_entity_id_code_key') return { taken: body.code };
         throw error;
       });
-      if (!result) return taken();
-      reply.code(201).send(result.rows[0]);
+      if ('needed' in made) return reply.code(400).send(refusal('item_code_needed', 'Give the item a code: the company has no numbering series for items'));
+      if ('taken' in made) return taken(made.taken);
+      reply.code(201).send(made.item);
     }
   );
 
