@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
-import { formatAmount } from '../lib/amounts';
+import { formatAmount, formatDeducted } from '../lib/amounts';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { loadSeller, type PrintSeller } from '../lib/invoice-print';
 import { localToday } from '../lib/periods';
@@ -241,7 +241,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
             <tbody>
               <tr>
                 {AGE_BUCKETS.map((b) => <td key={b} className="number">{money(statement.ageing[b])}</td>)}
-                {!isZeroAmount(statement.ageing.unapplied) && <td className="number"><bdi dir="ltr">−{formatAmount(statement.ageing.unapplied)}</bdi></td>}
+                {!isZeroAmount(statement.ageing.unapplied) && <td className="number"><bdi dir="ltr">{formatDeducted(statement.ageing.unapplied)}</bdi></td>}
                 <td className="number"><strong>{money(statement.ageing.total)}</strong></td>
               </tr>
             </tbody>

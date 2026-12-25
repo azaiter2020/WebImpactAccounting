@@ -72,6 +72,12 @@ export function formatAmount(value: string | number, places = 2): string {
   return `${sign && !isZero ? '-' : ''}${intPart}${decPart}`;
 }
 
+/** An amount shown as taken away (cash not yet applied, say): formatted with its sign turned over. */
+export function formatDeducted(value: string, places = 2): string {
+  const text = value.trim();
+  return formatAmount(text.startsWith('-') ? text.slice(1) : `-${text}`, places);
+}
+
 /** A number as plain decimal digits (no exponent), to the ledger's four places. */
 function numberText(value: number): string {
   if (!Number.isFinite(value)) return String(value);

@@ -16,7 +16,7 @@ import {
   AGE_BASES, ageingCsv, bandLabel, getAgeing, getAgeingInvoices, overdueShare, parseEdges,
   type AgeBasis, type AgeingInvoices, type AgeingReport, type AgeingRow, type AgeingSide,
 } from '../lib/ageing';
-import { formatAmount, isNegativeAmount } from '../lib/amounts';
+import { formatAmount, formatDeducted, isNegativeAmount } from '../lib/amounts';
 import { localToday } from '../lib/periods';
 import { isZeroAmount, statementHref } from '../lib/statements';
 
@@ -60,7 +60,7 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
 
   const currencies = report ? [...new Set(report.rows.map((r) => r.currency))] : [];
   const money = (value: string) => <bdi dir="ltr">{formatAmount(value)}</bdi>;
-  const unapplied = (value: string) => (isZeroAmount(value) ? '' : <bdi dir="ltr">−{formatAmount(value)}</bdi>);
+  const unapplied = (value: string) => (isZeroAmount(value) ? '' : <bdi dir="ltr">{formatDeducted(value)}</bdi>);
   const bandHeadings = report ? report.bands.map((b) => bandLabel(b, t)) : [];
   const lastBand = report ? report.bands.length - 1 : 0;
   const rowKey = (r: AgeingRow) => `${r.partyId}|${r.currency}`;
