@@ -10,6 +10,7 @@ import { PageHeader } from './PageHeader';
 import { PartyContactsPanel } from './PartyContacts';
 import { PartyImportPanel } from './PartyImportPanel';
 import { PartyHold } from './PartyHold';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { saveText } from '../lib/audit';
 import { exportParties } from '../lib/party-import';
 import { localToday } from '../lib/periods';
@@ -300,6 +301,10 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                   setRecords((all) => all.map((r) => (r.id === changed.id ? changed : r)));
                   setMessage({ text, ok: true });
                 }} />
+            )}
+            {editing.record && entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'customer' : 'supplier'} ownerId={editing.record.id} status="OPEN"
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
           </section>
         )}

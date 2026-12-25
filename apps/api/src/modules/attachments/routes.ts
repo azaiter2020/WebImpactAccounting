@@ -26,11 +26,13 @@ import { s3Storage } from '../../services/s3-storage.js';
  * Files attached to a journal or document as its evidence: the supplier's invoice, a
  * bank advice, a contract. Any record of the company can take files; a file is removed
  * only while its record is still a draft (a journal also when rejected). Once the record
- * is posted or issued, its files stay with it. Uploads are the raw file (not a form),
- * at most 10 MB, PDF, PNG, JPEG, CSV, XLSX or DOCX, checked by content as well as name.
+ * is posted or issued, its files stay with it. A customer's or supplier's files (a contract,
+ * a registration certificate) have no such lock: they can be removed at any time.
+ * Uploads are the raw file (not a form), at most 10 MB, PDF, PNG, JPEG, CSV, XLSX or DOCX, checked by content as well as name.
  */
 
-type Owner = { table: string; removableWhile: readonly string[] };
+/** status: the SQL giving the record's state, when it is not its status column. */
+type Owner = { table: string; removableWhile: readonly string[]; status?: string };
 
 export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
   journal: { table: 'journal_header', removableWhile: ['DRAFT', 'REJECTED'] },
@@ -40,6 +42,10 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
   ap_payment: { table: 'ap_payment', removableWhile: [] },
   fixed_asset: { table: 'fixed_asset', removableWhile: [] },
   expense_claim: { table: 'expense_claim', removableWhile: ['DRAFT', 'REJECTED'] },
+  customer: { table: 'customer', removableWhile: ['OPEN'], status: "'OPEN'" },
+  supplier: { table: 'supplier', removableWhile: ['OPEN'], status: "'OPEN'" },
+  sales_order: { table: 'sales_order', removableWhile: ['DRAFT'] },
+  purchase_order: { table: 'purchase_order', removableWhile: ['DRAFT'] },
 };
 
 /** Files one record can hold. */
@@ -73,7 +79,7 @@ function view(row: Row) {
 async function ownerStatus(db: Queryable, entityId: string, ownerType: string, ownerId: string, lock = false) {
   const owner = ATTACHMENT_OWNERS[ownerType]!;
   const row = (await db.query(
-    `SELECT status FROM ${owner.table} WHERE id = $1 AND legal_entity_id = $2${lock ? ' FOR UPDATE' : ''}`, [ownerId, entityId]
+    `SELECT ${owner.status ?? 'status'} AS status FROM ${owner.table} WHERE id = $1 AND legal_entity_id = $2${lock ? ' FOR UPDATE' : ''}`, [ownerId, entityId]
   )).rows[0] as { status: string } | undefined;
   return row?.status ?? null;
 }

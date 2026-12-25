@@ -157,6 +157,32 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'expense_claim' AND legal_entity_id = $1`, [T.entityId]);
   });
 
+  it("lets a customer's or supplier's files go at any time, and an order's only while it is a draft", async () => {
+    const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
+    const party = async (table: 'customer' | 'supplier') => (await data.owner.query(
+      `INSERT INTO ${table} (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'AT-P', 'Contract party') RETURNING id`,
+      [T.tenantId, T.entityId])).rows[0].id as string;
+    const supplier = await party('supplier');
+    for (const [ownerType, owner] of [['customer', await party('customer')], ['supplier', supplier]] as const) {
+      const contract = await upload(admin, T.entityId, ownerType, owner, 'contract.pdf', PDF);
+      expect(contract.status, JSON.stringify(contract.body)).toBe(201);
+      expect((await list(admin, T.entityId, ownerType, owner)).body.attachments).toHaveLength(1);
+      expect((await remove(contract.body.id)).status).toBe(204);
+    }
+    const order = async (status: string) => (await data.owner.query(
+      `INSERT INTO purchase_order (tenant_id, legal_entity_id, supplier_id, order_number, order_date, currency, idempotency_key, created_by, status)
+       VALUES ($1, $2, $3, $4, '2026-12-10', 'USD', $4, $5, $6) RETURNING id`,
+      [T.tenantId, T.entityId, supplier, `PO-AT-${status}`, adminId, status])).rows[0].id as string;
+    const draft = await upload(admin, T.entityId, 'purchase_order', await order('DRAFT'), 'quote.pdf', PDF);
+    expect(draft.status, JSON.stringify(draft.body)).toBe(201);
+    expect((await remove(draft.body.id)).status).toBe(204);
+    const closed = await upload(admin, T.entityId, 'purchase_order', await order('CLOSED'), 'quote.pdf', PDF);
+    expect(closed.status).toBe(201);
+    expect((await remove(closed.body.id)).status).toBe(409);
+    expect((await upload(outsider, other.entityId, 'supplier', supplier, 'x.pdf', PDF)).status).not.toBe(201);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'purchase_order' AND legal_entity_id = $1`, [T.entityId]);
+  });
+
   it('removes a file only while its journal is a draft or rejected', async () => {
     const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
     for (const status of ['DRAFT', 'REJECTED']) {

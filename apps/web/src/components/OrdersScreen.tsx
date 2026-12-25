@@ -13,6 +13,7 @@ import { lastPriceMap } from '../lib/item-prices';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
@@ -364,6 +365,10 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                   <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmEnd(true)}>{tr(ending === 'cancel' ? 'ord.cancel' : 'ord.close')}</button>
                 )}
               </div>
+            )}
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'sales_order' : 'purchase_order'} ownerId={selected.id} status={selected.status}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
             <RecordHistory token={token} subjectType={kind === 'ar' ? 'sales_order' : 'purchase_order'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>

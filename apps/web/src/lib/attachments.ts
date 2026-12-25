@@ -3,13 +3,15 @@
  * GET/DELETE …/attachments/:id). Uploads are the raw file with its name in the query;
  * the API checks the kind by content too, keeps at most 50 files a record, and lets a
  * file be removed only while its record is a draft (a journal also when rejected).
+ * A customer's or supplier's files can be removed at any time (its status is 'OPEN').
  */
 import { readApiError, type ApiError } from './api-error';
 import type { Locale } from './i18n';
 
 type Fetch = typeof fetch;
 
-export type OwnerType = 'journal' | 'ar_invoice' | 'ap_invoice' | 'ar_receipt' | 'ap_payment' | 'fixed_asset' | 'expense_claim';
+export type OwnerType = 'journal' | 'ar_invoice' | 'ap_invoice' | 'ar_receipt' | 'ap_payment' | 'fixed_asset' | 'expense_claim'
+  | 'customer' | 'supplier' | 'sales_order' | 'purchase_order';
 
 export type Attachment = {
   id: string;
@@ -37,6 +39,10 @@ const REMOVABLE_WHILE: Record<OwnerType, readonly string[]> = {
   ap_payment: [],
   fixed_asset: [],
   expense_claim: ['DRAFT', 'REJECTED'],
+  customer: ['OPEN'],
+  supplier: ['OPEN'],
+  sales_order: ['DRAFT'],
+  purchase_order: ['DRAFT'],
 };
 
 /** Whether the record's files can still be removed (the API decides too). */
