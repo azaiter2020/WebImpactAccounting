@@ -1,6 +1,7 @@
 'use client';
 
-import { CalendarDays, Download, Plus } from 'lucide-react';
+import { CalendarDays, Download, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
@@ -10,6 +11,7 @@ import {
 } from '../lib/employee-leave';
 import type { Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
+import { leavePrintHref } from '../lib/leave-print';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -234,6 +236,9 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
                       {over > 0 && <><br /><span className="warning-text">{t('leave.over', { days: dayCount(over) })}</span></>}</td>
                     <td>{l.lastEditedBy ?? l.createdBy}{l.decidedBy ? <><br /><span className="muted">{t('leave.decidedBy', { name: l.decidedBy })}</span></> : null}</td>
                     <td className="nowrap row-actions">
+                      <Link className="icon-button" href={leavePrintHref(l.id, l.startDate.slice(0, 4))} aria-label={t('lvprint.printOf', { name: name(l.employee) })} title={t('lvprint.printOf', { name: name(l.employee) })}>
+                        <Printer size={16} aria-hidden="true" />
+                      </Link>{' '}
                       {canApprove && l.status === 'DRAFT' && <>
                         <button className="button secondary" type="button" disabled={busy} aria-label={t('leave.approveFor', { number: l.employee.number, from: l.startDate })}
                           onClick={() => void act(() => leaveStep(token, entityId, l.id, 'approve'), t('leave.approved', { number: l.employee.number }))}>{t('leave.approve')}</button>{' '}
