@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCheck, CircleCheck, Clock, Hourglass, Inbox, RefreshCw, Send, Undo2 } from 'lucide-react';
+import { CheckCheck, CircleCheck, Clock, Hourglass, Inbox, Printer, RefreshCw, Send, Undo2 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
@@ -17,6 +17,7 @@ import {
   approvesOtherWork, batchSummary, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, waitingReference, type BatchAction, type BatchResult, type WaitingItem,
 } from '../../lib/approvals';
 import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
+import { localToday } from '../../lib/periods';
 
 type Tab = 'approve' | 'post' | 'mine';
 
@@ -130,8 +131,11 @@ export default function ApprovalsPage() {
     <div className="shell">
       <Sidebar active="approvals" />
       <main className="main">
-        <PageHeader screen="approvals" title="Approvals"
-          actions={<button type="button" className="button secondary" disabled={busy || loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> {t('approvals.refresh')}</button>} />
+        <PageHeader screen="approvals" title="Approvals" actionsClassName="no-print"
+          actions={<>
+            <button type="button" className="button secondary" disabled={loading} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
+            <button type="button" className="button secondary" disabled={busy || loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> {t('approvals.refresh')}</button>
+          </>} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {outcome && <p className={outcome.ok ? 'success' : 'warning-text'} role="status">{outcome.text}</p>}
@@ -147,7 +151,8 @@ export default function ApprovalsPage() {
 
         <section className="panel">
           <div className="toolbar">
-            <div className="tabs" role="tablist" aria-label={t('approvals.queue')}>
+            <h2 className="print-only">{tabs.find(([key]) => key === tab)?.[1]} · {t('lst.printAsOf', { date: localToday(new Date()) })}</h2>
+            <div className="tabs no-print" role="tablist" aria-label={t('approvals.queue')}>
               {tabs.filter(([, , , allowed]) => allowed).map(([key, label, count]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'tab active' : 'tab'} onClick={() => switchTab(key)}>
                   {label} <span className="tab-count">{count}</span>
@@ -155,7 +160,7 @@ export default function ApprovalsPage() {
               ))}
             </div>
             {tab !== 'mine' && list.length > 0 && (
-              <div className="toolbar-end">
+              <div className="toolbar-end no-print">
                 <span className="muted">{t('approvals.selected', { count: chosen.length })}</span>
                 {tab === 'approve' && <>
                   <button type="button" className="button secondary" disabled={busy || chosen.length === 0} onClick={() => setRejecting((r) => !r)} aria-expanded={rejecting}>
@@ -178,7 +183,7 @@ export default function ApprovalsPage() {
           </div>
 
           {rejecting && tab === 'approve' && (
-            <form className="inline-form reject-form" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void reject(); }}>
+            <form className="inline-form reject-form no-print" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void reject(); }}>
               <label htmlFor="reject-reason">{t('approvals.why')}</label>
               <input id="reject-reason" required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('approvals.reasonPlaceholder')} autoFocus />
               <button type="submit" className="button danger" disabled={busy || !reason.trim()}>{t('approvals.sendBackCount', { count: chosen.length })}</button>
@@ -198,7 +203,7 @@ export default function ApprovalsPage() {
                 <thead>
                   <tr>
                     {tab !== 'mine' && (
-                      <th className="select-cell">
+                      <th className="select-cell no-print">
                         <input type="checkbox" aria-label={t('approvals.selectAll')} checked={allChosen}
                           onChange={() => setSelected(allChosen ? new Set() : new Set(list.map((j) => j.id)))} />
                       </th>
@@ -210,7 +215,7 @@ export default function ApprovalsPage() {
                   {list.map((j) => (
                     <tr key={j.id} className={selected.has(j.id) ? 'selected' : undefined}>
                       {tab !== 'mine' && (
-                        <td className="select-cell"><input type="checkbox" aria-label={t('approvals.select', { number: j.journalNumber })} checked={selected.has(j.id)} onChange={() => toggle(j.id)} /></td>
+                        <td className="select-cell no-print"><input type="checkbox" aria-label={t('approvals.select', { number: j.journalNumber })} checked={selected.has(j.id)} onChange={() => toggle(j.id)} /></td>
                       )}
                       <td><Link href={`/journals?id=${encodeURIComponent(j.id)}`}><strong>{j.journalNumber}</strong></Link></td>
                       <td>{j.accountingDate}</td>
@@ -241,7 +246,7 @@ export default function ApprovalsPage() {
                   <thead>
                     <tr>
                       <th>{t('approvals.colWork')}</th><th>{t('approvals.colReference')}</th><th>{t('approvals.colDate')}</th><th>{t('approvals.colPreparedBy')}</th>
-                      <th>{t('approvals.colWaiting')}</th><th className="number">{t('approvals.colAmount')}</th><th aria-label={t('approvals.open')} />
+                      <th>{t('approvals.colWaiting')}</th><th className="number">{t('approvals.colAmount')}</th><th className="no-print" aria-label={t('approvals.open')} />
                     </tr>
                   </thead>
                   <tbody>
@@ -254,7 +259,7 @@ export default function ApprovalsPage() {
                         <td>{waitingFor(item.since, now, locale)}</td>
                         <td className="number">{item.amount === null ? '—' : item.kind === 'project_time' ? t('approvals.hours', { hours: formatAmount(item.amount) })
                           : `${formatAmount(item.amount)} ${item.currency ?? ''}`.trim()}</td>
-                        <td className="row-actions"><Link className="button secondary" href={waitingHref(item)}>{t('approvals.open')}</Link></td>
+                        <td className="row-actions no-print"><Link className="button secondary" href={waitingHref(item)}>{t('approvals.open')}</Link></td>
                       </tr>
                     ))}
                   </tbody>
