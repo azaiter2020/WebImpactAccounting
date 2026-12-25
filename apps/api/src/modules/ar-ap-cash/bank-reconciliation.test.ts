@@ -120,7 +120,10 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     expect((await enter({ closingBalance: 0, lines: [{ date: '2026-12-02', amount: 0 }] })).status).toBe(400);
     expect((await enter({ cashAccountId: randomUUID(), closingBalance: 50, lines: [{ date: '2026-12-02', amount: 50 }] })).status).toBe(404);
     expect((await enter({ closingBalance: 50, lines: [{ date: '2026-12-02', amount: 50 }] }, clerk)).status).toBe(403);
-    // One read from the bank's MT940 export is recorded as such; an unknown format is refused.
+    // One read from the bank's MT940 (or camt.053) export is recorded as such; an unknown format is refused.
+    const camt = await enter({ importFormat: 'CAMT053', closingBalance: 50, lines: [{ date: '2026-12-03', amount: 50 }] });
+    expect(camt.status).toBe(201);
+    expect((await call(app, 'DELETE', path(`bank-statements/${camt.body.id}`), { token: accountant })).status).toBeLessThan(300);
     const mt = await enter({ importFormat: 'MT940', closingBalance: 50, lines: [{ date: '2026-12-02', amount: 50 }] });
     expect(mt.status).toBe(201);
     expect((await data.owner.query('SELECT import_format FROM bank_statement WHERE id = $1', [mt.body.id])).rows[0].import_format).toBe('MT940');

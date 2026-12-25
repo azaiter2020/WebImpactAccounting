@@ -23,6 +23,9 @@ import {
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
 import { looksLikeMt940, parseMt940, type Mt940Statement } from '../../../lib/mt940';
+import { looksLikeCamt053, parseCamt053 } from '../../../lib/camt053';
+
+const FORMAT_NAME = { MT940: 'MT940', CAMT053: 'camt.053' } as const;
 import { receiptPrintHref } from '../../../lib/receipt-print';
 import { today } from '../../../lib/reconciliation';
 
@@ -53,9 +56,9 @@ export default function BankReconciliationPage() {
   const [form, setForm] = useState<StatementForm | null>(null);
   const [pasting, setPasting] = useState<string | null>(null);
   /** How the lines got into the form: typed, pasted or loaded as CSV, or read from an MT940 export. */
-  const [format, setFormat] = useState<'MANUAL' | 'CSV' | 'MT940'>('MANUAL');
+  const [format, setFormat] = useState<'MANUAL' | 'CSV' | 'MT940' | 'CAMT053'>('MANUAL');
   /** The statements an MT940 export held, and which of them fills the form. */
-  const [mt, setMt] = useState<{ statements: Mt940Statement[]; chosen: number } | null>(null);
+  const [mt, setMt] = useState<{ statements: Mt940Statement[]; chosen: number; format: 'MT940' | 'CAMT053' } | null>(null);
   /** The columns the user chose for the pasted or loaded rows; null while the guess stands. */
   const [columns, setColumns] = useState<ColumnMap | null>(null);
   const [key, setKey] = useState(newKey);
@@ -187,7 +190,7 @@ export default function BankReconciliationPage() {
   const columnName = (index: number) => (columnMap.header && pastedRows[0]?.[index] ? pastedRows[0][index] : t('bank.csv.column', { n: index + 1 }));
 
   /** Fill the form from one statement of an MT940 export, if it is in the account's currency. */
-  function fillFromMt940(statements: Mt940Statement[], chosen: number, unread: number[] = []) {
+  function fillFromMt940(statements: Mt940Statement[], chosen: number, kind: 'MT940' | 'CAMT053', unread: number[] = []) {
     const s = statements[chosen];
     if (!form || !s) return;
     if (currency && s.currency && s.currency !== currency) {
@@ -196,18 +199,23 @@ export default function BankReconciliationPage() {
     }
     setForm({ ...form, statementDate: s.closingDate, reference: s.reference.slice(0, 255), openingBalance: s.openingBalance, closingBalance: s.closingBalance,
       lines: s.lines.length ? s.lines : [blankLine()] });
-    setMt({ statements, chosen });
-    setFormat('MT940');
+    setMt({ statements, chosen, format: kind });
+    setFormat(kind);
     setPasting(null);
     setMessage(unread.length
-      ? { text: t('bank.mt.readSkipped', { count: s.lines.length, date: s.closingDate, rows: unread.join(', ') }), ok: false }
-      : { text: t('bank.mt.read', { count: s.lines.length, date: s.closingDate }), ok: true });
+      ? { text: t('bank.mt.readSkipped', { format: FORMAT_NAME[kind], count: s.lines.length, date: s.closingDate, rows: unread.join(', ') }), ok: false }
+      : { text: t('bank.mt.read', { format: FORMAT_NAME[kind], count: s.lines.length, date: s.closingDate }), ok: true });
   }
 
-  function readMt940(text: string) {
-    const { statements, unread } = parseMt940(text);
-    if (statements.length === 0) { setMessage({ text: t('bank.mt.none'), ok: false }); return; }
-    fillFromMt940(statements, 0, unread);
+  /** Read an MT940 or camt.053 export into the form; true when the text was one. */
+  function readExport(text: string): boolean {
+    const kind = looksLikeCamt053(text) ? 'CAMT053' : looksLikeMt940(text) ? 'MT940' : null;
+    if (!kind) return false;
+    const reading = kind === 'CAMT053' ? parseCamt053(text) : parseMt940(text);
+    if (!reading) { setMessage({ text: t('bank.camt.bad'), ok: false }); return true; }
+    if (reading.statements.length === 0) { setMessage({ text: t('bank.mt.none', { format: FORMAT_NAME[kind] }), ok: false }); return true; }
+    fillFromMt940(reading.statements, 0, kind, reading.unread);
+    return true;
   }
 
   async function loadFile(event: ChangeEvent<ComponentRef<'input'>>) {
@@ -216,7 +224,7 @@ export default function BankReconciliationPage() {
     if (!file) return;
     if (file.size > 2_000_000) { setMessage({ text: t('bank.csv.tooBig', { file: file.name }), ok: false }); return; }
     const text = await file.text();
-    if (looksLikeMt940(text)) { readMt940(text); return; }
+    if (readExport(text)) return;
     setColumns(null);
     setPasting(text);
     setMessage(null);
@@ -224,7 +232,7 @@ export default function BankReconciliationPage() {
 
   function takePasted() {
     if (!form || pasting === null) return;
-    if (looksLikeMt940(pasting)) { readMt940(pasting); return; }
+    if (readExport(pasting)) return;
     const { lines, bad } = reading;
     if (lines.length === 0) { setMessage({ text: t('bank.paste.none'), ok: false }); return; }
     const kept = form.lines.filter((l) => l.date || l.amount || l.description || l.reference);
@@ -320,12 +328,12 @@ export default function BankReconciliationPage() {
                     <button className="button secondary" type="button" onClick={() => { setColumns(null); setPasting(''); }}><ClipboardPaste size={16} aria-hidden="true" /> {t('bank.paste.open')}</button>
                     <label className="button secondary">
                       <Upload size={16} aria-hidden="true" /> {t('bank.csv.load')}
-                      <input type="file" accept=".csv,.txt,.sta,.mt940,.940,text/csv,text/plain" className="visually-hidden" onChange={(e) => void loadFile(e)} />
+                      <input type="file" accept=".csv,.txt,.sta,.mt940,.940,.xml,.053,text/csv,text/plain,application/xml,text/xml" className="visually-hidden" onChange={(e) => void loadFile(e)} />
                     </label>
                     {mt && mt.statements.length > 1 && (
                       <div className="field">
                         <label htmlFor="mt-which">{t('bank.mt.which', { count: mt.statements.length })}</label>
-                        <select id="mt-which" value={mt.chosen} onChange={(e) => fillFromMt940(mt.statements, Number(e.target.value))}>
+                        <select id="mt-which" value={mt.chosen} onChange={(e) => fillFromMt940(mt.statements, Number(e.target.value), mt.format)}>
                           {mt.statements.map((s, i) => <option key={i} value={i}>{s.closingDate} · {s.reference} ({s.lines.length})</option>)}
                         </select>
                       </div>

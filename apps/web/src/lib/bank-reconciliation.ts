@@ -217,7 +217,7 @@ export function statementProblem(form: StatementForm): StatementProblem | null {
 // A decimal string, exact (gap G-14).
 const signed = (text: string) => amountString(parseSigned(text)!);
 
-export function statementRequest(form: StatementForm, cashAccountId: string, idempotencyKey: string, importFormat: 'MANUAL' | 'CSV' | 'MT940' = 'MANUAL') {
+export function statementRequest(form: StatementForm, cashAccountId: string, idempotencyKey: string, importFormat: 'MANUAL' | 'CSV' | 'MT940' | 'CAMT053' = 'MANUAL') {
   const reference = form.reference.trim();
   return {
     cashAccountId,
