@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
+import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, Printer, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
@@ -12,6 +12,8 @@ import { StockCardPanel, type StockCardRequest } from '../../components/StockCar
 import { ItemPricesPanel } from '../../components/ItemPricesPanel';
 import { CategorySelect, ItemCategoriesPanel } from '../../components/ItemCategoriesPanel';
 import { categoryPath, inCategory, listCategories, type ItemCategory } from '../../lib/item-categories';
+import { itemListHref } from '../../lib/item-list-print';
+import Link from 'next/link';
 import { priceSides } from '../../lib/item-prices';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
@@ -316,6 +318,9 @@ export default function InventoryPage() {
                 <Search size={16} aria-hidden="true" />
                 <input type="search" placeholder={t('stk.search')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('stk.searchLabel')} />
               </div>
+            )}
+            {items && items.length > 0 && (
+              <Link className="button secondary" href={itemListHref(false)}><Printer size={16} aria-hidden="true" /> {t('itlprint.link')}</Link>
             )}
             {items && items.length > 0 && (categories ?? []).length > 0 && (
               <select aria-label={t('icat.filter')} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
