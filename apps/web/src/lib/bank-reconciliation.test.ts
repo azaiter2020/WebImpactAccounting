@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, newStatementForm, openingGap, parsePastedLines, parseSigned, parseStatementDate,
+  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, lineSpan, listKnownLines, newStatementForm, openingGap, repeatedLines, parsePastedLines, parseSigned, parseStatementDate,
   reconciliationRows, sameBankAccount, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
@@ -221,6 +221,36 @@ describe('openingGap', () => {
     expect(openingGap(list, '2026-09-30', '5')).toBeNull();
     expect(openingGap(list, '2026-12-31', '')).toBeNull();
     expect(openingGap(null, '2026-12-31', '5')).toBeNull();
+  });
+});
+
+describe('repeatedLines', () => {
+  const statement = { id: 's1', statementDate: '2026-11-30', reference: 'NOV' };
+  const known = [
+    { date: '2026-11-28', description: 'Card fee', reference: null, amount: '-7.0000', statement },
+    { date: '2026-11-29', description: 'Transfer', reference: 'TRF-9', amount: '500.0000', statement },
+  ];
+  const line = (date: string, amount: string, reference = '', description = '') => ({ date, amount, reference, description });
+
+  it('flags lines an earlier statement holds: same day and amount, and same reference or (with none) description', () => {
+    expect(repeatedLines([
+      line('2026-11-28', '-7', '', ' card  FEE'),
+      line('2026-11-29', '500', 'trf-9', 'other words'),
+      line('2026-11-29', '500', 'TRF-10'),
+      line('2026-11-28', '-7', 'X1', 'Card fee'),
+      line('2026-11-28', '7', '', 'Card fee'),
+      line('2026-11-30', '-7', '', 'Card fee'),
+      line('', '', ''),
+    ], known)).toEqual([{ line: 1, statement }, { line: 2, statement }]);
+    expect(repeatedLines([line('2026-11-28', '-7', '', 'Card fee')], [])).toEqual([]);
+  });
+
+  it('spans the dated lines, and asks the server for the lines in that span', async () => {
+    expect(lineSpan([line('2026-11-29', '1'), line('', '2'), line('2026-11-02', '3')])).toEqual({ from: '2026-11-02', to: '2026-11-29' });
+    expect(lineSpan([line('', '1')])).toBeNull();
+    const fetcher = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({ lines: known }), { status: 200 }));
+    expect(await listKnownLines('tok', 'e1', 'a1', '2026-11-02', '2026-11-29', fetcher)).toEqual(known);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/bank-statement-lines?cashAccountId=a1&from=2026-11-02&to=2026-11-29');
   });
 });
 

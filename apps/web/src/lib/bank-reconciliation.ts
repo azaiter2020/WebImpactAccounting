@@ -96,6 +96,41 @@ export function openingGap(statements: readonly StatementSummary[] | null | unde
   return ours === theirs ? null : previous;
 }
 
+/** A line already entered on one of the account's statements. */
+export type KnownLine = {
+  date: string; description: string | null; reference: string | null; amount: string;
+  statement: { id: string; statementDate: string; reference: string | null };
+};
+
+/** The first and last day the lines being entered fall on, or null when none has a date yet. */
+export function lineSpan(lines: readonly LineForm[]): { from: string; to: string } | null {
+  const days = lines.map((l) => l.date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  return days.length ? { from: days[0]!, to: days[days.length - 1]! } : null;
+}
+
+/**
+ * The lines being entered that an earlier statement already holds: the same day,
+ * the same amount, and the same reference (or, when neither has one, the same
+ * description). Each comes with the first statement that holds it.
+ */
+export function repeatedLines(lines: readonly LineForm[], known: readonly KnownLine[]): { line: number; statement: KnownLine['statement'] }[] {
+  const text = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const found: { line: number; statement: KnownLine['statement'] }[] = [];
+  lines.forEach((line, index) => {
+    const value = parseSigned(line.amount);
+    if (value === null || !line.date) return;
+    const hit = known.find((k) => {
+      if (k.date !== line.date || parseSigned(k.amount) !== value) return false;
+      const ours = text(line.reference);
+      const theirs = text(k.reference);
+      if (ours || theirs) return ours === theirs;
+      return text(line.description) === text(k.description);
+    });
+    if (hit) found.push({ line: index + 1, statement: hit.statement });
+  });
+  return found;
+}
+
 /** A date as banks write it, as YYYY-MM-DD: 2026-12-05, 05/12/2026 or 5.12.2026 (day first). Null when it is not one. */
 export function parseStatementDate(text: string): string | null {
   const value = text.trim();
@@ -302,6 +337,10 @@ async function call<T>(fetcher: Fetch, url: string, token: string, fallback: str
   if (!response.ok) throw await readApiError(response, fallback);
   return (response.status === 204 ? null : await response.json()) as T;
 }
+
+export const listKnownLines = async (token: string, entityId: string, cashAccountId: string, from: string, to: string, fetcher: Fetch = fetch) =>
+  (await call<{ lines: KnownLine[] }>(fetcher, `${base(entityId)}/bank-statement-lines?${new globalThis.URLSearchParams({ cashAccountId, from, to })}`, token,
+    'Unable to load the statement lines')).lines;
 
 export const listStatements = async (token: string, entityId: string, cashAccountId: string, fetcher: Fetch = fetch) =>
   (await call<{ statements: StatementSummary[] }>(fetcher, `${base(entityId)}/bank-statements?cashAccountId=${encodeURIComponent(cashAccountId)}`, token,

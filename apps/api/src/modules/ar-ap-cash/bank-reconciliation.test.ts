@@ -272,5 +272,17 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
       .toEqual([['MATCHED', 'receipt'], ['MATCHED', 'transfer_out'], ['UNMATCHED', null]]);
     // Nothing more to offer: a second run matches nothing.
     expect((await all()).body).toEqual({ matched: 0, lines: [] });
+
+    // The lines already on the account's statements, between two days, for a new statement to compare with.
+    const known = (q: string, as = accountant) => call(app, 'GET', path(`bank-statement-lines?${q}`), { token: as });
+    const week = await known(`cashAccountId=${cash.till}&from=2026-12-04&to=2026-12-06`);
+    expect(week.status).toBe(200);
+    expect(week.body.lines).toEqual([
+      { date: '2026-12-05', description: null, reference: null, amount: '-200.0000', statement: { id: till.body.id, statementDate: '2026-12-31', reference: null } },
+      { date: '2026-12-06', description: 'Fee', reference: null, amount: '-7.0000', statement: { id: till.body.id, statementDate: '2026-12-31', reference: null } },
+    ]);
+    expect((await known(`cashAccountId=${randomUUID()}&from=2026-12-01&to=2026-12-31`)).body.lines).toEqual([]);
+    expect((await known(`cashAccountId=${cash.till}&from=2026-12-01&to=2026-12-31`, clerk)).status).toBe(403);
+    expect((await known(`cashAccountId=${cash.till}&from=1.12.2026&to=2026-12-31`)).status).toBe(400);
   });
 });

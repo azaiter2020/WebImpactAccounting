@@ -305,6 +305,27 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     }
   });
 
+  // The lines already entered on an account's statements between two days, so a
+  // new statement can say which of its lines an earlier one already holds (bank
+  // exports often overlap). Capped: it is a check, not a report.
+  fastify.get('/entities/:entityId/bank-statement-lines', guard, async (request: FastifyRequest) => {
+    const { entityId } = parseRequest(EntityParams, request.params, 'params');
+    const query = parseRequest(z.object({ cashAccountId: z.string().uuid(), from: day, to: day }), request.query ?? {}, 'query');
+    const rows = (await fastify.pg.query(
+      `SELECT l.transaction_date, l.description, l.reference, l.amount, s.id AS statement_id, s.statement_date, s.source_reference
+       FROM bank_statement_line l JOIN bank_statement s ON s.id = l.statement_id
+       WHERE s.legal_entity_id = $1 AND l.cash_account_id = $2 AND l.transaction_date BETWEEN $3::date AND $4::date
+       ORDER BY l.transaction_date, s.statement_date, l.line_number LIMIT 2000`,
+      [entityId, query.cashAccountId, query.from, query.to]
+    )).rows;
+    return {
+      lines: rows.map((r) => ({
+        date: dayOf(r.transaction_date), description: r.description ?? null, reference: r.reference ?? null, amount: amount(r.amount),
+        statement: { id: r.statement_id, statementDate: dayOf(r.statement_date), reference: r.source_reference ?? null },
+      })),
+    };
+  });
+
   // Statements, newest first, with how many of their lines are matched.
   fastify.get('/entities/:entityId/bank-statements', guard, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');

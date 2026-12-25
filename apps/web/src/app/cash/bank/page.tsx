@@ -18,9 +18,9 @@ import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, movementParty, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, sameBankAccount, statementFromAddress,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, lineSpan, listKnownLines, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, repeatedLines, sameBankAccount, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
-  type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
+  type BookEntry, type KnownLine, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
 import { looksLikeMt940, parseMt940, type Mt940Statement } from '../../../lib/mt940';
 import { looksLikeCamt053, parseCamt053 } from '../../../lib/camt053';
@@ -115,6 +115,18 @@ export default function BankReconciliationPage() {
   }, [token, entityId, accountId]);
 
   useEffect(() => { setSelected(null); setForm(null); void loadStatements(); }, [loadStatements]);
+
+  // The lines earlier statements already hold over the days being entered, to flag repeats.
+  const [known, setKnown] = useState<KnownLine[]>([]);
+  const span = form ? lineSpan(form.lines) : null;
+  const spanFrom = span?.from ?? '';
+  const spanTo = span?.to ?? '';
+  useEffect(() => {
+    if (!token || !entityId || !accountId || !spanFrom) { setKnown([]); return; }
+    let live = true;
+    listKnownLines(token, entityId, accountId, spanFrom, spanTo).then((lines) => { if (live) setKnown(lines); }, () => { if (live) setKnown([]); });
+    return () => { live = false; };
+  }, [token, entityId, accountId, spanFrom, spanTo]);
 
   // Once the asked account's statements are listed, open the asked statement (once).
   useEffect(() => {
@@ -253,6 +265,9 @@ export default function BankReconciliationPage() {
   const currency = account?.currency ?? '';
   const money = (value: string) => `${formatAmount(value)} ${currency}`;
   const formGap = form ? openingGap(statements, form.statementDate, form.openingBalance) : null;
+  const repeats = form ? repeatedLines(form.lines, known) : [];
+  const repeatedOn = [...new Map(repeats.map((x) => [x.statement.id, x.statement])).values()]
+    .map((s) => (s.reference ? `${s.statementDate} ${s.reference}` : s.statementDate)).join('; ');
   const entryLabel = (e: BookEntry) => `${e.number} · ${e.date} · ${movementParty(e, t)}`;
 
   return (
@@ -372,6 +387,12 @@ export default function BankReconciliationPage() {
                     </tbody>
                   </table>
                 </div>
+                {repeats.length > 0 && (
+                  <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.repeat', {
+                    statements: repeatedOn, // Isolated left to right, so the list keeps its order in Arabic.
+                    lines: `\u2066${repeats.map((x) => `#${x.line}`).join(', ')}\u2069`,
+                  })}</p>
+                )}
                 <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, blankLine()] })}><Plus size={16} aria-hidden="true" /> {t('bank.addLine')}</button>
                 <p className={expected !== null && expected === parseSigned(form.closingBalance) ? 'success' : 'muted'} role="status">
                   {expected === null ? t('bank.check.waiting')
