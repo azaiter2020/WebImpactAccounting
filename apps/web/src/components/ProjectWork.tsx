@@ -15,6 +15,9 @@ import { projectStatementHref } from '../lib/project-statement-print';
 import { isZeroAmount } from '../lib/amounts';
 import { sourceLabel } from '../lib/reports';
 import { EmptyState } from './EmptyState';
+import { AttachmentsPanel } from './AttachmentsPanel';
+import { useSession } from './SessionProvider';
+import { can } from '../lib/access';
 import { useLocale } from './LocaleProvider';
 
 /** Projects with budget, spending and status; each opens to its costs, and a manager can close or reopen it. */
@@ -24,6 +27,7 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
 }) {
   const { t, locale } = useLocale();
   const [open, setOpen] = useState<string | null>(null);
+  const { access } = useSession();
   const [costs, setCosts] = useState<Record<string, ProjectCost[] | 'failed'>>({});
   const [busy, setBusy] = useState(false);
 
@@ -115,6 +119,8 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
                         </table>
                       )}
                       <p className="muted project-note">{t('prj.memoNote')}</p>
+                      <AttachmentsPanel token={token} entityId={entityId} ownerType="project" ownerId={project.id} status={project.status}
+                        canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
                     </td></tr>
                   )}
                 </Fragment>

@@ -50,6 +50,7 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
   purchase_requisition: { table: 'purchase_requisition', removableWhile: ['DRAFT', 'REJECTED'] },
   ar_credit_note: { table: 'ar_credit_note', removableWhile: ['DRAFT'] },
   ap_credit_note: { table: 'ap_credit_note', removableWhile: ['DRAFT'] },
+  project: { table: 'project', removableWhile: ['ACTIVE'] },
 };
 
 /** Files one record can hold. */

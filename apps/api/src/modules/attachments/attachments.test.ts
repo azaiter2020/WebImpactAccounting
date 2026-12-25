@@ -183,6 +183,20 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'purchase_order' AND legal_entity_id = $1`, [T.entityId]);
   });
 
+  it("keeps a project's files once it is closed", async () => {
+    const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
+    const project = async (status: string) => (await data.owner.query(
+      `INSERT INTO project (legal_entity_id, code, name, status) VALUES ($1, $2, 'Fit-out', $3) RETURNING id`,
+      [T.entityId, `AT-${status}`, status])).rows[0].id as string;
+    const active = await upload(admin, T.entityId, 'project', await project('ACTIVE'), 'contract.pdf', PDF);
+    expect(active.status, JSON.stringify(active.body)).toBe(201);
+    expect((await remove(active.body.id)).status).toBe(204);
+    const closed = await upload(admin, T.entityId, 'project', await project('CLOSED'), 'contract.pdf', PDF);
+    expect(closed.status).toBe(201);
+    expect((await remove(closed.body.id)).status).toBe(409);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'project' AND legal_entity_id = $1`, [T.entityId]);
+  });
+
   it("keeps a requisition's files once it is approved", async () => {
     const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
     // Someone other than the requester decides it.

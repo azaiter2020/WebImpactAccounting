@@ -23,6 +23,8 @@ describe('attachments', () => {
     expect(attachmentsRemovable('purchase_requisition', 'APPROVED')).toBe(false);
     expect(attachmentsRemovable('ap_credit_note', 'DRAFT')).toBe(true);
     expect(attachmentsRemovable('ar_credit_note', 'POSTED')).toBe(false);
+    expect(attachmentsRemovable('project', 'ACTIVE')).toBe(true);
+    expect(attachmentsRemovable('project', 'CLOSED')).toBe(false);
   });
 
   it('checks a file before sending it', () => {

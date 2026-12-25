@@ -12,7 +12,7 @@ type Fetch = typeof fetch;
 
 export type OwnerType = 'journal' | 'ar_invoice' | 'ap_invoice' | 'ar_receipt' | 'ap_payment' | 'fixed_asset' | 'expense_claim'
   | 'customer' | 'supplier' | 'sales_order' | 'purchase_order'
-  | 'sales_quotation' | 'purchase_requisition' | 'ar_credit_note' | 'ap_credit_note';
+  | 'sales_quotation' | 'purchase_requisition' | 'ar_credit_note' | 'ap_credit_note' | 'project';
 
 export type Attachment = {
   id: string;
@@ -48,6 +48,7 @@ const REMOVABLE_WHILE: Record<OwnerType, readonly string[]> = {
   purchase_requisition: ['DRAFT', 'REJECTED'],
   ar_credit_note: ['DRAFT'],
   ap_credit_note: ['DRAFT'],
+  project: ['ACTIVE'],
 };
 
 /** Whether the record's files can still be removed (the API decides too). */
