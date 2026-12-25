@@ -311,6 +311,7 @@ export default function JournalsPage() {
             onEdit={() => void startEdit(selected)}
             onOpen={(id) => void open(id)}
             onClose={close}
+            fileCount={can(access, 'readAttachments') ? journals?.find((j) => j.id === selected.id)?.fileCount : undefined}
             files={entityId && (
               <>
                 <AttachmentsPanel token={token} entityId={entityId} ownerType="journal" ownerId={selected.id} onCount={countFiles} status={selected.status}
@@ -405,7 +406,7 @@ function FilterForm({ filter, locale, t, byFiles, onChange }: {
 
 type Prompt = { kind: 'reject' | 'cancel' | 'reverse' | 'post'; reason: string; date: string };
 
-function JournalDetail({ journal, access, userId, busy, accounts, dimensions, locale, t, onStep, onReverse, onEdit, onOpen, onClose, files }: {
+function JournalDetail({ journal, access, userId, busy, accounts, dimensions, locale, t, onStep, onReverse, onEdit, onOpen, onClose, files, fileCount }: {
   journal: Journal;
   access: Parameters<typeof journalActions>[1];
   userId: string | null;
@@ -421,6 +422,8 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
   onEdit: () => void;
   onOpen: (id: string) => void;
   onClose: () => void;
+  /** Files attached, as the list counts them (undefined: not known, or not the reader's to see). */
+  fileCount?: number | undefined;
   /** The journal's attached files. */
   files?: ReactNode;
 }) {
@@ -540,6 +543,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
       </div>
 
       {actions.approveBlocked && <p className="muted">{t('jr.approveBlocked')}</p>}
+      {actions.approve && journal.source === 'MANUAL' && fileCount === 0 && <p className="warning-text" role="note">{t('jr.noFileApprove')}</p>}
       {actions.reverseBlocked && <p className="muted">{t(`jr.reverseBlocked.${actions.reverseBlocked}`)}</p>}
       {actions.edit && !editableHere(journal) && <p className="muted">{t('jr.notEditableHere')}</p>}
 

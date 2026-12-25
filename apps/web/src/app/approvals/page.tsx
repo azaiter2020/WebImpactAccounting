@@ -217,7 +217,8 @@ export default function ApprovalsPage() {
                       {tab !== 'mine' && (
                         <td className="select-cell no-print"><input type="checkbox" aria-label={t('approvals.select', { number: j.journalNumber })} checked={selected.has(j.id)} onChange={() => toggle(j.id)} /></td>
                       )}
-                      <td><Link href={`/journals?id=${encodeURIComponent(j.id)}`}><strong>{j.journalNumber}</strong></Link></td>
+                      <td><Link href={`/journals?id=${encodeURIComponent(j.id)}`}><strong>{j.journalNumber}</strong></Link>
+                        {j.source === 'MANUAL' && j.fileCount === 0 && can(access, 'readAttachments') && <>{' '}<span className="tag warn">{t('approvals.noJournalFile')}</span></>}</td>
                       <td>{j.accountingDate}</td>
                       <td>{j.description}</td>
                       <td>{j.createdBy === userId ? t('approvals.you') : j.createdByEmail ?? '—'}</td>
