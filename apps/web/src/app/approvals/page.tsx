@@ -83,6 +83,8 @@ export default function ApprovalsPage() {
   const list = tab === 'approve' ? queue.toApprove : tab === 'post' ? queue.toPost : queue.mine;
   const chosen = list.filter((j) => selected.has(j.id));
   const allChosen = list.length > 0 && chosen.length === list.length;
+  /** Chosen manual journals with no supporting file, for someone who may see files. */
+  const chosenUnbacked = can(access, 'readAttachments') ? chosen.filter((j) => j.source === 'MANUAL' && j.fileCount === 0).length : 0;
   const loading = !submitted || !approved;
 
   function switchTab(next: Tab) {
@@ -162,6 +164,7 @@ export default function ApprovalsPage() {
             {tab !== 'mine' && list.length > 0 && (
               <div className="toolbar-end no-print">
                 <span className="muted">{t('approvals.selected', { count: chosen.length })}</span>
+                {chosenUnbacked > 0 && <span className="warning-text" role="note">{t('approvals.chosenNoFile', { count: chosenUnbacked })}</span>}
                 {tab === 'approve' && <>
                   <button type="button" className="button secondary" disabled={busy || chosen.length === 0} onClick={() => setRejecting((r) => !r)} aria-expanded={rejecting}>
                     <Undo2 size={16} aria-hidden="true" /> {t('approvals.sendBack')}
