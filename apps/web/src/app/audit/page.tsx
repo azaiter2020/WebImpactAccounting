@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, ChevronRight, Download, History, ShieldCheck } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, History, Printer, ShieldCheck } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { AuditEventDetail } from '../../components/AuditEventDetail';
 import { EmptyState } from '../../components/EmptyState';
@@ -112,8 +112,11 @@ export default function AuditPage() {
     <div className="shell">
       <Sidebar active="audit" />
       <main className="main">
-        <PageHeader screen="audit" title="Audit trail" actions={(
+        <PageHeader screen="audit" title="Audit trail" actionsClassName="no-print" actions={(
           <>
+            <button type="button" className="button secondary" disabled={!events || events.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
             <button type="button" className="button secondary" disabled={busy} onClick={() => void verify()}>
               <ShieldCheck size={16} aria-hidden="true" /> {t('aud.verify')}
             </button>
@@ -130,7 +133,7 @@ export default function AuditPage() {
         {notice && <p className={notice.ok ? 'success' : 'error'} role="status">{notice.text}</p>}
 
         <section className="panel">
-          <div className="filters audit-filters">
+          <div className="filters audit-filters no-print">
             <label>
               <span>{t('aud.f.kind')}</span>
               <select value={shownFilters.actionKind} onChange={(e) => set({ actionKind: e.target.value as ActionKind | '' })}>
@@ -163,13 +166,25 @@ export default function AuditPage() {
               <input type="date" value={shownFilters.to} min={shownFilters.from || undefined} onChange={(e) => set({ to: e.target.value })} />
             </label>
           </div>
-          <p className="muted">{t('aud.intro')}</p>
+          <p className="muted no-print">{t('aud.intro')}</p>
+          {events && events.length > 0 && (
+            <p className="print-only muted">
+              {[
+                shownFilters.actionKind ? `${t('aud.f.kind')}: ${t(`aud.kind.${shownFilters.actionKind}`)}` : null,
+                shownFilters.subjectType ? `${t('aud.f.record')}: ${subjectLabel(shownFilters.subjectType, t)}` : null,
+                shownFilters.result ? `${t('aud.f.result')}: ${t(`aud.result.${shownFilters.result}`)}` : null,
+                shownFilters.from ? `${t('aud.f.from')}: ${shownFilters.from}` : null,
+                shownFilters.to ? `${t('aud.f.to')}: ${shownFilters.to}` : null,
+              ].filter(Boolean).join(' · ') || t('aud.printAll')}
+              {' · '}{t(next ? 'aud.printSomeCount' : 'aud.printCount', { count: String(events.length) })}
+            </p>
+          )}
           {(shownFilters.actorId || shownFilters.subjectId) && (
             <p className="audit-scope">
               {shownFilters.actorId
                 ? t('aud.byPerson', { name: `\u2068${person ? actorText(person, t) : t('aud.onePerson')}\u2069` })
                 : t('aud.oneRecord')}
-              {' '}<button type="button" className="link-button" onClick={() => { setOpen(null); setFilters((f) => { const { actorId: _a, subjectId: _s, ...rest } = f ?? {}; return rest; }); }}>{t('aud.showAll')}</button>
+              {' '}<button type="button" className="link-button no-print" onClick={() => { setOpen(null); setFilters((f) => { const { actorId: _a, subjectId: _s, ...rest } = f ?? {}; return rest; }); }}>{t('aud.showAll')}</button>
             </p>
           )}
 
@@ -191,7 +206,7 @@ export default function AuditPage() {
                       <Fragment key={event.id}>
                         <tr className={isOpen ? 'audit-open' : undefined}>
                           <td>
-                            <button type="button" className="icon-button" aria-expanded={isOpen}
+                            <button type="button" className="icon-button no-print" aria-expanded={isOpen}
                               aria-label={t(isOpen ? 'aud.close' : 'aud.open')} onClick={() => void toggle(event)}>
                               {isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" className="flip-rtl" />}
                             </button>
@@ -216,7 +231,7 @@ export default function AuditPage() {
             </div>
           )}
           {next && (
-            <div className="actions">
+            <div className="actions no-print">
               <button type="button" className="button secondary" disabled={busy} onClick={() => void load(next)}>{t('aud.more')}</button>
             </div>
           )}
