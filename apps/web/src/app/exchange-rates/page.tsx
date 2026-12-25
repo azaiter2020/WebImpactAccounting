@@ -1,6 +1,7 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
+import { Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -152,14 +153,18 @@ export default function ExchangeRatesPage() {
     <div className="shell">
       <Sidebar active="exchange-rates" />
       <main className="main">
-        <PageHeader screen="exchange-rates" title="Exchange rates" />
+        <PageHeader screen="exchange-rates" title="Exchange rates" actionsClassName="no-print" actions={
+          <button type="button" className="button secondary" disabled={!rates || rates.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+        } />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {allowed.create && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{t('xr.record')}</h2>
             <p className="muted">{t('xr.explain')}</p>
             {currencies && currencies.length < 2 && (
@@ -243,13 +248,23 @@ export default function ExchangeRatesPage() {
         <section className="panel">
           <h2>{t('xr.rates')}</h2>
           <FilterForm filter={filter} currencies={currencies ?? []} onChange={(f) => { setRates(null); setFilter(f); }} />
+          {rates && rates.length > 0 && (
+            <p className="print-only muted">
+              {[
+                filter.fromCurrency ? `${t('xr.filterFrom')}: ${filter.fromCurrency}` : null,
+                filter.toCurrency ? `${t('xr.filterIn')}: ${filter.toCurrency}` : null,
+                filter.rateType ? `${t('xr.filterType')}: ${describeRateType(filter.rateType, locale)}` : null,
+              ].filter(Boolean).join(' · ') || t('xr.printAll')}
+              {' · '}{t(nextCursor ? 'xr.printSomeCount' : 'xr.printCount', { count: String(rates.length) })}
+            </p>
+          )}
           {token && !rates && !error && <p className="empty">{t('xr.loading')}</p>}
           {rates && rates.length === 0 && <p className="empty">{t('xr.noMatch')}</p>}
           {rates && rates.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>{t('xr.col.from')}</th><th>{t('xr.col.pair')}</th><th className="number">{t('xr.rate')}</th><th>{t('xr.col.type')}</th><th>{t('xr.source')}</th><th>{t('xr.col.owner')}</th><th aria-label={t('xr.col.actions')} /></tr>
+                  <tr><th>{t('xr.col.from')}</th><th>{t('xr.col.pair')}</th><th className="number">{t('xr.rate')}</th><th>{t('xr.col.type')}</th><th>{t('xr.source')}</th><th>{t('xr.col.owner')}</th><th className="no-print" aria-label={t('xr.col.actions')} /></tr>
                 </thead>
                 <tbody>
                   {rates.map((r) => (
@@ -260,7 +275,7 @@ export default function ExchangeRatesPage() {
                       <td>{describeRateType(r.rateType, locale)}{r.isOfficial && <span className="status">{t('xr.official')}</span>}</td>
                       <td>{describeSource(r.source, locale)}{r.sourceReference && <span className="muted"> {r.sourceReference}</span>}</td>
                       <td>{r.shared ? t('xr.shared') : t('xr.thisCompany')}</td>
-                      <td className="row-actions">
+                      <td className="row-actions no-print">
                         {allowed.remove && !r.shared && deleting !== r.id && (
                           <button className="button secondary" type="button" disabled={busy} onClick={() => setDeleting(r.id)}>{t('xr.delete')}</button>
                         )}
@@ -279,7 +294,7 @@ export default function ExchangeRatesPage() {
             </div>
           )}
           {nextCursor && (
-            <div className="actions">
+            <div className="actions no-print">
               <button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>{t('xr.showMore')}</button>
             </div>
           )}
@@ -294,7 +309,7 @@ function FilterForm({ filter, currencies, onChange }: { filter: RateFilter; curr
   const { locale, t } = useLocale();
   const options = currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>);
   return (
-    <form className="inline-form" onSubmit={(e) => { e.preventDefault(); onChange(draft); }}>
+    <form className="inline-form no-print" onSubmit={(e) => { e.preventDefault(); onChange(draft); }}>
       <label htmlFor="xf-from">{t('xr.filterFrom')}</label>
       <select id="xf-from" value={draft.fromCurrency ?? ''} onChange={(e) => setDraft({ ...draft, fromCurrency: e.target.value || undefined })}>
         <option value="">{t('xr.any')}</option>{options}
