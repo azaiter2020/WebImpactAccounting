@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, uploadAttachment,
+  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, uploadAttachment,
 } from './attachments';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -71,5 +71,24 @@ describe('attachments', () => {
     await expect(deleteAttachment('tok', 'e1', 'a1', fetcher)).rejects.toThrow('The record is POSTED; its files stay with it');
     const silent = vi.fn().mockResolvedValue(new Response('', { status: 500 }));
     await expect(downloadAttachment('tok', 'e1', 'a1', silent)).rejects.toThrow('The file could not be downloaded');
+  });
+});
+
+describe('the file register', () => {
+  it('asks for the files by kind, name and page', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ attachments: [], more: false }), { status: 200 }));
+    await listFileRegister('t', 'e1', {}, fetcher as unknown as typeof fetch);
+    await listFileRegister('t', 'e1', { ownerType: 'supplier', q: 'contract', limit: 50, before: 'a1' }, fetcher as unknown as typeof fetch);
+    expect(fetcher.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      '/api/v1/entities/e1/attachments/register',
+      '/api/v1/entities/e1/attachments/register?ownerType=supplier&q=contract&limit=50&before=a1',
+    ]);
+  });
+
+  it('links a file to the screen of its record where there is one', () => {
+    expect(ownerHref('ap_invoice', 'i 1')).toBe('/ap/invoices?id=i%201');
+    expect(ownerHref('journal', 'j1')).toBe('/journals?id=j1');
+    expect(ownerHref('bank_statement', 'b1')).toBeNull();
+    expect(new Set(OWNER_TYPES).size).toBe(OWNER_TYPES.length);
   });
 });

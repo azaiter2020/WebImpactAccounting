@@ -86,6 +86,44 @@ export async function listAttachments(token: string | null, entityId: string, ow
   return (await response.json()).attachments;
 }
 
+/** Every kind of record that takes files, in the order the register's filter lists them. */
+export const OWNER_TYPES: readonly OwnerType[] = [
+  'journal', 'ar_invoice', 'ap_invoice', 'ar_receipt', 'ap_payment', 'ar_credit_note', 'ap_credit_note', 'sales_quotation', 'sales_order',
+  'purchase_requisition', 'purchase_order', 'customer', 'supplier', 'expense_claim', 'fixed_asset', 'project', 'bank_statement',
+];
+
+/** A file in the company's register, with the record it belongs to as a person names it (null: the record is gone). */
+export type RegisterFile = Attachment & { reference: string | null };
+export type FileRegister = { attachments: RegisterFile[]; more: boolean };
+
+/** The company's files, newest first: by kind of record and by part of the file name; `before` pages on. */
+export async function listFileRegister(
+  token: string | null, entityId: string, options: { ownerType?: OwnerType | ''; q?: string; limit?: number; before?: string } = {}, fetcher: Fetch = fetch
+): Promise<FileRegister> {
+  const query = new globalThis.URLSearchParams();
+  if (options.ownerType) query.set('ownerType', options.ownerType);
+  if (options.q) query.set('q', options.q);
+  if (options.limit) query.set('limit', String(options.limit));
+  if (options.before) query.set('before', options.before);
+  const response = await fetcher(`${base(entityId)}/register${query.size ? `?${query}` : ''}`, { headers: auth(token) });
+  if (!response.ok) throw await failure(response, 'The files could not be loaded');
+  return response.json();
+}
+
+/** The screen that opens a file's record, where there is one. */
+export function ownerHref(ownerType: OwnerType, ownerId: string): string | null {
+  const id = encodeURIComponent(ownerId);
+  switch (ownerType) {
+    case 'journal': return `/journals?id=${id}`;
+    case 'ar_invoice': return `/ar/invoices?id=${id}`;
+    case 'ap_invoice': return `/ap/invoices?id=${id}`;
+    case 'sales_order': return `/ar/orders?id=${id}`;
+    case 'purchase_order': return `/ap/orders?id=${id}`;
+    case 'expense_claim': return `/ap/expense-claims?id=${id}`;
+    default: return null;
+  }
+}
+
 export async function uploadAttachment(
   token: string | null, entityId: string, ownerType: OwnerType, ownerId: string, file: globalThis.Blob & { name: string }, fetcher: Fetch = fetch
 ): Promise<Attachment> {

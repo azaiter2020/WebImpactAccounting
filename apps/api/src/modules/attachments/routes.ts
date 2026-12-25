@@ -31,29 +31,32 @@ import { s3Storage } from '../../services/s3-storage.js';
  * Uploads are the raw file (not a form), at most 10 MB, PDF, PNG, JPEG, CSV, XLSX or DOCX, checked by content as well as name.
  */
 
-/** status: the SQL giving the record's state, when it is not its status column. */
-type Owner = { table: string; removableWhile: readonly string[]; status?: string };
+/**
+ * status: the SQL giving the record's state, when it is not its status column.
+ * reference: the SQL naming the record to a person (its number or code), for the file register.
+ */
+type Owner = { table: string; removableWhile: readonly string[]; reference: string; status?: string };
 
 export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
-  journal: { table: 'journal_header', removableWhile: ['DRAFT', 'REJECTED'] },
-  ar_invoice: { table: 'ar_invoice', removableWhile: ['DRAFT'] },
-  ap_invoice: { table: 'ap_invoice', removableWhile: ['DRAFT'] },
-  ar_receipt: { table: 'ar_receipt', removableWhile: [] },
-  ap_payment: { table: 'ap_payment', removableWhile: [] },
-  fixed_asset: { table: 'fixed_asset', removableWhile: [] },
-  expense_claim: { table: 'expense_claim', removableWhile: ['DRAFT', 'REJECTED'] },
-  customer: { table: 'customer', removableWhile: ['OPEN'], status: "'OPEN'" },
-  supplier: { table: 'supplier', removableWhile: ['OPEN'], status: "'OPEN'" },
-  sales_order: { table: 'sales_order', removableWhile: ['DRAFT'] },
-  purchase_order: { table: 'purchase_order', removableWhile: ['DRAFT'] },
-  sales_quotation: { table: 'sales_quotation', removableWhile: ['DRAFT'] },
-  purchase_requisition: { table: 'purchase_requisition', removableWhile: ['DRAFT', 'REJECTED'] },
-  ar_credit_note: { table: 'ar_credit_note', removableWhile: ['DRAFT'] },
-  ap_credit_note: { table: 'ap_credit_note', removableWhile: ['DRAFT'] },
-  project: { table: 'project', removableWhile: ['ACTIVE'] },
+  journal: { table: 'journal_header', removableWhile: ['DRAFT', 'REJECTED'], reference: 'journal_number' },
+  ar_invoice: { table: 'ar_invoice', removableWhile: ['DRAFT'], reference: 'invoice_number' },
+  ap_invoice: { table: 'ap_invoice', removableWhile: ['DRAFT'], reference: 'invoice_number' },
+  ar_receipt: { table: 'ar_receipt', removableWhile: [], reference: 'receipt_number' },
+  ap_payment: { table: 'ap_payment', removableWhile: [], reference: 'payment_number' },
+  fixed_asset: { table: 'fixed_asset', removableWhile: [], reference: 'asset_number' },
+  expense_claim: { table: 'expense_claim', removableWhile: ['DRAFT', 'REJECTED'], reference: 'claim_number' },
+  customer: { table: 'customer', removableWhile: ['OPEN'], status: "'OPEN'", reference: "code || ' ' || name" },
+  supplier: { table: 'supplier', removableWhile: ['OPEN'], status: "'OPEN'", reference: "code || ' ' || name" },
+  sales_order: { table: 'sales_order', removableWhile: ['DRAFT'], reference: 'order_number' },
+  purchase_order: { table: 'purchase_order', removableWhile: ['DRAFT'], reference: 'order_number' },
+  sales_quotation: { table: 'sales_quotation', removableWhile: ['DRAFT'], reference: 'quotation_number' },
+  purchase_requisition: { table: 'purchase_requisition', removableWhile: ['DRAFT', 'REJECTED'], reference: 'requisition_number' },
+  ar_credit_note: { table: 'ar_credit_note', removableWhile: ['DRAFT'], reference: 'credit_number' },
+  ap_credit_note: { table: 'ap_credit_note', removableWhile: ['DRAFT'], reference: 'credit_number' },
+  project: { table: 'project', removableWhile: ['ACTIVE'], reference: "code || ' ' || name" },
   // The bank's own statement: removable, like the statement itself, until one of its lines is matched.
   bank_statement: {
-    table: 'bank_statement', removableWhile: ['OPEN'],
+    table: 'bank_statement', removableWhile: ['OPEN'], reference: "to_char(statement_date, 'YYYY-MM-DD')",
     status: `CASE WHEN EXISTS (SELECT 1 FROM bank_statement_line l WHERE l.statement_id = bank_statement.id AND l.status = 'MATCHED')
             THEN 'MATCHED' ELSE 'OPEN' END`,
   },
@@ -63,6 +66,16 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
 export const MAX_FILES_PER_RECORD = 50;
 
 const OwnerType = z.enum(Object.keys(ATTACHMENT_OWNERS) as [string, ...string[]]);
+/** The file register: every file of the company, newest first, by kind of record or by file name. */
+const RegisterQuery = z.object({
+  ownerType: OwnerType.optional(),
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  before: z.string().uuid().optional(),
+});
+/** The record a file belongs to, as a person would name it (null when the record is gone). */
+const REFERENCE_SQL = `CASE a.owner_type ${Object.entries(ATTACHMENT_OWNERS)
+  .map(([type, owner]) => `WHEN '${type}' THEN (SELECT ${owner.reference} FROM ${owner.table} o WHERE o.id = a.owner_id)`).join(' ')} END`;
 const OwnerQuery = z.object({ ownerType: OwnerType, ownerId: z.string().uuid() });
 const UploadQuery = OwnerQuery.extend({ fileName: z.string().min(1).max(1000) });
 const AttachmentParams = z.object({ entityId: z.string().uuid(), attachmentId: z.string().uuid() });
@@ -157,6 +170,30 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
         [request.params.entityId, ownerType, ownerId]
       )).rows as Row[];
       return { attachments: rows.map(view) };
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
+    '/entities/:entityId/attachments/register',
+    { preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    async (request) => {
+      const query = parseRequest(RegisterQuery, request.query ?? {});
+      const where = ['a.legal_entity_id = $1'];
+      const params: unknown[] = [request.params.entityId];
+      if (query.ownerType) { params.push(query.ownerType); where.push(`a.owner_type = $${params.length}`); }
+      if (query.q) { params.push(`%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`a.file_name ILIKE $${params.length}`); }
+      if (query.before) {
+        params.push(query.before);
+        where.push(`(a.uploaded_at, a.id) < (SELECT uploaded_at, id FROM attachment WHERE id = $${params.length} AND legal_entity_id = $1)`);
+      }
+      params.push(query.limit + 1);
+      const rows = (await pg.query(
+        `${SELECT.replace('SELECT a.id', `SELECT (${REFERENCE_SQL}) AS reference, a.id`)}
+         WHERE ${where.join(' AND ')} ORDER BY a.uploaded_at DESC, a.id DESC LIMIT $${params.length}`,
+        params
+      )).rows as Array<Row & { reference: string | null }>;
+      const more = rows.length > query.limit;
+      return { attachments: rows.slice(0, query.limit).map((row) => ({ ...view(row), reference: row.reference })), more };
     }
   );
 

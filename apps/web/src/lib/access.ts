@@ -150,6 +150,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/settings/webhooks': ['integration.webhook.manage'],
   '/settings/sod-rules': ['identity.sod_rule.read'],
   '/settings/emails': ['notification.email.read'],
+  '/settings/files': ['document.attachment.read'],
   '/settings/numbering': ['ar.series.manage'],
   '/audit': ['audit.read'],
   '/approvals': ['accounting.journal.approve', 'accounting.journal.post'],

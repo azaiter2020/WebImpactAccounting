@@ -183,6 +183,32 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'purchase_order' AND legal_entity_id = $1`, [T.entityId]);
   });
 
+  it('lists every file of the company in a register, newest first, naming its record', async () => {
+    const register = (query = '', token = admin) => call(app, 'GET', `/entities/${T.entityId}/attachments/register${query}`, { token });
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const number = (await data.owner.query('SELECT journal_number FROM journal_header WHERE id = $1', [journal])).rows[0].journal_number;
+    const supplier = (await data.owner.query(
+      `INSERT INTO supplier (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'REG-S', 'Register supplier') RETURNING id`, [T.tenantId, T.entityId]
+    )).rows[0].id as string;
+    const first = await upload(admin, T.entityId, 'journal', journal, 'register-advice.pdf', PDF);
+    const second = await upload(admin, T.entityId, 'supplier', supplier, 'register-contract.pdf', PDF);
+    expect([first.status, second.status]).toEqual([201, 201]);
+
+    const all = await register('?q=register-');
+    expect(all.status).toBe(200);
+    expect(all.body.attachments.map((a: { fileName: string; reference: string }) => [a.fileName, a.reference])).toEqual([
+      ['register-contract.pdf', 'REG-S Register supplier'], ['register-advice.pdf', number],
+    ]);
+    expect((await register('?ownerType=journal&q=register-')).body.attachments.map((a: { id: string }) => a.id)).toEqual([first.body.id]);
+    const page = await register('?q=register-&limit=1');
+    expect(page.body).toMatchObject({ more: true, attachments: [{ id: second.body.id }] });
+    expect((await register(`?q=register-&limit=1&before=${second.body.id}`)).body).toMatchObject({ more: false, attachments: [{ id: first.body.id }] });
+    // Wildcards are taken as written; another company sees none of it.
+    expect((await register('?q=register%25')).body.attachments).toEqual([]);
+    expect((await register('?ownerType=nothing')).status).toBe(400);
+    expect((await register('', outsider)).status).toBeGreaterThanOrEqual(403);
+  });
+
   it("keeps a project's files once it is closed", async () => {
     const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
     const project = async (status: string) => (await data.owner.query(
