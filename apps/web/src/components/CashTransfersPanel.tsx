@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRightLeft } from 'lucide-react';
+import { ArrowRightLeft, Paperclip } from 'lucide-react';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
@@ -27,10 +28,13 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `xfer-${Date.now()}-${
  */
 export function CashTransfersPanel({ changed }: { changed: () => void }) {
   const { token, entityId, access } = useSession();
+  /** The transfer whose attached files are shown. */
+  const [filesOf, setFilesOf] = useState<string | null>(null);
   const { t } = useLocale();
   const canTransfer = can(access, 'transferCash');
   const [accounts, setAccounts] = useState<CashAccount[]>([]);
   const [transfers, setTransfers] = useState<CashTransfer[] | null>(null);
+  const filesTransfer = transfers?.find((x) => x.id === filesOf) ?? null;
   const [baseCurrency, setBaseCurrency] = useState('');
   const [form, setForm] = useState<TransferForm | null>(null);
   const [key, setKey] = useState(newKey);
@@ -151,11 +155,24 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
                   <td><span className="account-code">{x.to.code}</span> {x.to.name}</td>
                   <td>{x.reference ?? ''}</td>
                   <td className="number">{formatAmount(x.amount)} {x.currency}</td>
-                  <td><Link href={transferPrintHref(x.id)} aria-label={t('xfer.printOne', { number: x.number })}>{t('xfer.print')}</Link></td>
+                  <td className="nowrap">
+                    <Link href={transferPrintHref(x.id)} aria-label={t('xfer.printOne', { number: x.number })}>{t('xfer.print')}</Link>
+                    {can(access, 'readAttachments') && (
+                      <>{' '}<button className="button secondary small" type="button" aria-pressed={filesOf === x.id} onClick={() => setFilesOf(filesOf === x.id ? null : x.id)}
+                        aria-label={t('xfer.files', { number: x.number })} title={t('xfer.files', { number: x.number })}><Paperclip size={14} aria-hidden="true" /></button></>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {filesTransfer && entityId && (
+        <div className="record-files">
+          <p className="muted">{t('xfer.files', { number: filesTransfer.number })}</p>
+          <AttachmentsPanel token={token} entityId={entityId} ownerType="cash_transaction" ownerId={filesTransfer.id} status="POSTED"
+            canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
         </div>
       )}
     </section>

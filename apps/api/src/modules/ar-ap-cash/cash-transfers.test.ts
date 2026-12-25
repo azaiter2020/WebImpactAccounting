@@ -13,6 +13,7 @@ describe.skipIf(!integrationEnabled)('cash transfers', () => {
   let data: TestData;
   let T: TestTenant;
   let admin: string;
+  let adminId: string;
   let cashier: string;
   let clerk: string;
   const gl: Record<string, string> = {};
@@ -28,7 +29,9 @@ describe.skipIf(!integrationEnabled)('cash transfers', () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('cash-xfer');
-    admin = (await login(app, (await data.user('xfer-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const adminUser = await data.user('xfer-admin', { tenant: T, role: 'tenant_admin' });
+    adminId = adminUser.id;
+    admin = (await login(app, adminUser.email)).accessToken;
     cashier = (await login(app, (await data.user('xfer-cashier', { tenant: T, role: 'cashier' })).email)).accessToken;
     clerk = (await login(app, (await data.user('xfer-clerk', { tenant: T, role: 'ar_clerk' })).email)).accessToken;
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Cash') RETURNING id`, [T.entityId])).rows[0].id;
@@ -96,6 +99,16 @@ describe.skipIf(!integrationEnabled)('cash transfers', () => {
     expect(one.body.createdByName).toMatch(/@/);
     expect((await call(app, 'GET', path(`cash-transfers/${randomUUID()}`), { token: cashier })).status).toBe(404);
     expect((await call(app, 'GET', path(`cash-transfers/${made.body.id}`), { token: clerk })).status).toBe(403);
+
+    // The bank's advice can be attached to the transfer, and stays with it; the register names it by number.
+    const advice = (await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'cash_transaction', $3, 'advice.pdf', 10, 'application/pdf', $4, repeat('c', 64), $5) RETURNING id`,
+      [T.tenantId, T.entityId, made.body.id, `${T.tenantId}/transfer-test/advice.pdf`, adminId])).rows[0].id;
+    expect((await call(app, 'DELETE', path(`attachments/${advice}`), { token: admin })).body).toMatchObject({ code: 'attachment_fixed_kind' });
+    expect((await call(app, 'GET', path('attachments/register?ownerType=cash_transaction'), { token: admin })).body.attachments)
+      .toEqual([expect.objectContaining({ id: advice, reference: 'TR-1' })]);
+    await data.owner.query('DELETE FROM attachment WHERE id = $1', [advice]);
   });
 
   it('keeps a foreign-currency transfer at the rate it states, and never picks one', async () => {

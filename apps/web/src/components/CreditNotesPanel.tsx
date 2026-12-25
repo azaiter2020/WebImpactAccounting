@@ -203,7 +203,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
         </div>
       )}
       {filesNote && (
-        <div className="credit-note-files">
+        <div className="record-files">
           <p className="muted">{t('cn.files', { number: filesNote.creditNumber })}</p>
           <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_credit_note' : 'ap_credit_note'} ownerId={filesNote.id} status={filesNote.status}
             canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />

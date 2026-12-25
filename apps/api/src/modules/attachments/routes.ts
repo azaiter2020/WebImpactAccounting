@@ -53,6 +53,8 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
   purchase_requisition: { table: 'purchase_requisition', removableWhile: ['DRAFT', 'REJECTED'], reference: 'requisition_number' },
   ar_credit_note: { table: 'ar_credit_note', removableWhile: ['DRAFT'], reference: 'credit_number' },
   ap_credit_note: { table: 'ap_credit_note', removableWhile: ['DRAFT'], reference: 'credit_number' },
+  // A transfer between the company's cash accounts (the bank's advice): posted as made, its files stay.
+  cash_transaction: { table: 'cash_transaction', removableWhile: [], reference: 'transaction_number' },
   project: { table: 'project', removableWhile: ['ACTIVE'], reference: "code || ' ' || name" },
   // The bank's own statement: removable, like the statement itself, until one of its lines is matched.
   bank_statement: {

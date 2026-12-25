@@ -12,7 +12,7 @@ type Fetch = typeof fetch;
 
 export type OwnerType = 'journal' | 'ar_invoice' | 'ap_invoice' | 'ar_receipt' | 'ap_payment' | 'fixed_asset' | 'expense_claim'
   | 'customer' | 'supplier' | 'sales_order' | 'purchase_order'
-  | 'sales_quotation' | 'purchase_requisition' | 'ar_credit_note' | 'ap_credit_note' | 'project' | 'bank_statement';
+  | 'sales_quotation' | 'purchase_requisition' | 'ar_credit_note' | 'ap_credit_note' | 'project' | 'bank_statement' | 'cash_transaction';
 
 export type Attachment = {
   id: string;
@@ -50,6 +50,7 @@ const REMOVABLE_WHILE: Record<OwnerType, readonly string[]> = {
   ap_credit_note: ['DRAFT'],
   project: ['ACTIVE'],
   bank_statement: ['OPEN'],
+  cash_transaction: [],
 };
 
 /** Whether the record's files can still be removed (the API decides too). */
@@ -89,7 +90,7 @@ export async function listAttachments(token: string | null, entityId: string, ow
 /** Every kind of record that takes files, in the order the register's filter lists them. */
 export const OWNER_TYPES: readonly OwnerType[] = [
   'journal', 'ar_invoice', 'ap_invoice', 'ar_receipt', 'ap_payment', 'ar_credit_note', 'ap_credit_note', 'sales_quotation', 'sales_order',
-  'purchase_requisition', 'purchase_order', 'customer', 'supplier', 'expense_claim', 'fixed_asset', 'project', 'bank_statement',
+  'purchase_requisition', 'purchase_order', 'customer', 'supplier', 'expense_claim', 'fixed_asset', 'project', 'bank_statement', 'cash_transaction',
 ];
 
 /** A file in the company's register, with the record it belongs to as a person names it (null: the record is gone). */

@@ -27,6 +27,7 @@ describe('attachments', () => {
     expect(attachmentsRemovable('project', 'CLOSED')).toBe(false);
     expect(attachmentsRemovable('bank_statement', 'OPEN')).toBe(true);
     expect(attachmentsRemovable('bank_statement', 'MATCHED')).toBe(false);
+    expect(attachmentsRemovable('cash_transaction', 'POSTED')).toBe(false);
   });
 
   it('checks a file before sending it', () => {
