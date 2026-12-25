@@ -121,6 +121,15 @@ export function ownerHref(ownerType: OwnerType, ownerId: string): string | null 
     case 'sales_order': return `/ar/orders?id=${id}`;
     case 'purchase_order': return `/ap/orders?id=${id}`;
     case 'expense_claim': return `/ap/expense-claims?id=${id}`;
+    case 'purchase_requisition': return `/ap/requisitions?id=${id}`;
+    // Records whose own screen is their printed copy.
+    case 'ar_receipt': return `/ar/receipts/print?id=${id}`;
+    case 'ap_payment': return `/ap/payments/print?id=${id}`;
+    case 'ar_credit_note': return `/ar/credit-notes/print?id=${id}`;
+    case 'ap_credit_note': return `/ap/credit-notes/print?id=${id}`;
+    case 'sales_quotation': return `/ar/quotations/print?id=${id}`;
+    case 'fixed_asset': return `/phase4/asset-card?id=${id}`;
+    case 'bank_statement': return `/cash/bank/print?id=${id}`;
     default: return null;
   }
 }

@@ -101,7 +101,12 @@ describe('the file register', () => {
   it('links a file to the screen of its record where there is one', () => {
     expect(ownerHref('ap_invoice', 'i 1')).toBe('/ap/invoices?id=i%201');
     expect(ownerHref('journal', 'j1')).toBe('/journals?id=j1');
-    expect(ownerHref('bank_statement', 'b1')).toBeNull();
+    expect(ownerHref('ar_receipt', 'r1')).toBe('/ar/receipts/print?id=r1');
+    expect(ownerHref('ap_credit_note', 'c1')).toBe('/ap/credit-notes/print?id=c1');
+    expect(ownerHref('bank_statement', 'b1')).toBe('/cash/bank/print?id=b1');
+    // No screen opens one by id alone (a project statement needs its dates too).
+    expect(ownerHref('customer', 'c1')).toBeNull();
+    expect(ownerHref('project', 'p1')).toBeNull();
     expect(new Set(OWNER_TYPES).size).toBe(OWNER_TYPES.length);
   });
 });
