@@ -1,11 +1,12 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { Plus } from 'lucide-react';
+import { Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
+import { USER_ACCESS_HREF } from '../../lib/user-access-print';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
@@ -186,6 +187,7 @@ export default function UsersPage() {
         <PageHeader screen="users" title="Users"
           actions={<>
             <a className="button secondary" href="/external-auditors">{t('usr.externalAuditors')}</a>
+            <Link className="button secondary" href={USER_ACCESS_HREF}><Printer size={16} aria-hidden="true" /> {t('uaprint.link')}</Link>
             {allowed.create && (
               <button className="button" type="button" disabled={!token} onClick={() => { setAdding((a) => !a); setError(''); setNotice(''); }}
                 aria-expanded={adding}><Plus size={16} aria-hidden="true" /> {t('usr.new')}</button>

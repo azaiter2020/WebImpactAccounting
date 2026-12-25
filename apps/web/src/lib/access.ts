@@ -152,6 +152,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/audit': ['audit.read'],
   '/approvals': ['accounting.journal.approve', 'accounting.journal.post'],
   '/users': ['identity.user.read'],
+  '/users/print': ['identity.user.read'],
   '/external-auditors': ['identity.role.read'],
 };
 
