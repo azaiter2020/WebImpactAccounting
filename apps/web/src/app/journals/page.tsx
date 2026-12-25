@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Upload } from 'lucide-react';
+import { Plus, Printer, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
@@ -14,6 +14,7 @@ import { can } from '../../lib/access';
 import { amountString, formatAmount, parseAmount } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
 import { journalPrintHref } from '../../lib/journal-print';
+import { journalRegisterHref } from '../../lib/journal-register-print';
 import type { Locale, Translate } from '../../lib/i18n';
 import {
   JOURNAL_STATUSES, VersionConflictError, describeTags, hasDimensions, createJournal, describeSource, describeStatus, editableHere,
@@ -363,6 +364,7 @@ function FilterForm({ filter, locale, t, onChange }: { filter: JournalFilter; lo
       {(filter.status || filter.from || filter.to) && (
         <button className="button secondary" type="button" onClick={() => { setDraft({}); onChange({}); }}>{t('jr.clear')}</button>
       )}
+      <Link className="button secondary" href={journalRegisterHref(filter)}><Printer size={16} aria-hidden="true" /> {t('jregprint.link')}</Link>
     </form>
   );
 }
