@@ -487,7 +487,7 @@ export default function BankReconciliationPage() {
                         filesOpen={filesOf === line.id}
                         onFiles={can(access, 'readAttachments') && line.match && bookedFromLine(line.match)
                           ? () => setFilesOf(filesOf === line.id ? null : line.id) : null}
-                        recordHref={can(access, line.amount.trim().startsWith('-') ? 'createPayment' : 'createReceipt') ? settlementHref(selected.cashAccount.id, line) : null}
+                        recordHref={can(access, line.amount.trim().startsWith('-') ? 'createPayment' : 'createReceipt') ? settlementHref(selected.cashAccount.id, line, selected.id) : null}
                         onBook={mayBook && booking?.lineId !== line.id
                           ? () => { setMessage(null); setBooking({ lineId: line.id, accountId: '', description: line.description ?? '', rate: noRate() }); }
                           : null} />

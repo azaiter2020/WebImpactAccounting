@@ -711,16 +711,17 @@ export function newSettlementForm(today: string): SettlementForm {
  * in as a customer receipt, money out as a supplier payment, the form filled in
  * from the line (the party is left to choose).
  */
-export function settlementHref(cashAccountId: string, line: { lineNumber: number; date: string; reference: string | null; amount: string }): string {
+export function settlementHref(cashAccountId: string, line: { lineNumber: number; date: string; reference: string | null; amount: string }, statementId?: string): string {
   const negative = line.amount.trim().startsWith('-');
   const amount = line.amount.trim().replace(/^[-+]/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   const query = new globalThis.URLSearchParams({ new: '1', cashAccountId, amount, date: line.date, line: String(line.lineNumber) });
   if (line.reference) query.set('reference', line.reference.slice(0, 255));
+  if (statementId) query.set('statement', statementId);
   return `${negative ? '/ap/payments' : '/ar/receipts'}?${query}`;
 }
 
 /** The receipt or payment form an address asks to begin (see settlementHref), or null. */
-export function settlementFromAddress(search: string, today: string): { form: SettlementForm; line: number | null } | null {
+export function settlementFromAddress(search: string, today: string): { form: SettlementForm; line: number | null; back: string | null } | null {
   const query = new globalThis.URLSearchParams(search);
   if (query.get('new') !== '1') return null;
   const form = newSettlementForm(today);
@@ -732,7 +733,11 @@ export function settlementFromAddress(search: string, today: string): { form: Se
   if (/^\d{4}-\d{2}-\d{2}$/.test(date)) form.date = date;
   form.reference = (query.get('reference') ?? '').slice(0, 255);
   const line = Number(query.get('line'));
-  return { form, line: Number.isInteger(line) && line > 0 ? line : null };
+  // The bank statement the line is on, to go back to once it is recorded.
+  const statement = query.get('statement') ?? '';
+  const back = form.cashAccountId && /^[0-9a-f-]{36}$/i.test(statement)
+    ? `/cash/bank?account=${encodeURIComponent(form.cashAccountId)}&statement=${encodeURIComponent(statement)}` : null;
+  return { form, line: Number.isInteger(line) && line > 0 ? line : null, back };
 }
 
 /** Spreads the amount over the open invoices, oldest due first. */

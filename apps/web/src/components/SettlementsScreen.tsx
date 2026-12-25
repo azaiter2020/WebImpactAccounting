@@ -123,6 +123,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
 
   // A bank statement line sent here (settlementHref) opens the form filled in from it, once.
   const [fromLine, setFromLine] = useState<number | null>(null);
+  const [backToBank, setBackToBank] = useState<string | null>(null);
   const asked = useRef(false);
   useEffect(() => {
     if (!allowCreate || asked.current) return;
@@ -131,6 +132,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     if (!wanted) return;
     setForm(wanted.form);
     setFromLine(wanted.line);
+    setBackToBank(wanted.back);
     setSubmitted(false);
   }, [allowCreate]);
 
@@ -169,7 +171,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setSubmitted(false); };
+  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setSubmitted(false); };
 
   return (
     <div className="shell">
@@ -193,6 +195,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           </div>
         )}
         {notice && <p className="success" role="status">{notice}</p>}
+        {backToBank && <p><Link className="button secondary" href={backToBank}><Landmark size={16} aria-hidden="true" /> {tr('set.backToBank')}</Link></p>}
 
         {form && (
           <section className="panel">
