@@ -5,6 +5,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /**
  * Projects: a budget in the company's currency and the costs tracked against
@@ -22,7 +23,8 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'
 const amount = decimal;
 
 const ProjectSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's project series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   nameAr: z.string().trim().max(255).optional(),
   startDate: dateSchema.optional(),
@@ -108,13 +110,19 @@ export async function projectRoutes(fastify: FastifyInstance) {
         { startDate: body.startDate ?? '', endDate: body.endDate ?? '' }));
     }
     try {
-      const result = await fastify.pg.query(
-        `INSERT INTO project (legal_entity_id, code, name, name_ar, start_date, end_date, budget_amount, budget_currency, status)
-         SELECT le.id, $2, $3, $4, $5, $6, $7, le.base_currency, 'ACTIVE' FROM legal_entity le WHERE le.id = $1
-         RETURNING id, code, name, name_ar, start_date::text AS start_date, end_date::text AS end_date, budget_amount, budget_currency, status`,
-        [entityId, body.code, body.name, body.nameAr || null, body.startDate ?? null, body.endDate ?? null, body.budgetAmount]
-      );
-      return reply.code(201).send(result.rows[0]);
+      // The code and the project are saved together; the reply is sent after the transaction.
+      const made = await fastify.pg.transaction(async () => {
+        const code = body.code || await takeSeriesNumber(fastify.pg as never, entityId, 'PROJECT') || '';
+        if (!code) return null;
+        return (await fastify.pg.query(
+          `INSERT INTO project (legal_entity_id, code, name, name_ar, start_date, end_date, budget_amount, budget_currency, status)
+           SELECT le.id, $2, $3, $4, $5, $6, $7, le.base_currency, 'ACTIVE' FROM legal_entity le WHERE le.id = $1
+           RETURNING id, code, name, name_ar, start_date::text AS start_date, end_date::text AS end_date, budget_amount, budget_currency, status`,
+          [entityId, code, body.name, body.nameAr || null, body.startDate ?? null, body.endDate ?? null, body.budgetAmount]
+        )).rows[0];
+      });
+      if (!made) return reply.code(400).send(refusal('project_code_needed', 'Give the project a code: the company has no numbering series for projects'));
+      return reply.code(201).send(made);
     } catch (error) {
       if (isCodeClash(error)) {
         return reply.code(409).send(refusal('project_code_taken', `A project with code ${body.code} already exists`, { code: body.code }));

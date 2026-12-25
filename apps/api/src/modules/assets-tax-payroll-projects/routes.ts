@@ -9,6 +9,7 @@ import { runDepreciation } from './depreciation.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { reconcileAssets } from './asset-reconciliation.js';
 import { assetScheduleRoutes } from './asset-schedule.js';
 import { payrollRoutes } from './payroll-routes.js';
@@ -47,7 +48,8 @@ const AssetCategorySchema = z.object({
 
 export const AssetSchema = z.object({
   categoryId: z.string().uuid(),
-  assetNumber: z.string().min(1).max(100),
+  /** Empty: the next number of the company's fixed asset series. */
+  assetNumber: z.string().trim().max(100).default(''),
   name: z.string().min(1).max(255),
   description: z.string().optional(),
   acquisitionDate: dateSchema,
@@ -163,6 +165,11 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.acquisitionDate}`, { day: body.acquisitionDate }));
     }
 
+    const number = body.assetNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'FIXED_ASSET') || '';
+    if (!number) throw new Refusal(400, refusal('asset_number_needed', 'Give the asset a number: the company has no numbering series for fixed assets'));
+    if ((await fastify.pg.query('SELECT 1 FROM fixed_asset WHERE legal_entity_id = $1 AND asset_number = $2', [entityId, number])).rows[0]) {
+      throw new Refusal(409, refusal('asset_number_taken', `Asset ${number} already exists`, { number }));
+    }
     const asset = (await fastify.pg.query(
       `INSERT INTO fixed_asset (
         tenant_id, legal_entity_id, category_id, asset_number, name, description,
@@ -171,7 +178,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$9,'ACTIVE',$11,$12,$13)
       RETURNING id, asset_number, name, acquisition_cost, current_book_value, total_units, status, journal_id`,
       [
-        tenantId, entityId, body.categoryId, body.assetNumber, body.name, body.description || null,
+        tenantId, entityId, body.categoryId, number, body.name, body.description || null,
         body.acquisitionDate, body.inServiceDate, Money.toString(cost), body.residualValue,
         body.idempotencyKey, userId, body.totalUnits ?? null,
       ]
@@ -185,10 +192,10 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         accountingDate: body.acquisitionDate,
         transactionCurrency: currency,
         exchangeRate: '1',
-        description: `Asset acquisition ${body.assetNumber}`,
+        description: `Asset acquisition ${number}`,
         idempotencyKey: `asset-acquisition-post:${asset.id}`,
         source: 'ASSET_ACQUISITION',
-        documentReference: { assetId: asset.id, assetNumber: body.assetNumber },
+        documentReference: { assetId: asset.id, assetNumber: number },
         lines: [
           { accountId: category.asset_account_id!, side: 'debit', txn: amount, func: amount },
           { accountId: creditAccountId!, side: 'credit', txn: amount, func: amount },

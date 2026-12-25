@@ -19,6 +19,7 @@ import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
+import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
@@ -151,7 +152,7 @@ export default function PhaseFourPage() {
   }, [entityId, token]);
 
   /** Posts a form to the API; on success clears it (the element is kept: React clears the event after an await). */
-  async function send(event: FormEvent<HTMLFormElement>, path: string, body: Record<string, unknown>, done: string, failed: string) {
+  async function send(event: FormEvent<HTMLFormElement>, path: string, body: Record<string, unknown>, done: (made: Record<string, unknown>) => string, failed: string) {
     event.preventDefault();
     const formElement = event.currentTarget;
     setMessage(null);
@@ -164,9 +165,10 @@ export default function PhaseFourPage() {
       setMessage({ text: errorText(await readApiError(response, failed), t, failed), ok: false });
       return;
     }
+    const made = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     formElement.reset();
     setAdding(false);
-    setMessage({ text: done, ok: true });
+    setMessage({ text: done(made), ok: true });
     await Promise.all([loadData(), loadAssetRec()]);
   }
 
@@ -183,7 +185,7 @@ export default function PhaseFourPage() {
       residualValue: typedAmount(String(form.get('residualValue') ?? '')),
       ...(form.get('creditAccountId') ? { creditAccountId: String(form.get('creditAccountId')) } : {}),
       idempotencyKey: `ui-${Date.now()}`,
-    }, t('p4.assetRegistered', { number: String(form.get('assetNumber')) }), t('p4.assetFailed'));
+    }, (made) => t('p4.assetRegistered', { number: String(made['asset_number'] ?? '') }), t('p4.assetFailed'));
   }
 
   function submitProject(event: FormEvent<HTMLFormElement>) {
@@ -195,7 +197,7 @@ export default function PhaseFourPage() {
       startDate: form.get('startDate') || undefined,
       endDate: form.get('endDate') || undefined,
       budgetAmount: typedAmount(String(form.get('budgetAmount') ?? '')),
-    }, t('p4.projectCreated', { code: String(form.get('code')) }), t('p4.projectFailed'));
+    }, (made) => t('p4.projectCreated', { code: String(made['code'] ?? '') }), t('p4.projectFailed'));
   }
 
   function submitProjectCost(event: FormEvent<HTMLFormElement>) {
@@ -207,7 +209,7 @@ export default function PhaseFourPage() {
       amount: typedAmount(String(form.get('amount') ?? '')),
       documentReference: form.get('documentReference') || undefined,
       ...(form.get('taskId') ? { taskId: form.get('taskId') } : {}),
-    }, t('p4.costRecorded'), t('p4.costFailed'));
+    }, () => t('p4.costRecorded'), t('p4.costFailed'));
   }
 
   const bookValue = assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0);
@@ -219,6 +221,9 @@ export default function PhaseFourPage() {
   const impairingAsset = assets.find((a) => a.id === impairing);
   const viewedAsset = assets.find((a) => a.id === viewing);
   const mayManageProjects = can(access, 'manageProjects');
+  // Numbering series: an asset or project added without a number takes the next one (re-read after each save).
+  const assetSeries = useSeries(token, entityId, 'FIXED_ASSET', mayAddAsset, assets.length);
+  const projectSeries = useSeries(token, entityId, 'PROJECT', mayManageProjects, projects.length);
   const addButton = (label: string) => !adding && (
     <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
   );
@@ -259,7 +264,9 @@ export default function PhaseFourPage() {
                     </select>
                     {categories && categories.length === 0 && <p className="error">{t('p4.cat.none')}</p>}
                   </div>
-                  <div className="field"><label htmlFor="assetNumber">{t('p4.assetNumber')}</label><input id="assetNumber" name="assetNumber" required /></div>
+                  <div className="field"><label htmlFor="assetNumber">{t('p4.assetNumber')}</label><input id="assetNumber" name="assetNumber" required={!assetSeries}
+                    placeholder={assetSeries?.next} aria-describedby={assetSeries ? 'assetNumber-hint' : undefined} />
+                    {assetSeries && <span className="muted" id="assetNumber-hint">{t('dseries.leaveEmpty', { next: assetSeries.next })}</span>}</div>
                   <div className="field"><label htmlFor="name">{t('p4.name')}</label><input id="name" name="name" required /></div>
                   <div className="field"><label htmlFor="acquisitionCost">{t('p4.acquisitionCost')}</label><input id="acquisitionCost" name="acquisitionCost" type="number" min="0" step="0.0001" required /></div>
                   <div className="field"><label htmlFor="acquisitionDate">{t('p4.acquisitionDate')}</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
@@ -537,7 +544,9 @@ export default function PhaseFourPage() {
               <section className="panel">
                 <h2>{t('p4.newProject')}</h2>
                 <form className="form" onSubmit={(e) => void submitProject(e)}>
-                  <div className="field"><label htmlFor="code">{t('p4.projectCode')}</label><input id="code" name="code" required /></div>
+                  <div className="field"><label htmlFor="code">{t('p4.projectCode')}</label><input id="code" name="code" required={!projectSeries}
+                    placeholder={projectSeries?.next} aria-describedby={projectSeries ? 'code-hint' : undefined} />
+                    {projectSeries && <span className="muted" id="code-hint">{t('dseries.leaveEmpty', { next: projectSeries.next })}</span>}</div>
                   <div className="field"><label htmlFor="name">{t('p4.name')}</label><input id="name" name="name" required /></div>
                   <div className="field"><label htmlFor="nameAr">{t('prj.nameAr')}</label><input id="nameAr" name="nameAr" dir="rtl" /></div>
                   <div className="field"><label htmlFor="startDate">{t('p4.startDate')}</label><input id="startDate" name="startDate" type="date" /></div>
