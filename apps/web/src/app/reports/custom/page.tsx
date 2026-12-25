@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../../../lib/api-error';
-import { CircleCheck, CopyPlus, FileStack, History, LayoutList, Pencil, Play, Plus, Save, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CopyPlus, FileStack, History, LayoutList, Pencil, Play, Plus, Printer, Save, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
@@ -239,7 +239,7 @@ export default function CustomStatementsPage() {
     <div className="shell">
       <Sidebar active="custom-statements" />
       <main className="main">
-        <PageHeader screen="custom-statements" title="Custom statements"
+        <PageHeader screen="custom-statements" title="Custom statements" actionsClassName="no-print"
           actions={manage && !editor ? (
             <span className="topbar-actions">
               <select aria-label={t('cs.newFor')} className="compact-select" defaultValue="" onChange={(e) => { if (e.target.value) startNew(e.target.value as LayoutStatement); e.target.value = ''; }}>
@@ -253,7 +253,7 @@ export default function CustomStatementsPage() {
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && (
-          <section className="panel">
+          <section className="panel no-print">
             <div className="panel-head"><h2>{editor.isNew ? t('cs.newTitle', { statement: statementLabel(editor.form.statement, locale).toLowerCase() }) : t('cs.editTitle', { code: editor.form.code })}</h2></div>
             {editor.isNew && <p className="panel-sub">{t('cs.exampleNote')}</p>}
             <label className="check-label layout-template-choice">
@@ -266,7 +266,7 @@ export default function CustomStatementsPage() {
         )}
 
         {!editor && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{t('cs.layouts')}</h2>
             {!layouts && !error && <p className="empty">{t('cs.loading')}</p>}
             {layouts && layouts.length === 0 && (
@@ -306,7 +306,8 @@ export default function CustomStatementsPage() {
             <div className="panel-head">
               <h2>{localized(selected.name, selected.nameAr, locale)} <span className="muted">· {statementLabel(selected.statement, locale)}{report ? ` · ${dates} · ${report.currency}` : ''}</span></h2>
             </div>
-            <div className="report-options">
+            {session?.entityName && <p className="print-only muted"><bdi>{session.entityName}</bdi></p>}
+            <div className="report-options no-print">
               {selected.statement === 'BALANCE_SHEET' ? (
                 <div className="field">
                   <label htmlFor="cs-date">{t('cs.asOf')}</label>
@@ -332,6 +333,7 @@ export default function CustomStatementsPage() {
               )}
               <button type="button" className="button" disabled={busy || (!options.periodId && !options.date)} onClick={() => void run()}><Play size={16} aria-hidden="true" /> {t('cs.run')}</button>
               {mayRun && <button type="button" className="button secondary" disabled={busy || (!options.periodId && !options.date)} onClick={() => void keepRun()}><Save size={16} aria-hidden="true" /> {t('cs.runSave')}</button>}
+              <button type="button" className="button secondary" disabled={!report} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
             </div>
 
             {report && (
@@ -354,6 +356,7 @@ export default function CustomStatementsPage() {
               </div>
             )}
 
+            <div className="no-print">
             <h3 className="editor-subhead"><History size={16} aria-hidden="true" /> {t('cs.savedRuns', { code: selected.code })}</h3>
             {layoutRuns.length === 0 ? (
               <p className="muted">{t('cs.noRuns')} {mayRun ? t('cs.noRunsHint') : ''}</p>
@@ -381,10 +384,11 @@ export default function CustomStatementsPage() {
                 </table>
               </div>
             )}
+            </div>
           </section>
         )}
 
-        <p className="muted page-foot">{t('cs.footBefore')}{' '}
+        <p className="muted page-foot no-print">{t('cs.footBefore')}{' '}
           {([['balance-sheet', 'BALANCE_SHEET'], ['profit-and-loss', 'PROFIT_AND_LOSS'], ['cash-flow', 'CASH_FLOW'], ['changes-in-equity', 'CHANGES_IN_EQUITY']] as const).map(([href, statement], i) => (
             <Fragment key={href}>{i > 0 && t('per.sep')}<Link href={`/reports/${href}`}>{locale === 'en' ? statementLabel(statement).toLowerCase() : statementLabel(statement, locale)}</Link></Fragment>
           ))}
