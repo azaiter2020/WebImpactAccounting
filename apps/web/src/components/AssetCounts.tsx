@@ -13,6 +13,7 @@ import {
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
 import { useLocale } from './LocaleProvider';
+import { useSeries } from './useSeries';
 
 type Notify = (text: string, ok: boolean) => void;
 type Typed = Record<string, { result: CountResult | ''; note: string }>;
@@ -37,7 +38,10 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
   const { t, locale } = useLocale();
   const [list, setList] = useState<VerificationSummary[] | null>(null);
   const [error, setError] = useState('');
-  const [making, setMaking] = useState<{ date: string; branchId: string; note: string; key: string } | null>(null);
+  const [making, setMaking] = useState<{ number: string; date: string; branchId: string; note: string; key: string } | null>(null);
+  // The asset count series: a sheet left without a number takes its next one (else one made from the day).
+  const series = useSeries(token, entityId, 'ASSET_COUNT', canManage, making?.key);
+  const suggested = making ? (series?.next ?? nextNumber(making.date, (list ?? []).map((v) => v.number))) : '';
   const [branches, setBranches] = useState<StructureItem[]>([]);
   const [open, setOpen] = useState<Verification | null>(null);
   const [typed, setTyped] = useState<Typed>({});
@@ -70,7 +74,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
   }, [refresh]);
 
   async function startNew() {
-    setMaking({ date: today(), branchId: '', note: '', key: globalThis.crypto.randomUUID() });
+    setMaking({ number: '', date: today(), branchId: '', note: '', key: globalThis.crypto.randomUUID() });
     setOpen(null);
     setProblem('');
     if (branches.length === 0) setBranches(await listStructure(token, entityId, 'branches').catch(() => []));
@@ -84,7 +88,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
     setProblem('');
     try {
       const sheet = await createVerification(token, entityId, {
-        verificationNumber: nextNumber(making.date, (list ?? []).map((v) => v.number)), verificationDate: making.date,
+        verificationNumber: making.number.trim() || (series ? '' : suggested), verificationDate: making.date,
         branchId: making.branchId || null, ...(making.note.trim() ? { note: making.note.trim() } : {}), idempotencyKey: making.key,
       });
       setMaking(null);
@@ -128,6 +132,10 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
 
       {making && (
         <form className="form" onSubmit={(e) => void make(e)} noValidate aria-label={t('acount.new')}>
+          <div className="field"><label htmlFor="acount-number">{t('acount.numberField')}</label>
+            <input id="acount-number" maxLength={50} value={making.number} placeholder={suggested} aria-describedby="acount-number-hint"
+              onChange={(e) => setMaking({ ...making, number: e.target.value })} />
+            <span className="muted" id="acount-number-hint">{t('dseries.leaveEmpty', { next: suggested })}</span></div>
           <div className="field"><label htmlFor="acount-date">{t('acount.date')}</label>
             <input id="acount-date" type="date" value={making.date} onChange={(e) => setMaking({ ...making, date: e.target.value })} /></div>
           <div className="field"><label htmlFor="acount-branch">{t('acount.branch')}</label>

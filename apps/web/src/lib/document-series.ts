@@ -6,14 +6,14 @@
 import { readApiError } from './api-error';
 
 type Fetch = typeof fetch;
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN', 'ASSET_COUNT'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 export type Series = { type: SeriesType; prefix: string; nextNumber: number; digits: number; next: string };
 export type SeriesForm = { prefix: string; nextNumber: string; digits: string };
 export type SeriesProblem = 'prefix' | 'next' | 'digits';
 
 const PREFIX: Record<SeriesType, string> = { AR_INVOICE: 'INV-', AR_CREDIT_NOTE: 'CN-', SALES_QUOTATION: 'Q-', SALES_ORDER: 'SO-', PURCHASE_ORDER: 'PO-', AR_RECEIPT: 'RV-', AP_PAYMENT: 'PV-', STOCK_MOVEMENT: 'SM-', PURCHASE_REQUISITION: 'PR-', CASH_TRANSFER: 'TR-', EMPLOYEE_CASH: 'EP-', REFUND: 'RF-', PAYMENT_RUN: 'RUN-',
-  STOCK_COUNT: 'SC-', LANDED_COST: 'LC-', PRODUCTION_ORDER: 'MO-', PAYROLL_RUN: 'PAY-' };
+  STOCK_COUNT: 'SC-', LANDED_COST: 'LC-', PRODUCTION_ORDER: 'MO-', PAYROLL_RUN: 'PAY-', ASSET_COUNT: 'AV-' };
 export const blankSeries = (type: SeriesType): SeriesForm => ({ prefix: PREFIX[type], nextNumber: '1', digits: '6' });
 export const seriesForm = (s: Series): SeriesForm => ({ prefix: s.prefix, nextNumber: String(s.nextNumber), digits: String(s.digits) });
 

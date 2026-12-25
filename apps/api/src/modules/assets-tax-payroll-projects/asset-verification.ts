@@ -12,6 +12,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /** A row as read: the columns these queries select, each typed where it is used. */
 type Row = Partial<Record<'id' | 'verification_number' | 'verification_date' | 'status' | 'note' | 'branch_id' | 'branch_name' | 'branch_name_ar' | 'created_by' | 'counted_by' | 'created_at' | 'counted_at' | 'completed_at' | 'created_by_name' | 'counted_by_name' | 'completed_by_name' | 'assets' | 'checked' | 'problems' | 'line_number' | 'asset_id' | 'asset_number' | 'name' | 'asset_status' | 'book_value' | 'result' | 'employee_number' | 'custodian_name' | 'is_active' | 'custodian_id' | 'n', unknown>>;
@@ -23,7 +24,8 @@ export const RESULTS = ['FOUND', 'MISSING', 'DAMAGED'] as const;
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
 const SheetSchema = z.object({
-  verificationNumber: z.string().trim().min(1).max(50),
+  /** Empty: the next number of the company's asset count series. */
+  verificationNumber: z.string().trim().max(50).default(''),
   verificationDate: dateSchema,
   branchId: z.string().uuid().nullable().optional(),
   note: z.string().trim().max(1000).optional(),
@@ -133,8 +135,10 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
           await q.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`asset-verification:${entityId}:${body.idempotencyKey}`]);
           const again = (await q.query('SELECT id FROM asset_verification WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
           if (again) return { status: 200, id: again.id as string };
-          if ((await q.query('SELECT 1 FROM asset_verification WHERE legal_entity_id = $1 AND verification_number = $2', [entityId, body.verificationNumber])).rows[0]) {
-            throw new Refusal(409, refusal('asset_verification_number_taken', `Asset count ${body.verificationNumber} already exists`, { number: body.verificationNumber }));
+          const number = body.verificationNumber || await takeSeriesNumber(q as never, entityId, 'ASSET_COUNT') || '';
+          if (!number) throw new Refusal(400, refusal('asset_verification_number_needed', 'Give the asset count a number: the company has no numbering series for asset counts'));
+          if ((await q.query('SELECT 1 FROM asset_verification WHERE legal_entity_id = $1 AND verification_number = $2', [entityId, number])).rows[0]) {
+            throw new Refusal(409, refusal('asset_verification_number_taken', `Asset count ${number} already exists`, { number }));
           }
           let branchName: string | null = null;
           if (body.branchId) {
@@ -159,7 +163,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
           const made = (await q.query(
             `INSERT INTO asset_verification (tenant_id, legal_entity_id, verification_number, verification_date, branch_id, note, idempotency_key, created_by)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-            [tenantId, entityId, body.verificationNumber, body.verificationDate, body.branchId ?? null, body.note || null, body.idempotencyKey, userId]
+            [tenantId, entityId, number, body.verificationDate, body.branchId ?? null, body.note || null, body.idempotencyKey, userId]
           )).rows[0] as { id: string };
           await q.query(
             `INSERT INTO asset_verification_line (tenant_id, legal_entity_id, verification_id, line_number, asset_id, expected_branch_id, expected_custodian_id)

@@ -98,6 +98,16 @@ describe.skipIf(!integrationEnabled)('asset counts', () => {
     await expect(data.owner.query(`UPDATE asset_verification SET completed_by = created_by WHERE id = $1`, [made.id])).rejects.toThrow(/asset_verification_by_other/);
   });
 
+  it('numbers a sheet saved without a number from the company\'s asset count series', async () => {
+    expect((await sheet({ verificationNumber: '' })).body.code).toBe('asset_verification_number_needed');
+    expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/ASSET_COUNT`, { token: admin, body: { prefix: 'AC-', nextNumber: 1, digits: 4 } })).status).toBe(200);
+    const made = await sheet({ verificationNumber: '' });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body.number).toBe('AC-0001');
+    expect((await sheet({ verificationNumber: '' })).body.number).toBe('AC-0002');
+    await call(app, 'POST', path(`/${made.body.id}/cancel`), { token: accountant, body: {} });
+  });
+
   it('can be cancelled while a draft', async () => {
     const made = (await sheet({})).body;
     expect((await call(app, 'POST', path(`/${made.id}/cancel`), { token: accountant, body: {} })).body.status).toBe('CANCELLED');

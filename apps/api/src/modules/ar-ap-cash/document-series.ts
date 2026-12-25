@@ -14,7 +14,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 
-export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN'] as const;
+export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN', 'ASSET_COUNT'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 const USED: Record<SeriesType, { table: string; column: string }> = {
   AR_INVOICE: { table: 'ar_invoice', column: 'invoice_number' },
@@ -34,6 +34,7 @@ const USED: Record<SeriesType, { table: string; column: string }> = {
   LANDED_COST: { table: 'landed_cost', column: 'landed_cost_number' },
   PRODUCTION_ORDER: { table: 'production_order', column: 'order_number' },
   PAYROLL_RUN: { table: 'payroll_run', column: 'run_number' },
+  ASSET_COUNT: { table: 'asset_verification', column: 'verification_number' },
 };
 /** How far past numbers already used a series looks before giving up. */
 const MAX_SKIP = 1000;
@@ -86,7 +87,7 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
       'sales.quotation.create', 'sales.quotation.read', 'sales.order.create', 'sales.order.read', 'purchase.order.create', 'purchase.order.read',
       'ar.receipt.create', 'ap.payment.create', 'inventory.movement.create',
       'purchase.requisition.create', 'cash.transfer.create', 'ap.claim.pay',
-      'inventory.count.manage', 'inventory.landed_cost.create', 'manufacturing.order.create', 'payroll.run.create')] },
+      'inventory.count.manage', 'inventory.landed_cost.create', 'manufacturing.order.create', 'payroll.run.create', 'assets.verification.manage')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(
