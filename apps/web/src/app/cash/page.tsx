@@ -1,6 +1,6 @@
 'use client';
 
-import { FileInput, FileOutput, RefreshCw, Scale } from 'lucide-react';
+import { FileInput, FileOutput, Printer, RefreshCw, Scale } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -15,6 +15,7 @@ import { ChequesPanel } from '../../components/ChequesPanel';
 import { formatAmount } from '../../lib/amounts';
 import { describeSource } from '../../lib/journals';
 import { loadReconciliation, reconciliationState, today, type Reconciliation, type ReconciliationSide } from '../../lib/reconciliation';
+import { subledgerReconciliationHref } from '../../lib/subledger-reconciliation-print';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
@@ -57,6 +58,7 @@ export default function CashPage() {
             <button className="button secondary" type="button" onClick={() => void refresh()} disabled={!entityId || busy}>
               <RefreshCw size={16} aria-hidden="true" className={busy ? 'spin' : undefined} /> {t('cash.refresh')}
             </button>
+            {r && <Link className="button secondary" href={subledgerReconciliationHref(r.asOfDate)}><Printer size={16} aria-hidden="true" /> {t('srprint.link')}</Link>}
           </div>} />
         <SessionNotice />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}

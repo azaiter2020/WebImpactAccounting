@@ -88,6 +88,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/ap/employee-advances': ['ap.claim.create', 'ap.claim.approve', 'ap.claim.pay', 'ap.invoice.read'],
   '/ap/employee-advances/print': ['ap.claim.create', 'ap.claim.approve', 'ap.claim.pay', 'ap.invoice.read'],
   '/cash': ['accounting.reconcile'],
+  '/cash/reconciliation': ['accounting.reconcile'],
   '/cash/transfers/print': ['cash.transfer.create', 'cash.account.manage', 'accounting.reconcile'],
   '/cash/bank': ['accounting.reconcile'],
   '/cash/cheques': ['ar.invoice.read', 'ap.invoice.read'],
