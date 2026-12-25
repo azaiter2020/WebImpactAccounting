@@ -27,12 +27,14 @@ export type TrialBalanceFacts = {
   manualWithoutFiles: { count: number; from: string; to: string };
   /** Supplier invoices dated in the period and booked (posted or paid) with no attached file: the supplier's own document is missing. */
   supplierInvoicesWithoutFiles: { count: number };
+  /** Expense claims dated in the period and booked (approved or paid) with no receipt attached. */
+  claimsWithoutFiles: { count: number };
 };
 
 export async function trialBalanceFacts(
   db: Queryable, entityId: string, periodId: string, endDate: string, startDate: string,
 ): Promise<TrialBalanceFacts> {
-  const [balances, pending, unbacked, supplierUnbacked] = await Promise.all([
+  const [balances, pending, unbacked, supplierUnbacked, claimsUnbacked] = await Promise.all([
     db.query(
       `WITH b AS (
          SELECT a.code, a.name_en, a.name_ar, a.normal_balance, SUM(COALESCE(jl.debit_func, 0) - COALESCE(jl.credit_func, 0)) AS balance
@@ -73,6 +75,12 @@ export async function trialBalanceFacts(
          AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'ap_invoice' AND a.owner_id = i.id)`,
       [entityId, startDate, endDate]
     ),
+    db.query(
+      `SELECT count(*)::int AS count FROM expense_claim c
+       WHERE c.legal_entity_id = $1 AND c.status IN ('APPROVED', 'PAID') AND c.claim_date BETWEEN $2::date AND $3::date
+         AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'expense_claim' AND a.owner_id = c.id)`,
+      [entityId, startDate, endDate]
+    ),
   ]);
   type Row = { code: string | null; name_en: string; name_ar: string; normal_balance: string; balance: string; debits: string; credits: string; balanced: boolean };
   const rows = balances.rows as Row[];
@@ -92,5 +100,6 @@ export async function trialBalanceFacts(
     unusualCount: unusualRows.length,
     manualWithoutFiles: { count: (unbacked.rows[0] as { count: number }).count, from: startDate, to: endDate },
     supplierInvoicesWithoutFiles: { count: (supplierUnbacked.rows[0] as { count: number }).count },
+    claimsWithoutFiles: { count: (claimsUnbacked.rows[0] as { count: number }).count },
   };
 }

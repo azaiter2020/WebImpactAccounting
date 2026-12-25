@@ -173,8 +173,39 @@ async function send<T>(fetcher: Fetch, url: string, init: NonNullable<Parameters
 }
 const post = (token: string, body: unknown) => ({ method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
 
-export const listClaims = async (token: string, entityId: string, status: ClaimStatus | '' = '', fetcher: Fetch = fetch) =>
-  (await send<{ claims: ClaimSummary[] }>(fetcher, `${base(entityId)}${status ? `?status=${status}` : ''}`, { headers: headers(token) }, 'Unable to load the expense claims')).claims;
+/** Booked (approved or paid) claims dated from/to, with or without files: what the close checklist counts. */
+export type ClaimRange = { booked?: true | undefined; from?: string | undefined; to?: string | undefined; files?: 'with' | 'without' | undefined };
+
+const rangeQuery = (range: ClaimRange) => {
+  const q = new globalThis.URLSearchParams();
+  if (range.booked) q.set('booked', 'true');
+  if (range.from) q.set('from', range.from);
+  if (range.to) q.set('to', range.to);
+  if (range.files) q.set('files', range.files);
+  return q;
+};
+
+export const listClaims = async (token: string, entityId: string, status: ClaimStatus | '' = '', range: ClaimRange = {}, fetcher: Fetch = fetch) => {
+  const q = rangeQuery(range);
+  if (status) q.set('status', status);
+  return (await send<{ claims: ClaimSummary[] }>(fetcher, `${base(entityId)}${q.size ? `?${q}` : ''}`, { headers: headers(token) }, 'Unable to load the expense claims')).claims;
+};
+
+/** The expense claims screen showing a range, for links from other screens (the close checklist). */
+export const claimsHref = (range: ClaimRange) => { const q = rangeQuery(range); return `/ap/expense-claims${q.size ? `?${q}` : ''}`; };
+
+/** The range an expense claims address asks for (what claimsHref wrote); anything not understood is left out. */
+export function claimRangeFromAddress(search: string): ClaimRange {
+  const p = new globalThis.URLSearchParams(search);
+  const from = p.get('from'); const to = p.get('to'); const files = p.get('files');
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  return {
+    ...(p.get('booked') === 'true' ? { booked: true as const } : {}),
+    ...(from && day.test(from) ? { from } : {}),
+    ...(to && day.test(to) ? { to } : {}),
+    ...(files === 'with' || files === 'without' ? { files } : {}),
+  };
+}
 
 export const claimChoices = (token: string, entityId: string, fetcher: Fetch = fetch) =>
   send<ClaimChoices>(fetcher, `${base(entityId)}/choices`, { headers: headers(token) }, 'Unable to load the claim form');

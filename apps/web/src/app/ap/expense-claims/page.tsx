@@ -18,7 +18,7 @@ import { amountString, formatAmount } from '../../../lib/amounts';
 import { claimPrintHref } from '../../../lib/claim-print';
 import { listAdvances } from '../../../lib/employee-advances';
 import {
-  CLAIM_STATUSES, claimActions, claimChoices, claimForm, claimFormProblem, claimRequest, claimStep, createClaim, formTotal, getClaim, listClaims,
+  CLAIM_STATUSES, claimActions, claimRangeFromAddress, type ClaimRange, claimChoices, claimForm, claimFormProblem, claimRequest, claimStep, createClaim, formTotal, getClaim, listClaims,
   cashLeft, newClaimForm, newLine, payClaim, payFormProblem, payRequest, suggestAdvances, updateClaim,
   type Claim, type ClaimChoices, type ClaimForm, type ClaimStatus, type ClaimSummary, type LineForm, type PayForm,
 } from '../../../lib/expense-claims';
@@ -56,10 +56,15 @@ export default function ExpenseClaimsPage() {
     setList((l) => l && l.map((c) => (c.id === openId && c.files !== count ? { ...c, files: count } : c)));
   }, [openId]);
 
+  // A range in the address (a link from the close checklist) applies before the first load.
+  const [range, setRange] = useState<ClaimRange | null>(null);
+  useEffect(() => { setRange(claimRangeFromAddress(globalThis.location.search)); }, []);
+  const ranged = !!range && Object.keys(range).length > 0;
+
   const reload = useCallback(async () => {
-    if (!entityId) return;
-    setList(await listClaims(token, entityId, filter));
-  }, [token, entityId, filter]);
+    if (!entityId || !range) return;
+    setList(await listClaims(token, entityId, filter, range));
+  }, [token, entityId, filter, range]);
 
   useEffect(() => {
     if (!entityId || !canOpen('/ap/expense-claims', access)) return;
@@ -385,13 +390,19 @@ export default function ExpenseClaimsPage() {
               </select>
             </label>
           </div>
+          {ranged && range && (
+            <p className="muted">
+              {t(range.files === 'without' ? 'ec.rangeNoFiles' : 'ec.range', { from: range.from ?? '…', to: range.to ?? '…' })}{' '}
+              <button className="link-button no-print" type="button" onClick={() => setRange({})}>{t('ec.rangeClear')}</button>
+            </p>
+          )}
           {list && list.length > 0 && (
             <p className="print-only muted">
               {[t('lst.printAsOf', { date: localToday(new Date()) }), filter ? `${t('ec.col.status')}: ${statusLabel(filter)}` : null, t('lst.printCount', { count: String(list.length) })].filter(Boolean).join(' · ')}
             </p>
           )}
           {!list && entityId && !error && <p className="empty">{t('ec.loading')}</p>}
-          {list && list.length === 0 && <EmptyState icon={Receipt} title={t('ec.emptyTitle')} action={filter ? undefined : newButton}>{t('ec.emptyBody')}</EmptyState>}
+          {list && list.length === 0 && <EmptyState icon={Receipt} title={t('ec.emptyTitle')} action={filter || ranged ? undefined : newButton}>{t('ec.emptyBody')}</EmptyState>}
           {list && list.length > 0 && (
             <div className="table-wrap">
               <table>

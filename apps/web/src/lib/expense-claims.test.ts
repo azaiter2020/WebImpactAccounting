@@ -1,8 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  cashLeft, claimActions, claimForm, claimFormProblem, claimRequest, claimStep, formTotal, newClaimForm, newLine, payClaim, payFormProblem, payRequest, suggestAdvances,
+  cashLeft, claimActions, claimRangeFromAddress, claimsHref, listClaims, claimForm, claimFormProblem, claimRequest, claimStep, formTotal, newClaimForm, newLine, payClaim, payFormProblem, payRequest, suggestAdvances,
   type Claim, type ClaimChoices, type ClaimForm, type PayForm,
 } from './expense-claims';
+
+describe('claims by range', () => {
+  it('asks for a range and writes it into the address and back', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ claims: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await listClaims('tok', 'e1', 'APPROVED', { booked: true, from: '2026-12-01', to: '2026-12-31', files: 'without' }, fetcher);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/expense-claims?booked=true&from=2026-12-01&to=2026-12-31&files=without&status=APPROVED');
+    const range = { booked: true as const, from: '2026-12-01', to: '2026-12-31', files: 'without' as const };
+    const href = claimsHref(range);
+    expect(href).toBe('/ap/expense-claims?booked=true&from=2026-12-01&to=2026-12-31&files=without');
+    expect(claimRangeFromAddress(href.slice('/ap/expense-claims'.length))).toEqual(range);
+    expect(claimsHref({})).toBe('/ap/expense-claims');
+    expect(claimRangeFromAddress('?id=abc&from=1/12/2026&files=maybe&booked=1')).toEqual({});
+  });
+});
 
 const choices: ClaimChoices = {
   baseCurrency: 'USD', employees: [{ id: 'e1', number: 'E-1', name: 'Rana Haddad', nameAr: null }], projects: [],

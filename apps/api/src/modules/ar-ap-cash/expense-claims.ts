@@ -73,6 +73,11 @@ const ItemParams = EntityParams.extend({ id: z.string().uuid() });
 const ListQuery = z.object({
   status: z.enum(['DRAFT', 'SUBMITTED', 'REJECTED', 'APPROVED', 'PAID', 'CANCELLED']).optional(),
   employeeId: z.string().uuid().optional(),
+  /** Booked claims only (approved or paid: posted), claim dates from/to, with or without files: what the close checklist counts. */
+  booked: z.enum(['true']).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  files: z.enum(['with', 'without']).optional(),
 });
 
 type Claim = z.infer<typeof ClaimSchema>;
@@ -221,6 +226,12 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     const params: unknown[] = [entityId];
     if (query.status) { params.push(query.status); where.push(`c.status = $${params.length}`); }
     if (query.employeeId) { params.push(query.employeeId); where.push(`c.employee_id = $${params.length}`); }
+    if (query.booked) where.push(`c.status IN ('APPROVED', 'PAID')`);
+    if (query.from) { params.push(query.from); where.push(`c.claim_date >= $${params.length}::date`); }
+    if (query.to) { params.push(query.to); where.push(`c.claim_date <= $${params.length}::date`); }
+    if (query.files) {
+      where.push(`${query.files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment f WHERE f.owner_type = 'expense_claim' AND f.owner_id = c.id)`);
+    }
     const rows = (await db.query(
       `SELECT c.id, c.claim_number, c.employee_id, e.first_name, e.last_name, c.claim_date::text AS claim_date, c.description,
               c.total::text AS total, c.status, c.created_by, c.last_edited_by, c.submitted_by,

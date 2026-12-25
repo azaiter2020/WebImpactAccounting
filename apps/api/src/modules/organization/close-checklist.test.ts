@@ -264,6 +264,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [refund]);
     // A supplier invoice booked in the period with none of the supplier's paper behind it (no value, so no subledger moves).
     expect(facts.supplierInvoicesWithoutFiles).toEqual({ count: 0 });
+    expect(facts.claimsWithoutFiles).toEqual({ count: 0 });
     const payable = accounts['1200']!;
     const supplier = (await data.owner.query(
       `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'TB-S', 'Paper supplier', $3) RETURNING id`,

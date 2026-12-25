@@ -103,6 +103,7 @@ const StepSchema = z.object({
     unusualCount: z.number(),
     manualWithoutFiles: z.object({ count: z.number(), from: z.string(), to: z.string() }),
     supplierInvoicesWithoutFiles: z.object({ count: z.number() }),
+    claimsWithoutFiles: z.object({ count: z.number() }),
   }).optional(),
   /** Financial statement preview only: the balance sheet at the period end, the period's profit, accounts not placed yet. */
   statements: z.object({

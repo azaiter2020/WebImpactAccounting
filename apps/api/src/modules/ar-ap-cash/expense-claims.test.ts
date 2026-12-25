@@ -159,6 +159,19 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     expect(journal).toEqual({ source: 'EXPENSE_CLAIM', status: 'POSTED', date: '2026-12-10' });
     expect((await call(app, 'POST', `${base()}/${id}/cancel`, { token: alice, body: { expectedVersion: approved.body.version } })).body.code).toBe('expense_claim_not_cancellable');
     expect((await call(app, 'GET', `${base()}?status=APPROVED`, { token: reader })).body.claims.map((c: { number: string }) => c.number)).toEqual(['EC-000001']);
+
+    // Booked in December with no receipt behind it (what the close checklist counts), until one is attached.
+    const unbacked = async (range: string) => (await call(app, 'GET', `${base()}?booked=true&files=without&${range}`, { token: reader })).body.claims.map((c: { number: string }) => c.number);
+    expect(await unbacked('from=2026-12-01&to=2026-12-31')).toEqual(['EC-000001']);
+    expect(await unbacked('from=2026-11-01&to=2026-11-30')).toEqual([]);
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'expense_claim', $3, 'taxi.jpg', 10, 'image/jpeg', $4, repeat('c', 64), $5)`,
+      [T.tenantId, T.entityId, id, `${T.tenantId}/claims/taxi.jpg`, (await data.owner.query('SELECT created_by FROM expense_claim WHERE id = $1', [id])).rows[0].created_by]);
+    expect(await unbacked('from=2026-12-01&to=2026-12-31')).toEqual([]);
+    expect((await call(app, 'GET', `${base()}?booked=true&files=with&from=2026-12-10&to=2026-12-10`, { token: reader })).body.claims.map((c: { number: string; files: number }) => [c.number, c.files])).toEqual([['EC-000001', 1]]);
+    await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [id]);
+    expect((await call(app, 'GET', `${base()}?from=12/01/2026`, { token: reader })).status).toBe(400);
   });
 
   it('is paid back once from an account in the company currency, and shows in the activity and the bank reconciliation', async () => {
