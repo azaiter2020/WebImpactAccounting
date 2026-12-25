@@ -2,7 +2,8 @@
 
 import { Paperclip, Plus, Printer, Upload } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import { FormEvent, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { withFileCount } from '../../lib/attachments';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { useLocale } from '../../components/LocaleProvider';
@@ -58,6 +59,9 @@ export default function JournalsPage() {
   const [journals, setJournals] = useState<JournalSummary[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<Journal | null>(null);
+  // The list's paperclip count follows uploads and removals in the open record's files panel.
+  const openId = selected?.id ?? null;
+  const countFiles = useCallback((count: number) => setJournals((rows) => withFileCount(rows, openId, count)), [openId]);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
@@ -309,7 +313,7 @@ export default function JournalsPage() {
             onClose={close}
             files={entityId && (
               <>
-                <AttachmentsPanel token={token} entityId={entityId} ownerType="journal" ownerId={selected.id} status={selected.status}
+                <AttachmentsPanel token={token} entityId={entityId} ownerType="journal" ownerId={selected.id} onCount={countFiles} status={selected.status}
                   canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
                 <RecordHistory token={token} subjectType="journal_header" subjectId={selected.id} canRead={can(access, 'readAudit')} />
               </>

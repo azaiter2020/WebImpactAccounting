@@ -2,7 +2,8 @@
 
 import { HandCoins, Paperclip, Plus, Printer, Wallet } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { withFileCount } from '../lib/attachments';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { RecordHistory } from './RecordHistory';
 import { RefundPanel } from './RefundPanel';
@@ -62,6 +63,9 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   const [missingAccounts, setMissingAccounts] = useState(false);
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<Settlement | null>(null);
+  // The list's paperclip count follows uploads and removals in the open record's files panel.
+  const openId = selected?.id ?? null;
+  const countFiles = useCallback((count: number) => setSettlements((rows) => withFileCount(rows, openId, count)), [openId]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -366,7 +370,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                 }} />
             )}
             {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} status="POSTED"
+              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} onCount={countFiles} status="POSTED"
                 canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
             <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} subjectId={selected.id} canRead={can(access, 'readAudit')} />

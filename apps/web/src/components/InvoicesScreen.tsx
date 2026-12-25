@@ -2,7 +2,8 @@
 
 import { FileInput, FileOutput, Paperclip, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { withFileCount } from '../lib/attachments';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { CreditNotesPanel } from './CreditNotesPanel';
 import { ApplyCreditsPanel } from './ApplyCreditsPanel';
@@ -77,6 +78,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [submitted, setSubmitted] = useState(false);
   const [formKey, setFormKey] = useState(newKey);
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
+  // The list's paperclip count follows uploads and removals in the open record's files panel.
+  const openId = selected?.id ?? null;
+  const countFiles = useCallback((count: number) => setInvoices((rows) => withFileCount(rows, openId, count)), [openId]);
   const [postRate, setPostRate] = useState<Rate>(noRate());
   /** A customer invoice draft: the customer's credit position, and whether posting was refused over the limit. */
   const [credit, setCredit] = useState<CreditPosition | null>(null);
@@ -684,7 +688,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               </div>
             )}
             {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} ownerId={selected.id} status={selected.status}
+              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} ownerId={selected.id} onCount={countFiles} status={selected.status}
                 canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
             <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} subjectId={selected.id} canRead={can(access, 'readAudit')} />

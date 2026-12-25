@@ -1,7 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, uploadAttachment,
+  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, uploadAttachment, withFileCount,
 } from './attachments';
+
+describe('withFileCount', () => {
+  it('sets one row\'s count and keeps the list when nothing changes', () => {
+    const rows = [{ id: 'a', fileCount: 0 }, { id: 'b' }];
+    expect(withFileCount(rows, 'b', 2)).toEqual([{ id: 'a', fileCount: 0 }, { id: 'b', fileCount: 2 }]);
+    expect(withFileCount(rows, 'a', 0)).toBe(rows);
+    expect(withFileCount(rows, 'b', 0)).toBe(rows);
+    expect(withFileCount(rows, 'z', 3)).toBe(rows);
+    expect(withFileCount(rows, null, 3)).toBe(rows);
+    expect(withFileCount(null, 'a', 1)).toBeNull();
+  });
+});
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 

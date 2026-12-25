@@ -148,3 +148,9 @@ export async function deleteAttachment(token: string | null, entityId: string, i
   const response = await fetcher(`${base(entityId)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: auth(token) });
   if (!response.ok) throw await failure(response, 'The file could not be removed');
 }
+
+/** A list with one record's file count set (after its files panel loaded): the same list when nothing changes. */
+export function withFileCount<T extends { id: string; fileCount?: number | undefined }>(rows: T[] | null, id: string | null, count: number): T[] | null {
+  if (!rows || !id || !rows.some((r) => r.id === id && (r.fileCount ?? 0) !== count)) return rows;
+  return rows.map((r) => (r.id === id ? { ...r, fileCount: count } : r));
+}
