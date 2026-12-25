@@ -18,7 +18,7 @@ import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, movementParty, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, sameBankAccount, statementFromAddress,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, sameBankAccount, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
@@ -252,6 +252,7 @@ export default function BankReconciliationPage() {
   const expected = form ? expectedClosing(form) : null;
   const currency = account?.currency ?? '';
   const money = (value: string) => `${formatAmount(value)} ${currency}`;
+  const formGap = form ? openingGap(statements, form.statementDate, form.openingBalance) : null;
   const entryLabel = (e: BookEntry) => `${e.number} · ${e.date} · ${movementParty(e, t)}`;
 
   return (
@@ -287,6 +288,12 @@ export default function BankReconciliationPage() {
                   <div className="field"><label htmlFor="st-open">{t('bank.opening', { currency })}</label><input id="st-open" inputMode="decimal" dir="ltr" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></div>
                   <div className="field"><label htmlFor="st-close">{t('bank.closing', { currency })}</label><input id="st-close" inputMode="decimal" dir="ltr" value={form.closingBalance} onChange={(e) => setForm({ ...form, closingBalance: e.target.value })} /></div>
                 </div>
+                {formGap && (
+                  <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.gap', {
+                    opening: money(amountString(parseSigned(form.openingBalance) ?? 0n)), closing: money(formGap.closingBalance),
+                    previous: formGap.reference ? `${formGap.statementDate} ${formGap.reference}` : formGap.statementDate,
+                  })}</p>
+                )}
                 <p className="muted">{t('bank.signs')}</p>
                 {pasting !== null ? (
                   <div className="field">

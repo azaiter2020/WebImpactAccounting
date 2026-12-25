@@ -81,6 +81,21 @@ export function parseSigned(text: string): bigint | null {
   return negative ? -parsed : parsed;
 }
 
+/**
+ * The statement a new one dated `date` follows, when the new one does not open
+ * where that one closed: a statement may be missing, or a balance mistyped.
+ * `statements` is the account's list, newest first. Null when they agree, when
+ * there is no earlier statement, or when the opening balance is not a number yet.
+ */
+export function openingGap(statements: readonly StatementSummary[] | null | undefined, date: string, opening: string): StatementSummary | null {
+  const previous = (statements ?? []).find((s) => s.statementDate <= date);
+  if (!previous) return null;
+  const ours = parseSigned(opening);
+  const theirs = parseSigned(previous.closingBalance);
+  if (ours === null || theirs === null) return null;
+  return ours === theirs ? null : previous;
+}
+
 /** A date as banks write it, as YYYY-MM-DD: 2026-12-05, 05/12/2026 or 5.12.2026 (day first). Null when it is not one. */
 export function parseStatementDate(text: string): string | null {
   const value = text.trim();

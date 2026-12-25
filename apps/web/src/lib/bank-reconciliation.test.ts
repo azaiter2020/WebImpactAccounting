@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
+  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, newStatementForm, openingGap, parsePastedLines, parseSigned, parseStatementDate,
   reconciliationRows, sameBankAccount, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
@@ -199,6 +199,28 @@ describe('statement addresses', () => {
     expect(statementFromAddress('')).toBeNull();
     expect(statementFromAddress(`?account=${account}`)).toBeNull();
     expect(statementFromAddress(`?account=${account}&statement=x'1`)).toBeNull();
+  });
+});
+
+describe('openingGap', () => {
+  const summary = (id: string, statementDate: string, closingBalance: string) => ({
+    id, statementDate, openingBalance: '0', closingBalance, reference: null, lineCount: 0, matchedCount: 0,
+    cashAccount: { id: 'a', code: 'BANK', name: 'Bank', currency: 'USD' }, createdAt: '2026-12-01T00:00:00Z',
+  });
+  const list = [summary('nov', '2026-11-30', '1500.00'), summary('oct', '2026-10-31', '900')];
+
+  it('names the statement before the date when the opening balance differs from its closing', () => {
+    expect(openingGap(list, '2026-12-31', '1400')?.id).toBe('nov');
+    expect(openingGap(list, '2026-11-15', '1000')?.id).toBe('oct');
+    expect(openingGap(list, '2026-11-30', '1')?.id).toBe('nov');
+  });
+
+  it('is quiet when the balances agree, nothing came before, or the amount is not a number yet', () => {
+    expect(openingGap(list, '2026-12-31', '1,500')).toBeNull();
+    expect(openingGap(list, '2026-12-31', '1500.00')).toBeNull();
+    expect(openingGap(list, '2026-09-30', '5')).toBeNull();
+    expect(openingGap(list, '2026-12-31', '')).toBeNull();
+    expect(openingGap(null, '2026-12-31', '5')).toBeNull();
   });
 });
 
