@@ -531,6 +531,8 @@ td.nowrap { white-space: nowrap; }
 .step-facts .fact-ok { color: var(--success-700); }
 .step-facts .fact-open { color: var(--warning-700); }
 .step-facts bdi { white-space: nowrap; }
+.step-facts li:empty { display: none; }
+.invoice-sheet .step-facts { font-size: 11px; margin-top: 4px; }
 .step-status { flex: 0 0 auto; min-width: 104px; justify-content: center; }
 .step-status-pending { background: var(--warning-50); color: var(--warning-700); }
 .step-status-done { background: var(--success-50); color: var(--success-700); }

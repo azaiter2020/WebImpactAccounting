@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useSession } from '../../../components/SessionProvider';
+import { StepFacts } from '../../../components/StepFacts';
 import { errorText } from '../../../lib/api-error';
 import { checklistDocument } from '../../../lib/checklist-print';
 import { loadSeller, type PrintSeller } from '../../../lib/invoice-print';
@@ -33,6 +34,7 @@ export default function PrintChecklistPage() {
   }, [token, entityId, id, t]);
 
   const doc = loaded ? checklistDocument(loaded.checklist, loaded.period, loaded.company, locale) : null;
+  const steps = new Map((loaded?.checklist.steps ?? []).map((s) => [s.code, s]));
   const heading = doc ? [t('chkprint.title'), doc.period, doc.fiscalYear].filter(Boolean).join(' ') : null;
   // The title names the file the print dialog saves.
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
@@ -79,7 +81,9 @@ export default function PrintChecklistPage() {
             <tbody>
               {doc.rows.map((r) => (
                 <tr key={r.key}>
-                  <td>{r.number}. {r.title}{r.automatic && <div className="invoice-muted">{t('chkprint.auto')}</div>}</td>
+                  <td>{r.number}. {r.title}{r.automatic && <div className="invoice-muted">{t('chkprint.auto')}</div>}
+                    {steps.get(r.key) && <StepFacts step={steps.get(r.key)!} links={false} />}
+                  </td>
                   <td className="nowrap">{r.status === 'PENDING' ? r.statusText : <strong>{r.statusText}</strong>}</td>
                   <td>{r.note}</td>
                   <td><bdi>{r.by}</bdi></td>
