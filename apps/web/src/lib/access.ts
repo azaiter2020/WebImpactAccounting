@@ -112,6 +112,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/phase4': ['assets.asset.read', 'projects.project.read', 'tax.report.read', 'payroll.run.read', 'budget.read'],
   '/phase5': ['consolidation.group.read', 'integration.export.create', 'integration.import.create', 'integration.webhook.manage'],
   '/periods': ['organization.period.read'],
+  '/periods/checklist': ['organization.period.read'],
   '/fiscal-years': ['organization.period.read'],
   '/journals': ['accounting.journal.read'],
   '/journals/print': ['accounting.journal.read'],

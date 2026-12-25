@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { refusal, refusalOf } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap-cash/bank-reconciliation.js';
 import { SUBLEDGER_KEYS, subledgersReconciled, type SubledgerAgreement } from './close-subledgers.js';
 import { fxRevaluationFacts, type FxRevaluationFacts } from './close-fx.js';
@@ -78,7 +79,7 @@ const StepSchema = z.object({
   description: z.string(),
   status: z.enum(['PENDING', 'DONE', 'NOT_APPLICABLE']),
   note: z.string().nullable(),
-  completedBy: z.object({ id: z.string(), email: z.string().nullable() }).nullable(),
+  completedBy: z.object({ id: z.string(), email: z.string().nullable(), name: z.string().nullable() }).nullable(),
   completedAt: z.string().nullable(),
   /** Bank reconciliation only: each active bank account and its latest statement in the period. */
   bankAccounts: z.array(z.object({
@@ -152,6 +153,7 @@ export interface SignOff {
   note: string | null;
   completed_by: string;
   completed_by_email: string | null;
+  completed_by_name: string | null;
   completed_at: Date | string;
 }
 
@@ -208,7 +210,7 @@ export function buildChecklist(
       ...base,
       status: signOff.status,
       note: signOff.note,
-      completedBy: { id: signOff.completed_by, email: signOff.completed_by_email },
+      completedBy: { id: signOff.completed_by, email: signOff.completed_by_email, name: signOff.completed_by_name },
       completedAt: new Date(signOff.completed_at).toISOString(),
     };
   });
@@ -234,7 +236,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
   const { id, state, start_date: startDate, end_date: endDate, legal_entity_id: entityId } = period.rows[0];
   const [signOffs, depreciation, bank, subledgers, fx, trialBalance, statements, inventory, accruals, tax] = await Promise.all([
     db.query(
-      `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, t.completed_at
+      `SELECT t.step_code, t.status, t.note, t.completed_by, u.email AS completed_by_email, ${personNameSql('t.completed_by')} AS completed_by_name, t.completed_at
        FROM period_close_task t LEFT JOIN "user" u ON u.id = t.completed_by
        WHERE t.period_id = $1`,
       [periodId]

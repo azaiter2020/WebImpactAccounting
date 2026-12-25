@@ -219,7 +219,8 @@ export type ChecklistStep = {
   description: string;
   status: StepStatus;
   note: string | null;
-  completedBy: { id: string; email: string | null } | null;
+  /** Who signed it off: their name (older APIs leave it out) and email. */
+  completedBy: { id: string; email: string | null; name?: string | null } | null;
   completedAt: string | null;
   /** Bank reconciliation only: each active bank account and its latest statement in the period. */
   bankAccounts?: Array<{

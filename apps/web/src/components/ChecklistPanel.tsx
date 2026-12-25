@@ -8,6 +8,7 @@ import {
   SUBLEDGER_SCREEN, checklistProgress, fetchChecklist, stepNote, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
 } from '../lib/periods';
 import { can } from '../lib/access';
+import { checklistPrintHref } from '../lib/checklist-print';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 
@@ -58,6 +59,7 @@ export function ChecklistPanel({ token, periodId, onChange }: {
         <span className={checklist.complete ? 'status' : 'status warning'}>{checklistProgress(checklist, locale)}</span>
         {checklist.complete && checklist.editable && <span className="muted">{t('chk.ready')}</span>}
         {!checklist.editable && <span className="muted">{t('chk.frozen', { state: stateLabel(checklist.periodState, locale).toLowerCase() })}</span>}
+        <Link href={checklistPrintHref(periodId)}>{t('chkprint.print')}</Link>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <ol className="checklist-steps">

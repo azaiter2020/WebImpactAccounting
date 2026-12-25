@@ -8,7 +8,7 @@ describe('buildChecklist', () => {
   const period = { id: 'p1', state: 'OPEN' };
   const noAssets = { hasRun: false, runAt: null, assetsInService: 0 };
   const signOff = (step_code: string, status: 'DONE' | 'NOT_APPLICABLE', note: string | null = null): SignOff =>
-    ({ step_code, status, note, completed_by: 'u1', completed_by_email: 'a@b.c', completed_at: '2026-12-08T10:00:00Z' });
+    ({ step_code, status, note, completed_by: 'u1', completed_by_email: 'a@b.c', completed_by_name: 'Ana Admin', completed_at: '2026-12-08T10:00:00Z' });
 
   it('lists the nine steps of the spec in order, manual ones pending until signed off', () => {
     const list = buildChecklist(period, [], noAssets);
@@ -19,7 +19,7 @@ describe('buildChecklist', () => {
   it('records who signed a step off, when and why', () => {
     const list = buildChecklist(period, [signOff('BANK_RECONCILIATION', 'DONE', 'All 3 accounts'), signOff('FX_REVALUATION', 'NOT_APPLICABLE', 'USD only')], noAssets);
     expect(list.steps[1]).toMatchObject({
-      status: 'DONE', note: 'All 3 accounts', completedBy: { id: 'u1', email: 'a@b.c' }, completedAt: '2026-12-08T10:00:00.000Z',
+      status: 'DONE', note: 'All 3 accounts', completedBy: { id: 'u1', email: 'a@b.c', name: 'Ana Admin' }, completedAt: '2026-12-08T10:00:00.000Z',
     });
     expect(list.steps[4]).toMatchObject({ status: 'NOT_APPLICABLE', note: 'USD only' });
     expect(list.remaining).toBe(6);
@@ -91,7 +91,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     const done = await sign('BANK_RECONCILIATION', { status: 'DONE', note: 'Both accounts agree to statements' });
     expect(done.status).toBe(200);
     expect(done.body.steps[1]).toMatchObject({
-      status: 'DONE', note: 'Both accounts agree to statements', completedBy: { id: author, email: adminEmail },
+      status: 'DONE', note: 'Both accounts agree to statements', completedBy: { id: author, email: adminEmail, name: expect.any(String) },
     });
     expect(done.body.remaining).toBe(7);
 
