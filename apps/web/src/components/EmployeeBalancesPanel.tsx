@@ -71,7 +71,8 @@ export function EmployeeBalancesPanel({ token, entityId, refresh }: { token: str
     <section className="panel" aria-labelledby="eb-title">
       <div className="panel-head">
         <h2 id="eb-title">{t('eb.title')}</h2>
-        <label className="inline-form">
+        <span className="print-only muted">{t('eb.asOf')} <bdi dir="ltr">{asOf || today()}</bdi></span>
+        <label className="inline-form no-print">
           <span>{t('eb.asOf')}</span>
           <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} aria-label={t('eb.asOf')} />
         </label>
@@ -113,7 +114,8 @@ export function EmployeeBalancesPanel({ token, entityId, refresh }: { token: str
         <div className="employee-statement">
           <div className="panel-head">
             <h3>{t('eb.statementTitle', { name: `${statement.employee.number} ${name(statement.employee)}` })}</h3>
-            <div className="inline-form">
+            <span className="print-only muted">{t('eb.from')} <bdi dir="ltr">{from}</bdi> {t('eb.to')} <bdi dir="ltr">{to}</bdi></span>
+            <div className="inline-form no-print">
               <label><span>{t('eb.from')}</span> <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
               <label><span>{t('eb.to')}</span> <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
               <button className="button secondary" type="button" onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('eb.csv')}</button>

@@ -1,6 +1,6 @@
 'use client';
 
-import { HandCoins, Plus } from 'lucide-react';
+import { HandCoins, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmployeeBalancesPanel } from '../../../components/EmployeeBalancesPanel';
@@ -229,13 +229,18 @@ export default function EmployeeAdvancesPage() {
     <div className="shell">
       <Sidebar active="ap-employee-advances" />
       <main className="main">
-        <PageHeader screen="ap-employee-advances" title="Employee advances" actions={newButton} />
+        <PageHeader screen="ap-employee-advances" title="Employee advances" actionsClassName="no-print" actions={<>
+          <button className="button secondary" type="button" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+          {newButton}
+        </>} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && choices && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editor.kind === 'new' ? t('adv.newTitle') : t('adv.editTitle', { number: editor.advance.number })}</h2>
             <p className="muted">{t('adv.formIntro')}</p>
             <div className="form">
@@ -281,7 +286,7 @@ export default function EmployeeAdvancesPage() {
         )}
 
         {selected && !editor && (
-          <section className="panel run-view">
+          <section className="panel run-view no-print">
             <div className="panel-head">
               <h2>{selected.number} · {selected.employeeName}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
@@ -371,7 +376,7 @@ export default function EmployeeAdvancesPage() {
         <section className="panel">
           <div className="panel-head">
             <h2>{t('adv.listTitle')} {shown && <span className="tab-count">{shown.length}</span>}</h2>
-            <label className="inline-form">
+            <label className="inline-form no-print">
               <span>{t('ec.filter')}</span>
               <select value={filter} onChange={(e) => setFilter(e.target.value as AdvanceStatus | '')}>
                 <option value="">{t('ec.all')}</option>
@@ -379,6 +384,11 @@ export default function EmployeeAdvancesPage() {
               </select>
             </label>
           </div>
+          {shown && shown.length > 0 && (
+            <p className="print-only muted">
+              {[t('lst.printAsOf', { date: localToday(new Date()) }), filter ? `${t('ec.col.status')}: ${statusLabel(filter)}` : null, t('lst.printCount', { count: String(shown.length) })].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {!list && entityId && !error && <p className="empty">{t('adv.loading')}</p>}
           {shown && shown.length === 0 && <EmptyState icon={HandCoins} title={t('adv.emptyTitle')} action={filter ? undefined : newButton}>{t('adv.emptyBody')}</EmptyState>}
           {shown && shown.length > 0 && (

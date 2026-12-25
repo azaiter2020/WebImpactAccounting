@@ -1,6 +1,6 @@
 'use client';
 
-import { Paperclip, Plus, Receipt } from 'lucide-react';
+import { Paperclip, Plus, Receipt, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
@@ -217,13 +217,18 @@ export default function ExpenseClaimsPage() {
     <div className="shell">
       <Sidebar active="ap-expense-claims" />
       <main className="main">
-        <PageHeader screen="ap-expense-claims" title="Expense claims" actions={newButton} />
+        <PageHeader screen="ap-expense-claims" title="Expense claims" actionsClassName="no-print" actions={<>
+          <button className="button secondary" type="button" disabled={!list || list.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+          {newButton}
+        </>} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && choices && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editor.kind === 'new' ? t('ec.newTitle') : t('ec.editTitle', { number: editor.claim.number })}</h2>
             <p className="muted">{t('ec.formIntro')}</p>
             <ClaimFields form={editor.form} choices={choices} onChange={(form) => setEditor({ ...editor, form })} />
@@ -236,7 +241,7 @@ export default function ExpenseClaimsPage() {
         )}
 
         {selected && !editor && (
-          <section className="panel run-view">
+          <section className="panel run-view no-print">
             <div className="panel-head">
               <h2>{selected.number} · {selected.employeeName}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
@@ -363,7 +368,7 @@ export default function ExpenseClaimsPage() {
         <section className="panel">
           <div className="panel-head">
             <h2>{t('ec.listTitle')} {list && <span className="tab-count">{list.length}</span>}</h2>
-            <label className="inline-form">
+            <label className="inline-form no-print">
               <span>{t('ec.filter')}</span>
               <select value={filter} onChange={(e) => setFilter(e.target.value as ClaimStatus | '')}>
                 <option value="">{t('ec.all')}</option>
@@ -371,6 +376,11 @@ export default function ExpenseClaimsPage() {
               </select>
             </label>
           </div>
+          {list && list.length > 0 && (
+            <p className="print-only muted">
+              {[t('lst.printAsOf', { date: localToday(new Date()) }), filter ? `${t('ec.col.status')}: ${statusLabel(filter)}` : null, t('lst.printCount', { count: String(list.length) })].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {!list && entityId && !error && <p className="empty">{t('ec.loading')}</p>}
           {list && list.length === 0 && <EmptyState icon={Receipt} title={t('ec.emptyTitle')} action={filter ? undefined : newButton}>{t('ec.emptyBody')}</EmptyState>}
           {list && list.length > 0 && (
