@@ -51,6 +51,12 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
   ar_credit_note: { table: 'ar_credit_note', removableWhile: ['DRAFT'] },
   ap_credit_note: { table: 'ap_credit_note', removableWhile: ['DRAFT'] },
   project: { table: 'project', removableWhile: ['ACTIVE'] },
+  // The bank's own statement: removable, like the statement itself, until one of its lines is matched.
+  bank_statement: {
+    table: 'bank_statement', removableWhile: ['OPEN'],
+    status: `CASE WHEN EXISTS (SELECT 1 FROM bank_statement_line l WHERE l.statement_id = bank_statement.id AND l.status = 'MATCHED')
+            THEN 'MATCHED' ELSE 'OPEN' END`,
+  },
 };
 
 /** Files one record can hold. */

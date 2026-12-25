@@ -39,6 +39,7 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
   let data: TestData;
   let T: TestTenant;
   let admin: string;
+  let adminId: string;
   let accountant: string;
   let clerk: string;
   const gl: Record<string, string> = {};
@@ -58,7 +59,9 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('bank-rec');
-    admin = (await login(app, (await data.user('rec-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const adminUser = await data.user('rec-admin', { tenant: T, role: 'tenant_admin' });
+    adminId = adminUser.id;
+    admin = (await login(app, adminUser.email)).accessToken;
     accountant = (await login(app, (await data.user('rec-chief', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
     clerk = (await login(app, (await data.user('rec-clerk', { tenant: T, role: 'ar_clerk' })).email)).accessToken;
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Rec') RETURNING id`, [T.entityId])).rows[0].id;
@@ -176,12 +179,24 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     expect(list.map((s: { statementDate: string; lineCount: number; matchedCount: number }) => [s.statementDate, s.lineCount, s.matchedCount]))
       .toEqual([['2026-12-20', 1, 0], ['2026-12-15', 4, 3]]);
 
-    // Undo a match, then remove a statement only once nothing on it is matched.
+    // The bank's own statement can be attached; its file stays while a line is matched.
+    const attach = async (statementId: string) => (await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'bank_statement', $3, 'bank.pdf', 10, 'application/pdf', $4, repeat('b', 64), $5) RETURNING id`,
+      [T.tenantId, T.entityId, statementId, `${T.tenantId}/bank-test/${statementId}.pdf`, adminId])).rows[0].id as string;
+    const kept = await attach(made.body.id);
+    expect((await call(app, 'DELETE', path(`attachments/${kept}`), { token: admin })).body)
+      .toMatchObject({ code: 'attachment_fixed_status', details: { documentStatus: 'MATCHED' } });
+    const loose = await attach(second.body.id);
+
+    // Undo a match, then remove a statement only once nothing on it is matched; its files go with it.
     expect((await call(app, 'DELETE', path(`bank-statements/${made.body.id}`), { token: accountant })).body).toMatchObject({ code: 'statement_has_matches', details: { matched: 3 } });
     expect((await call(app, 'DELETE', path(`bank-statement-lines/${l1}/match`), { token: accountant })).body.status).toBe('UNMATCHED');
     expect((await read(made.body.id)).lines[0].suggestion.number).toBe('R-1');
     expect((await call(app, 'DELETE', path(`bank-statements/${second.body.id}`), { token: accountant })).status).toBe(204);
     expect((await call(app, 'GET', path(`bank-statements/${second.body.id}`), { token: accountant })).status).toBe(404);
+    expect((await data.owner.query('SELECT 1 FROM attachment WHERE id = $1', [loose])).rowCount).toBe(0);
+    await data.owner.query('DELETE FROM attachment WHERE id = $1', [kept]);
   });
 
   it('books a line the books did not have, against an income or expense account, and matches it to the line', async () => {

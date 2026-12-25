@@ -3,6 +3,7 @@
 import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState, type ChangeEvent, type ComponentRef } from 'react';
+import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -466,6 +467,11 @@ export default function BankReconciliationPage() {
                 </>
               );
             })()}
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType="bank_statement" ownerId={selected.id}
+                status={selected.lines.some((l) => l.status === 'MATCHED') ? 'MATCHED' : 'OPEN'}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+            )}
           </section>
         )}
       </main>

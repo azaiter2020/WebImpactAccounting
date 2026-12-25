@@ -9,6 +9,7 @@ import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
+import { dropAttachments } from '../attachments/routes.js';
 
 /**
  * Bank statements, entered for one cash or bank account, and each statement
@@ -568,7 +569,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     return { id: lineId, status: 'UNMATCHED' };
   });
 
-  // Remove a statement entered by mistake, while none of its lines is matched.
+  // Remove a statement entered by mistake, while none of its lines is matched; its attached files go with it.
   fastify.delete('/entities/:entityId/bank-statements/:statementId', guard, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, statementId } = parseRequest(StatementParams, request.params, 'params');
     const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
@@ -579,8 +580,9 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         return { status: 409, body: refusal('statement_has_matches', `${matched} of its lines are matched: undo those matches first`, { matched }) };
       }
       await client.query('DELETE FROM bank_statement WHERE id = $1', [statementId]);
-      return { status: 204, body: null };
+      return { status: 204, body: null, removeFiles: await dropAttachments(client, 'bank_statement', statementId) };
     });
+    if ('removeFiles' in outcome) await outcome.removeFiles();
     return outcome.status === 204 ? reply.code(204).send() : reply.code(outcome.status).send(outcome.body);
   });
 }
