@@ -1,6 +1,6 @@
 'use client';
 
-import { Mail, RotateCcw, Search } from 'lucide-react';
+import { Mail, Printer, RotateCcw, Search } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -11,6 +11,7 @@ import { useSession } from '../../../components/SessionProvider';
 import { can } from '../../../lib/access';
 import { errorText } from '../../../lib/api-error';
 import { localTime as when } from '../../../lib/devices';
+import { localToday } from '../../../lib/periods';
 import {
   EMAIL_STATUSES, KIND_LABEL, STATUS_CLASS, STATUS_LABEL, listEmails, replaceEmail, retryEmail,
   type EmailList, type EmailMessage, type EmailStatus,
@@ -88,7 +89,11 @@ export default function EmailsSentPage() {
     <div className="shell">
       <Sidebar active="emails" />
       <main className="main">
-        <PageHeader screen="emails" title="Emails sent" />
+        <PageHeader screen="emails" title="Emails sent" actionsClassName="no-print" actions={
+          <button type="button" className="button secondary" disabled={!list || list.emails.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+        } />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
@@ -107,7 +112,7 @@ export default function EmailsSentPage() {
         )}
 
         <section className="panel">
-          <form className="filters audit-filters" role="search" onSubmit={search}>
+          <form className="filters audit-filters no-print" role="search" onSubmit={search}>
             <label>
               <span>{t('outbox.f.status')}</span>
               <select value={status} onChange={(e) => setStatus(e.target.value as EmailStatus | '')}>
@@ -130,7 +135,18 @@ export default function EmailsSentPage() {
               <button type="submit" className="button secondary"><Search size={15} aria-hidden="true" /> {t('outbox.f.find')}</button>
             </div>
           </form>
-          <p className="muted">{t('outbox.intro')}</p>
+          <p className="muted no-print">{t('outbox.intro')}</p>
+          {list && list.emails.length > 0 && (
+            <p className="print-only muted">
+              {[
+                t('lst.printAsOf', { date: localToday(new Date()) }),
+                status ? `${t('outbox.f.status')}: ${t(STATUS_LABEL[status])}` : null,
+                kind ? `${t('outbox.f.kind')}: ${kindName(kind)}` : null,
+                q ? `${t('outbox.f.search')}: ${q}` : null,
+                list.more ? t('outbox.printSomeCount', { count: String(list.emails.length) }) : t('lst.printCount', { count: String(list.emails.length) }),
+              ].filter(Boolean).join(' · ')}
+            </p>
+          )}
 
           {list === null && !error && <p className="muted">{t('outbox.loading')}</p>}
           {list?.emails.length === 0 && (
@@ -145,7 +161,7 @@ export default function EmailsSentPage() {
                   <tr>
                     <th>{t('outbox.col.when')}</th><th>{t('outbox.col.kind')}</th><th>{t('outbox.col.to')}</th>
                     <th>{t('outbox.col.subject')}</th><th>{t('outbox.col.status')}</th><th>{t('outbox.col.by')}</th>
-                    <th aria-label={t('outbox.col.actions')} />
+                    <th className="no-print" aria-label={t('outbox.col.actions')} />
                   </tr>
                 </thead>
                 <tbody>
@@ -165,7 +181,7 @@ export default function EmailsSentPage() {
                         {email.lastError && email.status !== 'SENT' && <span className={email.status === 'CANCELLED' ? 'outbox-error muted' : 'outbox-error'}><bdi dir="ltr">{email.lastError}</bdi></span>}
                       </td>
                       <td><bdi>{email.user.name}</bdi></td>
-                      <td className="nowrap">
+                      <td className="nowrap no-print">
                         {mayRetry && email.retriable && (
                           <button type="button" className="link-button" disabled={busy} onClick={() => void retry(email)}>
                             <RotateCcw size={14} aria-hidden="true" /> {t('outbox.retry')}
@@ -180,7 +196,7 @@ export default function EmailsSentPage() {
             </div>
           )}
           {list?.more && (
-            <div className="actions">
+            <div className="actions no-print">
               <button type="button" className="button secondary" disabled={busy} onClick={() => void more()}>{t('outbox.more')}</button>
             </div>
           )}
