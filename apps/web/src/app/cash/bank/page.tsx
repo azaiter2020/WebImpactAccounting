@@ -18,9 +18,9 @@ import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, movementParty, noRate, settlementHref, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, lineSpan, listKnownLines, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, repeatedLines, sameBankAccount, statementFromAddress,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, lineSpan, listKnownLines, listPastBookings, pastBookingFor, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, repeatedLines, sameBankAccount, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
-  type BookEntry, type KnownLine, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
+  type BookEntry, type KnownLine, type PastBooking, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
 import { looksLikeMt940, parseMt940, type Mt940Statement } from '../../../lib/mt940';
 import { looksLikeCamt053, parseCamt053 } from '../../../lib/camt053';
@@ -35,7 +35,8 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `stmt-${Date.now()}-${
 const entryHref = (e: BookEntry) => (e.kind === 'receipt' || e.kind === 'payment' ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap') : '/cash');
 
 /** A statement line being booked: against which account, described how, at what rate. */
-type Booking = { lineId: string; accountId: string; description: string; rate: Rate };
+/** suggestedOn: the day a like line was booked to the account offered, when one was. */
+type Booking = { lineId: string; accountId: string; description: string; rate: Rate; suggestedOn?: string | undefined };
 
 /**
  * Bank statements for one cash or bank account, each line matched to the
@@ -90,10 +91,21 @@ export default function BankReconciliationPage() {
     if (!token || !entityId || !mayBook) return;
     let current = true;
     listAccounts(token, entityId).then((list) => { if (current) setLedger(list); }, () => {});
+    listPastBookings(token, entityId).then((list) => { if (current) setPastBookings(list); }, () => {});
     listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
     return () => { current = false; };
   }, [token, entityId, mayBook]);
   const incomeAndExpense = postableAccounts(profitAndLossAccounts(ledger));
+  const [pastBookings, setPastBookings] = useState<PastBooking[]>([]);
+
+  /** Opens the booking of a line, offering the account a like line went to before (if it may still take it). */
+  function startBooking(line: StatementLine) {
+    setMessage(null);
+    const past = pastBookingFor(line, pastBookings);
+    const type = line.amount.trim().startsWith('-') ? 'EXPENSE' : 'REVENUE';
+    const usable = past && incomeAndExpense.some((a) => a.id === past.accountId && a.accountType === type) ? past : null;
+    setBooking({ lineId: line.id, accountId: usable?.accountId ?? '', description: line.description ?? '', rate: noRate(), suggestedOn: usable?.date });
+  }
 
   async function book() {
     if (!booking || !selected) return;
@@ -105,6 +117,7 @@ export default function BankReconciliationPage() {
     await act(async () => {
       const made = await bookLine(token, entityId, booking.lineId, { accountId: booking.accountId, ...(description ? { description } : {}), ...rate });
       setBooking(null);
+      listPastBookings(token, entityId).then(setPastBookings, () => {});
       return made;
     }, t('bank.booked', { line: line?.lineNumber ?? '', }));
   }
@@ -489,7 +502,7 @@ export default function BankReconciliationPage() {
                           ? () => setFilesOf(filesOf === line.id ? null : line.id) : null}
                         recordHref={can(access, line.amount.trim().startsWith('-') ? 'createPayment' : 'createReceipt') ? settlementHref(selected.cashAccount.id, line, selected.id) : null}
                         onBook={mayBook && booking?.lineId !== line.id
-                          ? () => { setMessage(null); setBooking({ lineId: line.id, accountId: '', description: line.description ?? '', rate: noRate() }); }
+                          ? () => startBooking(line)
                           : null} />
                       {filesOf === line.id && line.match && entityId && (
                         <tr className="booking-row">
@@ -506,11 +519,12 @@ export default function BankReconciliationPage() {
                             <div className="form">
                               <div className="field">
                                 <label htmlFor="book-account">{t(Number(line.amount) < 0 ? 'bank.book.expense' : 'bank.book.income')}</label>
-                                <select id="book-account" value={booking.accountId} onChange={(e) => setBooking({ ...booking, accountId: e.target.value })}>
+                                <select id="book-account" value={booking.accountId} onChange={(e) => setBooking({ ...booking, accountId: e.target.value, suggestedOn: undefined })}>
                                   <option value="">{t('bank.book.choose')}</option>
                                   {incomeAndExpense.filter((a) => a.accountType === (Number(line.amount) < 0 ? 'EXPENSE' : 'REVENUE'))
                                     .map((a) => <option key={a.id} value={a.id}>{accountLabel(ledger, a.id, locale)}</option>)}
                                 </select>
+                                {booking.suggestedOn && <p className="note">{t('bank.book.suggested', { date: booking.suggestedOn })}</p>}
                               </div>
                               <div className="field">
                                 <label htmlFor="book-description">{t('bank.book.description')}</label>

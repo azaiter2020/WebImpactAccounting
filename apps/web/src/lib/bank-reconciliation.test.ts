@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, lineSpan, listKnownLines, newStatementForm, openingGap, repeatedLines, parsePastedLines, parseSigned, parseStatementDate,
+  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, lineSpan, listKnownLines, listPastBookings, pastBookingFor, newStatementForm, openingGap, repeatedLines, parsePastedLines, parseSigned, parseStatementDate,
   reconciliationRows, sameBankAccount, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
@@ -251,6 +251,30 @@ describe('repeatedLines', () => {
     const fetcher = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({ lines: known }), { status: 200 }));
     expect(await listKnownLines('tok', 'e1', 'a1', '2026-11-02', '2026-11-29', fetcher)).toEqual(known);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/bank-statement-lines?cashAccountId=a1&from=2026-11-02&to=2026-11-29');
+  });
+});
+
+describe('pastBookingFor', () => {
+  const bookings = [
+    { description: 'Bank charges 11/2026', direction: 'OUT' as const, accountId: 'fees-new', date: '2026-11-30' },
+    { description: 'BANK CHARGES', direction: 'OUT' as const, accountId: 'fees-old', date: '2026-10-31' },
+    { description: 'Bank charges', direction: 'IN' as const, accountId: 'refund', date: '2026-10-15' },
+    { description: 'Cheque 000123', direction: 'OUT' as const, accountId: 'cheques', date: '2026-10-01' },
+  ];
+
+  it('offers the latest account a line with the same words, and money going the same way, went to', () => {
+    expect(pastBookingFor({ description: 'Bank charges 12/2026', amount: '-2500.0000' }, bookings)?.accountId).toBe('fees-new');
+    expect(pastBookingFor({ description: 'bank  charges', amount: '3' }, bookings)?.accountId).toBe('refund');
+    expect(pastBookingFor({ description: 'Cheque 000999', amount: '-1' }, bookings)?.accountId).toBe('cheques');
+  });
+
+  it('offers nothing for other words, a line of numbers only, or no description', async () => {
+    expect(pastBookingFor({ description: 'Card fee', amount: '-1' }, bookings)).toBeNull();
+    expect(pastBookingFor({ description: '000123', amount: '-1' }, bookings)).toBeNull();
+    expect(pastBookingFor({ description: null, amount: '-1' }, bookings)).toBeNull();
+    const fetcher = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({ bookings }), { status: 200 }));
+    expect(await listPastBookings('tok', 'e1', fetcher)).toEqual(bookings);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/bank-bookings');
   });
 });
 

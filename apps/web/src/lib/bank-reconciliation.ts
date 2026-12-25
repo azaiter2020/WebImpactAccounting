@@ -96,6 +96,25 @@ export function openingGap(statements: readonly StatementSummary[] | null | unde
   return ours === theirs ? null : previous;
 }
 
+/** How a statement line was booked before: its own words and the account it went to. */
+export type PastBooking = { description: string; direction: 'IN' | 'OUT'; accountId: string; date: string };
+
+/** A line's words without numbers or marks: "Cheque 000123 / fee" -> "cheque fee". */
+const bookingWords = (text: string | null | undefined) =>
+  (text ?? '').toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !/\p{N}/u.test(w)).join(' ');
+
+/**
+ * The latest booking of a line with the same words (numbers aside) and the same
+ * direction of money, for a new line to be offered the same account. Null when
+ * the line has no words or none was booked like it.
+ */
+export function pastBookingFor(line: { description: string | null; amount: string }, bookings: readonly PastBooking[]): PastBooking | null {
+  const words = bookingWords(line.description);
+  if (!words) return null;
+  const direction = line.amount.trim().startsWith('-') ? 'OUT' : 'IN';
+  return bookings.find((b) => b.direction === direction && bookingWords(b.description) === words) ?? null;
+}
+
 /** A line already entered on one of the account's statements. */
 export type KnownLine = {
   date: string; description: string | null; reference: string | null; amount: string;
@@ -337,6 +356,9 @@ async function call<T>(fetcher: Fetch, url: string, token: string, fallback: str
   if (!response.ok) throw await readApiError(response, fallback);
   return (response.status === 204 ? null : await response.json()) as T;
 }
+
+export const listPastBookings = async (token: string, entityId: string, fetcher: Fetch = fetch) =>
+  (await call<{ bookings: PastBooking[] }>(fetcher, `${base(entityId)}/bank-bookings`, token, 'Unable to load the past bank bookings')).bookings;
 
 export const listKnownLines = async (token: string, entityId: string, cashAccountId: string, from: string, to: string, fetcher: Fetch = fetch) =>
   (await call<{ lines: KnownLine[] }>(fetcher, `${base(entityId)}/bank-statement-lines?${new globalThis.URLSearchParams({ cashAccountId, from, to })}`, token,

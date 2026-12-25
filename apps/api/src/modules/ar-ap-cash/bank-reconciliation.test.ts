@@ -242,6 +242,14 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     const credited = await call(app, 'POST', path(`bank-statement-lines/${line.id}/book`), { token: accountant, body: { accountId: gl.interest } });
     expect(credited.status, JSON.stringify(credited.body)).toBe(201);
     expect((await read(interest.body.id)).lines[0].match).toMatchObject({ kind: 'bank_in', amount: '2.5000' });
+    // Both bookings are listed, newest first, under the line's own words, for a like line to be offered the same account.
+    const bookings = await call(app, 'GET', path('bank-bookings'), { token: accountant });
+    expect(bookings.status).toBe(200);
+    expect(bookings.body.bookings.slice(0, 2)).toEqual([
+      { description: 'Interest', direction: 'IN', accountId: gl.interest, date: '2026-12-31' },
+      { description: charges.description, direction: 'OUT', accountId: gl.charges, date: charges.date },
+    ]);
+    expect((await call(app, 'GET', path('bank-bookings'), { token: clerk })).status).toBe(403);
 
     // Once booked, the first statement agrees with the ledger: 660 less the 15 of charges.
     expect((await read(statement.id)).reconciliation).toEqual({ adjustedBank: '645.0000', difference: '0.0000', reconciled: true });

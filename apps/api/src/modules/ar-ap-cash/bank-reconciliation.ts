@@ -326,6 +326,22 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
     };
   });
 
+  // How statement lines were booked before, newest first: the line's own words and
+  // the income or expense account it went to, so a like line can be offered the same.
+  fastify.get('/entities/:entityId/bank-bookings', guard, async (request: FastifyRequest) => {
+    const { entityId } = parseRequest(EntityParams, request.params, 'params');
+    const rows = (await fastify.pg.query(
+      `SELECT l.description, t.direction, t.offset_account_id, t.transaction_date
+       FROM bank_statement_line l JOIN cash_transaction t ON t.id = l.matched_cash_transaction_id AND t.transaction_type = 'BANK_ENTRY'
+       WHERE t.legal_entity_id = $1 AND l.description IS NOT NULL
+       ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 500`,
+      [entityId]
+    )).rows;
+    return {
+      bookings: rows.map((r) => ({ description: r.description as string, direction: r.direction as 'IN' | 'OUT', accountId: r.offset_account_id as string, date: dayOf(r.transaction_date) })),
+    };
+  });
+
   // Statements, newest first, with how many of their lines are matched.
   fastify.get('/entities/:entityId/bank-statements', guard, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
