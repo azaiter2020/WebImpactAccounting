@@ -3,7 +3,7 @@
 import { Contact, Download, FileText, Pencil, Plus, Printer, Search, Truck, Upload, Users } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
@@ -63,6 +63,19 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const series = useSeries(token, entityId, kind === 'ar' ? 'CUSTOMER' : 'SUPPLIER', canCreate, added);
   const canStatement = canOpen(`/${kind}/statement`, access);
   const label = (a: Pick<Account, 'code' | 'nameEn' | 'nameAr'>) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
+
+  /** A customer or supplier the address names (from the file register), until the list has it. */
+  const wanted = useRef<string | null>(null);
+  useEffect(() => { wanted.current = new globalThis.URLSearchParams(globalThis.location?.search ?? '').get('id'); }, []);
+  // Once listed: open it for editing (where its files are), or else narrow the list to it.
+  useEffect(() => {
+    const record = wanted.current ? records.find((r) => r.id === wanted.current) : undefined;
+    if (!record) return;
+    wanted.current = null;
+    if (!record.is_active) setShowInactive(true);
+    if (canEdit) setEditing({ record, form: partyForm(record, kind) });
+    else setQuery(record.code);
+  }, [records, canEdit, kind]);
 
   async function load() {
     if (!token || !entityId) return;

@@ -104,8 +104,8 @@ describe('the file register', () => {
     expect(ownerHref('ar_receipt', 'r1')).toBe('/ar/receipts/print?id=r1');
     expect(ownerHref('ap_credit_note', 'c1')).toBe('/ap/credit-notes/print?id=c1');
     expect(ownerHref('bank_statement', 'b1')).toBe('/cash/bank/print?id=b1');
-    // No screen opens one by id alone (a project statement needs its dates too).
-    expect(ownerHref('customer', 'c1')).toBeNull();
+    // A project statement needs its dates too.
+    expect(ownerHref('customer', 'c1')).toBe('/ar?id=c1');
     expect(ownerHref('project', 'p1')).toBeNull();
     expect(new Set(OWNER_TYPES).size).toBe(OWNER_TYPES.length);
   });
