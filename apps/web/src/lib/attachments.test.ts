@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, registerHref, uploadAttachment, withFileCount,
+  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, registerHref, allRegisterFiles, registerCsv, type RegisterFile, uploadAttachment, withFileCount,
 } from './attachments';
 
 describe('withFileCount', () => {
@@ -111,5 +111,34 @@ describe('the file register', () => {
     expect(registerHref({ ownerType: 'cash_transaction', ownerId: 't1', journalId: null })).toBeNull();
     expect(registerHref({ ownerType: 'journal', ownerId: 'j1' })).toBe('/journals?id=j1');
     expect(new Set(OWNER_TYPES).size).toBe(OWNER_TYPES.length);
+  });
+});
+
+describe('register download', () => {
+  const file = (id: string, over: Partial<RegisterFile> = {}): RegisterFile => ({
+    id, ownerType: 'journal', ownerId: 'j1', fileName: `${id}.pdf`, fileSize: 10, mimeType: 'application/pdf', checksum: 'ab'.repeat(32),
+    uploadedBy: 'u1', uploadedByEmail: 'a@x.test', uploadedAt: '2026-12-20T10:00:00.000Z', reference: 'JE-1', ...over,
+  });
+
+  it('reads every page, then says whether it got them all', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ attachments: [file('a1'), file('a2')], more: true }))
+      .mockResolvedValueOnce(json({ attachments: [file('a3')], more: false }));
+    const all = await allRegisterFiles('t', 'e1', { ownerType: 'journal', q: 'x' }, fetcher);
+    expect(all).toMatchObject({ complete: true, files: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }] });
+    expect(fetcher.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      '/api/v1/entities/e1/attachments/register?ownerType=journal&q=x&limit=200',
+      '/api/v1/entities/e1/attachments/register?ownerType=journal&q=x&limit=200&before=a2',
+    ]);
+    const capped = vi.fn(async () => json({ attachments: [file('b1')], more: true }));
+    expect(await allRegisterFiles('t', 'e1', {}, capped, 2)).toMatchObject({ complete: false, files: [{ id: 'b1' }, { id: 'b1' }] });
+  });
+
+  it('writes one line per file with its checksum, defusing formulas', () => {
+    const csv = registerCsv([file('a1', { fileName: '=cmd.pdf', reference: null, uploadedByEmail: null })], ['File', 'Kind', 'Record', 'Bytes', 'SHA-256', 'By', 'At'], (k) => `kind:${k}`);
+    expect(csv.split('\r\n')).toEqual([
+      'File,Kind,Record,Bytes,SHA-256,By,At',
+      `'=cmd.pdf,kind:journal,,10,${'ab'.repeat(32)},,2026-12-20T10:00:00.000Z`,
+    ]);
   });
 });

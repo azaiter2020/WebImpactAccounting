@@ -7,6 +7,7 @@
  */
 import { readApiError, type ApiError } from './api-error';
 import type { Locale } from './i18n';
+import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
 
@@ -139,6 +140,42 @@ export function ownerHref(ownerType: OwnerType, ownerId: string): string | null 
     case 'bank_statement': return `/cash/bank/print?id=${id}`;
     default: return null;
   }
+}
+
+/** At most this many register pages (of 200) go into one download. */
+export const REGISTER_EXPORT_PAGES = 50;
+
+/**
+ * Every register file matching the filters, newest first, page by page.
+ * `complete` is false when there were more than the cap allows.
+ */
+export async function allRegisterFiles(
+  token: string | null, entityId: string, options: { ownerType?: OwnerType | ''; q?: string } = {}, fetcher: Fetch = fetch, pages = REGISTER_EXPORT_PAGES
+): Promise<{ files: RegisterFile[]; complete: boolean }> {
+  const files: RegisterFile[] = [];
+  for (let page = 0; page < pages; page++) {
+    const next = await listFileRegister(token, entityId, { ...options, limit: 200, ...(files.length ? { before: files[files.length - 1]!.id } : {}) }, fetcher);
+    files.push(...next.attachments);
+    if (!next.more || next.attachments.length === 0) return { files, complete: true };
+  }
+  return { files, complete: false };
+}
+
+/** Typed text a spreadsheet would run as a formula starts with an apostrophe instead. */
+const cellText = (v: string | null | undefined) => (v && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v ?? '');
+
+/**
+ * The register as CSV, for an auditor: file, kind of record, the record, size
+ * in bytes, its SHA-256 checksum (to show a copy is the same file), who
+ * attached it and when (ISO time).
+ */
+export function registerCsv(files: readonly RegisterFile[], headers: readonly string[], kindOf: (ownerType: OwnerType) => string): string {
+  return toCsv([
+    [...headers],
+    ...files.map((f) => [
+      cellText(f.fileName), kindOf(f.ownerType), cellText(f.reference), f.fileSize, f.checksum, cellText(f.uploadedByEmail), f.uploadedAt,
+    ]),
+  ]);
 }
 
 /** Where a register file's record opens: its own screen, or a cash entry's journal. */

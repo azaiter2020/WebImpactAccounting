@@ -1,6 +1,6 @@
 'use client';
 
-import { Paperclip, Printer, Search } from 'lucide-react';
+import { Download, Paperclip, Printer, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
@@ -11,8 +11,9 @@ import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { errorText } from '../../../lib/api-error';
 import {
-  OWNER_TYPES, downloadAttachment, fileSize, listFileRegister, registerHref, type FileRegister, type OwnerType, type RegisterFile,
+  OWNER_TYPES, allRegisterFiles, downloadAttachment, fileSize, listFileRegister, registerCsv, registerHref, type FileRegister, type OwnerType, type RegisterFile,
 } from '../../../lib/attachments';
+import { saveText } from '../../../lib/audit';
 import { localTime as when } from '../../../lib/devices';
 import { localToday } from '../../../lib/periods';
 
@@ -33,6 +34,7 @@ export default function FileRegisterPage() {
   const [list, setList] = useState<FileRegister | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     if (!token || !entityId) return;
@@ -76,6 +78,24 @@ export default function FileRegisterPage() {
     }
   }
 
+  /** Every file the filters match (not only those shown), as CSV. */
+  async function exportCsv() {
+    if (!entityId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const { files, complete } = await allRegisterFiles(token, entityId, { ownerType, q });
+      const headers = (['file', 'kind', 'record', 'bytes', 'checksum', 'by', 'at'] as const).map((c) => t(`files.csv.${c}`));
+      saveText(`attached-files-${localToday(new Date())}.csv`, registerCsv(files, headers, (k) => t(`att.owner.${k}`)));
+      setNotice(t(complete ? 'files.csv.done' : 'files.csv.capped', { count: String(files.length) }));
+    } catch (e) {
+      setError(errorText(e, t, t('exp.failed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function search(event: FormEvent) {
     event.preventDefault();
     setQ(typed.trim());
@@ -88,13 +108,19 @@ export default function FileRegisterPage() {
       <Sidebar active="files" />
       <main className="main">
         <PageHeader screen="files" title="Attached files" actionsClassName="no-print" actions={
-          <button type="button" className="button secondary" disabled={!list || list.attachments.length === 0} onClick={() => globalThis.print()}>
-            <Printer size={16} aria-hidden="true" /> {t('report.print')}
-          </button>
+          <>
+            <button type="button" className="button secondary" disabled={busy || !list || list.attachments.length === 0} onClick={() => void exportCsv()}>
+              <Download size={16} aria-hidden="true" /> {t('report.exportCsv')}
+            </button>
+            <button type="button" className="button secondary" disabled={!list || list.attachments.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
+          </>
         } />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
+        {notice && <p className="success no-print" role="status">{notice}</p>}
 
         <section className="panel">
           <form className="filters audit-filters no-print" role="search" onSubmit={search}>
