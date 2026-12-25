@@ -34,7 +34,7 @@ const StatementSchema = z.object({
     /** Money in positive, money out negative, as the bank shows it. */
     amount: decimal().refine((v) => !isZeroDecimal(v), 'A statement line moves some money'),
   })).min(1).max(1000),
-  importFormat: z.enum(['MANUAL', 'CSV']).default('MANUAL'),
+  importFormat: z.enum(['MANUAL', 'CSV', 'MT940']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
 });
 const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund', 'bounce', 'void_in', 'claim_out', 'advance_out', 'advance_in']), id: z.string().uuid() });
