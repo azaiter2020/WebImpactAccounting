@@ -5,6 +5,7 @@
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
 import { typedAmount } from './amounts';
+import { csvField } from './reports';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -329,7 +330,7 @@ export async function loadAssetSchedule(
 
 /** The schedule as a spreadsheet: the note's rows, a column per category and the total. `label` names each row. */
 export function assetScheduleCsv(s: AssetSchedule, label: (key: (typeof SCHEDULE_ROWS)[number][0]) => string, totalLabel: string): string {
-  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const cell = csvField;
   const rows: string[][] = [['', ...s.categories.map((c) => `${c.code} ${c.name}`), totalLabel]];
   for (const [key, figure] of SCHEDULE_ROWS) {
     rows.push(figure ? [label(key), ...s.categories.map((c) => c[figure]), s.totals[figure]] : [label(key)]);
@@ -450,7 +451,7 @@ export function assetRegisterCsv(
   assets: readonly RegisterAsset[], heading: (column: (typeof REGISTER_CSV_COLUMNS)[number]) => string,
   statusLabel: (status: string) => string, locale: string,
 ): string {
-  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const cell = csvField;
   const coded = (n: Named | null | undefined) => (n ? [n.code, localName(n, locale)].filter(Boolean).join(' ') : '');
   const rows: string[][] = [REGISTER_CSV_COLUMNS.map((c) => heading(c))];
   for (const a of assets) {

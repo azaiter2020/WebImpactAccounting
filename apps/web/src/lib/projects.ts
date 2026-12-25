@@ -4,6 +4,7 @@
  * and do not post to the ledger.
  */
 import { readApiError } from './api-error';
+import { csvField } from './reports';
 
 type Fetch = typeof fetch;
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -130,7 +131,7 @@ export const PROFIT_COLUMNS = [
 
 /** The report as a spreadsheet: a row per project (code, name, then the figures) and the totals. */
 export function projectProfitCsv(p: ProjectProfit, label: (key: (typeof PROFIT_COLUMNS)[number][0] | 'p4.pp.project' | 'p4.sch.total') => string, locale: string): string {
-  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const cell = csvField;
   const rows: string[][] = [[label('p4.pp.project'), '', ...PROFIT_COLUMNS.map(([key]) => label(key))]];
   for (const r of p.projects) rows.push([r.code, locale === 'ar' && r.nameAr ? r.nameAr : r.name, ...PROFIT_COLUMNS.map(([, f]) => r[f])]);
   rows.push([label('p4.sch.total'), '', p.totals.income, p.totals.costs, p.totals.profit, '', '', '']);

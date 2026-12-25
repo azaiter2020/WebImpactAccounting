@@ -1,4 +1,5 @@
 import { readApiError } from './api-error';
+import { csvField } from './reports';
 
 /**
  * The stock card of one item (API: GET /entities/:id/items/:itemId/stock-card):
@@ -50,7 +51,7 @@ export function cardPlace(line: Pick<StockCardLine, 'fromWarehouse' | 'toWarehou
  * value columns.
  */
 export function stockCardCsv(card: StockCard, head: string[], typeName: (type: string) => string, words: { opening: string; closing: string }): string {
-  const cell = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const cell = csvField;
   // Without values (one warehouse) the value change and balance value columns go.
   const keep = (r: string[]) => (card.warehouse === null ? r : r.filter((_, i) => i !== 7 && i !== 9));
   const rows: string[][] = [

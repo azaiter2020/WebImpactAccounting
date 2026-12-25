@@ -11,6 +11,7 @@ import { readApiError } from './api-error';
 import { scaledAmount } from './amounts';
 import type { AgeBucket } from './statements';
 import type { Translate } from './i18n';
+import { csvField } from './reports';
 
 type Fetch = typeof fetch;
 
@@ -92,7 +93,7 @@ export function overdueShare(amounts: AgeingAmounts): number | null {
 
 /** The report as CSV (amounts exactly as given), in its bands: one row per party and currency, then the totals. */
 export function ageingCsv(report: AgeingReport, headings: { party: string; code: string; currency: string; bands: string[]; unapplied: string; total: string; totals: string }): string {
-  const cell = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+  const cell = csvField;
   const line = (values: string[]) => values.map(cell).join(',');
   const amounts = (a: AgeingAmounts) => [...a.byBand, a.unapplied, a.total];
   return [

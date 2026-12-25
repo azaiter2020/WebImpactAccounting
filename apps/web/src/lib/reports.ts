@@ -443,12 +443,14 @@ const NUMBER_TEXT = /^[-+]?[\d,]*\.?\d+%?$/;
  * nothing a customer, supplier or account name smuggled in; numbers stay numbers.
  */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
-  const cell = (v: string | number | null | undefined) => {
-    const raw = v === null || v === undefined ? '' : String(v);
-    const text = typeof v === 'string' && /^[=+\-@\t\r]/.test(raw) && !NUMBER_TEXT.test(raw) ? `'${raw}` : raw;
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+  return rows.map((r) => r.map(csvField).join(',')).join('\r\n');
+}
+
+/** One CSV cell: quoted when it must be, formula text defused (see toCsv). */
+export function csvField(v: string | number | null | undefined): string {
+  const raw = v === null || v === undefined ? '' : String(v);
+  const text = typeof v === 'string' && /^[=+\-@\t\r]/.test(raw) && !NUMBER_TEXT.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 /**

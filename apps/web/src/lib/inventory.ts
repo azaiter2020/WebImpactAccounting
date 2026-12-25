@@ -9,6 +9,7 @@
 import { formatAmount } from './amounts';
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
+import { csvField } from './reports';
 
 export type InventoryReconciliation = {
   asOfDate: string;
@@ -433,7 +434,7 @@ export async function loadSlowStock(token: string | null, entityId: string, asOf
 
 /** Slow-moving stock as a spreadsheet: a row per item and warehouse, then a total row. `head` gives the column names. */
 export function slowStockCsv(s: SlowStock, head: string[], itemName: (l: SlowStockLine) => string, totalLabel: string): string {
-  const cell = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const cell = csvField;
   const rows: string[][] = [head];
   for (const l of s.lines) {
     rows.push([l.warehouseCode, l.code, itemName(l), l.quantity, l.averageCost, l.value, l.writtenDown, l.lastOut ?? '', l.firstIn ?? '', String(l.idleDays)]);
@@ -444,7 +445,7 @@ export function slowStockCsv(s: SlowStock, head: string[], itemName: (l: SlowSto
 
 /** The valuation as a spreadsheet: a row per item, its account first, then a total row. `head` gives the column names. */
 export function stockValuationCsv(v: StockValuation, head: string[], itemName: (i: StockValuationItem) => string, totalLabel: string): string {
-  const cell = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const cell = csvField;
   const rows: string[][] = [head];
   for (const a of v.accounts) {
     for (const i of a.items) {

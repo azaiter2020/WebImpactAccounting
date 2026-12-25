@@ -36,10 +36,11 @@ describe('age bands', () => {
 });
 
 describe('ageingCsv', () => {
-  it('lists each party per currency in the bands, then the totals, quoting what needs it', () => {
+  it('lists each party per currency in the bands, then the totals, quoting what needs it and defusing formulas', () => {
     const report: AgeingReport = {
       asOf: '2026-12-15', basis: 'DUE_DATE', bands: [{ from: null, to: 0 }, { from: 1, to: 30 }, { from: 31, to: null }],
-      rows: [{ partyId: 'p', code: 'C1', name: 'Cedar, "Foods"', nameAr: null, currency: 'USD', ...amounts({ current: '200.0000', total: '200.0000', byBand: ['200.0000', '0.0000', '0.0000'] }) }],
+      rows: [{ partyId: 'p', code: 'C1', name: 'Cedar, "Foods"', nameAr: null, currency: 'USD', ...amounts({ current: '200.0000', total: '200.0000', byBand: ['200.0000', '0.0000', '0.0000'] }) },
+        { partyId: 'q', code: 'C2', name: '=HYPERLINK("x")', nameAr: null, currency: 'USD', ...amounts({ current: '-5.0000', total: '-5.0000', byBand: ['-5.0000', '0.0000', '0.0000'] }) }],
       totals: [{ currency: 'USD', ...amounts({ current: '200.0000', total: '200.0000', byBand: ['200.0000', '0.0000', '0.0000'] }) }],
     };
     const csv = ageingCsv(report, {
@@ -49,6 +50,8 @@ describe('ageingCsv', () => {
     expect(csv.split('\r\n')).toEqual([
       'Code,Customer,Currency,Not yet due,1-30,Over 30,Unapplied,Balance',
       'C1,"Cedar, ""Foods""",USD,200.0000,0.0000,0.0000,0,200.0000',
+      // A name a spreadsheet would run is defused; a negative amount stays a number.
+      "C2,\"'=HYPERLINK(\"\"x\"\")\",USD,-5.0000,0.0000,0.0000,0,-5.0000",
       ',Total,USD,200.0000,0.0000,0.0000,0,200.0000',
       '',
     ]);
