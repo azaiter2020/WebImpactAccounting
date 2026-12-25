@@ -11,7 +11,7 @@ import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { errorText } from '../../../lib/api-error';
 import {
-  OWNER_TYPES, downloadAttachment, fileSize, listFileRegister, ownerHref, type FileRegister, type OwnerType, type RegisterFile,
+  OWNER_TYPES, downloadAttachment, fileSize, listFileRegister, registerHref, type FileRegister, type OwnerType, type RegisterFile,
 } from '../../../lib/attachments';
 import { localTime as when } from '../../../lib/devices';
 import { localToday } from '../../../lib/periods';
@@ -142,7 +142,7 @@ export default function FileRegisterPage() {
                 </thead>
                 <tbody>
                   {list.attachments.map((file) => {
-                    const href = ownerHref(file.ownerType, file.ownerId);
+                    const href = registerHref(file);
                     return (
                       <tr key={file.id}>
                         <td>

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, uploadAttachment, withFileCount,
+  ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, listFileRegister, OWNER_TYPES, ownerHref, registerHref, uploadAttachment, withFileCount,
 } from './attachments';
 
 describe('withFileCount', () => {
@@ -107,6 +107,9 @@ describe('the file register', () => {
     expect(ownerHref('customer', 'c1')).toBe('/ar?id=c1');
     expect(ownerHref('project', 'p1')).toBe('/phase4?section=projects&project=p1');
     expect(ownerHref('cash_transaction', 't1')).toBeNull();
+    expect(registerHref({ ownerType: 'cash_transaction', ownerId: 't1', journalId: 'j 9' })).toBe('/journals?id=j%209');
+    expect(registerHref({ ownerType: 'cash_transaction', ownerId: 't1', journalId: null })).toBeNull();
+    expect(registerHref({ ownerType: 'journal', ownerId: 'j1' })).toBe('/journals?id=j1');
     expect(new Set(OWNER_TYPES).size).toBe(OWNER_TYPES.length);
   });
 });

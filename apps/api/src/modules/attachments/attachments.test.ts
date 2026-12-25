@@ -199,6 +199,7 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     expect(all.body.attachments.map((a: { fileName: string; reference: string }) => [a.fileName, a.reference])).toEqual([
       ['register-contract.pdf', 'REG-S Register supplier'], ['register-advice.pdf', number],
     ]);
+    expect(all.body.attachments.map((a: { journalId: string | null }) => a.journalId)).toEqual([null, null]);
     expect((await register('?ownerType=journal&q=register-')).body.attachments.map((a: { id: string }) => a.id)).toEqual([first.body.id]);
     const page = await register('?q=register-&limit=1');
     expect(page.body).toMatchObject({ more: true, attachments: [{ id: second.body.id }] });
@@ -207,6 +208,27 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     expect((await register('?q=register%25')).body.attachments).toEqual([]);
     expect((await register('?ownerType=nothing')).status).toBe(400);
     expect((await register('', outsider)).status).toBeGreaterThanOrEqual(403);
+
+    // A cash entry's file names the entry's journal, where it is opened.
+    const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Reg') RETURNING id`, [T.entityId])).rows[0].id;
+    const gl = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       VALUES ($1, '1125', 'Bank', 'Bank', 'ASSET', 'DEBIT', '2026-01-01') RETURNING id`, [coa])).rows[0].id;
+    const accounts = (await data.owner.query(
+      `INSERT INTO cash_account (tenant_id, legal_entity_id, code, name, account_type, currency, gl_account_id)
+       VALUES ($1, $2, 'REG-A', 'Reg A', 'BANK', 'USD', $3), ($1, $2, 'REG-B', 'Reg B', 'CASH', 'USD', $3) RETURNING id`,
+      [T.tenantId, T.entityId, gl])).rows.map((x: { id: string }) => x.id);
+    const posted = await data.journal(T, adminId, 'POSTED');
+    const entry = (await data.owner.query(
+      `INSERT INTO cash_transaction (tenant_id, legal_entity_id, cash_account_id, counter_cash_account_id, transaction_number, transaction_date,
+         transaction_type, amount, currency, exchange_rate, idempotency_key, created_by, journal_id)
+       VALUES ($1, $2, $3, $4, 'REG-T1', '2026-12-10', 'TRANSFER', 5, 'USD', 1, 'reg-t1', $5, $6) RETURNING id`,
+      [T.tenantId, T.entityId, accounts[0], accounts[1], adminId, posted])).rows[0].id;
+    expect((await upload(admin, T.entityId, 'cash_transaction', entry, 'register-slip.pdf', PDF)).status).toBe(201);
+    expect((await register('?ownerType=cash_transaction&q=register-')).body.attachments).toMatchObject([{ reference: 'REG-T1', journalId: posted }]);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'cash_transaction' AND owner_id = $1`, [entry]);
+    await data.owner.query('DELETE FROM cash_transaction WHERE id = $1', [entry]);
+    await data.owner.query('DELETE FROM cash_account WHERE id = ANY($1)', [accounts]);
   });
 
   it("keeps a project's files once it is closed", async () => {

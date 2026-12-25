@@ -94,7 +94,11 @@ export const OWNER_TYPES: readonly OwnerType[] = [
 ];
 
 /** A file in the company's register, with the record it belongs to as a person names it (null: the record is gone). */
-export type RegisterFile = Attachment & { reference: string | null };
+export type RegisterFile = Attachment & {
+  reference: string | null;
+  /** A cash entry's journal, where the entry is opened (null for other records). */
+  journalId?: string | null;
+};
 export type FileRegister = { attachments: RegisterFile[]; more: boolean };
 
 /** The company's files, newest first: by kind of record and by part of the file name; `before` pages on. */
@@ -135,6 +139,11 @@ export function ownerHref(ownerType: OwnerType, ownerId: string): string | null 
     case 'bank_statement': return `/cash/bank/print?id=${id}`;
     default: return null;
   }
+}
+
+/** Where a register file's record opens: its own screen, or a cash entry's journal. */
+export function registerHref(file: Pick<RegisterFile, 'ownerType' | 'ownerId' | 'journalId'>): string | null {
+  return ownerHref(file.ownerType, file.ownerId) ?? (file.journalId ? `/journals?id=${encodeURIComponent(file.journalId)}` : null);
 }
 
 export async function uploadAttachment(

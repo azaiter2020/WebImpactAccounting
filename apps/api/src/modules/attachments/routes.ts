@@ -94,6 +94,13 @@ const SELECT = `SELECT a.id, a.owner_type, a.owner_id, a.file_name, a.file_size,
                        a.uploaded_by, a.uploaded_at, u.email AS uploaded_by_email
                 FROM attachment a LEFT JOIN "user" u ON u.id = a.uploaded_by`;
 
+/**
+ * For the file register: a cash entry has no screen of its own, so its
+ * journal is where a person opens it (null for every other record).
+ */
+const CASH_JOURNAL_SQL = `CASE WHEN a.owner_type = 'cash_transaction'
+  THEN (SELECT t.journal_id FROM cash_transaction t WHERE t.id = a.owner_id AND t.legal_entity_id = a.legal_entity_id) END`;
+
 function view(row: Row) {
   return {
     id: row.id, ownerType: row.owner_type, ownerId: row.owner_id, fileName: row.file_name,
@@ -190,12 +197,12 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
       }
       params.push(query.limit + 1);
       const rows = (await pg.query(
-        `${SELECT.replace('SELECT a.id', `SELECT (${REFERENCE_SQL}) AS reference, a.id`)}
+        `${SELECT.replace('SELECT a.id', `SELECT (${REFERENCE_SQL}) AS reference, (${CASH_JOURNAL_SQL}) AS journal_id, a.id`)}
          WHERE ${where.join(' AND ')} ORDER BY a.uploaded_at DESC, a.id DESC LIMIT $${params.length}`,
         params
-      )).rows as Array<Row & { reference: string | null }>;
+      )).rows as Array<Row & { reference: string | null; journal_id: string | null }>;
       const more = rows.length > query.limit;
-      return { attachments: rows.slice(0, query.limit).map((row) => ({ ...view(row), reference: row.reference })), more };
+      return { attachments: rows.slice(0, query.limit).map((row) => ({ ...view(row), reference: row.reference, journalId: row.journal_id })), more };
     }
   );
 
