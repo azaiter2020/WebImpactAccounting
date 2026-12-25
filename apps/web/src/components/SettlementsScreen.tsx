@@ -21,6 +21,7 @@ import {
   type CashAccount, type Invoice, type Kind, type Party, type Settlement, type SettlementForm,
 } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
+import { matchLine } from '../lib/bank-reconciliation';
 import { RETURN_WORDS, chequeText } from '../lib/cheques';
 import { receiptPrintHref } from '../lib/receipt-print';
 import { listEntities } from '../lib/session';
@@ -124,6 +125,8 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   // A bank statement line sent here (settlementHref) opens the form filled in from it, once.
   const [fromLine, setFromLine] = useState<number | null>(null);
   const [backToBank, setBackToBank] = useState<string | null>(null);
+  // The bank statement line it came from, matched to it once recorded.
+  const [bankLineId, setBankLineId] = useState<string | null>(null);
   // The line's description, to choose the party it names once the parties are listed.
   const [lineText, setLineText] = useState('');
   const [guessed, setGuessed] = useState<Party | null>(null);
@@ -139,6 +142,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     setForm(wanted.form);
     setFromLine(wanted.line);
     setBackToBank(wanted.back);
+    setBankLineId(wanted.lineId);
     setLineText(wanted.text);
     setBankText(`${wanted.text} ${wanted.form.reference}`.trim() || ' ');
     setSubmitted(false);
@@ -181,7 +185,16 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     try {
       const saved = await createSettlement(token, entityId, kind, settlementRequest(kind, form, cashAccount, baseCurrency, formKey));
       const realized = Number(saved.realizedFx) !== 0 ? tr('set.realizedSuffix', { value: gainOrLoss(saved.realizedFx, baseCurrency, tr) }) : '';
-      setNotice(tr(`set.${kind}.recorded`, { number: saved.number || form.number.trim(), realized }));
+      let matched = '';
+      if (bankLineId && fromLine !== null && can(access, 'reconcileBank')) {
+        const entry = { kind: kind === 'ar' ? 'receipt' : 'payment', id: saved.id, number: saved.number, date: form.date, amount: form.amount, partyName: '', reference: null } as const;
+        matched = await matchLine(token, entityId, bankLineId, entry).then(
+          () => tr('set.matchedLine', { line: fromLine }),
+          (e: unknown) => tr('set.matchFailed', { line: fromLine, reason: errorText(e, tr, tr('bank.failed')) }),
+        );
+      }
+      setNotice(tr(`set.${kind}.recorded`, { number: saved.number || form.number.trim(), realized }) + matched);
+      setBankLineId(null);
       setForm(null);
       setFromLine(null);
       setSubmitted(false);
@@ -197,7 +210,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setGuessed(null); setBankText(''); setAllocGuess(null); setSubmitted(false); };
+  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setBankLineId(null); setGuessed(null); setBankText(''); setAllocGuess(null); setSubmitted(false); };
 
   return (
     <div className="shell">

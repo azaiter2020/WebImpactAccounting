@@ -453,12 +453,13 @@ describe('recording a bank statement line as a receipt or payment', () => {
     const read = settlementFromAddress(href.slice(href.indexOf('?')), '2026-12-26');
     expect(read?.line).toBe(2);
     expect(settlementFromAddress(settlementHref(cash, { lineNumber: 1, date: '2026-12-15', reference: null, amount: '5', description: 'Ali Zaiter transfer' }).split('?')[1]!, '2026-12-26')?.text).toBe('Ali Zaiter transfer');
+    expect(settlementFromAddress(settlementHref(cash, { id: statement, lineNumber: 1, date: '2026-12-15', reference: null, amount: '5' }).split('?')[1]!, '2026-12-26')?.lineId).toBe(statement);
     expect(read?.back).toBe(`/cash/bank?account=${cash}&statement=${statement}`);
     expect(settlementFromAddress(`?new=1&cashAccountId=${cash}&statement=javascript:alert(1)`, '2026-12-26')?.back).toBeNull();
     expect(read?.form).toMatchObject({ cashAccountId: cash, amount: '500000.5', date: '2026-12-15', reference: 'TRF-1', partyId: '', paymentMethod: 'BANK_TRANSFER' });
     expect(settlementFromAddress('?cashAccountId=x', '2026-12-26')).toBeNull();
     expect(settlementFromAddress('?new=1&cashAccountId=nope&amount=1e5&date=15/12/2026&line=-1', '2026-12-26')).toEqual({
-      form: expect.objectContaining({ cashAccountId: '', amount: '', date: '2026-12-26', reference: '' }), line: null, back: null, text: '',
+      form: expect.objectContaining({ cashAccountId: '', amount: '', date: '2026-12-26', reference: '' }), line: null, back: null, text: '', lineId: null,
     });
   });
 });

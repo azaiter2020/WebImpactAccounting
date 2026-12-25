@@ -235,6 +235,7 @@ export const ACTION_PERMISSIONS = {
   manageCashAccounts: 'cash.account.manage',
   transferCash: 'cash.transfer.create',
   bookBankEntries: 'cash.entry.create',
+  reconcileBank: 'accounting.reconcile',
   createItem: 'inventory.item.create',
   manageInventoryAccounts: 'inventory.accounts.manage',
   recordMovement: 'inventory.movement.create',
