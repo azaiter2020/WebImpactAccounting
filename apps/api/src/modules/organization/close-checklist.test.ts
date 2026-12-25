@@ -124,7 +124,7 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
 
     // No statement in the period yet.
     expect((await step()).bankAccounts).toEqual([
-      { code: 'CLB', name: 'Checklist bank', statementId: null, statementDate: null, unmatchedLines: 0, difference: null, reconciled: false },
+      { accountId: bank, code: 'CLB', name: 'Checklist bank', statementId: null, statementDate: null, unmatchedLines: 0, difference: null, reconciled: false, files: 0 },
     ]);
     const refused = await sign('BANK_RECONCILIATION', { status: 'DONE' });
     expect(refused.status).toBe(409);
@@ -135,7 +135,14 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
 
     // A December statement that agrees with the (empty) ledger.
     const agrees = (await statement('2026-12-31', 0)).rows[0].id;
-    expect((await step()).bankAccounts[0]).toMatchObject({ statementId: agrees, statementDate: '2026-12-31', difference: '0.0000', reconciled: true });
+    expect((await step()).bankAccounts[0]).toMatchObject({ statementId: agrees, statementDate: '2026-12-31', difference: '0.0000', reconciled: true, files: 0 });
+    // The bank's own copy attached to the statement is counted.
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'bank_statement', $3, 'dec.pdf', 10, 'application/pdf', $4, repeat('a', 64), $5)`,
+      [T.tenantId, T.entityId, agrees, `${T.tenantId}/close/dec.pdf`, author]);
+    expect((await step()).bankAccounts[0]).toMatchObject({ files: 1 });
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'bank_statement' AND owner_id = $1`, [agrees]);
     expect((await sign('BANK_RECONCILIATION', { status: 'DONE' })).body.steps[1]).toMatchObject({ status: 'DONE' });
     expect((await sign('BANK_RECONCILIATION', { status: 'PENDING' })).status).toBe(200);
 

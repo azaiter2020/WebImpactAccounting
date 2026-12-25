@@ -175,8 +175,12 @@ export function reconcile(closing: string, unmatchedLines: string, unmatchedBook
 }
 
 export type BankAccountReconciliation = {
+  /** The cash account, so a client can open its statements. */
+  accountId: string;
   code: string; name: string; statementId: string | null; statementDate: string | null;
   unmatchedLines: number; difference: string | null; reconciled: boolean;
+  /** Files attached to that statement (the bank's own copy, usually); 0 when there is no statement. */
+  files: number;
 };
 
 /**
@@ -190,7 +194,8 @@ export async function bankAccountsReconciled(db: Db, entityId: string, start: st
   const accounts = (await db.query(
     `SELECT c.id, c.code, c.name, s.id AS statement_id, s.statement_date, s.closing_balance,
             (SELECT COUNT(*) FROM bank_statement_line l WHERE l.statement_id = s.id AND l.status <> 'MATCHED')::int AS open_lines,
-            (SELECT COALESCE(SUM(l.amount), 0) FROM bank_statement_line l WHERE l.statement_id = s.id AND l.status <> 'MATCHED') AS open_sum
+            (SELECT COALESCE(SUM(l.amount), 0) FROM bank_statement_line l WHERE l.statement_id = s.id AND l.status <> 'MATCHED') AS open_sum,
+            (SELECT COUNT(*) FROM attachment x WHERE x.owner_type = 'bank_statement' AND x.owner_id = s.id)::int AS files
      FROM cash_account c
      LEFT JOIN LATERAL (
        SELECT id, statement_date, closing_balance FROM bank_statement
@@ -200,11 +205,11 @@ export async function bankAccountsReconciled(db: Db, entityId: string, start: st
      WHERE c.legal_entity_id = $1 AND c.account_type = 'BANK' AND c.is_active
      ORDER BY c.code`,
     [entityId, start, end]
-  )).rows as Array<{ id: string; code: string; name: string; statement_id: string | null; statement_date: unknown; closing_balance: string | null; open_lines: number; open_sum: string }>;
+  )).rows as Array<{ id: string; code: string; name: string; statement_id: string | null; statement_date: unknown; closing_balance: string | null; open_lines: number; open_sum: string; files: number }>;
   const result: BankAccountReconciliation[] = [];
   for (const a of accounts) {
     if (!a.statement_id) {
-      result.push({ code: a.code, name: a.name, statementId: null, statementDate: null, unmatchedLines: 0, difference: null, reconciled: false });
+      result.push({ accountId: a.id, code: a.code, name: a.name, statementId: null, statementDate: null, unmatchedLines: 0, difference: null, reconciled: false, files: 0 });
       continue;
     }
     const statementDate = dayOf(a.statement_date);
@@ -214,8 +219,8 @@ export async function bankAccountsReconciled(db: Db, entityId: string, start: st
       ? reconcile(amount(a.closing_balance), amount(a.open_sum), Money.toString(Money.sum(open.map((m) => m.amount))), ledger.balance)
       : null;
     result.push({
-      code: a.code, name: a.name, statementId: a.statement_id, statementDate, unmatchedLines: a.open_lines,
-      difference: outcome?.difference ?? null, reconciled: outcome?.reconciled ?? false,
+      accountId: a.id, code: a.code, name: a.name, statementId: a.statement_id, statementDate, unmatchedLines: a.open_lines,
+      difference: outcome?.difference ?? null, reconciled: outcome?.reconciled ?? false, files: a.files,
     });
   }
   return result;

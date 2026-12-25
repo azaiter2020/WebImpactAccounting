@@ -83,8 +83,8 @@ const StepSchema = z.object({
   completedAt: z.string().nullable(),
   /** Bank reconciliation only: each active bank account and its latest statement in the period. */
   bankAccounts: z.array(z.object({
-    code: z.string(), name: z.string(), statementId: z.string().nullable(), statementDate: z.string().nullable(),
-    unmatchedLines: z.number(), difference: z.string().nullable(), reconciled: z.boolean(),
+    accountId: z.string(), code: z.string(), name: z.string(), statementId: z.string().nullable(), statementDate: z.string().nullable(),
+    unmatchedLines: z.number(), difference: z.string().nullable(), reconciled: z.boolean(), files: z.number(),
   })).optional(),
   /** Depreciation only: the facts the system checked, so a client can word the note in its language. */
   depreciation: z.object({ hasRun: z.boolean(), runAt: z.string().nullable(), assetsInService: z.number() }).optional(),

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { invoicesHref } from '../lib/ar-ap';
+import { statementHref } from '../lib/bank-reconciliation';
 import { claimsHref } from '../lib/expense-claims';
 import { journalsHref } from '../lib/journals';
 import { SUBLEDGER_SCREEN, type ChecklistStep } from '../lib/periods';
@@ -242,6 +243,7 @@ export function StepFacts({ step, links = true }: { step: ChecklistStep; links?:
                 {!a.statementDate ? t('chk.bank.missing')
                   : a.reconciled ? t('chk.bank.ok') : t('chk.bank.off', { amount: formatAmount(a.difference ?? '0') })}
                 {a.statementDate && <>{' '}<bdi>{a.statementDate}</bdi></>}
+                {a.statementId && a.files === 0 && <>{' · '}{t('chk.bank.noFile')}{' '}<Go href={statementHref(a.accountId, a.statementId)}>{t('chk.bank.attach')}</Go></>}
               </li>
             );
           })}

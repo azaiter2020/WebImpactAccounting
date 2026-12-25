@@ -2,7 +2,7 @@
 
 import { BookOpen, Check, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState, type ChangeEvent, type ComponentRef } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
@@ -18,7 +18,7 @@ import { errorText } from '../../../lib/api-error';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, movementParty, noRate, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
-  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm,
+  blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
   type BookEntry, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
@@ -58,6 +58,10 @@ export default function BankReconciliationPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});
+  /** A statement the address asks to open (from the close checklist), until it is opened. */
+  const wanted = useRef<{ accountId: string; statementId: string } | null>(null);
+
+  useEffect(() => { wanted.current = statementFromAddress(globalThis.location?.search ?? ''); }, []);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -65,7 +69,8 @@ export default function BankReconciliationPage() {
     listCashAccounts(token, entityId).then((list) => {
       if (!current) return;
       setAccounts(list);
-      setAccountId((id) => (list.some((a) => a.id === id) ? id : list[0]?.id ?? ''));
+      const asked = wanted.current?.accountId;
+      setAccountId((id) => (asked && list.some((a) => a.id === asked) ? asked : list.some((a) => a.id === id) ? id : list[0]?.id ?? ''));
     }, () => { if (current) setAccounts([]); });
     return () => { current = false; };
   }, [token, entityId]);
@@ -101,6 +106,17 @@ export default function BankReconciliationPage() {
   }, [token, entityId, accountId]);
 
   useEffect(() => { setSelected(null); setForm(null); void loadStatements(); }, [loadStatements]);
+
+  // Once the asked account's statements are listed, open the asked statement (once).
+  useEffect(() => {
+    const asked = wanted.current;
+    if (!asked || !statements || asked.accountId !== accountId || !token || !entityId) return;
+    wanted.current = null;
+    getStatement(token, entityId, asked.statementId).then((detail) => {
+      setSelected(detail);
+      globalThis.requestAnimationFrame(() => globalThis.document.getElementById('statement-title')?.scrollIntoView({ block: 'start' }));
+    }, (e) => setMessage({ text: errorText(e, t, t('bank.failed')), ok: false }));
+  }, [statements, accountId, token, entityId, t]);
 
   async function open(id: string) {
     setMessage(null);

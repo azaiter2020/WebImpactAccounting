@@ -236,6 +236,20 @@ export function statementRequest(form: StatementForm, cashAccountId: string, ide
 }
 
 /** The book entries a line can be matched to: unmatched, of exactly its amount. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The bank screen opened on one statement of one account. */
+export const statementHref = (accountId: string, statementId: string) =>
+  `/cash/bank?account=${encodeURIComponent(accountId)}&statement=${encodeURIComponent(statementId)}`;
+
+/** The statement a bank screen address asks for, or null when it names none (or not as ids). */
+export function statementFromAddress(search: string): { accountId: string; statementId: string } | null {
+  const params = new globalThis.URLSearchParams(search);
+  const accountId = params.get('account') ?? '';
+  const statementId = params.get('statement') ?? '';
+  return UUID.test(accountId) && UUID.test(statementId) ? { accountId, statementId } : null;
+}
+
 export const matchesFor = (line: StatementLine, book: BookEntry[]) =>
   book.filter((m) => parseSigned(m.amount) === parseSigned(line.amount));
 

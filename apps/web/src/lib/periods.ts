@@ -224,8 +224,10 @@ export type ChecklistStep = {
   completedAt: string | null;
   /** Bank reconciliation only: each active bank account and its latest statement in the period. */
   bankAccounts?: Array<{
-    code: string; name: string; statementId: string | null; statementDate: string | null;
+    accountId: string; code: string; name: string; statementId: string | null; statementDate: string | null;
     unmatchedLines: number; difference: string | null; reconciled: boolean;
+    /** Files attached to that statement; 0 when none (or no statement). */
+    files: number;
   }>;
   /** FX revaluation only: foreign currencies held on revalued accounts, and the period's latest run. */
   fx?: {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, newStatementForm, parsePastedLines, parseSigned, parseStatementDate,
-  reconciliationRows, splitRows, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
+  reconciliationRows, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
 const form = (over: Partial<StatementForm> = {}): StatementForm => ({
@@ -184,5 +184,20 @@ describe('reading a bank\'s CSV file', () => {
     // The user can choose the columns: here the amount from the second column.
     expect(linesFromColumns(splitRows('2026-12-03,7,x'), { header: false, date: 0, description: 2, reference: null, amount: 1, debit: null, credit: null }).lines)
       .toEqual([{ date: '2026-12-03', description: 'x', reference: '', amount: '7' }]);
+  });
+});
+
+describe('statement addresses', () => {
+  const account = '11111111-1111-4111-8111-111111111111';
+  const statement = '22222222-2222-4222-8222-222222222222';
+  it('opens one statement of one account and reads it back', () => {
+    const href = statementHref(account, statement);
+    expect(href).toBe(`/cash/bank?account=${account}&statement=${statement}`);
+    expect(statementFromAddress(href.slice(href.indexOf('?')))).toEqual({ accountId: account, statementId: statement });
+  });
+  it('ignores an address without both ids', () => {
+    expect(statementFromAddress('')).toBeNull();
+    expect(statementFromAddress(`?account=${account}`)).toBeNull();
+    expect(statementFromAddress(`?account=${account}&statement=x'1`)).toBeNull();
   });
 });
