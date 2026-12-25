@@ -1,6 +1,6 @@
 'use client';
 
-import { Pencil, Plus, Power, ShieldAlert, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Power, Printer, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -12,6 +12,7 @@ import { can } from '../../../lib/access';
 import { errorText } from '../../../lib/api-error';
 import { hasMessage } from '../../../lib/api-error';
 import { roleName, type MessageKey, type Translate } from '../../../lib/i18n';
+import { localToday } from '../../../lib/periods';
 import {
   createSodRule, editSodForm, hasConflicts, listSodRules, listTenantPermissions, newSodForm, permissionGroups, permissionName, permissionText, removeSodRule,
   sodChanges, sodFormProblem, sodInput, updateSodRule, type Permission, type SodAppliesTo, type SodForm, type SodRule, type SodSeverity,
@@ -104,26 +105,36 @@ export default function SodRulesPage() {
     <div className="shell">
       <Sidebar active="sod-rules" />
       <main className="main">
-        <PageHeader screen="sod-rules" title="Duty separation" actions={mayManage && !editing ? (
-          <button type="button" className="button" onClick={() => { setEditing({ id: null, form: newSodForm() }); setError(''); setNotice(''); }}>
-            <Plus size={16} aria-hidden="true" /> {t('sod.add')}
+        <PageHeader screen="sod-rules" title="Duty separation" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!rules || rules.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-        ) : undefined} />
+          {mayManage && !editing && (
+            <button type="button" className="button" onClick={() => { setEditing({ id: null, form: newSodForm() }); setError(''); setNotice(''); }}>
+              <Plus size={16} aria-hidden="true" /> {t('sod.add')}
+            </button>
+          )}
+        </>} />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editing && (
-          <RuleFormPanel
+          <div className="no-print"><RuleFormPanel
             form={editing.form} isNew={editing.id === null} permissions={permissions} busy={busy}
             onChange={(form) => { setEditing({ ...editing, form }); setError(''); }} onSubmit={save} onClose={() => setEditing(null)}
-          />
+          /></div>
         )}
 
         <section className="panel">
           <h2>{t('sod.listTitle')}</h2>
           <p className="muted">{t('sod.intro')}</p>
+          {rules && rules.length > 0 && (
+            <p className="print-only muted">
+              {t('sod.printSummary', { date: localToday(new Date()), count: String(rules.length), on: String(rules.filter((r) => r.isActive).length) })}
+            </p>
+          )}
           {rules === null && !error && <p className="muted">{t('sod.loading')}</p>}
           {rules?.length === 0 && <EmptyState icon={ShieldAlert} title={t('sod.none')}>{t('sod.noneBody')}</EmptyState>}
           {rules && rules.length > 0 && (
@@ -156,7 +167,7 @@ export default function SodRulesPage() {
                     </span>
                   </div>
                   {mayManage && (
-                    <div className="actions hook-actions">
+                    <div className="actions hook-actions no-print">
                       <button type="button" className="button secondary" disabled={busy || editing !== null}
                         onClick={() => { setEditing({ id: rule.id, form: editSodForm(rule) }); setError(''); setNotice(''); }}>
                         <Pencil size={15} aria-hidden="true" /> {t('sod.edit')}
@@ -175,7 +186,7 @@ export default function SodRulesPage() {
                     </div>
                   )}
                   {removing === rule.id && (
-                    <div className="confirm-change">
+                    <div className="confirm-change no-print">
                       <p role="alert">{t('sod.confirmRemove', { name: rule.name })}</p>
                       <div className="actions">
                         <button type="button" className="button danger" disabled={busy}
