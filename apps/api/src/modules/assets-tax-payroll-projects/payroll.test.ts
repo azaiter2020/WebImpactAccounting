@@ -312,7 +312,9 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect((await remit({ idempotencyKey: key })).status).toBe(200);
     expect((await remit({ amount: '1' })).body.code).toBe('payroll_remittance_exceeds');
     const list = await call(app, 'GET', path('payroll-remittances'), { token: auditorToken });
-    expect(list.body).toMatchObject({ outstanding: { deductions: '0.0000', contributions: '387.0000' }, remittances: [expect.objectContaining({ kind: 'DEDUCTIONS', amount: '230.0000' })] });
+    expect(list.body).toMatchObject({ outstanding: { deductions: '0.0000', contributions: '387.0000' }, remittances: [expect.objectContaining({
+      kind: 'DEDUCTIONS', amount: '230.0000', liability_account_code: '2210', paid_from_account_code: '1000', created_by_name: expect.any(String),
+    })] });
     const afterRemit = await reconcile('2026-12-31');
     expect(afterRemit).toMatchObject({ register: '387.0000', ledgerBalance: '387.0000', difference: '0.0000', otherEntriesTotal: '0.0000', unexplained: '0.0000' });
 

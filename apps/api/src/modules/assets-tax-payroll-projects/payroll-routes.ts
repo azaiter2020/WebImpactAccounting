@@ -797,7 +797,14 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   }
 
   const REMITTANCE_COLUMNS = `m.id, m.kind, m.payment_date::text AS payment_date, m.amount::text AS amount, m.reference,
-    m.liability_account_id, m.paid_from_account_id, m.journal_id, j.journal_number, m.created_by, m.created_at`;
+    m.liability_account_id, m.paid_from_account_id, m.journal_id, j.journal_number, m.created_by, m.created_at,
+    (SELECT code FROM account WHERE id = m.liability_account_id) AS liability_account_code,
+    (SELECT name_en FROM account WHERE id = m.liability_account_id) AS liability_account_name,
+    (SELECT name_ar FROM account WHERE id = m.liability_account_id) AS liability_account_name_ar,
+    (SELECT code FROM account WHERE id = m.paid_from_account_id) AS paid_from_account_code,
+    (SELECT name_en FROM account WHERE id = m.paid_from_account_id) AS paid_from_account_name,
+    (SELECT name_ar FROM account WHERE id = m.paid_from_account_id) AS paid_from_account_name_ar,
+    ${personNameSql('m.created_by')} AS created_by_name`;
 
   /** What payroll owes the authorities, by kind: posted runs (dated by asOf, when given) less what was paid over. */
   async function outstanding(entityId: string, kind: 'DEDUCTIONS' | 'CONTRIBUTIONS', asOf: string | null) {

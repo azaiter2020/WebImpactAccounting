@@ -447,6 +447,10 @@ export type EmployeeDetail = Employee & {
 export type Remittance = {
   id: string; kind: 'DEDUCTIONS' | 'CONTRIBUTIONS'; payment_date: string; amount: string; reference: string | null;
   journal_id: string; journal_number: string;
+  /** The payable it settles, the account paid from and who recorded it (older APIs leave these out). */
+  liability_account_code?: string; liability_account_name?: string; liability_account_name_ar?: string | null;
+  paid_from_account_code?: string; paid_from_account_name?: string; paid_from_account_name_ar?: string | null;
+  created_by_name?: string | null; created_at?: string;
 };
 export type Remittances = { remittances: Remittance[]; outstanding: { deductions: string; contributions: string } };
 

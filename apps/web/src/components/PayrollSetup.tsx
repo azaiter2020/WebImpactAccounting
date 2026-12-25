@@ -1,6 +1,7 @@
 'use client';
 
-import { Landmark, ListPlus, Plus, Trash2 } from 'lucide-react';
+import { Landmark, ListPlus, Plus, Printer, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
@@ -11,6 +12,7 @@ import {
   type ElementForm, type EmployeeDetail, type PayElement, type Remittances,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
+import { remittancePrintHref } from '../lib/remittance-print';
 import { EmployeeClearancePanel } from './EmployeeClearance';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
@@ -433,12 +435,17 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
       {data && data.remittances.length > 0 && (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>{t('cash.col.date')}</th><th>{t('rm.kind')}</th><th>{t('rm.reference')}</th><th>{t('cash.col.journal')}</th><th className="number">{t('cash.col.amount')}</th></tr></thead>
+            <thead><tr><th>{t('cash.col.date')}</th><th>{t('rm.kind')}</th><th>{t('rm.reference')}</th><th>{t('cash.col.journal')}</th><th className="number">{t('cash.col.amount')}</th><th><span className="visually-hidden">{t('valprint.print')}</span></th></tr></thead>
             <tbody>
               {data.remittances.map((r) => (
                 <tr key={r.id}>
                   <td className="nowrap">{r.payment_date}</td><td>{t(`rm.kind.${r.kind}`)}</td><td>{r.reference ?? ''}</td>
                   <td className="nowrap">{r.journal_number}</td><td className="number">{formatAmount(r.amount)}</td>
+                  <td className="row-actions">
+                    <Link className="icon-button" href={remittancePrintHref(r.id)} aria-label={t('rmprint.printOf', { number: r.journal_number })} title={t('rmprint.printOf', { number: r.journal_number })}>
+                      <Printer size={16} aria-hidden="true" />
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
