@@ -64,6 +64,8 @@ describe('employees and payroll accounts', () => {
     const ok = { ...blankEmployee(), employeeNumber: ' E-7 ', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01' };
     expect(employeeRequest(ok)).toEqual({ body: { employeeNumber: 'E-7', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01', grossSalary: '0' } });
     expect(employeeRequest({ ...ok, lastName: '' })).toEqual({ problem: 'name' });
+    expect(employeeRequest({ ...ok, employeeNumber: ' ' })).toEqual({ problem: 'number' });
+    expect(employeeRequest({ ...ok, employeeNumber: ' ' }, true)).toEqual({ body: { employeeNumber: '', firstName: 'Rana', lastName: 'Haddad', contractStartDate: '2026-01-01', grossSalary: '0' } });
     expect(employeeRequest({ ...ok, contractStartDate: '' })).toEqual({ problem: 'start' });
     expect(employeeRequest({ ...ok, grossSalary: '-5' })).toEqual({ problem: 'salary' });
   });

@@ -109,6 +109,9 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
 }) {
   const [form, setForm] = useState<EmployeeForm | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [added, setAdded] = useState(0);
+  // The employee series: someone added without a number takes its next one.
+  const series = useSeries(token, entityId, 'EMPLOYEE', canManage, added);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
@@ -117,13 +120,14 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form) return;
-    const request = employeeRequest(form);
+    const request = employeeRequest(form, series !== null);
     if ('problem' in request) { setProblem(t(`pay.emp.problem.${request.problem}`)); return; }
     setProblem('');
     setBusy(true);
     try {
-      await createEmployee(token, entityId, request.body);
-      notify(t('pay.emp.added', { number: form.employeeNumber.trim() }), true);
+      const made = await createEmployee(token, entityId, request.body);
+      notify(t('pay.emp.added', { number: made.employee_number }), true);
+      setAdded((n) => n + 1);
       setForm(null);
       await onChanged();
     } catch (e) {
@@ -147,7 +151,9 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
       </div>
       {form && (
         <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <div className="field"><label htmlFor="emp-number">{t('pay.emp.number')}</label><input id="emp-number" maxLength={100} value={form.employeeNumber} onChange={(e) => set({ employeeNumber: e.target.value })} autoFocus /></div>
+          <div className="field"><label htmlFor="emp-number">{t('pay.emp.number')}</label><input id="emp-number" maxLength={100} value={form.employeeNumber} onChange={(e) => set({ employeeNumber: e.target.value })} autoFocus
+            placeholder={series?.next} aria-describedby={series ? 'emp-number-hint' : undefined} />
+            {series && <span className="muted" id="emp-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
           <div className="field"><label htmlFor="emp-first">{t('pay.emp.first')}</label><input id="emp-first" maxLength={100} value={form.firstName} onChange={(e) => set({ firstName: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-last">{t('pay.emp.last')}</label><input id="emp-last" maxLength={100} value={form.lastName} onChange={(e) => set({ lastName: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-name-ar">{t('pe.nameAr')}</label><input id="emp-name-ar" dir="rtl" maxLength={200} value={form.nameAr ?? ''} onChange={(e) => set({ nameAr: e.target.value })} /></div>

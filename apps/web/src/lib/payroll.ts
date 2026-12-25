@@ -86,8 +86,8 @@ export function payrollAccountsProblem(form: PayrollAccounts): 'missing' | 'netP
 export type EmployeeForm = { employeeNumber: string; firstName: string; lastName: string; contractStartDate: string; grossSalary: string; nameAr?: string; jobTitle?: string };
 export const blankEmployee = (): EmployeeForm => ({ employeeNumber: '', firstName: '', lastName: '', contractStartDate: '', grossSalary: '', nameAr: '', jobTitle: '' });
 
-export function employeeRequest(form: EmployeeForm): { body: Record<string, unknown> } | { problem: 'number' | 'name' | 'start' | 'salary' } {
-  if (!form.employeeNumber.trim()) return { problem: 'number' };
+export function employeeRequest(form: EmployeeForm, /** The company numbers employees left without one. */ numbered = false): { body: Record<string, unknown> } | { problem: 'number' | 'name' | 'start' | 'salary' } {
+  if (!form.employeeNumber.trim() && !numbered) return { problem: 'number' };
   if (!form.firstName.trim() || !form.lastName.trim()) return { problem: 'name' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.contractStartDate)) return { problem: 'start' };
   const salary = form.grossSalary.trim() === '' ? 0 : Number(form.grossSalary);

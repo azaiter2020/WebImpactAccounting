@@ -34,7 +34,8 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amountSchema = decimal('nonnegative');
 
 const EmployeeSchema = z.object({
-  employeeNumber: z.string().trim().min(1).max(100),
+  /** Empty: the next number of the company's employee series. */
+  employeeNumber: z.string().trim().max(100).default(''),
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   nameAr: z.string().trim().max(200).optional(),
@@ -480,9 +481,11 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       const body = parseRequest(EmployeeSchema, request.body);
       // The reply is sent after the transaction: a reply returned inside it would hold the commit.
       const created = await fastify.pg.transaction(async () => {
-        await lockIdempotencyKey(fastify.pg, 'payroll-employee', entityId, body.employeeNumber);
-        const taken = await pg.query('SELECT 1 FROM payroll_employee WHERE legal_entity_id = $1 AND employee_number = $2', [entityId, body.employeeNumber]);
-        if (taken.rows.length > 0) return null;
+        const number = body.employeeNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'EMPLOYEE') || '';
+        if (!number) return { refused: refusal('employee_number_needed', 'Give the employee a number: the company has no numbering series for employees') };
+        await lockIdempotencyKey(fastify.pg, 'payroll-employee', entityId, number);
+        const taken = await pg.query('SELECT 1 FROM payroll_employee WHERE legal_entity_id = $1 AND employee_number = $2', [entityId, number]);
+        if (taken.rows.length > 0) return { refused: refusal('employee_number_used', `Employee ${number} already exists`, { employee: number }), status: 409 };
         const result = await pg.query(
           `INSERT INTO payroll_employee (
              tenant_id, legal_entity_id, employee_number, first_name, last_name, name_ar, job_title,
@@ -491,15 +494,15 @@ export async function payrollRoutes(fastify: FastifyInstance) {
            ) VALUES ($1,$2,$3,$4,$5,$6,$7,'ACTIVE',$8,$9,$10,$11,$12)
            RETURNING ${EMPLOYEE_COLUMNS}`,
           [
-            request.tenantContext!.tenantId, entityId, body.employeeNumber, body.firstName, body.lastName, body.nameAr ?? null, body.jobTitle ?? null,
+            request.tenantContext!.tenantId, entityId, number, body.firstName, body.lastName, body.nameAr ?? null, body.jobTitle ?? null,
             body.contractStartDate, body.contractEndDate ?? null, Money.toString(Money.round(body.grossSalary)),
             body.socialSecurityNumber ?? null, body.bankAccountRef ?? null,
           ]
         );
-        return result.rows[0];
+        return { employee: result.rows[0] };
       });
-      if (!created) return reply.code(409).send(refusal('employee_number_used', `Employee ${body.employeeNumber} already exists`, { employee: body.employeeNumber }));
-      return reply.code(201).send(created);
+      if ('refused' in created) return reply.code(created.status ?? 400).send(created.refused);
+      return reply.code(201).send(created.employee);
     }
   );
 
