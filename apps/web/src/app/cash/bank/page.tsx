@@ -109,12 +109,16 @@ export default function BankReconciliationPage() {
     }, t('bank.booked', { line: line?.lineNumber ?? '', }));
   }
 
+  const shownAccount = useRef<string | null | undefined>(null);
   const loadStatements = useCallback(async () => {
     if (!token || !entityId || !accountId) { setStatements(null); return; }
-    setStatements(await listStatements(token, entityId, accountId).catch(() => []));
+    const listed = await listStatements(token, entityId, accountId).catch(() => []);
+    // A slower answer for an account no longer chosen is dropped.
+    if (shownAccount.current === accountId) setStatements(listed);
   }, [token, entityId, accountId]);
 
-  useEffect(() => { setSelected(null); setForm(null); void loadStatements(); }, [loadStatements]);
+  // A new account starts with no list, so a statement is never begun from another account's balance.
+  useEffect(() => { shownAccount.current = accountId; setStatements(null); setSelected(null); setForm(null); void loadStatements(); }, [loadStatements, accountId]);
 
   // The lines earlier statements already hold over the days being entered, to flag repeats.
   const [known, setKnown] = useState<KnownLine[]>([]);
@@ -291,7 +295,7 @@ export default function BankReconciliationPage() {
           <section className="panel">
             <div className="panel-head">
               <h2>{t('bank.statements')}</h2>
-              {!form && <button className="button" type="button" onClick={startForm}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
+              {!form && <button className="button" type="button" onClick={startForm} disabled={statements === null}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
             </div>
             <p className="muted">{t('bank.intro')}</p>
 
