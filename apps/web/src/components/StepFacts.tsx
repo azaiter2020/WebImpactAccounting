@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { createContext, useContext, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
+import { invoicesHref } from '../lib/ar-ap';
 import { journalsHref } from '../lib/journals';
 import { SUBLEDGER_SCREEN, type ChecklistStep } from '../lib/periods';
 import { useLocale } from './LocaleProvider';
@@ -85,6 +86,14 @@ export function StepFacts({ step, links = true }: { step: ChecklistStep; links?:
               <li className="fact-open">
                 {t('chk.tb.unbacked', { count: tb.manualWithoutFiles.count })}{' '}
                 <Go href={journalsHref({ status: 'POSTED', source: 'MANUAL', files: 'without', from: tb.manualWithoutFiles.from, to: tb.manualWithoutFiles.to })}>
+                  {t('chk.tb.unbackedList')}
+                </Go>
+              </li>
+            ))}
+            {tb.manualWithoutFiles && tb.supplierInvoicesWithoutFiles && (tb.supplierInvoicesWithoutFiles.count === 0 ? <li className="fact-ok">{t('chk.tb.billsBacked')}</li> : (
+              <li className="fact-open">
+                {t('chk.tb.billsUnbacked', { count: tb.supplierInvoicesWithoutFiles.count })}{' '}
+                <Go href={invoicesHref('ap', { booked: true, files: 'without', from: tb.manualWithoutFiles.from, to: tb.manualWithoutFiles.to })}>
                   {t('chk.tb.unbackedList')}
                 </Go>
               </li>

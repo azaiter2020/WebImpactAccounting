@@ -17,7 +17,7 @@ import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, STATUS_TEXT, canPostInvoice, paymentTerms, termsDueDate, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
-  postInvoice, rateProblem, receiptsForSupplier, statedRate, updateInvoice, lineWithItem, fillInvoicePrices,
+  postInvoice, rateProblem, receiptsForSupplier, invoiceFilterFromAddress, statedRate, updateInvoice, lineWithItem, fillInvoicePrices,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
@@ -61,6 +61,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [filter, setFilter] = useState<InvoiceFilter>({});
+  // A filter in the address (a link from the close checklist) applies before the first load.
+  const [addressRead, setAddressRead] = useState(false);
+  useEffect(() => {
+    setFilter(invoiceFilterFromAddress(globalThis.location.search));
+    setAddressRead(true);
+  }, []);
+  const ranged = !!(filter.booked || filter.from || filter.to);
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [form, setForm] = useState<InvoiceForm | null>(null);
@@ -173,14 +180,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   }, [token, entityId, kind]);
 
   useEffect(() => {
-    if (!token || !entityId) return;
+    if (!token || !entityId || !addressRead) return;
     let current = true;
     listInvoices(token, entityId, kind, filter).then(
       (page) => { if (current) { setInvoices(page.invoices); setNextCursor(page.nextCursor); } },
       (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheInvoices'))); },
     );
     return () => { current = false; };
-  }, [token, entityId, kind, filter, tr]);
+  }, [token, entityId, kind, filter, tr, addressRead]);
 
   async function reload() {
     const page = await listInvoices(token, entityId, kind, filter);
@@ -711,18 +718,27 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               )}
             </div>
           </div>
+          {ranged && (
+            <p className="muted no-print">
+              {tr('inv.range', { from: filter.from ?? '…', to: filter.to ?? '…' })}{' '}
+              <button className="link-button" type="button" onClick={() => { setInvoices(null); setFilter({ ...filter, booked: undefined, from: undefined, to: undefined }); }}>
+                {tr('inv.rangeClear')}
+              </button>
+            </p>
+          )}
           {invoices && invoices.length > 0 && (
             <p className="print-only muted">
               {[
                 filter.status ? `${tr('inv.status')}: ${invoiceStatusLabel(filter.status, locale)}` : null,
                 filter.partyId ? `${tr(`inv.${kind}.party`)}: ${parties.find((p) => p.id === filter.partyId)?.name ?? ''}` : null,
                 filter.files ? `${tr('inv.files')}: ${tr(filter.files === 'with' ? 'inv.filesWith' : 'inv.filesWithout')}` : null,
+                ranged ? tr('inv.range', { from: filter.from ?? '…', to: filter.to ?? '…' }) : null,
               ].filter(Boolean).join(' · ') || tr('inv.printAll')}
               {' · '}{tr(nextCursor ? 'inv.printSomeCount' : 'inv.printCount', { count: String(invoices.length) })}
             </p>
           )}
           {entityId && !invoices && !error && <p className="empty">{tr('inv.loading')}</p>}
-          {invoices && invoices.length === 0 && (filter.status || filter.partyId || filter.files
+          {invoices && invoices.length === 0 && (filter.status || filter.partyId || filter.files || ranged
             ? <p className="empty">{tr('inv.noMatch')}</p>
             : (
               <EmptyState icon={kind === 'ar' ? FileOutput : FileInput} title={tr('inv.none')}

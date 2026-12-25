@@ -262,6 +262,29 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
       [T.tenantId, T.entityId, refund, `${T.tenantId}/close/refund.pdf`, author]);
     expect((await step()).trialBalance.manualWithoutFiles.count).toBe(before.manualWithoutFiles.count);
     await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [refund]);
+    // A supplier invoice booked in the period with none of the supplier's paper behind it (no value, so no subledger moves).
+    expect(facts.supplierInvoicesWithoutFiles).toEqual({ count: 0 });
+    const payable = accounts['1200']!;
+    const supplier = (await data.owner.query(
+      `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, 'TB-S', 'Paper supplier', $3) RETURNING id`,
+      [T.tenantId, T.entityId, payable])).rows[0].id;
+    const bill = (await data.owner.query(
+      `INSERT INTO ap_invoice (tenant_id, legal_entity_id, supplier_id, invoice_number, invoice_date, due_date, currency, total_amount, status, idempotency_key, created_by)
+       VALUES ($1, $2, $3, 'TB-BILL-1', $4::date, $4::date, 'USD', 0, 'POSTED', 'tb-bill-1', $5) RETURNING id`,
+      [T.tenantId, T.entityId, supplier, facts.manualWithoutFiles.to, author])).rows[0].id;
+    const draftBill = (await data.owner.query(
+      `INSERT INTO ap_invoice (tenant_id, legal_entity_id, supplier_id, invoice_number, invoice_date, due_date, currency, total_amount, idempotency_key, created_by)
+       VALUES ($1, $2, $3, 'TB-BILL-2', $4::date, $4::date, 'USD', 0, 'tb-bill-2', $5) RETURNING id`,
+      [T.tenantId, T.entityId, supplier, facts.manualWithoutFiles.from, author])).rows[0].id;
+    expect((await step()).trialBalance.supplierInvoicesWithoutFiles).toEqual({ count: 1 });
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'ap_invoice', $3, 'bill.pdf', 10, 'application/pdf', $4, repeat('a', 64), $5)`,
+      [T.tenantId, T.entityId, bill, `${T.tenantId}/close/bill.pdf`, author]);
+    expect((await step()).trialBalance.supplierInvoicesWithoutFiles).toEqual({ count: 0 });
+    await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [bill]);
+    await data.owner.query('DELETE FROM ap_invoice WHERE id = ANY($1)', [[bill, draftBill]]);
+    await data.owner.query('DELETE FROM supplier WHERE id = $1', [supplier]);
     // Those are for the reviewer to judge: the step can be signed off.
     expect((await sign('TRIAL_BALANCE_REVIEW', { status: 'DONE', note: 'Refund to be invoiced in January' })).body.steps[7]).toMatchObject({ status: 'DONE' });
     await sign('TRIAL_BALANCE_REVIEW', { status: 'PENDING' });

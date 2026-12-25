@@ -240,6 +240,8 @@ export type ChecklistStep = {
     unusualCount: number;
     /** Manual journals posted in the period with no attached file, and the period's dates to list them (older APIs leave it out). */
     manualWithoutFiles?: { count: number; from: string; to: string };
+    /** Supplier invoices booked in the period (the dates above) with no attached file. */
+    supplierInvoicesWithoutFiles?: { count: number };
   };
   /** Financial statement preview only: the balance sheet at the period end, the period's profit, accounts not placed yet. */
   statements?: {

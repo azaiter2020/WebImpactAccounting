@@ -9,7 +9,7 @@ import {
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
   cashAccountActivity, getCustomerCredit, heldReason, paymentTerms, termsDueDate,
 } from './ar-ap';
-import { fillInvoicePrices, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
+import { fillInvoicePrices, invoiceFilterFromAddress, invoicesHref, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -119,6 +119,18 @@ describe('invoices', () => {
     expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&status=DRAFT&cursor=cur');
     await listInvoices('tok', 'e1', 'ap', { files: 'without' }, null, fetcher).catch(() => undefined);
     expect(fetcher.mock.calls[3]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&files=without');
+    fetcher.mockResolvedValueOnce(reply(200, { invoices: [], nextCursor: null }));
+    await listInvoices('tok', 'e1', 'ap', { booked: true, from: '2026-01-01', to: '2026-01-31' }, null, fetcher);
+    expect(fetcher.mock.calls[4]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&booked=true&from=2026-01-01&to=2026-01-31');
+  });
+
+  it('writes an invoice filter into the address and reads it back, leaving out what it does not understand', () => {
+    const filter = { files: 'without' as const, booked: true as const, from: '2026-01-01', to: '2026-01-31' };
+    const href = invoicesHref('ap', filter);
+    expect(href).toBe('/ap/invoices?files=without&booked=true&from=2026-01-01&to=2026-01-31');
+    expect(invoiceFilterFromAddress(href.slice('/ap/invoices'.length))).toEqual(filter);
+    expect(invoicesHref('ar', {})).toBe('/ar/invoices');
+    expect(invoiceFilterFromAddress('?files=some&booked=yes&from=1/1/2026&id=abc')).toEqual({});
   });
 });
 

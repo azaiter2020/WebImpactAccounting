@@ -25,12 +25,14 @@ export type TrialBalanceFacts = {
   unusualCount: number;
   /** Manual journals posted in the period with no attached file (evidence to look for), and the period's dates to list them. */
   manualWithoutFiles: { count: number; from: string; to: string };
+  /** Supplier invoices dated in the period and booked (posted or paid) with no attached file: the supplier's own document is missing. */
+  supplierInvoicesWithoutFiles: { count: number };
 };
 
 export async function trialBalanceFacts(
   db: Queryable, entityId: string, periodId: string, endDate: string, startDate: string,
 ): Promise<TrialBalanceFacts> {
-  const [balances, pending, unbacked] = await Promise.all([
+  const [balances, pending, unbacked, supplierUnbacked] = await Promise.all([
     db.query(
       `WITH b AS (
          SELECT a.code, a.name_en, a.name_ar, a.normal_balance, SUM(COALESCE(jl.debit_func, 0) - COALESCE(jl.credit_func, 0)) AS balance
@@ -65,6 +67,12 @@ export async function trialBalanceFacts(
          AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id)`,
       [periodId]
     ),
+    db.query(
+      `SELECT count(*)::int AS count FROM ap_invoice i
+       WHERE i.legal_entity_id = $1 AND i.status <> 'DRAFT' AND i.invoice_date BETWEEN $2::date AND $3::date
+         AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'ap_invoice' AND a.owner_id = i.id)`,
+      [entityId, startDate, endDate]
+    ),
   ]);
   type Row = { code: string | null; name_en: string; name_ar: string; normal_balance: string; balance: string; debits: string; credits: string; balanced: boolean };
   const rows = balances.rows as Row[];
@@ -83,5 +91,6 @@ export async function trialBalanceFacts(
     })),
     unusualCount: unusualRows.length,
     manualWithoutFiles: { count: (unbacked.rows[0] as { count: number }).count, from: startDate, to: endDate },
+    supplierInvoicesWithoutFiles: { count: (supplierUnbacked.rows[0] as { count: number }).count },
   };
 }

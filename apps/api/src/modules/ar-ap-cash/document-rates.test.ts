@@ -254,6 +254,13 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     expect(without.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(false);
     await data.owner.query(`DELETE FROM attachment WHERE owner_id = $1`, [invoiceAt110]);
 
+    // Booked invoices dated in a range (what the close checklist counts): drafts and other dates left out.
+    const booked = await get(`ar-invoices?booked=true&from=${paid.invoiceDate}&to=${paid.invoiceDate}&limit=200`);
+    expect(booked.invoices.length).toBeGreaterThan(0);
+    expect(booked.invoices.every((i: { status: string; invoiceDate: string }) => i.status !== 'DRAFT' && i.invoiceDate === paid.invoiceDate)).toBe(true);
+    expect(booked.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(true);
+    expect((await get('ar-invoices?from=2999-01-01')).invoices).toEqual([]);
+
     // Pages without gaps or repeats.
     const seen: string[] = [];
     let cursor: string | null = null;

@@ -148,7 +148,35 @@ export type Settlement = {
 };
 
 /** files: only invoices with attached files, or only those still without. */
-export type InvoiceFilter = { status?: string | undefined; partyId?: string | undefined; files?: 'with' | 'without' | undefined };
+export type InvoiceFilter = {
+  status?: string | undefined; partyId?: string | undefined; files?: 'with' | 'without' | undefined;
+  /** Booked (posted or paid) invoices dated from/to: what the close checklist counts. */
+  booked?: true | undefined; from?: string | undefined; to?: string | undefined;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The invoices screen showing a filter, for links from other screens (the close checklist). */
+export function invoicesHref(kind: Kind, filter: Pick<InvoiceFilter, 'files' | 'booked' | 'from' | 'to'>): string {
+  const q = new globalThis.URLSearchParams();
+  if (filter.files) q.set('files', filter.files);
+  if (filter.booked) q.set('booked', 'true');
+  if (filter.from) q.set('from', filter.from);
+  if (filter.to) q.set('to', filter.to);
+  return `/${kind}/invoices${q.size ? `?${q}` : ''}`;
+}
+
+/** The filter an invoices address asks for (what invoicesHref wrote); anything not understood is left out. */
+export function invoiceFilterFromAddress(search: string): InvoiceFilter {
+  const p = new globalThis.URLSearchParams(search);
+  const files = p.get('files'); const from = p.get('from'); const to = p.get('to');
+  return {
+    ...(files === 'with' || files === 'without' ? { files } : {}),
+    ...(p.get('booked') === 'true' ? { booked: true as const } : {}),
+    ...(from && DAY.test(from) ? { from } : {}),
+    ...(to && DAY.test(to) ? { to } : {}),
+  };
+}
 
 type Fetch = typeof fetch;
 
@@ -278,6 +306,9 @@ export async function listInvoices(
   if (filter.status) query.set('status', filter.status);
   if (filter.partyId) query.set('partyId', filter.partyId);
   if (filter.files) query.set('files', filter.files);
+  if (filter.booked) query.set('booked', 'true');
+  if (filter.from) query.set('from', filter.from);
+  if (filter.to) query.set('to', filter.to);
   if (cursor) query.set('cursor', cursor);
   return getJson(`${base(entityId)}/${kind}-invoices?${query}`, token, 'Unable to load the invoices', fetcher);
 }

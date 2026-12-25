@@ -22,6 +22,10 @@ const ListQuery = z.object({
   currency: z.string().length(3).toUpperCase().optional(),
   /** Only invoices with attached files, or only those without any (evidence still missing). */
   files: z.enum(['with', 'without']).optional(),
+  /** Booked invoices only (posted, paid or not), and invoice dates from/to: what the close checklist counts. */
+  booked: z.enum(['true']).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().uuid().optional(),
 });
@@ -288,6 +292,9 @@ export async function arApReadRoutes(app: FastifyInstance) {
         if (query.partyId) add(`i.${s.partyColumn} = ?`, query.partyId);
         if (query.currency) add('i.currency = ?', query.currency);
         if (query.open === 'true') where.push(`i.status = 'POSTED' AND i.paid_amount < i.total_amount`);
+        if (query.booked === 'true') where.push(`i.status <> 'DRAFT'`);
+        if (query.from) add('i.invoice_date >= ?::date', query.from);
+        if (query.to) add('i.invoice_date <= ?::date', query.to);
         if (query.files) {
           where.push(`${query.files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment f WHERE f.owner_type = '${s.invoice}' AND f.owner_id = i.id)`);
         }
