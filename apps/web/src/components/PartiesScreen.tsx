@@ -43,6 +43,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [showInactive, setShowInactive] = useState(false);
+  const [heldOnly, setHeldOnly] = useState(false);
   const [query, setQuery] = useState('');
   /** The party being edited (null: a new one), or no form open. */
   const [editing, setEditing] = useState<{ record: PartyRecord | null; form: PartyForm } | null>(null);
@@ -156,7 +157,8 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
 
   const missing = partiesWithoutAccount(records);
   const needle = query.trim().toLowerCase();
-  const shown = records.filter((r) => (showInactive || r.is_active)
+  const anyHeld = records.some((r) => holdOf(r, kind).held);
+  const shown = records.filter((r) => (showInactive || r.is_active) && (!heldOnly || holdOf(r, kind).held)
     && (!needle || [r.code, r.name, r.email ?? ''].some((v) => v.toLowerCase().includes(needle))));
   const accountName = (id: string | null) => {
     const account = accounts.find((a) => a.id === id);
@@ -322,6 +324,11 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               <label className="check-label">
                 <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {t('party.showInactive')}
               </label>
+              {(anyHeld || heldOnly) && (
+                <label className="check-label">
+                  <input type="checkbox" checked={heldOnly} onChange={(e) => setHeldOnly(e.target.checked)} /> {t(`hold.${kind}.only`)}
+                </label>
+              )}
               <div className="search-input">
                 <Search size={16} aria-hidden="true" />
                 <input type="search" placeholder={t('party.searchPlaceholder')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t(`party.${kind}.search`)} />
@@ -334,6 +341,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                 t('party.printAsOf', { date: localToday(new Date()) }),
                 query.trim() ? `${t('party.printSearch')}: ${query.trim()}` : null,
                 t(showInactive ? 'party.printWithInactive' : 'party.printActiveOnly'),
+                heldOnly ? t(`hold.${kind}.only`) : null,
               ].filter(Boolean).join(' · ')}
             </p>
           )}
