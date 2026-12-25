@@ -1,6 +1,7 @@
 'use client';
 
-import { CalendarRange, Plus } from 'lucide-react';
+import { CalendarRange, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
@@ -17,6 +18,7 @@ import {
   scheduleRequest, scheduleStep, updateSchedule,
   type Kind, type Schedule, type ScheduleDetail, type ScheduleForm, type ScheduleProblem, type ScheduleStatus,
 } from '../../../lib/amortization';
+import { amortizationPrintHref } from '../../../lib/amortization-print';
 import { listAccounts, type Account } from '../../../lib/fx-revaluation';
 import type { MessageKey } from '../../../lib/i18n';
 import { localToday } from '../../../lib/periods';
@@ -216,6 +218,7 @@ export default function PrepaymentsPage() {
                   <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('amz.cancel')}</button>
                 </span>
               )}
+              <Link className="button secondary" href={amortizationPrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {t('amzprint.link')}</Link>
               <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('amz.close')}</button>
             </div>
             {selected.status === 'DRAFT' && !actions.includes('approve') && may.approve && <p className="muted">{t('amz.notYours')}</p>}
