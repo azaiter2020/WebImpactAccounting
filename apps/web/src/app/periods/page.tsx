@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { CalendarCheck, CalendarClock, CalendarRange, FileClock } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CalendarRange, FileClock, Printer } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
 import { useLocale } from '../../components/LocaleProvider';
@@ -177,8 +177,14 @@ export default function PeriodsPage() {
     <div className="shell">
       <Sidebar active="periods" />
       <main className="main">
-        <PageHeader screen="periods" title="Accounting periods"
-          actions={<a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> {t('per.fiscalYears')}</a>} />
+        <PageHeader screen="periods" title="Accounting periods" actionsClassName="no-print"
+          actions={<>
+            <button type="button" className="button secondary" disabled={all.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
+            <a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> {t('per.fiscalYears')}</a>
+          </>} />
+        {all.length > 0 && <p className="print-only muted">{t('per.printAsOf', { date: today })}</p>}
         <section className="kpi-row kpi-3" aria-label={t('per.figures')}>
           <StatTile label={t('per.kpi.open')} icon={<CalendarCheck size={16} />} value={String(open.length)}
             foot={<span className="muted">{t('per.kpi.openFoot')}</span>} />
@@ -201,7 +207,7 @@ export default function PeriodsPage() {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>{t('per.col.period')}</th><th>{t('per.col.dates')}</th><th>{t('per.col.state')}</th><th>{t('per.col.unposted')}</th><th aria-label={t('per.col.actions')} /></tr>
+                  <tr><th>{t('per.col.period')}</th><th>{t('per.col.dates')}</th><th>{t('per.col.state')}</th><th>{t('per.col.unposted')}</th><th className="no-print" aria-label={t('per.col.actions')} /></tr>
                 </thead>
                 <tbody>
                   {yearPeriods.map((period) => {
@@ -225,7 +231,7 @@ export default function PeriodsPage() {
                             )}
                           </td>
                           <td>{describePending(period.pendingJournals, locale) || <span className="muted">{t('per.noneUnposted')}</span>}</td>
-                          <td className="row-actions">
+                          <td className="row-actions no-print">
                             {period.state !== 'FUTURE' && (
                               <button type="button" className="button secondary"
                                 aria-expanded={waiting?.kind === 'checklist'}
@@ -243,7 +249,7 @@ export default function PeriodsPage() {
                           </td>
                         </tr>
                         {waiting?.kind === 'confirm-close' && (
-                          <tr className="inline-row">
+                          <tr className="inline-row no-print">
                             <td colSpan={5}>
                               <div className="inline-form">
                                 <span>
@@ -258,7 +264,7 @@ export default function PeriodsPage() {
                           </tr>
                         )}
                         {waiting?.kind === 'confirm-lock' && (
-                          <tr className="inline-row">
+                          <tr className="inline-row no-print">
                             <td colSpan={5}>
                               <LockConfirmation period={period} blocker={lockBlocker(period, all, requests.has(period.id), locale)}
                                 busy={busy === period.id} onLock={() => void run(period, 'lock')} onCancel={() => setPending(null)} />
@@ -266,12 +272,12 @@ export default function PeriodsPage() {
                           </tr>
                         )}
                         {waiting?.kind === 'checklist' && (
-                          <tr className="inline-row">
+                          <tr className="inline-row no-print">
                             <td colSpan={5}><ChecklistPanel token={token} periodId={period.id} /></td>
                           </tr>
                         )}
                         {waiting?.kind === 'reopen' && REOPEN_RULES[period.state] && (
-                          <tr className="inline-row">
+                          <tr className="inline-row no-print">
                             <td colSpan={5}>
                               <form className="inline-form" onSubmit={(event) => void reopen(period, event)}>
                                 <span className="muted full-line">
@@ -296,7 +302,7 @@ export default function PeriodsPage() {
                           </tr>
                         )}
                         {waiting?.kind === 'reopen-request' && requests.get(period.id) && (
-                          <tr className="inline-row">
+                          <tr className="inline-row no-print">
                             <td colSpan={5}>
                               <ReopenRequestPanel token={token} request={requests.get(period.id)!} onChange={(r) => void decided(period, r)} />
                             </td>
