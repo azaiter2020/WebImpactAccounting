@@ -1,6 +1,7 @@
 'use client';
 
-import { CircleDollarSign, Download, Plus } from 'lucide-react';
+import { CircleDollarSign, Download, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount, isZeroAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
@@ -9,6 +10,7 @@ import {
   dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
   type Budget, type BudgetByPeriod, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual, type PeriodCell, type PeriodMeasure,
 } from '../lib/budgets';
+import { budgetReportHref } from '../lib/budget-print';
 import { getFiscalYear, listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
 import type { Period } from '../lib/periods';
 import { accountName, type Account } from '../lib/fx-revaluation';
@@ -174,6 +176,9 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
                 </>
               )}
               <button type="button" className="button secondary" disabled={view === 'byPeriod' ? !periodic : !comparison} onClick={exportComparison}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+              {view === 'toDate' && comparison && (
+                <Link className="button secondary" href={budgetReportHref(selected.id, comparison.asOfDate)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>
+              )}
             </div>
           </div>
           {comparisonError && <p className="error" role="alert">{comparisonError === FAILED ? t('bud.loadFailed') : comparisonError}</p>}

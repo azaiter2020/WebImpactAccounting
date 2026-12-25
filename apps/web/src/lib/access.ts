@@ -99,6 +99,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/phase4/asset-count': ['assets.asset.read'],
   '/phase4/asset-card': ['assets.asset.read'],
   '/phase4/project-statement': ['projects.project.read'],
+  '/phase4/budget-report': ['budget.read'],
   '/inventory': ['inventory.item.read'],
   '/inventory/stock-count': ['inventory.item.read'],
   '/inventory/movement': ['inventory.item.read'],
