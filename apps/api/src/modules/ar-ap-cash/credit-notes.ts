@@ -40,6 +40,7 @@ import { functionalAmount } from '../accounting/journal-currency.js';
 import { invoiceFunctional } from './document-fx.js';
 import { settledSql } from './applications.js';
 import { takeSeriesNumber } from './document-series.js';
+import { dropAttachments } from '../attachments/routes.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 import { creditedReturns, goodsReturnProblem, lockReturns, returnCreditPosting } from './goods-receipt-matching.js';
 
@@ -476,13 +477,19 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       });
     });
 
-    // Delete a draft (the audit trail keeps it).
+    // Delete a draft (the audit trail keeps it), and its attached files with it.
     fastify.delete(`/entities/:entityId/${s.path}/:id`, { preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, id } = parseRequest(Params, request.params, 'params');
-      const removed = await fastify.pg.query(
-        `DELETE FROM ${s.table} WHERE id = $1 AND legal_entity_id = $2 AND status = 'DRAFT' RETURNING id`, [id, entityId]
-      );
-      if (removed.rowCount === 1) return reply.code(204).send();
+      const removeFiles = await fastify.pg.transaction(async (client) => {
+        const removed = await client.query(
+          `DELETE FROM ${s.table} WHERE id = $1 AND legal_entity_id = $2 AND status = 'DRAFT' RETURNING id`, [id, entityId]
+        );
+        return removed.rowCount === 1 ? dropAttachments(client, s.table, id) : null;
+      });
+      if (removeFiles) {
+        await removeFiles();
+        return reply.code(204).send();
+      }
       const found = (await fastify.pg.query(`SELECT credit_number FROM ${s.table} WHERE id = $1 AND legal_entity_id = $2`, [id, entityId])).rows[0];
       if (!found) return reply.code(404).send(refusal('credit_note_not_found', 'Credit note not found'));
       return reply.code(409).send(refusal('credit_note_posted', `Credit note ${found.credit_number} is posted: only a draft can be deleted`, { credit: found.credit_number }));

@@ -1,6 +1,9 @@
 'use client';
 
-import { Ban, Plus, Printer, Trash2 } from 'lucide-react';
+import { Ban, Paperclip, Plus, Printer, Trash2 } from 'lucide-react';
+import { AttachmentsPanel } from './AttachmentsPanel';
+import { useSession } from './SessionProvider';
+import { can } from '../lib/access';
 import { WriteOffForm } from './WriteOffForm';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
@@ -47,6 +50,10 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
 }) {
   const { locale, t } = useLocale();
   const [notes, setNotes] = useState<CreditNote[] | null>(null);
+  const { access } = useSession();
+  /** The credit note whose attached files are shown. */
+  const [filesOf, setFilesOf] = useState<string | null>(null);
+  const filesNote = notes?.find((n) => n.id === filesOf) ?? null;
   const [form, setForm] = useState<CreditNoteForm | null>(null);
   const [formKey, setFormKey] = useState(newKey);
   const [submitted, setSubmitted] = useState(false);
@@ -177,6 +184,10 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                   </td>
                   <td className="nowrap">
                     <Link className="button secondary small" href={creditNotePrintHref(n.id, kind)}><Printer size={14} aria-hidden="true" /> {t('print.open')}</Link>
+                    {can(access, 'readAttachments') && (
+                      <button className="button secondary small" type="button" aria-pressed={filesOf === n.id} onClick={() => setFilesOf(filesOf === n.id ? null : n.id)}
+                        aria-label={t('cn.files', { number: n.creditNumber })} title={t('cn.files', { number: n.creditNumber })}><Paperclip size={14} aria-hidden="true" /></button>
+                    )}
                     {canPost && n.status === 'DRAFT' && (canPostCreditNote(n, userId)
                       ? <button className="button small" type="button" disabled={busy} onClick={() => void act(n, 'post')}>{t('cn.post')}</button>
                       : <span className="muted"> {t('cn.ownWork')}</span>)}
@@ -189,6 +200,13 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {filesNote && (
+        <div className="credit-note-files">
+          <p className="muted">{t('cn.files', { number: filesNote.creditNumber })}</p>
+          <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_credit_note' : 'ap_credit_note'} ownerId={filesNote.id} status={filesNote.status}
+            canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
         </div>
       )}
 

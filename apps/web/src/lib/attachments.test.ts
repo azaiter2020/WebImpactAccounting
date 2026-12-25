@@ -21,6 +21,8 @@ describe('attachments', () => {
     expect(attachmentsRemovable('sales_quotation', 'SENT')).toBe(false);
     expect(attachmentsRemovable('purchase_requisition', 'REJECTED')).toBe(true);
     expect(attachmentsRemovable('purchase_requisition', 'APPROVED')).toBe(false);
+    expect(attachmentsRemovable('ap_credit_note', 'DRAFT')).toBe(true);
+    expect(attachmentsRemovable('ar_credit_note', 'POSTED')).toBe(false);
   });
 
   it('checks a file before sending it', () => {

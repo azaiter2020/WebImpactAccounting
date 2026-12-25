@@ -28,6 +28,7 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
   let data: TestData;
   let T: TestTenant;
   let preparer: string;
+  let preparerId: string;
   let approver: string;
   const acc: Record<string, string> = {};
   let customerId: string;
@@ -76,6 +77,7 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
     await data.currencies(T, 'EUR');
     const p = await data.user('cn-preparer', { tenant: T, role: 'tenant_admin' });
     const a = await data.user('cn-approver', { tenant: T, role: 'tenant_admin' });
+    preparerId = p.id;
     preparer = (await login(app, p.email)).accessToken;
     approver = (await login(app, a.email)).accessToken;
 
@@ -220,8 +222,13 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
     expect(statement.body.entries).toEqual([expect.objectContaining({ type: 'CREDIT_NOTE', reference: 'Goods returned', paid: '22.0000', balance: '88.0000' })]);
     expect(statement.body.ageing.total).toBe('88.0000');
 
-    // A draft can be deleted; a posted one cannot.
+    // A draft can be deleted, and its attached files go with it; a posted one cannot.
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'ar_credit_note', $3, 'return.pdf', 10, 'application/pdf', $4, repeat('a', 64), $5)`,
+      [T.tenantId, T.entityId, pending.body.id, `${T.tenantId}/credit-note-test/return.pdf`, preparerId]);
     expect((await call(app, 'DELETE', `/entities/${T.entityId}/ar-credit-notes/${pending.body.id}`, { token: preparer })).status).toBe(204);
+    expect((await data.owner.query('SELECT 1 FROM attachment WHERE owner_id = $1', [pending.body.id])).rowCount).toBe(0);
     const postedId = (await data.owner.query(`SELECT id FROM ar_credit_note WHERE legal_entity_id = $1 AND status = 'POSTED' LIMIT 1`, [T.entityId])).rows[0].id;
     const refused = await call(app, 'DELETE', `/entities/${T.entityId}/ar-credit-notes/${postedId}`, { token: preparer });
     expect(refused.status).toBe(409);

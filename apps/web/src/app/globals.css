@@ -1258,3 +1258,5 @@ td .link-button { margin-top: 0; font-size: inherit; }
 /* A party's hold (customer sales hold, supplier payment hold), under its form. */
 .party-hold { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .party-hold h3 { margin: 0 0 4px; font-size: 14px; }
+.credit-note-files { margin-top: 12px; }
+.credit-note-files > p { margin: 0 0 6px; }
