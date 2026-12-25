@@ -22,11 +22,12 @@ export default function PrintJournalRegisterPage() {
 
   useEffect(() => {
     const p = new globalThis.URLSearchParams(globalThis.location.search);
-    const from = p.get('from'); const to = p.get('to'); const status = p.get('status');
+    const from = p.get('from'); const to = p.get('to'); const status = p.get('status'); const files = p.get('files');
     setFilter({
       ...(from && DAY.test(from) ? { from } : {}),
       ...(to && DAY.test(to) ? { to } : {}),
       ...(status && (JOURNAL_STATUSES as readonly string[]).includes(status) ? { status } : {}),
+      ...(files === 'with' || files === 'without' ? { files } : {}),
     });
   }, []);
 
@@ -76,6 +77,7 @@ export default function PrintJournalRegisterPage() {
                   </>
                 ) : t('jregprint.allDates')}
                 {doc.status && <> · {doc.status}</>}
+                {doc.files && <> · {doc.files}</>}
               </div>
             </div>
           </header>

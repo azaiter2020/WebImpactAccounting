@@ -33,6 +33,8 @@ export async function collectJournals(
 export type RegisterRow = { key: string; date: string; number: string; source: string; description: string; status: string; currency: string; total: string; by: string };
 export type JournalRegisterDocument = {
   from: string; to: string; status: string; currency: string;
+  /** The files filter, in words ('' when none). */
+  files: string;
   company: { name: string; details: string[] };
   rows: RegisterRow[]; count: number; total: string;
   signatures: [MessageKey, MessageKey];
@@ -48,6 +50,7 @@ export function journalRegisterDocument(
   const total = sorted.reduce((sum, j) => sum + scaledAmount(j.totalDebitFunc), BigInt(0));
   return {
     from: filter.from ?? '', to: filter.to ?? '', status: filter.status ? describeStatus(filter.status, locale) : '', currency: currency.trim(),
+    files: filter.files ? T(filter.files === 'with' ? 'jr.filesWith' : 'jr.filesWithout') : '',
     company: {
       name: company.legalName || company.name,
       details: [present(company.taxId) ? T('print.taxId', { value: company.taxId }) : null,
@@ -67,5 +70,6 @@ export const journalRegisterHref = (filter: JournalFilter) => {
   if (filter.from) q.set('from', filter.from);
   if (filter.to) q.set('to', filter.to);
   if (filter.status) q.set('status', filter.status);
+  if (filter.files) q.set('files', filter.files);
   return `/journals/register${q.size ? `?${q.toString()}` : ''}`;
 };

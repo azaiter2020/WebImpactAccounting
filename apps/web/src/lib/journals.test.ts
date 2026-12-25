@@ -37,6 +37,9 @@ describe('API calls', () => {
     const fetcher = vi.fn().mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
     await listJournals('tok', 'e1', { status: 'POSTED', from: '2026-12-01', to: undefined }, 'c1', fetcher);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/journals?limit=50&status=POSTED&accountingDateFrom=2026-12-01&cursor=c1');
+    fetcher.mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
+    await listJournals('tok', 'e1', { files: 'without' }, null, fetcher);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/journals?limit=50&files=without');
   });
 
   it('reads, creates and edits journals', async () => {

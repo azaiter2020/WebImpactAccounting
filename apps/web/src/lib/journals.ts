@@ -53,6 +53,8 @@ export type JournalSummary = {
   submittedAt?: string | null;
   lastEditedBy?: string | null;
   version?: number;
+  /** How many files are attached to it (older APIs leave it out). */
+  fileCount?: number;
 };
 
 export type JournalLine = {
@@ -121,7 +123,8 @@ export type Journal = {
   lines: JournalLine[];
 };
 
-export type JournalFilter = { status?: string | undefined; from?: string | undefined; to?: string | undefined };
+/** files: only journals with attached files, or only those still without. */
+export type JournalFilter = { status?: string | undefined; from?: string | undefined; to?: string | undefined; files?: 'with' | 'without' | undefined };
 export type JournalPage = { journals: JournalSummary[]; nextCursor: string | null };
 
 /** The workflow steps; edit and reverse have their own calls. */
@@ -166,6 +169,7 @@ export async function listJournals(
   if (filter.status) query.set('status', filter.status);
   if (filter.from) query.set('accountingDateFrom', filter.from);
   if (filter.to) query.set('accountingDateTo', filter.to);
+  if (filter.files) query.set('files', filter.files);
   if (cursor) query.set('cursor', cursor);
   const response = await fetcher(`${entityBase(entityId)}/journals?${query}`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the journals');

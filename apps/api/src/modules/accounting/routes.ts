@@ -62,6 +62,8 @@ const JournalQuerySchema = z.object({
   accountingDateFrom: dateSchema.optional(),
   accountingDateTo: dateSchema.optional(),
   accountId: z.string().uuid().optional(),
+  /** Only journals with attached files, or only those without any (evidence still missing). */
+  files: z.enum(['with', 'without']).optional(),
 });
 
 const ReverseJournalSchema = z.object({
@@ -700,6 +702,8 @@ export async function accountingRoutes(app: FastifyInstance) {
             submittedAt: z.string().nullable(),
             lastEditedBy: z.guid().nullable(),
             version: z.number().int(),
+            /** How many files are attached to it (its evidence). */
+            fileCount: z.number().int(),
           })),
           nextCursor: z.string().uuid().nullable(),
         }),
@@ -710,7 +714,7 @@ export async function accountingRoutes(app: FastifyInstance) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.read')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId } = request.query;
+    const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId, files } = request.query;
 
     // Totals are of all the journal's lines, also when filtering by account.
     let query = `
@@ -718,7 +722,8 @@ export async function accountingRoutes(app: FastifyInstance) {
              jh.description, jh.transaction_currency, jh.exchange_rate,
              COALESCE(SUM(jl.debit_func), 0) as total_debit_func,
              COALESCE(SUM(jl.credit_func), 0) as total_credit_func,
-             jh.created_at, jh.created_by, cu.email AS created_by_email, jh.submitted_by, jh.submitted_at, jh.last_edited_by, jh.version
+             jh.created_at, jh.created_by, cu.email AS created_by_email, jh.submitted_by, jh.submitted_at, jh.last_edited_by, jh.version,
+             (SELECT COUNT(*)::int FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id) AS file_count
       FROM journal_header jh
       LEFT JOIN journal_line jl ON jh.id = jl.journal_id
       LEFT JOIN "user" cu ON cu.id = jh.created_by
@@ -741,6 +746,9 @@ export async function accountingRoutes(app: FastifyInstance) {
     if (accountId) {
       params.push(accountId);
       query += ` AND EXISTS (SELECT 1 FROM journal_line f WHERE f.journal_id = jh.id AND f.account_id = $${params.length})`;
+    }
+    if (files) {
+      query += ` AND ${files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id)`;
     }
     // Newest first: by accounting date, then number. The cursor is the last journal's id;
     // the next page starts after its (date, number, id).
@@ -777,6 +785,7 @@ export async function accountingRoutes(app: FastifyInstance) {
         submittedAt: j.submitted_at ?? null,
         lastEditedBy: j.last_edited_by ?? null,
         version: j.version,
+        fileCount: j.file_count ?? 0,
       })),
       nextCursor,
     });

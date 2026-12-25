@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Printer, Upload } from 'lucide-react';
+import { Paperclip, Plus, Printer, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
@@ -323,7 +323,14 @@ export default function JournalsPage() {
                 <tbody>
                   {journals.map((j) => (
                     <tr key={j.id} className={selected?.id === j.id ? 'selected' : undefined}>
-                      <td><button className="link" type="button" onClick={() => void open(j.id)}>{j.journalNumber}</button></td>
+                      <td>
+                        <button className="link" type="button" onClick={() => void open(j.id)}>{j.journalNumber}</button>
+                        {(j.fileCount ?? 0) > 0 && (
+                          <span className="file-count" title={t('jr.fileCount', { count: String(j.fileCount) })} aria-label={t('jr.fileCount', { count: String(j.fileCount) })}>
+                            <Paperclip size={13} aria-hidden="true" />{j.fileCount}
+                          </span>
+                        )}
+                      </td>
                       <td>{j.accountingDate.slice(0, 10)}</td>
                       <td>{j.description}</td>
                       <td>{describeSource(j.source, locale)}</td>
@@ -360,8 +367,14 @@ function FilterForm({ filter, locale, t, onChange }: { filter: JournalFilter; lo
       <input id="jf-from" type="date" value={draft.from ?? ''} onChange={(e) => setDraft({ ...draft, from: e.target.value || undefined })} />
       <label htmlFor="jf-to">{t('jr.to')}</label>
       <input id="jf-to" type="date" value={draft.to ?? ''} onChange={(e) => setDraft({ ...draft, to: e.target.value || undefined })} />
+      <label htmlFor="jf-files">{t('jr.files')}</label>
+      <select id="jf-files" value={draft.files ?? ''} onChange={(e) => setDraft({ ...draft, files: (e.target.value || undefined) as JournalFilter['files'] })}>
+        <option value="">{t('jr.any')}</option>
+        <option value="with">{t('jr.filesWith')}</option>
+        <option value="without">{t('jr.filesWithout')}</option>
+      </select>
       <button className="button secondary" type="submit">{t('jr.filter')}</button>
-      {(filter.status || filter.from || filter.to) && (
+      {(filter.status || filter.from || filter.to || filter.files) && (
         <button className="button secondary" type="button" onClick={() => { setDraft({}); onChange({}); }}>{t('jr.clear')}</button>
       )}
       <Link className="button secondary" href={journalRegisterHref(filter)}><Printer size={16} aria-hidden="true" /> {t('jregprint.link')}</Link>

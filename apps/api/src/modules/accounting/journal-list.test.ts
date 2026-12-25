@@ -84,6 +84,21 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/journals', () => {
     expect(res.body.journals[0]).toMatchObject({ totalDebitFunc: "40.0000", totalCreditFunc: "40.0000" });
   });
 
+  it("counts each journal's attached files, and lists those with or without", async () => {
+    const all = (await call(app, 'GET', `/entities/${T.entityId}/journals?limit=100`, { token })).body.journals as Array<{ id: string; fileCount: number }>;
+    expect(all.every((j) => j.fileCount === 0)).toBe(true);
+    const backed = all[0]!.id;
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'journal', $3, 'advice.pdf', 10, 'application/pdf', $4, repeat('e', 64), $5)`,
+      [T.tenantId, T.entityId, backed, `${T.tenantId}/jlist/advice.pdf`, preparer.id]);
+    const withFiles = (await call(app, 'GET', `/entities/${T.entityId}/journals?files=with`, { token })).body.journals;
+    expect(withFiles.map((j: { id: string; fileCount: number }) => [j.id, j.fileCount])).toEqual([[backed, 1]]);
+    const without = (await call(app, 'GET', `/entities/${T.entityId}/journals?files=without&limit=100`, { token })).body.journals;
+    expect(without.map((j: { id: string }) => j.id)).toEqual(all.slice(1).map((j) => j.id));
+    await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [backed]);
+  });
+
   it('gives the source in the detail', async () => {
     const list = await call(app, 'GET', `/entities/${T.entityId}/journals?limit=1`, { token });
     const detail = await call(app, 'GET', `/journals/${list.body.journals[0].id}`, { token });
