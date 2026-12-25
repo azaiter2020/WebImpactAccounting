@@ -1,6 +1,6 @@
 'use client';
 
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { can, canOpen } from '../lib/access';
@@ -14,6 +14,7 @@ import {
 import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
 import { transferPrintHref } from '../lib/transfer-print';
+import { chequeRegisterHref } from '../lib/cheque-register-print';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { useSeries } from './useSeries';
@@ -114,10 +115,15 @@ export function ChequesPanel() {
     <section className="panel" aria-labelledby="chq-title">
       <div className="panel-head">
         <h2 id="chq-title">{t('chq.title')}</h2>
+        <div className="inline-form">
         <button className="button secondary" type="button" disabled={!shown || shown.cheques.length === 0}
           onClick={() => shown && saveText(`cheques-${shown.kind}-${shown.from}-${shown.to}.csv`, chequesCsv(shown, headings, locale === 'ar'))}>
           <Download size={16} aria-hidden="true" /> {t('chq.csv')}
         </button>
+        {shown && shown.cheques.length > 0 && (
+          <Link className="button secondary" href={chequeRegisterHref(shown.kind, shown.from, shown.to, outstandingOnly)}><Printer size={16} aria-hidden="true" /> {t('chqprint.print')}</Link>
+        )}
+        </div>
       </div>
       <p className="muted">{t('chq.intro')}</p>
       {sides.length > 1 && (
