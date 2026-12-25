@@ -23,6 +23,8 @@ const AuditQuerySchema = z.object({
   correlationId: z.guid().optional(),
   /** Row changes by kind (insert, update, delete) or sign-in and security events (auth). */
   actionKind: z.enum(['insert', 'update', 'delete', 'auth']).optional(),
+  /** With subjectId: also the files attached to or removed from that record (their own events name it as owner). */
+  withFiles: z.enum(['true']).optional(),
 });
 
 const AuditSummarySchema = z.object({
@@ -43,6 +45,8 @@ const AuditSummarySchema = z.object({
   /** The person who acted, when they are a member of this tenant. */
   actorEmail: z.string().nullable(),
   actorName: z.string().nullable(),
+  /** A file's event: the file's name. */
+  fileName: z.string().nullable().optional(),
 });
 
 const AuditDetailSchema = AuditSummarySchema.extend({
@@ -66,6 +70,7 @@ type EventRow = {
   result: string; error_code: string | null; actor_email?: string | null; actor_profile?: { firstName?: string; lastName?: string } | null;
   actor_user_agent: string | null; before_state: Record<string, unknown> | null; after_state: Record<string, unknown> | null;
   metadata: Record<string, unknown> | null; previous_hash: Buffer | null; row_hash: Buffer | null;
+  file_name?: string | null;
 };
 
 function toSummary(e: EventRow) {
@@ -86,6 +91,7 @@ function toSummary(e: EventRow) {
     errorCode: e.error_code,
     actorEmail: e.actor_email ?? null,
     actorName: [e.actor_profile?.firstName, e.actor_profile?.lastName].filter(Boolean).join(' ') || null,
+    ...(e.file_name ? { fileName: e.file_name } : {}),
   };
 }
 
@@ -138,8 +144,17 @@ export async function auditRoutes(app: FastifyInstance) {
 
     if (q.actorId) add('actor_id = ?', q.actorId);
     if (q.action) add('action = ?', q.action);
-    if (q.subjectType) add('subject_type = ?', q.subjectType);
-    if (q.subjectId) add('subject_id = ?', q.subjectId);
+    if (q.withFiles && q.subjectId) {
+      // The record's own events, and those of files whose owner it is.
+      params.push(q.subjectId);
+      const id = `$${params.length}`;
+      let own = `subject_id = ${id}`;
+      if (q.subjectType) { params.push(q.subjectType); own += ` AND subject_type = $${params.length}`; }
+      where += ` AND ((${own}) OR (subject_type = 'attachment' AND COALESCE(after_state, before_state)->>'owner_id' = ${id}::text))`;
+    } else {
+      if (q.subjectType) add('subject_type = ?', q.subjectType);
+      if (q.subjectId) add('subject_id = ?', q.subjectId);
+    }
     if (q.result) add('result = ?', q.result);
     if (q.fromDate) add('timestamp >= ?', q.fromDate);
     if (q.toDate) add('timestamp <= ?', q.toDate);
@@ -152,7 +167,8 @@ export async function auditRoutes(app: FastifyInstance) {
     const result = await fastify.pg.query(
       `SELECT e.id, e.seq, e.timestamp, e.correlation_id, e.actor_type, e.actor_id, host(e.actor_ip) AS actor_ip,
               e.action, e.subject_type, e.subject_id, e.tenant_id, e.legal_entity_id, e.result, e.error_code,
-              u.email AS actor_email, u.profile AS actor_profile
+              u.email AS actor_email, u.profile AS actor_profile,
+              CASE WHEN e.subject_type = 'attachment' THEN COALESCE(e.after_state, e.before_state)->>'file_name' END AS file_name
        FROM (SELECT * FROM audit_event WHERE ${where} ORDER BY seq DESC LIMIT $${params.length}) e
        ${ACTOR_JOIN}
        ORDER BY e.seq DESC`,

@@ -92,6 +92,16 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     expect(res.headers['cache-control']).toBe('private, no-store');
   });
 
+  it("shows a record's history with the files attached to it and removed from it", async () => {
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const created = await upload(admin, T.entityId, 'journal', journal, 'history-advice.pdf', PDF);
+    expect((await call(app, 'DELETE', `/entities/${T.entityId}/attachments/${created.body.id}`, { token: admin })).status).toBe(204);
+    const history = async (query: string) => (await call(app, 'GET', `/audit?subjectId=${journal}${query}`, { token: auditor })).body.events as Array<{ action: string; fileName?: string }>;
+    const files = (await history('&withFiles=true')).filter((e) => e.action.startsWith('attachment.'));
+    expect(files.map((e) => [e.action, e.fileName])).toEqual([['attachment.delete', 'history-advice.pdf'], ['attachment.insert', 'history-advice.pdf']]);
+    expect((await history('')).some((e) => e.action.startsWith('attachment.'))).toBe(false);
+  });
+
   it('decides the type from the name and the content, not the declared type', async () => {
     const journal = await data.journal(T, adminId, 'DRAFT');
     const png = await upload(admin, T.entityId, 'journal', journal, 'scan.png', PNG, 'text/html');

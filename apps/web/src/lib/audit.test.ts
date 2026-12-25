@@ -31,6 +31,10 @@ describe('audit trail', () => {
     expect(actionKind('journal.approve')).toBe('other');
     expect(actionText({ action: 'account.insert', subjectType: 'account' }, en)).toBe('Added: Account');
     expect(actionText({ action: 'journal_header.update', subjectType: 'journal_header' }, ar)).toBe('تعديل: قيد');
+    expect(actionText({ action: 'attachment.insert', subjectType: 'attachment', fileName: 'bill.pdf' }, en)).toBe('File attached: bill.pdf');
+    expect(actionText({ action: 'attachment.delete', subjectType: 'attachment', fileName: 'bill.pdf' }, ar)).toBe('أُزيل ملف: bill.pdf');
+    expect(auditQuery({ subjectType: 'journal_header', subjectId: 'j1', withFiles: true })).toContain('subjectId=j1&withFiles=true');
+    expect(auditQuery({ withFiles: true })).not.toContain('withFiles');
     expect(actionText({ action: 'auth.login', subjectType: 'user' }, en)).toBe('Signed in');
     expect(actionText({ action: 'auth.something_new', subjectType: 'user' }, en)).toBe('auth.something_new');
     expect(actionText({ action: 'gadget.frobnicate', subjectType: 'gadget_part' }, en)).toBe('frobnicate: gadget part');

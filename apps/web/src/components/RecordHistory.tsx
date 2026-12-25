@@ -32,7 +32,7 @@ export function RecordHistory({ token, subjectType, subjectId, canRead }: {
   useEffect(() => {
     if (!shown || !token || events !== null) return;
     let live = true;
-    listAuditEvents(token, { subjectType, subjectId }).then(
+    listAuditEvents(token, { subjectType, subjectId, withFiles: true }).then(
       (page) => { if (live) setEvents(page.events); },
       (e) => { if (live) setError(errorText(e, t, t('aud.err.load'))); },
     );

@@ -28,6 +28,8 @@ export interface AuditEvent {
   errorCode: string | null;
   actorEmail: string | null;
   actorName: string | null;
+  /** A file's event: the file's name. */
+  fileName?: string | null;
 }
 
 export interface AuditDetail extends AuditEvent {
@@ -49,6 +51,8 @@ export interface AuditFilters {
   actorId?: string;
   /** One record: its id (with subjectType). */
   subjectId?: string;
+  /** With subjectId: also the files attached to the record and removed from it. */
+  withFiles?: boolean;
 }
 
 function headers(token: string): Record<string, string> {
@@ -83,6 +87,7 @@ export function auditQuery(filters: AuditFilters, cursor: string | null = null, 
   if (filters.result) params.set('result', filters.result);
   if (filters.actorId) params.set('actorId', filters.actorId);
   if (filters.subjectId) params.set('subjectId', filters.subjectId);
+  if (filters.subjectId && filters.withFiles) params.set('withFiles', 'true');
   const from = filters.from ? dayStart(filters.from) : null;
   const to = filters.to ? dayEnd(filters.to) : null;
   if (from) params.set('fromDate', from);
@@ -120,8 +125,11 @@ export function subjectLabel(subjectType: string, t: Translate): string {
 }
 
 /** What happened, in the user's language: "Added: Account", "Signed in", "Approve: Journal". */
-export function actionText(event: Pick<AuditEvent, 'action' | 'subjectType'>, t: Translate): string {
+export function actionText(event: Pick<AuditEvent, 'action' | 'subjectType' | 'fileName'>, t: Translate): string {
   const kind = actionKind(event.action);
+  if (event.subjectType === 'attachment' && event.fileName && (kind === 'insert' || kind === 'delete')) {
+    return t(kind === 'insert' ? 'aud.file.added' : 'aud.file.removed', { name: event.fileName });
+  }
   if (kind === 'auth') {
     const key = `aud.auth.${event.action.slice(5)}`;
     return hasMessage(key) ? t(key as MessageKey) : event.action;
