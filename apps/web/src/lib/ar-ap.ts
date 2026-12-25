@@ -759,6 +759,28 @@ export function partyNamedIn(parties: readonly Party[], text: string): Party | n
 }
 
 /** Spreads the amount over the open invoices, oldest due first. */
+/**
+ * The open invoices a bank line points to, and the amount set against each:
+ * those whose number (or, for a supplier's, their own reference) the line's
+ * words hold, oldest due first; failing that, the only open invoice of exactly
+ * the amount. Null when neither, or when the amount is not a number.
+ */
+export function invoicesNamedIn(open: readonly Invoice[], text: string, amountText: string):
+  { allocations: Record<string, string>; invoices: Invoice[]; why: 'named' | 'amount' } | null {
+  const amount = parseAmount(amountText);
+  if (amount === null || amount <= BigInt(0)) return null;
+  const token = (v: string) => v.toLocaleUpperCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  // Whole words, and their parts either side of a slash ("INV-1/INV-2"), so "SUP/88" still reads as one.
+  const words = new Set(text.split(/[\s,;|]+/).flatMap((w) => [w, ...w.split('/')]).map(token).filter((w) => w.length >= 3));
+  const named = open.filter((i) => words.has(token(i.invoiceNumber)) || (i.supplierReference && words.has(token(i.supplierReference))));
+  if (named.length > 0) {
+    const allocations = autoAllocate(amountString(amount), [...named]);
+    return { allocations, invoices: named.filter((i) => allocations[i.id]), why: 'named' };
+  }
+  const exact = open.filter((i) => parseAmount(i.open) === amount);
+  return exact.length === 1 ? { allocations: { [exact[0]!.id]: amountString(amount) }, invoices: [exact[0]!], why: 'amount' } : null;
+}
+
 export function autoAllocate(amountText: string, open: Invoice[]): Record<string, string> {
   let left = parseAmount(amountText) ?? BigInt(0);
   const allocations: Record<string, string> = {};

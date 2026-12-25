@@ -9,7 +9,7 @@ import {
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
   cashAccountActivity, getCustomerCredit, heldReason, paymentTerms, termsDueDate,
 } from './ar-ap';
-import { partyNamedIn, settlementFromAddress, settlementHref } from './ar-ap';
+import { invoicesNamedIn, partyNamedIn, settlementFromAddress, settlementHref } from './ar-ap';
 import { fillInvoicePrices, invoiceFilterFromAddress, invoicesHref, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -478,5 +478,25 @@ describe('partyNamedIn', () => {
     expect(partyNamedIn(parties, 'Bo transfer')).toBeNull();
     expect(partyNamedIn(parties, 'Old Name')).toBeNull();
     expect(partyNamedIn(parties, '')).toBeNull();
+  });
+});
+
+describe('invoicesNamedIn', () => {
+  const invoice = (id: string, invoiceNumber: string, open: string, supplierReference: string | null = null) => ({
+    id, invoiceNumber, open, supplierReference, partyId: 'p', partyName: 'P', invoiceDate: '2026-11-01', dueDate: '2026-11-30', currency: 'USD',
+    subtotal: open, taxAmount: '0', total: open, paid: '0', status: 'POSTED' as const, exchangeRate: null, exchangeRateId: null,
+  }) as unknown as Parameters<typeof invoicesNamedIn>[0][number];
+  const open = [invoice('a', 'INV-0007', '300'), invoice('b', 'INV-0012', '200', 'SUP/88'), invoice('c', 'INV-0020', '500')];
+
+  it('sets the amount against the invoices the line names, by number or supplier reference', () => {
+    expect(invoicesNamedIn(open, 'Transfer for inv-0012, INV-0007', '400')).toMatchObject({ allocations: { a: '300', b: '100' }, why: 'named' });
+    expect(invoicesNamedIn(open, 'pay SUP/88', '200')).toMatchObject({ allocations: { b: '200' }, why: 'named' });
+  });
+
+  it('falls back to the only open invoice of exactly the amount, else nothing', () => {
+    expect(invoicesNamedIn(open, 'Ali Zaiter transfer', '500')).toMatchObject({ allocations: { c: '500' }, why: 'amount' });
+    expect(invoicesNamedIn([...open, invoice('d', 'INV-0030', '500')], 'transfer', '500')).toBeNull();
+    expect(invoicesNamedIn(open, 'transfer', '450')).toBeNull();
+    expect(invoicesNamedIn(open, 'INV-0007', '')).toBeNull();
   });
 });
