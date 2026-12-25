@@ -657,6 +657,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             {allowed.post && selected.status === 'DRAFT' && (
               canPostInvoice(selected, userId) ? (
                 <div className="form">
+                  {kind === 'ap' && can(access, 'readAttachments') && invoices?.find((i) => i.id === selected.id)?.fileCount === 0 && (
+                    <p className="warning-text" role="note">{tr('inv.noSupplierDoc')}</p>
+                  )}
                   {selected.currency !== baseCurrency && selected.exchangeRate === null && (
                     <RateField id="post-rate" token={token} currency={selected.currency} baseCurrency={baseCurrency} date={selected.invoiceDate}
                       value={postRate} onChange={setPostRate} required />
