@@ -23,6 +23,7 @@ import type { PoolClient, QueryResult } from 'pg';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
+import { GUESSABLE_MESSAGE, guessablePassword } from '../../utils/password-strength.js';
 import { emailConfirmationPublicRoutes, emailConfirmationRoutes } from './email-confirmation.js';
 import { checkRefreshToken, deviceOf, endSessions, rotateSession, sessionRoutes, sessionTokenHash, startSession } from './sessions.js';
 
@@ -740,7 +741,7 @@ export async function identityRoutes(app: FastifyInstance) {
       const userId = request.tenantContext!.userId;
 
       const result = await fastify.pg.query(
-        'SELECT password_hash FROM "user" WHERE id = $1',
+        'SELECT password_hash, email FROM "user" WHERE id = $1',
         [userId]
       );
 
@@ -756,6 +757,11 @@ export async function identityRoutes(app: FastifyInstance) {
       }
       if (newPassword === currentPassword) {
         reply.code(400).send(refusal('password_unchanged', 'Choose a password different from the current one'));
+        return;
+      }
+      const guessable = guessablePassword(newPassword, result.rows[0].email);
+      if (guessable) {
+        reply.code(400).send(refusal(guessable, GUESSABLE_MESSAGE[guessable]));
         return;
       }
 

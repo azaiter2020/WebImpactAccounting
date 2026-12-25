@@ -23,6 +23,7 @@ import argon2 from 'argon2';
 import { recordAuthEvent } from '../../services/audit.js';
 import { refusal, RefusalSchema } from '../../utils/refusal.js';
 import { endSessions } from './sessions.js';
+import { GUESSABLE_MESSAGE, guessablePassword } from '../../utils/password-strength.js';
 import { appUrl } from '../../services/email.js';
 
 export const RESET_MINUTES = 30;
@@ -191,6 +192,16 @@ export async function sendInvitation(
   return true;
 }
 
+/** The address a live reset or invitation link belongs to, or null; the link is not used up. */
+export async function resetLinkEmail(db: Db, token: string): Promise<string | null> {
+  const row = (await db.query(
+    `SELECT u.email FROM password_reset_request p JOIN "user" u ON u.id = p.user_id
+     WHERE p.token_hash = $1 AND p.ended_at IS NULL AND p.expires_at > now() AND u.status = 'ACTIVE'`,
+    [tokenHash(token)]
+  )).rows[0];
+  return row ? String(row.email) : null;
+}
+
 /** Sets the new password if the token is live. Returns the user's id, or null for a bad, used or expired token. */
 export async function resetWithToken(db: Db, token: string, newPassword: string): Promise<string | null> {
   const hash = await argon2.hash(newPassword);
@@ -269,6 +280,13 @@ export async function passwordResetLinkRoutes(fastify: FastifyInstance): Promise
       tags: ['Auth'],
     },
   }, async (request: FastifyRequest<{ Body: z.infer<typeof ResetSchema> }>, reply) => {
+    // An easy-to-guess password is refused before the link is used, so the person can choose again.
+    const email = await resetLinkEmail(fastify.pg.system, request.body.token);
+    const guessable = email ? guessablePassword(request.body.newPassword, email) : null;
+    if (guessable) {
+      reply.code(400).send(refusal(guessable, GUESSABLE_MESSAGE[guessable]));
+      return;
+    }
     const userId = await resetWithToken(fastify.pg.system, request.body.token, request.body.newPassword);
     if (!userId) {
       reply.code(400).send(refusal('reset_link_invalid', RESET_LINK_INVALID));

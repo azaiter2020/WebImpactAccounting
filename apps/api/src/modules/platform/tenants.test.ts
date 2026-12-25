@@ -180,8 +180,8 @@ describe.skipIf(!integrationEnabled)('tenants on the platform', () => {
       expect(await sendInvitation(app.pg.system, res.body.userId, fresh, operatorId)).toBe(true);
       const link = await latestLink(res.body.userId);
       expect(link.to).toBe(email);
-      expect((await call(app, 'POST', '/password/reset', { body: { token: link.token, newPassword: 'Cedar-first-pass-1' } })).status).toBe(200);
-      const signedIn = await call(app, 'POST', '/login', { body: { email, password: 'Cedar-first-pass-1' } });
+      expect((await call(app, 'POST', '/password/reset', { body: { token: link.token, newPassword: 'Olive-lamp-river-31' } })).status).toBe(200);
+      const signedIn = await call(app, 'POST', '/login', { body: { email, password: 'Olive-lamp-river-31' } });
       expect(signedIn.status).toBe(200);
       const me = await call(app, 'GET', '/me', { token: signedIn.body.accessToken });
       expect(me.body.roles).toContain('tenant_admin');

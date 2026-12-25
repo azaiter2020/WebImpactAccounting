@@ -103,14 +103,14 @@ describe.skipIf(!integrationEnabled)('signed-in devices', () => {
     const laptop = await login(app, user.email);
     const phone = await login(app, user.email);
     const changed = await call(app, 'POST', '/me/password', {
-      token: phone.accessToken, body: { currentPassword: PASSWORD, newPassword: 'Another-password-58' },
+      token: phone.accessToken, body: { currentPassword: PASSWORD, newPassword: 'Another-horse-lamp-58' },
     });
     expect(changed.status).toBe(200);
     expect(await reason(sid(laptop.accessToken))).toBe('password_changed');
     expect(await reason(sid(phone.accessToken))).toBe('password_changed');
     expect((await call(app, 'POST', '/refresh', { body: { refreshToken: laptop.refreshToken } })).status).toBe(401);
 
-    const again = (await call(app, 'POST', '/login', { body: { email: user.email, password: 'Another-password-58' } })).body;
+    const again = (await call(app, 'POST', '/login', { body: { email: user.email, password: 'Another-horse-lamp-58' } })).body;
     const reset = await call(app, 'POST', `/users/${user.id}/password-reset`, { token: admin, body: { password: 'Temporary-pass-77' } });
     expect(reset.status).toBe(200);
     expect(await reason(sid(again.accessToken))).toBe('password_reset');

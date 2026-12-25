@@ -121,6 +121,9 @@ describe.skipIf(!integrationEnabled)('forgot password', () => {
     const token = (await tokenFor(user.id))!;
 
     expect((await choose(token, 'short')).status).toBe(400);
+    // An easy-to-guess password is refused without using up the link.
+    expect((await choose(token, 'Password12345')).body).toEqual({ error: 'Choose a password that is not built on a common word such as "password"', code: 'password_common_word' });
+    expect((await choose(token, `${user.email.split('@')[0]}-2026`)).body.code).toBe('password_from_email');
     const done = await choose(token, 'Brand-new-password-9');
     expect(done.status).toBe(200);
     expect((await choose(token, 'Another-password-10')).body).toEqual({ error: RESET_LINK_INVALID, code: 'reset_link_invalid' });

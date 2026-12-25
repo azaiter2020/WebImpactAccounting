@@ -36,5 +36,7 @@ describe('password reset', () => {
     expect(await chooseNewPassword('t', 'p', answer(400, { error: 'This link is not valid any more.' }))).toBe('invalid');
     expect(await chooseNewPassword('t', 'p', answer(400, { error: 'Validation', issues: [{ message: 'short' }] }))).toBe('failed');
     expect(await chooseNewPassword('t', 'p', answer(429))).toBe('too-many');
+    // An easy-to-guess password is its own outcome: the link still works.
+    expect(await chooseNewPassword('t', 'p', answer(400, { error: 'Choose...', code: 'password_common_word' }))).toBe('password_common_word');
   });
 });

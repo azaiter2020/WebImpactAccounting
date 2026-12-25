@@ -65,6 +65,8 @@ describe.skipIf(!integrationEnabled)('password reset', () => {
 
     expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: temporary } })).body.error)
       .toBe('Choose a password different from the current one');
+    expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: '1234567890123' } })).body.code).toBe('password_pattern');
+    expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: `${user.email.split('@')[0]}!X` } })).body.code).toBe('password_from_email');
     expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: 'My-own-password-42' } })).status).toBe(200);
 
     const after = await signIn(user.email, 'My-own-password-42');

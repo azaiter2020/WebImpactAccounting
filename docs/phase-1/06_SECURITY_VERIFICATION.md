@@ -20,7 +20,7 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
 | AUTH-01 | Email/password with Argon2id | `apps/api/src/modules/identity/routes.ts` | `identity.test.ts` (wrong password, lockout after 5 failures) | Tests | 🟢 Built, tested |
-| AUTH-02 | Min 12 chars, breach check | 12-character minimum in the identity, reset and invitation schemas | `password-reset-link.test.ts` | Tests | 🟠 Partly: no breach check |
+| AUTH-02 | Min 12 chars, breach check | 12-character minimum; a chosen password (change, reset or invitation link) is refused when built on the email address, a common word or a run, sequence or keyboard row (`utils/password-strength.ts`, no outside service) | `password-strength.test.ts`, `password-reset-link.test.ts`, `password-reset.test.ts` | Tests | 🟠 Partly: no breached-password list (needs an outside service or a bundled list; not decided) |
 | AUTH-03 | OIDC/OAuth2 integration | — | — | — | 🔴 Not built (spike TS-002) |
 | AUTH-04 | Local IdP fallback | Local identity is the only IdP: JWT + refresh tokens | `identity.test.ts`, `refresh-cookie.test.ts` | Tests | 🟢 Built, tested |
 | AUTH-05 | JWT access token (15 min) | `JWT_ACCESS_EXPIRY` default 15m (`config/index.ts`) | `identity.test.ts` (tokens carry tenant, roles, permissions) | Tests | 🟢 Built, tested |
@@ -185,7 +185,7 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 
 | Verification | Date | Verifier | Result | Evidence |
 |--------------|------|----------|--------|----------|
-| Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built | Section 2 table |
+| Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built (AUTH-02 gained a local guessable-password check the same day) | Section 2 table |
 
 ---
 

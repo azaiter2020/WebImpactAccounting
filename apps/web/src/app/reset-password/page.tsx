@@ -71,6 +71,7 @@ export default function ResetPasswordPage() {
           <p className="lead">{t(welcome ? 'reset.welcomeLead' : 'reset.chooseLead')}</p>
           {outcome === 'too-many' && <p className="error" role="alert">{t('reset.tooMany')}</p>}
           {outcome === 'failed' && <p className="error" role="alert">{t('reset.failed')}</p>}
+          {(outcome === 'password_from_email' || outcome === 'password_common_word' || outcome === 'password_pattern') && <p className="error" role="alert">{t(`err.${outcome}`)}</p>}
           {/* method=post: a submit before the page has loaded must not put the password in the address. */}
           <form className="form single" method="post" onSubmit={submit}>
             <div className="field">

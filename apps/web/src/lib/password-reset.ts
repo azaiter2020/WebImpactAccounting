@@ -6,7 +6,10 @@ type Fetch = typeof fetch;
 const json = { 'Content-Type': 'application/json' };
 
 export type LinkRequestOutcome = 'sent' | 'too-many' | 'failed';
-export type ResetOutcome = 'done' | 'invalid' | 'too-many' | 'failed';
+/** The password itself was refused as easy to guess (the link still works). */
+export type GuessableCode = 'password_from_email' | 'password_common_word' | 'password_pattern';
+const GUESSABLE: readonly string[] = ['password_from_email', 'password_common_word', 'password_pattern'];
+export type ResetOutcome = 'done' | 'invalid' | 'too-many' | 'failed' | GuessableCode;
 
 /** Asks for a reset link. "sent" whether or not the address has an account: the API doesn't say. */
 export async function askForResetLink(email: string, fetcher: Fetch = fetch): Promise<LinkRequestOutcome> {
@@ -28,6 +31,7 @@ export async function chooseNewPassword(token: string, newPassword: string, fetc
     if (response.status === 400) {
       // A refused token says so in `error`; a malformed request lists `issues`.
       const body = await response.json().catch(() => null);
+      if (body && GUESSABLE.includes(body.code)) return body.code as GuessableCode;
       return body && typeof body.error === 'string' && !body.issues ? 'invalid' : 'failed';
     }
     return 'failed';
