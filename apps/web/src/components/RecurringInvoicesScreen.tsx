@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Repeat } from 'lucide-react';
+import { Plus, Printer, Repeat } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -215,7 +215,10 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
     <div className="shell">
       <Sidebar active={screen.key} />
       <main className="main">
-        <PageHeader screen={screen.key} title={screen.title} actions={<>
+        <PageHeader screen={screen.key} title={screen.title} actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!list || list.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
           <Link className="button secondary" href={`/${kind}/invoices`}>{t(`ri.${kind}.invoices`)}</Link>
           {newButton}
         </>} />
@@ -224,7 +227,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && baseCurrency && parties && accounts && currencies && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editor.kind === 'new' ? t(`ri.${kind}.newTitle`) : t('ri.editTitle', { code: editor.t.code })}</h2>
             <p className="muted">{t(`ri.${kind}.formIntro`)}</p>
             <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects} items={items}
@@ -256,7 +259,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
             )}
             <p className="muted">{t('ri.ownerNote')}</p>
             {selected.currency !== baseCurrency && baseCurrency && <p className="muted">{t('ri.rateNote', { currency: selected.currency })}</p>}
-            <div className="actions">
+            <div className="actions no-print">
               {recurringActions(selected, mayManage).map((s) => (
                 s === 'resume' ? (
                   <span key={s} className="inline-form">
@@ -303,6 +306,9 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
 
         <section className="panel">
           <h2>{t(`ri.${kind}.listTitle`)} {list && <span className="tab-count">{list.length}</span>}</h2>
+          {list && list.length > 0 && (
+            <p className="print-only muted">{t('ri.printSummary', { date: localToday(new Date()), count: String(list.length) })}</p>
+          )}
           {!list && entityId && !error && <p className="empty">{t(`ri.${kind}.loading`)}</p>}
           {list && list.length === 0 && (
             <EmptyState icon={Repeat} title={t(`ri.${kind}.emptyTitle`)} action={newButton}>{t(`ri.${kind}.emptyBody`)}</EmptyState>

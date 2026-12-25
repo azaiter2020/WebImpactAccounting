@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Repeat } from 'lucide-react';
+import { Plus, Printer, Repeat } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { JournalEditor } from '../../../components/JournalEditor';
@@ -187,13 +187,18 @@ export default function RecurringJournalsPage() {
     <div className="shell">
       <Sidebar active="recurring-journals" />
       <main className="main">
-        <PageHeader screen="recurring-journals" title="Recurring journals" actions={newButton} />
+        <PageHeader screen="recurring-journals" title="Recurring journals" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!list || list.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+          {newButton}
+        </>} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && currency && accounts && currencies && dimensions && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editor.kind === 'new' ? t('rj.newTitle') : t('rj.editTitle', { code: editor.t.code })}</h2>
             <p className="muted">{t('rj.formIntro')}</p>
             <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions}
@@ -230,7 +235,7 @@ export default function RecurringJournalsPage() {
               <p className="muted">{t('rj.upcoming', { dates: selected.upcoming.join(t('per.sep')) })}</p>
             )}
             <p className="muted">{t('rj.ownerNote')}</p>
-            <div className="actions">
+            <div className="actions no-print">
               {recurringActions(selected, mayManage).map((s) => (
                 s === 'resume' ? (
                   <span key={s} className="inline-form">
@@ -277,6 +282,9 @@ export default function RecurringJournalsPage() {
 
         <section className="panel">
           <h2>{t('rj.listTitle')} {list && <span className="tab-count">{list.length}</span>}</h2>
+          {list && list.length > 0 && (
+            <p className="print-only muted">{t('rj.printSummary', { date: localToday(new Date()), count: String(list.length) })}</p>
+          )}
           {!list && entityId && !error && <p className="empty">{t('rj.loading')}</p>}
           {list && list.length === 0 && (
             <EmptyState icon={Repeat} title={t('rj.emptyTitle')} action={newButton}>{t('rj.emptyBody')}</EmptyState>
