@@ -1,5 +1,6 @@
 'use client';
 
+import { Printer } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -203,14 +204,19 @@ export default function FiscalYearsPage() {
     <div className="shell">
       <Sidebar active="fiscal-years" />
       <main className="main">
-        <PageHeader screen="fiscal-years" title="Fiscal years"
-          actions={<a className="button secondary" href="/periods">{t('fy.periods')}</a>} />
+        <PageHeader screen="fiscal-years" title="Fiscal years" actionsClassName="no-print"
+          actions={<>
+            <button type="button" className="button secondary" disabled={!years || years.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
+            <a className="button secondary" href="/periods">{t('fy.periods')}</a>
+          </>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        {allowed.manage && <section className="panel">
+        {allowed.manage && <section className="panel no-print">
           <h2>{t('fy.new')}</h2>
           <form className="form" onSubmit={create}>
             <div className="field">
@@ -264,11 +270,12 @@ export default function FiscalYearsPage() {
 
         <section className="panel">
           <h2>{t('fy.list')}</h2>
+          {years && years.length > 0 && <p className="print-only muted">{t('lst.printAsOf', { date: localToday(new Date()) })}</p>}
           {entityId && years && years.length === 0 && <p className="empty">{t('fy.none')}{allowed.manage && t('fy.createAbove')}</p>}
           {years && years.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t('fy.name')}</th><th>{t('fy.col.dates')}</th><th>{t('fy.periods')}</th><th aria-label={t('fy.col.actions')} /></tr></thead>
+                <thead><tr><th>{t('fy.name')}</th><th>{t('fy.col.dates')}</th><th>{t('fy.periods')}</th><th className="no-print" aria-label={t('fy.col.actions')} /></tr></thead>
                 <tbody>
                   {years.map((year) => (
                     <Fragment key={year.id}>
@@ -280,7 +287,7 @@ export default function FiscalYearsPage() {
                         </td>
                         <td className="date-range">{t('per.range', { start: year.startDate, end: year.endDate })}</td>
                         <td>{year.periodCount === 0 ? t('fy.noPeriods') : t('fy.periodsCell', { n: year.periodCount, states: describeStates(year.periodStates, locale) })}</td>
-                        <td className="row-actions">
+                        <td className="row-actions no-print">
                           <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</a>
                           {allowed.manage && (
                             <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void openAddPeriod(year)}>{t('fy.addPeriod')}</button>
@@ -304,7 +311,7 @@ export default function FiscalYearsPage() {
                         </td>
                       </tr>
                       {row?.id === year.id && row.kind === 'confirm-delete' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <div className="inline-form">
                             <span>{t('fy.confirmDelete', { name: year.name, n: year.periodCount })}</span>
                             <button className="button danger" type="button" disabled={busy} onClick={() => void remove(year)}>{t('fy.delete')}</button>
@@ -313,19 +320,19 @@ export default function FiscalYearsPage() {
                         </td></tr>
                       )}
                       {row?.id === year.id && row.kind === 'confirm-lock' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <LockYearConfirmation year={year} blocker={lockYearBlocker(year, years, locale)} busy={busy}
                             onLock={() => void lock(year)} onCancel={() => setRow(null)} />
                         </td></tr>
                       )}
                       {row?.id === year.id && row.kind === 'year-end-close' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <YearEndCloseForm year={year} detail={row.detail} accounts={row.accounts} busy={busy}
                             onClose={(accountId) => void yearEndClose(year, accountId)} onCancel={() => setRow(null)} />
                         </td></tr>
                       )}
                       {row?.id === year.id && row.kind === 'add-period' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <AddPeriodForm year={year} detail={row.detail} busy={busy}
                             onSubmit={(event) => void submitPeriod(year, event)} onCancel={() => setRow(null)} />
                         </td></tr>
