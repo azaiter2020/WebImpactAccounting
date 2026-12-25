@@ -236,6 +236,9 @@ describe('receipts and payments', () => {
       .mockResolvedValueOnce(reply(422, { error: 'set the realized FX accounts first', missingRealizedFxAccounts: true }));
     expect((await listSettlements('tok', 'e1', 'ap', null, fetcher)).settlements).toEqual([{ id: 'p1' }]);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ap-payments?limit=50');
+    const filtered = vi.fn().mockResolvedValue(reply(200, { receipts: [], nextCursor: null }));
+    await listSettlements('tok', 'e1', 'ar', 'c1', filtered, { files: 'without' });
+    expect(filtered.mock.calls[0]![0]).toBe('/api/v1/entities/e1/ar-receipts?limit=50&files=without&cursor=c1');
     await expect(createSettlement('tok', 'e1', 'ar', {}, fetcher)).rejects.toBeInstanceOf(MissingRealizedAccountsError);
     expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/ar-receipts');
   });

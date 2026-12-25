@@ -1,6 +1,6 @@
 'use client';
 
-import { HandCoins, Plus, Printer, Wallet } from 'lucide-react';
+import { HandCoins, Paperclip, Plus, Printer, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -51,6 +51,8 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([]);
   const [settlements, setSettlements] = useState<Settlement[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  /** Only those with attached files, or only those still without. */
+  const [files, setFiles] = useState<'with' | 'without' | undefined>(undefined);
   const [form, setForm] = useState<SettlementForm | null>(null);
   const [openInvoices, setOpenInvoices] = useState<Invoice[]>([]);
   const [submitted, setSubmitted] = useState(false);
@@ -67,12 +69,18 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
     listParties(token, entityId, kind).then((list) => { if (current) setParties(list); }, () => {});
     if (allowCreate) listCashAccounts(token, entityId).then((list) => { if (current) setCashAccounts(list.filter((c) => c.isActive)); }, () => {});
-    listSettlements(token, entityId, kind).then(
+    return () => { current = false; };
+  }, [token, entityId, kind, allowCreate, t.settlement, tr]);
+
+  useEffect(() => {
+    if (!token || !entityId) return;
+    let current = true;
+    listSettlements(token, entityId, kind, null, fetch, { files }).then(
       (page) => { if (current) { setSettlements(page.settlements); setNextCursor(page.nextCursor); } },
       (e: unknown) => { if (current) setError(errorText(e, tr, tr(`fail.${kind}.loadSettlements`))); },
     );
     return () => { current = false; };
-  }, [token, entityId, kind, allowCreate, t.settlement, tr]);
+  }, [token, entityId, kind, files, tr]);
 
   const cashAccount = cashAccounts.find((c) => c.id === form?.cashAccountId);
   const currency = cashAccount?.currency ?? '';
@@ -90,7 +98,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   }, [token, entityId, kind, form?.partyId, currency, tr]);
 
   async function reload() {
-    const page = await listSettlements(token, entityId, kind);
+    const page = await listSettlements(token, entityId, kind, null, fetch, { files });
     setSettlements(page.settlements);
     setNextCursor(page.nextCursor);
   }
@@ -99,7 +107,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     if (!nextCursor) return;
     setBusy(true);
     try {
-      const page = await listSettlements(token, entityId, kind, nextCursor);
+      const page = await listSettlements(token, entityId, kind, nextCursor, fetch, { files });
       setSettlements((list) => [...(list ?? []), ...page.settlements.filter((s) => !list?.some((k) => k.id === s.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
@@ -337,7 +345,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
             {entityId && allowCreate && selected.cheque && !selected.bounce && (
               <ChequeBouncePanel kind={kind} token={token} entityId={entityId} receipt={{ id: selected.id, number: selected.number, date: selected.date }}
                 onBounced={async (invoices) => {
-                  const page = await listSettlements(token, entityId, kind);
+                  const page = await listSettlements(token, entityId, kind, null, fetch, { files });
                   setSettlements(page.settlements);
                   setNextCursor(page.nextCursor);
                   const fresh = page.settlements.find((s) => s.id === selected.id);
@@ -350,7 +358,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                 source={{ type: 'SETTLEMENT', id: selected.id, number: selected.number, date: selected.date, currency: selected.currency, available: selected.unapplied }}
                 label={tr(kind === 'ar' ? 'apl.receipt' : 'apl.payment', { number: selected.number })}
                 onRefunded={async () => {
-                  const page = await listSettlements(token, entityId, kind);
+                  const page = await listSettlements(token, entityId, kind, null, fetch, { files });
                   setSettlements(page.settlements);
                   setNextCursor(page.nextCursor);
                   const fresh = page.settlements.find((s) => s.id === selected.id);
@@ -366,9 +374,22 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
         )}
 
         <section className="panel">
-          <h2>{tr(`set.${kind}.list`)}</h2>
+          <div className="toolbar">
+            <h2>{tr(`set.${kind}.list`)}</h2>
+            {can(access, 'readAttachments') && (
+              <div className="toolbar-end inline-form no-print">
+                <label htmlFor="set-filter-files">{tr('inv.files')}</label>
+                <select id="set-filter-files" value={files ?? ''} onChange={(e) => { setSettlements(null); setFiles((e.target.value || undefined) as typeof files); }}>
+                  <option value="">{tr('inv.any')}</option>
+                  <option value="with">{tr('inv.filesWith')}</option>
+                  <option value="without">{tr('inv.filesWithout')}</option>
+                </select>
+              </div>
+            )}
+          </div>
           {entityId && !settlements && !error && <p className="empty">{tr('set.loading')}</p>}
-          {settlements && settlements.length === 0 && (
+          {settlements && settlements.length === 0 && files && <p className="empty">{tr('set.noMatch')}</p>}
+          {settlements && settlements.length === 0 && !files && (
             <EmptyState icon={kind === 'ar' ? HandCoins : Wallet} title={tr(`set.${kind}.none`)}
               action={allowCreate && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> {tr(`set.${kind}.new`)}</button> : undefined}>
               {tr(`set.${kind}.noneText`)}
@@ -385,6 +406,11 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                     <tr key={s.id} className={selected?.id === s.id ? 'selected' : undefined}>
                       <td>{s.date}</td>
                       <td>{s.journalId ? <Link href={`/journals?id=${encodeURIComponent(s.journalId)}`}>{s.number}</Link> : s.number}
+                        {(s.fileCount ?? 0) > 0 && (
+                          <span className="file-count" title={tr('inv.fileCount', { count: String(s.fileCount) })} aria-label={tr('inv.fileCount', { count: String(s.fileCount) })}>
+                            <Paperclip size={13} aria-hidden="true" />{s.fileCount}
+                          </span>
+                        )}
                         {s.bounce && <> <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span></>}</td>
                       <td>{s.partyName}</td>
                       <td className="number">{formatAmount(s.amount)} {s.currency}</td>

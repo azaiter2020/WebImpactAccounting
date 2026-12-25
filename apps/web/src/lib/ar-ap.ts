@@ -122,6 +122,8 @@ export type InvoiceEmail = { to: string; at: string; by: { id: string; name: str
 export type Settlement = {
   /** A customer receipt's latest email to the customer (null: never emailed; payments and older APIs leave it out). */
   email?: InvoiceEmail | null;
+  /** How many files are attached to it (older APIs leave it out). */
+  fileCount?: number;
   id: string;
   number: string;
   partyId: string;
@@ -310,8 +312,11 @@ export function invoiceEmailState(invoice: Pick<InvoiceDetail, 'status' | 'email
 
 export async function listSettlements(
   token: string, entityId: string, kind: Kind, cursor: string | null = null, fetcher: Fetch = fetch,
+  /** files: only those with attached files, or only those still without. */
+  filter: { files?: 'with' | 'without' | undefined } = {},
 ): Promise<{ settlements: Settlement[]; nextCursor: string | null }> {
   const query = new globalThis.URLSearchParams({ limit: '50' });
+  if (filter.files) query.set('files', filter.files);
   if (cursor) query.set('cursor', cursor);
   const body = await getJson<Record<string, unknown>>(
     `${base(entityId)}/${KIND_TEXT[kind].settlementPath}?${query}`, token, `Unable to load the ${KIND_TEXT[kind].settlement}s`, fetcher,

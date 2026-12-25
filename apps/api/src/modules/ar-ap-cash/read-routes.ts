@@ -64,6 +64,7 @@ type SettlementRow = {
   cheque_number?: string | null; cheque_bank?: string | null; cheque_due_date?: unknown;
   allocations?: Array<{ invoiceId: string; invoiceNumber: string; amount: unknown; realizedFx: unknown }> | null;
   bounce?: { date: string; reason: string | null; id: string; number: string; journalId: string | null } | null;
+  file_count?: number;
 };
 
 function invoiceOut(row: InvoiceRow) {
@@ -126,6 +127,8 @@ function settlementOut(row: SettlementRow) {
     })),
     /** A customer's cheque that came back unpaid: the day, why, and the cash movement that reversed the receipt. */
     bounce: row.bounce ? { date: row.bounce.date, reason: row.bounce.reason ?? null, id: row.bounce.id, number: row.bounce.number, journalId: row.bounce.journalId ?? null } : null,
+    /** How many files are attached to it (the bank's advice, the cheque). */
+    fileCount: row.file_count ?? 0,
   };
 }
 
@@ -399,7 +402,8 @@ export async function arApReadRoutes(app: FastifyInstance) {
                      ORDER BY i.invoice_number)
               FROM ${s.allocation} a JOIN ${s.invoice} i ON i.id = a.invoice_id WHERE a.${s.settlementColumn} = d.id) AS allocations,
              (SELECT json_build_object('date', d.bounced_on::text, 'reason', d.bounce_reason, 'id', t.id, 'number', t.transaction_number, 'journalId', t.journal_id)
-              FROM cash_transaction t WHERE t.id = d.bounce_transaction_id) AS bounce
+              FROM cash_transaction t WHERE t.id = d.bounce_transaction_id) AS bounce,
+             (SELECT COUNT(*)::int FROM attachment f WHERE f.owner_type = '${s.settlement}' AND f.owner_id = d.id) AS file_count
       FROM ${s.settlement} d JOIN ${s.party} p ON p.id = d.${s.partyColumn}
       LEFT JOIN cash_account c ON c.id = d.cash_account_id`;
 
@@ -426,6 +430,9 @@ export async function arApReadRoutes(app: FastifyInstance) {
         const params: unknown[] = [request.params.entityId];
         const where = ['d.legal_entity_id = $1'];
         if (query.partyId) { params.push(query.partyId); where.push(`d.${s.partyColumn} = $${params.length}`); }
+        if (query.files) {
+          where.push(`${query.files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment f WHERE f.owner_type = '${s.settlement}' AND f.owner_id = d.id)`);
+        }
         if (query.cursor) {
           params.push(query.cursor);
           where.push(`(d.${s.date}, d.created_at, d.id) < (SELECT ${s.date}, created_at, id FROM ${s.settlement} WHERE id = $${params.length})`);

@@ -283,6 +283,16 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     ]);
     const payments = await get('ap-payments');
     expect(payments.payments.map((p: { realizedFx: string }) => p.realizedFx)).toEqual(['-49.9850', '0.0150']);
+    // Payments say how many files back them, and can be listed with or without.
+    const advised = payments.payments[0].id as string;
+    expect(payments.payments.map((p: { fileCount: number }) => p.fileCount)).toEqual([0, 0]);
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'ap_payment', $3, 'advice.pdf', 10, 'application/pdf', $4, repeat('f', 64), $5)`,
+      [T.tenantId, T.entityId, advised, `${T.tenantId}/doc-fx/advice.pdf`, bobId]);
+    expect((await get('ap-payments?files=with')).payments.map((p: { id: string; fileCount: number }) => [p.id, p.fileCount])).toEqual([[advised, 1]]);
+    expect((await get('ap-payments?files=without')).payments.map((p: { id: string }) => p.id)).toEqual([payments.payments[1].id]);
+    await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [advised]);
     expect((await get('cash-accounts')).cashAccounts.map((c: { code: string; currency: string }) => [c.code, c.currency]))
       .toEqual([['BANK-EUR', 'EUR'], ['BANK-USD', 'USD']]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/ar-invoices/${randomUUID()}`, { token: bob })).status).toBe(404);
