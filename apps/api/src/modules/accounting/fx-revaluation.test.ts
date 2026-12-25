@@ -232,7 +232,11 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
     const again = await run(T.periodId, director.token, { idempotencyKey: 'december-1' });
     expect(again.status).toBe(200);
     expect(again.body.run.id).toBe(december.id);
-    expect((await call(app, 'GET', `/entities/${T.entityId}/fx-revaluation-runs/${december.id}`, { token: director.token })).body.id).toBe(december.id);
+    const single = (await call(app, 'GET', `/entities/${T.entityId}/fx-revaluation-runs/${december.id}`, { token: director.token })).body;
+    expect(single.id).toBe(december.id);
+    // The printable working paper names who ran it and the journal drafted.
+    const journalNumber = (await data.owner.query('SELECT journal_number FROM journal_header WHERE id = $1', [december.journalId])).rows[0].journal_number;
+    expect(single).toMatchObject({ journalNumber, createdByName: expect.any(String) });
 
     // Once posted, a new run finds nothing left to book.
     await post(december.journalId);

@@ -126,6 +126,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/platform/currencies': ['platform.currency.manage'],
   '/platform/tenants': ['platform.tenant.read'],
   '/fx-revaluation': ['accounting.report.view'],
+  '/fx-revaluation/print': ['accounting.report.view'],
   '/reports/trial-balance': ['accounting.report.view'],
   '/reports/general-ledger': ['accounting.report.view'],
   '/reports/balance-sheet': ['accounting.report.view'],

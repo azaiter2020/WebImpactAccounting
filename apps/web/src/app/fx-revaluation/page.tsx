@@ -1,6 +1,9 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
+import Link from 'next/link';
+import { Printer } from 'lucide-react';
+import { fxRunPrintHref } from '../../lib/fx-run-print';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -201,6 +204,9 @@ export default function FxRevaluationPage() {
                             <summary>{t(run.lines.length === 1 ? 'fx.linesOne' : 'fx.linesMany', { n: run.lines.length })}</summary>
                             <RunLines run={run} accounts={accounts ?? []} />
                           </details>
+                          <Link className="icon-button" href={fxRunPrintHref(run.id)} aria-label={t('fxprint.printOf', { date: run.revaluationDate })} title={t('fxprint.printOf', { date: run.revaluationDate })}>
+                            <Printer size={16} aria-hidden="true" />
+                          </Link>
                         </td>
                       </tr>
                   ))}

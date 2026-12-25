@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 /**
  * Period-end FX revaluation (unrealized gains and losses), migration 20261208190000.
  *
@@ -131,7 +132,11 @@ export interface FxRevaluationRun {
   totalGain: string;
   totalLoss: string;
   createdBy: string;
+  /** Who ran it, by name (their profile name, else email). */
+  createdByName: string | null;
   createdAt: string;
+  /** The drafted journal's number. */
+  journalNumber: string | null;
   lines: RevaluationLine[];
 }
 
@@ -145,7 +150,7 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 
 export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | null> {
   const run = (await pg.query(
-    `SELECT r.*, j.status AS journal_status FROM fx_revaluation_run r LEFT JOIN journal_header j ON j.id = r.journal_id WHERE r.id = $1`,
+    `SELECT r.*, j.status AS journal_status, j.journal_number, ${personNameSql('r.created_by')} AS created_by_name FROM fx_revaluation_run r LEFT JOIN journal_header j ON j.id = r.journal_id WHERE r.id = $1`,
     [id]
   )).rows[0];
   if (!run) return null;
@@ -160,7 +165,8 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
     rateType: run.rate_type, rateSource: run.rate_source, officialRatesOnly: run.official_rates_only,
     approvalReference: run.approval_reference,
     totalGain: Money.toString(run.total_gain), totalLoss: Money.toString(run.total_loss),
-    createdBy: run.created_by, createdAt: iso(run.created_at),
+    createdBy: run.created_by, createdByName: run.created_by_name ?? null, createdAt: iso(run.created_at),
+    journalNumber: run.journal_number ?? null,
     lines: lines.rows.map((l: any) => ({
       accountId: l.account_id, currency: l.currency,
       balanceTxn: Money.toString(l.balance_txn, 6), carryingFunc: Money.toString(l.carrying_func),

@@ -36,7 +36,8 @@ const RunSchema = z.object({
   id: z.guid(), periodId: z.guid(), revaluationDate: z.string(),
   journalId: z.guid().nullable(), journalStatus: z.string().nullable(),
   rateType: z.string(), rateSource: z.string().nullable(), officialRatesOnly: z.boolean(), approvalReference: z.string(),
-  totalGain: z.string(), totalLoss: z.string(), createdBy: z.guid(), createdAt: z.string(),
+  totalGain: z.string(), totalLoss: z.string(), createdBy: z.guid(), createdByName: z.string().nullable(), createdAt: z.string(),
+  journalNumber: z.string().nullable(),
   lines: z.array(LineSchema),
 });
 

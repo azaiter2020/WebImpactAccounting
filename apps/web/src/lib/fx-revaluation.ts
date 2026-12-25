@@ -54,7 +54,10 @@ export type Run = {
   totalGain: string;
   totalLoss: string;
   createdBy: string;
+  /** Who ran it, by name (older APIs leave these out). */
+  createdByName?: string | null;
   createdAt: string;
+  journalNumber?: string | null;
   lines: RunLine[];
 };
 
@@ -136,6 +139,13 @@ export async function listRuns(token: string, entityId: string, fetcher: Fetch =
   const response = await fetcher(`${base(entityId)}/fx-revaluation-runs`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the revaluation runs');
   return (await response.json()).runs;
+}
+
+/** One run, for its printable working paper. */
+export async function getRun(token: string, entityId: string, runId: string, fetcher: Fetch = fetch): Promise<Run> {
+  const response = await fetcher(`${base(entityId)}/fx-revaluation-runs/${encodeURIComponent(runId)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the revaluation run');
+  return response.json();
 }
 
 /**
