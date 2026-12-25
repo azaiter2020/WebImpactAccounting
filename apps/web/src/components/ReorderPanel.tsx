@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { PackagePlus, Pencil, ShoppingCart, Trash2 } from 'lucide-react';
+import { PackagePlus, Pencil, Printer, ShoppingCart, Trash2 } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { listParties, type Party } from '../lib/ar-ap';
@@ -13,6 +13,7 @@ import {
   choiceOf, choicesReady, draftOrders, emptyLevelForm, levelFormOf, levelRequest, listStockToReorder, removeReorderLevel, saveReorderLevel,
   type LevelForm, type OrderChoice, type ReorderLine,
 } from '../lib/reorder';
+import { reorderPrintHref } from '../lib/reorder-print';
 import { useLocale } from './LocaleProvider';
 
 const newKey = () => globalThis.crypto.randomUUID();
@@ -143,6 +144,7 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
           <label className="check-label">
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> {t('rord.showAll')}
           </label>
+          <Link className="button secondary" href={reorderPrintHref(all)}><Printer size={16} aria-hidden="true" /> {t('rordprint.print')}</Link>
           {canManage && !form && (
             <button className="button secondary" type="button" onClick={() => void openForm(emptyLevelForm())}>
               <PackagePlus size={16} aria-hidden="true" /> {t('rord.set')}

@@ -103,6 +103,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/inventory/movement': ['inventory.item.read'],
   '/inventory/valuation': ['inventory.item.read'],
   '/inventory/slow-stock': ['inventory.item.read'],
+  '/inventory/reorder': ['inventory.item.read'],
   '/manufacturing': ['manufacturing.read'],
   '/manufacturing/order': ['manufacturing.read'],
   '/manufacturing/bom': ['manufacturing.read'],
