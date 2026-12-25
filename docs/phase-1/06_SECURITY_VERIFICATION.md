@@ -15,22 +15,24 @@ This document tracks the verification of all security requirements from Phase 0.
 
 ## 2. Authentication Verification (ADR-004)
 
+Implementation and test columns checked against the code on 2026-12-26. "Built, tested" means the code and its automated tests exist; it is not the independent verification the closure checklist (section 10) asks for.
+
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
-| AUTH-01 | Email/password with Argon2id | `packages/modules/identity/src/auth/password.ts` | Unit: hash/verify; Integration: login flow | Test coverage | 🟡 Planned |
-| AUTH-02 | Min 12 chars, breach check | Password policy validator | Unit: policy tests | Test coverage | 🟡 Planned |
-| AUTH-03 | OIDC/OAuth2 integration | Keycloak/Auth0 adapter | Integration: SSO flow | Test coverage | 🔴 Spike needed |
-| AUTH-04 | Local IdP fallback | JWT + refresh tokens | Integration: login/refresh | Test coverage | 🟡 Planned |
-| AUTH-05 | JWT access token (15 min) | Short-lived, in memory | Unit: expiry; Integration: auto-refresh | Test coverage | 🟡 Planned |
-| AUTH-06 | Refresh token (7d, HttpOnly) | Rotating, secure cookie | Integration: rotation; Security: cookie flags | Test coverage | 🟡 Planned |
-| AUTH-07 | MFA: TOTP (RFC 6238) | `packages/modules/identity/src/auth/mfa/totp.ts` | Unit: verify; Integration: challenge | Test coverage | 🟡 Planned |
-| AUTH-08 | MFA: WebAuthn/FIDO2 | `@simplewebauthn` integration | Integration: registration/auth | Test coverage | 🟡 Planned |
-| AUTH-09 | Recovery codes (10 single-use) | Generated at MFA setup | Unit: generation/use | Test coverage | 🟡 Planned |
-| AUTH-10 | Session management | Redis store, TTL, revocation | Integration: concurrent limit, revoke | Test coverage | 🟡 Planned |
-| AUTH-11 | Device fingerprinting | Track UA/IP, anomaly alert | Integration: login logging | Test coverage | 🟡 Planned |
-| AUTH-12 | Platform operator separation | Separate realm/IdP | Integration: no tenant access | Test coverage | 🟡 Planned |
-| AUTH-13 | Break-glass procedure | Time-limited, audited | Integration: approval flow | Test coverage | 🟡 Planned |
-| AUTH-14 | Audit all auth events | Login, logout, MFA, token refresh, revocation | Audit log entries | Audit log verification | 🟡 Planned |
+| AUTH-01 | Email/password with Argon2id | `apps/api/src/modules/identity/routes.ts` | `identity.test.ts` (wrong password, lockout after 5 failures) | Tests | 🟢 Built, tested |
+| AUTH-02 | Min 12 chars, breach check | 12-character minimum in the identity, reset and invitation schemas | `password-reset-link.test.ts` | Tests | 🟠 Partly: no breach check |
+| AUTH-03 | OIDC/OAuth2 integration | — | — | — | 🔴 Not built (spike TS-002) |
+| AUTH-04 | Local IdP fallback | Local identity is the only IdP: JWT + refresh tokens | `identity.test.ts`, `refresh-cookie.test.ts` | Tests | 🟢 Built, tested |
+| AUTH-05 | JWT access token (15 min) | `JWT_ACCESS_EXPIRY` default 15m (`config/index.ts`) | `identity.test.ts` (tokens carry tenant, roles, permissions) | Tests | 🟢 Built, tested |
+| AUTH-06 | Refresh token (7d, HttpOnly) | `JWT_REFRESH_EXPIRY` 7d; rotating, HttpOnly cookie (`identity/refresh-cookie.ts`) | `identity.test.ts` (rotate, no reuse), `refresh-cookie.test.ts` | Tests | 🟢 Built, tested |
+| AUTH-07 | MFA: TOTP (RFC 6238) | `apps/api/src/utils/totp.ts` | `identity.test.ts` (enrol, enforce codes) | Tests | 🟢 Built, tested |
+| AUTH-08 | MFA: WebAuthn/FIDO2 | `identity/webauthn.ts` | `webauthn.test.ts` | Tests | 🟢 Built, tested |
+| AUTH-09 | Recovery codes (10 single-use) | Generated at MFA setup (`identity/routes.ts`) | `identity.test.ts` (single-use recovery codes) | Tests | 🟢 Built, tested |
+| AUTH-10 | Session management | Sessions in the database (`user_session`, `identity/sessions.ts`), not Redis: list, end one, end all others, end all on password change | `sessions.test.ts`, `session-access.test.ts` | Tests | 🟢 Built, tested |
+| AUTH-11 | Device fingerprinting | Each session records user agent and IP, shown on the signed-in devices list | `sessions.test.ts` | Tests | 🟠 Partly: no anomaly alert |
+| AUTH-12 | Platform operator separation | Operators hold only `platform.*` permissions; 403 on tenant data | See T-031 in the task register | Tests | 🟢 Built, tested |
+| AUTH-13 | Break-glass procedure | — | — | — | 🔴 Not built (T-031, awaiting a decision) |
+| AUTH-14 | Audit all auth events | `auth.login`, `auth.refresh`, `auth.logout`, `auth.mfa_change` events (`identity/routes.ts`) | Audit tests | Tests | 🟢 Built, tested |
 
 ---
 
@@ -183,7 +185,7 @@ This document tracks the verification of all security requirements from Phase 0.
 
 | Verification | Date | Verifier | Result | Evidence |
 |--------------|------|----------|--------|----------|
-| — | — | — | — | — |
+| Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built | Section 2 table |
 
 ---
 
