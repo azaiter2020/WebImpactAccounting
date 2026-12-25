@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarClock, Pause, Pencil, Play, Plus, X } from 'lucide-react';
+import { CalendarClock, Pause, Pencil, Play, Plus, Printer, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
@@ -9,6 +9,7 @@ import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
 import { apiErrorOf, errorText } from '../../../lib/api-error';
 import { screenLabel } from '../../../lib/navigation';
+import { localToday } from '../../../lib/periods';
 import {
   STATEMENTS, browserTimeZone, createSchedule, cronFor, definitionFor, definitionStatement, describeTiming, listDefinitions, listRuns,
   listSchedules, parseRecipients, timingOf, updateSchedule, weekdayName,
@@ -157,16 +158,19 @@ export default function ScheduledReportsPage() {
     <div className="shell">
       <Sidebar active="scheduled-reports" />
       <main className="main">
-        <PageHeader screen="scheduled-reports" title="Scheduled reports" actions={entityId && !editor ? (
-          <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>
-        ) : undefined} />
+        <PageHeader screen="scheduled-reports" title="Scheduled reports" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!schedules || schedules.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+          {entityId && !editor && <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>}
+        </>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && form && (
-          <section className="panel" aria-labelledby="sched-form-title">
+          <section className="panel no-print" aria-labelledby="sched-form-title">
             <div className="panel-head">
               <h2 id="sched-form-title">{editor.editing ? t('sched.edit', { name: editor.editing.name }) : t('sched.new')}</h2>
               <button type="button" className="icon-button" aria-label={t('sched.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
@@ -239,6 +243,11 @@ export default function ScheduledReportsPage() {
         <section className="panel">
           <h2>{t('sched.listTitle')}</h2>
           <p className="muted">{t('sched.explain')}</p>
+          {schedules && schedules.length > 0 && (
+            <p className="print-only muted">
+              {[t('lst.printAsOf', { date: localToday(new Date()) }), session?.entityName ?? null, t('lst.printCount', { count: String(schedules.length) })].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {token && !schedules && !error && <p className="empty">{t('sched.loading')}</p>}
           {schedules && schedules.length === 0 && <p className="empty">{t('sched.none')}</p>}
           {schedules && schedules.length > 0 && (
@@ -248,7 +257,7 @@ export default function ScheduledReportsPage() {
                   <tr>
                     <th>{t('sched.col.name')}</th><th>{t('sched.col.statement')}</th><th>{t('sched.col.when')}</th>
                     <th>{t('sched.col.recipients')}</th><th>{t('sched.col.next')}</th><th>{t('sched.col.last')}</th><th>{t('sched.col.state')}</th>
-                    <th><span className="visually-hidden">{t('sched.col.actions')}</span></th>
+                    <th className="no-print"><span className="visually-hidden">{t('sched.col.actions')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -268,7 +277,7 @@ export default function ScheduledReportsPage() {
                           <span className={`state ${s.isActive ? 'tone-success' : 'tone-neutral'}`}>{t(s.isActive ? 'sched.state.on' : 'sched.state.off')}</span>
                           {s.lastError && <span className="secondary-name tone-text-danger">{errorText(apiErrorOf({ code: s.lastErrorCode ?? undefined, details: s.lastErrorDetails }, s.lastError), t, s.lastError)}</span>}
                         </td>
-                        <td className="row-actions">
+                        <td className="row-actions no-print">
                           <button type="button" className="icon-button" disabled={busy} aria-label={t('sched.editLabel', { name: s.name })} title={t('sched.editLabel', { name: s.name })}
                             onClick={() => open(s)}><Pencil size={16} aria-hidden="true" /></button>
                           <button type="button" className="icon-button" disabled={busy}
