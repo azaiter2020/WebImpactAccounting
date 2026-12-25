@@ -21,7 +21,7 @@ export interface SettlementCashAccount { id: string; code: string; glAccountId: 
 export async function settlementParty(fastify: FastifyInstance, kind: SettlementKind, entityId: string, partyId: string): Promise<SettlementParty> {
   const ar = kind === 'receipt';
   const party = await fastify.pg.query(
-    `SELECT id, name, account_id, is_active FROM ${ar ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
+    `SELECT id, name, account_id, is_active${ar ? '' : ', payment_hold, payment_hold_reason'} FROM ${ar ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
     [partyId, entityId]
   );
   const row = party.rows[0];
@@ -29,6 +29,9 @@ export async function settlementParty(fastify: FastifyInstance, kind: Settlement
   if (!row.is_active) throw new Refusal(400, refusal('party_inactive', `${row.name} is inactive`, { name: row.name }));
   if (!row.account_id) {
     throw new Refusal(400, refusal(ar ? 'customer_no_account' : 'supplier_no_account', ar ? 'Customer has no receivable account' : 'Supplier has no payable account'));
+  }
+  if (!ar && row.payment_hold) {
+    throw new Refusal(409, refusal('supplier_payment_hold', `${row.name} is on payment hold: ${row.payment_hold_reason}`, { name: row.name, reason: row.payment_hold_reason }));
   }
   return { id: row.id, name: row.name, accountId: row.account_id };
 }

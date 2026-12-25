@@ -91,7 +91,7 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
          VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01') RETURNING id`, [coa, code, type, normal]
       )).rows[0].id;
     }
-    for (const code of ['S1', 'S2', 'S3']) {
+    for (const code of ['S1', 'S2', 'S3', 'HOLD']) {
       suppliers[code] = (await data.owner.query(
         `INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ($1, $2, $3, $3, $4) RETURNING id`, [T.tenantId, T.entityId, code, acc.payable]
       )).rows[0].id;
@@ -251,6 +251,41 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     const later = (await call(app, 'GET', path(`ap-payment-runs/${run.id}`), { token: cashier })).body;
     expect(payee(later, 'S4')).toMatchObject({ bankChangedRecently: false, bank: { bankName: 'Test Bank', iban: 'LB62099900000001001901229114' } });
     expect(payee(later, 'S1').bank).toBeNull();
+  });
+
+  it('pays nothing to a supplier on payment hold, by payment or run, until the hold is lifted', async () => {
+    const due = await invoice('HOLD', '2026-12-08', 25);
+    const run = (await createRun([{ invoiceId: due, amount: 25 }])).body;
+    const hold = (body: Record<string, unknown>, token = admin) => call(app, 'POST', path(`suppliers/${suppliers.HOLD}/payment-hold`), { token, body });
+    expect((await hold({ hold: true, reason: 'Disputed delivery' }, clerk)).status).toBe(403);
+    expect((await hold({ hold: true })).body.code).toBe('payment_hold_reason_needed');
+    const held = await hold({ hold: true, reason: 'Disputed delivery' });
+    expect(held.status, JSON.stringify(held.body)).toBe(200);
+    expect(held.body).toMatchObject({ payment_hold: true, payment_hold_reason: 'Disputed delivery' });
+    expect(held.body.payment_hold_by_name).toBeTruthy();
+
+    const proposal = (await call(app, 'GET', path(`ap-payment-runs/proposal?cashAccountId=${banks.USD}&dueBy=2026-12-20`), { token: clerk })).body;
+    expect(proposal.invoices.map((i: { invoiceId: string }) => i.invoiceId)).not.toContain(due);
+    expect(proposal.held).toEqual([{ supplier: { id: suppliers.HOLD, code: 'HOLD', name: 'HOLD' }, reason: 'Disputed delivery', invoices: 1, open: '25.0000' }]);
+    expect((await createRun([{ invoiceId: due, amount: 25 }])).body.code).toBe('supplier_payment_hold');
+    const refused = await release(run);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'supplier_payment_hold', details: { name: 'HOLD', reason: 'Disputed delivery' } });
+    const direct = await call(app, 'POST', path('ap-payments'), {
+      token: clerk,
+      body: {
+        supplierId: suppliers.HOLD, paymentNumber: `P-${randomUUID().slice(0, 6)}`, paymentDate: '2026-12-19', currency: 'USD', amount: 25,
+        paymentMethod: 'CHEQUE', cashAccountId: banks.USD, allocations: [{ invoiceId: due, amount: 25 }], idempotencyKey: randomUUID(),
+      },
+    });
+    expect(direct.status).toBe(409);
+    expect(direct.body.code).toBe('supplier_payment_hold');
+    expect(await invoiceRow(due)).toEqual({ status: 'POSTED', paid: '0.0000' });
+
+    const lifted = await hold({ hold: false });
+    expect(lifted.body).toMatchObject({ payment_hold: false, payment_hold_reason: null, payment_hold_by_name: null });
+    expect((await release(run)).status).toBe(200);
+    expect((await invoiceRow(due)).status).toBe('PAID');
   });
 
   it('pays all or nothing: an invoice paid since the run was prepared stops the release', async () => {

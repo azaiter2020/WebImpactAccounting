@@ -110,6 +110,8 @@ const ProposalSchema = z.object({
   })),
   /** Invoices due by then that are already in another draft run, left out. */
   inOtherRuns: z.number().int(),
+  /** Suppliers on payment hold whose invoices due by then are left out, with why and how much. */
+  held: z.array(z.object({ supplier: Party, reason: z.string(), invoices: z.number().int(), open: z.string() })),
   /**
    * What the proposed suppliers already have on account in the run's currency (payments not
    * all applied, credit notes not used): better applied to their invoices than paid again.
@@ -160,6 +162,7 @@ interface OpenRow {
 interface CheckRow {
   id: string; invoice_number: string; status: string; currency: string; supplier_id: string; open: string;
   supplier_name: string; is_active: boolean; account_id: string | null; other_run: string | null;
+  payment_hold: boolean; payment_hold_reason: string | null;
 }
 interface ReleaseLine { invoice_id: string; amount: string; supplier_id: string }
 interface PayeeRow {
@@ -212,8 +215,16 @@ const OPEN_INVOICES = `
                  WHERE l.invoice_id = i.id AND r.status = 'DRAFT') AS in_run
   FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id
   WHERE i.legal_entity_id = $1 AND i.status = 'POSTED' AND i.currency = $2 AND i.due_date <= $3
-    AND i.total_amount > i.paid_amount AND s.is_active AND s.account_id IS NOT NULL
+    AND i.total_amount > i.paid_amount AND s.is_active AND s.account_id IS NOT NULL AND NOT s.payment_hold
   ORDER BY i.due_date, s.code, i.invoice_number`;
+
+/** Suppliers on payment hold with invoices a run would otherwise pay: left out, and said so. */
+const HELD_SUPPLIERS = `
+  SELECT s.id, s.code, s.name, s.payment_hold_reason AS reason, count(*)::int AS invoices, SUM(i.total_amount - i.paid_amount)::text AS open
+  FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id
+  WHERE i.legal_entity_id = $1 AND i.status = 'POSTED' AND i.currency = $2 AND i.due_date <= $3
+    AND i.total_amount > i.paid_amount AND s.is_active AND s.payment_hold
+  GROUP BY s.id, s.code, s.name, s.payment_hold_reason ORDER BY s.code`;
 
 /**
  * Checks the lines of a draft run (inside its transaction, invoices locked): each
@@ -227,7 +238,7 @@ async function checkLines(pg: Pg, entityId: string, runId: string | null, curren
   const ids = lines.map((l) => l.invoiceId);
   const found = await pg.query(
     `SELECT i.id, i.invoice_number, i.status, i.currency, i.supplier_id, (i.total_amount - i.paid_amount)::text AS open,
-            s.name AS supplier_name, s.is_active, s.account_id,
+            s.name AS supplier_name, s.is_active, s.account_id, s.payment_hold, s.payment_hold_reason,
             (SELECT r.run_number FROM ap_payment_run_line l JOIN ap_payment_run r ON r.id = l.run_id
              WHERE l.invoice_id = i.id AND r.status = 'DRAFT' AND r.id IS DISTINCT FROM $3 LIMIT 1) AS other_run
      FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id
@@ -249,6 +260,10 @@ async function checkLines(pg: Pg, entityId: string, runId: string | null, curren
     }
     if (!invoice.is_active) throw new Refusal(400, refusal('party_inactive', `${invoice.supplier_name} is inactive`, { name: invoice.supplier_name }));
     if (!invoice.account_id) throw new Refusal(400, refusal('supplier_no_account', 'Supplier has no payable account'));
+    if (invoice.payment_hold) {
+      throw new Refusal(409, refusal('supplier_payment_hold', `${invoice.supplier_name} is on payment hold: ${invoice.payment_hold_reason}`,
+        { name: invoice.supplier_name, reason: invoice.payment_hold_reason ?? '' }));
+    }
     if (Money.gt(Money.round(line.amount), invoice.open)) {
       throw new Refusal(400, refusal('allocation_exceeds_open', 'Payment allocation exceeds open invoice amount', { invoice: invoice.invoice_number }));
     }
@@ -390,6 +405,8 @@ export async function paymentRunRoutes(app: FastifyInstance) {
         total: Money.toString(r.total), open: Money.toString(r.open),
       })),
       inOtherRuns: rows.filter((r) => r.in_run).length,
+      held: ((await fastify.pg.query(HELD_SUPPLIERS, [entityId, currency, request.query.dueBy])).rows as Array<{ id: string; code: string; name: string; reason: string; invoices: number; open: string }>)
+        .map((h) => ({ supplier: { id: h.id, code: h.code, name: h.name }, reason: h.reason, invoices: h.invoices, open: Money.toString(h.open) })),
     };
   });
 

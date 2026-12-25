@@ -1,7 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  accountLockReason, assignControlAccount, bankDetailsChanged, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, updateParty, updatePartyRequest, type PartyRecord,
+  accountLockReason, assignControlAccount, bankDetailsChanged, createPartyRequest, partiesWithoutAccount, newPartyForm, partyForm, partyFormProblem, setPaymentHold, updateParty, updatePartyRequest, type PartyRecord,
 } from './parties';
+
+describe('supplier payment hold', () => {
+  it('sends the reason only when putting on hold, and reads the refusal', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 's1', payment_hold: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 's1', payment_hold: false }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Say why', code: 'payment_hold_reason_needed' }), { status: 400 }));
+    expect((await setPaymentHold('tok', 'e 1', 's1', true, 'Disputed', fetcher)).payment_hold).toBe(true);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e%201/suppliers/s1/payment-hold');
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ hold: true, reason: 'Disputed' });
+    await setPaymentHold('tok', 'e 1', 's1', false, 'ignored', fetcher);
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ hold: false });
+    await expect(setPaymentHold('tok', 'e 1', 's1', true, '', fetcher)).rejects.toMatchObject({ code: 'payment_hold_reason_needed' });
+  });
+});
 
 const customer = (over: Partial<PartyRecord> = {}): PartyRecord => ({
   id: 'c1', code: 'C1', name: 'Acme', name_ar: null, tax_id: 'T-1', email: 'a@acme.test', phone: null, currency: 'EUR',

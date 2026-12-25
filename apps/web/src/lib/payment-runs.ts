@@ -59,7 +59,8 @@ export type OnAccount = {
   supplier: Supplier; total: string;
   documents: Array<{ type: 'PAYMENT' | 'CREDIT_NOTE'; id: string; number: string; date: string; available: string }>;
 };
-export type Proposal = { currency: string; invoices: ProposedInvoice[]; inOtherRuns: number; onAccount?: OnAccount[] };
+export type HeldSupplier = { supplier: { id: string; code: string; name: string }; reason: string; invoices: number; open: string };
+export type Proposal = { currency: string; invoices: ProposedInvoice[]; inOtherRuns: number; onAccount?: OnAccount[]; /** Suppliers on payment hold, left out. */ held?: HeldSupplier[] };
 
 /** The suppliers with something on account that the run would pay (older APIs send none). */
 export function onAccountPaid(proposal: Proposal, form: RunForm): OnAccount[] {

@@ -35,6 +35,11 @@ export type PartyRecord = {
   swift_bic?: string | null;
   bank_details_changed_at?: string | null;
   bank_details_changed_by_name?: string | null;
+  /** Suppliers on payment hold: nothing is paid to them. Why, who held them and when. */
+  payment_hold?: boolean;
+  payment_hold_reason?: string | null;
+  payment_hold_at?: string | null;
+  payment_hold_by_name?: string | null;
 };
 
 export type PartyForm = {
@@ -87,6 +92,15 @@ export async function listPartyRecords(token: string, entityId: string, kind: Ki
 export async function createParty(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch): Promise<{ id: string }> {
   const response = await fetcher(url(entityId, kind), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) throw await failure(response, `Unable to create the ${KIND_TEXT[kind].party}`);
+  return response.json();
+}
+
+/** Puts a supplier on payment hold (a reason is needed), or lifts the hold. */
+export async function setPaymentHold(token: string, entityId: string, id: string, hold: boolean, reason: string, fetcher: Fetch = fetch): Promise<PartyRecord> {
+  const response = await fetcher(`${url(entityId, 'ap', id)}/payment-hold`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(hold ? { hold, reason } : { hold }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to change the payment hold');
   return response.json();
 }
 

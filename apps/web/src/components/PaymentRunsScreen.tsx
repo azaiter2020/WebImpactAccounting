@@ -279,6 +279,11 @@ export function PaymentRunsScreen() {
               {proposal && (
                 <div className="full-line">
                   {proposal.inOtherRuns > 0 && <p className="muted" role="note">{t('prun.inOtherRuns', { count: proposal.inOtherRuns })}</p>}
+                  {(proposal.held ?? []).map((h) => (
+                    <p key={h.supplier.id} className="warning-text" role="note">
+                      {t('prun.held', { name: `${h.supplier.code} ${h.supplier.name}`, count: h.invoices, amount: `${formatAmount(h.open)} ${proposal.currency}`, reason: h.reason })}
+                    </p>
+                  ))}
                   {onAccountPaid(proposal, form).map((o) => (
                     <p key={o.supplier.id} className="warning-text" role="note">
                       {t('prun.onAccount', {
