@@ -311,7 +311,7 @@ export default function JournalsPage() {
 
         <section className="panel">
           <h2>{t('jr.all')}</h2>
-          <FilterForm filter={filter} locale={locale} t={t} onChange={(f) => { setJournals(null); setFilter(f); }} />
+          <FilterForm filter={filter} locale={locale} t={t} byFiles={can(access, 'readAttachments')} onChange={(f) => { setJournals(null); setFilter(f); }} />
           {entityId && !journals && !error && <p className="empty">{t('jr.loading')}</p>}
           {journals && journals.length === 0 && <p className="empty">{t('jr.noMatch')}</p>}
           {journals && journals.length > 0 && (
@@ -353,7 +353,10 @@ export default function JournalsPage() {
   );
 }
 
-function FilterForm({ filter, locale, t, onChange }: { filter: JournalFilter; locale: Locale; t: Translate; onChange: (filter: JournalFilter) => void }) {
+/** byFiles: offer the with/without files choice (for those who may read attached files). */
+function FilterForm({ filter, locale, t, byFiles, onChange }: {
+  filter: JournalFilter; locale: Locale; t: Translate; byFiles: boolean; onChange: (filter: JournalFilter) => void;
+}) {
   const [draft, setDraft] = useState(filter);
   const apply = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onChange(draft); };
   return (
@@ -367,12 +370,16 @@ function FilterForm({ filter, locale, t, onChange }: { filter: JournalFilter; lo
       <input id="jf-from" type="date" value={draft.from ?? ''} onChange={(e) => setDraft({ ...draft, from: e.target.value || undefined })} />
       <label htmlFor="jf-to">{t('jr.to')}</label>
       <input id="jf-to" type="date" value={draft.to ?? ''} onChange={(e) => setDraft({ ...draft, to: e.target.value || undefined })} />
-      <label htmlFor="jf-files">{t('jr.files')}</label>
-      <select id="jf-files" value={draft.files ?? ''} onChange={(e) => setDraft({ ...draft, files: (e.target.value || undefined) as JournalFilter['files'] })}>
-        <option value="">{t('jr.any')}</option>
-        <option value="with">{t('jr.filesWith')}</option>
-        <option value="without">{t('jr.filesWithout')}</option>
-      </select>
+      {byFiles && (
+        <>
+          <label htmlFor="jf-files">{t('jr.files')}</label>
+          <select id="jf-files" value={draft.files ?? ''} onChange={(e) => setDraft({ ...draft, files: (e.target.value || undefined) as JournalFilter['files'] })}>
+            <option value="">{t('jr.any')}</option>
+            <option value="with">{t('jr.filesWith')}</option>
+            <option value="without">{t('jr.filesWithout')}</option>
+          </select>
+        </>
+      )}
       <button className="button secondary" type="submit">{t('jr.filter')}</button>
       {(filter.status || filter.from || filter.to || filter.files) && (
         <button className="button secondary" type="button" onClick={() => { setDraft({}); onChange({}); }}>{t('jr.clear')}</button>
