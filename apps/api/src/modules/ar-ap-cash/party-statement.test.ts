@@ -80,6 +80,7 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
   let other: TestTenant;
   let preparer: string;
   let approver: string;
+  let approverId: string;
   let outsider: string;
   const acc: Record<string, string> = {};
   let customerId: string;
@@ -97,7 +98,9 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
     other = await data.tenant('statement-other');
     await data.currencies(T, 'EUR');
     preparer = (await login(app, (await data.user('st-preparer', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
-    approver = (await login(app, (await data.user('st-approver', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const approverUser = await data.user('st-approver', { tenant: T, role: 'tenant_admin' });
+    approverId = approverUser.id;
+    approver = (await login(app, approverUser.email)).accessToken;
     outsider = (await login(app, (await data.user('st-outsider', { tenant: other, role: 'tenant_admin' })).email)).accessToken;
 
     const coa = (await data.owner.query(
@@ -219,7 +222,14 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
     expect(usd.body.rows.map((r: { currency: string; total: string }) => [r.currency, r.total])).toEqual([['USD', '170.0000']]);
 
     const suppliers = await call(app, 'GET', `/entities/${T.entityId}/suppliers/ageing?asOf=2026-12-31`, { token: approver });
-    expect(suppliers.body.rows).toEqual([expect.objectContaining({ partyId: supplierId, currency: 'USD', days1to30: '40.0000', total: '40.0000' })]);
+    expect(suppliers.body.rows).toEqual([expect.objectContaining({ partyId: supplierId, currency: 'USD', days1to30: '40.0000', total: '40.0000', hold: null })]);
+    // A party on hold says so, with the reason.
+    await data.owner.query(
+      `UPDATE supplier SET payment_hold = true, payment_hold_reason = 'Disputed delivery', payment_hold_by = $2, payment_hold_at = now() WHERE id = $1`,
+      [supplierId, approverId]);
+    const held = await call(app, 'GET', `/entities/${T.entityId}/suppliers/ageing?asOf=2026-12-31`, { token: approver });
+    expect(held.body.rows[0].hold).toBe('Disputed delivery');
+    await data.owner.query('UPDATE supplier SET payment_hold = false, payment_hold_reason = NULL, payment_hold_by = NULL, payment_hold_at = NULL WHERE id = $1', [supplierId]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/customers/ageing`, { token: outsider })).status).toBeGreaterThanOrEqual(403);
   });
 

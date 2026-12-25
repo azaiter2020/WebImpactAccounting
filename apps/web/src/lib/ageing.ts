@@ -20,7 +20,8 @@ export type AgeBasis = (typeof AGE_BASES)[number];
 export type AgeBand = { from: number | null; to: number | null };
 
 export type AgeingAmounts = Record<AgeBucket, string> & { unapplied: string; total: string; byBand: string[] };
-export type AgeingRow = AgeingAmounts & { partyId: string; code: string; name: string; nameAr: string | null; currency: string };
+/** hold: why the customer (sales hold) or supplier (payment hold) is held; null when not. */
+export type AgeingRow = AgeingAmounts & { partyId: string; code: string; name: string; nameAr: string | null; currency: string; hold?: string | null };
 export type AgeingReport = { asOf: string; basis: AgeBasis; bands: AgeBand[]; rows: AgeingRow[]; totals: Array<AgeingAmounts & { currency: string }> };
 
 export type AgeingInvoice = {

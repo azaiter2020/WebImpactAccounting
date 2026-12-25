@@ -43,16 +43,19 @@ const Params = z.object({ entityId: z.string().uuid() });
 
 const SHAPE = {
   customers: {
-    party: 'customer', invoice: 'ar_invoice', partyColumn: 'customer_id', read: 'ar.invoice.read', side: 'ar',
+    party: 'customer', invoice: 'ar_invoice', partyColumn: 'customer_id', read: 'ar.invoice.read', side: 'ar', hold: 'sales_hold',
     settlement: 'ar_receipt', date: 'receipt_date', allocation: 'ar_receipt_allocation', settlementColumn: 'receipt_id', credit: 'ar_credit_note',
   },
   suppliers: {
-    party: 'supplier', invoice: 'ap_invoice', partyColumn: 'supplier_id', read: 'ap.invoice.read', side: 'ap',
+    party: 'supplier', invoice: 'ap_invoice', partyColumn: 'supplier_id', read: 'ap.invoice.read', side: 'ap', hold: 'payment_hold',
     settlement: 'ap_payment', date: 'payment_date', allocation: 'ap_payment_allocation', settlementColumn: 'payment_id', credit: 'ap_credit_note',
   },
 } as const;
 
-export type AgeingRow = Ageing & { partyId: string; code: string; name: string; nameAr: string | null; currency: string; byBand: string[] };
+/** hold: why the party is on hold (a customer's sales hold, a supplier's payment hold); null when it is not. */
+export type AgeingRow = Ageing & {
+  partyId: string; code: string; name: string; nameAr: string | null; currency: string; byBand: string[]; hold: string | null;
+};
 
 /** The totals of the rows, per currency, in currency order. */
 export function ageingTotals(rows: AgeingRow[]): Array<Ageing & { currency: string; byBand: string[] }> {
@@ -135,7 +138,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
         )).rows;
         const open = await openInvoices(entityId, asOf, query.currency);
         const parties = new Map((await fastify.pg.query(
-          `SELECT id, code, name, name_ar FROM ${s.party} WHERE legal_entity_id = $1`, [entityId]
+          `SELECT id, code, name, name_ar, CASE WHEN ${s.hold} THEN ${s.hold}_reason END AS hold FROM ${s.party} WHERE legal_entity_id = $1`, [entityId]
         )).rows.map((p) => [p.id, p]));
 
         const key = (partyId: string, currency: string) => `${partyId}|${String(currency).trim()}`;
@@ -150,7 +153,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
             const party = parties.get(b.party_id);
             const invoices = openBy.get(key(b.party_id, b.currency)) ?? [];
             return {
-              partyId: b.party_id, code: party?.code ?? '', name: party?.name ?? '', nameAr: party?.name_ar ?? null,
+              partyId: b.party_id, code: party?.code ?? '', name: party?.name ?? '', nameAr: party?.name_ar ?? null, hold: party?.hold ?? null,
               currency: String(b.currency).trim(),
               ...ageing(invoices, b.balance, asOf),
               byBand: byBand(invoices, asOf, basis, bands),

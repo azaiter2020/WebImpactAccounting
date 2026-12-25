@@ -214,7 +214,10 @@ export function AgeingScreen({ side }: { side: AgeingSide }) {
                                   {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" className="flip-rtl" />}
                                   <span className="account-code">{r.code}</span>
                                 </button>
-                                <div className="cell-title">{partyName(r)}</div>
+                                <div className="cell-title">
+                                  {partyName(r)}
+                                  {r.hold && <> <span className="tag warn" title={r.hold}>{t(`hold.${side}.tag`)}</span></>}
+                                </div>
                               </td>
                               <td>{r.currency}</td>
                               {r.byBand.map((amount, b) => (
