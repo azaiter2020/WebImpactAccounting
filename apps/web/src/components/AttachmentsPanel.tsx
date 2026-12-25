@@ -14,9 +14,11 @@ import { useLocale } from './LocaleProvider';
  * The files on one journal or document: list and download them, attach more (picked or
  * dropped), and remove them while the record is still a draft.
  */
-export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, canRead, canAttach, canRemove }: {
+export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, canRead, canAttach, canRemove, onCount }: {
   token: string | null; entityId: string; ownerType: OwnerType; ownerId: string; status: string;
   canRead: boolean; canAttach: boolean; canRemove: boolean;
+  /** Told how many files the record has each time the list loads (after an upload or a removal too). */
+  onCount?: (count: number) => void;
 }) {
   const { t, locale } = useLocale();
   const [files, setFiles] = useState<Attachment[] | null>(null);
@@ -28,12 +30,14 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
 
   const reload = useCallback(async () => {
     try {
-      setFiles(await listAttachments(token, entityId, ownerType, ownerId));
+      const list = await listAttachments(token, entityId, ownerType, ownerId);
+      setFiles(list);
+      onCount?.(list.length);
     } catch (e) {
       setFiles([]);
       setError(errorText(e, t, t('att.loadFailed')));
     }
-  }, [token, entityId, ownerType, ownerId, t]);
+  }, [token, entityId, ownerType, ownerId, t, onCount]);
 
   useEffect(() => {
     setFiles(null);

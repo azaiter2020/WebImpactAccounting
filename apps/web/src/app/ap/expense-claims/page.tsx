@@ -49,6 +49,12 @@ export default function ExpenseClaimsPage() {
   // The employee cash series: a cash payment left without a number takes its next one.
   const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null);
   const [busy, setBusy] = useState(false);
+  // The open claim's receipts, as its files panel finds them: the count and the warning follow uploads and removals.
+  const openId = selected?.id ?? null;
+  const countFiles = useCallback((count: number) => {
+    setSelected((c) => (c && c.files !== count ? { ...c, files: count } : c));
+    setList((l) => l && l.map((c) => (c.id === openId && c.files !== count ? { ...c, files: count } : c)));
+  }, [openId]);
 
   const reload = useCallback(async () => {
     if (!entityId) return;
@@ -306,9 +312,12 @@ export default function ExpenseClaimsPage() {
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setPayForm(null); }}>{t('ec.close')}</button>
             </div>
             {selected.status === 'SUBMITTED' && may.approve && involved && <p className="muted">{t('ec.notYours')}</p>}
+            {selected.files === 0 && (actions.includes('approve') || actions.includes('submit')) && (
+              <p className="warning-text" role="note">{t(actions.includes('approve') ? 'ec.noReceiptsApprove' : 'ec.noReceiptsSubmit')}</p>
+            )}
             {entityId && (
               <AttachmentsPanel token={token} entityId={entityId} ownerType="expense_claim" ownerId={selected.id} status={selected.status}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} onCount={countFiles} />
             )}
             {payForm && choices && (
               <div className="form">
