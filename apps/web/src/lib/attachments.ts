@@ -123,6 +123,7 @@ export function ownerHref(ownerType: OwnerType, ownerId: string): string | null 
     case 'expense_claim': return `/ap/expense-claims?id=${id}`;
     case 'customer': return `/ar?id=${id}`;
     case 'supplier': return `/ap?id=${id}`;
+    case 'project': return `/phase4?section=projects&project=${id}`;
     case 'purchase_requisition': return `/ap/requisitions?id=${id}`;
     // Records whose own screen is their printed copy.
     case 'ar_receipt': return `/ar/receipts/print?id=${id}`;

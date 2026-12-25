@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronRight, Download, FolderKanban, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
@@ -21,15 +21,29 @@ import { can } from '../lib/access';
 import { useLocale } from './LocaleProvider';
 
 /** Projects with budget, spending and status; each opens to its costs, and a manager can close or reopen it. */
-export function ProjectsPanel({ projects, token, entityId, manage, addAction, onChanged, notify }: {
+export function ProjectsPanel({ projects, token, entityId, manage, addAction, onChanged, notify, openId = null }: {
   projects: Project[]; token: string | null; entityId: string; manage: boolean; addAction?: ReactNode;
   onChanged: () => Promise<void>; notify: (text: string, ok: boolean) => void;
+  /** A project the address names (from the file register): its row opens once it is listed. */
+  openId?: string | null;
 }) {
   const { t, locale } = useLocale();
   const [open, setOpen] = useState<string | null>(null);
   const { access } = useSession();
   const [costs, setCosts] = useState<Record<string, ProjectCost[] | 'failed'>>({});
   const [busy, setBusy] = useState(false);
+
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openId || opened.current === openId || !projects.some((p) => p.id === openId)) return;
+    opened.current = openId;
+    setOpen(openId);
+    listProjectCosts(token, entityId, openId).then(
+      (loaded) => setCosts((c) => ({ ...c, [openId]: loaded })),
+      () => setCosts((c) => ({ ...c, [openId]: 'failed' })),
+    );
+    globalThis.requestAnimationFrame(() => globalThis.document.getElementById(`project-${openId}`)?.scrollIntoView({ block: 'center' }));
+  }, [openId, projects, token, entityId]);
 
   async function toggle(project: Project) {
     if (open === project.id) {
@@ -76,7 +90,7 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
               const shown = costs[project.id];
               return (
                 <Fragment key={project.id}>
-                  <tr className={open === project.id ? 'selected' : undefined}>
+                  <tr id={`project-${project.id}`} className={open === project.id ? 'selected' : undefined}>
                     <td><span className="account-code">{project.code}</span></td>
                     <td>
                       <strong className="cell-title">{projectName(project, locale)}</strong>

@@ -52,14 +52,14 @@ const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).t
 export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
-  const [linked, setLinked] = useState<{ budget: string | null; run: string | null; leave: string | null; time: { projectId: string; from: string } | null }>({ budget: null, run: null, leave: null, time: null });
+  const [linked, setLinked] = useState<{ budget: string | null; run: string | null; leave: string | null; project: string | null; time: { projectId: string; from: string } | null }>({ budget: null, run: null, leave: null, project: null, time: null });
   useEffect(() => {
     const params = new URL(globalThis.location.href).searchParams;
     const named = params.get('section');
     if (named && (SECTIONS as string[]).includes(named)) setSection(named as Section);
     const id = (key: string) => { const v = params.get(key); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
     const from = params.get('from');
-    setLinked({ budget: id('budget'), run: id('run'), leave: id('leave'), time: id('time') ? { projectId: id('time')!, from: from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '' } : null });
+    setLinked({ budget: id('budget'), run: id('run'), leave: id('leave'), project: id('project'), time: id('time') ? { projectId: id('time')!, from: from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '' } : null });
   }, []);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
@@ -561,7 +561,7 @@ export default function PhaseFourPage() {
             )}
             <ProjectsPanel projects={projects} token={token} entityId={entityId ?? ''} manage={mayManageProjects}
               addAction={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}
-              onChanged={loadData} notify={notify} />
+              onChanged={loadData} notify={notify} openId={linked.project} />
             {entityId && <ProjectProfitPanel token={token} entityId={entityId} />}
             {entityId && (
               <ProjectTimePanel token={token} entityId={entityId} projects={projects} userId={session?.user?.id ?? null}
