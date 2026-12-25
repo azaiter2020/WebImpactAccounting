@@ -88,6 +88,8 @@ export type Invoice = {
   lastEditedAt?: string | null;
   /** A customer invoice posted over the customer's credit limit: who allowed it and the figures then (company currency). */
   creditOverride?: { by: string; at: string; currency: string; limit: string; owed: string; invoice: string; after: string; over: string };
+  /** How many files are attached to it (older APIs leave it out). */
+  fileCount?: number;
 };
 
 export type InvoiceDetail = Invoice & {
@@ -143,7 +145,8 @@ export type Settlement = {
   bounce?: { date: string; reason: string | null; id: string; number: string; journalId: string | null } | null;
 };
 
-export type InvoiceFilter = { status?: string | undefined; partyId?: string | undefined };
+/** files: only invoices with attached files, or only those still without. */
+export type InvoiceFilter = { status?: string | undefined; partyId?: string | undefined; files?: 'with' | 'without' | undefined };
 
 type Fetch = typeof fetch;
 
@@ -272,6 +275,7 @@ export async function listInvoices(
   const query = new globalThis.URLSearchParams({ limit: '50' });
   if (filter.status) query.set('status', filter.status);
   if (filter.partyId) query.set('partyId', filter.partyId);
+  if (filter.files) query.set('files', filter.files);
   if (cursor) query.set('cursor', cursor);
   return getJson(`${base(entityId)}/${kind}-invoices?${query}`, token, 'Unable to load the invoices', fetcher);
 }

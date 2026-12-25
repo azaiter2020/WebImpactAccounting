@@ -1,6 +1,6 @@
 'use client';
 
-import { FileInput, FileOutput, Plus, Printer } from 'lucide-react';
+import { FileInput, FileOutput, Paperclip, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -698,6 +698,17 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 <option value="">{tr('inv.any')}</option>
                 {parties.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
               </select>
+              {can(access, 'readAttachments') && (
+                <>
+                  <label htmlFor="inv-filter-files">{tr('inv.files')}</label>
+                  <select id="inv-filter-files" value={filter.files ?? ''}
+                    onChange={(e) => { setInvoices(null); setFilter({ ...filter, files: (e.target.value || undefined) as InvoiceFilter['files'] }); }}>
+                    <option value="">{tr('inv.any')}</option>
+                    <option value="with">{tr('inv.filesWith')}</option>
+                    <option value="without">{tr('inv.filesWithout')}</option>
+                  </select>
+                </>
+              )}
             </div>
           </div>
           {invoices && invoices.length > 0 && (
@@ -705,12 +716,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               {[
                 filter.status ? `${tr('inv.status')}: ${invoiceStatusLabel(filter.status, locale)}` : null,
                 filter.partyId ? `${tr(`inv.${kind}.party`)}: ${parties.find((p) => p.id === filter.partyId)?.name ?? ''}` : null,
+                filter.files ? `${tr('inv.files')}: ${tr(filter.files === 'with' ? 'inv.filesWith' : 'inv.filesWithout')}` : null,
               ].filter(Boolean).join(' · ') || tr('inv.printAll')}
               {' · '}{tr(nextCursor ? 'inv.printSomeCount' : 'inv.printCount', { count: String(invoices.length) })}
             </p>
           )}
           {entityId && !invoices && !error && <p className="empty">{tr('inv.loading')}</p>}
-          {invoices && invoices.length === 0 && (filter.status || filter.partyId
+          {invoices && invoices.length === 0 && (filter.status || filter.partyId || filter.files
             ? <p className="empty">{tr('inv.noMatch')}</p>
             : (
               <EmptyState icon={kind === 'ar' ? FileOutput : FileInput} title={tr('inv.none')}
@@ -728,7 +740,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   {invoices.map((i) => (
                     <tr key={i.id}>
                       <td>{i.invoiceDate}</td>
-                      <td><strong className="cell-title">{i.invoiceNumber}</strong></td>
+                      <td>
+                        <strong className="cell-title">{i.invoiceNumber}</strong>
+                        {(i.fileCount ?? 0) > 0 && (
+                          <span className="file-count" title={tr('inv.fileCount', { count: String(i.fileCount) })} aria-label={tr('inv.fileCount', { count: String(i.fileCount) })}>
+                            {' '}<Paperclip size={13} aria-hidden="true" />{i.fileCount}
+                          </span>
+                        )}
+                      </td>
                       <td>{i.partyName}</td>
                       <td className="number">{formatAmount(i.total)} {i.currency}</td>
                       <td className="number">{formatAmount(i.open)}</td>

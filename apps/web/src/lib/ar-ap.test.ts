@@ -117,6 +117,8 @@ describe('invoices', () => {
     await expect(postInvoice('tok', 'e1', 'ar', 'a', {}, fetcher)).rejects.toBeInstanceOf(MissingRateError);
     await listInvoices('tok', 'e1', 'ap', { status: 'DRAFT' }, 'cur', fetcher);
     expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&status=DRAFT&cursor=cur');
+    await listInvoices('tok', 'e1', 'ap', { files: 'without' }, null, fetcher).catch(() => undefined);
+    expect(fetcher.mock.calls[3]![0]).toBe('/api/v1/entities/e1/ap-invoices?limit=50&files=without');
   });
 });
 

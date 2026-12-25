@@ -9,6 +9,7 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
   let T: TestTenant;
   let alice: string; // enters documents
   let bob: string;   // approves them (not the creator)
+  let bobId: string;
   const accounts: Record<string, string> = {};
   let customerId: string;
   let supplierId: string;
@@ -21,7 +22,9 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     T = await data.tenant('doc-fx');
     await data.currencies(T, 'EUR');
     alice = (await login(app, (await data.user('doc-fx-alice', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
-    bob = (await login(app, (await data.user('doc-fx-bob', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const bobUser = await data.user('doc-fx-bob', { tenant: T, role: 'tenant_admin' });
+    bobId = bobUser.id;
+    bob = (await login(app, bobUser.email)).accessToken;
     const coa = (await data.owner.query(
       `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Document FX test') RETURNING id`, [T.entityId]
     )).rows[0].id;
@@ -237,6 +240,19 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     const open = await get(`ar-invoices?open=true&partyId=${customerId}&currency=EUR`);
     expect(open.invoices.every((i: { status: string; open: string }) => i.status === 'POSTED' && Number(i.open) > 0)).toBe(true);
     expect(open.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(false);
+
+    // Each invoice says how many files back it; the list can show those with files or those still without.
+    expect(paid.fileCount).toBe(0);
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'ar_invoice', $3, 'order.pdf', 10, 'application/pdf', $4, repeat('d', 64), $5)`,
+      [T.tenantId, T.entityId, invoiceAt110, `${T.tenantId}/doc-fx/order.pdf`, bobId]);
+    const withFiles = await get('ar-invoices?files=with&limit=200');
+    expect(withFiles.invoices.map((i: { id: string; fileCount: number }) => [i.id, i.fileCount])).toEqual([[invoiceAt110, 1]]);
+    const without = await get('ar-invoices?files=without&limit=200');
+    expect(without.invoices.length).toBe(all.invoices.length - 1);
+    expect(without.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(false);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_id = $1`, [invoiceAt110]);
 
     // Pages without gaps or repeats.
     const seen: string[] = [];

@@ -20,6 +20,8 @@ const ListQuery = z.object({
   /** Open (posted, not fully paid) invoices only: for allocating a receipt or payment. */
   open: z.enum(['true', 'false']).optional(),
   currency: z.string().length(3).toUpperCase().optional(),
+  /** Only invoices with attached files, or only those without any (evidence still missing). */
+  files: z.enum(['with', 'without']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().uuid().optional(),
 });
@@ -51,6 +53,7 @@ type InvoiceRow = {
   paid_amount: unknown; open_amount: unknown; status: string; exchange_rate: unknown; exchange_rate_id: string | null; total_func: unknown;
   journal_id: string | null; tax_account_id: string | null; created_by: string; created_at: Date | string;
   last_edited_by?: string | null; last_edited_at?: Date | string | null; credit_override?: Record<string, unknown> | null;
+  file_count?: number;
 };
 /** A receipt or payment row as the queries select it. */
 type SettlementRow = {
@@ -88,6 +91,8 @@ function invoiceOut(row: InvoiceRow) {
     createdAt: new Date(row.created_at).toISOString(),
     lastEditedBy: row.last_edited_by ?? null,
     lastEditedAt: row.last_edited_at ? new Date(row.last_edited_at).toISOString() : null,
+    /** How many files are attached to it (its evidence). */
+    fileCount: row.file_count ?? 0,
     /** A customer invoice posted over the customer's credit limit: who said so, and the figures then. */
     ...(row.credit_override ? { creditOverride: row.credit_override } : {}),
   };
@@ -263,7 +268,8 @@ export async function arApReadRoutes(app: FastifyInstance) {
   for (const kind of ['ar', 'ap'] as Kind[]) {
     const s = SHAPE[kind];
     const invoiceSelect = `
-      SELECT i.*, i.${s.partyColumn} AS party_id, p.name AS party_name, (i.total_amount - i.paid_amount) AS open_amount
+      SELECT i.*, i.${s.partyColumn} AS party_id, p.name AS party_name, (i.total_amount - i.paid_amount) AS open_amount,
+             (SELECT COUNT(*)::int FROM attachment f WHERE f.owner_type = '${s.invoice}' AND f.owner_id = i.id) AS file_count
       FROM ${s.invoice} i JOIN ${s.party} p ON p.id = i.${s.partyColumn}`;
 
     // Newest first (invoice date, then entry), paged by the last invoice's id.
@@ -279,6 +285,9 @@ export async function arApReadRoutes(app: FastifyInstance) {
         if (query.partyId) add(`i.${s.partyColumn} = ?`, query.partyId);
         if (query.currency) add('i.currency = ?', query.currency);
         if (query.open === 'true') where.push(`i.status = 'POSTED' AND i.paid_amount < i.total_amount`);
+        if (query.files) {
+          where.push(`${query.files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment f WHERE f.owner_type = '${s.invoice}' AND f.owner_id = i.id)`);
+        }
         if (query.cursor) {
           add(`(i.invoice_date, i.created_at, i.id) < (SELECT invoice_date, created_at, id FROM ${s.invoice} WHERE id = ?)`, query.cursor);
         }
