@@ -119,6 +119,8 @@ export type WaitingItem = {
   preparedBy: { id: string; name: string }; since: string;
   /** A credit note: the invoice it credits, whose screen posts it. A period reopen request: its period. */
   parentId?: string | null;
+  /** Files attached where a supporting document is expected (claims, supplier invoices); null otherwise. */
+  files?: number | null;
 };
 
 /** Whether the user approves any kind of work besides journals. */

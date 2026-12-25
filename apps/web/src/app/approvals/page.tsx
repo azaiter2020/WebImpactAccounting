@@ -253,7 +253,8 @@ export default function ApprovalsPage() {
                     {other.map((item) => (
                       <tr key={`${item.kind}/${item.id}`}>
                         <td>{t(`approvals.kind.${item.kind}`)}</td>
-                        <td><strong>{waitingReference(item, t)}</strong></td>
+                        <td><strong>{waitingReference(item, t)}</strong>
+                          {item.files === 0 && <>{' '}<span className="tag warn">{t(item.kind === 'expense_claim' ? 'approvals.noReceipt' : 'approvals.noFile')}</span></>}</td>
                         <td>{item.date}</td>
                         <td>{item.preparedBy.name}</td>
                         <td>{waitingFor(item.since, now, locale)}</td>

@@ -124,7 +124,15 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     expect((await call(app, 'POST', `${base()}/${id}/approve`, { token: bob, body: { expectedVersion: 1 } })).body.code).toBe('expense_claim_not_submitted');
     const submitted = await call(app, 'POST', `${base()}/${id}/submit`, { token: alice, body: { expectedVersion: 1 } });
     expect(submitted.body).toMatchObject({ status: 'SUBMITTED', version: 2 });
-    expect(await inbox(bob, id)).toMatchObject([{ kind: 'expense_claim', reference: 'EC-000001', detail: 'Rana Haddad: Beirut site visit', amount: '65.5000', currency: 'USD' }]);
+    expect(await inbox(bob, id)).toMatchObject([{ kind: 'expense_claim', reference: 'EC-000001', detail: 'Rana Haddad: Beirut site visit', amount: '65.5000', currency: 'USD', files: 0 }]);
+    // The approver sees whether receipts are attached.
+    const by = (await data.owner.query('SELECT created_by FROM expense_claim WHERE id = $1', [id])).rows[0].created_by;
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'expense_claim', $3, 'taxi.pdf', 10, 'application/pdf', $4, repeat('a', 64), $5)`,
+      [T.tenantId, T.entityId, id, `${T.tenantId}/ec/taxi.pdf`, by]);
+    expect(await inbox(bob, id)).toMatchObject([{ files: 1 }]);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'expense_claim' AND owner_id = $1`, [id]);
     expect(await inbox(alice, id)).toEqual([]);
     expect((await call(app, 'PUT', `${base()}/${id}`, { token: alice, body: { ...claim(), expectedVersion: 2 } })).body.code).toBe('expense_claim_not_editable');
     const own = await call(app, 'POST', `${base()}/${id}/approve`, { token: alice, body: { expectedVersion: 2 } });

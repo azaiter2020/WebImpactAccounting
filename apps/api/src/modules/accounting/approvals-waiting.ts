@@ -61,7 +61,15 @@ export type WaitingItem = {
   preparedBy: { id: string; name: string }; since: string;
   /** A credit note: the invoice it credits, whose screen posts it; null otherwise. */
   parentId: string | null;
+  /**
+   * Files attached, where a supporting document is expected (an expense claim's
+   * receipts, a supplier's invoice) and the reader may see files; null otherwise.
+   */
+  files: number | null;
 };
+
+/** The kinds an approver should see backed by a file, and the attachment owner type of each. */
+const EVIDENCE_KINDS: Partial<Record<ApprovalKind, string>> = { expense_claim: 'expense_claim', ap_invoice: 'ap_invoice' };
 type User = { userId: string; permissions: string[]; modulesOff?: string[] };
 
 const NAME = (alias: string) =>
@@ -198,13 +206,25 @@ const stamp = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOStr
 export async function approvalsWaiting(db: Queryable, entityId: string, user: User) {
   const kinds = approvableKinds(user);
   const items: WaitingItem[] = [];
+  const readsFiles = user.permissions.includes('document.attachment.read');
   for (const kind of kinds) {
     const held = Object.keys(REOPEN_CAPACITIES).filter((c) => user.permissions.includes(REOPEN_CAPACITIES[c]!));
-    for (const row of (await db.query(QUERIES[kind], kind === 'period_reopen' ? [entityId, user.userId, held] : [entityId, user.userId])).rows) {
+    const rows = (await db.query(QUERIES[kind], kind === 'period_reopen' ? [entityId, user.userId, held] : [entityId, user.userId])).rows;
+    const owner = readsFiles ? EVIDENCE_KINDS[kind] : undefined;
+    const counts = new Map<string, number>();
+    if (owner && rows.length) {
+      const found = (await db.query(
+        `SELECT owner_id AS id, count(*)::int AS files FROM attachment
+         WHERE legal_entity_id = $1 AND owner_type = $2 AND owner_id = ANY($3::uuid[]) GROUP BY owner_id`,
+        [entityId, owner, rows.map((r) => r.id)]
+      )).rows as unknown as Array<{ id: string; files: number }>;
+      for (const f of found) counts.set(f.id, f.files);
+    }
+    for (const row of rows) {
       items.push({
         kind: row.kind, id: row.id, reference: row.reference, detail: row.detail ?? null, date: row.date, amount: row.amount ?? null,
         currency: row.currency ?? null, preparedBy: { id: row.prepared_by_id, name: row.prepared_by }, since: stamp(row.since)!,
-        parentId: row.parent_id ?? null,
+        parentId: row.parent_id ?? null, files: owner ? counts.get(row.id) ?? 0 : null,
       });
     }
   }
