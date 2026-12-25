@@ -1,6 +1,7 @@
 'use client';
 
-import { Download, Plus } from 'lucide-react';
+import { Download, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { formatAmount, subtractAmounts } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
@@ -12,6 +13,7 @@ import {
   type AssetCategory, type AssetReconciliation, type AssetReconciliationSide, type CategoryForm, type DisposalForm,
 } from '../lib/assets';
 import { today } from '../lib/reconciliation';
+import { assetRegisterHref } from '../lib/asset-register-print';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
 import { useLocale } from './LocaleProvider';
@@ -512,6 +514,7 @@ export function AssetSchedulePanel({ token, entityId }: { token: string | null; 
           <label htmlFor="sch-to">{t('rep.to')}</label>
           <input id="sch-to" type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
           <button type="button" className="button secondary" disabled={!schedule} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+          {schedule && <Link className="button secondary" href={assetRegisterHref(schedule.fromDate, schedule.toDate)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>}
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
