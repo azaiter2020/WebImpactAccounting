@@ -1,6 +1,6 @@
 'use client';
 
-import { FileSignature, Plus } from 'lucide-react';
+import { FileSignature, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -203,8 +203,11 @@ export function QuotationsScreen() {
     <div className="shell">
       <Sidebar active="ar-quotations" />
       <main className="main">
-        <PageHeader screen="ar-quotations" title={tr('quo.title')}
+        <PageHeader screen="ar-quotations" title={tr('quo.title')} actionsClassName="no-print"
           actions={<>
+            <button className="button secondary" type="button" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {tr('report.print')}
+            </button>
             <Link className="button secondary" href="/ar/orders">{tr('quo.ordersLink')}</Link>
             {newButton}
           </>} />
@@ -214,7 +217,7 @@ export function QuotationsScreen() {
         {notice && <p className="success" role="status">{notice}</p>}
 
         {form && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editing ? tr('quo.editTitle', { number: editing.quotation_number }) : tr('quo.new')}</h2>
             <p className="muted">{tr('quo.intro')}</p>
             <form className="form" onSubmit={(e) => void save(e)}>
@@ -263,7 +266,7 @@ export function QuotationsScreen() {
         )}
 
         {selected && (
-          <section className="panel">
+          <section className="panel no-print">
             <div className="topbar">
               <h2>{tr('quo.titleOne', { number: selected.quotation_number })}</h2>
               <div className="actions">
@@ -361,7 +364,7 @@ export function QuotationsScreen() {
         <section className="panel">
           <div className="toolbar">
             <h2>{tr('quo.list')}</h2>
-            <div className="toolbar-end inline-form">
+            <div className="toolbar-end inline-form no-print">
               <label htmlFor="quo-filter-party">{tr('inv.ar.party')}</label>
               <select id="quo-filter-party" value={partyFilter} onChange={(e) => setPartyFilter(e.target.value)}>
                 <option value="">{tr('inv.any')}</option>
@@ -369,6 +372,11 @@ export function QuotationsScreen() {
               </select>
             </div>
           </div>
+          {shown && shown.length > 0 && (
+            <p className="print-only muted">
+              {[tr('lst.printAsOf', { date: localToday(new Date()) }), partyFilter ? `${tr('inv.ar.party')}: ${parties.find((p) => p.id === partyFilter)?.name ?? ''}` : null, tr('lst.printCount', { count: String(shown.length) })].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {entityId && !quotations && !error && <p className="empty">{tr('quo.loading')}</p>}
           {shown && shown.length === 0 && (partyFilter
             ? <p className="empty">{tr('quo.noMatch')}</p>
@@ -379,7 +387,7 @@ export function QuotationsScreen() {
                 <thead>
                   <tr>
                     <th>{tr('inv.colDate')}</th><th>{tr('inv.colNumber')}</th><th>{tr('inv.ar.party')}</th><th>{tr('quo.validUntil')}</th>
-                    <th className="number">{tr('inv.total')}</th><th>{tr('inv.status')}</th><th aria-label={tr('inv.actions')} />
+                    <th className="number">{tr('inv.total')}</th><th>{tr('inv.status')}</th><th className="no-print" aria-label={tr('inv.actions')} />
                   </tr>
                 </thead>
                 <tbody>
@@ -391,7 +399,7 @@ export function QuotationsScreen() {
                       <td className="nowrap">{q.valid_until}</td>
                       <td className="number">{formatAmount(q.total_amount)} {q.currency}</td>
                       <td>{badge(q)}</td>
-                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(q.id)}>{tr('inv.open')}</button></td>
+                      <td className="row-actions no-print"><button className="button secondary" type="button" onClick={() => void open(q.id)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>

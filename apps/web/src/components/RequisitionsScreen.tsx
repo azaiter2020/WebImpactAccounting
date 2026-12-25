@@ -1,6 +1,6 @@
 'use client';
 
-import { ClipboardPen, Plus } from 'lucide-react';
+import { ClipboardPen, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -192,8 +192,11 @@ export function RequisitionsScreen() {
     <div className="shell">
       <Sidebar active="ap-requisitions" />
       <main className="main">
-        <PageHeader screen="ap-requisitions" title={tr('preq.title')}
+        <PageHeader screen="ap-requisitions" title={tr('preq.title')} actionsClassName="no-print"
           actions={<>
+            <button className="button secondary" type="button" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {tr('report.print')}
+            </button>
             <Link className="button secondary" href="/ap/orders">{tr('preq.ordersLink')}</Link>
             {newButton}
           </>} />
@@ -203,7 +206,7 @@ export function RequisitionsScreen() {
         {notice && <p className="success" role="status">{notice}</p>}
 
         {form && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editing ? tr('preq.editTitle', { number: editing.requisition_number }) : tr('preq.new')}</h2>
             <p className="muted">{tr('preq.intro')}</p>
             <form className="form" onSubmit={(e) => void save(e)}>
@@ -293,7 +296,7 @@ export function RequisitionsScreen() {
         )}
 
         {selected && (
-          <section className="panel">
+          <section className="panel no-print">
             <div className="topbar">
               <h2>{tr('preq.titleOne', { number: selected.requisition_number })}</h2>
               <div className="actions">
@@ -427,7 +430,7 @@ export function RequisitionsScreen() {
         <section className="panel">
           <div className="toolbar">
             <h2>{tr('preq.list')}</h2>
-            <div className="toolbar-end inline-form">
+            <div className="toolbar-end inline-form no-print">
               <label htmlFor="preq-filter-status">{tr('inv.status')}</label>
               <select id="preq-filter-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as RequisitionStatus | '')}>
                 <option value="">{tr('inv.any')}</option>
@@ -435,6 +438,11 @@ export function RequisitionsScreen() {
               </select>
             </div>
           </div>
+          {shown && shown.length > 0 && (
+            <p className="print-only muted">
+              {[tr('lst.printAsOf', { date: localToday(new Date()) }), statusFilter ? `${tr('inv.status')}: ${tr(`preq.status.${statusFilter}`)}` : null, tr('lst.printCount', { count: String(shown.length) })].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {entityId && !list && !error && <p className="empty">{tr('preq.loading')}</p>}
           {shown && shown.length === 0 && (statusFilter
             ? <p className="empty">{tr('preq.noMatch')}</p>
@@ -445,7 +453,7 @@ export function RequisitionsScreen() {
                 <thead>
                   <tr>
                     <th>{tr('inv.colDate')}</th><th>{tr('inv.colNumber')}</th><th>{tr('preq.requestedBy')}</th><th>{tr('preq.neededBy')}</th>
-                    <th className="number">{tr('preq.estimate')}</th><th>{tr('inv.status')}</th><th aria-label={tr('inv.actions')} />
+                    <th className="number">{tr('preq.estimate')}</th><th>{tr('inv.status')}</th><th className="no-print" aria-label={tr('inv.actions')} />
                   </tr>
                 </thead>
                 <tbody>
@@ -457,7 +465,7 @@ export function RequisitionsScreen() {
                       <td className="nowrap">{r.needed_by ?? ''}</td>
                       <td className="number">{formatAmount(r.estimated_total)} {r.currency}</td>
                       <td>{badge(r.status)}</td>
-                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(r.id)}>{tr('inv.open')}</button></td>
+                      <td className="row-actions no-print"><button className="button secondary" type="button" onClick={() => void open(r.id)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>

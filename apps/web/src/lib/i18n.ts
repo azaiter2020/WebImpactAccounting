@@ -447,6 +447,8 @@ const en = {
   'err.kpi_unknown': 'No such ratio: {kpis}.',
   'report.exportCsv': 'Export CSV',
   'report.print': 'Print',
+  'lst.printAsOf': 'As of {date}',
+  'lst.printCount': '{count} listed',
   'report.tabs': 'Reports',
 
   // Financial reports: statement labels, options and tables
@@ -8206,6 +8208,8 @@ const ar: Record<MessageKey, string> = {
   'err.kpi_unknown': 'لا توجد نسبة بهذا الاسم: {kpis}.',
   'report.exportCsv': 'تصدير CSV',
   'report.print': 'طباعة',
+  'lst.printAsOf': 'كما في {date}',
+  'lst.printCount': 'المدرج: {count}',
   'report.tabs': 'التقارير',
 
   'st.totalOf': 'مجموع {label}',

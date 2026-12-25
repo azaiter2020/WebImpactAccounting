@@ -1,6 +1,6 @@
 'use client';
 
-import { ClipboardList, Plus } from 'lucide-react';
+import { ClipboardList, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
@@ -212,8 +212,11 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     <div className="shell">
       <Sidebar active={screen} />
       <main className="main">
-        <PageHeader screen={screen} title={tr(`ord.${kind}.title`)}
+        <PageHeader screen={screen} title={tr(`ord.${kind}.title`)} actionsClassName="no-print"
           actions={<>
+            <button className="button secondary" type="button" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {tr('report.print')}
+            </button>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/invoices' : '/ap/invoices'}>{tr(`ord.${kind}.invoices`)}</Link>
             <button className="button secondary" type="button" aria-pressed={showBook} disabled={!entityId} onClick={() => setShowBook(!showBook)}>{tr(`obook.${kind}.open`)}</button>
@@ -225,7 +228,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
         {notice && <p className="success" role="status">{notice}</p>}
 
         {form && totals && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editing ? tr('ord.editTitle', { number: editing.order_number }) : tr(`ord.${kind}.newTitle`)}</h2>
             <p className="muted">{tr(kind === 'ar' ? 'ord.ar.note' : 'ord.ap.note')}</p>
             <form className="form" onSubmit={(e) => void save(e)}>
@@ -273,7 +276,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section className="panel">
+          <section className="panel no-print">
             <div className="topbar">
               <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
               <div className="actions">
@@ -374,7 +377,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
         <section className="panel">
           <div className="toolbar">
             <h2>{tr('ord.list')}</h2>
-            <div className="toolbar-end inline-form">
+            <div className="toolbar-end inline-form no-print">
               <label htmlFor="ord-filter-party">{tr(`inv.${kind}.party`)}</label>
               <select id="ord-filter-party" value={partyFilter} onChange={(e) => setPartyFilter(e.target.value)}>
                 <option value="">{tr('inv.any')}</option>
@@ -382,6 +385,11 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               </select>
             </div>
           </div>
+          {shown && shown.length > 0 && (
+            <p className="print-only muted">
+              {[tr('lst.printAsOf', { date: localToday(new Date()) }), partyFilter ? `${tr(`inv.${kind}.party`)}: ${parties.find((p) => p.id === partyFilter)?.name ?? ''}` : null, tr('lst.printCount', { count: String(shown.length) })].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {entityId && !orders && !error && <p className="empty">{tr('ord.loading')}</p>}
           {shown && shown.length === 0 && (partyFilter
             ? <p className="empty">{tr('ord.noMatch')}</p>
@@ -396,7 +404,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                 <thead>
                   <tr>
                     <th>{tr('inv.colDate')}</th><th>{tr('inv.colNumber')}</th><th>{tr(`inv.${kind}.party`)}</th>
-                    <th className="number">{tr('inv.total')}</th><th>{tr('inv.status')}</th><th aria-label={tr('inv.actions')} />
+                    <th className="number">{tr('inv.total')}</th><th>{tr('inv.status')}</th><th className="no-print" aria-label={tr('inv.actions')} />
                   </tr>
                 </thead>
                 <tbody>
@@ -407,7 +415,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                       <td>{o.party_name}</td>
                       <td className="number">{formatAmount(o.total_amount)} {o.currency}</td>
                       <td><span className={`state ${statusTone(o.status)}`}>{statusLabel(o.status)}</span></td>
-                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(o.id)}>{tr('inv.open')}</button></td>
+                      <td className="row-actions no-print"><button className="button secondary" type="button" onClick={() => void open(o.id)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>
