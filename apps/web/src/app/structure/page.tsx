@@ -1,7 +1,8 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { Archive, ArchiveRestore, Pencil, Plus, X } from 'lucide-react';
+import { localToday } from '../../lib/periods';
+import { Archive, ArchiveRestore, Pencil, Plus, Printer, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -116,18 +117,23 @@ export default function StructurePage() {
     <div className="shell">
       <Sidebar active="structure" />
       <main className="main">
-        <PageHeader screen="structure" title="Company structure" actions={canAdd && entityId ? (
-          <button type="button" className="button" onClick={() => open({ editing: null, form: emptyStructureForm() })}>
-            <Plus size={16} aria-hidden="true" /> {t(`str.new.${kind}`)}
+        <PageHeader screen="structure" title="Company structure" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-        ) : undefined} />
+          {canAdd && entityId && (
+            <button type="button" className="button" onClick={() => open({ editing: null, form: emptyStructureForm() })}>
+              <Plus size={16} aria-hidden="true" /> {t(`str.new.${kind}`)}
+            </button>
+          )}
+        </>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && (
-          <section className="panel" aria-labelledby="str-form-title">
+          <section className="panel no-print" aria-labelledby="str-form-title">
             <div className="panel-head">
               <h2 id="str-form-title">{editor.editing ? t('str.edit', { name: itemName(editor.editing, locale) }) : t(`str.new.${kind}`)}</h2>
               <button type="button" className="icon-button" aria-label={t('str.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
@@ -166,7 +172,8 @@ export default function StructurePage() {
 
         <section className="panel">
           <div className="toolbar">
-            <div className="tabs" role="tablist" aria-label={t('page.structure')}>
+            <h2 className="print-only">{t(`str.kind.${kind}`)} · {t('lst.printAsOf', { date: localToday(new Date()) })}</h2>
+            <div className="tabs no-print" role="tablist" aria-label={t('page.structure')}>
               {STRUCTURE_KINDS.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? 'tab active' : 'tab'} onClick={() => switchKind(k)}>
                   {t(`str.kind.${k}`)} <span className="tab-count">{lists[k]?.filter((i) => i.isActive).length ?? '…'}</span>
@@ -174,7 +181,7 @@ export default function StructurePage() {
               ))}
             </div>
           </div>
-          <p className="muted">{t('str.retireNote')}</p>
+          <p className="muted no-print">{t('str.retireNote')}</p>
           {token && entityId && !shown && !error && <p className="empty">{t('str.loading')}</p>}
           {shown && shown.length === 0 && <p className="empty">{t(`str.none.${kind}`)}</p>}
           {shown && shown.length > 0 && (
@@ -186,7 +193,7 @@ export default function StructurePage() {
                     <th>{t('str.name')}</th>
                     {rules.department && <th>{t(kind === 'departments' ? 'str.parent' : 'str.department')}</th>}
                     <th>{t('str.status')}</th>
-                    {canEdit && <th><span className="visually-hidden">{t('str.actions')}</span></th>}
+                    {canEdit && <th className="no-print"><span className="visually-hidden">{t('str.actions')}</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -200,7 +207,7 @@ export default function StructurePage() {
                         {rules.department && <td>{departmentName(item.departmentId)}</td>}
                         <td><span className={`state ${item.isActive ? 'tone-success' : 'tone-neutral'}`}>{t(item.isActive ? 'str.active' : 'str.retired')}</span></td>
                         {canEdit && (
-                          <td className="row-actions">
+                          <td className="row-actions no-print">
                             <button type="button" className="icon-button" aria-label={t('str.edit', { name })} title={t('str.edit', { name })}
                               onClick={() => open({ editing: item, form: formFromItem(item) })}><Pencil size={16} aria-hidden="true" /></button>
                             {item.isActive ? (

@@ -1,7 +1,8 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { Pencil, Plus, Power, PowerOff, X } from 'lucide-react';
+import { localToday } from '../../lib/periods';
+import { Pencil, Plus, Power, PowerOff, Printer, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -123,18 +124,23 @@ export default function EntitiesPage() {
     <div className="shell">
       <Sidebar active="entities" />
       <main className="main">
-        <PageHeader screen="entities" title="Legal entities" actions={canAdd && token ? (
-          <button type="button" className="button" onClick={() => { reset(); setEditor({ editing: null, form: emptyEntityForm() }); }}>
-            <Plus size={16} aria-hidden="true" /> {t('ent.new')}
+        <PageHeader screen="entities" title="Legal entities" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-        ) : undefined} />
+          {canAdd && token && (
+            <button type="button" className="button" onClick={() => { reset(); setEditor({ editing: null, form: emptyEntityForm() }); }}>
+              <Plus size={16} aria-hidden="true" /> {t('ent.new')}
+            </button>
+          )}
+        </>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && (
-          <section className="panel" aria-labelledby="ent-form-title">
+          <section className="panel no-print" aria-labelledby="ent-form-title">
             <div className="panel-head">
               <h2 id="ent-form-title">{editor.editing ? t('ent.edit', { name: editor.editing.name }) : t('ent.new')}</h2>
               <button type="button" className="icon-button" aria-label={t('ent.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
@@ -182,7 +188,7 @@ export default function EntitiesPage() {
         )}
 
         {confirming && (
-          <section className="panel" aria-labelledby="ent-confirm-title">
+          <section className="panel no-print" aria-labelledby="ent-confirm-title">
             <h2 id="ent-confirm-title">{t('ent.confirmTitle', { name: confirming.name })}</h2>
             <p>{t('ent.confirmText')}</p>
             {confirming.id === entityId && <p className="warning-text">{t('ent.confirmCurrent')}</p>}
@@ -197,7 +203,8 @@ export default function EntitiesPage() {
 
         <section className="panel">
           <h2>{t('ent.all')}</h2>
-          <p className="muted">{t('ent.inactiveNote')}</p>
+          <p className="muted no-print">{t('ent.inactiveNote')}</p>
+          {shown && shown.length > 0 && <p className="print-only muted">{t('lst.printAsOf', { date: localToday(new Date()) })}</p>}
           {token && !shown && !error && <p className="empty">{t('ent.loading')}</p>}
           {shown && shown.length === 0 && <p className="empty">{t('ent.none')}</p>}
           {shown && shown.length > 0 && (
@@ -206,7 +213,7 @@ export default function EntitiesPage() {
                 <thead>
                   <tr>
                     <th>{t('ent.name')}</th><th>{t('ent.legalName')}</th><th>{t('ent.baseCurrency')}</th><th>{t('ent.status')}</th>
-                    {canEdit && <th><span className="visually-hidden">{t('ent.actions')}</span></th>}
+                    {canEdit && <th className="no-print"><span className="visually-hidden">{t('ent.actions')}</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -222,7 +229,7 @@ export default function EntitiesPage() {
                         <td><span className="account-code">{e.baseCurrency}</span></td>
                         <td><span className={`state ${active ? 'tone-success' : 'tone-neutral'}`}>{t(active ? 'ent.active' : 'ent.inactive')}</span></td>
                         {canEdit && (
-                          <td className="row-actions">
+                          <td className="row-actions no-print">
                             {active && (
                               <button type="button" className="icon-button" aria-label={t('ent.edit', { name: e.name })} title={t('ent.edit', { name: e.name })}
                                 onClick={() => void startEdit(e)}><Pencil size={16} aria-hidden="true" /></button>
