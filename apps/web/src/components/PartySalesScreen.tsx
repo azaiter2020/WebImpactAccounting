@@ -1,6 +1,6 @@
 'use client';
 
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -128,6 +128,8 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
     );
   };
   const cur = shown?.currency ?? '';
+  // Printed above the table, since the view tabs are not.
+  const viewLabel = t(view === 'party' ? `psales.${kind}.byParty` : view === 'item' ? 'psales.byItem' : 'psales.byCategory');
   const change = (net: string, previous: string) => {
     const text = changeText(net, previous);
     if (!text) return <span className="muted">—</span>;
@@ -139,11 +141,14 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
       <Sidebar active={screen} />
       <main className="main">
         <PageHeader screen={screen} title={t(`psales.${kind}.title`)} actionsClassName="no-print"
-          actions={
+          actions={<>
+            <button className="button secondary" type="button" disabled={!shown || busy} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
             <button className="button secondary" type="button" disabled={!shown || shown.rows.length === 0} onClick={exportCsv}>
               <Download size={16} aria-hidden="true" /> {t('psales.csv')}
             </button>
-          } />
+          </>} />
         <SessionNotice />
 
         <section className="panel no-print">
@@ -167,6 +172,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
 
         {byItem && view === 'category' && (
           <section className="panel" aria-labelledby="psales-heading">
+            <p className="print-only muted">{viewLabel}</p>
             <h2 id="psales-heading">{t('psales.period', { from: byItem.from, to: byItem.to })}</h2>
             <p className="muted">{t('psales.previousPeriod', { from: byItem.previousFrom, to: byItem.previousTo })}{cur ? ` ${t('psales.inCurrency', { currency: cur })}` : ''}</p>
             {byItem.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
@@ -219,6 +225,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
 
         {byItem && view === 'item' && (
           <section className="panel" aria-labelledby="psales-heading">
+            <p className="print-only muted">{viewLabel}</p>
             <h2 id="psales-heading">{t('psales.period', { from: byItem.from, to: byItem.to })}</h2>
             <p className="muted">{t('psales.previousPeriod', { from: byItem.previousFrom, to: byItem.previousTo })}{cur ? ` ${t('psales.inCurrency', { currency: cur })}` : ''}</p>
             {byItem.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
@@ -316,7 +323,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
                     </table>
                   </div>
                 ))}
-                <button type="button" className="button secondary small" onClick={() => setOpened(null)}>{t('inv.close')}</button>
+                <button type="button" className="button secondary small no-print" onClick={() => setOpened(null)}>{t('inv.close')}</button>
               </section>
             )}
             {byItem.rows.length > 0 && <p className="muted">{t('psales.itemNote')}{costed ? ` ${t('psales.costNote')}` : ''}</p>}
@@ -325,6 +332,7 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
 
         {report && (
           <section className="panel" aria-labelledby="psales-heading">
+            <p className="print-only muted">{viewLabel}</p>
             <h2 id="psales-heading">{t('psales.period', { from: report.from, to: report.to })}</h2>
             <p className="muted">{t('psales.previousPeriod', { from: report.previousFrom, to: report.previousTo })}{cur ? ` ${t('psales.inCurrency', { currency: cur })}` : ''}</p>
             {report.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
