@@ -119,6 +119,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/journals/recurring': ['accounting.journal.read'],
   '/journals/prepayments': ['accounting.journal.read'],
   '/accounts': ['accounting.coa.read'],
+  '/accounts/print': ['accounting.coa.read'],
   '/currencies': ['masterdata.currency.read'],
   '/exchange-rates': ['masterdata.exchangerate.read'],
   '/tax-codes': ['masterdata.taxcode.read'],

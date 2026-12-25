@@ -1,7 +1,9 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { ChevronRight, Download, ListTree, Pencil, Plus, Search, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, ListTree, Pencil, Plus, Printer, Search, Upload, X } from 'lucide-react';
+import Link from 'next/link';
+import { chartPrintHref } from '../../lib/chart-print';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ChartImportPanel } from '../../components/ChartImportPanel';
 import { useLocale } from '../../components/LocaleProvider';
@@ -188,6 +190,7 @@ export default function AccountsPage() {
             : undefined}
           actions={accounts && accounts.length > 0 ? <>
             <button type="button" className="button secondary" disabled={busy} onClick={() => void downloadChart()}><Download size={16} aria-hidden="true" /> {t('ca.exportCsv')}</button>
+            <Link className="button secondary" href={chartPrintHref(showInactive)}><Printer size={16} aria-hidden="true" /> {t('coaprint.print')}</Link>
             {manage && !importing && <button type="button" className="button secondary" onClick={() => { setImporting(true); setCreating(null); setNotice(''); }}><Upload size={16} aria-hidden="true" /> {t('ca.import')}</button>}
             {manage && !creating && <button type="button" className="button" onClick={() => startCreate()}><Plus size={16} aria-hidden="true" /> {t('ca.new')}</button>}
           </> : undefined} />
