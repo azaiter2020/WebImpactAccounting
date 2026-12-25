@@ -9,7 +9,7 @@ import { useSession } from '../../../components/SessionProvider';
 import { can } from '../../../lib/access';
 import { errorText } from '../../../lib/api-error';
 import {
-  SERIES_TYPES, blankSeries, listSeries, removeSeries, saveSeries, seriesForm, seriesPreview, seriesProblem, type Series, type SeriesForm, type SeriesType,
+  SERIES_GROUPS, SERIES_TYPES, blankSeries, listSeries, removeSeries, saveSeries, seriesForm, seriesPreview, seriesProblem, type Series, type SeriesForm, type SeriesType,
 } from '../../../lib/document-series';
 
 /**
@@ -72,26 +72,33 @@ export default function NumberingPage() {
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
-        <section className="panel">
-          <p className="muted">{t('dseries.intro')}</p>
-          {series && SERIES_TYPES.map((type) => {
+        <p className="muted">{t('dseries.intro')}</p>
+        {series && SERIES_GROUPS.map((group) => (
+        <section key={group.key} className="panel" aria-labelledby={`dseries-${group.key}`}>
+          <div className="panel-head">
+            <h2 id={`dseries-${group.key}`}>{t(`dseries.group.${group.key}`)}</h2>
+            <span className="muted">{t('dseries.groupCount', { on: String(group.types.filter((type) => series.some((s) => s.type === type)).length), all: String(group.types.length) })}</span>
+          </div>
+          {group.types.map((type) => {
             const f = forms[type] ?? blankSeries(type);
             const current = series.find((s) => s.type === type) ?? null;
             const set = (patch: Partial<SeriesForm>) => setForms({ ...forms, [type]: { ...f, ...patch } });
             const preview = seriesPreview(f);
             return (
-              <form key={type} className="form" noValidate onSubmit={(e) => save(type, e)} aria-label={t(`dseries.type.${type}`)}>
-                <h2 className="full-line">{t(`dseries.type.${type}`)}</h2>
-                <p className="muted full-line">{current ? t('dseries.current', { next: current.next }) : t('dseries.off')}</p>
+              <form key={type} className="series-row" noValidate onSubmit={(e) => save(type, e)} aria-label={t(`dseries.type.${type}`)}>
+                <div className="series-name">
+                  <h3>{t(`dseries.type.${type}`)}</h3>
+                  <span className={current ? 'state tone-success' : 'muted'}>{current ? t('dseries.current', { next: current.next }) : t('dseries.off')}</span>
+                </div>
                 <div className="field"><label htmlFor={`${type}-prefix`}>{t('dseries.prefix')}</label>
                   <input id={`${type}-prefix`} dir="ltr" maxLength={30} value={f.prefix} disabled={!mayManage} onChange={(e) => set({ prefix: e.target.value })} /></div>
                 <div className="field"><label htmlFor={`${type}-next`}>{t('dseries.nextNumber')}</label>
                   <input id={`${type}-next`} inputMode="numeric" value={f.nextNumber} disabled={!mayManage} onChange={(e) => set({ nextNumber: e.target.value })} /></div>
                 <div className="field"><label htmlFor={`${type}-digits`}>{t('dseries.digits')}</label>
                   <input id={`${type}-digits`} inputMode="numeric" value={f.digits} disabled={!mayManage} onChange={(e) => set({ digits: e.target.value })} /></div>
-                <p className="full-line">{preview ? t('dseries.preview', { next: preview }) : <span className="warning-text">{t(`dseries.problem.${seriesProblem(f) ?? 'next'}`)}</span>}</p>
+                <p className="series-preview">{preview ? t('dseries.preview', { next: preview }) : <span className="warning-text">{t(`dseries.problem.${seriesProblem(f) ?? 'next'}`)}</span>}</p>
                 {mayManage && (
-                  <div className="actions">
+                  <div className="series-actions">
                     <button className="button" type="submit" disabled={busy}>{t(current ? 'dseries.save' : 'dseries.start')}</button>
                     {current && (
                       <button className="button secondary" type="button" disabled={busy}
@@ -103,6 +110,7 @@ export default function NumberingPage() {
             );
           })}
         </section>
+        ))}
       </main>
     </div>
   );

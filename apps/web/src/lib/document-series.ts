@@ -14,6 +14,16 @@ export type SeriesProblem = 'prefix' | 'next' | 'digits';
 
 const PREFIX: Record<SeriesType, string> = { AR_INVOICE: 'INV-', AR_CREDIT_NOTE: 'CN-', SALES_QUOTATION: 'Q-', SALES_ORDER: 'SO-', PURCHASE_ORDER: 'PO-', AR_RECEIPT: 'RV-', AP_PAYMENT: 'PV-', STOCK_MOVEMENT: 'SM-', PURCHASE_REQUISITION: 'PR-', CASH_TRANSFER: 'TR-', EMPLOYEE_CASH: 'EP-', REFUND: 'RF-', PAYMENT_RUN: 'RUN-',
   STOCK_COUNT: 'SC-', LANDED_COST: 'LC-', PRODUCTION_ORDER: 'MO-', PAYROLL_RUN: 'PAY-', ASSET_COUNT: 'AV-', EMPLOYEE: 'EMP-', CUSTOMER: 'C', SUPPLIER: 'S', ITEM: 'IT-', FIXED_ASSET: 'FA-', PROJECT: 'PRJ-' };
+/** The series as the settings screen shows them, by area. Every type is in one group. */
+export const SERIES_GROUPS: ReadonlyArray<{ key: 'sales' | 'purchases' | 'cash' | 'inventory' | 'assets' | 'records'; types: readonly SeriesType[] }> = [
+  { key: 'sales', types: ['SALES_QUOTATION', 'SALES_ORDER', 'AR_INVOICE', 'AR_CREDIT_NOTE', 'AR_RECEIPT', 'REFUND'] },
+  { key: 'purchases', types: ['PURCHASE_REQUISITION', 'PURCHASE_ORDER', 'AP_PAYMENT', 'PAYMENT_RUN'] },
+  { key: 'cash', types: ['CASH_TRANSFER', 'EMPLOYEE_CASH'] },
+  { key: 'inventory', types: ['STOCK_MOVEMENT', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER'] },
+  { key: 'assets', types: ['FIXED_ASSET', 'ASSET_COUNT', 'PAYROLL_RUN', 'PROJECT'] },
+  { key: 'records', types: ['CUSTOMER', 'SUPPLIER', 'ITEM', 'EMPLOYEE'] },
+];
+
 export const blankSeries = (type: SeriesType): SeriesForm => ({ prefix: PREFIX[type], nextNumber: '1', digits: '6' });
 export const seriesForm = (s: Series): SeriesForm => ({ prefix: s.prefix, nextNumber: String(s.nextNumber), digits: String(s.digits) });
 

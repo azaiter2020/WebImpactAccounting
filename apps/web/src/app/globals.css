@@ -1243,3 +1243,14 @@ td .link-button { margin-top: 0; font-size: inherit; }
 .budget-period-table td.amount-good { color: var(--success-700); }
 .budget-period-table td.amount-bad { color: var(--danger-700); }
 .budget-period-table th, .budget-period-table td { white-space: nowrap; }
+
+/* Document numbering: one row per series (name, prefix, next number, digits, preview, buttons). */
+.series-row { display: grid; grid-template-columns: minmax(180px, 1.3fr) minmax(90px, 1fr) minmax(90px, 0.8fr) minmax(70px, 0.6fr) minmax(150px, 1fr) auto; gap: 12px; align-items: end; padding: 14px 0; border-top: 1px solid var(--border); }
+.series-row:first-of-type { border-top: 0; }
+.series-row .field { margin: 0; }
+.series-name { display: flex; flex-direction: column; gap: 4px; align-self: center; }
+.series-name h3 { margin: 0; font-size: 14px; }
+.series-name .state, .series-name .muted { font-size: 12px; justify-self: start; align-self: flex-start; }
+.series-preview { margin: 0 0 10px; font-size: 13px; }
+.series-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 900px) { .series-row { grid-template-columns: 1fr 1fr; } .series-name, .series-preview, .series-actions { grid-column: 1 / -1; } }

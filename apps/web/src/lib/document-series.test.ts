@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blankSeries, saveSeries, seriesFor, seriesPreview, seriesProblem } from './document-series';
+import { SERIES_GROUPS, SERIES_TYPES, blankSeries, saveSeries, seriesFor, seriesPreview, seriesProblem } from './document-series';
 import { creditNoteProblem } from './credit-notes';
 
 describe('document numbering', () => {
+  it('shows every series in exactly one group', () => {
+    const grouped = SERIES_GROUPS.flatMap((g) => g.types);
+    expect([...grouped].sort()).toEqual([...SERIES_TYPES].sort());
+    expect(new Set(grouped).size).toBe(grouped.length);
+  });
+
   it('checks the series and shows the next number', () => {
     const f = { prefix: 'INV-', nextNumber: '42', digits: '5' };
     expect(seriesProblem(f)).toBeNull();
