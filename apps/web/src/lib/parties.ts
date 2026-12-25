@@ -135,8 +135,8 @@ export function partyForm(record: PartyRecord, kind: Kind): PartyForm {
 }
 
 /** What stops the form being sent, or null (in the language). */
-export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean, locale: Locale = 'en'): string | null {
-  if (creating && !form.code.trim()) return translate(locale, `party.${kind}.problemCode`);
+export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean, locale: Locale = 'en', /** The company codes parties left without one. */ numbered = false): string | null {
+  if (creating && !form.code.trim() && !numbered) return translate(locale, `party.${kind}.problemCode`);
   if (!form.name.trim()) return translate(locale, `party.${kind}.problemName`);
   if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return translate(locale, 'party.problemEmail');
   const days = form.paymentTermDays.trim();

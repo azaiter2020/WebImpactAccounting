@@ -15,6 +15,7 @@ import { localToday } from '../lib/periods';
 import { Sidebar } from './Sidebar';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
+import { useSeries } from './useSeries';
 import { can, canOpen } from '../lib/access';
 import { KIND_TEXT, type Kind } from '../lib/ar-ap';
 import { formatAmount } from '../lib/amounts';
@@ -53,6 +54,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
 
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
+  // The customer or supplier series: one added without a code takes its next code.
+  const [added, setAdded] = useState(0);
+  const series = useSeries(token, entityId, kind === 'ar' ? 'CUSTOMER' : 'SUPPLIER', canCreate, added);
   const canStatement = canOpen(`/${kind}/statement`, access);
   const label = (a: Pick<Account, 'code' | 'nameEn' | 'nameAr'>) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
 
@@ -102,7 +106,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
     setEditing((e) => (e ? { ...e, form: { ...e.form, [field]: value } } : e));
   }
 
-  const problem = editing ? partyFormProblem(editing.form, kind, editing.record === null, locale) : null;
+  const problem = editing ? partyFormProblem(editing.form, kind, editing.record === null, locale, series !== null) : null;
   const lockReason = editing ? accountLockReason(editing.record, kind, locale) : null;
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -117,6 +121,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         setMessage({ text: t('party.saved', { name: editing.form.name.trim() }), ok: true });
       } else {
         await createParty(token, entityId, kind, createPartyRequest(editing.form, kind));
+        setAdded((n) => n + 1);
         setMessage({ text: t('party.created', { name: editing.form.name.trim() }), ok: true });
       }
       setEditing(null);
@@ -226,7 +231,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
             <form className="form" onSubmit={save}>
               <div className="field">
                 <label htmlFor="party-code">{t('party.code')}</label>
-                <input id="party-code" value={form.code} onChange={(e) => change('code', e.target.value)} disabled={editing.record !== null} required />
+                <input id="party-code" value={form.code} onChange={(e) => change('code', e.target.value)} disabled={editing.record !== null} required={!series}
+                  placeholder={editing.record ? undefined : series?.next} aria-describedby={!editing.record && series ? 'party-code-hint' : undefined} />
+                {!editing.record && series && <span className="muted" id="party-code-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
                 {editing.record && <span className="muted">{t('party.codeStays')}</span>}
               </div>
               <div className="field"><label htmlFor="party-name">{t('party.name')}</label><input id="party-name" value={form.name} onChange={(e) => change('name', e.target.value)} required /></div>

@@ -24,6 +24,7 @@ describe('customer and supplier forms', () => {
     expect(partyFormProblem(form, 'ar', true)).toBeNull();
     expect(partyFormProblem({ ...form, code: ' ' }, 'ar', true)).toBe('Enter the customer code');
     expect(partyFormProblem({ ...form, code: '' }, 'ar', false)).toBeNull();
+    expect(partyFormProblem({ ...form, code: ' ' }, 'ar', true, 'en', true)).toBeNull();
     expect(partyFormProblem({ ...form, name: '' }, 'ap', true)).toBe("Enter the supplier's name");
     expect(partyFormProblem({ ...form, email: 'nope' }, 'ar', true)).toBe('Enter a valid email address, or leave it empty');
     expect(partyFormProblem({ ...form, paymentTermDays: '1.5' }, 'ar', true)).toBe('Payment terms are whole days, from 0 to 3650');

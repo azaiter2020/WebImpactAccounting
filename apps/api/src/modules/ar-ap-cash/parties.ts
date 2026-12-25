@@ -5,6 +5,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
+import { takeSeriesNumber } from './document-series.js';
 import { partyImportRoutes } from './party-import-routes.js';
 import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
 
@@ -35,7 +36,8 @@ const optionalText = (max: number) => z.string().trim().max(max).optional();
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
 
 const CreateBase = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's customer or supplier series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   nameAr: optionalText(255),
   taxId: optionalText(100),
@@ -188,28 +190,34 @@ export async function partyRoutes(fastify: FastifyInstance) {
           await checkCurrency(request, body.currency);
           if (body.accountId) await checkAccount(kind, request.params.entityId, body.accountId);
           const bank = kind === 'supplier' ? Object.entries(bankDetails(body)).filter(([, v]) => v !== null) : [];
-          const result = await fastify.pg.query(
-            `INSERT INTO ${s.table} (
-              tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
-              currency, payment_term_days, ${s.extra}, account_id, is_active
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)
-            RETURNING id, code, name, is_active, created_at`,
-            [
-              request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
-              body.nameAr || null, body.taxId || null, body.email || null, body.phone || null,
-              body.currency || null, body.paymentTermDays, kind === 'customer' ? body.creditLimit : body.withholdingTaxRate,
-              body.accountId || null,
-            ]
-          );
-          if (bank.length > 0) {
-            // Entered with the supplier: the person who entered them counts as having changed them.
-            await fastify.pg.query(
-              `UPDATE supplier SET ${bank.map(([column], i) => `${column} = $${i + 3}`).join(', ')}, bank_details_changed_by = $2, bank_details_changed_at = now()
-               WHERE id = $1`,
-              [result.rows[0].id, request.tenantContext!.userId, ...bank.map(([, v]) => v)]
+          // The reply is sent after the transaction: a reply sent inside it would hold the commit.
+          const made = await fastify.pg.transaction(async () => {
+            const code = body.code || await takeSeriesNumber(fastify.pg as never, request.params.entityId, kind === 'customer' ? 'CUSTOMER' : 'SUPPLIER') || '';
+            if (!code) throw new Refused(400, `Give the ${kind} a code: the company has no numbering series for ${kind}s`, `${kind}_code_needed`);
+            const result = await fastify.pg.query(
+              `INSERT INTO ${s.table} (
+                tenant_id, legal_entity_id, code, name, name_ar, tax_id, email, phone,
+                currency, payment_term_days, ${s.extra}, account_id, is_active
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)
+              RETURNING id, code, name, is_active, created_at`,
+              [
+                request.tenantContext!.tenantId, request.params.entityId, code, body.name,
+                body.nameAr || null, body.taxId || null, body.email || null, body.phone || null,
+                body.currency || null, body.paymentTermDays, kind === 'customer' ? body.creditLimit : body.withholdingTaxRate,
+                body.accountId || null,
+              ]
             );
-          }
-          reply.code(201).send(result.rows[0]);
+            if (bank.length > 0) {
+              // Entered with the supplier: the person who entered them counts as having changed them.
+              await fastify.pg.query(
+                `UPDATE supplier SET ${bank.map(([column], i) => `${column} = $${i + 3}`).join(', ')}, bank_details_changed_by = $2, bank_details_changed_at = now()
+                 WHERE id = $1`,
+                [result.rows[0].id, request.tenantContext!.userId, ...bank.map(([, v]) => v)]
+              );
+            }
+            return result.rows[0];
+          });
+          reply.code(201).send(made);
         });
       }
     );
