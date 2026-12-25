@@ -1,5 +1,6 @@
 'use client';
 
+import { Printer } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -101,14 +102,19 @@ export default function ExternalAuditorsPage() {
     <div className="shell">
       <Sidebar active="external-auditors" />
       <main className="main">
-        <PageHeader screen="external-auditors" title="External auditors"
-          actions={<a className="button secondary" href="/periods">{t('ea.periods')}</a>} />
+        <PageHeader screen="external-auditors" title="External auditors" actionsClassName="no-print"
+          actions={<>
+            <button type="button" className="button secondary" disabled={!engagements || engagements.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
+            <a className="button secondary" href="/periods">{t('ea.periods')}</a>
+          </>} />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        {mayEngage && <section className="panel">
+        {mayEngage && <section className="panel no-print">
           <h2>{t('ea.engageTitle')}</h2>
           <p className="explain">{t('ea.explain')}</p>
           <form className="form" onSubmit={submitNew}>
@@ -143,11 +149,14 @@ export default function ExternalAuditorsPage() {
 
         <section className="panel">
           <h2>{t('ea.engagements')}</h2>
+          {engagements && engagements.length > 0 && (
+            <p className="print-only muted">{t('ea.printSummary', { date: today, count: String(engagements.length), active: String(engagements.filter((e) => e.active).length) })}</p>
+          )}
           {engagements && engagements.length === 0 && <p className="empty">{t('ea.none')}</p>}
           {engagements && engagements.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t('ea.col.auditor')}</th><th>{t('ea.col.access')}</th><th>{t('ea.col.engagedBy')}</th><th aria-label={t('ea.col.actions')} /></tr></thead>
+                <thead><tr><th>{t('ea.col.auditor')}</th><th>{t('ea.col.access')}</th><th>{t('ea.col.engagedBy')}</th><th className="no-print" aria-label={t('ea.col.actions')} /></tr></thead>
                 <tbody>
                   {sortEngagements(engagements).map((e) => (
                     <Fragment key={e.user.id}>
@@ -159,7 +168,7 @@ export default function ExternalAuditorsPage() {
                           {e.user.status !== 'ACTIVE' && <span className="status warning">{t('ea.userStatus', { status: statusLabel(e.user.status, locale).toLowerCase() })}</span>}
                         </td>
                         <td>{e.grantedBy.email ?? t('ea.unknown')}<br /><span className="muted">{e.grantedAt.slice(0, 10)}</span></td>
-                        <td className="row-actions">
+                        <td className="row-actions no-print">
                           {mayEngage && (
                             <>
                               <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'renew')}>
@@ -173,7 +182,7 @@ export default function ExternalAuditorsPage() {
                         </td>
                       </tr>
                       {row?.userId === e.user.id && row.kind === 'renew' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <form className="inline-form" onSubmit={(event) => submitRenew(e, event)}>
                             <label htmlFor={`renew-${e.user.id}`}>{t('ea.lastDay')}</label>
                             <input id={`renew-${e.user.id}`} name="endDate" type="date" required min={today} max={latestEngagementEnd(today)}
@@ -184,7 +193,7 @@ export default function ExternalAuditorsPage() {
                         </td></tr>
                       )}
                       {row?.userId === e.user.id && row.kind === 'confirm-end' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <div className="inline-form">
                             <span>
                               {e.active
