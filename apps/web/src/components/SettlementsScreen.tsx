@@ -17,7 +17,7 @@ import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, MissingRealizedAccountsError, PAYMENT_METHODS, autoAllocate, paymentMethodLabel, createSettlement, listCashAccounts,
-  listOpenInvoices, listParties, listSettlements, newSettlementForm, noRate, settlementFromAddress, settlementFormProblem, settlementPreview, settlementRequest,
+  listOpenInvoices, listParties, listSettlements, newSettlementForm, noRate, partyNamedIn, settlementFromAddress, settlementFormProblem, settlementPreview, settlementRequest,
   type CashAccount, type Invoice, type Kind, type Party, type Settlement, type SettlementForm,
 } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
@@ -124,6 +124,9 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   // A bank statement line sent here (settlementHref) opens the form filled in from it, once.
   const [fromLine, setFromLine] = useState<number | null>(null);
   const [backToBank, setBackToBank] = useState<string | null>(null);
+  // The line's description, to choose the party it names once the parties are listed.
+  const [lineText, setLineText] = useState('');
+  const [guessed, setGuessed] = useState<Party | null>(null);
   const asked = useRef(false);
   useEffect(() => {
     if (!allowCreate || asked.current) return;
@@ -133,8 +136,18 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     setForm(wanted.form);
     setFromLine(wanted.line);
     setBackToBank(wanted.back);
+    setLineText(wanted.text);
     setSubmitted(false);
   }, [allowCreate]);
+
+  useEffect(() => {
+    if (!lineText || parties.length === 0) return;
+    setLineText('');
+    const named = partyNamedIn(parties, lineText);
+    if (!named) return;
+    setForm((f) => (f && !f.partyId ? { ...f, partyId: named.id } : f));
+    setGuessed(named);
+  }, [lineText, parties]);
 
   const edit = (change: Partial<SettlementForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   // The receipt or payment series, read again after each one recorded so the next number shown is current.
@@ -171,7 +184,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setSubmitted(false); };
+  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setGuessed(null); setSubmitted(false); };
 
   return (
     <div className="shell">
@@ -201,7 +214,10 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           <section className="panel">
             <h2>{tr(`set.${kind}.new`)}</h2>
             <p className="muted">{tr(`set.${kind}.intro`)}</p>
-            {fromLine !== null && <p className="warning-text" role="note"><Landmark size={16} aria-hidden="true" /> {tr('set.fromBank', { line: fromLine })}</p>}
+            {fromLine !== null && (
+              <p className="warning-text" role="note"><Landmark size={16} aria-hidden="true" /> {tr('set.fromBank', { line: fromLine })}
+                {guessed && form.partyId === guessed.id && <> {tr('set.partyGuessed', { party: `${guessed.code} ${guessed.name}` })}</>}</p>
+            )}
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="set-party">{tr(`inv.${kind}.party`)}</label>

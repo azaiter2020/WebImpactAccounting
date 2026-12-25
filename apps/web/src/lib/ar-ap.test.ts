@@ -9,7 +9,7 @@ import {
   receiptsForSupplier, cashAccountProblem, createCashAccount, type CashAccountForm,
   cashAccountActivity, getCustomerCredit, heldReason, paymentTerms, termsDueDate,
 } from './ar-ap';
-import { settlementFromAddress, settlementHref } from './ar-ap';
+import { partyNamedIn, settlementFromAddress, settlementHref } from './ar-ap';
 import { fillInvoicePrices, invoiceFilterFromAddress, invoicesHref, lineWithItem, type InvoiceLineForm, type LineItem } from './ar-ap';
 
 const reply = (status: number, body?: unknown) =>
@@ -452,12 +452,31 @@ describe('recording a bank statement line as a receipt or payment', () => {
     const href = settlementHref(cash, { lineNumber: 2, date: '2026-12-15', reference: 'TRF-1', amount: '500000.5000' }, statement);
     const read = settlementFromAddress(href.slice(href.indexOf('?')), '2026-12-26');
     expect(read?.line).toBe(2);
+    expect(settlementFromAddress(settlementHref(cash, { lineNumber: 1, date: '2026-12-15', reference: null, amount: '5', description: 'Ali Zaiter transfer' }).split('?')[1]!, '2026-12-26')?.text).toBe('Ali Zaiter transfer');
     expect(read?.back).toBe(`/cash/bank?account=${cash}&statement=${statement}`);
     expect(settlementFromAddress(`?new=1&cashAccountId=${cash}&statement=javascript:alert(1)`, '2026-12-26')?.back).toBeNull();
     expect(read?.form).toMatchObject({ cashAccountId: cash, amount: '500000.5', date: '2026-12-15', reference: 'TRF-1', partyId: '', paymentMethod: 'BANK_TRANSFER' });
     expect(settlementFromAddress('?cashAccountId=x', '2026-12-26')).toBeNull();
     expect(settlementFromAddress('?new=1&cashAccountId=nope&amount=1e5&date=15/12/2026&line=-1', '2026-12-26')).toEqual({
-      form: expect.objectContaining({ cashAccountId: '', amount: '', date: '2026-12-26', reference: '' }), line: null, back: null,
+      form: expect.objectContaining({ cashAccountId: '', amount: '', date: '2026-12-26', reference: '' }), line: null, back: null, text: '',
     });
+  });
+});
+
+describe('partyNamedIn', () => {
+  const party = (id: string, name: string, is_active = true): Party => ({ id, code: id, name, currency: null, account_id: null, is_active });
+  const parties = [party('1', 'Ali Zaiter'), party('2', 'Cedar Shop'), party('3', 'Cedar Shop Beirut'), party('4', 'Bo'), party('5', 'Old Name', false), party('6', 'شركة الأرز')];
+
+  it('finds the one active party whose whole name the description holds', () => {
+    expect(partyNamedIn(parties, 'TRF from ALI ZAITER / inv 12')?.id).toBe('1');
+    expect(partyNamedIn(parties, 'حوالة من شركة الأرز')?.id).toBe('6');
+  });
+
+  it('guesses nothing when no name, several names, a short name or an inactive party matches', () => {
+    expect(partyNamedIn(parties, 'Alizaiter transfer')).toBeNull();
+    expect(partyNamedIn(parties, 'Cedar Shop Beirut payment')).toBeNull();
+    expect(partyNamedIn(parties, 'Bo transfer')).toBeNull();
+    expect(partyNamedIn(parties, 'Old Name')).toBeNull();
+    expect(partyNamedIn(parties, '')).toBeNull();
   });
 });

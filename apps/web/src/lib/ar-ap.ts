@@ -711,17 +711,18 @@ export function newSettlementForm(today: string): SettlementForm {
  * in as a customer receipt, money out as a supplier payment, the form filled in
  * from the line (the party is left to choose).
  */
-export function settlementHref(cashAccountId: string, line: { lineNumber: number; date: string; reference: string | null; amount: string }, statementId?: string): string {
+export function settlementHref(cashAccountId: string, line: { lineNumber: number; date: string; reference: string | null; amount: string; description?: string | null }, statementId?: string): string {
   const negative = line.amount.trim().startsWith('-');
   const amount = line.amount.trim().replace(/^[-+]/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   const query = new globalThis.URLSearchParams({ new: '1', cashAccountId, amount, date: line.date, line: String(line.lineNumber) });
   if (line.reference) query.set('reference', line.reference.slice(0, 255));
   if (statementId) query.set('statement', statementId);
+  if (line.description) query.set('text', line.description.slice(0, 200));
   return `${negative ? '/ap/payments' : '/ar/receipts'}?${query}`;
 }
 
 /** The receipt or payment form an address asks to begin (see settlementHref), or null. */
-export function settlementFromAddress(search: string, today: string): { form: SettlementForm; line: number | null; back: string | null } | null {
+export function settlementFromAddress(search: string, today: string): { form: SettlementForm; line: number | null; back: string | null; text: string } | null {
   const query = new globalThis.URLSearchParams(search);
   if (query.get('new') !== '1') return null;
   const form = newSettlementForm(today);
@@ -737,7 +738,24 @@ export function settlementFromAddress(search: string, today: string): { form: Se
   const statement = query.get('statement') ?? '';
   const back = form.cashAccountId && /^[0-9a-f-]{36}$/i.test(statement)
     ? `/cash/bank?account=${encodeURIComponent(form.cashAccountId)}&statement=${encodeURIComponent(statement)}` : null;
-  return { form, line: Number.isInteger(line) && line > 0 ? line : null, back };
+  return { form, line: Number.isInteger(line) && line > 0 ? line : null, back, text: (query.get('text') ?? '').slice(0, 200) };
+}
+
+/**
+ * The one active customer or supplier whose name a bank line's description
+ * holds as whole words ("Ali Zaiter transfer" -> Ali Zaiter), or null when none
+ * or more than one does. Names under four letters are not guessed from.
+ */
+export function partyNamedIn(parties: readonly Party[], text: string): Party | null {
+  const words = (v: string) => v.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+  const haystack = ` ${words(text)} `;
+  if (haystack.trim() === '') return null;
+  const found = parties.filter((p) => {
+    if (!p.is_active) return false;
+    const name = words(p.name);
+    return name.replace(/ /g, '').length >= 4 && haystack.includes(` ${name} `);
+  });
+  return found.length === 1 ? found[0]! : null;
 }
 
 /** Spreads the amount over the open invoices, oldest due first. */
