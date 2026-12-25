@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { Pencil, Plus, TrendingUp, X } from 'lucide-react';
+import { Pencil, Plus, Printer, TrendingUp, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -126,18 +126,23 @@ export default function TaxCodesPage() {
     <div className="shell">
       <Sidebar active="tax-codes" />
       <main className="main">
-        <PageHeader screen="tax-codes" title="Tax codes" actions={canCreate && entityId ? (
-          <button type="button" className="button" onClick={() => open({ editing: null, form: { ...emptyForm(), effectiveFrom: today } })}>
-            <Plus size={16} aria-hidden="true" /> {t('tax.new')}
+        <PageHeader screen="tax-codes" title="Tax codes" actionsClassName="no-print" actions={<>
+          <button type="button" className="button secondary" disabled={!shown || shown.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-        ) : undefined} />
+          {canCreate && entityId && (
+            <button type="button" className="button" onClick={() => open({ editing: null, form: { ...emptyForm(), effectiveFrom: today } })}>
+              <Plus size={16} aria-hidden="true" /> {t('tax.new')}
+            </button>
+          )}
+        </>} />
 
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && (
-          <section className="panel" aria-labelledby="tax-form-title">
+          <section className="panel no-print" aria-labelledby="tax-form-title">
             <div className="panel-head">
               <h2 id="tax-form-title">{editor.editing ? t('tax.edit', { code: editor.editing.code }) : t('tax.new')}</h2>
               <button type="button" className="icon-button" aria-label={t('tax.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
@@ -205,7 +210,7 @@ export default function TaxCodesPage() {
         )}
 
         {newRate && (
-          <section className="panel" aria-labelledby="tax-rate-title">
+          <section className="panel no-print" aria-labelledby="tax-rate-title">
             <div className="panel-head">
               <h2 id="tax-rate-title">{t('tax.nr.title', { code: newRate.current.code })}</h2>
               <button type="button" className="icon-button" aria-label={t('tax.close')} onClick={() => setNewRate(null)}><X size={18} aria-hidden="true" /></button>
@@ -242,7 +247,7 @@ export default function TaxCodesPage() {
         <section className="panel">
           <h2>{t('tax.listTitle')}</h2>
           <p className="muted">{t('tax.explain')}</p>
-          <div className="inline-form">
+          <div className="inline-form no-print">
             <label htmlFor="tc-search">{t('tax.find')}</label>
             <input id="tc-search" type="search" placeholder={t('tax.findHint')} value={search} onChange={(e) => setSearch(e.target.value)} />
             <label htmlFor="tc-type-filter">{t('tax.col.type')}</label>
@@ -252,6 +257,17 @@ export default function TaxCodesPage() {
             </select>
             <label><input type="checkbox" checked={showEnded} onChange={(e) => setShowEnded(e.target.checked)} /> {t('tax.showEnded', { n: endedCount })}</label>
           </div>
+          {shown && shown.length > 0 && (
+            <p className="print-only muted">
+              {[
+                `${t('tax.printAsOf')} ${today}`,
+                type ? `${t('tax.col.type')}: ${typeLabel(type, locale)}` : null,
+                search.trim() ? `${t('tax.find')}: ${search.trim()}` : null,
+                t(showEnded ? 'tax.printWithEnded' : 'tax.printCurrent'),
+                t('tax.printCount', { count: String(shown.length) }),
+              ].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {token && entityId && !codes && !error && <p className="empty">{t('tax.loading')}</p>}
           {codes && codes.length === 0 && <p className="empty">{t('tax.none')}</p>}
           {shown && codes && codes.length > 0 && shown.length === 0 && <p className="empty">{t('tax.noMatch')}</p>}
@@ -262,7 +278,7 @@ export default function TaxCodesPage() {
                   <tr>
                     <th>{t('tax.col.code')}</th><th>{t('tax.col.name')}</th><th>{t('tax.col.type')}</th><th className="number">{t('tax.col.rate')}</th>
                     <th>{t('tax.col.recoverability')}</th><th>{t('tax.col.valid')}</th><th>{t('tax.col.box')}</th><th>{t('tax.col.state')}</th>
-                    {(canEdit || canCreate) && <th><span className="visually-hidden">{t('tax.col.actions')}</span></th>}
+                    {(canEdit || canCreate) && <th className="no-print"><span className="visually-hidden">{t('tax.col.actions')}</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -283,7 +299,7 @@ export default function TaxCodesPage() {
                           {c.inUse && <span className="tag" title={t('tax.inUseNote')}>{t('tax.inUse')}</span>}
                         </td>
                         {(canEdit || canCreate) && (
-                          <td className="row-actions">
+                          <td className="row-actions no-print">
                             {canEdit && (
                               <button type="button" className="icon-button" aria-label={t('tax.editLabel', { code: c.code })} title={t('tax.editLabel', { code: c.code })}
                                 onClick={() => open({ editing: c, form: formFrom(c) })}><Pencil size={16} aria-hidden="true" /></button>
