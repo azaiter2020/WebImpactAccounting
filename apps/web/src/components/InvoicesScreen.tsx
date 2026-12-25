@@ -360,8 +360,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     <div className="shell">
       <Sidebar active={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} />
       <main className="main">
-        <PageHeader screen={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} title={t.invoices}
+        <PageHeader screen={kind === 'ar' ? 'ar-invoices' : 'ap-invoices'} title={t.invoices} actionsClassName="no-print"
           actions={<>
+            <button className="button secondary" type="button" disabled={!invoices || invoices.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {tr('report.print')}
+            </button>
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{tr(`inv.${kind}.settlements`)}</Link>
             <Link className="button secondary" href={`/${kind}/recurring`}>{tr(`ri.${kind}.listTitle`)}</Link>
@@ -377,7 +380,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         {notice && <p className="success" role="status">{notice}</p>}
 
         {form && totals && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editingId ? tr('inv.editTitle', { number: form.invoiceNumber }) : tr(`inv.${kind}.newTitle`)}</h2>
             {billing && !editingId && (
               <p className="muted">
@@ -531,7 +534,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section className="panel">
+          <section className="panel no-print">
             <div className="topbar">
               <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
               <div className="actions">
@@ -682,7 +685,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         <section className="panel">
           <div className="toolbar">
             <h2>{tr('inv.list')}</h2>
-            <div className="toolbar-end inline-form">
+            <div className="toolbar-end inline-form no-print">
               <label htmlFor="inv-status">{tr('inv.status')}</label>
               <select id="inv-status" value={filter.status ?? ''} onChange={(e) => { setInvoices(null); setFilter({ ...filter, status: e.target.value || undefined }); }}>
                 <option value="">{tr('inv.any')}</option>
@@ -695,6 +698,15 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               </select>
             </div>
           </div>
+          {invoices && invoices.length > 0 && (
+            <p className="print-only muted">
+              {[
+                filter.status ? `${tr('inv.status')}: ${invoiceStatusLabel(filter.status, locale)}` : null,
+                filter.partyId ? `${tr(`inv.${kind}.party`)}: ${parties.find((p) => p.id === filter.partyId)?.name ?? ''}` : null,
+              ].filter(Boolean).join(' · ') || tr('inv.printAll')}
+              {' · '}{tr(nextCursor ? 'inv.printSomeCount' : 'inv.printCount', { count: String(invoices.length) })}
+            </p>
+          )}
           {entityId && !invoices && !error && <p className="empty">{tr('inv.loading')}</p>}
           {invoices && invoices.length === 0 && (filter.status || filter.partyId
             ? <p className="empty">{tr('inv.noMatch')}</p>
@@ -708,7 +720,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>{tr('inv.colDate')}</th><th>{tr('inv.colNumber')}</th><th>{tr(`inv.${kind}.party`)}</th><th className="number">{tr('inv.total')}</th><th className="number">{tr('inv.stillOwed')}</th><th>{tr('inv.colRate')}</th><th>{tr('inv.status')}</th><th aria-label={tr('inv.actions')} /></tr>
+                  <tr><th>{tr('inv.colDate')}</th><th>{tr('inv.colNumber')}</th><th>{tr(`inv.${kind}.party`)}</th><th className="number">{tr('inv.total')}</th><th className="number">{tr('inv.stillOwed')}</th><th>{tr('inv.colRate')}</th><th>{tr('inv.status')}</th><th className="no-print" aria-label={tr('inv.actions')} /></tr>
                 </thead>
                 <tbody>
                   {invoices.map((i) => (
@@ -720,7 +732,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                       <td className="number">{formatAmount(i.open)}</td>
                       <td>{i.currency === baseCurrency ? '' : i.exchangeRate ?? tr('inv.notGiven')}</td>
                       <td><span className={`state ${INVOICE_TONE[i.status] ?? 'tone-neutral'}`}>{invoiceStatusLabel(i.status, locale)}</span></td>
-                      <td className="row-actions"><button className="button secondary" type="button" onClick={() => void open(i.id)}>{tr('inv.open')}</button></td>
+                      <td className="row-actions no-print"><button className="button secondary" type="button" onClick={() => void open(i.id)}>{tr('inv.open')}</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -728,7 +740,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </div>
           )}
           {nextCursor && (
-            <div className="actions"><button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>{tr('inv.showMore')}</button></div>
+            <div className="actions no-print"><button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>{tr('inv.showMore')}</button></div>
           )}
         </section>
       </main>
