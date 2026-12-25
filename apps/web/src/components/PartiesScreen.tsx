@@ -1,6 +1,6 @@
 'use client';
 
-import { Contact, Download, FileText, Pencil, Plus, Search, Truck, Upload, Users } from 'lucide-react';
+import { Contact, Download, FileText, Pencil, Plus, Printer, Search, Truck, Upload, Users } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
@@ -173,10 +173,13 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
     <div className="shell">
       <Sidebar active={kind} />
       <main className="main">
-        <PageHeader screen={kind} title={`${k.Party}s`}
+        <PageHeader screen={kind} title={`${k.Party}s`} actionsClassName="no-print"
           actions={<>
             <Link className="button secondary" href={`/${kind}/invoices`}>{screenLabel(`${kind}-invoices`, k.invoices, locale)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{screenLabel(kind === 'ar' ? 'ar-receipts' : 'ap-payments', k.settlements, locale)}</Link>
+            {records.length > 0 && (
+              <button className="button secondary" type="button" disabled={shown.length === 0} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
+            )}
             {records.length > 0 && (
               <button className="button secondary" type="button" onClick={() => void download()}><Download size={16} aria-hidden="true" /> {t('exp.button')}</button>
             )}
@@ -191,17 +194,17 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
 
         {importing && token && entityId && (
-          <PartyImportPanel kind={kind} token={token} entityId={entityId} accounts={postableAccounts(accounts)} locale={locale} t={t}
+          <div className="no-print"><PartyImportPanel kind={kind} token={token} entityId={entityId} accounts={postableAccounts(accounts)} locale={locale} t={t}
             onCancel={() => setImporting(false)}
             onDone={(result) => {
               setImporting(false);
               setMessage({ ok: true, text: t(result.existed ? 'pimp.addedBefore' : result.rows.length === 1 ? `pimp.${kind}.addedOne` : `pimp.${kind}.addedMany`, { n: result.rows.length }) });
               void load();
-            }} />
+            }} /></div>
         )}
 
         {canEdit && missing.length > 0 && !editing && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{t(`party.${kind}.missingTitle`, { count: missing.length })}</h2>
             <p className="muted">{t(`party.${kind}.missingText`, { codes: `${missing.slice(0, 10).map((r) => r.code).join(', ')}${missing.length > 10 ? ', …' : ''}` })}</p>
             <div className="inline-form">
@@ -218,7 +221,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         )}
 
         {editing && form && (
-          <section className="panel">
+          <section className="panel no-print">
             <h2>{editing.record ? t('party.edit', { code: editing.record.code }) : t(`party.${kind}.new`)}</h2>
             <form className="form" onSubmit={save}>
               <div className="field">
@@ -285,15 +288,15 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         )}
 
         {contactsOf && entityId && (
-          <PartyContactsPanel key={contactsOf.id} token={token} entityId={entityId} kind={kind} canEdit={canEdit}
+          <div className="no-print"><PartyContactsPanel key={contactsOf.id} token={token} entityId={entityId} kind={kind} canEdit={canEdit}
             party={{ id: contactsOf.id, code: contactsOf.code, name: locale === 'ar' && contactsOf.name_ar ? contactsOf.name_ar : contactsOf.name }}
-            onClose={() => setContactsOf(null)} />
+            onClose={() => setContactsOf(null)} /></div>
         )}
 
         <section className="panel">
           <div className="toolbar">
             <h2>{t(`party.${kind}.list`)} <span className="tab-count">{shown.length}</span></h2>
-            <div className="toolbar-end">
+            <div className="toolbar-end no-print">
               <label className="check-label">
                 <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {t('party.showInactive')}
               </label>
@@ -303,6 +306,15 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               </div>
             </div>
           </div>
+          {shown.length > 0 && (
+            <p className="print-only muted">
+              {[
+                t('party.printAsOf', { date: localToday(new Date()) }),
+                query.trim() ? `${t('party.printSearch')}: ${query.trim()}` : null,
+                t(showInactive ? 'party.printWithInactive' : 'party.printActiveOnly'),
+              ].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {loadError && <p className="error">{loadError}</p>}
           {records.length === 0 && !loadError ? (
             <EmptyState icon={kind === 'ar' ? Contact : Truck} title={t(`party.${kind}.none`)} action={newButton}>
@@ -312,7 +324,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>{t('party.code')}</th><th>{t('party.name')}</th><th>{t('party.colCurrency')}</th><th>{t(`party.${kind}.account`)}</th><th>{t('party.colTerms')}</th><th className="number">{t(`party.${kind}.extra`)}</th><th>{t('party.colStatus')}</th><th /></tr>
+                <tr><th>{t('party.code')}</th><th>{t('party.name')}</th><th>{t('party.colCurrency')}</th><th>{t(`party.${kind}.account`)}</th><th>{t('party.colTerms')}</th><th className="number">{t(`party.${kind}.extra`)}</th><th>{t('party.colStatus')}</th><th className="no-print" /></tr>
               </thead>
               <tbody>
                 {shown.length === 0 && <tr><td colSpan={8} className="empty">{t(`party.${kind}.noMatch`)}</td></tr>}
@@ -325,7 +337,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td>{t('party.days', { count: r.payment_term_days })}</td>
                     <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span></td>
-                    <td className="row-actions"><button className="icon-button" type="button" onClick={() => setContactsOf(contactsOf?.id === r.id ? null : r)}
+                    <td className="row-actions no-print"><button className="icon-button" type="button" onClick={() => setContactsOf(contactsOf?.id === r.id ? null : r)}
                       aria-pressed={contactsOf?.id === r.id} title={t('pcon.open', { name: r.name })} aria-label={t('pcon.open', { name: r.name })}><Users size={16} aria-hidden="true" /></button>{canStatement && (
                       <Link className="icon-button" href={statementHref(kind, r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
                     )}{canEdit && (
