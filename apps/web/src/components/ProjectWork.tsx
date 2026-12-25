@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, ChevronRight, Download, FolderKanban } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FolderKanban, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { formatAmount } from '../lib/amounts';
@@ -11,6 +11,7 @@ import {
   type Project, type ProjectCost, type ProjectLines, type ProjectProfit, type ProjectTask,
 } from '../lib/projects';
 import { localToday } from '../lib/periods';
+import { projectStatementHref } from '../lib/project-statement-print';
 import { isZeroAmount } from '../lib/amounts';
 import { sourceLabel } from '../lib/reports';
 import { EmptyState } from './EmptyState';
@@ -241,6 +242,9 @@ function ProjectLinesRow({ token, entityId, projectId, fromDate, toDate, colSpan
             <div className="drill-head">
               <strong>{data.project.code} · {locale === 'ar' && data.project.nameAr ? data.project.nameAr : data.project.name}</strong>
               <span className="muted">{data.fromDate} – {data.toDate} · {t('rep.postedLines', { count: data.count })}</span>
+              <Link className="button secondary" href={projectStatementHref(projectId, fromDate, toDate)} aria-label={t('pstmt.printOf', { code: data.project.code })}>
+                <Printer size={16} aria-hidden="true" /> {t('valprint.print')}
+              </Link>
             </div>
             {data.lines.length === 0 ? <p className="muted">{t('rep.noLines')}</p> : (
               <table className="drill-table">
