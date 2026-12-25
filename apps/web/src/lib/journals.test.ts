@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
   VersionConflictError, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, firstOfNextMonth, formTotals, getJournal, journalAction,
-  journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal,
+  journalActions, journalForm, journalFormProblem, journalRequest, journalsHref, filterFromAddress, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
 } from './journals';
@@ -40,6 +40,18 @@ describe('API calls', () => {
     fetcher.mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
     await listJournals('tok', 'e1', { files: 'without' }, null, fetcher);
     expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/journals?limit=50&files=without');
+    fetcher.mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
+    await listJournals('tok', 'e1', { source: 'MANUAL' }, null, fetcher);
+    expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/journals?limit=50&source=MANUAL');
+  });
+
+  it('writes a filter into the address and reads it back, leaving out what it does not understand', () => {
+    const filter = { status: 'POSTED', from: '2026-12-01', to: '2026-12-31', files: 'without' as const, source: 'MANUAL' };
+    const href = journalsHref(filter);
+    expect(href).toBe('/journals?status=POSTED&from=2026-12-01&to=2026-12-31&files=without&source=MANUAL');
+    expect(filterFromAddress(href.slice('/journals'.length))).toEqual(filter);
+    expect(journalsHref({})).toBe('/journals');
+    expect(filterFromAddress('?status=NOPE&from=12/01&files=maybe&source=x;y&id=abc')).toEqual({});
   });
 
   it('reads, creates and edits journals', async () => {

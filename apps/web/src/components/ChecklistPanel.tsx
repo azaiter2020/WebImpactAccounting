@@ -9,6 +9,7 @@ import {
 } from '../lib/periods';
 import { can } from '../lib/access';
 import { checklistPrintHref } from '../lib/checklist-print';
+import { journalsHref } from '../lib/journals';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 
@@ -128,6 +129,14 @@ export function ChecklistPanel({ token, periodId, onChange }: {
                         </li>
                       ))}
                       {tb.unusualCount > tb.unusual.length && <li>{t('chk.tb.more', { count: tb.unusualCount - tb.unusual.length })}</li>}
+                      {tb.manualWithoutFiles && (tb.manualWithoutFiles.count === 0 ? <li className="fact-ok">{t('chk.tb.backed')}</li> : (
+                        <li className="fact-open">
+                          {t('chk.tb.unbacked', { count: tb.manualWithoutFiles.count })}{' '}
+                          <Link href={journalsHref({ status: 'POSTED', source: 'MANUAL', files: 'without', from: tb.manualWithoutFiles.from, to: tb.manualWithoutFiles.to })}>
+                            {t('chk.tb.unbackedList')}
+                          </Link>
+                        </li>
+                      ))}
                       <li><Link href="/reports/trial-balance">{t('chk.tb.open')}</Link></li>
                     </ul>
                   );

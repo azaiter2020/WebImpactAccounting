@@ -19,7 +19,7 @@ import type { Locale, Translate } from '../../lib/i18n';
 import {
   JOURNAL_STATUSES, VersionConflictError, describeTags, hasDimensions, createJournal, describeSource, describeStatus, editableHere,
   firstOfNextMonth, getJournal, journalAction, journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm,
-  reverseJournal, updateJournal,
+  reverseJournal, updateJournal, filterFromAddress,
   type Journal, type JournalFilter, type JournalForm, type JournalSummary, type WorkflowAction,
 } from '../../lib/journals';
 import { listCurrencies, type Currency } from '../../lib/currencies';
@@ -67,16 +67,23 @@ export default function JournalsPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
+  // A filter in the address (a link from the close checklist) applies before the first load.
+  const [addressRead, setAddressRead] = useState(false);
 
   useEffect(() => {
-    if (!entityId) return;
+    setFilter(filterFromAddress(globalThis.location.search));
+    setAddressRead(true);
+  }, []);
+
+  useEffect(() => {
+    if (!entityId || !addressRead) return;
     let current = true;
     listJournals(token, entityId, filter).then(
       (page) => { if (current) { setJournals(page.journals); setNextCursor(page.nextCursor); } },
       (e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheJournals'))); },
     );
     return () => { current = false; };
-  }, [entityId, token, filter, t]);
+  }, [entityId, token, filter, t, addressRead]);
 
   // A journal named in the address opens on load.
   useEffect(() => {
@@ -311,7 +318,7 @@ export default function JournalsPage() {
 
         <section className="panel">
           <h2>{t('jr.all')}</h2>
-          <FilterForm filter={filter} locale={locale} t={t} byFiles={can(access, 'readAttachments')} onChange={(f) => { setJournals(null); setFilter(f); }} />
+          <FilterForm key={JSON.stringify(filter)} filter={filter} locale={locale} t={t} byFiles={can(access, 'readAttachments')} onChange={(f) => { setJournals(null); setFilter(f); }} />
           {entityId && !journals && !error && <p className="empty">{t('jr.loading')}</p>}
           {journals && journals.length === 0 && <p className="empty">{t('jr.noMatch')}</p>}
           {journals && journals.length > 0 && (
@@ -380,8 +387,11 @@ function FilterForm({ filter, locale, t, byFiles, onChange }: {
           </select>
         </>
       )}
+      <label className="check-label">
+        <input type="checkbox" checked={draft.source === 'MANUAL'} onChange={(e) => setDraft({ ...draft, source: e.target.checked ? 'MANUAL' : undefined })} /> {t('jr.manualOnly')}
+      </label>
       <button className="button secondary" type="submit">{t('jr.filter')}</button>
-      {(filter.status || filter.from || filter.to || filter.files) && (
+      {(filter.status || filter.from || filter.to || filter.files || filter.source) && (
         <button className="button secondary" type="button" onClick={() => { setDraft({}); onChange({}); }}>{t('jr.clear')}</button>
       )}
       <Link className="button secondary" href={journalRegisterHref(filter)}><Printer size={16} aria-hidden="true" /> {t('jregprint.link')}</Link>

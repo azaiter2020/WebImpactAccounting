@@ -3,7 +3,8 @@
  * posted ledger's totals at the period's end (they must agree), the journals of
  * the period still on their way to the ledger, and the accounts whose balance
  * sits on the side opposite to their normal balance (a cash account in credit,
- * a receivable owed to the customer). Those are prompts for review, not errors:
+ * a receivable owed to the customer), and the manual journals posted in the
+ * period with no file attached to back them. Those are prompts for review, not errors:
  * the reviewer decides. Only an out-of-balance ledger stops the step.
  */
 
@@ -22,10 +23,14 @@ export type TrialBalanceFacts = {
   /** Accounts with a balance on the side opposite to their normal balance. */
   unusual: Array<{ code: string; nameEn: string; nameAr: string; side: 'DEBIT' | 'CREDIT'; amount: string }>;
   unusualCount: number;
+  /** Manual journals posted in the period with no attached file (evidence to look for), and the period's dates to list them. */
+  manualWithoutFiles: { count: number; from: string; to: string };
 };
 
-export async function trialBalanceFacts(db: Queryable, entityId: string, periodId: string, endDate: string): Promise<TrialBalanceFacts> {
-  const [balances, pending] = await Promise.all([
+export async function trialBalanceFacts(
+  db: Queryable, entityId: string, periodId: string, endDate: string, startDate: string,
+): Promise<TrialBalanceFacts> {
+  const [balances, pending, unbacked] = await Promise.all([
     db.query(
       `WITH b AS (
          SELECT a.code, a.name_en, a.name_ar, a.normal_balance, SUM(COALESCE(jl.debit_func, 0) - COALESCE(jl.credit_func, 0)) AS balance
@@ -54,6 +59,12 @@ export async function trialBalanceFacts(db: Queryable, entityId: string, periodI
        FROM journal_header WHERE period_id = $1`,
       [periodId]
     ),
+    db.query(
+      `SELECT count(*)::int AS count FROM journal_header jh
+       WHERE jh.period_id = $1 AND jh.status = 'POSTED' AND jh.source = 'MANUAL'
+         AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id)`,
+      [periodId]
+    ),
   ]);
   type Row = { code: string | null; name_en: string; name_ar: string; normal_balance: string; balance: string; debits: string; credits: string; balanced: boolean };
   const rows = balances.rows as Row[];
@@ -71,5 +82,6 @@ export async function trialBalanceFacts(db: Queryable, entityId: string, periodI
       amount: r.balance.replace(/^-/, ''),
     })),
     unusualCount: unusualRows.length,
+    manualWithoutFiles: { count: (unbacked.rows[0] as { count: number }).count, from: startDate, to: endDate },
   };
 }

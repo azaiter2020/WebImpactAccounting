@@ -40,5 +40,9 @@ describe('journalRegisterDocument', () => {
     expect(journalRegisterHref({ from: '2026-12-01', to: '2026-12-31', status: 'POSTED' })).toBe('/journals/register?from=2026-12-01&to=2026-12-31&status=POSTED');
     expect(journalRegisterHref({ files: 'without' })).toBe('/journals/register?files=without');
     expect(journalRegisterDocument([], { files: 'without' }, { name: 'Co', legalName: '', taxId: '', registrationNumber: '' } as never, 'USD').files).toBe('Without files');
+    expect(journalRegisterHref({ files: 'without', source: 'MANUAL' })).toBe('/journals/register?files=without&source=MANUAL');
+    const doc = journalRegisterDocument([], { source: 'MANUAL' }, { name: 'Co', legalName: '', taxId: '', registrationNumber: '' } as never, 'USD');
+    expect(doc.source).not.toBe('');
+    expect(journalRegisterDocument([], {}, { name: 'Co', legalName: '', taxId: '', registrationNumber: '' } as never, 'USD').source).toBe('');
   });
 });

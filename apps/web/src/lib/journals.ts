@@ -124,7 +124,37 @@ export type Journal = {
 };
 
 /** files: only journals with attached files, or only those still without. */
-export type JournalFilter = { status?: string | undefined; from?: string | undefined; to?: string | undefined; files?: 'with' | 'without' | undefined };
+export type JournalFilter = {
+  status?: string | undefined; from?: string | undefined; to?: string | undefined; files?: 'with' | 'without' | undefined;
+  /** Only journals from one source (MANUAL: entered by hand). */
+  source?: string | undefined;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The journals screen showing a filter, for links from other screens (the close checklist). */
+export function journalsHref(filter: JournalFilter): string {
+  const q = new globalThis.URLSearchParams();
+  if (filter.status) q.set('status', filter.status);
+  if (filter.from) q.set('from', filter.from);
+  if (filter.to) q.set('to', filter.to);
+  if (filter.files) q.set('files', filter.files);
+  if (filter.source) q.set('source', filter.source);
+  return `/journals${q.size ? `?${q}` : ''}`;
+}
+
+/** The filter a journals address asks for (what journalsHref wrote); anything not understood is left out. */
+export function filterFromAddress(search: string): JournalFilter {
+  const p = new globalThis.URLSearchParams(search);
+  const status = p.get('status'); const from = p.get('from'); const to = p.get('to'); const files = p.get('files'); const source = p.get('source');
+  return {
+    ...(status && (JOURNAL_STATUSES as readonly string[]).includes(status) ? { status } : {}),
+    ...(from && DAY.test(from) ? { from } : {}),
+    ...(to && DAY.test(to) ? { to } : {}),
+    ...(files === 'with' || files === 'without' ? { files } : {}),
+    ...(source && /^[A-Z_]{1,40}$/.test(source) ? { source } : {}),
+  };
+}
 export type JournalPage = { journals: JournalSummary[]; nextCursor: string | null };
 
 /** The workflow steps; edit and reverse have their own calls. */
@@ -170,6 +200,7 @@ export async function listJournals(
   if (filter.from) query.set('accountingDateFrom', filter.from);
   if (filter.to) query.set('accountingDateTo', filter.to);
   if (filter.files) query.set('files', filter.files);
+  if (filter.source) query.set('source', filter.source);
   if (cursor) query.set('cursor', cursor);
   const response = await fetcher(`${entityBase(entityId)}/journals?${query}`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the journals');

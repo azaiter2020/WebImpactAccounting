@@ -64,6 +64,8 @@ const JournalQuerySchema = z.object({
   accountId: z.string().uuid().optional(),
   /** Only journals with attached files, or only those without any (evidence still missing). */
   files: z.enum(['with', 'without']).optional(),
+  /** Only journals from one source (MANUAL: entered by hand). */
+  source: z.string().regex(/^[A-Z_]{1,40}$/).optional(),
 });
 
 const ReverseJournalSchema = z.object({
@@ -714,7 +716,7 @@ export async function accountingRoutes(app: FastifyInstance) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.read')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId, files } = request.query;
+    const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId, files, source } = request.query;
 
     // Totals are of all the journal's lines, also when filtering by account.
     let query = `
@@ -746,6 +748,10 @@ export async function accountingRoutes(app: FastifyInstance) {
     if (accountId) {
       params.push(accountId);
       query += ` AND EXISTS (SELECT 1 FROM journal_line f WHERE f.journal_id = jh.id AND f.account_id = $${params.length})`;
+    }
+    if (source) {
+      params.push(source);
+      query += ` AND jh.source = $${params.length}`;
     }
     if (files) {
       query += ` AND ${files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id)`;

@@ -101,6 +101,7 @@ const StepSchema = z.object({
     pendingJournals: z.object({ draft: z.number(), submitted: z.number(), approved: z.number() }),
     unusual: z.array(z.object({ code: z.string(), nameEn: z.string(), nameAr: z.string(), side: z.enum(['DEBIT', 'CREDIT']), amount: z.string() })),
     unusualCount: z.number(),
+    manualWithoutFiles: z.object({ count: z.number(), from: z.string(), to: z.string() }),
   }).optional(),
   /** Financial statement preview only: the balance sheet at the period end, the period's profit, accounts not placed yet. */
   statements: z.object({
@@ -249,7 +250,7 @@ export async function loadChecklist(db: any, periodId: string): Promise<Checklis
     bankAccountsReconciled(db, entityId, startDate, endDate),
     subledgersReconciled(db, entityId, endDate),
     fxRevaluationFacts(db, entityId, periodId, endDate),
-    trialBalanceFacts(db, entityId, periodId, endDate),
+    trialBalanceFacts(db, entityId, periodId, endDate, startDate),
     statementFacts(db, entityId, startDate, endDate),
     inventoryFacts(db, entityId, startDate, endDate),
     accrualFacts(db, entityId, endDate),
@@ -325,7 +326,7 @@ export async function closeChecklistRoutes(fastify: FastifyInstance) {
         }
       }
       if (step === 'TRIAL_BALANCE_REVIEW' && status === 'DONE') {
-        const tb = await trialBalanceFacts(client, entityId, id, endDate);
+        const tb = await trialBalanceFacts(client, entityId, id, endDate, startDate);
         if (!tb.balanced) {
           return { status: 409, ...refusal('trial_balance_unbalanced',
             `The ledger does not balance at the period end: debits ${tb.debits}, credits ${tb.credits}`, { debits: tb.debits, credits: tb.credits }) };

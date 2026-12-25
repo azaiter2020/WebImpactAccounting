@@ -254,6 +254,14 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
       { code: '4000', nameEn: '4000', nameAr: '4000', side: 'DEBIT', amount: '50.0000' },
     ]);
     expect(facts.pendingJournals.draft).toBe(before.pendingJournals.draft + 1);
+    // The posted manual journal has no file to back it, until one is attached.
+    expect(facts.manualWithoutFiles).toMatchObject({ count: before.manualWithoutFiles.count + 1, from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'journal', $3, 'refund.pdf', 10, 'application/pdf', $4, repeat('a', 64), $5)`,
+      [T.tenantId, T.entityId, refund, `${T.tenantId}/close/refund.pdf`, author]);
+    expect((await step()).trialBalance.manualWithoutFiles.count).toBe(before.manualWithoutFiles.count);
+    await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [refund]);
     // Those are for the reviewer to judge: the step can be signed off.
     expect((await sign('TRIAL_BALANCE_REVIEW', { status: 'DONE', note: 'Refund to be invoiced in January' })).body.steps[7]).toMatchObject({ status: 'DONE' });
     await sign('TRIAL_BALANCE_REVIEW', { status: 'PENDING' });

@@ -8,9 +8,8 @@ import { useSession } from '../../../components/SessionProvider';
 import { errorText } from '../../../lib/api-error';
 import { loadSeller, type PrintSeller } from '../../../lib/invoice-print';
 import { collectJournals, journalRegisterDocument } from '../../../lib/journal-register-print';
-import { JOURNAL_STATUSES, listJournals, type JournalFilter, type JournalSummary } from '../../../lib/journals';
+import { filterFromAddress, listJournals, type JournalFilter, type JournalSummary } from '../../../lib/journals';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The journals in a window of dates, oldest first, as a day book to file or check, on a landscape page. */
 export default function PrintJournalRegisterPage() {
@@ -21,14 +20,7 @@ export default function PrintJournalRegisterPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const p = new globalThis.URLSearchParams(globalThis.location.search);
-    const from = p.get('from'); const to = p.get('to'); const status = p.get('status'); const files = p.get('files');
-    setFilter({
-      ...(from && DAY.test(from) ? { from } : {}),
-      ...(to && DAY.test(to) ? { to } : {}),
-      ...(status && (JOURNAL_STATUSES as readonly string[]).includes(status) ? { status } : {}),
-      ...(files === 'with' || files === 'without' ? { files } : {}),
-    });
+    setFilter(filterFromAddress(globalThis.location.search));
   }, []);
 
   useEffect(() => {
@@ -78,6 +70,7 @@ export default function PrintJournalRegisterPage() {
                 ) : t('jregprint.allDates')}
                 {doc.status && <> · {doc.status}</>}
                 {doc.files && <> · {doc.files}</>}
+                {doc.source && <> · {doc.source}</>}
               </div>
             </div>
           </header>

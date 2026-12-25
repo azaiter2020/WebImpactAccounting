@@ -35,6 +35,8 @@ export type JournalRegisterDocument = {
   from: string; to: string; status: string; currency: string;
   /** The files filter, in words ('' when none). */
   files: string;
+  /** The source filter, in words ('' when none). */
+  source: string;
   company: { name: string; details: string[] };
   rows: RegisterRow[]; count: number; total: string;
   signatures: [MessageKey, MessageKey];
@@ -51,6 +53,7 @@ export function journalRegisterDocument(
   return {
     from: filter.from ?? '', to: filter.to ?? '', status: filter.status ? describeStatus(filter.status, locale) : '', currency: currency.trim(),
     files: filter.files ? T(filter.files === 'with' ? 'jr.filesWith' : 'jr.filesWithout') : '',
+    source: filter.source ? describeSource(filter.source, locale) : '',
     company: {
       name: company.legalName || company.name,
       details: [present(company.taxId) ? T('print.taxId', { value: company.taxId }) : null,
@@ -71,5 +74,6 @@ export const journalRegisterHref = (filter: JournalFilter) => {
   if (filter.to) q.set('to', filter.to);
   if (filter.status) q.set('status', filter.status);
   if (filter.files) q.set('files', filter.files);
+  if (filter.source) q.set('source', filter.source);
   return `/journals/register${q.size ? `?${q.toString()}` : ''}`;
 };

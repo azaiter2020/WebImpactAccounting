@@ -96,6 +96,10 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/journals', () => {
     expect(withFiles.map((j: { id: string; fileCount: number }) => [j.id, j.fileCount])).toEqual([[backed, 1]]);
     const without = (await call(app, 'GET', `/entities/${T.entityId}/journals?files=without&limit=100`, { token })).body.journals;
     expect(without.map((j: { id: string }) => j.id)).toEqual(all.slice(1).map((j) => j.id));
+    // By source too: these were all entered by hand.
+    expect((await call(app, 'GET', `/entities/${T.entityId}/journals?source=MANUAL&limit=100`, { token })).body.journals).toHaveLength(all.length);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/journals?source=AR_INVOICE`, { token })).body.journals).toEqual([]);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/journals?source=bad;`, { token })).status).toBe(400);
     await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [backed]);
   });
 

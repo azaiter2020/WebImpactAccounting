@@ -238,6 +238,8 @@ export type ChecklistStep = {
     pendingJournals: { draft: number; submitted: number; approved: number };
     unusual: Array<{ code: string; nameEn: string; nameAr: string; side: 'DEBIT' | 'CREDIT'; amount: string }>;
     unusualCount: number;
+    /** Manual journals posted in the period with no attached file, and the period's dates to list them (older APIs leave it out). */
+    manualWithoutFiles?: { count: number; from: string; to: string };
   };
   /** Financial statement preview only: the balance sheet at the period end, the period's profit, accounts not placed yet. */
   statements?: {
