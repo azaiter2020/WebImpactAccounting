@@ -18,6 +18,9 @@ describe('attachments', () => {
     expect(attachmentsRemovable('supplier', 'OPEN')).toBe(true);
     expect(attachmentsRemovable('sales_order', 'DRAFT')).toBe(true);
     expect(attachmentsRemovable('purchase_order', 'CLOSED')).toBe(false);
+    expect(attachmentsRemovable('sales_quotation', 'SENT')).toBe(false);
+    expect(attachmentsRemovable('purchase_requisition', 'REJECTED')).toBe(true);
+    expect(attachmentsRemovable('purchase_requisition', 'APPROVED')).toBe(false);
   });
 
   it('checks a file before sending it', () => {

@@ -10,6 +10,7 @@ import { usePriceLookup } from './usePriceLookup';
 import { useSeries } from './useSeries';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
@@ -356,6 +357,10 @@ export function QuotationsScreen() {
                   </>
                 )}
               </div>
+            )}
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType="sales_quotation" ownerId={selected.id} status={selected.status}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
             <RecordHistory token={token} subjectType="sales_quotation" subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>

@@ -11,7 +11,8 @@ import type { Locale } from './i18n';
 type Fetch = typeof fetch;
 
 export type OwnerType = 'journal' | 'ar_invoice' | 'ap_invoice' | 'ar_receipt' | 'ap_payment' | 'fixed_asset' | 'expense_claim'
-  | 'customer' | 'supplier' | 'sales_order' | 'purchase_order';
+  | 'customer' | 'supplier' | 'sales_order' | 'purchase_order'
+  | 'sales_quotation' | 'purchase_requisition';
 
 export type Attachment = {
   id: string;
@@ -43,6 +44,8 @@ const REMOVABLE_WHILE: Record<OwnerType, readonly string[]> = {
   supplier: ['OPEN'],
   sales_order: ['DRAFT'],
   purchase_order: ['DRAFT'],
+  sales_quotation: ['DRAFT'],
+  purchase_requisition: ['DRAFT', 'REJECTED'],
 };
 
 /** Whether the record's files can still be removed (the API decides too). */

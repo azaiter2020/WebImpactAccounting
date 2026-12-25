@@ -7,6 +7,7 @@ import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
+import { AttachmentsPanel } from './AttachmentsPanel';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
@@ -422,6 +423,10 @@ export function RequisitionsScreen() {
                 {actions.edit && <button className="button secondary" type="button" disabled={busy} onClick={() => begin(requisitionEditForm(selected), selected)}>{tr('preq.edit')}</button>}
                 {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'cancel', note: '', tried: false })}>{tr('preq.cancel')}</button>}
               </div>
+            )}
+            {entityId && (
+              <AttachmentsPanel token={token} entityId={entityId} ownerType="purchase_requisition" ownerId={selected.id} status={selected.status}
+                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
             <RecordHistory token={token} subjectType="purchase_requisition" subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>

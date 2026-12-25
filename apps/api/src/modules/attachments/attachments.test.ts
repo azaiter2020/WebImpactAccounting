@@ -183,6 +183,24 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'purchase_order' AND legal_entity_id = $1`, [T.entityId]);
   });
 
+  it("keeps a requisition's files once it is approved", async () => {
+    const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
+    // Someone other than the requester decides it.
+    const decider = (await data.user('at-decider', { tenant: T, role: 'chief_accountant' })).id;
+    const requisition = async (status: string) => (await data.owner.query(
+      `INSERT INTO purchase_requisition (tenant_id, legal_entity_id, requisition_number, request_date, currency, idempotency_key, created_by,
+         status, decided_by)
+       VALUES ($1, $2, $3, '2026-12-10', 'USD', $3, $4, $5::text, CASE WHEN $5::text IN ('APPROVED', 'REJECTED') THEN $6::uuid END) RETURNING id`,
+      [T.tenantId, T.entityId, `PR-AT-${status}`, adminId, status, decider])).rows[0].id as string;
+    const sentBack = await upload(admin, T.entityId, 'purchase_requisition', await requisition('REJECTED'), 'spec.pdf', PDF);
+    expect(sentBack.status, JSON.stringify(sentBack.body)).toBe(201);
+    expect((await remove(sentBack.body.id)).status).toBe(204);
+    const approved = await upload(admin, T.entityId, 'purchase_requisition', await requisition('APPROVED'), 'spec.pdf', PDF);
+    expect(approved.status).toBe(201);
+    expect((await remove(approved.body.id)).status).toBe(409);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'purchase_requisition' AND legal_entity_id = $1`, [T.entityId]);
+  });
+
   it('removes a file only while its journal is a draft or rejected', async () => {
     const remove = (id: string) => call(app, 'DELETE', `/entities/${T.entityId}/attachments/${id}`, { token: admin });
     for (const status of ['DRAFT', 'REJECTED']) {

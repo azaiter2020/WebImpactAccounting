@@ -46,6 +46,8 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
   supplier: { table: 'supplier', removableWhile: ['OPEN'], status: "'OPEN'" },
   sales_order: { table: 'sales_order', removableWhile: ['DRAFT'] },
   purchase_order: { table: 'purchase_order', removableWhile: ['DRAFT'] },
+  sales_quotation: { table: 'sales_quotation', removableWhile: ['DRAFT'] },
+  purchase_requisition: { table: 'purchase_requisition', removableWhile: ['DRAFT', 'REJECTED'] },
 };
 
 /** Files one record can hold. */
