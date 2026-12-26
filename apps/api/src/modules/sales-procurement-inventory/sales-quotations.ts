@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
@@ -310,10 +310,11 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
 
   // Email an open quotation to the customer's address (no other), in English or Arabic; a draft becomes sent.
   fastify.post('/entities/:entityId/sales-quotations/:quotationId/email', {
+    schema: { body: orEmptyBody(EmailBody) },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
-    const { language } = parseRequest(EmailBody, request.body ?? {});
+    const { language } = (request.body as z.output<typeof EmailBody>);
     const { tenantId, userId } = request.tenantContext!;
     const outcome: Outcome | null = await fastify.pg.transaction(async (client: PoolClient) => {
       const open = await lockOpen(client, entityId, quotationId);

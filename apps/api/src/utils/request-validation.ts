@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { Refusal, RefusalDetails } from './refusal.js';
 
 /** One way a request does not match its schema: where, in words, and (for zod's own words) a code. */
@@ -141,3 +141,9 @@ export function parseRequest<S extends z.ZodType>(schema: S, value: unknown, par
   throw new RequestValidationError(result.error.issues.map((issue) =>
     validationIssue(issue.path.length > 0 ? issue.path.map(String).join('.') : part, issue.code, issue.message, issue as IssueFacts)));
 }
+
+/**
+ * A route body that may be left out (Fastify gives null): read as {} (so the schema's defaults
+ * apply and its required fields are reported), as `request.body ?? {}` did in the handler.
+ */
+export const orEmptyBody = (schema: z.ZodType): z.ZodType => z.preprocess((value) => value ?? {}, schema);

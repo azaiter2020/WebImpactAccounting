@@ -6,7 +6,7 @@ import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
@@ -209,10 +209,11 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
   } as const;
   for (const [action, move] of Object.entries(MOVES)) {
     fastify.post(`/entities/:entityId/purchase-requisitions/:requisitionId/${action}`, {
+      schema: { body: orEmptyBody(DecisionSchema) },
       preHandler: [requireEntityContext, requirePermission(move.permission)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
-      const { note } = parseRequest(DecisionSchema, request.body ?? {});
+      const { note } = (request.body as z.output<typeof DecisionSchema>);
       const { userId } = request.tenantContext!;
       const outcome: Outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         const r = await lockRequisition(client, entityId, requisitionId);

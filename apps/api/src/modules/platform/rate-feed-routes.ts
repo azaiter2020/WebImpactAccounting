@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { orEmptyBody } from '../../utils/request-validation.js';
 import {
   FEED_RATE_TYPES, FEED_RUN_COLUMNS, NEVER_FROM_FEED, configuredRateProvider, registeredRateProviders, runRateFeed,
 } from './rate-feed.js';
@@ -52,8 +52,8 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
   });
 
   // Runs the feed now (by default for today, UTC). Recorded as the operator's run.
-  fastify.post('/runs', { preHandler: [requirePermission('platform.exchangerate.manage')] }, async (request: any, reply: any) => {
-    const body = parseRequest(RunSchema, request.body ?? {});
+  fastify.post('/runs', { schema: { body: orEmptyBody(RunSchema) }, preHandler: [requirePermission('platform.exchangerate.manage')] }, async (request: any, reply: any) => {
+    const body = (request.body as z.output<typeof RunSchema>);
     const { provider: configured, problem } = provider();
     if (!configured) {
       return reply.code(409).send(problem

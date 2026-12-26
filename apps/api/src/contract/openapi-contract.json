@@ -166,7 +166,13 @@
   "parameters": [
    "path:groupId"
   ],
-  "body": null,
+  "body": [
+   "consolidationMethod?",
+   "functionalCurrency?",
+   "name?",
+   "parentEntityId?",
+   "status?"
+  ],
   "responses": {
    "200": []
   }
@@ -217,7 +223,12 @@
    "path:groupId",
    "path:memberId"
   ],
-  "body": null,
+  "body": [
+   "consolidationMethod?",
+   "controlPercentage?",
+   "isActive?",
+   "ownershipPercentage?"
+  ],
   "responses": {
    "200": []
   }
@@ -3780,7 +3791,18 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "accountId?",
+   "creditLimit?",
+   "currency?",
+   "email?",
+   "isActive?",
+   "name?",
+   "nameAr?",
+   "paymentTermDays?",
+   "phone?",
+   "taxId?"
+  ],
   "responses": {
    "200": []
   }
@@ -3846,7 +3868,10 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "hold",
+   "reason?"
+  ],
   "responses": {
    "200": []
   }
@@ -4274,7 +4299,9 @@
    "path:entityId",
    "path:leaveId"
   ],
-  "body": null,
+  "body": [
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -4294,7 +4321,9 @@
    "path:entityId",
    "path:leaveId"
   ],
-  "body": null,
+  "body": [
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -7221,7 +7250,9 @@
    "path:entityId",
    "path:orderId"
   ],
-  "body": null,
+  "body": [
+   "language?"
+  ],
   "responses": {
    "200": []
   }
@@ -7328,7 +7359,9 @@
    "path:entityId",
    "path:requisitionId"
   ],
-  "body": null,
+  "body": [
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -7338,7 +7371,9 @@
    "path:entityId",
    "path:requisitionId"
   ],
-  "body": null,
+  "body": [
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -7368,7 +7403,9 @@
    "path:entityId",
    "path:requisitionId"
   ],
-  "body": null,
+  "body": [
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -7378,7 +7415,9 @@
    "path:entityId",
    "path:requisitionId"
   ],
-  "body": null,
+  "body": [
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -9621,7 +9660,9 @@
    "path:entityId",
    "path:orderId"
   ],
-  "body": null,
+  "body": [
+   "language?"
+  ],
   "responses": {
    "200": []
   }
@@ -9732,7 +9773,9 @@
    "path:entityId",
    "path:quotationId"
   ],
-  "body": null,
+  "body": [
+   "language?"
+  ],
   "responses": {
    "200": []
   }
@@ -10451,7 +10494,23 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "accountId?",
+   "bankAccountName?",
+   "bankAccountNumber?",
+   "bankName?",
+   "currency?",
+   "email?",
+   "iban?",
+   "isActive?",
+   "name?",
+   "nameAr?",
+   "paymentTermDays?",
+   "phone?",
+   "swiftBic?",
+   "taxId?",
+   "withholdingTaxRate?"
+  ],
   "responses": {
    "200": []
   }
@@ -10517,7 +10576,10 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "hold",
+   "reason?"
+  ],
   "responses": {
    "200": []
   }
@@ -12169,7 +12231,9 @@
  },
  "POST /api/v1/platform/exchange-rate-feed/runs": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "rateDate?"
+  ],
   "responses": {
    "200": []
   }
@@ -12594,7 +12658,15 @@
   "parameters": [
    "path:scheduleId"
   ],
-  "body": null,
+  "body": [
+   "attachCsv?",
+   "cronExpression?",
+   "isActive?",
+   "name?",
+   "parameters?",
+   "recipients?",
+   "timezone?"
+  ],
   "responses": {
    "200": []
   }
@@ -12603,7 +12675,9 @@
   "parameters": [
    "path:reportDefinitionId"
   ],
-  "body": null,
+  "body": [
+   "parameters?"
+  ],
   "responses": {
    "200": []
   }

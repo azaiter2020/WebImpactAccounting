@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../test/fixtures.js';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { OWN_MESSAGES, RequestValidationError, parseRequest } from './request-validation.js';
+import { OWN_MESSAGES, RequestValidationError, orEmptyBody, parseRequest } from './request-validation.js';
+import Fastify from 'fastify';
+import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 
 describe('parseRequest', () => {
   const schema = z.object({ name: z.string().min(1), amount: z.number().min(0).default(0) });
@@ -137,5 +139,18 @@ describe.skipIf(!integrationEnabled)('invalid requests', () => {
   it('answers a bad query or path with 400', async () => {
     expect((await call(app, 'GET', '/reports/runs?limit=0', { token })).body.issues[0].path).toBe('limit');
     expect((await call(app, 'GET', '/reports/runs/not-a-uuid', { token })).status).toBe(400);
+  });
+});
+
+describe('a body that may be left out', () => {
+  it('reads a missing body (Fastify gives null) as {}, with defaults, and still checks a body sent', async () => {
+    const app = Fastify();
+    app.setValidatorCompiler(validatorCompiler);
+    app.setSerializerCompiler(serializerCompiler);
+    app.post('/x', { schema: { body: orEmptyBody(z.object({ note: z.string().default('none'), hold: z.boolean().optional() })) } }, async (request) => ({ body: request.body }));
+    expect((await app.inject({ method: 'POST', url: '/x' })).json()).toEqual({ body: { note: 'none' } });
+    expect((await app.inject({ method: 'POST', url: '/x', payload: { hold: true } })).json()).toEqual({ body: { note: 'none', hold: true } });
+    expect((await app.inject({ method: 'POST', url: '/x', payload: { hold: 'yes' } })).statusCode).toBe(400);
+    await app.close();
   });
 });

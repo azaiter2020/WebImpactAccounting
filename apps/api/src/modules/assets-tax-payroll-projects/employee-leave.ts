@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { decimal } from '../../utils/decimal.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 
@@ -244,10 +244,10 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     });
 
   for (const step of ['approve', 'reject'] as const) {
-    fastify.post(`/entities/:entityId/employee-leave/:leaveId/${step}`, { preHandler: [requireEntityContext, requirePermission(LEAVE_APPROVE)] },
+    fastify.post(`/entities/:entityId/employee-leave/:leaveId/${step}`, { schema: { body: orEmptyBody(DecisionSchema) }, preHandler: [requireEntityContext, requirePermission(LEAVE_APPROVE)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, leaveId } = parseRequest(LeaveParams, request.params, 'params');
-        const body = parseRequest(DecisionSchema, request.body ?? {});
+        const body = (request.body as z.output<typeof DecisionSchema>);
         const { userId } = request.tenantContext!;
         try {
           await fastify.pg.transaction(async (client) => {

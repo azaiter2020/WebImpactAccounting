@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { reportRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { webhookRoutes } from './webhook-routes.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
@@ -209,9 +209,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // used, so they stay; the name and status can still change.
   fastify.patch(
     '/consolidation/groups/:groupId',
-    { preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: orEmptyBody(ConsolidationGroupUpdateSchema) }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ConsolidationGroupUpdateSchema, request.body ?? {});
+      const body = (request.body as z.output<typeof ConsolidationGroupUpdateSchema>);
       const groupId = await tenantGroup(request, reply);
       if (!groupId) return reply;
       const tenantId = ctx(request).tenantId;
@@ -334,9 +334,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.patch(
     '/consolidation/groups/:groupId/members/:memberId',
-    { preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: orEmptyBody(ConsolidationMemberUpdateSchema) }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ConsolidationMemberUpdateSchema, request.body ?? {});
+      const body = (request.body as z.output<typeof ConsolidationMemberUpdateSchema>);
       const member = await tenantMember(request, reply);
       if (!member) return reply;
       const changes: Array<[string, unknown]> = [];
@@ -672,10 +672,10 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // person it runs as, since they are the one vouching for it now.
   fastify.patch(
     '/reports/schedules/:scheduleId',
-    { preHandler: [requirePermission('report.schedule.manage')] },
+    { schema: { body: orEmptyBody(ReportScheduleUpdateSchema) }, preHandler: [requirePermission('report.schedule.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { scheduleId } = parseRequest(z.object({ scheduleId: z.string().uuid() }), request.params, 'params');
-      const change = parseRequest(ReportScheduleUpdateSchema, request.body ?? {});
+      const change = (request.body as z.output<typeof ReportScheduleUpdateSchema>);
       const tenantId = ctx(request).tenantId;
       const current = (await fastify.pg.query(`SELECT ${SCHEDULE_COLUMNS} FROM report_schedule WHERE id = $1 AND tenant_id = $2`, [scheduleId, tenantId])).rows[0];
       if (!current) {
@@ -731,12 +731,13 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // it is now; a STATEMENT report's parameters are checked here, so a run
   // that cannot work is refused rather than queued. The worker runs it
   // (management-report-run.ts) and saves what it produced.
+  const runBody2 = z.object({ parameters: z.record(z.string(), z.unknown()).default({}) });
   fastify.post(
     '/reports/:reportDefinitionId/run',
-    { preHandler: [requirePermission('report.run.create')] },
+    { schema: { body: orEmptyBody(runBody2) }, preHandler: [requirePermission('report.run.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { reportDefinitionId } = parseRequest(z.object({ reportDefinitionId: z.string().uuid() }), request.params, 'params');
-      const body = parseRequest(z.object({ parameters: z.record(z.string(), z.unknown()).default({}) }), request.body ?? {});
+      const body = (request.body as z.output<typeof runBody2>);
       const tenantId = ctx(request).tenantId;
       const definition = await fastify.pg.query(
         `SELECT id, code, name, report_type, legal_entity_id, parameters_schema, layout, updated_at, is_active

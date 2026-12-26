@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { amount, type EmailLanguage } from '../ar-ap-cash/reminder-email.js';
 import { quantity } from '../ar-ap-cash/invoice-email.js';
@@ -154,10 +154,11 @@ export async function orderEmailRoutes(fastify: FastifyInstance) {
     const k = KINDS[kind];
     // Email an open order to the party's address (no other), in English or Arabic; one email waiting at a time.
     fastify.post(`/entities/:entityId/${k.path}/:orderId/email`, {
+      schema: { body: orEmptyBody(EmailBody) },
       preHandler: [requireEntityContext, requirePermission(k.permission)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
-      const { language } = parseRequest(EmailBody, request.body ?? {});
+      const { language } = (request.body as z.output<typeof EmailBody>);
       const { tenantId, userId } = request.tenantContext!;
       const outcome: Outcome | null = await fastify.pg.transaction(async (client: PoolClient) => {
         const o = (await client.query(

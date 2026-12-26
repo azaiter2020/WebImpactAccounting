@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
 import { takeSeriesNumber } from './document-series.js';
@@ -268,12 +268,13 @@ export async function partyRoutes(fastify: FastifyInstance) {
       }
     );
 
+    const partyUpdateBody = UpdateSchema[kind];
     fastify.patch(
       `/entities/:entityId/${s.path}/:partyId`,
-      { preHandler: [requireEntityContext, requirePermission(s.update)] },
+      { schema: { body: orEmptyBody(partyUpdateBody) }, preHandler: [requireEntityContext, requirePermission(s.update)] },
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params);
-        const body = parseRequest(UpdateSchema[kind], request.body ?? {}) as UpdateBody;
+        const body = (request.body as z.output<typeof partyUpdateBody>) as UpdateBody;
         return refusing(reply, kind, async () => {
           const current = (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1 AND p.legal_entity_id = $2`, [partyId, entityId])).rows[0];
           if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`, `${kind}_not_found`);
@@ -326,10 +327,10 @@ export async function partyRoutes(fastify: FastifyInstance) {
     const h = HOLD[kind];
     fastify.post(
       `/entities/:entityId/${SHAPE[kind].path}/:partyId/${h.path}`,
-      { preHandler: [requireEntityContext, requirePermission(h.permission)] },
+      { schema: { body: orEmptyBody(HoldSchema) }, preHandler: [requireEntityContext, requirePermission(h.permission)] },
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params);
-        const body = parseRequest(HoldSchema, request.body ?? {});
+        const body = (request.body as z.output<typeof HoldSchema>);
         return refusing(reply, kind, async () => {
           const current = (await fastify.pg.query(`SELECT id FROM ${kind} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [partyId, entityId])).rows[0];
           if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`, `${kind}_not_found`);
