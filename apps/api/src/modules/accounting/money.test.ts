@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import fc from 'fast-check';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 // Money is exact decimal arithmetic, rounded half-up to NUMERIC(19,4) before a
@@ -178,4 +179,61 @@ describe.skipIf(!integrationEnabled)('money arithmetic', () => {
       expect(await storedTotals(posted.body.journalId)).toEqual({ debit: '2.6400', credit: '2.6400' });
     });
   });
+
+  // Invariants J2 and J10 (04_ACCOUNTING_ENGINE_SPEC.md 3.4): a line has exactly one side
+  // above zero, as stored (rounded half-up to four places), and no negative amount. A
+  // balanced two-line journal with random sides must be accepted or refused as a simple
+  // model of those rules says.
+  it('accepts a line only with exactly one side above zero as stored (J2, J10)', async () => {
+    const amount = fc.constantFrom(0, 0.00004, 0.00005, 0.0001, 12.5, -1);
+    const stored = (value: number) => Math.round(value * 10_000) / 10_000;
+    await fc.assert(fc.asyncProperty(amount, amount, async (debit, credit) => {
+      const res = await journal([[cash, debit, credit], [revenue, credit, debit]]);
+      const expected = debit < 0 || credit < 0 ? 'negative'
+        : stored(debit) > 0 && stored(credit) > 0 ? 'line_both_sides'
+          : stored(debit) === 0 && stored(credit) === 0 ? 'line_no_amount'
+            : 'created';
+      const seen = res.status === 201 ? 'created'
+        : res.status === 400 && (res.body as { code?: string }).code === 'line_both_sides' ? 'line_both_sides'
+          : res.status === 400 && (res.body as { code?: string }).code === 'line_no_amount' ? 'line_no_amount'
+            : res.status === 400 && /negative/i.test(JSON.stringify(res.body)) ? 'negative'
+              : `${res.status} ${JSON.stringify(res.body)}`;
+      expect(seen).toBe(expected);
+    }), { numRuns: 36 });
+  });
+
+  // Idempotency (T-005, J5 in the test strategy): over random waves of saves, each wave sent
+  // at once and naming keys from a small pool, every key makes exactly one journal; the
+  // first wave naming a key gets one 201 for it and every other save of it a 200 with the
+  // same journal.
+  it('makes exactly one journal per idempotency key over random waves of saves (J5)', async () => {
+    const waves = fc.array(fc.array(fc.integer({ min: 0, max: 2 }), { minLength: 1, maxLength: 4 }), { minLength: 1, maxLength: 4 });
+    await fc.assert(fc.asyncProperty(waves, async (plan) => {
+      const keys = [randomUUID(), randomUUID(), randomUUID()];
+      const ids = new Map<string, Set<string>>();
+      const created = new Map<string, number>();
+      for (const wave of plan) {
+        const answers = await Promise.all(wave.map((k) => call(app, 'POST', `/entities/${T.entityId}/journals`, {
+          token: alice,
+          body: {
+            accountingDate: '2026-12-07', transactionCurrency: 'USD', exchangeRate: 1, description: 'idempotency property', idempotencyKey: keys[k],
+            lines: [[cash, 3, 0], [revenue, 0, 3]].map(([accountId, debitFunc, creditFunc]) => ({
+              accountId, debitFunc, creditFunc, currency: 'USD', exchangeRate: 1, description: 'line',
+            })),
+          },
+        }).then((res) => ({ key: keys[k]!, res }))));
+        for (const { key, res } of answers) {
+          expect([200, 201]).toContain(res.status);
+          if (res.status === 201) created.set(key, (created.get(key) ?? 0) + 1);
+          ids.set(key, (ids.get(key) ?? new Set()).add(String((res.body as { id: string }).id)));
+        }
+      }
+      for (const key of ids.keys()) {
+        expect(created.get(key)).toBe(1);
+        expect(ids.get(key)!.size).toBe(1);
+        expect((await data.owner.query(
+          'SELECT count(*)::int AS n FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2', [T.entityId, key])).rows[0].n).toBe(1);
+      }
+    }), { numRuns: 15 });
+  }, 120_000);
 });

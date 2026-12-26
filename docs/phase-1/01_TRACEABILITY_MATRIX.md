@@ -206,10 +206,10 @@ The table above names the files planned in Phase 0. The tests were written under
 | Test ID | Found in | State |
 |---------|----------|-------|
 | T-001 | `packages/testing/src/accounting-invariants.test.ts` (J1 cases, fast-check); `apps/api/src/modules/accounting/money.test.ts` (one-unit imbalance refused); `apps/api/src/modules/accounting/reversal.test.ts` (the database refuses at commit a posted journal that does not balance, whoever writes it) | 🟢 |
-| T-002 | `packages/testing/src/accounting-invariants.test.ts` (J2 cases) | 🟢 |
+| T-002 | `packages/testing/src/accounting-invariants.test.ts` (J2 cases); `apps/api/src/modules/accounting/money.test.ts` (2026-12-26, fast-check over the API: a balanced journal with random sides is accepted only when each line has exactly one side above zero as stored, rounded to four places, and no negative amount) | 🟢 |
 | T-003 | `apps/api/src/modules/accounting/reversal.test.ts` ("keeps a posted journal's figures in the database…", migration `20261226290000`); `journal-status.test.ts` (status transitions refused in the database) | 🟢 |
 | T-004 | `apps/api/src/modules/accounting/reversal-properties.test.ts` (fast-check: a full reversal mirrors and nets each account to zero; later reversals take exactly what is left; partial reversals within what is left and balanced, others refused); `reversal.test.ts`, `auto-reversal.test.ts` | 🟢 |
-| T-005 | `apps/api/src/modules/accounting/reversal.test.ts` ("makes one journal per idempotency key…", repeated and simultaneous); `journal-import.test.ts`; `cheque-deposit.test.ts`; `payroll.test.ts` | 🟢 (integration tests, not property tests) |
+| T-005 | `apps/api/src/modules/accounting/money.test.ts` (2026-12-26, fast-check over the API: random waves of simultaneous saves naming keys from a small pool make exactly one journal per key, one 201 and otherwise 200 with the same journal); `reversal.test.ts` ("makes one journal per idempotency key…", repeated and simultaneous); `journal-import.test.ts`; `cheque-deposit.test.ts`; `payroll.test.ts` | 🟢 |
 | T-006 | `packages/testing/src/accounting-invariants.test.ts` (convert: half-up rounding to functional precision); `packages/domain/src/money.test.ts` | 🟠 rounding is tested; rate selection is not automatic (PD-005) |
 | T-007 | `apps/api/src/modules/subledger-properties.test.ts`, `reconciliation-properties.test.ts` (fast-check) | 🟢 |
 | T-008 | `apps/api/src/modules/accounting/journal-period.test.ts`; `ar-ap-cash/closed-period.test.ts` (refused in the database whatever writes it) | 🟢 |
@@ -230,6 +230,8 @@ The table above names the files planned in Phase 0. The tests were written under
 | T-023 | `scripts/backup-restore-rehearsal.sh`; CI "Backup/Restore Rehearsal" job | 🟢 (logical restore; no PITR, pgBackRest not set up) |
 | T-024 | `packages/db/src/migrate.test.ts`; CI applies, rolls back and re-applies every migration | 🟢 |
 | T-025 | `scripts/check-boundaries.mjs`; CI "Architecture Boundaries" job | 🟢 |
+
+**Two numberings.** J1-J8 above follow the test strategy (`docs/phase-0/09_TEST_AND_QUALITY_STRATEGY.md`), and the code's test names follow it. The accounting engine spec (`docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md` 3.4) numbers ten posting checks differently. Where those stand: J1 balance, J2 one side, J10 no negative amounts as above (amounts over four places are rounded half-up and the rounded value is checked and stored, not refused); J3 postable account (JAP01, `account-posting.test.ts`); J4 open period (T-008); J5 dimensions of the same company and active (JLC01, JDI01, `cross-company.test.ts`, `dimension-update.test.ts`); J7 idempotency (T-005); J8 approvals (posting only from APPROVED, JST01; the preparer cannot approve, SOD01; `journal-status.test.ts`, `segregation.test.ts`); J9 a rate above zero (database checks), the rate itself is entered, not taken from a table (PD-005). **J6 is not enforced**: the spec asks for a subledger reference on lines of accounts marked "reconciliation required", but the chart templates mark bank accounts with that flag (bank reconciliation), and manual journals on receivable and payable control accounts are allowed and shown as reconciling items (`ar-ap-reconciliation.ts`); awaiting a decision.
 
 ### 5.2 Coverage Targets
 
