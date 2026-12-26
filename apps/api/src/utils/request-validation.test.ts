@@ -154,3 +154,21 @@ describe('a body that may be left out', () => {
     await app.close();
   });
 });
+
+describe('invalidUuidRefusal', () => {
+  it('turns Postgres refusing a uuid into a 400 naming the path parameter', async () => {
+    const { invalidUuidRefusal } = await import('./request-validation.js');
+    const error = Object.assign(new Error('invalid input syntax for type uuid: "abc"'), { code: '22P02' });
+    const refusal = invalidUuidRefusal(error, { entityId: '5e22ba88-3685-4682-95e2-46a126e0f3ae', runId: 'abc' });
+    expect(refusal?.statusCode).toBe(400);
+    expect(refusal?.reply()).toMatchObject({ code: 'validation_format', details: { field: 'runId' } });
+    expect(invalidUuidRefusal(error, {})?.issues[0]?.path).toBe('id');
+  });
+
+  it('leaves other errors alone', async () => {
+    const { invalidUuidRefusal } = await import('./request-validation.js');
+    expect(invalidUuidRefusal(Object.assign(new Error('invalid input syntax for type integer: "x"'), { code: '22P02' }), {})).toBeUndefined();
+    expect(invalidUuidRefusal(Object.assign(new Error('invalid input syntax for type uuid: "x"'), { code: '23505' }), {})).toBeUndefined();
+    expect(invalidUuidRefusal('boom', {})).toBeUndefined();
+  });
+});

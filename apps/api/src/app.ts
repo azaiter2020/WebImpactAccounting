@@ -29,7 +29,7 @@ import { authenticateToken, noteRoute } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 import { databaseRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
-import { RequestValidationError, validationIssue } from './utils/request-validation.js';
+import { RequestValidationError, invalidUuidRefusal, validationIssue } from './utils/request-validation.js';
 import { rateLimitKey, trustProxySetting } from './utils/rate-limit-key.js';
 import { tokenKeys } from './utils/jwt-keys.js';
 import {
@@ -246,6 +246,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     //   depreciation run or payroll run (20261226330000), JBL01 a posted journal that does not
     //   balance (20261226350000) — 409
     //   JLC01 a journal line naming another company's account or record (20261211120000) — 400
+    // Text from the request that Postgres could not read as a uuid (22P02): a client's error.
+    const badId = invalidUuidRefusal(error, request.params);
+    if (badId) {
+      reply.code(400).send(badId.reply());
+      return;
+    }
     const sqlState = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
     if (typeof sqlState === 'string' && sqlState in DATABASE_REFUSALS) {
       reply.code(DATABASE_REFUSALS[sqlState]!).send(databaseRefusal(sqlState, String((error as { message?: unknown }).message)));

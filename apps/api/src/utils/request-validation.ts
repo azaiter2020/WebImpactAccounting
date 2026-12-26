@@ -147,3 +147,20 @@ export function parseRequest<S extends z.ZodType>(schema: S, value: unknown, par
  * apply and its required fields are reported), as `request.body ?? {}` did in the handler.
  */
 export const orEmptyBody = (schema: z.ZodType): z.ZodType => z.preprocess((value) => value ?? {}, schema);
+
+/**
+ * Postgres could not read some text as a uuid (SQLSTATE 22P02). Stored ids always read, so
+ * the text came from the request, most often an id in the path of a route without a params
+ * schema: a client's error (400), not a server error. The issue names the path parameter
+ * that holds the text, when one does.
+ */
+export function invalidUuidRefusal(error: unknown, params: unknown): RequestValidationError | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (code !== '22P02' || typeof message !== 'string') return undefined;
+  const found = /^invalid input syntax for type uuid: "(.*)"$/s.exec(message);
+  if (!found) return undefined;
+  const values = typeof params === 'object' && params !== null ? Object.entries(params) : [];
+  const name = values.find(([, value]) => value === found[1])?.[0] ?? 'id';
+  return new RequestValidationError([validationIssue(name, 'invalid_format', 'Invalid UUID', { format: 'guid' })]);
+}
