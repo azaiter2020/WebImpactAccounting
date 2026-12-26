@@ -59,6 +59,9 @@ jobs:
       # Uses only Node built-ins; no install needed.
       - name: Check import boundaries
         run: npm run test:boundaries
+      # The scripts' own tests (dev user, support bundle redaction); Node built-ins only.
+      - name: Test the scripts
+        run: node --test scripts/support-bundle.test.mjs
 
   integration-tests:
     name: Integration, RLS & Audit Tests

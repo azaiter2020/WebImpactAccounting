@@ -18,6 +18,9 @@ out/
 .env.production.local
 .secrets/
 
+# Support bundles (scripts/support-bundle.mjs)
+support-bundle-*
+
 # Logs
 logs/
 *.log
