@@ -4,7 +4,6 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
@@ -176,8 +175,9 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
   const writeDown = (kind: ImpairmentKind) => async (request: FastifyRequest<{ Params: { entityId: string; assetId: string } }>, reply: FastifyReply) => {
     const { entityId, assetId } = request.params;
     const body = kind === 'IMPAIRMENT'
-      ? parseRequest(ImpairmentSchema, request.body)
-      : (({ reversalDate, ...rest }) => ({ ...rest, impairmentDate: reversalDate }))(parseRequest(ReversalSchema, request.body));
+      // Checked against ImpairmentSchema / ReversalSchema by the route.
+      ? request.body as z.output<typeof ImpairmentSchema>
+      : (({ reversalDate, ...rest }) => ({ ...rest, impairmentDate: reversalDate }))(request.body as z.output<typeof ReversalSchema>);
     const reversal = kind === 'REVERSAL';
     try {
       const outcome = await fastify.pg.transaction(async () => {
@@ -324,14 +324,14 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/impairments',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
+    { schema: { body: ImpairmentSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
     writeDown('IMPAIRMENT')
   );
 
   // Reversing an impairment when the asset's value has come back, as far as the impairments and IAS 36.117 allow.
   fastify.post<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/impairment-reversals',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
+    { schema: { body: ReversalSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
     writeDown('REVERSAL')
   );
 }

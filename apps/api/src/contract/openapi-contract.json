@@ -2792,7 +2792,13 @@
    "path:assetId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount?",
+   "idempotencyKey",
+   "reason",
+   "recoverableAmount?",
+   "reversalDate"
+  ],
   "responses": {
    "200": []
   }
@@ -2812,7 +2818,13 @@
    "path:assetId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount?",
+   "idempotencyKey",
+   "impairmentDate",
+   "reason",
+   "recoverableAmount?"
+  ],
   "responses": {
    "200": []
   }
