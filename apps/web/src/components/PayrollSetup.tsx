@@ -1,6 +1,6 @@
 'use client';
 
-import { LebanonNoticeNote } from './LebanonPackPanel';
+import { LebanonIndemnityNote, LebanonNoticeNote } from './LebanonPackPanel';
 import { Landmark, ListPlus, Plus, Printer, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
@@ -305,6 +305,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
           <div className="field"><label htmlFor="pe-end-reason">{t('pe.reason')}</label><input id="pe-end-reason" maxLength={500} value={ending.reason} onChange={(e) => setEnding({ ...ending, reason: e.target.value })} autoFocus /></div>
           <p className="muted full-line">{t('pe.endNote')}</p>
           <LebanonNoticeNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} />
+          <LebanonIndemnityNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} monthlyWage={employee.gross_salary} />
           <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version="ending" />
           <div className="actions">
             <button className="button danger" type="submit" disabled={busy}>{t('pe.endContract')}</button>

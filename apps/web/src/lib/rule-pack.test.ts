@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadPayrollSettings, savePayrollSettings, typedMinimumWage } from './payroll';
-import { fullMonths, fullYears, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonMinimumWage, loadLebanonPayrollItems, noticeFor, sickLeaveFor } from './rule-pack';
+import { fullMonths, fullYears, indemnityFor, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonMinimumWage, loadLebanonPayrollItems, noticeFor, sickLeaveFor } from './rule-pack';
 
 describe('Lebanon pack', () => {
   it('takes only a typed LBP rate above zero', () => {
@@ -101,5 +101,24 @@ describe('the Lebanese sick leave', () => {
     expect(sickLeaveFor('2026-01-15', '2026-04-15', rule)?.step?.fullPayMonths).toBe('0.5');
     expect(sickLeaveFor('2022-01-01', '2026-01-01', rule)?.step).toMatchObject({ fullPayMonths: '1.5', disputed: true });
     expect(sickLeaveFor('2024-01-01', '2025-12-31', rule)?.step?.fullPayMonths).toBe('0.5');
+  });
+});
+
+describe('the Lebanese end-of-service indemnity', () => {
+  const rule = { reference: 'SSL', wageMonthsPerYear: 1, earlyLeaving: [
+    { serviceYearsUpTo: 5, percent: 50 }, { serviceYearsUpTo: 10, percent: 65 }, { serviceYearsUpTo: 15, percent: 75 }, { serviceYearsUpTo: 20, percent: 85 },
+  ] };
+
+  it('pays a month of wage a year, counting full months as twelfths, exactly', () => {
+    expect(indemnityFor('2020-01-01', '2026-01-01', '100000000', rule)).toEqual({ months: 72, amount: '600000000', early: { percent: 65, amount: '390000000' } });
+    // 11 months of 1,000.01: 916.6758333 rounds to 916.6758.
+    expect(indemnityFor('2026-01-01', '2026-12-31', '1000.01', rule)).toMatchObject({ months: 11, amount: '916.6758', early: { percent: 50 } });
+    expect(indemnityFor('2021-01-01', '2026-01-01', '1200', rule)?.early).toEqual({ percent: 50, amount: '3000' });
+  });
+
+  it('has no early-leaving share past 20 years, and nothing for unreadable input', () => {
+    expect(indemnityFor('2000-01-01', '2026-01-01', '1000', rule)).toEqual({ months: 312, amount: '26000', early: null });
+    expect(indemnityFor('2020-01-01', '2026-01-01', 'abc', rule)).toBeNull();
+    expect(indemnityFor('', '2026-01-01', '1000', rule)).toBeNull();
   });
 });

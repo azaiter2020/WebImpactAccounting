@@ -141,6 +141,23 @@ export const LEBANON_SICK_LEAVE = {
   ],
 } as const;
 
+/**
+ * End-of-service indemnity (Social Security Law): one month of the last wage for each year of service, the
+ * employer paying any shortfall over what the NSSF end-of-service branch holds (8.5% contributions). Reduced
+ * when an employee leaves work early: to 50% with 5 years or less, 65% up to 10, 75% up to 15, 85% up to 20.
+ * Shown as an estimate when a contract is ended; nothing is posted or worked out in pay from it.
+ */
+export const LEBANON_END_OF_SERVICE = {
+  reference: 'Social Security Law, end-of-service indemnity',
+  wageMonthsPerYear: 1,
+  earlyLeaving: [
+    { serviceYearsUpTo: 5, percent: 50 },
+    { serviceYearsUpTo: 10, percent: 65 },
+    { serviceYearsUpTo: 15, percent: 75 },
+    { serviceYearsUpTo: 20, percent: 85 },
+  ],
+} as const;
+
 /** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
 export function fromLbp(amount: string, lbpPerUnit: string | null): string {
   if (lbpPerUnit === null) return amount;

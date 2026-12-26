@@ -4,7 +4,8 @@ import { Download } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { errorText } from '../lib/api-error';
 import { localToday } from '../lib/periods';
-import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, noticeFor, sickLeaveFor, type LebanonPack } from '../lib/rule-pack';
+import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, indemnityFor, noticeFor, sickLeaveFor, type LebanonPack } from '../lib/rule-pack';
+import { formatAmount } from '../lib/amounts';
 import { useLocale } from './LocaleProvider';
 
 type Props = { token: string | null; entityId: string; part: 'taxCodes' | 'payrollItems'; onLoaded: () => Promise<void> | void };
@@ -217,6 +218,32 @@ export function LebanonSickLeaveNote({ token, entityId, startDate, onDate, sickT
       {found.step?.disputed && <> {t('lp.sick.disputed')}</>}
       {sickTaken !== null && <> {t('lp.sick.taken', { days: sickTaken })}</>}
       {' '}<span className="muted">({pack.sickLeave.reference}; {t('lp.notReviewed')})</span>
+    </p>
+  );
+}
+
+/**
+ * An estimate of the Lebanese end-of-service indemnity for a contract being ended, from the salary on file:
+ * shown only to a company that uses the Lebanese payroll items (public sources, not reviewed). Nothing is posted.
+ */
+export function LebanonIndemnityNote({ token, entityId, startDate, endDate, monthlyWage }: {
+  token: string | null; entityId: string; startDate: string; endDate: string; monthlyWage: string;
+}) {
+  const { t } = useLocale();
+  const [pack, setPack] = useState<LebanonPack | null>(null);
+  useEffect(() => {
+    let live = true;
+    getLebanonPack(token, entityId).then((p) => { if (live) setPack(p); }, () => undefined);
+    return () => { live = false; };
+  }, [token, entityId]);
+  if (!pack?.endOfService || !pack.payrollItems.some((i) => i.present)) return null;
+  const found = indemnityFor(startDate, endDate, monthlyWage, pack.endOfService);
+  if (!found) return null;
+  return (
+    <p className="note full-line" role="note">
+      {t('lp.eos.text', { months: String(found.months), wage: formatAmount(monthlyWage), amount: formatAmount(found.amount) })}
+      {found.early && <> {t('lp.eos.early', { percent: String(found.early.percent), amount: formatAmount(found.early.amount) })}</>}
+      {' '}{t('lp.eos.nssf')} <span className="muted">({pack.endOfService.reference}; {t('lp.notReviewed')})</span>
     </p>
   );
 }

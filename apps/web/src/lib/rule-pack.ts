@@ -2,6 +2,7 @@
  * The Lebanese tax codes and payroll items from public sources (API: /entities/:id/rule-packs/lebanon).
  * Not reviewed by a CPA: each loaded row carries its source until the company accepts it.
  */
+import { amountString, parseAmount } from './amounts';
 import { readApiError } from './api-error';
 
 type Fetch = typeof fetch;
@@ -19,10 +20,15 @@ export type LebanonPack = {
   notice?: NoticeRule;
   /** Sick leave a year by months of service. Older APIs leave it out. */
   sickLeave?: SickLeaveRule;
+  /** End-of-service indemnity. Older APIs leave it out. */
+  endOfService?: EndOfServiceRule;
 };
 export type SickLeaveRule = {
   reference: string;
   scale: Array<{ serviceMonthsFrom: number; fullPayMonths: string; halfPayMonths: string; disputed: boolean }>;
+};
+export type EndOfServiceRule = {
+  reference: string; wageMonthsPerYear: number; earlyLeaving: Array<{ serviceYearsUpTo: number; percent: number }>;
 };
 export type NoticeRule = { reference: string; scale: Array<{ serviceYearsBelow: number | null; months: number }> };
 /** set false: the company already had a minimum wage, kept as it was. */
@@ -86,6 +92,25 @@ export function sickLeaveFor(start: string, onDate: string, rule: SickLeaveRule)
   const months = fullMonths(start, onDate);
   if (months === null) return null;
   return { months, step: [...rule.scale].reverse().find((s) => months >= s.serviceMonthsFrom) ?? null };
+}
+
+/**
+ * The end-of-service indemnity for service from `start` to `end` at a monthly wage: the rule's months of wage for
+ * each year, counting full months as twelfths, exact to the ten-thousandth (half up); with the share if the employee
+ * leaves work early (null past the last step). Null when a date or the wage cannot be read.
+ */
+export function indemnityFor(start: string, end: string, monthlyWage: string, rule: EndOfServiceRule):
+  { months: number; amount: string; early: { percent: number; amount: string } | null } | null {
+  const months = fullMonths(start, end);
+  const wage = parseAmount(monthlyWage);
+  if (months === null || wage === null) return null;
+  const share = (scaled: bigint, num: bigint, den: bigint) => (scaled * num * BigInt(2) + den) / (den * BigInt(2));
+  const full = share(wage, BigInt(months * rule.wageMonthsPerYear), BigInt(12));
+  const step = rule.earlyLeaving.find((s) => months <= s.serviceYearsUpTo * 12);
+  return {
+    months, amount: amountString(full),
+    early: step ? { percent: step.percent, amount: amountString(share(full, BigInt(step.percent), BigInt(100))) } : null,
+  };
 }
 
 /** The notice for a contract that ends on `end` after starting on `start`, from the rule's scale; null when it cannot be told. */
