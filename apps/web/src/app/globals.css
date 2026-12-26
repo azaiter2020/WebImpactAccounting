@@ -131,6 +131,8 @@ code { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospac
 
 .nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 12px 12px; display: grid; align-content: start; gap: 2px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.15) transparent; }
 .nav-group { display: grid; }
+/* Columns may shrink below a label's width, so a long screen name ends in an ellipsis instead of running past the menu edge. */
+.nav, .nav-group, .nav-group-links, .nav-group-inner { grid-template-columns: minmax(0, 1fr); }
 .nav-group.pinned { gap: 1px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--sidebar-border); }
 /* A group's header folds and unfolds its screens. */
 .nav-group-toggle {

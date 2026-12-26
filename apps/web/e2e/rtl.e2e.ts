@@ -85,3 +85,21 @@ test.describe('English, left to right', () => {
     app.expectAllAnswered();
   });
 });
+
+test.describe('Menu labels', () => {
+  for (const locale of ['ar', 'en'] as const) {
+    test(`${locale}: every screen name fits inside the menu, long ones end in an ellipsis`, async ({ page }) => {
+      const app = await openApp(page, '/accounts', { locale });
+      await expect(page.locator('table tbody tr .account-code').first()).toHaveText('10');
+      const overflow = await page.locator('aside.sidebar .nav').evaluate((nav) => {
+        const edge = nav.getBoundingClientRect();
+        return [...nav.querySelectorAll('a')].flatMap((a) => {
+          const r = a.getBoundingClientRect();
+          return r.left < edge.left - 0.5 || r.right > edge.right + 0.5 ? [a.textContent ?? ''] : [];
+        });
+      });
+      expect(overflow).toEqual([]);
+      app.expectAllAnswered();
+    });
+  }
+});
