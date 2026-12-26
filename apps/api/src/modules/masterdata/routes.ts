@@ -7,8 +7,9 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
 import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
 import { TAX_CODE_IN_USE_SQL, TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 
 const CurrencyParamsSchema = z.object({
   code: z.string().length(3),

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /** The columns an account is read with, for the list and the update response. */
 export const ACCOUNT_COLUMNS = `a.id, a.code, a.name_en, a.name_ar, a.account_type, a.normal_balance, a.is_control_account, a.is_active,
@@ -68,7 +69,7 @@ export const AccountSchema = z.object({
   ociClassification: z.string().nullable(),
 });
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 
 const UpdateAccountSchema = z.object({
   name: z.string().trim().min(1).max(255).optional(),

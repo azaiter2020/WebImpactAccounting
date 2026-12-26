@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 import { foreignRecordProblem, taxCodeDateProblem } from '../../services/company-records.js';
 
@@ -14,7 +14,7 @@ import { foreignRecordProblem, taxCodeDateProblem } from '../../services/company
  * effect on the transaction's date.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 // Decimal strings kept exact, or JSON numbers as before (gap G-14).
 const amount = decimal;
 

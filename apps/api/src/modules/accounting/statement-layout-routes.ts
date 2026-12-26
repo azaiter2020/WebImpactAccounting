@@ -11,8 +11,9 @@ import {
   EQUITY_MOVEMENTS, LAYOUT_LINE_KINDS, LAYOUT_STATEMENTS, type LayoutStatementKind, type StatementLayoutLine,
 } from './statement-layout.js';
 import { comparisonDate, comparisonWindow, POINT_COMPARISONS, type Query } from './statements.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const FRAMEWORKS = ['IFRS', 'IFRS_SMES', 'LOCAL_GAAP'] as const;
 
 const LayoutLineSchema = z.object({

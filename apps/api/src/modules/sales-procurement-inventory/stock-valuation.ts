@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Stock valuation for a window of dates, at moving weighted average cost, for
@@ -99,7 +100,7 @@ export async function buildStockValuation(db: Queryable, entityId: string, fromD
   };
 }
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const ValueShape = { openingValue: z.string(), inValue: z.string(), outValue: z.string(), closingValue: z.string() };
 const ValuationSchema = z.object({
   fromDate: z.string(),

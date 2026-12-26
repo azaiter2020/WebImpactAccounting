@@ -6,7 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money } from '@impact-erp/domain';
 import { runDepreciation } from './depreciation.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
@@ -27,7 +27,7 @@ import { projectTimeRoutes } from './project-time.js';
 import { projectProfitRoutes } from './project-profit.js';
 import { taxRoutes } from './tax.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 
 const AssetCategorySchema = z.object({
   code: z.string().min(1).max(50),

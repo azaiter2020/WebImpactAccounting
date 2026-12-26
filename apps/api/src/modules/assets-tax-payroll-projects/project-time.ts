@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { decimal } from '../../utils/decimal.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 
@@ -23,7 +23,7 @@ type Row = Partial<Record<
   | 'decided_at' | 'decision_note' | 'approved' | 'waiting' | 'code' | 'start' | 'end' | 'h' | 'created_by', unknown>>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
-const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const DAY = isoDate;
 const EntityParams = z.object({ entityId: z.string().uuid() });
 const EntryParams = EntityParams.extend({ entryId: z.string().uuid() });
 const RangeQuery = z.object({

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { referenceProblem } from './orders.js';
 
@@ -17,7 +17,7 @@ import { referenceProblem } from './orders.js';
  * nothing.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const ListSchema = z.object({
   code: z.string().trim().min(1).max(50),
   name: z.string().trim().min(1).max(255),

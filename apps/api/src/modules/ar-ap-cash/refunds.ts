@@ -25,7 +25,7 @@ import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { personNameSql } from '../../utils/person-name.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
@@ -69,7 +69,7 @@ const RefundSchema = z.object({
   cashAccountId: z.string().uuid(),
   /** Empty: the next number of the company's refund series. */
   refundNumber: z.string().trim().max(100).default(''),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
+  date: isoDate,
   amount: decimal('positive'),
   exchangeRate: decimal('positive').optional(),
   exchangeRateId: z.string().uuid().optional(),

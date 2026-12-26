@@ -16,8 +16,9 @@ import { Refusal, documentRate } from './document-posting.js';
 import { goodsReceiptProblem, lockReceipts } from './goods-receipt-matching.js';
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { takeSeriesNumber } from './document-series.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 
 /** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
 export const RateFields = {

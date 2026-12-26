@@ -7,6 +7,7 @@ import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { upcoming, type Frequency } from '../accounting/recurring-journals.js';
 import { invoiceTotals, type InvoiceLine } from './invoice-drafts.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Cash forecast in one currency: the cash and bank accounts' ledger balance on a
@@ -33,7 +34,7 @@ import { invoiceTotals, type InvoiceLine } from './invoice-drafts.js';
 /** At most this many future invoices are projected from one template (a weekly horizon of 52 weeks needs 13 quarterly or 12 monthly). */
 const MAX_PROJECTED = 60;
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const Query = z.object({
   asOf: day,
   weeks: z.coerce.number().int().min(1).max(52).default(13),

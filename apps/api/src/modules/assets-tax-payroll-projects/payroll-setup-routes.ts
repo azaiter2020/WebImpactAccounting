@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { ELEMENT_CALCULATIONS, ELEMENT_KINDS, elementProblem, type EmployeeElement, type PayElement } from './payroll-calc.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * The payroll set-up: pay items (earnings, deductions, employer contributions),
@@ -15,7 +16,7 @@ import { ELEMENT_CALCULATIONS, ELEMENT_KINDS, elementProblem, type EmployeeEleme
  * payroll.element.manage, employees payroll.employee.manage.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const rateSchema = decimal('nonnegative').refine((v) => !Money.gt(v, 100), { message: 'A rate is a percentage between 0 and 100' });
 const BracketSchema = z.object({ upTo: decimal('positive').nullable(), rate: rateSchema });
 

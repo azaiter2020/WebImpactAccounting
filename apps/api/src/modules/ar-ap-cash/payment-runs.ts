@@ -14,6 +14,7 @@ import { takeSeriesNumber } from './document-series.js';
 import { RateFields } from './invoice-drafts.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
 import { paymentAdviceEmail } from './payment-advice-email.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Supplier payment runs: someone who records supplier payments lists the
@@ -25,7 +26,7 @@ import { paymentAdviceEmail } from './payment-advice-email.js';
 export const PREPARE_PERMISSION = 'ap.payment.create';
 export const RELEASE_PERMISSION = 'ap.payment.release';
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 

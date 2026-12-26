@@ -9,7 +9,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
@@ -22,7 +22,7 @@ export const VERIFY_MANAGE = 'assets.verification.manage';
 export const VERIFY_COMPLETE = 'assets.verification.complete';
 export const RESULTS = ['FOUND', 'MISSING', 'DAMAGED'] as const;
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const SheetSchema = z.object({
   /** Empty: the next number of the company's asset count series. */
   verificationNumber: z.string().trim().max(50).default(''),

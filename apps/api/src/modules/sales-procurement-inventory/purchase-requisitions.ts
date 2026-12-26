@@ -6,7 +6,7 @@ import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
@@ -20,7 +20,7 @@ import { orderTotals, referenceProblem } from './orders.js';
  * default). Draft, submitted or approved requisitions may be cancelled.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const LineSchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid().optional(),

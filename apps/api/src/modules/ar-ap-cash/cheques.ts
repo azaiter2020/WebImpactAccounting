@@ -16,8 +16,9 @@ import { Money } from '@impact-erp/domain';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const Query = z.object({ from: day, to: day });
 const ChequeRow = z.object({
   documentId: z.guid(), documentNumber: z.string(), documentDate: z.string(), dueDate: z.string(), postDated: z.boolean(),

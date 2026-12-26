@@ -4,7 +4,7 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { Refusal, type PostingLine } from './document-posting.js';
 
@@ -432,7 +432,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
     }
   );
 
-  const grniReconciliationQuery = z.object({ asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+  const grniReconciliationQuery = z.object({ asOfDate: isoDate.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/grni-reconciliation',
     { schema: { querystring: grniReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },

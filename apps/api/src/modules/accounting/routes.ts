@@ -32,9 +32,10 @@ import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAcc
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
 import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { CreateJournalSchema, JournalDraftSchema, checkJournalDraft as checkDraft, createManualJournal, insertJournalLines, type JournalDraft } from './journal-drafts.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 
 /** The journal version the client loaded. A change since then means 409, not a silent overwrite. */
 const expectedVersion = z.number().int().positive();

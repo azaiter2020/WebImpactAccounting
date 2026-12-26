@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -29,7 +29,7 @@ type Row = {
 type Last = { day: string; branch_id: Text; department_id: Text; cost_center_id: Text; custodian_id: Text };
 
 export const ASSET_TRANSFER = 'assets.asset.transfer';
-const DateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const DateText = isoDate;
 const Id = z.string().uuid().nullable().optional();
 const MoveSchema = z.object({
   effectiveDate: DateText,

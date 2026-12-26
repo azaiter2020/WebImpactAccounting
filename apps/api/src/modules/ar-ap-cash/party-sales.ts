@@ -28,8 +28,9 @@ import { Money } from '@impact-erp/domain';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const day = isoDate;
 const Params = z.object({ entityId: z.guid() });
 const Query = z.object({ from: day, to: day });
 const ItemParams = z.object({ entityId: z.guid(), itemId: z.union([z.guid(), z.literal('none')]) });

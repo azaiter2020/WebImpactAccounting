@@ -4,7 +4,7 @@ import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
@@ -24,7 +24,7 @@ import { recordMovementIn, type EntityRequest } from './inventory-routes.js';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const CountSchema = z.object({
   /** Empty: the next number of the company's stock count series. */
   countNumber: z.string().trim().max(50).default(''),

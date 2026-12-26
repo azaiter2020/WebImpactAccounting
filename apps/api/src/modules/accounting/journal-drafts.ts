@@ -12,12 +12,13 @@ import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal, type Refusal } from '../../utils/refusal.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 /** The request's database (fastify.pg): queries, and transactions on one connection. */
 export type Pg = Client & { transaction: <T>(work: (client: Client) => Promise<T>) => Promise<T> };
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 
 export const CreateJournalSchema = z.object({
   accountingDate: dateSchema,

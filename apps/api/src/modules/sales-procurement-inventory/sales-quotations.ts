@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
@@ -20,7 +20,7 @@ import { quotationEmail } from './quotation-email.js';
  * expired and can't be accepted until the date is moved on.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const QuotationSchema = z.object({
   customerId: z.string().uuid(),
   /** Empty: the next number of the company's series (an error without one); on a change, the number stays. */

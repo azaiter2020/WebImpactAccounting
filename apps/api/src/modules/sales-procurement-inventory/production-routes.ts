@@ -5,7 +5,7 @@ import { decimal } from '../../utils/decimal.js';
 import { personNameSql } from '../../utils/person-name.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey, withIdempotencyLock } from '../../services/idempotency.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { refusal } from '../../utils/refusal.js';
@@ -26,7 +26,7 @@ import { finishedCost, requiredQuantity, returnedValue } from './production.js';
  *   complete  Dr finished goods inventory    Cr work in progress (the materials), Cr conversion cost applied
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const quantity = decimal('positive');
 
 const BomLine = z.object({ itemId: z.string().uuid(), quantity, scrapPercent: decimal('nonnegative').default('0') });

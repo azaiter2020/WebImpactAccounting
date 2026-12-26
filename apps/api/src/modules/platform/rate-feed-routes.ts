@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
-import { orEmptyBody } from '../../utils/request-validation.js';
+import { orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import {
   FEED_RATE_TYPES, FEED_RUN_COLUMNS, NEVER_FROM_FEED, configuredRateProvider, registeredRateProviders, runRateFeed,
 } from './rate-feed.js';
@@ -12,7 +12,7 @@ import {
 /** When the scheduled feed runs (plugins/queue.ts): weekdays, 18:00 UTC, for that day's rates. */
 export const RATE_FEED_SCHEDULE = '0 18 * * 1-5';
 
-const RunSchema = z.object({ rateDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const RunSchema = z.object({ rateDate: isoDate.optional() });
 
 /** The configured provider's name, read when asked so a change of setting needs no code. */
 export const feedSetting = () => process.env['EXCHANGE_RATE_FEED_PROVIDER'];

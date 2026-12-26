@@ -5,7 +5,7 @@ import { decimal } from '../../utils/decimal.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
@@ -34,7 +34,7 @@ export function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mone
   return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
 }
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 // Decimal strings kept exact, or JSON numbers as before (gap G-14).
 const amount = decimal;
 export const OrderLineSchema = z.object({

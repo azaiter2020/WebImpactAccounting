@@ -8,6 +8,7 @@ import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/do
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { impairmentAccountProblem } from './asset-impairment.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Disposing of a fixed asset (migration 20261214150000): one journal
@@ -19,7 +20,7 @@ import { impairmentAccountProblem } from './asset-impairment.js';
  * from its disposal date.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 
 const DisposalSchema = z.object({
   disposalDate: dateSchema,

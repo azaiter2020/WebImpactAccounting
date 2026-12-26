@@ -4,7 +4,7 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
@@ -27,7 +27,7 @@ import { changeStockOf, lockStock } from './inventory-routes.js';
  * customs supplier's invoice). dryRun works the split out without posting.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 
 const LandedCostSchema = z.object({
   /** Empty: the next number of the company's landed cost series (a dry run takes none). */

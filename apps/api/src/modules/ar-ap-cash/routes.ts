@@ -5,7 +5,7 @@ import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money } from '@impact-erp/domain';
-import { orEmptyBody, parseRequest } from '../../utils/request-validation.js';
+import { orEmptyBody, parseRequest, isoDate } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { arApReadRoutes } from './read-routes.js';
 import { partyStatementRoutes } from './party-statement.js';
@@ -48,7 +48,7 @@ import { foreignRecordProblem } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
 import { refusal } from '../../utils/refusal.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const amountSchema = decimal('positive');
 
 const CashAccountSchema = z.object({

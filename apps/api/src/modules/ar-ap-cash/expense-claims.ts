@@ -28,7 +28,7 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { notify, withdraw } from '../notifications/notify.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
@@ -39,7 +39,7 @@ export const CLAIM_APPROVE = 'ap.claim.approve';
 export const CLAIM_PAY = 'ap.claim.pay';
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
 
-const DateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const DateText = isoDate;
 const LineSchema = z.object({
   expenseDate: DateText,
   accountId: z.string().uuid(),
@@ -75,8 +75,8 @@ const ListQuery = z.object({
   employeeId: z.string().uuid().optional(),
   /** Booked claims only (approved or paid: posted), claim dates from/to, with or without files: what the close checklist counts. */
   booked: z.enum(['true']).optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   files: z.enum(['with', 'without']).optional(),
 });
 

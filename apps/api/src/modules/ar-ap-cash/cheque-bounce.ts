@@ -27,13 +27,13 @@ import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 
 const Params = z.object({ entityId: z.string().uuid(), id: z.string().uuid() });
 const BounceSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
+  date: isoDate,
   reason: z.string().trim().max(500).optional(),
   bounceNumber: z.string().trim().min(1).max(100).optional(),
   idempotencyKey: z.string().min(1).max(255),

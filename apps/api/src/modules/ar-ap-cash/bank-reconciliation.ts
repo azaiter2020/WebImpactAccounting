@@ -5,7 +5,7 @@ import { decimal, isZeroDecimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
@@ -20,7 +20,7 @@ import { dropAttachments } from '../attachments/routes.js';
  * Registered inside arApCashRoutes, so its authentication hook applies.
  */
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const day = isoDate;
 const StatementSchema = z.object({
   cashAccountId: z.string().uuid(),
   statementDate: day,

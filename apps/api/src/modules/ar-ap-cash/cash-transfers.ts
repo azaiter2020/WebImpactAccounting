@@ -4,7 +4,7 @@ import { decimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
@@ -26,7 +26,7 @@ const TransferSchema = z.object({
   toAccountId: z.string().uuid(),
   /** Empty: the next number of the cash transfer series (an error without one). */
   transferNumber: z.string().trim().max(100).default(''),
-  transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  transferDate: isoDate,
   amount: decimal('positive'),
   exchangeRate: decimal('positive').optional(),
   exchangeRateId: z.string().uuid().optional(),

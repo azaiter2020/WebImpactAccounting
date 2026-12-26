@@ -8,6 +8,7 @@ import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { DimensionFilterShape, dimensionConditions, dimensionFilter, dimensionFilterProblem } from './dimension-filter.js';
 import { buildTrialBalance, type TrialBalanceRow } from './trial-balance.js';
 import { resolveReportWindow } from './report-windows.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * The general ledger: every account's posted lines in the trial balance's
@@ -22,7 +23,7 @@ import { resolveReportWindow } from './report-windows.js';
  */
 export const GENERAL_LEDGER_MAX_LINES = 20_000;
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const accountCode = z.string().trim().min(1).max(50);
 
 const QuerySchema = z.object({

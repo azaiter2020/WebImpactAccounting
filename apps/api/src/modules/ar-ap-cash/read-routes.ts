@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { invoiceEmailState, receiptEmailState } from './invoice-emails.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 
 /**
  * Reading AR/AP documents and cash accounts, for the invoice, receipt and
@@ -24,8 +24,8 @@ const ListQuery = z.object({
   files: z.enum(['with', 'without']).optional(),
   /** Booked invoices only (posted, paid or not), and invoice dates from/to: what the close checklist counts. */
   booked: z.enum(['true']).optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().uuid().optional(),
 });
@@ -163,8 +163,8 @@ export async function arApReadRoutes(app: FastifyInstance) {
   // brought forward. Journals entered straight to its ledger account are not tied
   // to a cash account, so they are not here.
   const ActivityQuery = z.object({
-    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    from: isoDate.optional(),
+    to: isoDate.optional(),
     limit: z.coerce.number().int().min(1).max(500).default(200),
   });
   fastify.get(

@@ -11,9 +11,10 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 const Params = z.object({ entityId: z.guid() });
-const Query = z.object({ asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+const Query = z.object({ asOf: isoDate });
 const LineSchema = z.object({
   orderId: z.guid(), orderNumber: z.string(), orderDate: z.string(), deliveryDate: z.string().nullable(), partyName: z.string(),
   lineNumber: z.number().int(), itemCode: z.string(), itemName: z.string(), warehouseCode: z.string().nullable(),

@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { constraintRefusal } from './calendar-conflicts.js';
 import { RefusalSchema, refusal as coded, refusalOf } from '../../utils/refusal.js';
 import { loadChecklist } from './close-checklist.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Accounting periods and their lifecycle (docs/phase-0/04_ACCOUNTING_ENGINE_SPEC.md §7):
@@ -28,7 +29,7 @@ import { loadChecklist } from './close-checklist.js';
  * through an approved reopen request.
  */
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const EntityIdParamsSchema = z.object({ entityId: z.string().uuid() });
 const PeriodParamsSchema = z.object({ id: z.string().uuid() });
 

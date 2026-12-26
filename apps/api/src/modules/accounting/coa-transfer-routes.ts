@@ -13,8 +13,9 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { CHART_TEMPLATES, findTemplate, type ChartTemplate } from './coa-templates.js';
 import { chartFromCsv, chartProblems, chartToCsv, parentsFirst, type ChartRow, type RowProblem } from './coa-transfer.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const EntityParams = z.object({ entityId: z.guid() });
 const ProblemSchema = z.object({ line: z.number().int(), code: z.string(), message: z.string() });
 const RowSummarySchema = z.object({ code: z.string(), parentCode: z.string().nullable(), accountType: z.string(), nameEn: z.string(), nameAr: z.string(), heading: z.boolean() });

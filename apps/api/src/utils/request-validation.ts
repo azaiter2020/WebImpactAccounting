@@ -1,5 +1,13 @@
 import { z } from 'zod';
+import { isIsoDate } from '@impact-erp/domain';
 import type { Refusal, RefusalDetails } from './refusal.js';
+
+/**
+ * A calendar date written YYYY-MM-DD, as the database takes it: not 2026-02-30 and not year
+ * 0000, which the format alone lets through and Postgres then refuses (a 500 before).
+ */
+export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format')
+  .refine((value) => isIsoDate(value) && !value.startsWith('0000'), 'Invalid date format');
 
 /** One way a request does not match its schema: where, in words, and (for zod's own words) a code. */
 export interface ValidationIssue {

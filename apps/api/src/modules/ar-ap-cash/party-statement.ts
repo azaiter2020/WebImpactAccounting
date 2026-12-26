@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { appliedBySql } from './applications.js';
 
 /**
@@ -20,8 +20,8 @@ import { appliedBySql } from './applications.js';
  */
 
 export const Bounds = z.object({
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   currency: z.string().length(3).toUpperCase().optional(),
 });
 const Params = z.object({ entityId: z.string().uuid(), partyId: z.string().uuid() });

@@ -8,6 +8,7 @@ import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js'
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { depreciationCharge, monthsInService, type DepreciableAsset } from './depreciation.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Impairment of a fixed asset (IAS 36, migration 20261222160000): when its
@@ -32,7 +33,7 @@ import { depreciationCharge, monthsInService, type DepreciableAsset } from './de
 
 export type ImpairmentKind = 'IMPAIRMENT' | 'REVERSAL';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 
 const ImpairmentSchema = z.object({
   impairmentDate: dateSchema,

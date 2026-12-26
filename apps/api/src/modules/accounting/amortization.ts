@@ -21,6 +21,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { SYSTEM_ACTOR_ID } from '../assets-tax-payroll-projects/depreciation.js';
 import type { Pg } from './journal-drafts.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 type Client = Pick<Pg, 'query'>;
 
@@ -192,7 +193,7 @@ export async function runDueAmortization(fastify: FastifyInstance, options: { to
 const READ = 'accounting.journal.read';
 const MANAGE = 'accounting.amortization.manage';
 const APPROVE = 'accounting.amortization.approve';
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 

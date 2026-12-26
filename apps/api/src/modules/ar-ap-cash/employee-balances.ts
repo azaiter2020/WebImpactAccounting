@@ -15,12 +15,12 @@ import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { CLAIM_APPROVE, CLAIM_CREATE, CLAIM_PAY } from './expense-claims.js';
 
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
-const DateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const DateText = isoDate;
 const EntityParams = z.object({ entityId: z.string().uuid() });
 const EmployeeParams = EntityParams.extend({ employeeId: z.string().uuid() });
 const BalancesQuery = z.object({ asOf: DateText.optional() });

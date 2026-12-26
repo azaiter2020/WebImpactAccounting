@@ -24,14 +24,14 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
 import { CLAIM_APPROVE, CLAIM_CREATE, CLAIM_PAY } from './expense-claims.js';
 import { takeSeriesNumber } from './document-series.js';
 
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
-const DateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const DateText = isoDate;
 const AdvanceSchema = z.object({
   employeeId: z.string().uuid(),
   advanceDate: DateText,

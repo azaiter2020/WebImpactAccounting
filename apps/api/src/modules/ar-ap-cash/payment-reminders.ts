@@ -7,6 +7,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { reminderEmail } from './reminder-email.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Payment reminders: the customers with posted invoices past due by at least
@@ -26,7 +27,7 @@ export function nextLevel(last: { level: number; stillOpen: boolean } | null): n
   return Math.min(last.level + 1, FINAL_LEVEL);
 }
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 const DueQuery = z.object({ asOf: day, minDays: z.coerce.number().int().min(0).max(3650).default(1) });

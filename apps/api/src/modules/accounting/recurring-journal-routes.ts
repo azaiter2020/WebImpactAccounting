@@ -5,13 +5,14 @@ import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { JournalDraftSchema, checkJournalDraft, type Pg } from './journal-drafts.js';
+import { isoDate } from '../../utils/request-validation.js';
 import {
   FREQUENCIES, firstOccurrence, makeNextJournal, normalise, upcoming, withdrawPaused, type RecurringRow,
 } from './recurring-journals.js';
 
 const READ = 'accounting.journal.read';
 const MANAGE = 'accounting.recurring.manage';
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 

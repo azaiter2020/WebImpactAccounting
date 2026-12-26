@@ -54,6 +54,24 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
     expect(await sweep(() => 'not-an-id')).toEqual([]);
   }, 300_000);
 
+  // Each query parameter a GET publishes, given a value of the wrong kind (all at once,
+  // then a random uuid for the ones named like ids), with ids that name nothing in the path.
+  it('with query values of the wrong kind', async () => {
+    const spec = app.swagger() as { paths: Record<string, Record<string, { parameters?: Array<{ in: string; name: string }> }>> };
+    const failures: string[] = [];
+    for (const [path, ops] of Object.entries(spec.paths)) {
+      const names = (ops['get']?.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name);
+      if (names.length === 0) continue;
+      const base = path.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'entityId' ? T.entityId : randomUUID()));
+      for (const value of ['zz-not-valid', '-1', '99999999999999999999', '2026-02-30']) {
+        const query = names.map((name) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
+        const res = await app.inject({ method: 'GET', url: `${base}?${query}`, headers: { authorization: `Bearer ${token}` } });
+        if (res.statusCode >= 500) failures.push(`${res.statusCode} GET ${path}?${query} ${res.body.slice(0, 160)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 300_000);
+
   // Writes too, with an empty body, but only on routes naming a record besides the company:
   // given ids that are not ids, or that name nothing, they find nothing to change.
   const writeSweep = async (idFor: () => string) => {

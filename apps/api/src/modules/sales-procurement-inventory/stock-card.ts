@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * The stock card of one item over a window of dates: what it held before the
@@ -132,7 +133,7 @@ export async function buildStockCard(db: Queryable, entityId: string, itemId: st
   return { card: runCard(opening, rows.map((r) => ({ ...r, q: String(r.q), v: String(r.v) })), warehouseId === null) } as const;
 }
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const n = z.string().nullable();
 const StockCardSchema = z.object({
   item: z.object({ id: z.string().uuid(), code: z.string(), name: z.string(), nameAr: n, unit: n }),

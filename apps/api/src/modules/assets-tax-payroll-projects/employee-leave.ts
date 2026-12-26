@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { decimal } from '../../utils/decimal.js';
-import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 
@@ -27,7 +27,7 @@ type Row = Partial<Record<
   | 'annual_approved' | 'annual_waiting' | 'sick' | 'unpaid' | 'other', unknown>>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const days = decimal('positive');
 const LeaveFields = {
   leaveType: z.enum(LEAVE_TYPES),

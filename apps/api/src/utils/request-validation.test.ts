@@ -172,3 +172,15 @@ describe('invalidUuidRefusal', () => {
     expect(invalidUuidRefusal('boom', {})).toBeUndefined();
   });
 });
+
+describe('isoDate', () => {
+  it('takes real calendar dates only', async () => {
+    const { isoDate } = await import('./request-validation.js');
+    for (const ok of ['2026-12-26', '2024-02-29', '0001-01-01']) expect(isoDate.safeParse(ok).success).toBe(true);
+    for (const bad of ['2026-02-30', '2025-02-29', '2026-13-01', '2026-00-10', '0000-01-01', '26-12-2026', '2026-12-26T00:00']) {
+      const result = isoDate.safeParse(bad);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe('Invalid date format');
+    }
+  });
+});

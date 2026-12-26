@@ -5,6 +5,7 @@ import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Each project's profit for a window of dates, from the ledger, in the
@@ -119,7 +120,7 @@ export async function projectLines(db: Queryable, entityId: string, projectId: s
   };
 }
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 
 const RowSchema = z.object({
   projectId: z.string(), code: z.string(), name: z.string(), nameAr: z.string().nullable(), status: z.string(),

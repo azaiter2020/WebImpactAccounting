@@ -6,6 +6,7 @@ import { recordStatementRun, runStatement, type RunTarget } from '../accounting/
 import { POINT_COMPARISONS } from '../accounting/statements.js';
 import { resolveStatementWindow } from '../accounting/report-windows.js';
 import { KPI_CODES, KpiReportLayoutSchema, KpiRunParametersSchema, kpiReport, outputHash } from './kpis.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 // Management report runs. A run records the definition as it was when the
 // run was asked for (definition_snapshot), and what it produced: a STATEMENT
@@ -27,10 +28,10 @@ export const StatementRunParametersSchema = z.object({
   legalEntityId: z.string().uuid().optional(),
   version: z.number().int().positive().optional(),
   periodId: z.string().uuid().optional(),
-  accountingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  accountingDate: isoDate.optional(),
   yearToDate: z.boolean().optional(),
-  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  fromDate: isoDate.optional(),
+  toDate: isoDate.optional(),
   currency: z.string().length(3).optional(),
   compareTo: z.enum(POINT_COMPARISONS).optional(),
 }).strict();

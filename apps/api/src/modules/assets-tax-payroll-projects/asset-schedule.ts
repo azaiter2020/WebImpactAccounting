@@ -5,6 +5,7 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * The fixed asset movement schedule for a window of dates, from the register,
@@ -129,7 +130,7 @@ export async function buildAssetSchedule(db: Queryable, entityId: string, fromDa
   };
 }
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const FiguresShape = {
   costOpening: z.string(), additions: z.string(), costDisposals: z.string(), costClosing: z.string(),
   depreciationOpening: z.string(), charge: z.string(), impairment: z.string(), reversal: z.string(), depreciationDisposals: z.string(), depreciationClosing: z.string(),

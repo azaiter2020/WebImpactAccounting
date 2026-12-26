@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { appliedBySql } from './applications.js';
 import {
   AGE_BASES, AGE_BUCKETS, DEFAULT_AGE_EDGES, ageBands, ageInDays, ageing, bandIndex, byBand,
@@ -33,7 +33,7 @@ const Edges = z.string().trim()
   .transform((v) => v.split(',').map(Number));
 
 const Query = z.object({
-  asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  asOf: isoDate.optional(),
   currency: z.string().length(3).toUpperCase().optional(),
   basis: z.enum(AGE_BASES).default('DUE_DATE'),
   bands: Edges.optional(),

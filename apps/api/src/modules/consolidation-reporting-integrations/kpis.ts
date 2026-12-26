@@ -6,6 +6,7 @@ import { reconcileReceivablesAndPayables } from '../ar-ap-cash/ar-ap-reconciliat
 import { reconcileInventory } from '../sales-procurement-inventory/inventory-valuation.js';
 import { toCsv } from './statement-csv.js';
 import { CSV_WORDS, type ReportLanguage } from './report-words.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Key ratios of a company for a window (a KPI report). Balance sheet ratios
@@ -136,10 +137,10 @@ export const KpiReportLayoutSchema = z.object({ kpis: z.array(z.enum(KPI_CODES))
 export const KpiRunParametersSchema = z.object({
   legalEntityId: z.string().uuid().optional(),
   periodId: z.string().uuid().optional(),
-  accountingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  accountingDate: isoDate.optional(),
   yearToDate: z.boolean().optional(),
-  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  fromDate: isoDate.optional(),
+  toDate: isoDate.optional(),
 }).strict();
 
 /** The SHA-256 of a saved output, so a run can be checked against a later reproduction. */

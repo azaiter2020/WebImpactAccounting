@@ -7,6 +7,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { FREQUENCIES, firstOccurrence, upcoming } from '../accounting/recurring-journals.js';
 import { invoiceTotals, type InvoiceKind } from './invoice-drafts.js';
+import { isoDate } from '../../utils/request-validation.js';
 import {
   InvoiceTemplateSchemas, makeNextInvoice, normalise, occurrenceNumber, templateProblem, withdrawPaused, type RecurringInvoiceRow,
 } from './recurring-invoices.js';
@@ -23,7 +24,7 @@ const KINDS = {
   },
 } as const;
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const day = isoDate;
 const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 

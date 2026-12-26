@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema } from '../../utils/refusal.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
+import { isoDate } from '../../utils/request-validation.js';
 
 /**
  * Slow-moving stock: what is on hand today in each warehouse and has not gone
@@ -98,7 +99,7 @@ export async function slowStockRoutes(app: FastifyInstance) {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: z.object({
-        asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
+        asOfDate: isoDate,
         days: z.coerce.number().int().min(0).max(3650).default(90),
       }),
       response: { 200: SlowStockSchema, 400: RefusalSchema },

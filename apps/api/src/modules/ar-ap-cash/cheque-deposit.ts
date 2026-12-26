@@ -21,7 +21,7 @@ import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
 import { takeSeriesNumber } from './document-series.js';
@@ -32,7 +32,7 @@ const DepositSchema = z.object({
   toAccountId: z.string().uuid(),
   /** Empty: the next number of the company's transfer series (a deposit is a transfer). */
   depositNumber: z.string().trim().max(100).default(''),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format'),
+  date: isoDate,
   reference: z.string().trim().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),
 });

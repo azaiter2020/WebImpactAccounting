@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { reportRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
-import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
+import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { webhookRoutes } from './webhook-routes.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
@@ -12,7 +12,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { resolveStatementWindow } from '../accounting/report-windows.js';
 import { KPI_CODES, KpiReportLayoutSchema, kpiReport, type KpiCode } from './kpis.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 
 const ConsolidationGroupSchema = z.object({
   parentEntityId: z.string().uuid(),

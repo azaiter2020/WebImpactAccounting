@@ -4,7 +4,7 @@ import { decimal } from '../../utils/decimal.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
@@ -144,7 +144,7 @@ export function proposeBudgetLines(source: ProposalSource[], periods: Array<{ id
   return { lines, folded, skipped };
 }
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dateSchema = isoDate;
 const LinesSchema = z.array(z.object({
   accountId: z.string().uuid(),
   periodId: z.string().uuid().nullable().optional(),

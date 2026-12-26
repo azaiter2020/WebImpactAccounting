@@ -4,7 +4,7 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
+import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
 import { appliedBySql } from './applications.js';
@@ -36,7 +36,7 @@ const RATE_MESSAGE = 'A loss rate is a percentage from 0 to 100';
 const rate = decimal('nonnegative').refine((v) => !Money.gt(v, 100), { message: RATE_MESSAGE });
 
 const RunSchema = z.object({
-  asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  asOfDate: isoDate,
   rates: z.object({ current: rate, days1to30: rate, days31to60: rate, days61to90: rate, over90: rate }),
   allowanceAccountId: z.string().uuid(),
   expenseAccountId: z.string().uuid(),
