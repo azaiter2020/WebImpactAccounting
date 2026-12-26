@@ -199,6 +199,38 @@ This matrix provides end-to-end traceability from **Product Requirements** → *
 | T-024 | Migration | Up/down + data integrity | F-04 | `migration.test.ts` |
 | T-025 | Boundary | No circular deps | F-06 | `boundary.test.ts` |
 
+### 5.1.1 Where these tests are today (checked 2026-12-26)
+
+The table above names the files planned in Phase 0. The tests were written under other names. This is where each one is today. Checked by Claude Code (an automated reading of the repository, not an independent review). 🟢 found and passing in the last full run; 🟠 partly; 🔴 not found.
+
+| Test ID | Found in | State |
+|---------|----------|-------|
+| T-001 | `packages/testing/src/accounting-invariants.test.ts` (J1 cases, fast-check); `apps/api/src/modules/accounting/money.test.ts` (one-unit imbalance refused) | 🟢 |
+| T-002 | `packages/testing/src/accounting-invariants.test.ts` (J2 cases) | 🟢 |
+| T-003 | `apps/api/src/modules/accounting/reversal.test.ts` ("keeps a posted journal's figures in the database…", migration `20261226290000`); `journal-status.test.ts` (status transitions refused in the database) | 🟢 |
+| T-004 | `apps/api/src/modules/accounting/reversal.test.ts` (full and partial reversals, links to the original, no reversal of a reversal); `auto-reversal.test.ts` | 🟢 (integration tests, not property tests) |
+| T-005 | `apps/api/src/modules/accounting/reversal.test.ts` ("makes one journal per idempotency key…", repeated and simultaneous); `journal-import.test.ts`; `cheque-deposit.test.ts`; `payroll.test.ts` | 🟢 (integration tests, not property tests) |
+| T-006 | `packages/testing/src/accounting-invariants.test.ts` (convert: half-up rounding to functional precision); `packages/domain/src/money.test.ts` | 🟠 rounding is tested; rate selection is not automatic (PD-005) |
+| T-007 | `apps/api/src/modules/subledger-properties.test.ts`, `reconciliation-properties.test.ts` (fast-check) | 🟢 |
+| T-008 | `apps/api/src/modules/accounting/journal-period.test.ts`; `ar-ap-cash/closed-period.test.ts` (refused in the database whatever writes it) | 🟢 |
+| T-009 | `apps/api/src/modules/accounting/tenant-isolation.test.ts`; `apps/api/src/integration.test.ts` | 🟢 |
+| T-010 | `apps/api/src/modules/accounting/cross-company.test.ts`; journal line same-company rule (JLC01) tests | 🟢 |
+| T-011 | `apps/api/src/modules/accounting/tenant-isolation.test.ts` ("row-level security, as the API database role": no bypass, fail closed) | 🟢 |
+| T-012 | Each document's posting is tested in its own module (invoices, receipts, payments, stock, assets, payroll) | 🟠 the rule-driven posting service (T-038/T-039) waits for a decision |
+| T-013 | `apps/api/src/modules/ar-ap-cash/reconciliation.test.ts`; `assets-tax-payroll-projects/asset-reconciliation.test.ts` | 🟢 |
+| T-014 | `apps/api/src/modules/accounting/journal-status.test.ts`, `journal-edit.test.ts` | 🟢 |
+| T-015 | `apps/api/src/modules/identity/identity.test.ts`, `sessions.test.ts`, `refresh-cookie.test.ts`, `webauthn.test.ts` | 🟢 |
+| T-016 | `apps/api/src/middleware/route-guards.test.ts` checks every route's permission guard. Request and response schemas are zod and are served at `/docs`, but no test compares the API to a published OpenAPI file | 🟠 |
+| T-017 | — | 🔴 no consumer contract tests |
+| T-018 | — (the web's API calls are unit-tested in `apps/web/src/lib/*.test.ts`; browser checks are run by hand) | 🔴 no automated end-to-end flow |
+| T-019 | `apps/web/e2e/rtl.e2e.ts` (Arabic screens with fixtures) | 🟠 a set of screens, not all pages |
+| T-020 | `apps/web/e2e/rtl.e2e.ts` with `e2e/__screenshots__` baselines; CI "Visual (RTL) Tests" job | 🟢 |
+| T-021 | — | 🔴 no automated accessibility check |
+| T-022 | — (documents print from browser print pages; Puppeteer awaits approval) | 🔴 |
+| T-023 | `scripts/backup-restore-rehearsal.sh`; CI "Backup/Restore Rehearsal" job | 🟢 (logical restore; no PITR, pgBackRest not set up) |
+| T-024 | `packages/db/src/migrate.test.ts`; CI applies, rolls back and re-applies every migration | 🟢 |
+| T-025 | `scripts/check-boundaries.mjs`; CI "Architecture Boundaries" job | 🟢 |
+
 ### 5.2 Coverage Targets
 
 | Domain | Unit Coverage | Property Tests | Integration Coverage | E2E Coverage |
