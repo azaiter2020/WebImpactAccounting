@@ -272,6 +272,32 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     expect((await reverse(fx.id, { reversalType: 'FULL' })).status).toBe(201);
   });
 
+  it('makes one journal per idempotency key, sent again or twice at once (J5)', async () => {
+    const send = (key: string) => call(app, 'POST', `/entities/${T.entityId}/journals`, {
+      token: alice,
+      body: {
+        accountingDate: '2026-12-07', transactionCurrency: 'USD', exchangeRate: 1, description: 'once', idempotencyKey: key,
+        lines: [[cash, 10, 0], [revenue, 0, 10]].map(([accountId, debitFunc, creditFunc]) => ({
+          accountId, debitFunc, creditFunc, currency: 'USD', exchangeRate: 1, description: 'line',
+        })),
+      },
+    });
+    const key = randomUUID();
+    const first = await send(key);
+    expect(first.status).toBe(201);
+    const again = await send(key);
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+
+    const together = randomUUID();
+    const both = await Promise.all([send(together), send(together)]);
+    expect(both.map((b) => b.status).sort()).toEqual([200, 201]);
+    expect(both[0]!.body.id).toBe(both[1]!.body.id);
+    const count = async (k: string) => (await data.owner.query(
+      'SELECT count(*)::int AS n FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2', [T.entityId, k])).rows[0].n;
+    expect([await count(key), await count(together)]).toEqual([1, 1]);
+  });
+
   it("keeps a posted journal's figures in the database, whoever writes, so only a reversal undoes it", async () => {
     const posted = await postedJournal();
     const [first] = posted.lineIds;
