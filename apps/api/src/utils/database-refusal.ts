@@ -53,6 +53,10 @@ const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: R
   // 20261226320000_posted_credit_note_cash_immutable
   { sqlState: 'JIM04', pattern: /^Credit note (.+) is posted: it cannot be changed$/, code: 'credit_note_posted_fixed', details: (m) => ({ number: m[1]! }) },
   { sqlState: 'JIM04', pattern: /^Cash transaction (.+) is posted: it cannot be changed$/, code: 'cash_transaction_posted', details: (m) => ({ number: m[1]! }) },
+  // 20261226330000_posted_stock_assets_payroll_immutable
+  { sqlState: 'JIM04', pattern: /^Stock movement (.+) is posted: it cannot be changed$/, code: 'stock_movement_posted', details: (m) => ({ number: m[1]! }) },
+  { sqlState: 'JIM04', pattern: /^Depreciation run (.+) is posted: it cannot be changed$/, code: 'depreciation_run_posted', details: (m) => ({ date: m[1]! }) },
+  { sqlState: 'JIM04', pattern: /^Payroll run (.+) is posted: it cannot be changed$/, code: 'payroll_run_posted', details: (m) => ({ number: m[1]! }) },
   // 20261207150000_journal_reject_cancel (enforce_journal_status_transition)
   { sqlState: 'JST01', pattern: /^A journal cannot go from (\S+) to (\S+)$/, code: 'journal_transition', details: (m) => ({ fromStatus: m[1]!, toStatus: m[2]! }) },
   // 20261207130000_prevent_self_approval, 20261207160000_journal_edit, 20261208235000_invoice_draft_edit, 20261208140000_period_reopen_approval

@@ -646,4 +646,13 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     const journal = (await data.owner.query('SELECT description FROM journal_header WHERE id = $1', [numbered.body.journal_id])).rows[0];
     expect(journal.description).toBe('Inventory receipt SM-002');
   });
+
+  it('keeps a posted stock movement fixed in the database', async () => {
+    const movement = (await data.owner.query('SELECT id FROM inventory_movement WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(movement).toBeDefined();
+    const refused = /^Stock movement .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE inventory_movement SET quantity = quantity + 1 WHERE id = $1', [movement.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE inventory_movement SET value_change = value_change + 1 WHERE id = $1', [movement.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM inventory_movement WHERE id = $1', [movement.id])).rejects.toThrow(refused);
+  });
 });

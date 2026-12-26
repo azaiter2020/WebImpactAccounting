@@ -346,4 +346,21 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect(rec.unpostedRuns).toEqual([expect.objectContaining({ runNumber: 'PR-OLD', gross: '500.0000' })]);
     expect(rec.unexplained).toBe('0.0000');
   });
+
+  it('keeps a posted run and its lines fixed in the database, while paying it still works', async () => {
+    const run = (await data.owner.query('SELECT id FROM payroll_run WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(run).toBeDefined();
+    const refused = /^Payroll run .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE payroll_run SET gross_total = gross_total + 1 WHERE id = $1', [run.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE payroll_line SET net_pay = net_pay + 1 WHERE run_id = $1', [run.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM payroll_line WHERE run_id = $1', [run.id])).rejects.toThrow(refused);
+    const client = await data.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("UPDATE payroll_run SET paid_date = '2026-12-31', updated_at = now() WHERE id = $1", [run.id]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
 });

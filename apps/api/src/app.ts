@@ -229,7 +229,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     //   JIM01 changing a posted journal's lines or figures (20261226290000),
     //   JIM02 changing or deleting a posted invoice or its lines (20261226300000),
     //   JIM03 changing a posted receipt or payment (20261226310000),
-    //   JIM04 changing a posted credit note or cash transaction (20261226320000) — 409
+    //   JIM04 changing a posted credit note, cash transaction (20261226320000), stock movement,
+    //   depreciation run or payroll run (20261226330000) — 409
     //   JLC01 a journal line naming another company's account or record (20261211120000) — 400
     const sqlState = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
     if (typeof sqlState === 'string' && sqlState in DATABASE_REFUSALS) {
