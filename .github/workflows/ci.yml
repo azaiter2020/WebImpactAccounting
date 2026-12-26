@@ -166,6 +166,9 @@ jobs:
   # without one gets it written and uploaded as the `new-linux-baselines`
   # artifact, with a warning; look at the pictures, then commit them next to
   # the -win32 ones. A screen that has one must match it.
+  # The same run has the other browser tests (e2e/*.e2e.ts): every menu screen in
+  # Arabic, accessibility, the journal sign-in-to-posting flow, and each API call
+  # checked against the published contract (e2e/contract.ts).
   visual-tests:
     name: Visual (RTL) Tests
     runs-on: ubuntu-latest
@@ -289,5 +292,5 @@ jobs:
         with:
           extra_args: --results=verified,unknown
 
-  # E2E (Playwright) job removed until specs exist (T-042): with no tests it
-  # could only fail. Re-add it alongside the first spec and a web+API server.
+  # The browser tests run in the Visual (RTL) Tests job above: every e2e/*.e2e.ts,
+  # against a fake API, so no web+API server pair is needed here.
