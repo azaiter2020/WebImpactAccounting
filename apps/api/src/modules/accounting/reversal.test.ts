@@ -298,6 +298,39 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     expect([await count(key), await count(together)]).toEqual([1, 1]);
   });
 
+  it('refuses at commit a posted journal that does not balance, whoever writes it (J1)', async () => {
+    const author = (await data.owner.query('SELECT created_by FROM journal_header WHERE tenant_id = $1 LIMIT 1', [T.tenantId])).rows[0].created_by as string;
+    const header = async () => (await data.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+         transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, posted_at)
+       VALUES ($1, $2, $3, 'MANUAL', '2026-12-07', '2026-12-07', $4, 'USD', 1, 'USD', $3, $5, 'POSTED', now()) RETURNING id`,
+      [T.tenantId, T.entityId, `BAL-${randomUUID().slice(0, 8)}`, T.periodId, author]
+    )).rows[0].id as string;
+    const line = (db: { query: typeof data.owner.query }, id: string, n: number, account: string, debit: number, credit: number) => db.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, $2, $3, $4, $5, 'USD', 1)`, [id, n, account, debit, credit]);
+
+    // Header first, lines after, in one transaction: balanced at commit, so accepted.
+    await data.transaction(async (db) => {
+      const id = await header();
+      await line(db, id, 1, cash, 70, 0);
+      await line(db, id, 2, revenue, 0, 70);
+    });
+    // Out of balance at commit: refused, and nothing is kept.
+    const before = (await data.owner.query('SELECT count(*)::int AS n FROM journal_line')).rows[0].n;
+    await expect(data.transaction(async (db) => {
+      const id = await header();
+      await line(db, id, 1, cash, 70, 0);
+      await line(db, id, 2, revenue, 0, 69);
+    })).rejects.toThrow(/does not balance: debits 70\.0000 and credits 69\.0000 in the functional currency/);
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM journal_line')).rows[0].n).toBe(before);
+    // A posted journal's line removed: refused (by the J3 guard first).
+    const posted = await postedJournal();
+    await expect(data.owner.query('DELETE FROM journal_line WHERE id = $1', [posted.lineIds[0]])).rejects.toThrow(/cannot be changed/);
+    // Adding an unbalancing line to a posted journal: refused.
+    await expect(line(data.owner, posted.id, 9, cash, 5, 0)).rejects.toThrow(/does not balance/);
+  });
+
   it("keeps a posted journal's figures in the database, whoever writes, so only a reversal undoes it", async () => {
     const posted = await postedJournal();
     const [first] = posted.lineIds;

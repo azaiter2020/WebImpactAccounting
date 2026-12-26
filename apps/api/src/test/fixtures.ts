@@ -189,6 +189,25 @@ export class TestData {
     }
   }
 
+  /**
+   * Run statements in one transaction, as the owner. Lines of a posted journal must be
+   * written together: the database checks at commit that a posted journal balances.
+   */
+  async transaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.owner.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   /** A journal header (no lines) in the tenant's open period. */
   async journal(tenant: TestTenant, createdBy: string, status: string): Promise<string> {
     const number = `JE-T-${Math.random().toString(36).slice(2, 10)}`;

@@ -84,16 +84,18 @@ describe.skipIf(!integrationEnabled)('reports narrowed to a branch, department, 
        RETURNING id`,
       [T.tenantId, T.entityId, number, randomUUID(), T.periodId]
     )).rows[0].id;
-    const line = async (n: number, account: string, debit: number, credit: number, tags: Record<string, string>) => {
+    const line = async (db: { query: typeof data.owner.query }, n: number, account: string, debit: number, credit: number, tags: Record<string, string>) => {
       const columns = Object.keys(tags);
-      await data.owner.query(
+      await db.query(
         `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate, description${columns.map((c) => `, ${c}`).join('')})
          VALUES ($1, $2, $3, $4, $5, 'USD', 1, 'line'${columns.map((_, i) => `, $${6 + i}`).join('')})`,
         [id, n, accounts[account], debit, credit, ...Object.values(tags)]
       );
     };
-    await line(1, dr, amount, 0, drTags);
-    await line(2, cr, 0, amount, crTags);
+    await data.transaction(async (db) => {
+      await line(db, 1, dr, amount, 0, drTags);
+      await line(db, 2, cr, 0, amount, crTags);
+    });
   }
 
   const get = (path: string) => call(app, 'GET', `/entities/${T.entityId}/reports/${path}`, { token });

@@ -48,7 +48,7 @@
 
 ### 2.1 Full inventory
 
-Generated on 2026-12-26 from the `migrations/` folder and the development database's `schema_migrations` table: 182 migrations, each with a `-- DOWN` part that undoes it. The purpose is the migration's own header comment. The table above is the original MVP-0 plan; this list is what exists. The runner's tests roll every migration back and apply it again (see T-005 in the task register).
+Generated on 2026-12-26 from the `migrations/` folder and the development database's `schema_migrations` table: 183 migrations, each with a `-- DOWN` part that undoes it. The purpose is the migration's own header comment. The table above is the original MVP-0 plan; this list is what exists. The runner's tests roll every migration back and apply it again (see T-005 in the task register).
 
 | # | Version | Name | Purpose | Dev database |
 |---|---------|------|---------|--------------|
@@ -234,6 +234,7 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 180 | 20261226320000 | `posted_credit_note_cash_immutable` | A posted credit note (and its lines) or cash transaction cannot be changed by any path; posted invoices and credit notes are deleted only with their tenant or company. | APPLIED |
 | 181 | 20261226330000 | `posted_stock_assets_payroll_immutable` | Posted stock movements, depreciation runs (and lines) and payroll runs (and lines) cannot be changed by any path, except what paying a payroll run records. | APPLIED |
 | 182 | 20261226340000 | `posted_records_immutable` | Amortization postings, impairments, credit loss runs, FX revaluations, landed costs, payroll remittances, project costs, goods receipts, elimination entries and settlement allocations cannot be changed once they have their journal. | APPLIED |
+| 183 | 20261226350000 | `posted_journal_balances` | A posted or reversed journal must balance in the functional currency; checked when the transaction commits, for any writer. | APPLIED |
 
 ---
 
@@ -1070,6 +1071,7 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226320000 | 2026-12-26 06:48 | migration runner (dev) | 8 ms | f57551f7c476 | APPLIED |
 | 20261226330000 | 2026-12-26 07:15 | migration runner (dev) | 5 ms | 41f5035b1f47 | APPLIED |
 | 20261226340000 | 2026-12-26 07:36 | migration runner (dev) | 6 ms | 901599f02b8e | APPLIED |
+| 20261226350000 | 2026-12-26 08:01 | migration runner (dev) | 12 ms | fc28ffe94b15 | APPLIED |
 
 ---
 

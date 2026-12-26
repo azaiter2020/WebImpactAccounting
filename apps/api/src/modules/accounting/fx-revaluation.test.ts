@@ -76,13 +76,15 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
       [T.tenantId, T.entityId, number, date, periodId, randomUUID()]
     )).rows[0].id;
     let n = 0;
-    for (const [code, currency, debitTxn, creditTxn, debitFunc, creditFunc] of lines) {
-      await data.owner.query(
+    await data.transaction(async (db) => {
+      for (const [code, currency, debitTxn, creditTxn, debitFunc, creditFunc] of lines) {
+        await db.query(
         `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)`,
         [id, ++n, accounts[code], debitTxn, creditTxn, debitFunc, creditFunc, currency]
-      );
-    }
+        );
+      }
+    });
   }
   /** Submits (as the director), approves and posts (as the controller) through the legal status steps. */
   async function post(journalId: string) {

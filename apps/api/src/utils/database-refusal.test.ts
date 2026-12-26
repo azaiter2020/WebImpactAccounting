@@ -28,6 +28,8 @@ describe('database refusals', () => {
     ['JIM04', 'Stock movement SM-002 is posted: it cannot be changed', 'stock_movement_posted', { number: 'SM-002' }],
     ['JIM04', 'Depreciation run 2026-11-30 is posted: it cannot be changed', 'depreciation_run_posted', { date: '2026-11-30' }],
     ['JIM04', 'Payroll run PR-12 is posted: it cannot be changed', 'payroll_run_posted', { number: 'PR-12' }],
+    ['JBL01', 'Journal JE-0042 does not balance: debits 110.0000 and credits 100.0000 in the functional currency', 'journal_posted_unbalanced',
+      { journal: 'JE-0042', debits: '110.0000', credits: '100.0000' }],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who created or submitted it', 'sod_own_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who last edited it', 'sod_edited_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal approval must name the approver', 'sod_approver_missing', undefined],

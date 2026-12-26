@@ -200,12 +200,14 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
        VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01', $5) RETURNING id`, [coa, code, type, normal, fx])).rows[0].id));
     const posted = await data.journal(T, author, 'POSTED');
     await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [posted]);
-    await data.owner.query(
-      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, debit_func, credit_func, currency, exchange_rate)
-       VALUES ($1, 1, $2, 100, 110, 0, 'EUR', 1.1)`, [posted, euros]);
-    await data.owner.query(
-      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
-       VALUES ($1, 2, $2, 0, 110, 'USD', 1)`, [posted, equity]);
+    await data.transaction(async (db) => {
+      await db.query(
+        `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, debit_func, credit_func, currency, exchange_rate)
+         VALUES ($1, 1, $2, 100, 110, 0, 'EUR', 1.1)`, [posted, euros]);
+      await db.query(
+        `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+         VALUES ($1, 2, $2, 0, 110, 'USD', 1)`, [posted, equity]);
+    });
     expect((await step()).fx).toMatchObject({ currencies: ['EUR'], run: null, settled: false });
     expect((await sign('FX_REVALUATION', { status: 'DONE' })).body).toMatchObject({ code: 'fx_not_revalued', details: { currencies: 'EUR' } });
 
@@ -243,15 +245,17 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     const accounts = Object.fromEntries((await data.owner.query(
       `SELECT a.code, a.id FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id WHERE c.legal_entity_id = $1`, [T.entityId])).rows
       .map((r: { code: string; id: string }) => [r.code, r.id]));
-    const line = (journal: string, n: number, account: string, debit: number, credit: number) => data.owner.query(
+    const line = (journal: string, n: number, account: string, debit: number, credit: number, db: { query: typeof data.owner.query } = data.owner) => db.query(
       `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
        VALUES ($1, $2, $3, $4, $5, 'USD', 1)`, [journal, n, account, debit, credit]);
 
     // More credited to the receivable than was owed: the customer is in credit, sales in debit.
     const refund = await data.journal(T, author, 'POSTED');
     await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [refund]);
-    await line(refund, 1, accounts['4000'], 150, 0);
-    await line(refund, 2, accounts['1200'], 0, 150);
+    await data.transaction(async (db) => {
+      await line(refund, 1, accounts['4000'], 150, 0, db);
+      await line(refund, 2, accounts['1200'], 0, 150, db);
+    });
     // And a journal of the period still a draft.
     const draft = await data.journal(T, author, 'DRAFT');
     const facts = (await step()).trialBalance;
@@ -300,7 +304,10 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     // A ledger out of balance cannot be signed off.
     const broken = await data.journal(T, author, 'POSTED');
     await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [broken]);
-    await line(broken, 1, accounts['3000'], 1, 0);
+    // Faked past the database check that a posted journal balances, as data from before it might be.
+    await data.withoutGuard('journal_line', 'posted_journal_balances',
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 1, $2, 1, 0, 'USD', 1)`, [broken, accounts['3000']]);
     expect((await step()).trialBalance).toMatchObject({ debits: '160.0000', credits: '159.0000', balanced: false });
     const refused = await sign('TRIAL_BALANCE_REVIEW', { status: 'DONE' });
     expect(refused.status).toBe(409);
@@ -334,17 +341,21 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
        VALUES ($1, '6100', 'Rent', 'Rent', 'EXPENSE', 'DEBIT', '2026-01-01') RETURNING id`, [accounts['1130'].chart_of_accounts_id])).rows[0].id;
     const journal = await data.journal(T, author, 'POSTED');
     await data.owner.query(`UPDATE journal_header SET posted_at = now() WHERE id = $1`, [journal]);
-    const line = (n: number, account: string, debit: number, credit: number) => data.owner.query(
+    const line = (n: number, account: string, debit: number, credit: number, db: { query: typeof data.owner.query } = data.owner) => db.query(
       `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
        VALUES ($1, $2, $3, $4, $5, 'USD', 1)`, [journal, n, account, debit, credit]);
-    await line(1, rent, 10, 0);
-    await line(2, accounts['1130'].id, 0, 10);
+    await data.transaction(async (db) => {
+      await line(1, rent, 10, 0, db);
+      await line(2, accounts['1130'].id, 0, 10, db);
+    });
     expect((await step()).statements).toMatchObject({
       assets: '50.0000', liabilitiesAndEquity: '50.0000', balanced: true, netProfit: '-60.0000', unclassifiedBalanceSheet: ['1200'], unclassifiedExpenses: ['6100'],
     });
 
     // A ledger out of balance gives a balance sheet out of balance: not signed off.
-    await line(3, accounts['1130'].id, 1, 0);
+    await data.withoutGuard('journal_line', 'posted_journal_balances',
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, 3, $2, 1, 0, 'USD', 1)`, [journal, accounts['1130'].id]);
     expect((await step()).statements).toMatchObject({ assets: '51.0000', liabilitiesAndEquity: '50.0000', difference: '1.0000', balanced: false });
     const refused = await sign('STATEMENT_PREVIEW', { status: 'DONE' });
     expect(refused.status).toBe(409);

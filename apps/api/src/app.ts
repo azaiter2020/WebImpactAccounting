@@ -42,7 +42,7 @@ export interface BuildAppOptions {
 }
 
 /** Database refusals (trigger SQLSTATEs) and the HTTP status each is answered with. */
-const DATABASE_REFUSALS: Record<string, number> = { SOD01: 403, SOD02: 409, JST01: 409, JPC01: 409, JDI01: 409, JEI01: 409, JAP01: 409, JIM01: 409, JIM02: 409, JIM03: 409, JIM04: 409, JLC01: 400 };
+const DATABASE_REFUSALS: Record<string, number> = { SOD01: 403, SOD02: 409, JST01: 409, JPC01: 409, JDI01: 409, JEI01: 409, JAP01: 409, JIM01: 409, JIM02: 409, JIM03: 409, JIM04: 409, JBL01: 409, JLC01: 400 };
 
 /** Builds the API with all plugins and routes registered, without listening. */
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -230,7 +230,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     //   JIM02 changing or deleting a posted invoice or its lines (20261226300000),
     //   JIM03 changing a posted receipt or payment (20261226310000),
     //   JIM04 changing a posted credit note, cash transaction (20261226320000), stock movement,
-    //   depreciation run or payroll run (20261226330000) — 409
+    //   depreciation run or payroll run (20261226330000), JBL01 a posted journal that does not
+    //   balance (20261226350000) — 409
     //   JLC01 a journal line naming another company's account or record (20261211120000) — 400
     const sqlState = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
     if (typeof sqlState === 'string' && sqlState in DATABASE_REFUSALS) {

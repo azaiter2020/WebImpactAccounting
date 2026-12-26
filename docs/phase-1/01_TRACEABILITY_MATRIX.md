@@ -205,7 +205,7 @@ The table above names the files planned in Phase 0. The tests were written under
 
 | Test ID | Found in | State |
 |---------|----------|-------|
-| T-001 | `packages/testing/src/accounting-invariants.test.ts` (J1 cases, fast-check); `apps/api/src/modules/accounting/money.test.ts` (one-unit imbalance refused) | 🟢 |
+| T-001 | `packages/testing/src/accounting-invariants.test.ts` (J1 cases, fast-check); `apps/api/src/modules/accounting/money.test.ts` (one-unit imbalance refused); `apps/api/src/modules/accounting/reversal.test.ts` (the database refuses at commit a posted journal that does not balance, whoever writes it) | 🟢 |
 | T-002 | `packages/testing/src/accounting-invariants.test.ts` (J2 cases) | 🟢 |
 | T-003 | `apps/api/src/modules/accounting/reversal.test.ts` ("keeps a posted journal's figures in the database…", migration `20261226290000`); `journal-status.test.ts` (status transitions refused in the database) | 🟢 |
 | T-004 | `apps/api/src/modules/accounting/reversal-properties.test.ts` (fast-check: a full reversal mirrors and nets each account to zero; later reversals take exactly what is left; partial reversals within what is left and balanced, others refused); `reversal.test.ts`, `auto-reversal.test.ts` | 🟢 |

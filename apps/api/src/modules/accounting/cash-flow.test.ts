@@ -201,13 +201,15 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/cash-flow'
        RETURNING id`,
       [T.tenantId, T.entityId, number, date, periodId, randomUUID(), status]
     )).rows[0].id;
-    for (const [i, [code, debit, credit]] of lines.entries()) {
-      await data.owner.query(
+    await data.transaction(async (db) => {
+      for (const [i, [code, debit, credit]] of lines.entries()) {
+        await db.query(
         `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
          VALUES ($1, $2, $3, $4, $5, 'USD', 1)`,
         [id, i + 1, accounts[code], debit, credit]
-      );
-    }
+        );
+      }
+    });
   }
 
   const cf = (query: string, tok = token) =>
