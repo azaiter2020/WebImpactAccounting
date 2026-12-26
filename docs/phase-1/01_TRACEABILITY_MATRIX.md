@@ -208,7 +208,7 @@ The table above names the files planned in Phase 0. The tests were written under
 | T-001 | `packages/testing/src/accounting-invariants.test.ts` (J1 cases, fast-check); `apps/api/src/modules/accounting/money.test.ts` (one-unit imbalance refused) | 🟢 |
 | T-002 | `packages/testing/src/accounting-invariants.test.ts` (J2 cases) | 🟢 |
 | T-003 | `apps/api/src/modules/accounting/reversal.test.ts` ("keeps a posted journal's figures in the database…", migration `20261226290000`); `journal-status.test.ts` (status transitions refused in the database) | 🟢 |
-| T-004 | `apps/api/src/modules/accounting/reversal.test.ts` (full and partial reversals, links to the original, no reversal of a reversal); `auto-reversal.test.ts` | 🟢 (integration tests, not property tests) |
+| T-004 | `apps/api/src/modules/accounting/reversal-properties.test.ts` (fast-check: a full reversal mirrors and nets each account to zero; later reversals take exactly what is left; partial reversals within what is left and balanced, others refused); `reversal.test.ts`, `auto-reversal.test.ts` | 🟢 |
 | T-005 | `apps/api/src/modules/accounting/reversal.test.ts` ("makes one journal per idempotency key…", repeated and simultaneous); `journal-import.test.ts`; `cheque-deposit.test.ts`; `payroll.test.ts` | 🟢 (integration tests, not property tests) |
 | T-006 | `packages/testing/src/accounting-invariants.test.ts` (convert: half-up rounding to functional precision); `packages/domain/src/money.test.ts` | 🟠 rounding is tested; rate selection is not automatic (PD-005) |
 | T-007 | `apps/api/src/modules/subledger-properties.test.ts`, `reconciliation-properties.test.ts` (fast-check) | 🟢 |
