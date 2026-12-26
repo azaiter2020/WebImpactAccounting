@@ -111,6 +111,7 @@
 | **Owner** | Product Owner |
 | **Required By** | **Sprint 0** (IMMEDIATE) |
 | **Status** | 🔴 PENDING — **HIGHEST PRIORITY** |
+| **2026-12-26** | At the owner's request, the rules were collected from public sources instead of waiting for the reviewers: `docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md` (VAT, business taxes, salary tax, NSSF, labour law, each with its source, effective date and confidence). They go into the app as company data marked unreviewed. The professional reviews are still needed before go-live: that document is what they check. |
 
 ### PD-008: On-Prem Supported OS & Minimum Hardware
 | Field | Value |
