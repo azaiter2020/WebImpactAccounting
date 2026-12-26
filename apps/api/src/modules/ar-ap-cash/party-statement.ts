@@ -110,7 +110,7 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
     const s = SHAPE[side];
     fastify.get(
       `/entities/:entityId/${s.path}/:partyId/statement`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: Bounds }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(Params, request.params);
         const bounds = parseRequest(Bounds, request.query ?? {});

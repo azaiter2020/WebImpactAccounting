@@ -107,12 +107,13 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
   };
 
   // Goods receipts landed costs can go on, newest first.
+  const receiptsQuery = z.object({ fromDate: dateSchema.optional(), toDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/landed-costs/receipts',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: receiptsQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
-      const query = parseRequest(z.object({ fromDate: dateSchema.optional(), toDate: dateSchema.optional() }), request.query ?? {});
+      const query = parseRequest(receiptsQuery, request.query ?? {});
       const rows = (await pg.query(
         `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar,
                 w.code AS warehouse_code, m.quantity::text AS quantity, m.value_change::text AS value,

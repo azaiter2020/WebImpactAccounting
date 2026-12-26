@@ -171,7 +171,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
 
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments',
-    { preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    { schema: { querystring: OwnerQuery }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
     async (request) => {
       const { ownerType, ownerId } = parseRequest(OwnerQuery, request.query);
       const rows = (await pg.query(
@@ -184,7 +184,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
 
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments/register',
-    { preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    { schema: { querystring: RegisterQuery }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
     async (request) => {
       const query = parseRequest(RegisterQuery, request.query ?? {});
       const where = ['a.legal_entity_id = $1'];
@@ -208,7 +208,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
 
   fastify.post<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments',
-    { preHandler: [requireEntityContext, requirePermission('document.attachment.create')] },
+    { schema: { querystring: UploadQuery }, preHandler: [requireEntityContext, requirePermission('document.attachment.create')] },
     async (request, reply) => {
       const query = parseRequest(UploadQuery, request.query);
       const { entityId } = request.params;

@@ -180,7 +180,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return reply.code(status).send(detail(found));
   }
 
-  fastify.get('/entities/:entityId/employee-advances', { preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-advances', { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(ListQuery, request.query ?? {}, 'query');
     const where = ['d.legal_entity_id = $1'];

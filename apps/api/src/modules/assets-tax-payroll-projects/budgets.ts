@@ -566,11 +566,12 @@ export async function budgetRoutes(fastify: FastifyInstance) {
     }
   );
 
+  const byPeriodQuery = z.object({ budgetId: z.string().uuid() });
   fastify.get<{ Params: EntityParams }>(
     '/entities/:entityId/budget-vs-actual/by-period',
-    { preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    { schema: { querystring: byPeriodQuery }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request, reply) => {
-      const query = parseRequest(z.object({ budgetId: z.string().uuid() }), request.query ?? {}, 'query');
+      const query = parseRequest(byPeriodQuery, request.query ?? {}, 'query');
       return refusing(reply, async () => {
         const report = await budgetVsActualByPeriod(pg, request.params.entityId, query.budgetId);
         return report ?? reply.code(404).send(refusal('budget_not_found', 'Budget not found'));
@@ -578,11 +579,12 @@ export async function budgetRoutes(fastify: FastifyInstance) {
     }
   );
 
+  const budgetVsActualQuery = z.object({ budgetId: z.string().uuid(), asOfDate: dateSchema.optional() });
   fastify.get<{ Params: EntityParams; Querystring: { budgetId?: string; asOfDate?: string } }>(
     '/entities/:entityId/budget-vs-actual',
-    { preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    { schema: { querystring: budgetVsActualQuery }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request, reply) => {
-      const query = parseRequest(z.object({ budgetId: z.string().uuid(), asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+      const query = parseRequest(budgetVsActualQuery, request.query ?? {}, 'query');
       return refusing(reply, async () => {
         const report = await budgetVsActual(pg, request.params.entityId, query.budgetId, query.asOfDate ?? null);
         return report ?? reply.code(404).send(refusal('budget_not_found', 'Budget not found'));

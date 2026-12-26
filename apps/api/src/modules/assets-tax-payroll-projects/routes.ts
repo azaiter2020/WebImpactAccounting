@@ -285,11 +285,12 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     }
   );
 
+  const assetReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/asset-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { querystring: assetReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
-      const query = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+      const query = parseRequest(assetReconciliationQuery, request.query ?? {}, 'query');
       return reconcileAssets(fastify.pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );

@@ -137,7 +137,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     return row;
   };
 
-  fastify.get('/entities/:entityId/employee-leave', { preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-leave', { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(ListQuery, request.query, 'query');
     const rows = (await pg.query(
@@ -148,7 +148,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
   });
 
   // A year's leave by employee: the annual entitlement, what was approved and what waits, and the other kinds taken.
-  fastify.get('/entities/:entityId/employee-leave/balances', { preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-leave/balances', { schema: { querystring: YearQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const { year } = parseRequest(YearQuery, request.query, 'query');
     const rows = (await pg.query(

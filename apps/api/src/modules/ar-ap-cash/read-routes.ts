@@ -169,7 +169,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
   });
   fastify.get(
     '/entities/:entityId/cash-accounts/:cashAccountId/activity',
-    { preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'accounting.reconcile')] },
+    { schema: { querystring: ActivityQuery }, preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'accounting.reconcile')] },
     async (request, reply) => {
       const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
       const query = parseRequest(ActivityQuery, request.query ?? {});
@@ -282,7 +282,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
     // Newest first (invoice date, then entry), paged by the last invoice's id.
     fastify.get<{ Params: { entityId: string } }>(
       `/entities/:entityId/${kind}-invoices`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request) => {
         const query = parseRequest(ListQuery, request.query ?? {});
         const params: unknown[] = [request.params.entityId];
@@ -431,7 +431,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
     // Receipts (ar) or payments (ap), newest first, with their allocations.
     fastify.get<{ Params: { entityId: string } }>(
       `/entities/:entityId/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request) => {
         const query = parseRequest(ListQuery, request.query ?? {});
         const params: unknown[] = [request.params.entityId];

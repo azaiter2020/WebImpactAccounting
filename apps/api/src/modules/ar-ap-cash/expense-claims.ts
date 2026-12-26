@@ -219,7 +219,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     return reply.code(status).send(detail(found));
   }
 
-  fastify.get('/entities/:entityId/expense-claims', { preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/expense-claims', { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(ListQuery, request.query ?? {}, 'query');
     const where = ['c.legal_entity_id = $1'];

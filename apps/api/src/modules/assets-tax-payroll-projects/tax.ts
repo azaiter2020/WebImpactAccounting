@@ -65,6 +65,7 @@ export async function taxRoutes(fastify: FastifyInstance) {
 
   // Totals by direction, and by tax code within each direction, over the dates given.
   fastify.get('/entities/:entityId/tax-summary', {
+    schema: { querystring: Window },
     preHandler: [requireEntityContext, requirePermission('tax.report.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');

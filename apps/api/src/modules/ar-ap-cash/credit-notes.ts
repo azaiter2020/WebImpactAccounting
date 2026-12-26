@@ -496,7 +496,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     });
 
     // List: newest first, for an invoice or a party.
-    fastify.get(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
+    fastify.get(`/entities/:entityId/${s.path}`, { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const query = parseRequest(ListQuery, request.query ?? {}, 'query');
       const where = ['c.legal_entity_id = $1'];

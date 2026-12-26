@@ -1075,7 +1075,8 @@
  },
  "GET /api/v1/entities/{entityId}/ap-applications/available": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:invoiceId"
   ],
   "body": null,
   "responses": {
@@ -1084,7 +1085,9 @@
  },
  "GET /api/v1/entities/{entityId}/ap-credit-notes": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:invoiceId?",
+   "query:partyId?"
   ],
   "body": null,
   "responses": {
@@ -1132,7 +1135,17 @@
  },
  "GET /api/v1/entities/{entityId}/ap-invoices": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:booked?",
+   "query:currency?",
+   "query:cursor?",
+   "query:files?",
+   "query:from?",
+   "query:limit?",
+   "query:open?",
+   "query:partyId?",
+   "query:status?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -1890,7 +1903,17 @@
  },
  "GET /api/v1/entities/{entityId}/ap-payments": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:booked?",
+   "query:currency?",
+   "query:cursor?",
+   "query:files?",
+   "query:from?",
+   "query:limit?",
+   "query:open?",
+   "query:partyId?",
+   "query:status?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -1928,7 +1951,9 @@
  },
  "GET /api/v1/entities/{entityId}/ap-refunds": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:partyId?",
+   "query:sourceId?"
   ],
   "body": null,
   "responses": {
@@ -1965,7 +1990,8 @@
  },
  "GET /api/v1/entities/{entityId}/ar-ap-reconciliation": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?"
   ],
   "body": null,
   "responses": {
@@ -1983,7 +2009,8 @@
  },
  "GET /api/v1/entities/{entityId}/ar-applications/available": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:invoiceId"
   ],
   "body": null,
   "responses": {
@@ -1992,7 +2019,9 @@
  },
  "GET /api/v1/entities/{entityId}/ar-credit-notes": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:invoiceId?",
+   "query:partyId?"
   ],
   "body": null,
   "responses": {
@@ -2040,7 +2069,17 @@
  },
  "GET /api/v1/entities/{entityId}/ar-invoices": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:booked?",
+   "query:currency?",
+   "query:cursor?",
+   "query:files?",
+   "query:from?",
+   "query:limit?",
+   "query:open?",
+   "query:partyId?",
+   "query:status?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -2137,7 +2176,17 @@
  },
  "GET /api/v1/entities/{entityId}/ar-receipts": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:booked?",
+   "query:currency?",
+   "query:cursor?",
+   "query:files?",
+   "query:from?",
+   "query:limit?",
+   "query:open?",
+   "query:partyId?",
+   "query:status?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -2204,7 +2253,9 @@
  },
  "GET /api/v1/entities/{entityId}/ar-refunds": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:partyId?",
+   "query:sourceId?"
   ],
   "body": null,
   "responses": {
@@ -2260,7 +2311,8 @@
  },
  "GET /api/v1/entities/{entityId}/asset-reconciliation": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?"
   ],
   "body": null,
   "responses": {
@@ -2501,7 +2553,9 @@
  },
  "GET /api/v1/entities/{entityId}/attachments": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:ownerId",
+   "query:ownerType"
   ],
   "body": null,
   "responses": {
@@ -2510,7 +2564,10 @@
  },
  "POST /api/v1/entities/{entityId}/attachments": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:fileName",
+   "query:ownerId",
+   "query:ownerType"
   ],
   "body": null,
   "responses": {
@@ -2519,7 +2576,11 @@
  },
  "GET /api/v1/entities/{entityId}/attachments/register": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:before?",
+   "query:limit?",
+   "query:ownerType?",
+   "query:q?"
   ],
   "body": null,
   "responses": {
@@ -2557,7 +2618,10 @@
  },
  "GET /api/v1/entities/{entityId}/bank-statement-lines": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:cashAccountId",
+   "query:from",
+   "query:to"
   ],
   "body": null,
   "responses": {
@@ -2596,7 +2660,8 @@
  },
  "GET /api/v1/entities/{entityId}/bank-statements": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:cashAccountId?"
   ],
   "body": null,
   "responses": {
@@ -2770,7 +2835,9 @@
  },
  "GET /api/v1/entities/{entityId}/budget-vs-actual": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?",
+   "query:budgetId"
   ],
   "body": null,
   "responses": {
@@ -2779,7 +2846,8 @@
  },
  "GET /api/v1/entities/{entityId}/budget-vs-actual/by-period": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:budgetId"
   ],
   "body": null,
   "responses": {
@@ -2865,7 +2933,10 @@
  "GET /api/v1/entities/{entityId}/cash-accounts/{cashAccountId}/activity": {
   "parameters": [
    "path:cashAccountId",
-   "path:entityId"
+   "path:entityId",
+   "query:from?",
+   "query:limit?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -2874,7 +2945,8 @@
  },
  "GET /api/v1/entities/{entityId}/cash-transfers": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:limit?"
   ],
   "body": null,
   "responses": {
@@ -3473,7 +3545,10 @@
  "GET /api/v1/entities/{entityId}/customers/{partyId}/statement": {
   "parameters": [
    "path:entityId",
-   "path:partyId"
+   "path:partyId",
+   "query:currency?",
+   "query:from?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -3688,7 +3763,9 @@
  },
  "GET /api/v1/entities/{entityId}/employee-advances": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:employeeId?",
+   "query:open?"
   ],
   "body": null,
   "responses": {
@@ -3766,7 +3843,8 @@
  },
  "GET /api/v1/entities/{entityId}/employee-balances": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOf?"
   ],
   "body": null,
   "responses": {
@@ -3776,7 +3854,9 @@
  "GET /api/v1/entities/{entityId}/employee-balances/{employeeId}": {
   "parameters": [
    "path:employeeId",
-   "path:entityId"
+   "path:entityId",
+   "query:from?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -3785,7 +3865,9 @@
  },
  "GET /api/v1/entities/{entityId}/employee-leave": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:employeeId?",
+   "query:year?"
   ],
   "body": null,
   "responses": {
@@ -3803,7 +3885,8 @@
  },
  "GET /api/v1/entities/{entityId}/employee-leave/balances": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:year"
   ],
   "body": null,
   "responses": {
@@ -3852,7 +3935,13 @@
  },
  "GET /api/v1/entities/{entityId}/expense-claims": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:booked?",
+   "query:employeeId?",
+   "query:files?",
+   "query:from?",
+   "query:status?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -4384,7 +4473,8 @@
  },
  "GET /api/v1/entities/{entityId}/goods-receipts/unmatched": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:invoiceId?"
   ],
   "body": null,
   "responses": {
@@ -4393,7 +4483,8 @@
  },
  "GET /api/v1/entities/{entityId}/goods-returns/to-credit": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:invoiceId"
   ],
   "body": null,
   "responses": {
@@ -4402,7 +4493,8 @@
  },
  "GET /api/v1/entities/{entityId}/grni-reconciliation": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?"
   ],
   "body": null,
   "responses": {
@@ -4429,7 +4521,9 @@
  },
  "GET /api/v1/entities/{entityId}/inventory-movements": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:itemId?",
+   "query:limit?"
   ],
   "body": null,
   "responses": {
@@ -4457,7 +4551,8 @@
  },
  "GET /api/v1/entities/{entityId}/inventory-reconciliation": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?"
   ],
   "body": null,
   "responses": {
@@ -5016,7 +5111,9 @@
  },
  "GET /api/v1/entities/{entityId}/landed-costs/receipts": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:fromDate?",
+   "query:toDate?"
   ],
   "body": null,
   "responses": {
@@ -5043,7 +5140,8 @@
  },
  "GET /api/v1/entities/{entityId}/manufacturing/wip": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?"
   ],
   "body": null,
   "responses": {
@@ -5476,7 +5574,8 @@
  },
  "GET /api/v1/entities/{entityId}/payroll-reconciliation": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOfDate?"
   ],
   "body": null,
   "responses": {
@@ -5774,7 +5873,8 @@
  "GET /api/v1/entities/{entityId}/price-lists/{listId}": {
   "parameters": [
    "path:entityId",
-   "path:listId"
+   "path:listId",
+   "query:date?"
   ],
   "body": null,
   "responses": {
@@ -5905,7 +6005,10 @@
  },
  "GET /api/v1/entities/{entityId}/price-lookup": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:currency",
+   "query:customerId",
+   "query:date"
   ],
   "body": null,
   "responses": {
@@ -6184,7 +6287,11 @@
  },
  "GET /api/v1/entities/{entityId}/project-time": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:employeeId?",
+   "query:from",
+   "query:projectId?",
+   "query:to"
   ],
   "body": null,
   "responses": {
@@ -6220,7 +6327,11 @@
  },
  "GET /api/v1/entities/{entityId}/project-time/summary": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:employeeId?",
+   "query:from",
+   "query:projectId?",
+   "query:to"
   ],
   "body": null,
   "responses": {
@@ -9200,7 +9311,8 @@
  },
  "GET /api/v1/entities/{entityId}/stock-to-reorder": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:all?"
   ],
   "body": null,
   "responses": {
@@ -9570,7 +9682,10 @@
  "GET /api/v1/entities/{entityId}/suppliers/{partyId}/statement": {
   "parameters": [
    "path:entityId",
-   "path:partyId"
+   "path:partyId",
+   "query:currency?",
+   "query:from?",
+   "query:to?"
   ],
   "body": null,
   "responses": {
@@ -9712,7 +9827,9 @@
  },
  "GET /api/v1/entities/{entityId}/tax-summary": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:dateFrom?",
+   "query:dateTo?"
   ],
   "body": null,
   "responses": {

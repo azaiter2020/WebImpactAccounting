@@ -143,12 +143,13 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
   });
 
   // Transfers, newest first.
+  const cashTransfersQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
   fastify.get(
     '/entities/:entityId/cash-transfers',
-    { preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
+    { schema: { querystring: cashTransfersQuery }, preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const { limit } = parseRequest(z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }), request.query ?? {});
+      const { limit } = parseRequest(cashTransfersQuery, request.query ?? {});
       const rows = (await fastify.pg.query(`${TRANSFER_SELECT}
          ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC LIMIT $2`, [entityId, limit])).rows;
       return { transfers: rows.map(transferOf) };

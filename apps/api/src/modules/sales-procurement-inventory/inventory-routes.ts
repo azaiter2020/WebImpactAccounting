@@ -556,11 +556,12 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     }
   );
 
+  const inventoryReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
+    { schema: { querystring: inventoryReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
     async (request: EntityRequest) => {
-      const query = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+      const query = parseRequest(inventoryReconciliationQuery, request.query ?? {}, 'query');
       const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);
       return reconcileInventory(fastify.pg, request.params.entityId, asOf);
     }
@@ -664,7 +665,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-movements',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: MovementListQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const query = parseRequest(MovementListQuery, request.query ?? {}, 'query');
       const rows = (await fastify.pg.query(

@@ -893,11 +893,12 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     }
   );
 
+  const payrollReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { querystring: payrollReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
-      const query = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+      const query = parseRequest(payrollReconciliationQuery, request.query ?? {}, 'query');
       return reconcilePayroll(pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );

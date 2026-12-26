@@ -351,11 +351,12 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
 
   // Receipts an invoice line can still name: not matched by any invoice line (a draft holds its receipt too),
   // except the lines of ?invoiceId (the draft being edited). Also the GRNI account a matched line is coded to.
+  const unmatchedQuery = z.object({ invoiceId: z.string().uuid().optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/goods-receipts/unmatched',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
+    { schema: { querystring: unmatchedQuery }, preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
-      const query = parseRequest(z.object({ invoiceId: z.string().uuid().optional() }), request.query ?? {}, 'query');
+      const query = parseRequest(unmatchedQuery, request.query ?? {}, 'query');
       const setup = await grniAccount(pg, request.params.entityId);
       const rows = (await pg.query(
         `SELECT m.id, m.movement_number, m.movement_date::text AS movement_date, i.code AS item_code, i.name AS item_name,
@@ -375,11 +376,12 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
   );
 
   // Goods sent back after an invoice, not yet on a supplier credit note: what a credit note on that invoice can name.
+  const toCreditQuery = z.object({ invoiceId: z.string().uuid() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/goods-returns/to-credit',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
+    { schema: { querystring: toCreditQuery }, preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
-      const query = parseRequest(z.object({ invoiceId: z.string().uuid() }), request.query ?? {}, 'query');
+      const query = parseRequest(toCreditQuery, request.query ?? {}, 'query');
       const rows = (await pg.query(
         `SELECT r.id, r.movement_number, r.movement_date::text AS movement_date, i.code AS item_code, i.name AS item_name,
                 r.quantity::text AS quantity, r.receipt_value::text AS value, m.movement_number AS receipt_number, il.unit_price::text AS invoice_unit_price
@@ -430,11 +432,12 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
     }
   );
 
+  const grniReconciliationQuery = z.object({ asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/grni-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: grniReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
-      const query = parseRequest(z.object({ asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), request.query ?? {}, 'query');
+      const query = parseRequest(grniReconciliationQuery, request.query ?? {}, 'query');
       return reconcileGrni(pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );

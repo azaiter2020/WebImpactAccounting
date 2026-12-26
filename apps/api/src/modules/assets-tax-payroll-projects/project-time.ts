@@ -126,7 +126,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     }
   }
 
-  fastify.get('/entities/:entityId/project-time', { preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/entities/:entityId/project-time', { schema: { querystring: RangeQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const q = parseRequest(RangeQuery, request.query, 'query');
     const problem = rangeProblem(q.from, q.to);
@@ -152,7 +152,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     });
 
   // Hours by project, task and employee: approved, and waiting for a decision.
-  fastify.get('/entities/:entityId/project-time/summary', { preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/entities/:entityId/project-time/summary', { schema: { querystring: RangeQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const q = parseRequest(RangeQuery, request.query, 'query');
     const problem = rangeProblem(q.from, q.to);

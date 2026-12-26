@@ -86,7 +86,7 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
     const s = SHAPE[kind];
 
     // Refunds, newest first, with the cash account and what each refunded.
-    fastify.get(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
+    fastify.get(`/entities/:entityId/${s.path}`, { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const query = parseRequest(ListQuery, request.query ?? {}, 'query');
       const where = ['r.legal_entity_id = $1', `r.side = '${s.side}'`];

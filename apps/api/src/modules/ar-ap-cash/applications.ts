@@ -141,7 +141,7 @@ export async function applicationRoutes(fastify: FastifyInstance): Promise<void>
     const s = SHAPE[kind];
 
     // What the invoice's customer (supplier) has on the account, in the invoice's currency.
-    fastify.get(`/entities/:entityId/${s.path}/available`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.get(`/entities/:entityId/${s.path}/available`, { schema: { querystring: AvailableQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const { invoiceId } = parseRequest(AvailableQuery, request.query ?? {}, 'query');
       const invoice = (await fastify.pg.query(

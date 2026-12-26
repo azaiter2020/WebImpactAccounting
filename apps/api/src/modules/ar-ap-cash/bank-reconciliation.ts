@@ -308,9 +308,10 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   // The lines already entered on an account's statements between two days, so a
   // new statement can say which of its lines an earlier one already holds (bank
   // exports often overlap). Capped: it is a check, not a report.
-  fastify.get('/entities/:entityId/bank-statement-lines', guard, async (request: FastifyRequest) => {
+  const statementLinesQuery = z.object({ cashAccountId: z.string().uuid(), from: day, to: day });
+  fastify.get('/entities/:entityId/bank-statement-lines', { ...guard, schema: { querystring: statementLinesQuery } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
-    const query = parseRequest(z.object({ cashAccountId: z.string().uuid(), from: day, to: day }), request.query ?? {}, 'query');
+    const query = parseRequest(statementLinesQuery, request.query ?? {}, 'query');
     const rows = (await fastify.pg.query(
       `SELECT l.transaction_date, l.description, l.reference, l.amount, s.id AS statement_id, s.statement_date, s.source_reference
        FROM bank_statement_line l JOIN bank_statement s ON s.id = l.statement_id
@@ -343,9 +344,10 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   });
 
   // Statements, newest first, with how many of their lines are matched.
-  fastify.get('/entities/:entityId/bank-statements', guard, async (request: FastifyRequest) => {
+  const statementsQuery = z.object({ cashAccountId: z.string().uuid().optional() });
+  fastify.get('/entities/:entityId/bank-statements', { ...guard, schema: { querystring: statementsQuery } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
-    const { cashAccountId } = parseRequest(z.object({ cashAccountId: z.string().uuid().optional() }), request.query ?? {}, 'query');
+    const { cashAccountId } = parseRequest(statementsQuery, request.query ?? {}, 'query');
     const rows = (await fastify.pg.query(
       `SELECT s.id, s.statement_date, s.opening_balance, s.closing_balance, s.source_reference, s.created_at,
               c.id AS account_id, c.code, c.name, c.currency,

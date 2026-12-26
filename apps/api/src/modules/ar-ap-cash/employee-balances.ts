@@ -29,7 +29,7 @@ const StatementQuery = z.object({ from: DateText.optional(), to: DateText.option
 export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<void> {
   const guard = { preHandler: [requireEntityContext, requireAnyPermission(...READ)] };
 
-  fastify.get('/entities/:entityId/employee-balances', guard, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-balances', { ...guard, schema: { querystring: BalancesQuery } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const { asOf } = parseRequest(BalancesQuery, request.query ?? {}, 'query');
     const rows = (await fastify.pg.query(
@@ -59,7 +59,7 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
     return { asOf: asOf ?? null, employees, totals: { owes: sum('owes'), owed: sum('owed'), net: sum('net') } };
   });
 
-  fastify.get('/entities/:entityId/employee-balances/:employeeId', guard, async (request, reply) => {
+  fastify.get('/entities/:entityId/employee-balances/:employeeId', { ...guard, schema: { querystring: StatementQuery } }, async (request, reply) => {
     const { entityId, employeeId } = parseRequest(EmployeeParams, request.params, 'params');
     const { from, to } = parseRequest(StatementQuery, request.query ?? {}, 'query');
     if (from && to && from > to) return reply.code(400).send(refusal('validation_date_range', 'The start date is after the end date', { from, to }));

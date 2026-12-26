@@ -568,11 +568,12 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     async (request, reply) => settleDocument('payment', request, reply)
   );
 
+  const arApReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get(
     '/entities/:entityId/ar-ap-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
+    { schema: { querystring: arApReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
     async (request) => {
-      const { asOfDate } = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {});
+      const { asOfDate } = parseRequest(arApReconciliationQuery, request.query ?? {});
       return reconcileReceivablesAndPayables(fastify.pg, paramsOf(request).entityId, asOfDate ?? new Date().toISOString().slice(0, 10));
     }
   );

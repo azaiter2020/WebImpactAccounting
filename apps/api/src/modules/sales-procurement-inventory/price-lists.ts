@@ -102,6 +102,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // One list: every price it has held (newest first per item), the price each item has on the day, and its customers.
   fastify.get('/entities/:entityId/price-lists/:listId', {
+    schema: { querystring: DateQuery },
     preHandler: [requireEntityContext, requirePermission('sales.price.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
@@ -194,6 +195,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
    * when it is active and in the document's currency; otherwise none, and why (no list, not used, other currency).
    */
   fastify.get('/entities/:entityId/price-lookup', {
+    schema: { querystring: LookupQuery },
     preHandler: [requireEntityContext, requirePermission('sales.price.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');

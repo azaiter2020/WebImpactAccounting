@@ -126,12 +126,13 @@ export async function reorderLevelRoutes(fastify: FastifyInstance) {
   );
 
   // Each level against the stock expected: what to buy, and the last price paid.
+  const stockToReorderQuery = z.object({ all: z.enum(['true', 'false']).optional() });
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/stock-to-reorder',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: stockToReorderQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const { entityId } = parseRequest(Params, request.params);
-      const { all } = parseRequest(z.object({ all: z.enum(['true', 'false']).optional() }), request.query ?? {});
+      const { all } = parseRequest(stockToReorderQuery, request.query ?? {});
       const rows = (await pg.query(
         `${LEVEL_SELECT.replace('l.updated_at', `l.updated_at,
            COALESCE((SELECT on_hand_quantity FROM inventory_stock st WHERE st.item_id = l.item_id AND st.warehouse_id = l.warehouse_id AND st.location_id IS NULL), 0)::text AS on_hand,

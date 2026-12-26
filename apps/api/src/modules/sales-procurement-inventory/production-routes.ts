@@ -621,9 +621,10 @@ export async function productionRoutes(fastify: FastifyInstance) {
     });
 
   // Work in progress against the ledger, as of a date: materials held by orders not completed by then.
-  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { preHandler: read }, async (request: EntityRequest) => {
+  const wipQuery = z.object({ asOfDate: dateSchema.optional() });
+  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { schema: { querystring: wipQuery }, preHandler: read }, async (request: EntityRequest) => {
     const { entityId } = request.params;
-    const query = parseRequest(z.object({ asOfDate: dateSchema.optional() }), request.query ?? {}, 'query');
+    const query = parseRequest(wipQuery, request.query ?? {}, 'query');
     const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);
     return reconcileWip(pg, entityId, asOf);
   });
