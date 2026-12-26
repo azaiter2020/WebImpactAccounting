@@ -108,3 +108,30 @@ describe('payroll calculation', () => {
     expect((calculatePay('30000000', [lebaneseTax, lebaneseTransport]) as PayResult).deductions).toBe('0.0000');
   });
 });
+
+describe('pay by the hour (overtime)', () => {
+  const overtime = item({ id: 'overtime', kind: 'EARNING', calculation: 'HOURLY', amount: '208', rate: '50' });
+
+  it('pays the hourly basic for the hours typed, plus the premium, into gross and the percentages of gross', () => {
+    // 2,080 / 208 = 10 an hour; 12 hours at 150% = 180.
+    const pay = calculatePay('2080', [overtime, social], {}, undefined, { overtime: '12' }) as PayResult;
+    expect(pay.details.find((d) => d.code === 'OVERTIME')).toMatchObject({ base: '10.0000', rate: '50.0000', hours: '12.0000', amount: '180.0000' });
+    expect(pay.gross).toBe('2260.0000');
+    expect(pay.details.find((d) => d.code === 'SOCIAL')!.base).toBe('1000.0000');
+    // An hourly basic that does not divide evenly is rounded once, on the amount: 1,000 / 208 x 7.5 x 1.5 = 54.0865 -> 54.09.
+    expect((calculatePay('1000', [overtime], {}, undefined, { overtime: '7.5' }) as PayResult).details[1]).toMatchObject({ base: '4.8077', amount: '54.0900' });
+  });
+
+  it('pays nothing without hours, takes an employee\'s own hours a month, and a typed amount still wins', () => {
+    expect((calculatePay('2080', [overtime]) as PayResult).details[1]).toMatchObject({ amount: '0.0000', hours: '0.0000' });
+    // Part-time on 104 hours a month: 20 an hour.
+    expect((calculatePay('2080', [{ ...overtime, ownAmount: '104' }], {}, undefined, { overtime: '1' }) as PayResult).details[1]!.amount).toBe('30.0000');
+    expect((calculatePay('2080', [overtime], { overtime: '99' }, undefined, { overtime: '12' }) as PayResult).details[1]).toMatchObject({ amount: '99.0000', overridden: true, base: null });
+  });
+
+  it('is only an earning, with the hours a month given', () => {
+    expect(elementProblem({ kind: 'DEDUCTION', calculation: 'HOURLY', rate: '0', brackets: [], preTax: false, amount: '208' })?.code).toBe('payroll_element_hourly_earning');
+    expect(elementProblem({ kind: 'EARNING', calculation: 'HOURLY', rate: '50', brackets: [], preTax: false, amount: '0' })?.code).toBe('payroll_element_hourly_hours');
+    expect(elementProblem({ kind: 'EARNING', calculation: 'HOURLY', rate: '50', brackets: [], preTax: false, amount: '208' })).toBeNull();
+  });
+});

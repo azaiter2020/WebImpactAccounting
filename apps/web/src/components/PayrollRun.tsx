@@ -97,6 +97,9 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
   const items = line.items.filter((i) => i.elementId);
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(items.map((i) => [i.elementId!, line.overrides[i.elementId!] !== undefined ? String(Number(line.overrides[i.elementId!])) : ''])));
+  const hourly = items.filter((i) => i.calculation === 'HOURLY');
+  const [hours, setHours] = useState<Record<string, string>>(() =>
+    Object.fromEntries(hourly.map((i) => [i.elementId!, line.hours?.[i.elementId!] !== undefined ? String(Number(line.hours[i.elementId!])) : ''])));
   const [manual, setManual] = useState(() => ({
     grossPay: String(Number(line.grossPay)), employeeDeductions: String(Number(line.employeeDeductions)), employerContributions: String(Number(line.employerContributions)),
   }));
@@ -109,7 +112,10 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
     setProblem('');
     try {
       const body = line.calculated
-        ? { overrides: items.map((i) => ({ elementId: i.elementId!, amount: typed[i.elementId!]?.trim() ? typed[i.elementId!]!.trim() : null })) }
+        ? {
+          overrides: items.map((i) => ({ elementId: i.elementId!, amount: typed[i.elementId!]?.trim() ? typed[i.elementId!]!.trim() : null })),
+          hours: hourly.map((i) => ({ elementId: i.elementId!, hours: hours[i.elementId!]?.trim() ? hours[i.elementId!]!.trim() : null })),
+        }
         : manual;
       const run = await changeRunLine(token, entityId, runId, line.employeeId, body);
       notify(t('pr.lineSaved', { number: line.employeeNumber }), true);
@@ -126,6 +132,14 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
     <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.changeLine', { number: line.employeeNumber })}>
       {line.calculated ? (
         <>
+          {hourly.length > 0 && <p className="muted full-line">{t('pr.hoursIntro')}</p>}
+          {hourly.map((i) => (
+            <div className="field" key={`h-${i.elementId}`}>
+              <label htmlFor={`hr-${i.elementId}`}>{t('pr.hoursOf', { item: (locale === 'ar' && i.nameAr) || i.name })}</label>
+              <input id={`hr-${i.elementId}`} type="number" min="0" max="744" step="0.25" inputMode="decimal" placeholder="0"
+                value={hours[i.elementId!] ?? ''} onChange={(e) => setHours((s) => ({ ...s, [i.elementId!]: e.target.value }))} />
+            </div>
+          ))}
           <p className="muted full-line">{t('pr.overrideIntro')}</p>
           {items.map((i) => (
             <div className="field" key={i.elementId}>

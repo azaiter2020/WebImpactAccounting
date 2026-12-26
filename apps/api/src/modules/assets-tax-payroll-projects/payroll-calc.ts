@@ -21,7 +21,11 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 
 export const ELEMENT_KINDS = ['EARNING', 'DEDUCTION', 'CONTRIBUTION'] as const;
 export type ElementKind = (typeof ELEMENT_KINDS)[number];
-export const ELEMENT_CALCULATIONS = ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS', 'BRACKETS'] as const;
+/**
+ * HOURLY: an earning paid for hours typed on the run (overtime): the basic salary divided by the hours a month it
+ * covers (the item's amount, or the employee's own), times the hours, plus the item's rate as a premium (50: +50%).
+ */
+export const ELEMENT_CALCULATIONS = ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS', 'BRACKETS', 'HOURLY'] as const;
 export type ElementCalculation = (typeof ELEMENT_CALCULATIONS)[number];
 
 /** One step of a progressive table: the rate on the part of the base up to upTo (null: everything above). */
@@ -57,6 +61,8 @@ export type PayDetail = {
   overridden: boolean;
   /** A table's tax-free allowance, taken off before the brackets (older lines leave it out). */
   allowance?: string | null;
+  /** An hourly item's hours typed on the run; its base is then the hourly basic and its rate the premium. */
+  hours?: string | null;
 };
 
 export type PayResult = { gross: string; deductions: string; contributions: string; net: string; details: PayDetail[] };
@@ -67,7 +73,13 @@ const round = (m: MoneyInput) => Money.round(m, PLACES);
 const text = (m: MoneyInput) => Money.toString(m);
 
 /** Why an item cannot be set up this way, or null. */
-export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rate' | 'brackets' | 'preTax' | 'taxable' | 'roundUpTo' | 'inGrossBase'>): { code: string; problem: string } | null {
+export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rate' | 'brackets' | 'preTax' | 'taxable' | 'roundUpTo' | 'inGrossBase'> & { amount?: MoneyInput }): { code: string; problem: string } | null {
+  if (e.calculation === 'HOURLY' && e.kind !== 'EARNING') {
+    return { code: 'payroll_element_hourly_earning', problem: 'Only an earning is paid by the hour' };
+  }
+  if (e.calculation === 'HOURLY' && !Money.isPositive(e.amount ?? 0)) {
+    return { code: 'payroll_element_hourly_hours', problem: 'Give the hours a month the basic salary covers' };
+  }
   if (e.taxable === false && e.kind !== 'EARNING') {
     return { code: 'payroll_element_taxable_earning', problem: 'Only an earning can be left out of the tax base' };
   }
@@ -78,7 +90,7 @@ export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rat
     return { code: 'payroll_element_round_up_table', problem: 'Only a table of brackets is rounded up' };
   }
   if (e.kind === 'EARNING' && (e.calculation === 'PERCENT_OF_GROSS' || e.calculation === 'BRACKETS')) {
-    return { code: 'payroll_element_earning_calculation', problem: 'An earning is a fixed amount or a percentage of basic salary' };
+    return { code: 'payroll_element_earning_calculation', problem: 'An earning is a fixed amount, a percentage of basic salary or paid by the hour' };
   }
   if (e.calculation === 'BRACKETS' && e.kind !== 'DEDUCTION') {
     return { code: 'payroll_element_brackets_deduction', problem: 'Only a deduction can be worked out from a table of brackets' };
@@ -133,7 +145,12 @@ const percentOf = (base: MoneyInput, rate: MoneyInput) => round(Money.div(Money.
  * An employee's pay for a run. `overrides` maps an item id to the amount typed
  * on the run. Items are worked out in their sort order within each step.
  */
-export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overrides: Record<string, MoneyInput> = {}, basicName = { name: 'Basic salary', nameAr: 'الراتب الأساسي' }): PayResult | { code: string; problem: string } {
+export function calculatePay(
+  basic: MoneyInput, items: EmployeeElement[], overrides: Record<string, MoneyInput> = {},
+  basicName = { name: 'Basic salary', nameAr: 'الراتب الأساسي' },
+  /** Hours typed on the run for hourly items, by item id; none is 0. */
+  hours: Record<string, MoneyInput> = {},
+): PayResult | { code: string; problem: string } {
   const basicAmount = round(basic);
   if (Money.isNegative(basicAmount)) return { code: 'payroll_amount_negative', problem: 'Payroll amounts cannot be negative' };
   const details: PayDetail[] = [{
@@ -142,7 +159,7 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
   }];
   const ordered = [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
   const rateOf = (e: EmployeeElement) => (e.ownRate !== null && e.ownRate !== undefined ? e.ownRate : e.rate);
-  const add = (e: EmployeeElement, amount: MoneyInput, base: MoneyInput | null, rate: MoneyInput | null, allowance: MoneyInput | null = null) => {
+  const add = (e: EmployeeElement, amount: MoneyInput, base: MoneyInput | null, rate: MoneyInput | null, allowance: MoneyInput | null = null, worked: MoneyInput | null = null) => {
     const override = overrides[e.id];
     details.push({
       elementId: e.id, code: e.code, name: e.name, nameAr: e.nameAr, kind: e.kind, calculation: e.calculation,
@@ -151,10 +168,18 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
       amount: text(override === undefined ? amount : round(override)),
       overridden: override !== undefined,
       ...(allowance !== null ? { allowance: override === undefined ? text(round(allowance)) : null } : {}),
+      ...(worked !== null ? { hours: text(worked) } : {}),
     });
   };
   const fixedOrPercent = (e: EmployeeElement, basicBase: MoneyInput, grossBase: MoneyInput) => {
     if (e.calculation === 'FIXED') return add(e, round(e.ownAmount ?? e.amount), null, null);
+    if (e.calculation === 'HOURLY') {
+      const covered = e.ownAmount ?? e.amount;
+      const worked = Money.orZero(hours[e.id] ?? 0);
+      // No hours a month to divide by pays nothing (the API refuses setting it so).
+      const exact = Money.isPositive(covered) ? Money.div(basicBase, covered) : Money.orZero(0);
+      return add(e, round(Money.div(Money.mul(Money.mul(exact, worked), Money.add(100, rateOf(e))), 100)), Money.round(exact, 4), rateOf(e), null, worked);
+    }
     const base = capped(e.calculation === 'PERCENT_OF_BASIC' ? basicBase : grossBase, e.ceiling);
     return add(e, percentOf(base, rateOf(e)), base, rateOf(e));
   };

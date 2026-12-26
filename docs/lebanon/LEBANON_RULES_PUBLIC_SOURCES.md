@@ -112,7 +112,7 @@ Other points:
 | Paternity | none in force | | H |
 | Bereavement | 2 days | Art. 38 | M |
 | Working week | at most 48 hours; weekly rest of at least 36 hours | Arts. 31, 36 | H |
-| Overtime | +50% | Art. 33 | H |
+| Overtime | +50%; loaded as pay item LB-OVERTIME (paid by the hour at 150% of the hourly basic, 208 hours a month = 48 x 52 / 12, derived) with hours typed on each run | Art. 33 | H |
 | Minimum wage | 28,000,000 a month from 1 Aug 2025 (was 18,000,000); loaded as the company's minimum monthly wage, which payroll runs flag basic pay below (never refuse) | Decree 699 (number from one source) | H amount |
 | Transport allowance | 450,000 a working day from 15 Feb 2024 | Decree 12966 | H |
 | Transport allowance, pending | 5 litres of gasoline a day, 500,000-800,000; approved by Cabinet 1 Oct 2026, publication not confirmed | draft decree | L |

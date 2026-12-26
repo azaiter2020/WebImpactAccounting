@@ -241,6 +241,7 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 187 | 20261226390000 | `rule_source` | `tax_code.source` and `payroll_element.source`: where a row's values came from when loaded from a rule pack (the Lebanese one, from public sources and not reviewed by a CPA). Screens mark such rows "Not reviewed" until the company accepts them, which clears it. NULL: entered or accepted by the company. | APPLIED |
 | 188 | 20261226400000 | `payroll_gross_base` | `payroll_element.in_gross_base`: an earning that is false is paid but left out of the pay that percent-of-gross items (social security) apply to. The owner decided on 2026-12-26 that the Lebanese transport allowance is outside the NSSF base. | APPLIED |
 | 189 | 20261226410000 | `payroll_settings` | `payroll_settings`, one row per company: the minimum monthly wage (company currency) a payroll run compares each line's basic pay with, flagging a line below it, never refusing it; `source` while it is a value loaded from the Lebanese pack (28,000,000 LBP, Decree 699) not yet accepted. RLS by tenant and entity, audited. | APPLIED |
+| 190 | 20261226420000 | `payroll_hourly` | `payroll_element.calculation` may be HOURLY: an earning paid for hours typed on a run line (`payroll_line.details.hours`) at the basic salary divided by the item's hours a month (or an employee's own), plus the item's rate as a premium (overtime +50%, Labour Code Art. 33). Only an earning, with hours a month above zero (constraint `payroll_element_hourly_earning`). | APPLIED |
 
 ---
 
@@ -1084,6 +1085,7 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226390000 | 2026-12-26 21:08 | migration runner (dev) | 4 ms | 86dcd1a244c6 | APPLIED |
 | 20261226400000 | 2026-12-26 21:42 | migration runner (dev) | 5 ms | baaf1fe4d72f | APPLIED |
 | 20261226410000 | 2026-12-26 22:56 | migration runner (dev) | 36 ms | c4dd2395f1a0 | APPLIED |
+| 20261226420000 | 2026-12-26 23:54 | migration runner (dev) | 10 ms | 9e69bbe8418e | APPLIED |
 
 ---
 

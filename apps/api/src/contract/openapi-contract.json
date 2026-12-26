@@ -6403,6 +6403,9 @@
    "employeeDeductions?",
    "employerContributions?",
    "grossPay?",
+   "hours?",
+   "hours[].elementId?",
+   "hours[].hours?",
    "overrides?",
    "overrides[].amount?",
    "overrides[].elementId?"

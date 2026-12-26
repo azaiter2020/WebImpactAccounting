@@ -3,6 +3,19 @@ import { translate } from './i18n';
 import { blankElement, elementForm, elementRequest, elementSummary, payslipGroups, runActions, runRegisterCsv, type RunDetail } from './payroll';
 
 describe('pay item form', () => {
+  it('sends an hourly earning with its hours a month and premium, refusing no hours', () => {
+    expect(elementRequest({ ...blankElement(), code: 'OT', name: 'Overtime', calculation: 'HOURLY', amount: '208', rate: '50', appliesToAll: false })).toMatchObject({
+      body: { code: 'OT', kind: 'EARNING', calculation: 'HOURLY', amount: '208', rate: '50', appliesToAll: false },
+    });
+    expect(elementRequest({ ...blankElement(), code: 'OT', name: 'Overtime', calculation: 'HOURLY', amount: '208', rate: '' })).toMatchObject({ body: { rate: '0' } });
+    for (const amount of ['', '0', '-1']) expect(elementRequest({ ...blankElement(), code: 'OT', name: 'Overtime', calculation: 'HOURLY', amount })).toEqual({ problem: 'hours' });
+    expect(elementRequest({ ...blankElement(), code: 'OT', name: 'Overtime', calculation: 'HOURLY', amount: '208', rate: '150' })).toEqual({ problem: 'rate' });
+    const en = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('en', key, vars);
+    expect(elementSummary({ calculation: 'HOURLY', amount: '208.0000', rate: '50.0000', ceiling: null, brackets: [], roundUpTo: null }, en))
+      .toBe('By the hour at 150% of the hourly basic (208 hours a month)');
+  });
+
+
   it('sends a fixed earning, a capped percentage and a table', () => {
     expect(elementRequest({ ...blankElement(), code: ' HOUSING ', name: 'Housing', amount: '200' })).toEqual({
       body: { name: 'Housing', nameAr: null, amount: '200', sortOrder: 0, preTax: false, taxable: true, inGrossBase: true, appliesToAll: true, code: 'HOUSING', kind: 'EARNING', calculation: 'FIXED' },

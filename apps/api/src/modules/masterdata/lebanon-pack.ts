@@ -42,7 +42,7 @@ export type PackPayrollItem = {
   code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;
   /** How to set it up for each employee, shown where the pack is loaded (none: nothing to do). */
   note?: string; noteAr?: string;
-  /** LBP. A tax table's amount is its monthly tax-free allowance. */
+  /** LBP. A tax table's amount is its monthly tax-free allowance; an hourly item's is hours a month (not converted). */
   amount: string; rate: string;
   /** LBP. */
   ceiling: string | null;
@@ -63,6 +63,14 @@ export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
     kind: 'EARNING', calculation: 'FIXED', amount: '0', rate: '0', ceiling: null, brackets: [], roundUpTo: null,
     taxable: false, inGrossBase: false, appliesToAll: false, sortOrder: 10,
     reference: 'Decree 12966 (from 15 Feb 2024); exempt from salary tax; left out of the NSSF base at the owner\'s decision (2026-12-26), no source found',
+  },
+  {
+    code: 'LB-OVERTIME', name: 'Overtime', nameAr: 'ساعات إضافية',
+    note: 'Give it to employees who may work overtime, then type their hours on each run. Paid at 150% of the hourly basic; 208 hours a month = a 48-hour week x 52 / 12.',
+    noteAr: 'أعطِه للموظفين الذين قد يعملون ساعات إضافية، ثم اكتب ساعاتهم في كل مسيرة. تُدفع بنسبة 150% من الأجر الأساسي للساعة؛ 208 ساعات شهريًا = أسبوع 48 ساعة × 52 / 12.',
+    kind: 'EARNING', calculation: 'HOURLY', amount: '208', rate: '50', ceiling: null, brackets: [], roundUpTo: null,
+    taxable: true, inGrossBase: true, appliesToAll: false, sortOrder: 11,
+    reference: 'Labour Code Arts. 31 (48-hour week) and 33 (overtime +50%); 208 hours a month derived from the 48-hour week',
   },
   {
     code: 'LB-NSSF-EE', name: 'NSSF sickness and maternity, employee 3%', nameAr: 'الضمان الاجتماعي، المرض والأمومة، حصة الأجير 3%',
@@ -169,7 +177,7 @@ export function payrollItemsIn(lbpPerUnit: string | null): PackPayrollItem[] {
   const convert = (v: string | null) => (v === null ? null : fromLbp(v, lbpPerUnit));
   return LEBANON_PAYROLL_ITEMS.map((item) => ({
     ...item,
-    amount: fromLbp(item.amount, lbpPerUnit),
+    amount: item.calculation === 'HOURLY' ? item.amount : fromLbp(item.amount, lbpPerUnit),
     ceiling: convert(item.ceiling),
     roundUpTo: convert(item.roundUpTo),
     brackets: item.brackets.map((b) => ({ upTo: convert(b.upTo), rate: b.rate })),

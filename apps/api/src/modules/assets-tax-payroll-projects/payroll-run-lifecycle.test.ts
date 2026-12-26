@@ -156,6 +156,40 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect(await flags()).toEqual({ 'E-1': null, 'E-2': null });
   });
 
+  it('pays overtime by the hour: hours typed on the line, kept when worked out again, refused for other items', async () => {
+    expect((await addItem({ code: 'OT', name: 'Overtime', kind: 'EARNING', calculation: 'HOURLY', amount: '0', rate: '50' })).body.code).toBe('payroll_element_hourly_hours');
+    expect((await addItem({ code: 'OT', name: 'Overtime', kind: 'DEDUCTION', calculation: 'HOURLY', amount: '200', rate: '50' })).body.code).toBe('payroll_element_hourly_earning');
+    const ot = await addItem({ code: 'OT', name: 'Overtime', kind: 'EARNING', calculation: 'HOURLY', amount: '200', rate: '50' });
+    expect(ot.status).toBe(201);
+    const give = (body: Record<string, unknown>) => call(app, 'PUT', path(`payroll-employees/${emp['E-1']}/elements/${ot.body.id}`), { token: officerToken, body });
+    expect((await give({ amount: '0' })).body.code).toBe('payroll_element_hourly_hours');
+    expect((await give({})).status).toBe(200);
+    const hours = (employee: string, h: string | null) => call(app, 'PUT', path(`payroll-runs/${runId}/lines/${employee}`), {
+      token: officerToken, body: { hours: [{ elementId: ot.body.id, hours: h }] },
+    });
+    // E-2 is not paid with it; the housing item is not paid by the hour.
+    expect((await hours(emp['E-2']!, '5')).body.code).toBe('payroll_element_not_hourly');
+    expect((await call(app, 'PUT', path(`payroll-runs/${runId}/lines/${emp['E-1']}`), {
+      token: officerToken, body: { hours: [{ elementId: item.housing, hours: '5' }] },
+    })).body.code).toBe('payroll_element_not_hourly');
+    expect((await hours(emp['E-1']!, '745')).status).toBe(400);
+    // 1000 / 200 = 5 an hour; 10 hours at 150% = 75. Gross 1300 + 75; SS 3% of 1375 = 41.25; tax on 1333.75: 833.75 at 10% = 83.38.
+    const typed = await hours(emp['E-1']!, '10');
+    expect(typed.status, JSON.stringify(typed.body)).toBe(200);
+    const e1 = line(typed.body, emp['E-1']!);
+    expect(e1.items.find((i: { code: string }) => i.code === 'OT')).toMatchObject({ base: '5.0000', rate: '50.0000', amount: '75.0000' });
+    expect(Number(e1.hours[ot.body.id])).toBe(10);
+    expect(amounts(e1)).toEqual([1375, 124.63, 110, 1250.37]);
+    const again = await call(app, 'POST', path(`payroll-runs/${runId}/recalculate`), { token: officerToken, body: {} });
+    expect(amounts(line(again.body, emp['E-1']!))).toEqual([1375, 124.63, 110, 1250.37]);
+    // Taken off again, and the item with it, so the run below is as before.
+    expect(amounts(line((await hours(emp['E-1']!, null)).body, emp['E-1']!))).toEqual([1300, 115.1, 104, 1184.9]);
+    expect((await call(app, 'DELETE', path(`payroll-employees/${emp['E-1']}/elements/${ot.body.id}`), { token: officerToken })).status).toBe(204);
+    expect((await call(app, 'PATCH', path(`payroll-elements/${ot.body.id}`), { token: officerToken, body: { isActive: false } })).status).toBe(200);
+    const after = await call(app, 'POST', path(`payroll-runs/${runId}/recalculate`), { token: officerToken, body: {} });
+    expect(line(after.body, emp['E-1']!).items.map((i: { code: string }) => i.code)).not.toContain('OT');
+  });
+
   it('shows approved unpaid leave in the run month on the line, without changing pay', async () => {
     const leave = async (start: string, end: string, days: string, leaveType = 'UNPAID') => {
       const made = await call(app, 'POST', path('employee-leave'), {

@@ -78,7 +78,14 @@ const RunSchema = z.object({
 });
 
 const LineChange = z.union([
-  z.object({ overrides: z.array(z.object({ elementId: z.string().uuid(), amount: amountSchema.nullable() })).max(100) }).strict(),
+  z.object({
+    overrides: z.array(z.object({ elementId: z.string().uuid(), amount: amountSchema.nullable() })).max(100).default([]),
+    /** Hours for the employee's hourly items (overtime); null takes them off. At most the hours in a month. */
+    hours: z.array(z.object({
+      elementId: z.string().uuid(),
+      hours: decimal('nonnegative').refine((v) => !Money.gt(v, 744), { message: 'At most 744 hours in a month' }).nullable(),
+    })).max(100).default([]),
+  }).strict(),
   ManualLine.omit({ employeeId: true }).strict(),
 ]);
 
@@ -112,7 +119,7 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 type AccountRow = { id: string; code: string; account_type: string; is_active: boolean };
 
 /** What a payroll line keeps of how it was worked out. */
-type LineDetails = { calculated: true; items: PayDetail[]; overrides: Record<string, string> } | { manual: true };
+type LineDetails = { calculated: true; items: PayDetail[]; overrides: Record<string, string>; hours?: Record<string, string> } | { manual: true };
 
 async function companyAccounts(pg: Queryable, entityId: string, ids: string[]) {
   const rows = (await pg.query(
@@ -224,6 +231,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       calculated: Boolean(l.details?.calculated),
       items: (l.details?.items ?? []) as PayDetail[],
       overrides: (l.details?.overrides ?? {}) as Record<string, string>,
+      hours: (l.details?.hours ?? {}) as Record<string, string>,
       advanceRecoveries: recovered.get(l.employee_id) ?? [],
       advanceRecovery: Money.toString(Money.sum((recovered.get(l.employee_id) ?? []).map((x) => x.amount))),
       unpaidLeave: unpaid.get(l.employee_id) ?? [],
@@ -266,15 +274,17 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   }
 
   /** One employee's calculated line, with the run's typed amounts kept. */
-  async function calculatedLine(entityId: string, employee: { id: string; employee_number: string; salary: string }, overrides: Record<string, string>) {
+  async function calculatedLine(entityId: string, employee: { id: string; employee_number: string; salary: string }, overrides: Record<string, string>, hours: Record<string, string> = {}) {
     const items = (await employeeItems(pg, entityId, [employee.id])).get(employee.id) ?? [];
     const known = new Set(items.map((i) => i.id));
+    const hourly = new Set(items.filter((i) => i.calculation === 'HOURLY').map((i) => i.id));
     const kept = Object.fromEntries(Object.entries(overrides).filter(([id]) => known.has(id)));
-    const result = calculatePay(employee.salary, items, kept);
+    const keptHours = Object.fromEntries(Object.entries(hours).filter(([id]) => hourly.has(id)));
+    const result = calculatePay(employee.salary, items, kept, undefined, keptHours);
     if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
     return {
       amounts: { gross: result.gross, deductions: result.deductions, contributions: result.contributions, net: result.net },
-      details: { calculated: true, items: result.details, overrides: kept } satisfies LineDetails,
+      details: { calculated: true, items: result.details, overrides: kept, hours: keptHours } satisfies LineDetails,
     };
   }
 
@@ -585,9 +595,17 @@ export async function payrollRoutes(fastify: FastifyInstance) {
             if (o.amount === null) delete overrides[o.elementId];
             else overrides[o.elementId] = Money.toString(Money.round(o.amount));
           }
-          const line = await calculatedLine(entityId, employee, overrides);
+          const hours: Record<string, string> = { ...(current?.details?.hours ?? {}) };
+          for (const h of body.hours) {
+            if (h.hours === null) delete hours[h.elementId];
+            else hours[h.elementId] = Money.toString(Money.round(h.hours, 2));
+          }
+          const line = await calculatedLine(entityId, employee, overrides, hours);
           const unknown = Object.keys(overrides).filter((id) => !(id in line.details.overrides));
           if (unknown.length) throw new Refusal(400, refusal('payroll_element_not_on_employee', `A pay item typed is not one employee ${employee.employee_number} is paid with`, { employee: employee.employee_number }));
+          if (Object.keys(hours).some((id) => !(id in (line.details.hours ?? {})))) {
+            throw new Refusal(400, refusal('payroll_element_not_hourly', `Hours were typed for a pay item employee ${employee.employee_number} is not paid by the hour with`, { employee: employee.employee_number }));
+          }
           await writeLine(runId, employeeId, line.amounts, line.details);
         } else {
           if (current && !current.details?.manual) throw new Refusal(409, refusal('payroll_line_calculated', `Employee ${employee.employee_number}'s line is worked out from pay items: type amounts for the items`, { employee: employee.employee_number }));
@@ -628,7 +646,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         for (const l of lines) {
           if (l.details?.manual) continue;
           const employee = employees.get(l.employee_id)!;
-          const line = await calculatedLine(entityId, employee, l.details?.overrides ?? {});
+          const line = await calculatedLine(entityId, employee, l.details?.overrides ?? {}, l.details?.hours ?? {});
           await writeLine(runId, l.employee_id, line.amounts, line.details);
         }
         await retotal(runId);

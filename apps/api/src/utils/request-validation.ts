@@ -95,6 +95,7 @@ export const OWN_MESSAGES: Record<string, { code: string }> = {
   'Start from either a budget or a fiscal year': { code: 'validation_budget_source' },
   'Give either the amount to write off or the recoverable amount': { code: 'validation_impairment_amount' },
   'A loss rate is a percentage from 0 to 100': { code: 'validation_loss_rate' },
+  'At most 744 hours in a month': { code: 'validation_hours_month' },
 };
 
 /**

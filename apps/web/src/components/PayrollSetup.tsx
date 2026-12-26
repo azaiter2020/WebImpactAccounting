@@ -112,6 +112,13 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
           {form.calculation === 'FIXED' && (
             <div className="field"><label htmlFor="pi-amount">{t('pi.amount')}</label><input id="pi-amount" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
           )}
+          {form.calculation === 'HOURLY' && (
+            <>
+              <div className="field"><label htmlFor="pi-hours">{t('pi.hoursPerMonth')}</label><input id="pi-hours" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
+              <div className="field"><label htmlFor="pi-premium">{t('pi.premium')}</label><input id="pi-premium" type="number" min="0" max="100" step="0.0001" value={form.rate} onChange={(e) => set({ rate: e.target.value })} /></div>
+              <p className="muted full-line">{t('pi.hourlyHelp')}</p>
+            </>
+          )}
           {percent && (
             <>
               <div className="field"><label htmlFor="pi-rate">{t('pi.rate')}</label><input id="pi-rate" type="number" min="0" max="100" step="0.0001" value={form.rate} onChange={(e) => set({ rate: e.target.value })} /></div>
@@ -346,7 +353,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
           if (!chosen) return;
           const value = assign.value.trim();
           const body = assign.excluded ? { excluded: true }
-            : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? { amount: value || null }
+            : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' || chosen.calculation === 'HOURLY' ? { amount: value || null }
             : { rate: value || null };
           void act(() => setEmployeeItem(token, entityId, employeeId, chosen.id, body), t('pe.itemSaved', { code: chosen.code }))
             .then((ok) => { if (ok) setAssign({ elementId: '', value: '', excluded: false }); });
@@ -360,8 +367,8 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
           </div>
           {chosen && !assign.excluded && (
             <div className="field">
-              <label htmlFor="pe-item-value">{chosen.calculation === 'FIXED' ? t('pe.ownAmount') : chosen.calculation === 'BRACKETS' ? t('pe.ownAllowance') : t('pe.ownRate')}</label>
-              <input id="pe-item-value" type="number" min="0" step={chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? '0.01' : '0.0001'} placeholder={chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? formatAmount(chosen.amount) : String(Number(chosen.rate))}
+              <label htmlFor="pe-item-value">{chosen.calculation === 'FIXED' ? t('pe.ownAmount') : chosen.calculation === 'BRACKETS' ? t('pe.ownAllowance') : chosen.calculation === 'HOURLY' ? t('pe.ownHours') : t('pe.ownRate')}</label>
+              <input id="pe-item-value" type="number" min="0" step={chosen.calculation === 'PERCENT_OF_BASIC' || chosen.calculation === 'PERCENT_OF_GROSS' ? '0.0001' : '0.01'} placeholder={chosen.calculation === 'HOURLY' ? String(Number(chosen.amount)) : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? formatAmount(chosen.amount) : String(Number(chosen.rate))}
                 value={assign.value} onChange={(e) => setAssign({ ...assign, value: e.target.value })} />
             </div>
           )}

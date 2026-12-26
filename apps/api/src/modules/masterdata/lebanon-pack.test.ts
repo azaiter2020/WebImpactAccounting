@@ -44,6 +44,8 @@ describe('the Lebanon pack', () => {
     expect(tax).toMatchObject({ amount: '418.9900', roundUpTo: '0.1100' });
     expect(tax.brackets[0]).toEqual({ upTo: '335.2000', rate: '2' });
     expect(tax.brackets.at(-1)).toEqual({ upTo: null, rate: '25' });
+    // Overtime's amount is hours a month, not LBP.
+    expect(payrollItemsIn('89500').find((i) => i.code === 'LB-OVERTIME')).toMatchObject({ calculation: 'HOURLY', amount: '208', rate: '50' });
   });
 });
 

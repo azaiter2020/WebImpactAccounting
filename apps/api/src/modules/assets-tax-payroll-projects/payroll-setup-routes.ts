@@ -246,9 +246,13 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     if (body.rate !== undefined && body.rate !== null && !['PERCENT_OF_BASIC', 'PERCENT_OF_GROSS'].includes(element.calculation)) {
       return reply.code(400).send(refusal('payroll_element_no_rate', `Pay item ${element.code} is not a percentage`, { code: element.code }));
     }
-    // A fixed item's own amount replaces it; a tax table's own amount is the employee's tax-free allowance (family deductions).
-    if (body.amount !== undefined && body.amount !== null && !['FIXED', 'BRACKETS'].includes(element.calculation)) {
-      return reply.code(400).send(refusal('payroll_element_no_amount', `Pay item ${element.code} is not a fixed amount or a tax table`, { code: element.code }));
+    // A fixed item's own amount replaces it; a tax table's own amount is the employee's tax-free allowance (family deductions);
+    // an hourly item's own amount is the hours a month the employee's basic covers (part-time).
+    if (body.amount !== undefined && body.amount !== null && !['FIXED', 'BRACKETS', 'HOURLY'].includes(element.calculation)) {
+      return reply.code(400).send(refusal('payroll_element_no_amount', `Pay item ${element.code} is not a fixed amount, a tax table or paid by the hour`, { code: element.code }));
+    }
+    if (element.calculation === 'HOURLY' && body.amount !== undefined && body.amount !== null && !Money.isPositive(body.amount)) {
+      return reply.code(400).send(refusal('payroll_element_hourly_hours', 'Give the hours a month the basic salary covers', { code: element.code }));
     }
     await pg.query(
       `INSERT INTO payroll_employee_element (employee_id, element_id, tenant_id, amount, rate, excluded, updated_by)

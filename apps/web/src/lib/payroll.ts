@@ -266,12 +266,13 @@ export function payrollState(r: PayrollReconciliation): 'agrees' | 'explained' |
 
 export const ELEMENT_KINDS = ['EARNING', 'DEDUCTION', 'CONTRIBUTION'] as const;
 export type ElementKind = (typeof ELEMENT_KINDS)[number];
-export const ELEMENT_CALCULATIONS = ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS', 'BRACKETS'] as const;
+/** HOURLY: an earning paid for hours typed on the run (overtime), at the hourly basic plus a premium. */
+export const ELEMENT_CALCULATIONS = ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS', 'BRACKETS', 'HOURLY'] as const;
 export type ElementCalculation = (typeof ELEMENT_CALCULATIONS)[number];
 /** The calculations each kind can use (the API checks the same). */
 export const CALCULATIONS_FOR: Record<ElementKind, readonly ElementCalculation[]> = {
-  EARNING: ['FIXED', 'PERCENT_OF_BASIC'],
-  DEDUCTION: ELEMENT_CALCULATIONS,
+  EARNING: ['FIXED', 'PERCENT_OF_BASIC', 'HOURLY'],
+  DEDUCTION: ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS', 'BRACKETS'],
   CONTRIBUTION: ['FIXED', 'PERCENT_OF_BASIC', 'PERCENT_OF_GROSS'],
 };
 
@@ -296,6 +297,7 @@ export type PayElement = {
  */
 export function elementSummary(e: Pick<PayElement, 'calculation' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'roundUpTo'>, t: Translate): string {
   if (e.calculation === 'FIXED') return t('pi.sum.fixed', { amount: formatAmount(e.amount) });
+  if (e.calculation === 'HOURLY') return t('pi.sum.hourly', { hours: String(Number(e.amount)), percent: String(100 + Number(e.rate)) });
   if (e.calculation === 'BRACKETS') {
     return [
       t('pi.sum.brackets', { count: e.brackets.length }),
@@ -331,7 +333,7 @@ export function elementForm(e: PayElement): ElementForm {
   };
 }
 
-export type ElementProblem = 'code' | 'name' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'bracketOrder' | 'roundUpTo' | 'sortOrder';
+export type ElementProblem = 'code' | 'name' | 'amount' | 'hours' | 'rate' | 'ceiling' | 'brackets' | 'bracketOrder' | 'roundUpTo' | 'sortOrder';
 const PERCENT = (typed: string) => {
   const scaled = parseAmount(typed.trim());
   return scaled !== null && scaled >= BigInt(0) && scaled <= BigInt(100) * BigInt(10000);
@@ -347,6 +349,14 @@ export function elementRequest(form: ElementForm, editing = false): { body: Reco
     const amount = form.amount.trim() === '' ? BigInt(0) : parseAmount(form.amount.trim());
     if (amount === null || amount < BigInt(0)) return { problem: 'amount' };
     body['amount'] = form.amount.trim() === '' ? '0' : typedAmount(form.amount);
+  }
+  // An hourly item: the hours a month the basic covers (above zero) and the premium (0 to 100%).
+  if (form.calculation === 'HOURLY') {
+    const hours = parseAmount(form.amount.trim());
+    if (!form.amount.trim() || hours === null || hours <= BigInt(0)) return { problem: 'hours' };
+    body['amount'] = typedAmount(form.amount);
+    if (form.rate.trim() && !PERCENT(form.rate)) return { problem: 'rate' };
+    body['rate'] = form.rate.trim() || '0';
   }
   if (form.calculation === 'PERCENT_OF_BASIC' || form.calculation === 'PERCENT_OF_GROSS') {
     if (!PERCENT(form.rate) || parseAmount(form.rate.trim()) === BigInt(0)) return { problem: 'rate' };
@@ -401,11 +411,15 @@ export type PayDetail = {
   base: string | null; rate: string | null; amount: string; overridden: boolean;
   /** A table's tax-free allowance, taken off before the brackets. */
   allowance?: string | null;
+  /** An hourly item's hours typed on the run; its base is then the hourly basic and its rate the premium. */
+  hours?: string | null;
 };
 export type RunLine = {
   employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null;
   grossPay: string; employeeDeductions: string; employerContributions: string; netPay: string;
   calculated: boolean; items: PayDetail[]; overrides: Record<string, string>;
+  /** Hours typed for hourly items (overtime), by item id. */
+  hours?: Record<string, string>;
   /** What comes out of the net pay towards the employee's open advances. */
   advanceRecovery?: string; advanceRecoveries?: Array<{ advanceId: string; advanceNumber: string; amount: string }>;
   /** Approved unpaid leave overlapping the run's month. Shown for the officer; pay is not reduced on its own. */
