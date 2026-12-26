@@ -38,21 +38,23 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 
 ## 3. Authorization Verification (ADR-003, Security Model)
 
+Checked against the code on 2026-12-26, as section 2 (not an independent verification).
+
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
-| AUTHZ-01 | Deny by default | `AuthorizationService.authorize()` default false | Unit: default deny | Test coverage | 🟡 Planned |
-| AUTHZ-02 | Tenant scope enforcement | Middleware extracts `tenant_id` from JWT | Negative test: cross-tenant read | RLS test harness | 🟡 Planned |
-| AUTHZ-03 | Legal entity scope enforcement | Middleware extracts `entity_id` from JWT | Negative test: cross-entity read | RLS test harness | 🟡 Planned |
-| AUTHZ-04 | Branch scope enforcement | Permission scope `BRANCH` | Negative test: cross-branch write | RLS test harness | 🟡 Planned |
-| AUTHZ-05 | Department scope enforcement | Permission scope `DEPARTMENT` | Negative test: cross-dept payroll | RLS test harness | 🟡 Planned |
-| AUTHZ-06 | Module scope enforcement | Permission scope `MODULE` | Unit: module permission check | Test coverage | 🟡 Planned |
-| AUTHZ-07 | Record ownership | Permission scope `RECORD_OWNER` | Integration: owner-only access | Test coverage | 🟡 Planned |
-| AUTHZ-08 | Role-based permissions | `role_permission` + `role_assignment` tables | Integration: role matrix | Test coverage | 🟡 Planned |
-| AUTHZ-09 | Separation of Duties | `sod_rule` table + `checkSoDConflicts()` | Unit: conflict detection; Integration: block | Test coverage | 🟡 Planned |
-| AUTHZ-10 | RLS on all tenant tables | Migration 10: RLS policies | Negative test: 100% cross-tenant denied | RLS test harness | 🟡 Planned |
-| AUTHZ-11 | Application role `NOBYPASSRLS` | `impact_erp_app` role | Negative test: direct DB query | RLS test harness | 🟡 Planned |
-| AUTHZ-12 | Maintenance role `BYPASSRLS` | `impact_erp_maintenance` role | Audit: break-glass only | Audit log verification | 🟡 Planned |
-| AUTHZ-13 | Idempotency on mutating ops | `Idempotency-Key` header required | Integration: duplicate returns original | Test coverage | 🟡 Planned |
+| AUTHZ-01 | Deny by default | Each tenant route names the permission it needs (`requirePermission`, `middleware/auth.ts`); a user holds only the permissions of their roles | `audit.test.ts` (every permission a route asks for is defined) | Tests | 🟠 Partly: no test yet that every route asks for one |
+| AUTHZ-02 | Tenant scope enforcement | Tenant id from the signed token sets the row-level security context for each request | `tenant-isolation.test.ts` (cannot read, reverse or use another tenant's records) | Tests | 🟢 Built, tested |
+| AUTHZ-03 | Legal entity scope enforcement | Company in the URL checked against the tenant (`requireEntityContext`); a record of one company refused in another's (`services/company-records.ts`, trigger on `journal_line`) | `cross-company.test.ts` | Tests | 🟢 Built, tested (no per-company roles: T-030) |
+| AUTHZ-04 | Branch scope enforcement | — | — | — | 🔴 Not built (entity-scoped roles T-030 awaits a decision) |
+| AUTHZ-05 | Department scope enforcement | — | — | — | 🔴 Not built (T-030) |
+| AUTHZ-06 | Module scope enforcement | Module switches per tenant: a switched-off module's permissions are refused (`services/modules.ts`) | `platform/modules.test.ts` | Tests | 🟢 Built, tested |
+| AUTHZ-07 | Record ownership | Preparers cannot approve their own work (segregation rules below); no owner-only read scope | `segregation.test.ts` | Tests | 🟠 Partly: no owner-only scope |
+| AUTHZ-08 | Role-based permissions | System and tenant roles with permissions; platform permissions only for platform operators | `role-permissions.test.ts`, `identity.test.ts` | Tests | 🟢 Built, tested |
+| AUTHZ-09 | Separation of Duties | Creator or submitter cannot approve; tenant segregation rules on role combinations, refused in the database (`identity/sod-rules.ts`) | `segregation.test.ts`, `sod-rules.test.ts` | Tests | 🟢 Built, tested |
+| AUTHZ-10 | RLS on all tenant tables | Row-level security policies (migration `20261206100900` and later) | `tenant-isolation.test.ts` | Tests | 🟢 Built, tested |
+| AUTHZ-11 | Application role `NOBYPASSRLS` | Requests run as `impact_api` (no BYPASSRLS, not superuser; `DATABASE_APP_URL`); `impact_erp_app` is NOBYPASSRLS too | `tenant-isolation.test.ts` (direct RLS) | Tests | 🟢 Built, tested |
+| AUTHZ-12 | Maintenance role `BYPASSRLS` | `impact_erp_maintenance` exists with BYPASSRLS | — | — | 🟠 Partly: no break-glass flow or audit of its use (T-031) |
+| AUTHZ-13 | Idempotency on mutating ops | An idempotency key in the body of money-moving and document-creating requests (locked per key; a repeat returns the original); the `Idempotency-Key` header is allowed but not required | Many route tests (repeat returns the same record) | Tests | 🟢 Built, tested (in the body, not a header) |
 
 ---
 
@@ -186,6 +188,7 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 | Verification | Date | Verifier | Result | Evidence |
 |--------------|------|----------|--------|----------|
 | Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built at first; the same day AUTH-02 gained a local guessable-password check and AUTH-11 a new-device email (now 11 built, 1 partly, 2 not built) | Section 2 table |
+| Authorization requirements (section 3) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 8 built and tested, 3 partly built, 2 not built | Section 3 table |
 
 ---
 
