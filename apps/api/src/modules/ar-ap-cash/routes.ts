@@ -5,7 +5,7 @@ import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money } from '@impact-erp/domain';
-import { parseRequest } from '../../utils/request-validation.js';
+import { orEmptyBody, parseRequest } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { arApReadRoutes } from './read-routes.js';
 import { partyStatementRoutes } from './party-statement.js';
@@ -289,7 +289,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   }
 
   async function createInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
-    const body = parseRequest(kind === 'ar' ? ArInvoiceSchema : ApInvoiceSchema, request.body) as InvoiceDraft & { idempotencyKey: string };
+    // Checked against Ar/ApInvoiceSchema by the route.
+    const body = request.body as InvoiceDraft & { idempotencyKey: string };
     return refusing(reply, async () => {
       const invoice = await createInvoiceDraft(fastify, kind,
         { tenantId: request.tenantContext!.tenantId, entityId: paramsOf(request).entityId, userId: request.tenantContext!.userId }, body);
@@ -303,7 +304,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
    */
   async function editInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     parseRequest(InvoiceParams, request.params);
-    const body = parseRequest(kind === 'ar' ? EditArInvoiceSchema : EditApInvoiceSchema, request.body) as InvoiceDraft;
+    // Checked against EditAr/EditApInvoiceSchema by the route.
+    const body = request.body as InvoiceDraft;
     return refusing(reply, async () => {
       await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, paramsOf(request).entityId, body, paramsOf(request).id);
       const rate = await documentRate(fastify, paramsOf(request).entityId, body.currency, body.invoiceDate, body, false);
@@ -350,7 +352,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   async function postInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-    const given = parseRequest(PostInvoiceSchema, request.body ?? {});
+    // Checked against PostInvoiceSchema by the route (a missing body is {}).
+    const given = request.body as z.output<typeof PostInvoiceSchema>;
     const invoiceResult = await fastify.pg.query(
       kind === 'ar'
         ? `SELECT i.*, i.exchange_rate::text AS rate_text, i.updated_at::text AS version, c.account_id AS party_account_id
@@ -475,13 +478,13 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ar-invoices',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
+    { schema: { body: ArInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => createInvoice('ar', request, reply)
   );
 
   fastify.put(
     '/entities/:entityId/ar-invoices/:id',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
+    { schema: { body: EditArInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => editInvoice('ar', request, reply)
   );
 
@@ -493,19 +496,19 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ar-invoices/:id/post',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.approve')] },
+    { schema: { body: orEmptyBody(PostInvoiceSchema) }, preHandler: [requireEntityContext, requirePermission('ar.invoice.approve')] },
     async (request, reply) => postInvoice('ar', request, reply)
   );
 
   fastify.post(
     '/entities/:entityId/ap-invoices',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
+    { schema: { body: ApInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => createInvoice('ap', request, reply)
   );
 
   fastify.put(
     '/entities/:entityId/ap-invoices/:id',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
+    { schema: { body: EditApInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => editInvoice('ap', request, reply)
   );
 
@@ -517,7 +520,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ap-invoices/:id/post',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.approve')] },
+    { schema: { body: orEmptyBody(PostInvoiceSchema) }, preHandler: [requireEntityContext, requirePermission('ap.invoice.approve')] },
     async (request, reply) => postInvoice('ap', request, reply)
   );
 
@@ -530,7 +533,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   async function settleDocument(kind: 'receipt' | 'payment', request: FastifyRequest, reply: FastifyReply) {
     const ar = kind === 'receipt';
-    const body = parseRequest(ar ? ReceiptSchema : PaymentSchema, request.body) as z.infer<typeof ReceiptSchema> & z.infer<typeof PaymentSchema>;
+    // Checked against ReceiptSchema / PaymentSchema by the route.
+    const body = request.body as z.infer<typeof ReceiptSchema> & z.infer<typeof PaymentSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
     if (body.cheque && body.paymentMethod !== 'CHEQUE') {
       return reply.code(400).send(refusal('cheque_needs_method', 'Cheque details go only with the cheque payment method', { method: body.paymentMethod }));
@@ -558,13 +562,13 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ar-receipts',
-    { preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
+    { schema: { body: ReceiptSchema }, preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
     async (request, reply) => settleDocument('receipt', request, reply)
   );
 
   fastify.post(
     '/entities/:entityId/ap-payments',
-    { preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
+    { schema: { body: PaymentSchema }, preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
     async (request, reply) => settleDocument('payment', request, reply)
   );
 

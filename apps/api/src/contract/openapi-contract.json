@@ -1219,7 +1219,31 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "apAccountId",
+   "currency",
+   "dueDate",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "idempotencyKey",
+   "invoiceDate",
+   "invoiceNumber",
+   "lines",
+   "lines[].accountId",
+   "lines[].description?",
+   "lines[].discountAmount?",
+   "lines[].goodsReceiptId?",
+   "lines[].itemId?",
+   "lines[].projectId?",
+   "lines[].quantity?",
+   "lines[].salesOrderLineId?",
+   "lines[].taxAmount?",
+   "lines[].taxCodeId?",
+   "lines[].unitPrice",
+   "supplierId",
+   "supplierReference?",
+   "taxAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -1239,7 +1263,30 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "apAccountId",
+   "currency",
+   "dueDate",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "invoiceDate",
+   "invoiceNumber",
+   "lines",
+   "lines[].accountId",
+   "lines[].description?",
+   "lines[].discountAmount?",
+   "lines[].goodsReceiptId?",
+   "lines[].itemId?",
+   "lines[].projectId?",
+   "lines[].quantity?",
+   "lines[].salesOrderLineId?",
+   "lines[].taxAmount?",
+   "lines[].taxCodeId?",
+   "lines[].unitPrice",
+   "supplierId",
+   "supplierReference?",
+   "taxAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -1259,7 +1306,11 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "exchangeRate?",
+   "exchangeRateId?",
+   "overrideCreditLimit?"
+  ],
   "responses": {
    "200": []
   }
@@ -1987,7 +2038,26 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "allocations?",
+   "allocations[].amount?",
+   "allocations[].invoiceId?",
+   "amount",
+   "cashAccountId",
+   "cheque.bank?",
+   "cheque.dueDate?",
+   "cheque.number?",
+   "cheque?",
+   "currency",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "idempotencyKey",
+   "paymentDate",
+   "paymentMethod",
+   "paymentNumber?",
+   "reference?",
+   "supplierId"
+  ],
   "responses": {
    "200": []
   }
@@ -2192,7 +2262,30 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "arAccountId",
+   "currency",
+   "customerId",
+   "dueDate",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "idempotencyKey",
+   "invoiceDate",
+   "invoiceNumber?",
+   "lines",
+   "lines[].accountId",
+   "lines[].description?",
+   "lines[].discountAmount?",
+   "lines[].goodsReceiptId?",
+   "lines[].itemId?",
+   "lines[].projectId?",
+   "lines[].quantity?",
+   "lines[].salesOrderLineId?",
+   "lines[].taxAmount?",
+   "lines[].taxCodeId?",
+   "lines[].unitPrice",
+   "taxAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -2212,7 +2305,29 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "arAccountId",
+   "currency",
+   "customerId",
+   "dueDate",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "invoiceDate",
+   "invoiceNumber?",
+   "lines",
+   "lines[].accountId",
+   "lines[].description?",
+   "lines[].discountAmount?",
+   "lines[].goodsReceiptId?",
+   "lines[].itemId?",
+   "lines[].projectId?",
+   "lines[].quantity?",
+   "lines[].salesOrderLineId?",
+   "lines[].taxAmount?",
+   "lines[].taxCodeId?",
+   "lines[].unitPrice",
+   "taxAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -2261,7 +2376,11 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "exchangeRate?",
+   "exchangeRateId?",
+   "overrideCreditLimit?"
+  ],
   "responses": {
    "200": []
   }
@@ -2306,7 +2425,26 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "allocations?",
+   "allocations[].amount?",
+   "allocations[].invoiceId?",
+   "amount",
+   "cashAccountId",
+   "cheque.bank?",
+   "cheque.dueDate?",
+   "cheque.number?",
+   "cheque?",
+   "currency",
+   "customerId",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "idempotencyKey",
+   "paymentMethod",
+   "receiptDate",
+   "receiptNumber?",
+   "reference?"
+  ],
   "responses": {
    "200": []
   }
