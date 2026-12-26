@@ -61,7 +61,10 @@ jobs:
         run: npm run test:boundaries
       # The scripts' own tests (dev user, support bundle redaction); Node built-ins only.
       - name: Test the scripts
-        run: node --test scripts/support-bundle.test.mjs
+        run: node --test scripts/support-bundle.test.mjs scripts/check-licenses.test.mjs
+      # Every package in package-lock.json has an allowed or reviewed licence; reads the lockfile only.
+      - name: Check dependency licences
+        run: npm run test:licenses
 
   integration-tests:
     name: Integration, RLS & Audit Tests

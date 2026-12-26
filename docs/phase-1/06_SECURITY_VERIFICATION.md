@@ -145,7 +145,7 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 | Dependency | npm audit + OWASP DepCheck | Every PR | Critical/High | CI log | 🟢 `npm audit --audit-level=high` fails the build on every PR and push to main/develop (no OWASP DepCheck) |
 | Container | Trivy / Grype | Every build | Critical/High | CI log | 🟠 Trivy scans the file system (not the built images) for critical/high findings and uploads them to code scanning; it does not fail the build |
 | Secrets | TruffleHog / GitLeaks | Every commit | Any detected | CI log | 🟢 TruffleHog scans the pushed commit range and fails on verified or unknown secrets |
-| License | FOSSA / ClearlyDefined | Every PR | Non-compliant | CI log | 🔴 Not built |
+| License | `scripts/check-licenses.mjs` (2026-12-26; reads package-lock.json, no outside service) | Every PR (CI "Architecture Boundaries" job, `npm run test:licenses`) | A licence not on the allowed list (permissive licences) and not a reviewed exception: GPL, AGPL, SSPL, LGPL, missing or unknown | CI log | 🟢 730 packages pass; reviewed exceptions: sharp's libvips (LGPL-3.0, shared library, unmodified) and two dev tools whose LICENSE file is MIT. Tested in `check-licenses.test.mjs`. Licences are as the packages declare them; not checked against their source |
 
 ### 7.2 Penetration Testing Scope
 
