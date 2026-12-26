@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
-import { LEBANON_ANNUAL_LEAVE, LEBANON_END_OF_SERVICE, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_PAYROLL_ITEMS, LEBANON_SICK_LEAVE, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
+import { LEBANON_ANNUAL_LEAVE, LEBANON_END_OF_SERVICE, LEBANON_MATERNITY, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_PAYROLL_ITEMS, LEBANON_SICK_LEAVE, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
 
 describe('the Lebanon pack', () => {
   it('holds items the payroll accepts, each with a source that says it is not reviewed', () => {
@@ -140,6 +140,7 @@ describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', 
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.notice).toEqual(LEBANON_NOTICE);
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.sickLeave).toEqual(LEBANON_SICK_LEAVE);
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.endOfService).toEqual(LEBANON_END_OF_SERVICE);
+    expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.maternity).toEqual(LEBANON_MATERNITY);
   });
 
   it('sets the minimum wage once, converted at the LBP rate the company types, for those who set payroll accounts', async () => {

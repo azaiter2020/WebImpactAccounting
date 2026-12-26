@@ -166,6 +166,9 @@ export const LEBANON_END_OF_SERVICE = {
   ],
 } as const;
 
+/** Maternity leave: 10 weeks (70 days) on full pay, paid by the employer (Labour Code Art. 28, Law 267 of 2014). Guidance only. */
+export const LEBANON_MATERNITY = { weeks: 10, days: 70, fullPay: true, reference: 'Labour Code Art. 28 (Law 267 of 2014)' } as const;
+
 /** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
 export function fromLbp(amount: string, lbpPerUnit: string | null): string {
   if (lbpPerUnit === null) return amount;

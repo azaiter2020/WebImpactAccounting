@@ -12,7 +12,7 @@ import {
 import type { Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { leavePrintHref } from '../lib/leave-print';
-import { LebanonLeavePanel, LebanonSickLeaveNote } from './LebanonPackPanel';
+import { LebanonLeavePanel, LebanonMaternityNote, LebanonSickLeaveNote } from './LebanonPackPanel';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -155,6 +155,7 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
             const b = byEmployee.get(form.f.employeeId);
             return b && b.annualLeft !== null ? <p className="muted full-line">{t('leave.leftNow', { days: dayCount(b.annualLeft) })}</p> : null;
           })()}
+          {form.f.leaveType === 'MATERNITY' && <LebanonMaternityNote token={token} entityId={entityId} />}
           {form.f.leaveType === 'SICK' && (() => {
             const e = active.find((x) => x.id === form.f.employeeId);
             const b = byEmployee.get(form.f.employeeId);
@@ -186,7 +187,7 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
           <table>
             <thead><tr><th>{t('leave.employee')}</th><th className="number">{t('leave.entitlement')}</th><th className="number">{t('leave.taken')}</th>
               <th className="number">{t('leave.waiting')}</th><th className="number">{t('leave.left')}</th><th className="number">{t('leave.type.SICK')}</th>
-              <th className="number">{t('leave.type.UNPAID')}</th><th className="number">{t('leave.type.OTHER')}</th></tr></thead>
+              <th className="number">{t('leave.type.UNPAID')}</th><th className="number">{t('leave.type.MATERNITY')}</th><th className="number">{t('leave.type.OTHER')}</th></tr></thead>
             <tbody>
               {balances.map((b) => (
                 <tr key={b.employee.id}>
@@ -205,6 +206,7 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
                   <td className="number">{b.annualLeft === null ? '—' : <span className={Number(b.annualLeft) < 0 ? 'warning-text' : undefined}>{dayCount(b.annualLeft)}</span>}</td>
                   <td className="number">{dayCount(b.sick)}</td>
                   <td className="number">{dayCount(b.unpaid)}</td>
+                  <td className="number">{dayCount(b.maternity ?? '0')}</td>
                   <td className="number">{dayCount(b.other)}</td>
                 </tr>
               ))}

@@ -9,7 +9,7 @@ import { isoDate } from '../../utils/request-validation.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
 import { readPayrollSettings, savePayrollSettings } from '../assets-tax-payroll-projects/payroll-settings.js';
 import {
-  LEBANON_ANNUAL_LEAVE, LEBANON_END_OF_SERVICE, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_SICK_LEAVE, LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote,
+  LEBANON_ANNUAL_LEAVE, LEBANON_END_OF_SERVICE, LEBANON_MATERNITY, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_SICK_LEAVE, LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote,
 } from './lebanon-pack.js';
 
 /**
@@ -77,6 +77,7 @@ export async function lebanonPackRoutes(fastify: FastifyInstance) {
       notice: LEBANON_NOTICE,
       sickLeave: LEBANON_SICK_LEAVE,
       endOfService: LEBANON_END_OF_SERVICE,
+      maternity: LEBANON_MATERNITY,
       minimumWage: { ...LEBANON_MINIMUM_WAGE, present: (await readPayrollSettings(fastify.pg as never, entityId)).minimumMonthlyWage !== null },
     };
   });

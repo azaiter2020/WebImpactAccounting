@@ -14,7 +14,7 @@ const headers = (token: string | null, json = false): Record<string, string> => 
   ...(json ? { 'Content-Type': 'application/json' } : {}),
 });
 
-export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'UNPAID', 'OTHER'] as const;
+export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'UNPAID', 'MATERNITY', 'OTHER'] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 export type LeaveStatus = 'DRAFT' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
@@ -27,6 +27,8 @@ export type Leave = {
 export type LeaveBalance = {
   employee: Person; active: boolean; entitlement: string | null; annualTaken: string; annualWaiting: string; annualLeft: string | null;
   sick: string; unpaid: string; other: string;
+  /** Older APIs leave it out. */
+  maternity?: string;
 };
 
 export type LeaveForm = { employeeId: string; leaveType: LeaveType; startDate: string; endDate: string; days: string; note: string };
@@ -88,7 +90,7 @@ export const dayCount = (v: string | number) => String(Math.round(Number(v) * 10
 /** Typed text a spreadsheet would run as a formula starts with an apostrophe instead. */
 const text = (v: string | null | undefined) => (v && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v ?? '');
 
-export const BALANCE_CSV_COLUMNS = ['number', 'name', 'entitlement', 'taken', 'waiting', 'left', 'sick', 'unpaid', 'other'] as const;
+export const BALANCE_CSV_COLUMNS = ['number', 'name', 'entitlement', 'taken', 'waiting', 'left', 'sick', 'unpaid', 'maternity', 'other'] as const;
 export const REQUEST_CSV_COLUMNS = ['number', 'name', 'type', 'from', 'to', 'days', 'status', 'recordedBy', 'decidedBy', 'note'] as const;
 
 /** The year's balances as CSV; days as plain numbers, an entitlement not set left empty. */
@@ -99,7 +101,7 @@ export function leaveBalancesCsv(
     BALANCE_CSV_COLUMNS.map(heading),
     ...balances.map((b) => [
       text(b.employee.number), text(name(b.employee)), b.entitlement === null ? '' : dayCount(b.entitlement), dayCount(b.annualTaken),
-      dayCount(b.annualWaiting), b.annualLeft === null ? '' : dayCount(b.annualLeft), dayCount(b.sick), dayCount(b.unpaid), dayCount(b.other),
+      dayCount(b.annualWaiting), b.annualLeft === null ? '' : dayCount(b.annualLeft), dayCount(b.sick), dayCount(b.unpaid), dayCount(b.maternity ?? '0'), dayCount(b.other),
     ]),
   ]);
 }

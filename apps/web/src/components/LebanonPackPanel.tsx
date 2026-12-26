@@ -247,3 +247,20 @@ export function LebanonIndemnityNote({ token, entityId, startDate, endDate, mont
     </p>
   );
 }
+
+/** The Lebanese maternity leave, as guidance when it is recorded: only for a company using the Lebanese payroll items. */
+export function LebanonMaternityNote({ token, entityId }: { token: string | null; entityId: string }) {
+  const { t } = useLocale();
+  const [pack, setPack] = useState<LebanonPack | null>(null);
+  useEffect(() => {
+    let live = true;
+    getLebanonPack(token, entityId).then((p) => { if (live) setPack(p); }, () => undefined);
+    return () => { live = false; };
+  }, [token, entityId]);
+  if (!pack?.maternity || !pack.payrollItems.some((i) => i.present)) return null;
+  return (
+    <p className="note full-line" role="note">
+      {t('lp.maternity.text', { weeks: String(pack.maternity.weeks), days: String(pack.maternity.days) })} <span className="muted">({pack.maternity.reference}; {t('lp.notReviewed')})</span>
+    </p>
+  );
+}

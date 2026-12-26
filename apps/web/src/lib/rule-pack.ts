@@ -22,6 +22,8 @@ export type LebanonPack = {
   sickLeave?: SickLeaveRule;
   /** End-of-service indemnity. Older APIs leave it out. */
   endOfService?: EndOfServiceRule;
+  /** Maternity leave length. Older APIs leave it out. */
+  maternity?: { weeks: number; days: number; fullPay: boolean; reference: string };
 };
 export type SickLeaveRule = {
   reference: string;

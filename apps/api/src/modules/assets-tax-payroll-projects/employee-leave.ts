@@ -16,7 +16,7 @@ import { Refusal } from '../ar-ap-cash/document-posting.js';
 
 export const LEAVE_MANAGE = 'payroll.leave.manage';
 export const LEAVE_APPROVE = 'payroll.leave.approve';
-export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'UNPAID', 'OTHER'] as const;
+export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'UNPAID', 'MATERNITY', 'OTHER'] as const;
 /** Requests that still count: waiting for a decision, or approved. */
 const LIVE = `('DRAFT', 'APPROVED')`;
 
@@ -24,7 +24,7 @@ type Row = Partial<Record<
   'id' | 'employee_id' | 'employee_number' | 'first_name' | 'last_name' | 'name_ar' | 'employment_status' | 'leave_type' | 'start_date' | 'end_date'
   | 'days' | 'note' | 'status' | 'created_by' | 'last_edited_by' | 'created_by_name' | 'created_at' | 'last_edited_by_name' | 'last_edited_at'
   | 'decided_by_name' | 'decided_at' | 'decision_note' | 'annual_leave_days' | 'contract_start_date' | 'contract_end_date'
-  | 'annual_approved' | 'annual_waiting' | 'sick' | 'unpaid' | 'other', unknown>>;
+  | 'annual_approved' | 'annual_waiting' | 'sick' | 'unpaid' | 'maternity' | 'other', unknown>>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
 const dateSchema = isoDate;
@@ -157,6 +157,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
               COALESCE(SUM(l.days) FILTER (WHERE l.leave_type = 'ANNUAL' AND l.status = 'DRAFT'), 0)::text AS annual_waiting,
               COALESCE(SUM(l.days) FILTER (WHERE l.leave_type = 'SICK' AND l.status = 'APPROVED'), 0)::text AS sick,
               COALESCE(SUM(l.days) FILTER (WHERE l.leave_type = 'UNPAID' AND l.status = 'APPROVED'), 0)::text AS unpaid,
+              COALESCE(SUM(l.days) FILTER (WHERE l.leave_type = 'MATERNITY' AND l.status = 'APPROVED'), 0)::text AS maternity,
               COALESCE(SUM(l.days) FILTER (WHERE l.leave_type = 'OTHER' AND l.status = 'APPROVED'), 0)::text AS other
        FROM payroll_employee e
        LEFT JOIN employee_leave l ON l.employee_id = e.id AND extract(year FROM l.start_date) = $2::int
@@ -174,7 +175,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
           active: r.employment_status === 'ACTIVE',
           entitlement, annualTaken: taken, annualWaiting: String(r.annual_waiting),
           annualLeft: entitlement === null ? null : (Math.round((Number(entitlement) - Number(taken)) * 100) / 100).toFixed(2),
-          sick: String(r.sick), unpaid: String(r.unpaid), other: String(r.other),
+          sick: String(r.sick), unpaid: String(r.unpaid), maternity: String(r.maternity), other: String(r.other),
         };
       }),
     };

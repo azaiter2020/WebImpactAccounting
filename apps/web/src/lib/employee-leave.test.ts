@@ -49,13 +49,13 @@ describe('leave as CSV', () => {
   const E = { id: 'e1', number: 'E-1', name: 'Rana Haddad', nameAr: null };
   it('writes balances with days as numbers and an entitlement not set left empty', () => {
     const csv = leaveBalancesCsv([
-      { employee: E, active: true, entitlement: '15.00', annualTaken: '4.50', annualWaiting: '0', annualLeft: '10.50', sick: '2.00', unpaid: '0', other: '0' },
+      { employee: E, active: true, entitlement: '15.00', annualTaken: '4.50', annualWaiting: '0', annualLeft: '10.50', sick: '2.00', unpaid: '0', maternity: '0', other: '0' },
       { employee: { ...E, id: 'e2', number: 'E-2', name: 'Sami, Jr' }, active: false, entitlement: null, annualTaken: '0', annualWaiting: '0', annualLeft: null, sick: '0', unpaid: '1.00', other: '0' },
     ], (c) => c, (p) => p.name);
     expect(csv.split('\r\n')).toEqual([
-      'number,name,entitlement,taken,waiting,left,sick,unpaid,other',
-      'E-1,Rana Haddad,15,4.5,0,10.5,2,0,0',
-      'E-2,"Sami, Jr",,0,0,,0,1,0',
+      'number,name,entitlement,taken,waiting,left,sick,unpaid,maternity,other',
+      'E-1,Rana Haddad,15,4.5,0,10.5,2,0,0,0',
+      'E-2,"Sami, Jr",,0,0,,0,1,0,0',
     ]);
   });
   it('writes requests with words for type and status, and guards typed text a spreadsheet would run', () => {

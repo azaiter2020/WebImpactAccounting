@@ -99,9 +99,13 @@ describe.skipIf(!integrationEnabled)('employee leave', () => {
     await decide(sick.id, 'approve');
     const refused = (await record({ leaveType: 'UNPAID', startDate: '2026-09-01', endDate: '2026-09-03', days: '3' })).body;
     expect((await decide(refused.id, 'reject')).body.status).toBe('REJECTED');
+    // Maternity is its own type, counted apart.
+    const maternity = (await record({ leaveType: 'MATERNITY', startDate: '2026-10-01', endDate: '2026-12-09', days: '70' })).body;
+    expect(maternity.leaveType).toBe('MATERNITY');
+    await decide(maternity.id, 'approve');
     const rows = await balances();
     // April's request is still waiting; July's is approved.
-    expect(rows.find((b) => b.employee.number === 'E-1')).toMatchObject({ entitlement: '15.00', annualTaken: '4.00', annualWaiting: '5.00', annualLeft: '11.00', sick: '2.00', unpaid: '0' });
+    expect(rows.find((b) => b.employee.number === 'E-1')).toMatchObject({ entitlement: '15.00', annualTaken: '4.00', annualWaiting: '5.00', annualLeft: '11.00', sick: '2.00', unpaid: '0', maternity: '70.00', other: '0' });
     expect(rows.find((b) => b.employee.number === 'E-2')).toMatchObject({ entitlement: null, annualLeft: null });
     // Sami's contract ended in 2026: not listed for 2027.
     expect((await balances(2027)).map((b) => b.employee.number)).toEqual(['E-1']);
@@ -109,7 +113,7 @@ describe.skipIf(!integrationEnabled)('employee leave', () => {
     expect((await decide(leave.id, 'cancel', officer)).body.status).toBe('CANCELLED');
     expect((await balances()).find((b) => b.employee.number === 'E-1')).toMatchObject({ annualTaken: '0', annualLeft: '15.00' });
     const listed = (await call(app, 'GET', path(`?year=2026&employeeId=${rana}`), { token: chief })).body.leave;
-    expect(listed.map((l: { status: string }) => l.status)).toEqual(['REJECTED', 'APPROVED', 'CANCELLED', 'CANCELLED', 'DRAFT']);
+    expect(listed.map((l: { status: string }) => l.status)).toEqual(['APPROVED', 'REJECTED', 'APPROVED', 'CANCELLED', 'CANCELLED', 'DRAFT']);
   });
 
   it('shows in the clearance: requests waiting, and annual leave left in the year the contract ends', async () => {
