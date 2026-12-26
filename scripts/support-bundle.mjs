@@ -18,6 +18,10 @@
  *   database.json  server version, size, connections, the migration log, and how
  *                  many tables have row-level security; never a business row
  *   health.json    the API's /health, /health/ready and /health/startup answers
+ *   network.json   the network interfaces (no hardware addresses), whether a proxy
+ *                  is set (its host only), and for each service the settings name
+ *                  (database, redis, S3, SMTP, the API) its DNS answer and whether
+ *                  a TCP connection opens; nothing else is contacted
  *   logs/          the last lines of each --log file
  *
  * Every text is redacted before it is written (passwords, tokens, keys, cookies,
@@ -29,7 +33,9 @@
  * It prints file names and counts only, never a collected value.
  */
 import { execFileSync } from 'node:child_process';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -265,6 +271,74 @@ async function healthInfo(apiUrl) {
 }
 
 /** Every file under dir, relative to it. */
+/** Default ports by URL scheme, for settings that leave the port out. */
+const DEFAULT_PORTS = { 'postgres:': 5432, 'postgresql:': 5432, 'redis:': 6379, 'rediss:': 6379, 'http:': 80, 'https:': 443 };
+
+/**
+ * The services the settings point at: one entry per host and port, naming the
+ * settings that use it. Only these are contacted by the network check.
+ */
+export function serviceTargets(env, apiUrl) {
+  const found = new Map();
+  const add = (setting, host, port) => {
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return;
+    const key = `${host}:${port}`;
+    const entry = found.get(key) ?? { host, port, settings: [] };
+    entry.settings.push(setting);
+    found.set(key, entry);
+  };
+  const fromUrl = (setting, value) => {
+    try {
+      const u = new URL(value);
+      add(setting, u.hostname.replace(/^\[|\]$/g, ''), u.port ? Number(u.port) : DEFAULT_PORTS[u.protocol]);
+    } catch { /* not a URL: nothing to check */ }
+  };
+  for (const name of Object.keys(env).sort()) {
+    if (URL_SETTINGS.test(name) || name === 'S3_ENDPOINT') fromUrl(name, env[name]);
+  }
+  if (env.SMTP_HOST) add('SMTP_HOST', env.SMTP_HOST, Number(env.SMTP_PORT || 587));
+  if (apiUrl) fromUrl('--api-url', apiUrl);
+  return [...found.values()];
+}
+
+/** Whether a TCP connection to host:port opens within the time allowed. */
+export function tcpCheck(host, port, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const socket = net.connect({ host, port });
+    const done = (result) => {
+      socket.destroy();
+      resolve({ ...result, ms: Date.now() - started });
+    };
+    socket.setTimeout(timeoutMs, () => done({ open: false, error: 'TIMEOUT' }));
+    socket.once('connect', () => done({ open: true }));
+    socket.once('error', (error) => done({ open: false, error: error.code ?? 'ERROR' }));
+  });
+}
+
+/** The network as the services see it, contacting only the hosts the settings name. */
+export async function networkInfo(env, apiUrl, timeoutMs = 5000) {
+  const interfaces = {};
+  for (const [name, addresses] of Object.entries(os.networkInterfaces())) {
+    interfaces[name] = (addresses ?? []).map((a) => ({ family: a.family, cidr: a.cidr, internal: a.internal }));
+  }
+  const proxies = {};
+  for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']) {
+    if (env[name] !== undefined) proxies[name] = /no_proxy/i.test(name) ? env[name] : urlSummary(env[name]);
+  }
+  const services = [];
+  for (const target of serviceTargets(env, apiUrl)) {
+    let resolved;
+    try {
+      resolved = (await dns.lookup(target.host, { all: true })).map((a) => a.address);
+    } catch (error) {
+      resolved = { error: error.code ?? 'ERROR' };
+    }
+    services.push({ ...target, resolved, tcp: Array.isArray(resolved) ? await tcpCheck(target.host, target.port, timeoutMs) : null });
+  }
+  return { interfaces, proxies, services };
+}
+
 function filesUnder(dir) {
   return fs.readdirSync(dir, { withFileTypes: true, recursive: true })
     .filter((e) => e.isFile())
@@ -299,6 +373,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   write('docker.txt', dockerInfo(options.containers, options.lines));
   write('database.json', await databaseInfo(env.DATABASE_URL));
   write('health.json', await healthInfo(options.apiUrl));
+  write('network.json', await networkInfo(env, options.apiUrl));
   for (const file of options.logs) {
     const name = path.join('logs', `${path.basename(file).replace(/[^A-Za-z0-9_.-]/g, '_')}.txt`);
     try {
