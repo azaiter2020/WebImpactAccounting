@@ -30,6 +30,8 @@ import { requireTenantContext } from './middleware/tenant-context.js';
 import { databaseRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError, validationIssue } from './utils/request-validation.js';
+import { rateLimitKey, trustProxySetting } from './utils/rate-limit-key.js';
+import { tokenKeys } from './utils/jwt-keys.js';
 import {
   BUSINESS_COUNTS_SQL, REPLICATION_SQL, RequestMetrics, businessFamilies, cachedReader, parseRedisInfo, poolFamilies, queueFamilies, redisFamilies,
   renderFamilies, replicationFamilies, routeLabel, scrapeAllowed, withTimeout,
@@ -54,6 +56,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // Client-supplied ids are ignored.
     genReqId: () => randomUUID(),
     requestIdHeader: false,
+    // Off unless TRUST_PROXY names the proxies in front (utils/rate-limit-key.ts).
+    trustProxy: trustProxySetting(env.TRUST_PROXY),
     ajv: {
       customOptions: {
         strict: false,
@@ -97,6 +101,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await fastify.register(rateLimit, {
     max: env.RATE_LIMIT_MAX,
     timeWindow: env.RATE_LIMIT_WINDOW_MS,
+    // Per signed-in user; by address only without a valid access token.
+    keyGenerator: (request) => rateLimitKey(request, tokenKeys(env), { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }),
   });
 
   // Request validation with Zod
