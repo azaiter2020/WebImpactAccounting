@@ -80,6 +80,24 @@ Checked against the code on 2026-12-26, as section 2 (not an independent verific
 - Runs in CI on every PR
 - Must pass 100% for merge
 
+### 4.3 Where the code stands (checked 2026-12-26)
+
+The planned harness file was not written; the same checks live in the API's integration tests, which run in CI on every pull request. Checked by Claude Code (automated reading, not an independent verifier).
+
+| Test ID | What the code does | Test | Status |
+|---------|--------------------|------|--------|
+| RLS-T01 | Every request runs as the database role `impact_api` (no superuser, no RLS bypass) with the signed-in tenant set; policies filter on that setting | `accounting/tenant-isolation.test.ts` (tenant A cannot read, reverse or use tenant B's records); `src/integration.test.ts`; `attachments.test.ts` | 🟢 Built, tested |
+| RLS-T02 | Roles are tenant-wide: a user sees every company of the tenant. Company-scoped roles are part of T-030 and await a decision | — | 🔴 Not built |
+| RLS-T03 | As RLS-T02. Writes naming another company's account or record on a journal line are refused (JLC01) | `accounting/cross-company.test.ts` | 🟠 Partly |
+| RLS-T04 | Platform operators hold platform permissions only, and no tenant data | `identity/role-permissions.test.ts` ("gives platform operators platform access but no tenant data") | 🟢 Built, tested |
+| RLS-T05 | A new user joins the signed-in tenant: the tenant comes from the token, not the request. A tenant admin cannot grant `platform_operator` | `identity/identity.test.ts` ("cannot read users outside the tenant", "a tenant admin cannot grant platform_operator") | 🟢 Built, tested |
+| RLS-T06 | With no tenant set the API role sees no tenant rows (fail closed) | `tenant-isolation.test.ts` ("sees no tenant rows without a tenant") | 🟢 Built, tested |
+| RLS-T07 | Values are passed to SQL as parameters, and RLS filters on the session's tenant setting, so a widened WHERE clause still returns only the tenant's rows | `tenant-isolation.test.ts` ("cannot update another tenant's rows or move rows into another tenant") | 🟠 No dedicated injection test |
+| RLS-T08 | Branch scopes are part of T-030 and await a decision | — | 🔴 Not built |
+| RLS-T09 | Department scopes are part of T-030 and await a decision | — | 🔴 Not built |
+| RLS-T10 | As RLS-T06 | `tenant-isolation.test.ts` | 🟢 Built, tested |
+| Coverage | Every table has row-level security with at least one policy, except 8 listed with reasons (shared reference lists, the migration log, and sign-in tables the API role cannot write). The test fails when a new table is added without RLS | `tenant-isolation.test.ts` ("has row-level security, with a policy, on every table but the listed ones", "limits the API role on …") | 🟢 Built, tested (149 tables with RLS on 2026-12-26) |
+
 ---
 
 ## 5. Data Protection & Encryption Verification
@@ -123,11 +141,11 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 
 | Scan | Tool | Frequency | Fail Threshold | Evidence | Status |
 |------|------|-----------|----------------|----------|--------|
-| SAST | Semgrep / CodeQL | Every PR | Any high/critical | CI log | 🟡 Planned |
-| Dependency | npm audit + OWASP DepCheck | Every PR | Critical/High | CI log | 🟡 Planned |
-| Container | Trivy / Grype | Every build | Critical/High | CI log | 🟡 Planned |
-| Secrets | TruffleHog / GitLeaks | Every commit | Any detected | CI log | 🟡 Planned |
-| License | FOSSA / ClearlyDefined | Every PR | Non-compliant | CI log | 🟡 Planned |
+| SAST | Semgrep / CodeQL | Every PR | Any high/critical | CI log | 🔴 Not built (ESLint and TypeScript strict run on every PR, but no security analyser) |
+| Dependency | npm audit + OWASP DepCheck | Every PR | Critical/High | CI log | 🟢 `npm audit --audit-level=high` fails the build on every PR and push to main/develop (no OWASP DepCheck) |
+| Container | Trivy / Grype | Every build | Critical/High | CI log | 🟠 Trivy scans the file system (not the built images) for critical/high findings and uploads them to code scanning; it does not fail the build |
+| Secrets | TruffleHog / GitLeaks | Every commit | Any detected | CI log | 🟢 TruffleHog scans the pushed commit range and fails on verified or unknown secrets |
+| License | FOSSA / ClearlyDefined | Every PR | Non-compliant | CI log | 🔴 Not built |
 
 ### 7.2 Penetration Testing Scope
 
@@ -194,6 +212,7 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 | Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built at first; the same day AUTH-02 gained a local guessable-password check and AUTH-11 a new-device email (now 11 built, 1 partly, 2 not built) | Section 2 table |
 | Authorization requirements (section 3) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 8 built and tested, 3 partly built, 2 not built at first; the same day AUTHZ-01 gained the route-guard test (now 9 built, 2 partly, 2 not built) | Section 3 table |
 | Data protection (section 5) and audit log (section 6) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | Encryption: 5 deployment settings, 2 partly, 2 not built. Audit: 7 built and tested, 1 not built (retention) | Sections 5 and 6 |
+| RLS tests (section 4) and CI security scans (section 7.1) compared with the code and the CI workflow | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | RLS: 6 built and tested, 2 partly, 3 not built (scopes await T-030); a new test checks RLS on every table. Scans: 2 built, 1 partly, 2 not built | Sections 4.3 and 7.1 |
 
 ---
 
