@@ -191,9 +191,9 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
-    { preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    { schema: { body: CashAccountSchema }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request, reply) => {
-      const body = parseRequest(CashAccountSchema, request.body);
+      const body = (request.body as z.output<typeof CashAccountSchema>);
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
       const foreign = await foreignRecordProblem(fastify.pg, paramsOf(request).entityId, [['account', body.glAccountId]]);
       if (foreign) return reply.code(400).send(foreign);
@@ -226,10 +226,10 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   // Rename a cash account, change its bank details, or retire it (no new receipts or payments) or bring it back.
   fastify.patch(
     '/entities/:entityId/cash-accounts/:cashAccountId',
-    { preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    { schema: { body: CashAccountChangeSchema }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
-      const body = parseRequest(CashAccountChangeSchema, request.body);
+      const body = (request.body as z.output<typeof CashAccountChangeSchema>);
       const sets: string[] = [];
       const values: unknown[] = [];
       const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };

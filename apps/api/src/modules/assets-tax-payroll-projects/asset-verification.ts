@@ -124,10 +124,10 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
     });
 
   // A new sheet: the assets not disposed of, acquired by the day, placed at the branch that day (or all).
-  fastify.post('/entities/:entityId/asset-verifications', { preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
+  fastify.post('/entities/:entityId/asset-verifications', { schema: { body: SheetSchema }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(SheetSchema, request.body);
+      const body = (request.body as z.output<typeof SheetSchema>);
       const { tenantId, userId } = request.tenantContext!;
       try {
         const outcome = await fastify.pg.transaction(async (client) => {
@@ -179,10 +179,10 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
     });
 
   // What was found: a result (or none yet) and a note per asset on the sheet.
-  fastify.put('/entities/:entityId/asset-verifications/:verificationId/lines', { preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
+  fastify.put('/entities/:entityId/asset-verifications/:verificationId/lines', { schema: { body: LinesSchema }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, verificationId } = parseRequest(SheetParams, request.params, 'params');
-      const body = parseRequest(LinesSchema, request.body);
+      const body = (request.body as z.output<typeof LinesSchema>);
       const { userId } = request.tenantContext!;
       try {
         await fastify.pg.transaction(async (client) => {

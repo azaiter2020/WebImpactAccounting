@@ -180,10 +180,10 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     };
   });
 
-  fastify.put('/entities/:entityId/payroll-employees/:employeeId/leave-entitlement', { preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.put('/entities/:entityId/payroll-employees/:employeeId/leave-entitlement', { schema: { body: EntitlementSchema }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, employeeId } = parseRequest(EmployeeParams, request.params, 'params');
-      const body = parseRequest(EntitlementSchema, request.body);
+      const body = (request.body as z.output<typeof EntitlementSchema>);
       if (body.annualLeaveDays !== null && Number(body.annualLeaveDays) > 366) {
         return reply.code(400).send(refusal('employee_leave_entitlement', 'An entitlement is at most 366 days a year'));
       }
@@ -195,10 +195,10 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
       return { employeeId: row.id as string, annualLeaveDays: (row.annual_leave_days as string | null) ?? null };
     });
 
-  fastify.post('/entities/:entityId/employee-leave', { preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.post('/entities/:entityId/employee-leave', { schema: { body: CreateSchema }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(CreateSchema, request.body);
+      const body = (request.body as z.output<typeof CreateSchema>);
       const { tenantId, userId } = request.tenantContext!;
       try {
         const outcome = await fastify.pg.transaction(async (client) => {
@@ -221,10 +221,10 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     });
 
   // Changing a request waiting for a decision: whoever changes it last cannot approve it.
-  fastify.put('/entities/:entityId/employee-leave/:leaveId', { preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.put('/entities/:entityId/employee-leave/:leaveId', { schema: { body: ChangeSchema }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, leaveId } = parseRequest(LeaveParams, request.params, 'params');
-      const body = parseRequest(ChangeSchema, request.body);
+      const body = (request.body as z.output<typeof ChangeSchema>);
       const { userId } = request.tenantContext!;
       try {
         await fastify.pg.transaction(async (client) => {

@@ -87,9 +87,9 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    { schema: { body: ItemSchema }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request, reply) => {
-      const body = parseRequest(ItemSchema, request.body);
+      const body = (request.body as z.output<typeof ItemSchema>);
       const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
       if (accountProblem) return reply.code(400).send(accountProblem);
       if (body.categoryId) {
@@ -166,9 +166,9 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
-    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    { schema: { body: WarehouseSchema }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request, reply) => {
-      const body = parseRequest(WarehouseSchema, request.body);
+      const body = (request.body as z.output<typeof WarehouseSchema>);
       if (body.allowNegativeStock) {
         return reply.code(400).send(refusal('negative_stock_unsupported', 'Stock cannot go below zero in any warehouse: issues are costed at the average of what is on hand'));
       }
@@ -202,10 +202,10 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   // An item is not retired while it is in stock or an open order still expects it: nothing could then move or bill it.
   fastify.patch(
     '/entities/:entityId/items/:itemId',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    { schema: { body: ItemChangeSchema }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, itemId } = parseRequest(ItemParams, request.params, 'params');
-      const body = parseRequest(ItemChangeSchema, request.body);
+      const body = (request.body as z.output<typeof ItemChangeSchema>);
       // The answer is sent after the transaction ends.
       const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         const item = (await client.query('SELECT code FROM item WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [itemId, entityId])).rows[0];
@@ -267,10 +267,10 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   // A warehouse holding stock stays active, so what is on hand is never stranded where nothing can move it.
   fastify.patch(
     '/entities/:entityId/warehouses/:warehouseId',
-    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    { schema: { body: WarehouseChangeSchema }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, warehouseId } = parseRequest(WarehouseParams, request.params, 'params');
-      const body = parseRequest(WarehouseChangeSchema, request.body);
+      const body = (request.body as z.output<typeof WarehouseChangeSchema>);
       const foreign = await foreignRecordProblem(fastify.pg, entityId, [['branch', body.branchId ?? undefined]]);
       if (foreign) return reply.code(400).send(foreign);
       // The answer is sent after the transaction ends.

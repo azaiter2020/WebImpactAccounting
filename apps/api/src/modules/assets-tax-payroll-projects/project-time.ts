@@ -179,10 +179,10 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     };
   });
 
-  fastify.post('/entities/:entityId/project-time', { preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
+  fastify.post('/entities/:entityId/project-time', { schema: { body: CreateSchema }, preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(CreateSchema, request.body);
+      const body = (request.body as z.output<typeof CreateSchema>);
       const { tenantId, userId } = request.tenantContext!;
       try {
         const outcome = await fastify.pg.transaction(async (client) => {
@@ -211,10 +211,10 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     if (row.status !== 'DRAFT') throw new Refusal(409, refusal('project_time_status', 'These hours have been decided already', { status: String(row.status) }));
   }
 
-  fastify.put('/entities/:entityId/project-time/:entryId', { preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
+  fastify.put('/entities/:entityId/project-time/:entryId', { schema: { body: EntrySchema }, preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, entryId } = parseRequest(EntryParams, request.params, 'params');
-      const body = parseRequest(EntrySchema, request.body);
+      const body = (request.body as z.output<typeof EntrySchema>);
       const { userId } = request.tenantContext!;
       try {
         await fastify.pg.transaction(async (client) => {
@@ -248,10 +248,10 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     });
 
   // Approving several entries at once: all of them, or none when one cannot be.
-  fastify.post('/entities/:entityId/project-time/approve', { preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
+  fastify.post('/entities/:entityId/project-time/approve', { schema: { body: ApproveSchema }, preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const { ids } = parseRequest(ApproveSchema, request.body);
+      const { ids } = (request.body as z.output<typeof ApproveSchema>);
       const { userId } = request.tenantContext!;
       const unique = [...new Set(ids)];
       try {
@@ -278,10 +278,10 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
       }
     });
 
-  fastify.post('/entities/:entityId/project-time/:entryId/reject', { preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
+  fastify.post('/entities/:entityId/project-time/:entryId/reject', { schema: { body: RejectSchema }, preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, entryId } = parseRequest(EntryParams, request.params, 'params');
-      const { note } = parseRequest(RejectSchema, request.body);
+      const { note } = (request.body as z.output<typeof RejectSchema>);
       const { userId } = request.tenantContext!;
       try {
         await fastify.pg.transaction(async (client) => {

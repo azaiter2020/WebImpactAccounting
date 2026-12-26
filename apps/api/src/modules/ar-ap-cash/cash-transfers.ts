@@ -44,10 +44,10 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 export async function cashTransferRoutes(fastify: FastifyInstance) {
   fastify.post(
     '/entities/:entityId/cash-transfers',
-    { preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
+    { schema: { body: TransferSchema }, preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(TransferSchema, request.body);
+      const body = (request.body as z.output<typeof TransferSchema>);
       if (body.fromAccountId === body.toAccountId) {
         return reply.code(400).send(refusal('cash_transfer_same_account', 'Money moves between two different accounts'));
       }

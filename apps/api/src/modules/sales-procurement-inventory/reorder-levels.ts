@@ -82,10 +82,10 @@ export async function reorderLevelRoutes(fastify: FastifyInstance) {
   // Set (or change) the level for an item in a warehouse.
   fastify.put<{ Params: { entityId: string } }>(
     '/entities/:entityId/reorder-levels',
-    { preHandler: [requireEntityContext, requirePermission('inventory.reorder.manage')] },
+    { schema: { body: LevelSchema }, preHandler: [requireEntityContext, requirePermission('inventory.reorder.manage')] },
     async (request, reply) => {
       const { entityId } = parseRequest(Params, request.params);
-      const body = parseRequest(LevelSchema, request.body);
+      const body = (request.body as z.output<typeof LevelSchema>);
       const { tenantId, userId } = request.tenantContext!;
       const item = (await pg.query('SELECT code, is_active, item_type FROM item WHERE id = $1 AND legal_entity_id = $2', [body.itemId, entityId])).rows[0];
       if (!item) return reply.code(404).send(refusal('item_not_found', 'Item not found'));

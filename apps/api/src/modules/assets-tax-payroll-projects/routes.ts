@@ -214,9 +214,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/asset-categories',
-    { preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
+    { schema: { body: AssetCategorySchema }, preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request, reply) => {
-      const body = parseRequest(AssetCategorySchema, request.body);
+      const body = (request.body as z.output<typeof AssetCategorySchema>);
       const accountProblem = await categoryAccountsProblem(fastify.pg, request.params.entityId, body);
       if (accountProblem) return reply.code(400).send(accountProblem);
       const disposalProblem = body.disposalAccountId ? await disposalAccountProblem(fastify.pg, request.params.entityId, body.disposalAccountId) : null;
@@ -248,9 +248,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/assets',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
+    { schema: { body: AssetSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
     async (request, reply) => {
-      const body = parseRequest(AssetSchema, request.body);
+      const body = (request.body as z.output<typeof AssetSchema>);
       // The same request arriving twice at once: the second waits, then finds the first's record.
       return withIdempotencyLock(fastify.pg, 'fixed_asset', request.params.entityId, body.idempotencyKey, async () => {
         const existing = await fastify.pg.query(
@@ -359,9 +359,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   // the period has been depreciated; after that, record more in a later period.
   fastify.put<{ Params: { entityId: string; assetId: string; periodId: string } }>(
     '/entities/:entityId/assets/:assetId/usage/:periodId',
-    { preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
+    { schema: { body: AssetUsageSchema }, preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
     async (request, reply) => {
-      const body = parseRequest(AssetUsageSchema, request.body);
+      const body = (request.body as z.output<typeof AssetUsageSchema>);
       const { entityId, assetId, periodId } = request.params;
       const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         // Locking the asset waits out a depreciation run, which locks it too.
@@ -423,9 +423,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/depreciation-runs',
-    { preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
+    { schema: { body: DepreciationRunSchema }, preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
     async (request, reply) => {
-      const body = parseRequest(DepreciationRunSchema, request.body);
+      const body = (request.body as z.output<typeof DepreciationRunSchema>);
       const outcome = await runDepreciation(fastify, {
         tenantId: request.tenantContext!.tenantId, entityId: request.params.entityId, runDate: body.runDate,
         periodId: body.periodId, idempotencyKey: body.idempotencyKey, actorId: request.tenantContext!.userId,

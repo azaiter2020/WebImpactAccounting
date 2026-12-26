@@ -54,10 +54,10 @@ export async function partyContactRoutes(fastify: FastifyInstance): Promise<void
         return { contacts: await list(partyId) };
       });
 
-    fastify.post(`/entities/:entityId/${path}/:partyId/contacts`, { preHandler: [requireEntityContext, requirePermission(k.update)] },
+    fastify.post(`/entities/:entityId/${path}/:partyId/contacts`, { schema: { body: ContactSchema }, preHandler: [requireEntityContext, requirePermission(k.update)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params, 'params');
-        const body = parseRequest(ContactSchema, request.body);
+        const body = (request.body as z.output<typeof ContactSchema>);
         const { tenantId, userId } = request.tenantContext!;
         const made = await fastify.pg.transaction(async (client) => {
           const q = client as unknown as Queryable;
@@ -73,10 +73,10 @@ export async function partyContactRoutes(fastify: FastifyInstance): Promise<void
         return reply.code(201).send(shape(made));
       });
 
-    fastify.put(`/entities/:entityId/${path}/:partyId/contacts/:contactId`, { preHandler: [requireEntityContext, requirePermission(k.update)] },
+    fastify.put(`/entities/:entityId/${path}/:partyId/contacts/:contactId`, { schema: { body: ContactSchema }, preHandler: [requireEntityContext, requirePermission(k.update)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, partyId, contactId } = parseRequest(ContactParams, request.params, 'params');
-        const body = parseRequest(ContactSchema, request.body);
+        const body = (request.body as z.output<typeof ContactSchema>);
         const changed = await fastify.pg.transaction(async (client) => {
           const q = client as unknown as Queryable;
           if (!(await q.query(`SELECT id FROM ${k.table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [partyId, entityId])).rows[0]) return 'party';

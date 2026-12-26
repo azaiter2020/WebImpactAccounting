@@ -4,7 +4,6 @@ import { decimal } from '../../utils/decimal.js';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
 import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
@@ -105,10 +104,10 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
   // The category's gain or loss on disposal account (the other three are fixed once its assets have posted).
   fastify.patch<{ Params: { entityId: string; categoryId: string } }>(
     '/entities/:entityId/asset-categories/:categoryId',
-    { preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
+    { schema: { body: CategoryChangeSchema }, preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request, reply) => {
       const { entityId, categoryId } = request.params;
-      const body = parseRequest(CategoryChangeSchema, request.body);
+      const body = (request.body as z.output<typeof CategoryChangeSchema>);
       if (body.disposalAccountId) {
         const problem = await disposalAccountProblem(pg, entityId, body.disposalAccountId);
         if (problem) return reply.code(400).send(problem);
@@ -135,10 +134,10 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/disposal',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.dispose')] },
+    { schema: { body: DisposalSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.dispose')] },
     async (request: FastifyRequest<{ Params: { entityId: string; assetId: string } }>, reply) => {
       const { entityId, assetId } = request.params;
-      const body = parseRequest(DisposalSchema, request.body);
+      const body = (request.body as z.output<typeof DisposalSchema>);
       const proceeds = Money.toString(Money.round(body.proceeds));
       try {
         const status = await fastify.pg.transaction(async () => {

@@ -224,9 +224,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     const s = CREDIT_SHAPE[kind];
 
     // Write a draft credit note against a posted invoice.
-    fastify.post(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: CreditNoteSchema }, preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(CreditNoteSchema, request.body);
+      const body = (request.body as z.output<typeof CreditNoteSchema>);
       const problem = await foreignRecordProblem(fastify.pg, entityId, body.lines.flatMap((l): CompanyReference[] => [['account', l.accountId], ['project', l.projectId], ['item', l.itemId]]));
       if (problem) return reply.code(400).send(problem);
       const { amounts, subtotal, taxAmount, total } = creditTotals(body.lines);
@@ -301,9 +301,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
 
     // Customer invoices: draft the write-off of what will not be collected.
     if (kind === 'ar') {
-      fastify.post('/entities/:entityId/ar-invoices/:id/write-off', { preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      fastify.post('/entities/:entityId/ar-invoices/:id/write-off', { schema: { body: WriteOffSchema }, preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] }, async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, id } = parseRequest(Params, request.params, 'params');
-        const body = parseRequest(WriteOffSchema, request.body);
+        const body = (request.body as z.output<typeof WriteOffSchema>);
         return refusing(reply, async () => {
           const created = await fastify.pg.transaction(async (client) => {
             await lockIdempotencyKey(client, s.table, entityId, body.idempotencyKey);

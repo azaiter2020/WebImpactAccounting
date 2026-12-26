@@ -62,10 +62,11 @@ export async function priceListRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/price-lists', {
+    schema: { body: ListSchema },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
-    const body = parseRequest(ListSchema, request.body);
+    const body = (request.body as z.output<typeof ListSchema>);
     const { tenantId, userId } = request.tenantContext!;
     const problem = await referenceProblem(fastify.pg, tenantId, entityId, 'sales', null, body.currency, []);
     if (problem) return reply.code(problem.status).send(problem.body);
@@ -87,10 +88,11 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // Rename it, or stop or restart using it (a list no longer used gives no prices; its customers stay on it).
   fastify.patch('/entities/:entityId/price-lists/:listId', {
+    schema: { body: ChangeSchema },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
-    const body = parseRequest(ChangeSchema, request.body);
+    const body = (request.body as z.output<typeof ChangeSchema>);
     const row = (await fastify.pg.query(
       `UPDATE price_list SET name = COALESCE($3, name), is_active = COALESCE($4, is_active), updated_at = now()
         WHERE id = $1 AND legal_entity_id = $2 RETURNING id, code, name, trim(currency) AS currency, is_active`,
@@ -125,10 +127,11 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // Set prices from a date on, all or none; a price already set for the item on that date is replaced.
   fastify.post('/entities/:entityId/price-lists/:listId/prices', {
+    schema: { body: PricesSchema },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
-    const { prices } = parseRequest(PricesSchema, request.body);
+    const { prices } = (request.body as z.output<typeof PricesSchema>);
     const { tenantId, userId } = request.tenantContext!;
     const list = await listOf(entityId, listId);
     if (!list) return reply.code(404).send(notFound);
@@ -165,10 +168,11 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // Put a customer on the list (off any other it was on), or take one off.
   fastify.post('/entities/:entityId/price-lists/:listId/customers', {
+    schema: { body: CustomerSchema },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
-    const { customerId } = parseRequest(CustomerSchema, request.body);
+    const { customerId } = (request.body as z.output<typeof CustomerSchema>);
     if (!(await listOf(entityId, listId))) return reply.code(404).send(notFound);
     const row = (await fastify.pg.query(
       'UPDATE customer SET price_list_id = $1, updated_at = now() WHERE id = $2 AND legal_entity_id = $3 RETURNING id, code, name',

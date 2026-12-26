@@ -436,10 +436,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.put<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-accounts',
-    { preHandler: [requireEntityContext, requirePermission('payroll.accounts.manage')] },
+    { schema: { body: AccountsSchema }, preHandler: [requireEntityContext, requirePermission('payroll.accounts.manage')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
-      const body = parseRequest(AccountsSchema, request.body);
+      const body = (request.body as z.output<typeof AccountsSchema>);
       const problem = await payrollAccountsProblem(pg, entityId, body);
       if (problem) return reply.code(400).send(problem);
       if (body.netPayAccountId === body.deductionsAccountId || body.netPayAccountId === body.contributionsAccountId) {
@@ -475,10 +475,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-employees',
-    { preHandler: [requireEntityContext, requirePermission('payroll.employee.manage')] },
+    { schema: { body: EmployeeSchema }, preHandler: [requireEntityContext, requirePermission('payroll.employee.manage')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
-      const body = parseRequest(EmployeeSchema, request.body);
+      const body = (request.body as z.output<typeof EmployeeSchema>);
       // The reply is sent after the transaction: a reply returned inside it would hold the commit.
       const created = await fastify.pg.transaction(async () => {
         const number = body.employeeNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'EMPLOYEE') || '';
@@ -520,9 +520,9 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-runs',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: RunSchema }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: EntityRequest, reply) => {
-      const body = parseRequest(RunSchema, request.body);
+      const body = (request.body as z.output<typeof RunSchema>);
       const { entityId } = request.params;
       // The same request arriving twice at once: the second waits, then finds the first's run.
       return withIdempotencyLock(fastify.pg, 'payroll_run', entityId, body.idempotencyKey, async () => {
@@ -558,10 +558,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // or, on a typed-in line, the three amounts. An employee not on the run yet is added.
   fastify.put<{ Params: { entityId: string; runId: string; employeeId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/lines/:employeeId',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: LineChange }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: LineRequest, reply) => {
       const { entityId, runId, employeeId } = request.params;
-      const body = parseRequest(LineChange, request.body);
+      const body = (request.body as z.output<typeof LineChange>);
       return change(reply, entityId, runId, async () => {
         const run = await lockRun(entityId, runId, ['DRAFT']);
         const employee = (await employeesOn(entityId, [employeeId]))[0];
@@ -646,12 +646,13 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   );
 
   // Sending a submitted run back to its preparer, with the reason.
+  const returnBody = z.object({ reason: z.string().trim().min(1).max(500) });
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/return',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
+    { schema: { body: returnBody }, preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
-      const body = parseRequest(z.object({ reason: z.string().trim().min(1).max(500) }), request.body);
+      const body = (request.body as z.output<typeof returnBody>);
       return change(reply, entityId, runId, async () => {
         await lockRun(entityId, runId, ['SUBMITTED']);
         await pg.query(`UPDATE payroll_run SET status = 'DRAFT', submitted_by = NULL, submitted_at = NULL, returned_reason = $2, updated_at = now() WHERE id = $1`, [runId, body.reason]);
@@ -728,10 +729,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // per run; asking again with the same date and account returns the payment.
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/payment',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.pay')] },
+    { schema: { body: PaymentSchema }, preHandler: [requireEntityContext, requirePermission('payroll.run.pay')] },
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
-      const body = parseRequest(PaymentSchema, request.body);
+      const body = (request.body as z.output<typeof PaymentSchema>);
       try {
         const outcome = await fastify.pg.transaction(async () => {
           const run = (await pg.query(
@@ -839,10 +840,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // Paying deductions or contributions over to the authority: Dr the payable, Cr the account paid from.
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-remittances',
-    { preHandler: [requireEntityContext, requirePermission('payroll.remittance.create')] },
+    { schema: { body: RemittanceSchema }, preHandler: [requireEntityContext, requirePermission('payroll.remittance.create')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
-      const body = parseRequest(RemittanceSchema, request.body);
+      const body = (request.body as z.output<typeof RemittanceSchema>);
       return withIdempotencyLock(fastify.pg, 'payroll_remittance', entityId, body.idempotencyKey, async () => {
         const read = async (id: string) => (await pg.query(
           `SELECT ${REMITTANCE_COLUMNS} FROM payroll_remittance m JOIN journal_header j ON j.id = m.journal_id WHERE m.id = $1`, [id]

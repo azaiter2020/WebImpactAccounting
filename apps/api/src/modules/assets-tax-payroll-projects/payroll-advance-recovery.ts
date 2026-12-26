@@ -16,7 +16,6 @@ import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { requirePermission } from '../../middleware/auth.js';
-import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 
@@ -122,10 +121,10 @@ export async function payrollRecoveryRoutes(fastify: FastifyInstance, lockDraft:
   const pg = fastify.pg as unknown as Queryable;
   fastify.put<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/advance-recoveries',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: RecoveriesSchema }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: FastifyRequest<{ Params: { entityId: string; runId: string } }>, reply) => {
       const { entityId, runId } = request.params;
-      const body = parseRequest(RecoveriesSchema, request.body);
+      const body = (request.body as z.output<typeof RecoveriesSchema>);
       const { tenantId, userId } = request.tenantContext!;
       return answer(reply, entityId, runId, async () => {
         await lockDraft(entityId, runId);

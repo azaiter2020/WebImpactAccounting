@@ -160,9 +160,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups',
-    { preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: ConsolidationGroupSchema }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ConsolidationGroupSchema, request.body);
+      const body = (request.body as z.output<typeof ConsolidationGroupSchema>);
       const parent = await fastify.pg.query(
         'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
         [body.parentEntityId, ctx(request).tenantId]
@@ -266,9 +266,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups/:groupId/members',
-    { preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: ConsolidationMemberSchema }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ConsolidationMemberSchema, request.body);
+      const body = (request.body as z.output<typeof ConsolidationMemberSchema>);
       if (!(await tenantGroup(request, reply, { active: true }))) return reply;
       const entity = await fastify.pg.query(
         'SELECT id FROM legal_entity WHERE id = $1 AND tenant_id = $2',
@@ -386,9 +386,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups/:groupId/runs',
-    { preHandler: [requirePermission('consolidation.run.create')] },
+    { schema: { body: ConsolidationRunSchema }, preHandler: [requirePermission('consolidation.run.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ConsolidationRunSchema, request.body);
+      const body = (request.body as z.output<typeof ConsolidationRunSchema>);
       if (!(await tenantGroup(request, reply, { active: true }))) return reply;
       // The same request arriving twice at once: the second waits, then finds the first's record.
       return withIdempotencyLock(fastify.pg, 'consolidation_run', ctx(request).tenantId, body.idempotencyKey, async () => {
@@ -427,9 +427,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups/:groupId/intercompany',
-    { preHandler: [requirePermission('consolidation.elimination.manage')] },
+    { schema: { body: IntercompanySchema }, preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(IntercompanySchema, request.body);
+      const body = (request.body as z.output<typeof IntercompanySchema>);
       const groupId = await tenantGroup(request, reply, { active: true });
       if (!groupId) return reply;
       // The same request arriving twice at once: the second waits, then finds the first's record.
@@ -475,9 +475,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/runs/:runId/eliminations',
-    { preHandler: [requirePermission('consolidation.elimination.manage')] },
+    { schema: { body: EliminationSchema }, preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(EliminationSchema, request.body);
+      const body = (request.body as z.output<typeof EliminationSchema>);
       const { runId } = parseRequest(RunParams, request.params, 'params');
       const run = await fastify.pg.query(
         'SELECT id, group_id FROM consolidation_run WHERE id = $1 AND tenant_id = $2',
@@ -518,9 +518,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/reports/definitions',
-    { preHandler: [requirePermission('report.definition.manage')] },
+    { schema: { body: ReportDefinitionSchema }, preHandler: [requirePermission('report.definition.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ReportDefinitionSchema, request.body);
+      const body = (request.body as z.output<typeof ReportDefinitionSchema>);
       // A STATEMENT report runs a financial statement: its layout names which.
       if (body.reportType === 'STATEMENT' && !statementTarget(body.layout)) {
         reply.code(400).send({
@@ -621,9 +621,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/reports/schedules',
-    { preHandler: [requirePermission('report.schedule.manage')] },
+    { schema: { body: ReportScheduleSchema }, preHandler: [requirePermission('report.schedule.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(ReportScheduleSchema, request.body);
+      const body = (request.body as z.output<typeof ReportScheduleSchema>);
       const tenantId = ctx(request).tenantId;
       const snapshot = await activeDefinition(body.reportDefinitionId, tenantId);
       if (!snapshot) {
@@ -886,9 +886,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/integrations/imports',
-    { preHandler: [requirePermission('integration.import.create')] },
+    { schema: { body: DataJobSchema }, preHandler: [requirePermission('integration.import.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(DataJobSchema, request.body);
+      const body = (request.body as z.output<typeof DataJobSchema>);
       const result = await fastify.pg.query(
         `INSERT INTO data_import (
           tenant_id, legal_entity_id, import_type, source_format,
@@ -913,9 +913,9 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/integrations/exports',
-    { preHandler: [requirePermission('integration.export.create')] },
+    { schema: { body: DataJobSchema }, preHandler: [requirePermission('integration.export.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseRequest(DataJobSchema, request.body);
+      const body = (request.body as z.output<typeof DataJobSchema>);
       const result = await fastify.pg.query(
         `INSERT INTO data_export (
           tenant_id, legal_entity_id, export_type, destination_format,

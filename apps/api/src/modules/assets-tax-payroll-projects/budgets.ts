@@ -451,9 +451,9 @@ export async function budgetRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: EntityParams }>(
     '/entities/:entityId/budgets',
-    { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    { schema: { body: BudgetSchema }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request, reply) => {
-      const body = parseRequest(BudgetSchema, request.body);
+      const body = (request.body as z.output<typeof BudgetSchema>);
       const { entityId } = request.params;
       const { tenantId, userId } = userOf(request);
       return refusing(reply, async () => {
@@ -475,11 +475,12 @@ export async function budgetRoutes(fastify: FastifyInstance) {
   );
 
   // Replace a draft's lines; the editor then can't approve it either.
+  const linesBody = z.object({ lines: LinesSchema });
   fastify.put<{ Params: BudgetParams }>(
     '/entities/:entityId/budgets/:budgetId/lines',
-    { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    { schema: { body: linesBody }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request, reply) => {
-      const { lines } = parseRequest(z.object({ lines: LinesSchema }), request.body);
+      const { lines } = (request.body as z.output<typeof linesBody>);
       const { entityId, budgetId } = request.params;
       const { userId } = userOf(request);
       return refusing(reply, async () => {

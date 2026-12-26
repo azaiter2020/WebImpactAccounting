@@ -160,10 +160,11 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/sales-quotations', {
+    schema: { body: QuotationSchema },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
-    const body = parseRequest(QuotationSchema, request.body);
+    const body = (request.body as z.output<typeof QuotationSchema>);
     const checked = await checkQuotation(request, entityId, body);
     if ('refused' in checked) return reply.code(checked.refused.status).send(checked.refused.body);
     const { tenantId, userId } = request.tenantContext!;
@@ -196,10 +197,11 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
 
   // Change an open quotation (draft or sent): header and lines replaced as a whole; a sent one stays sent.
   fastify.put('/entities/:entityId/sales-quotations/:quotationId', {
+    schema: { body: ChangeSchema },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
-    const body = parseRequest(ChangeSchema, request.body);
+    const body = (request.body as z.output<typeof ChangeSchema>);
     const checked = await checkQuotation(request, entityId, body);
     if ('refused' in checked) return reply.code(checked.refused.status).send(checked.refused.body);
     const { tenantId } = request.tenantContext!;
@@ -250,10 +252,11 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
 
   // Accept: a sales order with the quotation's lines, made in the same transaction; the quotation then names it.
   fastify.post('/entities/:entityId/sales-quotations/:quotationId/accept', {
+    schema: { body: AcceptSchema },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create'), requirePermission('sales.order.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
-    const body = parseRequest(AcceptSchema, request.body);
+    const body = (request.body as z.output<typeof AcceptSchema>);
     const { tenantId, userId } = request.tenantContext!;
     try {
       const outcome: Outcome = await fastify.pg.transaction(async (client: PoolClient) => {

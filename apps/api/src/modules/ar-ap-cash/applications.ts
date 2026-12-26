@@ -152,9 +152,9 @@ export async function applicationRoutes(fastify: FastifyInstance): Promise<void>
       return { credits: credits.map(({ availableFunc: _func, partyId: _party, ...c }) => ({ ...c, type: c.type === 'SETTLEMENT' ? s.settlementType : 'CREDIT_NOTE' })) };
     });
 
-    fastify.post(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.apply)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: ApplySchema }, preHandler: [requireEntityContext, requirePermission(s.apply)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(ApplySchema, request.body);
+      const body = (request.body as z.output<typeof ApplySchema>);
       const amount = Money.toString(Money.round(body.amount));
       const settlement = body.sourceType === 'SETTLEMENT';
       const table = settlement ? s.allocation : s.creditAllocation;

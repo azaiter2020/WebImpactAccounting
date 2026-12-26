@@ -524,9 +524,9 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-movements',
-    { preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
+    { schema: { body: MovementSchema }, preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
     async (request: EntityRequest, reply: FastifyReply) => {
-      const body = parseRequest(MovementSchema, request.body);
+      const body = (request.body as z.output<typeof MovementSchema>);
       // The same request arriving twice at once: the second waits, then finds the first's record.
       return withIdempotencyLock(fastify.pg, 'inventory_movement', request.params.entityId, body.idempotencyKey, async () => {
         const existing = await fastify.pg.query(
@@ -580,10 +580,10 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.put<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-accounts',
-    { preHandler: [requireEntityContext, requirePermission('inventory.accounts.manage')] },
+    { schema: { body: AccountsSchema }, preHandler: [requireEntityContext, requirePermission('inventory.accounts.manage')] },
     async (request: EntityRequest, reply: FastifyReply) => {
       const { entityId } = request.params;
-      const body = parseRequest(AccountsSchema, request.body);
+      const body = (request.body as z.output<typeof AccountsSchema>);
       const { tenantId, userId } = request.tenantContext!;
       const found = await fastify.pg.query(
         `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
@@ -624,10 +624,10 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
   // item's stock against the account it names now.
   fastify.patch<{ Params: { entityId: string; itemId: string } }>(
     '/entities/:entityId/items/:itemId/accounts',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    { schema: { body: ItemAccountsSchema }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request, reply) => {
       const { entityId, itemId } = request.params;
-      const body = parseRequest(ItemAccountsSchema, request.body);
+      const body = (request.body as z.output<typeof ItemAccountsSchema>);
       // The answer is sent after the transaction ends: a reply sent inside it releases the connection before COMMIT.
       const outcome = await fastify.pg.transaction(async () => {
         await lockIdempotencyKey(fastify.pg, 'inventory-item', entityId, itemId);

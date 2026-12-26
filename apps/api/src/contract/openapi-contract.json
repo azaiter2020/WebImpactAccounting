@@ -152,7 +152,12 @@
  },
  "POST /api/v1/consolidation/groups": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "consolidationMethod?",
+   "functionalCurrency",
+   "name",
+   "parentEntityId"
+  ],
   "responses": {
    "200": []
   }
@@ -170,7 +175,16 @@
   "parameters": [
    "path:groupId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "counterpartyEntityId",
+   "currency",
+   "idempotencyKey",
+   "sourceDocumentReference?",
+   "sourceEntityId",
+   "transactionDate",
+   "transactionType"
+  ],
   "responses": {
    "200": []
   }
@@ -188,7 +202,12 @@
   "parameters": [
    "path:groupId"
   ],
-  "body": null,
+  "body": [
+   "consolidationMethod?",
+   "controlPercentage?",
+   "legalEntityId",
+   "ownershipPercentage?"
+  ],
   "responses": {
    "200": []
   }
@@ -217,7 +236,11 @@
   "parameters": [
    "path:groupId"
   ],
-  "body": null,
+  "body": [
+   "consolidationDate",
+   "idempotencyKey",
+   "runNumber"
+  ],
   "responses": {
    "200": []
   }
@@ -226,7 +249,13 @@
   "parameters": [
    "path:runId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "creditAccountCode",
+   "debitAccountCode",
+   "description?",
+   "intercompanyTransactionId?"
+  ],
   "responses": {
    "200": []
   }
@@ -1068,7 +1097,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "date",
+   "idempotencyKey",
+   "invoiceId",
+   "sourceId",
+   "sourceType"
+  ],
   "responses": {
    "200": []
   }
@@ -1098,7 +1134,23 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "creditDate",
+   "creditNumber?",
+   "idempotencyKey",
+   "invoiceId",
+   "lines",
+   "lines[].accountId",
+   "lines[].description?",
+   "lines[].goodsReturnId?",
+   "lines[].itemId?",
+   "lines[].projectId?",
+   "lines[].quantity?",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "reason",
+   "supplierReference?"
+  ],
   "responses": {
    "200": []
   }
@@ -1944,7 +1996,12 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "bounceNumber?",
+   "date",
+   "idempotencyKey",
+   "reason?"
+  ],
   "responses": {
    "200": []
   }
@@ -1964,7 +2021,18 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "cashAccountId",
+   "date",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "idempotencyKey",
+   "reference?",
+   "refundNumber?",
+   "sourceId",
+   "sourceType"
+  ],
   "responses": {
    "200": []
   }
@@ -2002,7 +2070,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "date",
+   "idempotencyKey",
+   "invoiceId",
+   "sourceId",
+   "sourceType"
+  ],
   "responses": {
    "200": []
   }
@@ -2032,7 +2107,23 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "creditDate",
+   "creditNumber?",
+   "idempotencyKey",
+   "invoiceId",
+   "lines",
+   "lines[].accountId",
+   "lines[].description?",
+   "lines[].goodsReturnId?",
+   "lines[].itemId?",
+   "lines[].projectId?",
+   "lines[].quantity?",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "reason",
+   "supplierReference?"
+  ],
   "responses": {
    "200": []
   }
@@ -2169,7 +2260,14 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "accountId",
+   "amount?",
+   "creditNumber?",
+   "idempotencyKey",
+   "reason",
+   "writeOffDate"
+  ],
   "responses": {
    "200": []
   }
@@ -2217,7 +2315,12 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "bounceNumber?",
+   "date",
+   "idempotencyKey",
+   "reason?"
+  ],
   "responses": {
    "200": []
   }
@@ -2266,7 +2369,18 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "cashAccountId",
+   "date",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "idempotencyKey",
+   "reference?",
+   "refundNumber?",
+   "sourceId",
+   "sourceType"
+  ],
   "responses": {
    "200": []
   }
@@ -2294,7 +2408,19 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "accumulatedDepreciationAccountId?",
+   "assetAccountId?",
+   "code",
+   "decliningBalanceFactor?",
+   "depreciationExpenseAccountId?",
+   "depreciationMethod?",
+   "disposalAccountId?",
+   "impairmentAccountId?",
+   "name",
+   "residualValueMethod?",
+   "usefulLifeMonths"
+  ],
   "responses": {
    "200": []
   }
@@ -2304,7 +2430,10 @@
    "path:categoryId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "disposalAccountId?",
+   "impairmentAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -2397,7 +2526,13 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "branchId?",
+   "idempotencyKey",
+   "note?",
+   "verificationDate",
+   "verificationNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -2437,7 +2572,12 @@
    "path:entityId",
    "path:verificationId"
   ],
-  "body": null,
+  "body": [
+   "lines",
+   "lines[].assetId",
+   "lines[].note?",
+   "lines[].result"
+  ],
   "responses": {
    "200": []
   }
@@ -2455,7 +2595,21 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "acquisitionAccountId?",
+   "acquisitionCost",
+   "acquisitionDate",
+   "assetNumber?",
+   "cashAccountId?",
+   "categoryId",
+   "creditAccountId?",
+   "description?",
+   "idempotencyKey",
+   "inServiceDate",
+   "name",
+   "residualValue?",
+   "totalUnits?"
+  ],
   "responses": {
    "200": []
   }
@@ -2475,7 +2629,11 @@
    "path:assetId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "disposalDate",
+   "proceeds?",
+   "proceedsAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -2525,7 +2683,14 @@
    "path:assetId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "branchId?",
+   "costCenterId?",
+   "custodianId?",
+   "departmentId?",
+   "effectiveDate",
+   "note?"
+  ],
   "responses": {
    "200": []
   }
@@ -2546,7 +2711,10 @@
    "path:entityId",
    "path:periodId"
   ],
-  "body": null,
+  "body": [
+   "note?",
+   "units"
+  ],
   "responses": {
    "200": []
   }
@@ -2633,7 +2801,12 @@
    "path:entityId",
    "path:lineId"
   ],
-  "body": null,
+  "body": [
+   "accountId",
+   "description?",
+   "exchangeRate?",
+   "exchangeRateId?"
+  ],
   "responses": {
    "200": []
   }
@@ -2643,7 +2816,10 @@
    "path:entityId",
    "path:lineId"
   ],
-  "body": null,
+  "body": [
+   "id",
+   "kind"
+  ],
   "responses": {
    "200": []
   }
@@ -2672,7 +2848,20 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "cashAccountId",
+   "closingBalance",
+   "idempotencyKey",
+   "importFormat?",
+   "lines",
+   "lines[].amount",
+   "lines[].date",
+   "lines[].description?",
+   "lines[].reference?",
+   "openingBalance",
+   "reference?",
+   "statementDate"
+  ],
   "responses": {
    "200": []
   }
@@ -2720,7 +2909,16 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "code",
+   "finishedItemId",
+   "lines",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].scrapPercent?",
+   "name",
+   "outputQuantity?"
+  ],
   "responses": {
    "200": []
   }
@@ -2740,7 +2938,15 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "isActive?",
+   "lines?",
+   "lines[].itemId?",
+   "lines[].quantity?",
+   "lines[].scrapPercent?",
+   "name?",
+   "outputQuantity?"
+  ],
   "responses": {
    "200": []
   }
@@ -2872,7 +3078,17 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "fiscalYearId",
+   "lines?",
+   "lines[].accountId?",
+   "lines[].amount?",
+   "lines[].costCenterId?",
+   "lines[].departmentId?",
+   "lines[].periodId?",
+   "name",
+   "version?"
+  ],
   "responses": {
    "200": []
   }
@@ -2902,7 +3118,14 @@
    "path:budgetId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "lines",
+   "lines[].accountId",
+   "lines[].amount",
+   "lines[].costCenterId?",
+   "lines[].departmentId?",
+   "lines[].periodId?"
+  ],
   "responses": {
    "200": []
   }
@@ -2920,7 +3143,15 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "accountType",
+   "bankName?",
+   "code",
+   "currency",
+   "glAccountId",
+   "iban?",
+   "name"
+  ],
   "responses": {
    "200": []
   }
@@ -2930,7 +3161,12 @@
    "path:cashAccountId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "bankName?",
+   "iban?",
+   "isActive?",
+   "name?"
+  ],
   "responses": {
    "200": []
   }
@@ -2962,7 +3198,18 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "description?",
+   "exchangeRate?",
+   "exchangeRateId?",
+   "fromAccountId",
+   "idempotencyKey",
+   "reference?",
+   "toAccountId",
+   "transferDate",
+   "transferNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -2981,7 +3228,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "date",
+   "depositNumber?",
+   "idempotencyKey",
+   "receiptIds",
+   "reference?",
+   "toAccountId"
+  ],
   "responses": {
    "200": []
   }
@@ -3209,7 +3463,20 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "allowanceAccountId",
+   "asOfDate",
+   "dryRun?",
+   "expenseAccountId",
+   "idempotencyKey",
+   "note?",
+   "rates",
+   "rates.current",
+   "rates.days1to30",
+   "rates.days31to60",
+   "rates.days61to90",
+   "rates.over90"
+  ],
   "responses": {
    "200": []
   }
@@ -3227,7 +3494,18 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "accountId?",
+   "code?",
+   "creditLimit?",
+   "currency?",
+   "email?",
+   "name",
+   "nameAr?",
+   "paymentTermDays?",
+   "phone?",
+   "taxId?"
+  ],
   "responses": {
    "200": []
   }
@@ -3263,7 +3541,10 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "accountId",
+   "partyIds?"
+  ],
   "responses": {
    "200": []
   }
@@ -3519,7 +3800,14 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "email?",
+   "isPrimary?",
+   "jobTitle?",
+   "name",
+   "note?",
+   "phone?"
+  ],
   "responses": {
    "200": []
   }
@@ -3530,7 +3818,14 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "email?",
+   "isPrimary?",
+   "jobTitle?",
+   "name",
+   "note?",
+   "phone?"
+  ],
   "responses": {
    "200": []
   }
@@ -3741,7 +4036,11 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "idempotencyKey",
+   "periodId?",
+   "runDate"
+  ],
   "responses": {
    "200": []
   }
@@ -3760,7 +4059,11 @@
    "path:entityId",
    "path:type"
   ],
-  "body": null,
+  "body": [
+   "digits",
+   "nextNumber",
+   "prefix"
+  ],
   "responses": {
    "200": []
   }
@@ -3790,7 +4093,15 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "advanceAccountId",
+   "advanceDate",
+   "amount",
+   "description",
+   "employeeId",
+   "idempotencyKey",
+   "instalment?"
+  ],
   "responses": {
    "200": []
   }
@@ -3810,7 +4121,15 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "advanceAccountId",
+   "advanceDate",
+   "amount",
+   "description",
+   "employeeId",
+   "expectedVersion",
+   "instalment?"
+  ],
   "responses": {
    "200": []
   }
@@ -3820,7 +4139,9 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "expectedVersion"
+  ],
   "responses": {
    "200": []
   }
@@ -3830,7 +4151,9 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "expectedVersion"
+  ],
   "responses": {
    "200": []
   }
@@ -3840,7 +4163,14 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "cashAccountId",
+   "date",
+   "expectedVersion",
+   "idempotencyKey",
+   "paymentNumber?",
+   "reference?"
+  ],
   "responses": {
    "200": []
   }
@@ -3850,7 +4180,15 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "cashAccountId",
+   "date",
+   "expectedVersion",
+   "idempotencyKey",
+   "receiptNumber?",
+   "reference?"
+  ],
   "responses": {
    "200": []
   }
@@ -3892,7 +4230,15 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "days",
+   "employeeId",
+   "endDate",
+   "idempotencyKey",
+   "leaveType",
+   "note?",
+   "startDate"
+  ],
   "responses": {
    "200": []
   }
@@ -3912,7 +4258,13 @@
    "path:entityId",
    "path:leaveId"
   ],
-  "body": null,
+  "body": [
+   "days",
+   "endDate",
+   "leaveType",
+   "note?",
+   "startDate"
+  ],
   "responses": {
    "200": []
   }
@@ -3966,7 +4318,19 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "claimDate",
+   "description",
+   "employeeId",
+   "idempotencyKey",
+   "lines",
+   "lines[].accountId",
+   "lines[].amount",
+   "lines[].description",
+   "lines[].expenseDate",
+   "lines[].projectId?",
+   "payableAccountId"
+  ],
   "responses": {
    "200": []
   }
@@ -3995,7 +4359,19 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "claimDate",
+   "description",
+   "employeeId",
+   "expectedVersion",
+   "lines",
+   "lines[].accountId",
+   "lines[].amount",
+   "lines[].description",
+   "lines[].expenseDate",
+   "lines[].projectId?",
+   "payableAccountId"
+  ],
   "responses": {
    "200": []
   }
@@ -4005,7 +4381,9 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "expectedVersion"
+  ],
   "responses": {
    "200": []
   }
@@ -4025,7 +4403,17 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "advances?",
+   "advances[].advanceId?",
+   "advances[].amount?",
+   "cashAccountId?",
+   "date",
+   "expectedVersion",
+   "idempotencyKey",
+   "paymentNumber?",
+   "reference?"
+  ],
   "responses": {
    "200": []
   }
@@ -4035,7 +4423,10 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "expectedVersion",
+   "reason"
+  ],
   "responses": {
    "200": []
   }
@@ -4528,7 +4919,11 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "adjustmentAccountId",
+   "grniAccountId",
+   "priceVarianceAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -4548,7 +4943,20 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "direction?",
+   "idempotencyKey",
+   "itemId",
+   "movementDate",
+   "movementNumber?",
+   "movementType",
+   "quantity",
+   "referenceId?",
+   "referenceType?",
+   "toWarehouseId?",
+   "unitCost?",
+   "warehouseId"
+  ],
   "responses": {
    "200": []
   }
@@ -4676,7 +5084,21 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "barcode?",
+   "baseUomCode",
+   "categoryId?",
+   "code?",
+   "cogsAccountId?",
+   "inventoryAccountId?",
+   "itemType?",
+   "name",
+   "nameAr?",
+   "productionRole?",
+   "salesAccountId?",
+   "standardCost?",
+   "valuationMethod?"
+  ],
   "responses": {
    "200": []
   }
@@ -4763,7 +5185,14 @@
    "path:entityId",
    "path:itemId"
   ],
-  "body": null,
+  "body": [
+   "barcode?",
+   "categoryId?",
+   "isActive?",
+   "name?",
+   "nameAr?",
+   "productionRole?"
+  ],
   "responses": {
    "200": []
   }
@@ -4773,7 +5202,11 @@
    "path:entityId",
    "path:itemId"
   ],
-  "body": null,
+  "body": [
+   "cogsAccountId?",
+   "inventoryAccountId?",
+   "salesAccountId?"
+  ],
   "responses": {
    "200": []
   }
@@ -5118,7 +5551,17 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "clearingAccountId",
+   "description",
+   "dryRun?",
+   "idempotencyKey",
+   "landedCostDate",
+   "landedCostNumber?",
+   "method",
+   "receiptIds"
+  ],
   "responses": {
    "200": []
   }
@@ -5147,7 +5590,10 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "conversionAccountId?",
+   "wipAccountId"
+  ],
   "responses": {
    "200": []
   }
@@ -5463,7 +5909,13 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "contributionsAccountId",
+   "deductionsAccountId",
+   "employerCostExpenseAccountId",
+   "netPayAccountId",
+   "wagesExpenseAccountId"
+  ],
   "responses": {
    "200": []
   }
@@ -5481,7 +5933,22 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount?",
+   "appliesToAll?",
+   "brackets?",
+   "brackets[].rate?",
+   "brackets[].upTo?",
+   "calculation",
+   "ceiling?",
+   "code",
+   "kind",
+   "name",
+   "nameAr?",
+   "preTax?",
+   "rate?",
+   "sortOrder?"
+  ],
   "responses": {
    "200": []
   }
@@ -5491,7 +5958,20 @@
    "path:elementId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount?",
+   "appliesToAll?",
+   "brackets?",
+   "brackets[].rate?",
+   "brackets[].upTo?",
+   "ceiling?",
+   "isActive?",
+   "name?",
+   "nameAr?",
+   "preTax?",
+   "rate?",
+   "sortOrder?"
+  ],
   "responses": {
    "200": []
   }
@@ -5509,7 +5989,18 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "bankAccountRef?",
+   "contractEndDate?",
+   "contractStartDate",
+   "employeeNumber?",
+   "firstName",
+   "grossSalary?",
+   "jobTitle?",
+   "lastName",
+   "nameAr?",
+   "socialSecurityNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -5529,7 +6020,16 @@
    "path:employeeId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "bankAccountRef?",
+   "contractEndDate?",
+   "firstName?",
+   "grossSalary?",
+   "jobTitle?",
+   "lastName?",
+   "nameAr?",
+   "socialSecurityNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -5550,7 +6050,11 @@
    "path:employeeId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount?",
+   "excluded?",
+   "rate?"
+  ],
   "responses": {
    "200": []
   }
@@ -5571,7 +6075,9 @@
    "path:employeeId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "annualLeaveDays"
+  ],
   "responses": {
    "200": []
   }
@@ -5581,7 +6087,10 @@
    "path:employeeId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "endDate",
+   "reason"
+  ],
   "responses": {
    "200": []
   }
@@ -5609,7 +6118,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "idempotencyKey",
+   "kind",
+   "paidFromAccountId",
+   "paymentDate",
+   "reference?"
+  ],
   "responses": {
    "200": []
   }
@@ -5627,7 +6143,21 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "employeeIds?",
+   "idempotencyKey",
+   "lines?",
+   "lines[].employeeDeductions?",
+   "lines[].employeeId?",
+   "lines[].employerContributions?",
+   "lines[].grossPay?",
+   "payrollCashAccountId?",
+   "payrollDate",
+   "payrollExpenseAccountId?",
+   "payrollLiabilityAccountId?",
+   "periodId?",
+   "runNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -5657,7 +6187,12 @@
    "path:entityId",
    "path:runId"
   ],
-  "body": null,
+  "body": [
+   "recoveries",
+   "recoveries[].advanceId",
+   "recoveries[].amount",
+   "recoveries[].employeeId"
+  ],
   "responses": {
    "200": []
   }
@@ -5678,7 +6213,14 @@
    "path:entityId",
    "path:runId"
   ],
-  "body": null,
+  "body": [
+   "employeeDeductions?",
+   "employerContributions?",
+   "grossPay?",
+   "overrides?",
+   "overrides[].amount?",
+   "overrides[].elementId?"
+  ],
   "responses": {
    "200": []
   }
@@ -5699,7 +6241,10 @@
    "path:entityId",
    "path:runId"
   ],
-  "body": null,
+  "body": [
+   "paidFromAccountId",
+   "paymentDate"
+  ],
   "responses": {
    "200": []
   }
@@ -5730,7 +6275,9 @@
    "path:entityId",
    "path:runId"
   ],
-  "body": null,
+  "body": [
+   "reason"
+  ],
   "responses": {
    "200": []
   }
@@ -5868,7 +6415,11 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "code",
+   "currency",
+   "name"
+  ],
   "responses": {
    "200": []
   }
@@ -5900,7 +6451,10 @@
    "path:entityId",
    "path:listId"
   ],
-  "body": null,
+  "body": [
+   "isActive?",
+   "name?"
+  ],
   "responses": {
    "200": []
   }
@@ -5910,7 +6464,9 @@
    "path:entityId",
    "path:listId"
   ],
-  "body": null,
+  "body": [
+   "customerId"
+  ],
   "responses": {
    "200": []
   }
@@ -6001,7 +6557,12 @@
    "path:entityId",
    "path:listId"
   ],
-  "body": null,
+  "body": [
+   "prices",
+   "prices[].itemId",
+   "prices[].unitPrice",
+   "prices[].validFrom"
+  ],
   "responses": {
    "200": []
   }
@@ -6042,7 +6603,16 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "bomId",
+   "idempotencyKey",
+   "materialsWarehouseId",
+   "notes?",
+   "orderNumber?",
+   "outputWarehouseId",
+   "plannedDate",
+   "quantity"
+  ],
   "responses": {
    "200": []
   }
@@ -6062,7 +6632,9 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "reason"
+  ],
   "responses": {
    "200": []
   }
@@ -6072,7 +6644,12 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "conversionCost?",
+   "date",
+   "idempotencyKey",
+   "producedQuantity"
+  ],
   "responses": {
    "200": []
   }
@@ -6082,7 +6659,13 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "date",
+   "idempotencyKey",
+   "lines?",
+   "lines[].itemId?",
+   "lines[].quantity?"
+  ],
   "responses": {
    "200": []
   }
@@ -6102,7 +6685,13 @@
    "path:entityId",
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "date",
+   "idempotencyKey",
+   "lines",
+   "lines[].itemId",
+   "lines[].quantity"
+  ],
   "responses": {
    "200": []
   }
@@ -6218,7 +6807,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "amount",
+   "costDate",
+   "costType",
+   "documentReference?",
+   "projectId",
+   "taskId?"
+  ],
   "responses": {
    "200": []
   }
@@ -6316,7 +6912,15 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "employeeId",
+   "hours",
+   "idempotencyKey",
+   "note?",
+   "projectId",
+   "taskId?",
+   "workDate"
+  ],
   "responses": {
    "200": []
   }
@@ -6325,7 +6929,9 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "ids"
+  ],
   "responses": {
    "200": []
   }
@@ -6357,7 +6963,14 @@
    "path:entityId",
    "path:entryId"
   ],
-  "body": null,
+  "body": [
+   "employeeId",
+   "hours",
+   "note?",
+   "projectId",
+   "taskId?",
+   "workDate"
+  ],
   "responses": {
    "200": []
   }
@@ -6377,7 +6990,9 @@
    "path:entityId",
    "path:entryId"
   ],
-  "body": null,
+  "body": [
+   "note"
+  ],
   "responses": {
    "200": []
   }
@@ -6386,7 +7001,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "budgetAmount?",
+   "code?",
+   "endDate?",
+   "name",
+   "nameAr?",
+   "startDate?"
+  ],
   "responses": {
    "200": []
   }
@@ -6396,7 +7018,14 @@
    "path:entityId",
    "path:projectId"
   ],
-  "body": null,
+  "body": [
+   "budgetAmount?",
+   "endDate?",
+   "name?",
+   "nameAr?",
+   "startDate?",
+   "status?"
+  ],
   "responses": {
    "200": []
   }
@@ -6426,7 +7055,11 @@
    "path:entityId",
    "path:projectId"
   ],
-  "body": null,
+  "body": [
+   "budgetAmount?",
+   "code",
+   "name"
+  ],
   "responses": {
    "200": []
   }
@@ -6437,7 +7070,11 @@
    "path:projectId",
    "path:taskId"
   ],
-  "body": null,
+  "body": [
+   "budgetAmount?",
+   "name?",
+   "status?"
+  ],
   "responses": {
    "200": []
   }
@@ -6464,7 +7101,21 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "deliveryDate?",
+   "idempotencyKey",
+   "lines",
+   "lines[].discountAmount?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "lines[].warehouseId?",
+   "orderDate",
+   "orderNumber?",
+   "supplierId"
+  ],
   "responses": {
    "200": []
   }
@@ -6515,7 +7166,20 @@
    "path:entityId",
    "path:orderId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "deliveryDate?",
+   "lines",
+   "lines[].discountAmount?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "lines[].warehouseId?",
+   "orderDate",
+   "orderNumber?",
+   "supplierId"
+  ],
   "responses": {
    "200": []
   }
@@ -6545,7 +7209,9 @@
    "path:entityId",
    "path:orderId"
   ],
-  "body": null,
+  "body": [
+   "deliveryDate"
+  ],
   "responses": {
    "200": []
   }
@@ -6607,7 +7273,20 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "idempotencyKey",
+   "lines",
+   "lines[].estimatedPrice?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].warehouseId?",
+   "neededBy?",
+   "purpose?",
+   "requestDate",
+   "requisitionNumber?",
+   "suggestedSupplierId?"
+  ],
   "responses": {
    "200": []
   }
@@ -6627,7 +7306,19 @@
    "path:entityId",
    "path:requisitionId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "lines",
+   "lines[].estimatedPrice?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].warehouseId?",
+   "neededBy?",
+   "purpose?",
+   "requestDate",
+   "requisitionNumber?",
+   "suggestedSupplierId?"
+  ],
   "responses": {
    "200": []
   }
@@ -6657,7 +7348,17 @@
    "path:entityId",
    "path:requisitionId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "idempotencyKey",
+   "orderDate",
+   "orderNumber?",
+   "prices?",
+   "prices[].line?",
+   "prices[].taxAmount?",
+   "prices[].unitPrice?",
+   "supplierId"
+  ],
   "responses": {
    "200": []
   }
@@ -8037,7 +8738,13 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "itemId",
+   "reorderPoint",
+   "reorderQuantity",
+   "supplierId?",
+   "warehouseId"
+  ],
   "responses": {
    "200": []
   }
@@ -8760,7 +9467,21 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "customerId",
+   "deliveryDate?",
+   "idempotencyKey",
+   "lines",
+   "lines[].discountAmount?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "lines[].warehouseId?",
+   "orderDate",
+   "orderNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -8811,7 +9532,20 @@
    "path:entityId",
    "path:orderId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "customerId",
+   "deliveryDate?",
+   "lines",
+   "lines[].discountAmount?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "lines[].warehouseId?",
+   "orderDate",
+   "orderNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -8875,7 +9609,9 @@
    "path:entityId",
    "path:orderId"
   ],
-  "body": null,
+  "body": [
+   "deliveryDate"
+  ],
   "responses": {
    "200": []
   }
@@ -8903,7 +9639,22 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "customerId",
+   "idempotencyKey",
+   "lines",
+   "lines[].discountAmount?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "lines[].warehouseId?",
+   "note?",
+   "quotationDate",
+   "quotationNumber?",
+   "validUntil"
+  ],
   "responses": {
    "200": []
   }
@@ -8923,7 +9674,21 @@
    "path:entityId",
    "path:quotationId"
   ],
-  "body": null,
+  "body": [
+   "currency",
+   "customerId",
+   "lines",
+   "lines[].discountAmount?",
+   "lines[].itemId",
+   "lines[].quantity",
+   "lines[].taxAmount?",
+   "lines[].unitPrice",
+   "lines[].warehouseId?",
+   "note?",
+   "quotationDate",
+   "quotationNumber?",
+   "validUntil"
+  ],
   "responses": {
    "200": []
   }
@@ -8933,7 +9698,11 @@
    "path:entityId",
    "path:quotationId"
   ],
-  "body": null,
+  "body": [
+   "idempotencyKey",
+   "orderDate",
+   "orderNumber?"
+  ],
   "responses": {
    "200": []
   }
@@ -9284,7 +10053,14 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "countDate",
+   "countNumber?",
+   "idempotencyKey",
+   "includeZero?",
+   "note?",
+   "warehouseId"
+  ],
   "responses": {
    "200": []
   }
@@ -9314,7 +10090,12 @@
    "path:countId",
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "lines",
+   "lines[].countedQuantity",
+   "lines[].itemId",
+   "lines[].unitCost?"
+  ],
   "responses": {
    "200": []
   }
@@ -9397,7 +10178,23 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "accountId?",
+   "bankAccountName?",
+   "bankAccountNumber?",
+   "bankName?",
+   "code?",
+   "currency?",
+   "email?",
+   "iban?",
+   "name",
+   "nameAr?",
+   "paymentTermDays?",
+   "phone?",
+   "swiftBic?",
+   "taxId?",
+   "withholdingTaxRate?"
+  ],
   "responses": {
    "200": []
   }
@@ -9433,7 +10230,10 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "accountId",
+   "partyIds?"
+  ],
   "responses": {
    "200": []
   }
@@ -9671,7 +10471,14 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "email?",
+   "isPrimary?",
+   "jobTitle?",
+   "name",
+   "note?",
+   "phone?"
+  ],
   "responses": {
    "200": []
   }
@@ -9682,7 +10489,14 @@
    "path:entityId",
    "path:partyId"
   ],
-  "body": null,
+  "body": [
+   "email?",
+   "isPrimary?",
+   "jobTitle?",
+   "name",
+   "note?",
+   "phone?"
+  ],
   "responses": {
    "200": []
   }
@@ -9869,7 +10683,17 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "direction",
+   "documentId?",
+   "documentNumber?",
+   "documentType",
+   "idempotencyKey",
+   "taxAmount",
+   "taxCodeId",
+   "taxableAmount",
+   "transactionDate"
+  ],
   "responses": {
    "200": []
   }
@@ -9887,7 +10711,13 @@
   "parameters": [
    "path:entityId"
   ],
-  "body": null,
+  "body": [
+   "allowNegativeStock?",
+   "branchId?",
+   "code",
+   "name",
+   "nameAr?"
+  ],
   "responses": {
    "200": []
   }
@@ -9897,7 +10727,12 @@
    "path:entityId",
    "path:warehouseId"
   ],
-  "body": null,
+  "body": [
+   "branchId?",
+   "isActive?",
+   "name?",
+   "nameAr?"
+  ],
   "responses": {
    "200": []
   }
@@ -10141,14 +10976,26 @@
  },
  "POST /api/v1/integrations/exports": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "format",
+   "idempotencyKey",
+   "legalEntityId?",
+   "parameters?",
+   "type"
+  ],
   "responses": {
    "200": []
   }
  },
  "POST /api/v1/integrations/imports": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "format",
+   "idempotencyKey",
+   "legalEntityId?",
+   "parameters?",
+   "type"
+  ],
   "responses": {
    "200": []
   }
@@ -10162,7 +11009,11 @@
  },
  "POST /api/v1/integrations/webhooks": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "description?",
+   "endpointUrl",
+   "eventTypes"
+  ],
   "responses": {
    "200": []
   }
@@ -10171,7 +11022,12 @@
   "parameters": [
    "path:id"
   ],
-  "body": null,
+  "body": [
+   "description?",
+   "endpointUrl?",
+   "eventTypes?",
+   "isActive?"
+  ],
   "responses": {
    "200": []
   }
@@ -11678,7 +12534,14 @@
  },
  "POST /api/v1/reports/definitions": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "code",
+   "layout?",
+   "legalEntityId?",
+   "name",
+   "parametersSchema?",
+   "reportType"
+  ],
   "responses": {
    "200": []
   }
@@ -11713,7 +12576,16 @@
  },
  "POST /api/v1/reports/schedules": {
   "parameters": [],
-  "body": null,
+  "body": [
+   "attachCsv?",
+   "cronExpression",
+   "deliveryFormat?",
+   "name",
+   "parameters?",
+   "recipients?",
+   "reportDefinitionId",
+   "timezone?"
+  ],
   "responses": {
    "200": []
   }

@@ -171,11 +171,13 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
     // Change an open order: a sales order while it stands, a purchase order while nothing has been received
     // against it (a receipt locks the order, so the two cannot cross). Lines are replaced as a whole.
+    const orderEditBody = kind === 'sales' ? SalesOrderSchema.omit({ idempotencyKey: true }) : PurchaseOrderSchema.omit({ idempotencyKey: true });
     fastify.put(`/entities/:entityId/${k.path}/:orderId`, {
+      schema: { body: orderEditBody },
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
-      const body = parseRequest(kind === 'sales' ? SalesOrderSchema.omit({ idempotencyKey: true }) : PurchaseOrderSchema.omit({ idempotencyKey: true }), request.body) as Body;
+      const body = (request.body as z.output<typeof orderEditBody>) as Body;
       const checked = await checkOrder(request, entityId, body);
       if ('refused' in checked) return reply.code(checked.refused!.status).send(checked.refused!.body);
       try {
@@ -214,10 +216,11 @@ export async function orderRoutes(fastify: FastifyInstance) {
     });
 
     fastify.post(`/entities/:entityId/${k.path}`, {
+      schema: { body: schema },
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
-      const body = parseRequest(schema, request.body) as z.infer<typeof SalesOrderSchema> & z.infer<typeof PurchaseOrderSchema>;
+      const body = (request.body as z.output<typeof schema>) as z.infer<typeof SalesOrderSchema> & z.infer<typeof PurchaseOrderSchema>;
       const checked = await checkOrder(request, entityId, body);
       if ('refused' in checked) return reply.code(checked.refused!.status).send(checked.refused!.body);
       const { partyId, lineAmounts, subtotal, taxAmount, total } = checked;
@@ -252,11 +255,13 @@ export async function orderRoutes(fastify: FastifyInstance) {
     });
 
     // Change when the goods are expected on an open order (null: no date), even once some have moved.
+    const deliveryDateBody = z.object({ deliveryDate: dateSchema.nullable() });
     fastify.post(`/entities/:entityId/${k.path}/:orderId/delivery-date`, {
+      schema: { body: deliveryDateBody },
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
-      const { deliveryDate } = parseRequest(z.object({ deliveryDate: dateSchema.nullable() }), request.body);
+      const { deliveryDate } = (request.body as z.output<typeof deliveryDateBody>);
       const order = (await fastify.pg.query(`SELECT order_number, order_date::text AS order_date, status FROM ${k.table} WHERE id = $1 AND legal_entity_id = $2`,
         [orderId, entityId])).rows[0] as { order_number: string; order_date: string; status: string } | undefined;
       if (!order) return reply.code(404).send(refusal('order_not_found', 'Order not found'));

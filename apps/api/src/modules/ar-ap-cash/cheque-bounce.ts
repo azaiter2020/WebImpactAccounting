@@ -90,10 +90,10 @@ export async function chequeBounceRoutes(fastify: FastifyInstance) {
   for (const kind of ['ar', 'ap'] as const) {
     const s = SHAPE[kind];
     const code = (what: string) => `${s.code}_${what}`;
-    fastify.post(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.permission)] },
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: BounceSchema }, preHandler: [requireEntityContext, requirePermission(s.permission)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, id } = parseRequest(Params, request.params, 'params');
-        const body = parseRequest(BounceSchema, request.body);
+        const body = (request.body as z.output<typeof BounceSchema>);
         let bounceNumber = body.bounceNumber ?? '';
         try {
           const result = await fastify.pg.transaction(async (client) => {

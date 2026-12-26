@@ -287,9 +287,9 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     return answer(reply, entityId, id);
   });
 
-  fastify.post('/entities/:entityId/expense-claims', { preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims', { schema: { body: CreateSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
-    const body = parseRequest(CreateSchema, request.body);
+    const body = (request.body as z.output<typeof CreateSchema>);
     const problem = await claimProblem(db, entityId, body);
     if (problem) return reply.code(400).send(problem);
     const { tenantId, userId } = who(request);
@@ -311,9 +311,9 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
   });
 
   /** Changes a draft or sent-back claim; whoever changes it can no longer approve it. */
-  fastify.put('/entities/:entityId/expense-claims/:id', { preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.put('/entities/:entityId/expense-claims/:id', { schema: { body: EditSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
-    const body = parseRequest(EditSchema, request.body);
+    const body = (request.body as z.output<typeof EditSchema>);
     const found = await readOne(entityId, id);
     if (!found) return reply.code(404).send(notFound);
     if (!['DRAFT', 'REJECTED'].includes(found.row.status)) {
@@ -361,8 +361,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     move(request, reply, ['DRAFT', 'REJECTED'], refusal('expense_claim_not_editable', 'Only a draft or sent-back claim can be submitted'),
       `status = 'SUBMITTED', submitted_by = $4, submitted_at = now()`, [], (c) => withdraw(db, sentBackKey(c.id))));
 
-  fastify.post('/entities/:entityId/expense-claims/:id/reject', { preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
-    const { reason } = parseRequest(RejectSchema, request.body);
+  fastify.post('/entities/:entityId/expense-claims/:id/reject', { schema: { body: RejectSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
+    const { reason } = (request.body as z.output<typeof RejectSchema>);
     return move(request, reply, ['SUBMITTED'], refusal('expense_claim_not_submitted', 'Only a submitted claim can be approved or sent back'),
       `status = 'REJECTED', rejected_by = $4, rejected_at = now(), rejection_reason = $5`, [reason], (c) => notify(db, {
         tenantId: who(request).tenantId, entityId: (request.params as { entityId: string }).entityId,
@@ -378,9 +378,9 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       `status = 'CANCELLED', cancelled_by = $4, cancelled_at = now()`, [], (c) => withdraw(db, sentBackKey(c.id))));
 
   /** Approves a claim someone else prepared, changed and submitted, posting it on the claim's date. */
-  fastify.post('/entities/:entityId/expense-claims/:id/approve', { preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims/:id/approve', { schema: { body: VersionSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
-    const body = parseRequest(VersionSchema, request.body);
+    const body = (request.body as z.output<typeof VersionSchema>);
     const { userId } = who(request);
     const found = await readOne(entityId, id);
     if (!found) return reply.code(404).send(notFound);
@@ -423,9 +423,9 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
    * Pays an approved claim back to the employee: first from their paid advances named, then the rest
    * from a cash or bank account in the company's currency. One journal, dated the payment's date.
    */
-  fastify.post('/entities/:entityId/expense-claims/:id/pay', { preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims/:id/pay', { schema: { body: PaySchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
-    const body = parseRequest(PaySchema, request.body);
+    const body = (request.body as z.output<typeof PaySchema>);
     const { tenantId, userId } = who(request);
     let number = body.paymentNumber ?? '';
     try {

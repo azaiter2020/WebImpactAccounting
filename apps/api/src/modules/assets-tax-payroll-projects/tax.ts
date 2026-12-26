@@ -36,10 +36,11 @@ const Window = z.object({ dateFrom: dateSchema.optional(), dateTo: dateSchema.op
 
 export async function taxRoutes(fastify: FastifyInstance) {
   fastify.post('/entities/:entityId/tax-transactions', {
+    schema: { body: TaxTransactionSchema },
     preHandler: [requireEntityContext, requirePermission('tax.transaction.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
-    const body = parseRequest(TaxTransactionSchema, request.body);
+    const body = (request.body as z.output<typeof TaxTransactionSchema>);
     const foreign = await foreignRecordProblem(fastify.pg, entityId, [['taxCode', body.taxCodeId]]);
     if (foreign) return reply.code(400).send(foreign);
     const dated = await taxCodeDateProblem(fastify.pg, entityId, [body.taxCodeId], body.transactionDate);

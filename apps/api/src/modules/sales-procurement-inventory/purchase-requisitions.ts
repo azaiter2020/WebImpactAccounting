@@ -132,10 +132,11 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/purchase-requisitions', {
+    schema: { body: RequisitionSchema },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
-    const body = parseRequest(RequisitionSchema, request.body);
+    const body = (request.body as z.output<typeof RequisitionSchema>);
     const problem = await checkRequisition(request, entityId, body);
     if (problem) return reply.code(problem.status).send(problem.body);
     const { tenantId, userId } = request.tenantContext!;
@@ -168,10 +169,11 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
 
   // Change a draft: header and lines replaced as a whole.
   fastify.put('/entities/:entityId/purchase-requisitions/:requisitionId', {
+    schema: { body: ChangeSchema },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
-    const body = parseRequest(ChangeSchema, request.body);
+    const body = (request.body as z.output<typeof ChangeSchema>);
     const problem = await checkRequisition(request, entityId, body);
     if (problem) return reply.code(problem.status).send(problem.body);
     const { tenantId } = request.tenantContext!;
@@ -237,10 +239,11 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
 
   // Order an approved requisition: a draft purchase order with its lines at the prices given (the estimates otherwise), in one transaction.
   fastify.post('/entities/:entityId/purchase-requisitions/:requisitionId/order', {
+    schema: { body: OrderSchema },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.read'), requirePermission('purchase.order.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
-    const body = parseRequest(OrderSchema, request.body);
+    const body = (request.body as z.output<typeof OrderSchema>);
     const { tenantId, userId } = request.tenantContext!;
     try {
       const outcome: Outcome = await fastify.pg.transaction(async (client: PoolClient) => {

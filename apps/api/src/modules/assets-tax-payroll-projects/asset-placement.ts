@@ -117,10 +117,10 @@ export async function assetPlacementRoutes(fastify: FastifyInstance): Promise<vo
     });
 
   fastify.post('/entities/:entityId/assets/:assetId/placements',
-    { preHandler: [requireEntityContext, requirePermission(ASSET_TRANSFER)] },
+    { schema: { body: MoveSchema }, preHandler: [requireEntityContext, requirePermission(ASSET_TRANSFER)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, assetId } = parseRequest(Params, request.params, 'params');
-      const body = parseRequest(MoveSchema, request.body);
+      const body = (request.body as z.output<typeof MoveSchema>);
       const { tenantId, userId } = request.tenantContext!;
       const outcome = await fastify.pg.transaction(async (client) => {
         const q = client as unknown as Queryable;

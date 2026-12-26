@@ -145,9 +145,9 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
       };
     });
 
-    fastify.post(`/entities/:entityId/${s.path}`, { preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: RefundSchema }, preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
-      const body = parseRequest(RefundSchema, request.body);
+      const body = (request.body as z.output<typeof RefundSchema>);
       const amount = Money.toString(Money.round(body.amount));
       const settlement = body.sourceType === 'SETTLEMENT';
       let number = body.refundNumber;

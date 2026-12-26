@@ -192,11 +192,12 @@ export async function partyRoutes(fastify: FastifyInstance) {
   for (const kind of ['customer', 'supplier'] as Kind[]) {
     const s = SHAPE[kind];
 
+    const partyCreateBody = CreateSchema[kind];
     fastify.post<EntityRoute>(
       `/entities/:entityId/${s.path}`,
-      { preHandler: [requireEntityContext, requirePermission(s.create)] },
+      { schema: { body: partyCreateBody }, preHandler: [requireEntityContext, requirePermission(s.create)] },
       async (request, reply) => {
-        const body = parseRequest(CreateSchema[kind], request.body) as CreateBody;
+        const body = (request.body as z.output<typeof partyCreateBody>) as CreateBody;
         return refusing(reply, kind, async () => {
           await checkCurrency(request, body.currency);
           if (body.accountId) await checkAccount(kind, request.params.entityId, body.accountId);
@@ -247,9 +248,9 @@ export async function partyRoutes(fastify: FastifyInstance) {
     // where none is (an account already set is never replaced here).
     fastify.post<EntityRoute>(
       `/entities/:entityId/${s.path}/assign-account`,
-      { preHandler: [requireEntityContext, requirePermission(s.update)] },
+      { schema: { body: AssignAccountSchema }, preHandler: [requireEntityContext, requirePermission(s.update)] },
       async (request, reply) => {
-        const body = parseRequest(AssignAccountSchema, request.body);
+        const body = (request.body as z.output<typeof AssignAccountSchema>);
         const entityId = request.params.entityId;
         return refusing(reply, kind, async () => {
           await checkAccount(kind, entityId, body.accountId);

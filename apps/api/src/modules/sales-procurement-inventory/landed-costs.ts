@@ -145,10 +145,10 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/landed-costs',
-    { preHandler: [requireEntityContext, requirePermission('inventory.landed_cost.create')] },
+    { schema: { body: LandedCostSchema }, preHandler: [requireEntityContext, requirePermission('inventory.landed_cost.create')] },
     async (request, reply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
-      const body = parseRequest(LandedCostSchema, request.body);
+      const body = (request.body as z.output<typeof LandedCostSchema>);
       const { tenantId, userId } = request.tenantContext!;
       const receiptIds = [...new Set(body.receiptIds)];
       let number = body.landedCostNumber;

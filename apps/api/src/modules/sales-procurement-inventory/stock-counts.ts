@@ -147,10 +147,10 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
   // A new sheet: the items in the warehouse (or every active stock item) with what is on hand now.
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/stock-counts',
-    { preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
+    { schema: { body: CountSchema }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
     async (request, reply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
-      const body = parseRequest(CountSchema, request.body);
+      const body = (request.body as z.output<typeof CountSchema>);
       const { tenantId, userId } = request.tenantContext!;
       try {
         const outcome = await pg.transaction(async () => {
@@ -209,10 +209,10 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
   // What was found: counts entered (or cleared) line by line; an item not on the sheet is added to it.
   fastify.put<{ Params: { entityId: string; countId: string } }>(
     '/entities/:entityId/stock-counts/:countId/lines',
-    { preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
+    { schema: { body: LinesSchema }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
     async (request, reply) => {
       const { entityId, countId } = parseRequest(CountParams, request.params);
-      const body = parseRequest(LinesSchema, request.body);
+      const body = (request.body as z.output<typeof LinesSchema>);
       const { tenantId, userId } = request.tenantContext!;
       try {
         await pg.transaction(async () => {

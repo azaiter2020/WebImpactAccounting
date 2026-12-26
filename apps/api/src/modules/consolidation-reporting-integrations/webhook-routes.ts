@@ -63,8 +63,8 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     reply.send({ webhooks: result.rows.map(body), events: WEBHOOK_EVENTS });
   });
 
-  fastify.post('/integrations/webhooks', guard, async (request: FastifyRequest, reply: FastifyReply) => {
-    const input = parseRequest(CreateSchema, request.body);
+  fastify.post('/integrations/webhooks', { ...guard, schema: { body: CreateSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const input = (request.body as z.output<typeof CreateSchema>);
     const { tenantId, userId } = (request as Req).tenantContext;
     const problem = endpointProblemCode(input.endpointUrl);
     if (problem) {
@@ -87,9 +87,9 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     reply.code(201).send({ ...body(made.rows[0]), signingSecret: secret });
   });
 
-  fastify.patch('/integrations/webhooks/:id', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.patch('/integrations/webhooks/:id', { ...guard, schema: { body: UpdateSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = parseRequest(IdParams, request.params);
-    const change = parseRequest(UpdateSchema, request.body);
+    const change = (request.body as z.output<typeof UpdateSchema>);
     const current = await one(id);
     if (!current) {
       reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });

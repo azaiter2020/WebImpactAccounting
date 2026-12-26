@@ -102,10 +102,10 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
       return { series: rows.map(shape) };
     });
 
-  fastify.put('/entities/:entityId/document-series/:type', { preHandler: [requireEntityContext, requirePermission('ar.series.manage')] },
+  fastify.put('/entities/:entityId/document-series/:type', { schema: { body: SeriesSchema }, preHandler: [requireEntityContext, requirePermission('ar.series.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, type } = parseRequest(TypeParams, request.params, 'params');
-      const body = parseRequest(SeriesSchema, request.body);
+      const body = (request.body as z.output<typeof SeriesSchema>);
       const { tenantId, userId } = request.tenantContext!;
       // The next number must be free: the series would otherwise skip it, and a lower one may already be used.
       const used = USED[type];

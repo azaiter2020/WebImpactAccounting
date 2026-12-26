@@ -101,10 +101,11 @@ export async function projectRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/projects', {
+    schema: { body: ProjectSchema },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
-    const body = parseRequest(ProjectSchema, request.body);
+    const body = (request.body as z.output<typeof ProjectSchema>);
     if (datesOutOfOrder(body.startDate, body.endDate)) {
       return reply.code(422).send(refusal('project_dates', 'A project cannot end before it starts',
         { startDate: body.startDate ?? '', endDate: body.endDate ?? '' }));
@@ -133,10 +134,11 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // Rename, re-date, re-budget, close or reopen a project.
   fastify.patch('/entities/:entityId/projects/:projectId', {
+    schema: { body: ProjectChangeSchema },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
-    const body = parseRequest(ProjectChangeSchema, request.body);
+    const body = (request.body as z.output<typeof ProjectChangeSchema>);
     const found = await fastify.pg.query(
       `SELECT start_date::text AS start_date, end_date::text AS end_date FROM project WHERE id = $1 AND legal_entity_id = $2`,
       [projectId, entityId]
@@ -176,10 +178,11 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // Add a task to an open project.
   fastify.post('/entities/:entityId/projects/:projectId/tasks', {
+    schema: { body: TaskSchema },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
-    const body = parseRequest(TaskSchema, request.body);
+    const body = (request.body as z.output<typeof TaskSchema>);
     const project = (await fastify.pg.query('SELECT code, status FROM project WHERE id = $1 AND legal_entity_id = $2', [projectId, entityId])).rows[0];
     if (!project) return reply.code(404).send(refusal('project_not_found', 'Project not found'));
     if (project.status !== 'ACTIVE') {
@@ -203,10 +206,11 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // Rename, re-budget, close or reopen a task.
   fastify.patch('/entities/:entityId/projects/:projectId/tasks/:taskId', {
+    schema: { body: TaskChangeSchema },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId, taskId } = parseRequest(TaskParams, request.params, 'params');
-    const body = parseRequest(TaskChangeSchema, request.body);
+    const body = (request.body as z.output<typeof TaskChangeSchema>);
     const updated = await fastify.pg.query(
       `UPDATE project_task t SET name = COALESCE($4, t.name), budget_amount = COALESCE($5, t.budget_amount), status = COALESCE($6, t.status)
         FROM project p
@@ -240,10 +244,11 @@ export async function projectRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/project-costs', {
+    schema: { body: ProjectCostSchema },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
-    const body = parseRequest(ProjectCostSchema, request.body);
+    const body = (request.body as z.output<typeof ProjectCostSchema>);
     const project = await fastify.pg.query(
       'SELECT id, code, status FROM project WHERE id = $1 AND legal_entity_id = $2',
       [body.projectId, entityId]

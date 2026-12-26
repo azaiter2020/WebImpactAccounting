@@ -160,10 +160,10 @@ export async function creditLossRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/credit-loss-runs',
-    { preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] },
+    { schema: { body: RunSchema }, preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] },
     async (request, reply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
-      const body: RunBody = parseRequest(RunSchema, request.body);
+      const body: RunBody = (request.body as z.output<typeof RunSchema>);
       const { tenantId, userId } = request.tenantContext!;
       try {
         const outcome = await pg.transaction(async () => {

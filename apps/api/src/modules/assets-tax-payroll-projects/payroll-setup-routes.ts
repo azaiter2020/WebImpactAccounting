@@ -4,7 +4,6 @@ import { Money } from '@impact-erp/domain';
 import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { parseRequest } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { ELEMENT_CALCULATIONS, ELEMENT_KINDS, elementProblem, type EmployeeElement, type PayElement } from './payroll-calc.js';
@@ -124,9 +123,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     return { elements: rows.map(elementBody) };
   });
 
-  fastify.post<{ Params: { entityId: string } }>('/entities/:entityId/payroll-elements', { preHandler: manageElements }, async (request: Req<{ entityId: string }>, reply) => {
+  fastify.post<{ Params: { entityId: string } }>('/entities/:entityId/payroll-elements', { schema: { body: ElementCreate }, preHandler: manageElements }, async (request: Req<{ entityId: string }>, reply) => {
     const { entityId } = request.params;
-    const body = parseRequest(ElementCreate, request.body);
+    const body = (request.body as z.output<typeof ElementCreate>);
     const problem = elementProblem(body);
     if (problem) return reply.code(400).send(refusal(problem.code, problem.problem));
     const created = await fastify.pg.transaction(async () => {
@@ -144,9 +143,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     return reply.code(201).send(elementBody(created));
   });
 
-  fastify.patch<{ Params: { entityId: string; elementId: string } }>('/entities/:entityId/payroll-elements/:elementId', { preHandler: manageElements }, async (request: Req<{ entityId: string; elementId: string }>, reply) => {
+  fastify.patch<{ Params: { entityId: string; elementId: string } }>('/entities/:entityId/payroll-elements/:elementId', { schema: { body: ElementUpdate }, preHandler: manageElements }, async (request: Req<{ entityId: string; elementId: string }>, reply) => {
     const { entityId, elementId } = request.params;
-    const body = parseRequest(ElementUpdate, request.body);
+    const body = (request.body as z.output<typeof ElementUpdate>);
     const current = await findElement(entityId, elementId);
     if (!current) return reply.code(404).send(refusal('payroll_element_not_found', 'Pay item not found'));
     const was = elementBody(current);
@@ -185,9 +184,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.patch<{ Params: { entityId: string; employeeId: string } }>('/entities/:entityId/payroll-employees/:employeeId', { preHandler: manageEmployees }, async (request: Req<{ entityId: string; employeeId: string }>, reply) => {
+  fastify.patch<{ Params: { entityId: string; employeeId: string } }>('/entities/:entityId/payroll-employees/:employeeId', { schema: { body: EmployeeUpdate }, preHandler: manageEmployees }, async (request: Req<{ entityId: string; employeeId: string }>, reply) => {
     const { entityId, employeeId } = request.params;
-    const body = parseRequest(EmployeeUpdate, request.body);
+    const body = (request.body as z.output<typeof EmployeeUpdate>);
     const current = await findEmployee(entityId, employeeId);
     if (!current) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
     if (current.employment_status !== 'ACTIVE') return reply.code(409).send(refusal('employee_terminated', `Employee ${current.employee_number}'s contract has ended`, { employee: current.employee_number }));
@@ -206,9 +205,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
   });
 
   // Ending a contract: the employee leaves runs dated after the end date.
-  fastify.post<{ Params: { entityId: string; employeeId: string } }>('/entities/:entityId/payroll-employees/:employeeId/terminate', { preHandler: manageEmployees }, async (request: Req<{ entityId: string; employeeId: string }>, reply) => {
+  fastify.post<{ Params: { entityId: string; employeeId: string } }>('/entities/:entityId/payroll-employees/:employeeId/terminate', { schema: { body: Termination }, preHandler: manageEmployees }, async (request: Req<{ entityId: string; employeeId: string }>, reply) => {
     const { entityId, employeeId } = request.params;
-    const body = parseRequest(Termination, request.body);
+    const body = (request.body as z.output<typeof Termination>);
     const current = await findEmployee(entityId, employeeId);
     if (!current) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
     if (current.employment_status !== 'ACTIVE') return reply.code(409).send(refusal('employee_terminated', `Employee ${current.employee_number}'s contract has ended`, { employee: current.employee_number }));
@@ -228,9 +227,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
   });
 
   // An item on one employee: their own amount or rate, or excluded from an item that applies to all.
-  fastify.put<{ Params: { entityId: string; employeeId: string; elementId: string } }>('/entities/:entityId/payroll-employees/:employeeId/elements/:elementId', { preHandler: manageElements }, async (request: Req<{ entityId: string; employeeId: string; elementId: string }>, reply) => {
+  fastify.put<{ Params: { entityId: string; employeeId: string; elementId: string } }>('/entities/:entityId/payroll-employees/:employeeId/elements/:elementId', { schema: { body: Assignment }, preHandler: manageElements }, async (request: Req<{ entityId: string; employeeId: string; elementId: string }>, reply) => {
     const { entityId, employeeId, elementId } = request.params;
-    const body = parseRequest(Assignment, request.body);
+    const body = (request.body as z.output<typeof Assignment>);
     if (!(await findEmployee(entityId, employeeId))) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
     const element = await findElement(entityId, elementId);
     if (!element) return reply.code(404).send(refusal('payroll_element_not_found', 'Pay item not found'));

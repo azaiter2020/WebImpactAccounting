@@ -59,10 +59,10 @@ export function depositProblem(cheques: DepositCheque[], date: string): { status
 }
 
 export async function chequeDepositRoutes(fastify: FastifyInstance) {
-  fastify.post('/entities/:entityId/cheques/deposit', { preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
+  fastify.post('/entities/:entityId/cheques/deposit', { schema: { body: DepositSchema }, preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
-      const body = parseRequest(DepositSchema, request.body);
+      const body = (request.body as z.output<typeof DepositSchema>);
       const ids = [...new Set(body.receiptIds)];
       let number = body.depositNumber;
       try {

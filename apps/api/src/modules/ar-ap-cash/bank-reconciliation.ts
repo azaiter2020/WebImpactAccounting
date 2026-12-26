@@ -256,9 +256,9 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   const guard = { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] };
 
   // Enter a statement: its lines must take the opening balance to the closing one.
-  fastify.post('/entities/:entityId/bank-statements', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/entities/:entityId/bank-statements', { ...guard, schema: { body: StatementSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
-    const body = parseRequest(StatementSchema, request.body);
+    const body = (request.body as z.output<typeof StatementSchema>);
     const movement = Money.sum(body.lines.map((l) => Money.round(l.amount)));
     const expected = Money.add(Money.round(body.openingBalance), movement);
     if (!Money.eq(expected, Money.round(body.closingBalance))) {
@@ -433,9 +433,9 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   });
 
   // Match one statement line to the receipt, payment or transfer it shows.
-  fastify.post('/entities/:entityId/bank-statement-lines/:lineId/match', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/entities/:entityId/bank-statement-lines/:lineId/match', { ...guard, schema: { body: MatchSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
-    const body = parseRequest(MatchSchema, request.body);
+    const body = (request.body as z.output<typeof MatchSchema>);
     try {
       const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         const line = (await client.query(
@@ -516,10 +516,11 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   // Book a line the books did not have (bank charges, interest): money in or out of the
   // account against an income or expense account, posted at once and matched to the line.
   fastify.post('/entities/:entityId/bank-statement-lines/:lineId/book', {
+    schema: { body: BookSchema },
     preHandler: [requireEntityContext, requirePermission('accounting.reconcile'), requirePermission('cash.entry.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
-    const body = parseRequest(BookSchema, request.body);
+    const body = (request.body as z.output<typeof BookSchema>);
     try {
       const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         const line = (await client.query(
