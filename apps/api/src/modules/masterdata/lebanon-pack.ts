@@ -47,19 +47,23 @@ export type PackPayrollItem = {
   brackets: Bracket[];
   /** LBP. */
   roundUpTo: string | null;
-  taxable: boolean; appliesToAll: boolean; sortOrder: number; reference: string;
+  taxable: boolean;
+  /** False: left out of the pay that percent-of-gross items (NSSF) apply to. */
+  inGrossBase: boolean;
+  appliesToAll: boolean; sortOrder: number; reference: string;
 };
 
 export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
   {
     code: 'LB-TRANSPORT', name: 'Transport allowance (450,000 LBP a working day: set each employee\'s monthly amount)', nameAr: 'بدل النقل (450,000 ل.ل. عن كل يوم عمل: حدد المبلغ الشهري لكل موظف)',
     kind: 'EARNING', calculation: 'FIXED', amount: '0', rate: '0', ceiling: null, brackets: [], roundUpTo: null,
-    taxable: false, appliesToAll: false, sortOrder: 10, reference: 'Decree 12966 (from 15 Feb 2024); exempt from salary tax',
+    taxable: false, inGrossBase: false, appliesToAll: false, sortOrder: 10,
+    reference: 'Decree 12966 (from 15 Feb 2024); exempt from salary tax; left out of the NSSF base at the owner\'s decision (2026-12-26), no source found',
   },
   {
     code: 'LB-NSSF-EE', name: 'NSSF sickness and maternity, employee 3%', nameAr: 'الضمان الاجتماعي، المرض والأمومة، حصة الأجير 3%',
     kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '3', ceiling: '120000000', brackets: [], roundUpTo: null,
-    taxable: true, appliesToAll: true, sortOrder: 20, reference: NSSF_805,
+    taxable: true, inGrossBase: true, appliesToAll: true, sortOrder: 20, reference: NSSF_805,
   },
   {
     code: 'LB-SALARY-TAX', name: 'Salary tax (monthly brackets; allowance: employee 37.5M, set family deductions per employee)', nameAr: 'ضريبة الرواتب (شطور شهرية؛ التنزيل: 37.5 مليون للأجير، وتُحدَّد التنزيلات العائلية لكل موظف)',
@@ -68,23 +72,23 @@ export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
       { upTo: '30000000', rate: '2' }, { upTo: '75000000', rate: '4' }, { upTo: '150000000', rate: '7' }, { upTo: '300000000', rate: '11' },
       { upTo: '600000000', rate: '15' }, { upTo: '1125000000', rate: '20' }, { upTo: null, rate: '25' },
     ],
-    roundUpTo: '10000', taxable: true, appliesToAll: true, sortOrder: 30,
+    roundUpTo: '10000', taxable: true, inGrossBase: true, appliesToAll: true, sortOrder: 30,
     reference: `Law 324/2024 Art. 49, MoF Decisions 959 and 1195; ${DELOITTE}`,
   },
   {
     code: 'LB-NSSF-SICK', name: 'NSSF sickness and maternity, employer 8%', nameAr: 'الضمان الاجتماعي، المرض والأمومة، حصة صاحب العمل 8%',
     kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '8', ceiling: '120000000', brackets: [], roundUpTo: null,
-    taxable: true, appliesToAll: true, sortOrder: 40, reference: NSSF_805,
+    taxable: true, inGrossBase: true, appliesToAll: true, sortOrder: 40, reference: NSSF_805,
   },
   {
     code: 'LB-NSSF-FAM', name: 'NSSF family allowances, employer 6%', nameAr: 'الضمان الاجتماعي، التقديمات العائلية، حصة صاحب العمل 6%',
     kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '6', ceiling: '28000000', brackets: [], roundUpTo: null,
-    taxable: true, appliesToAll: true, sortOrder: 41, reference: NSSF_831,
+    taxable: true, inGrossBase: true, appliesToAll: true, sortOrder: 41, reference: NSSF_831,
   },
   {
     code: 'LB-NSSF-EOS', name: 'NSSF end of service, employer 8.5%', nameAr: 'الضمان الاجتماعي، تعويض نهاية الخدمة، حصة صاحب العمل 8.5%',
     kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '8.5', ceiling: null, brackets: [], roundUpTo: null,
-    taxable: true, appliesToAll: true, sortOrder: 42, reference: 'Social Security Law',
+    taxable: true, inGrossBase: true, appliesToAll: true, sortOrder: 42, reference: 'Social Security Law',
   },
 ];
 

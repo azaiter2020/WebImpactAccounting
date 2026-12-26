@@ -66,6 +66,8 @@ describe('payroll calculation', () => {
     expect(elementProblem({ kind: 'DEDUCTION', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, taxable: false })?.code).toBe('payroll_element_taxable_earning');
     expect(elementProblem({ kind: 'DEDUCTION', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, roundUpTo: '10' })?.code).toBe('payroll_element_round_up_table');
     expect(elementProblem({ kind: 'EARNING', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, taxable: false })).toBeNull();
+    expect(elementProblem({ kind: 'CONTRIBUTION', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, inGrossBase: false })?.code).toBe('payroll_element_gross_base_earning');
+    expect(elementProblem({ kind: 'EARNING', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, inGrossBase: false })).toBeNull();
   });
 
   it('rounds a table\'s result up to a step', () => {
@@ -93,6 +95,12 @@ describe('payroll calculation', () => {
     expect(pay.details.find((d) => d.code === 'INCOME-TAX')).toMatchObject({ base: '43762345.0000', amount: '1160000.0000' });
     // Single, on the item's own allowance: 50M - 37.5M = 12.5M at 2% = 250,000.
     expect((calculatePay('50000000', [lebaneseTax]) as PayResult).deductions).toBe('250000.0000');
+    // Left out of the base percentages of gross apply to: NSSF 3% of 100,012,345, not of 109,912,345.
+    const nssf = item({ id: 'nssf', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '3', ceiling: '120000000' });
+    const outside = calculatePay('100012345', [nssf, { ...lebaneseTransport, inGrossBase: false }]) as PayResult;
+    expect(outside.details.find((d) => d.code === 'NSSF')).toMatchObject({ base: '100012345.0000', amount: '3000370.3500' });
+    expect(outside.gross).toBe('109912345.0000');
+    expect((calculatePay('100012345', [nssf, lebaneseTransport]) as PayResult).details.find((d) => d.code === 'NSSF')!.base).toBe('109912345.0000');
     // Pay below the allowance pays no tax.
     expect((calculatePay('30000000', [lebaneseTax, lebaneseTransport]) as PayResult).deductions).toBe('0.0000');
   });

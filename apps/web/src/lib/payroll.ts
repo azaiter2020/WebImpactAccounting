@@ -258,6 +258,8 @@ export type PayElement = {
   preTax: boolean; appliesToAll: boolean; isActive: boolean; sortOrder: number;
   /** An earning left out of the tax base when false. */
   taxable?: boolean;
+  /** An earning left out of the pay that percentages of gross (social security) apply to when false. */
+  inGrossBase?: boolean;
   /** A table's result is rounded up to a multiple of this. */
   roundUpTo?: string | null;
   /** Loaded from public sources and not yet accepted by the company. */
@@ -268,13 +270,13 @@ export type ElementForm = {
   code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;
   amount: string; rate: string; ceiling: string; brackets: Array<{ upTo: string; rate: string }>;
   preTax: boolean; appliesToAll: boolean; sortOrder: string; isActive: boolean;
-  taxable: boolean; roundUpTo: string;
+  taxable: boolean; inGrossBase: boolean; roundUpTo: string;
 };
 
 export const blankElement = (): ElementForm => ({
   code: '', name: '', nameAr: '', kind: 'EARNING', calculation: 'FIXED', amount: '', rate: '', ceiling: '',
   brackets: [{ upTo: '', rate: '' }], preTax: false, appliesToAll: true, sortOrder: '0', isActive: true,
-  taxable: true, roundUpTo: '',
+  taxable: true, inGrossBase: true, roundUpTo: '',
 });
 
 export function elementForm(e: PayElement): ElementForm {
@@ -284,7 +286,7 @@ export function elementForm(e: PayElement): ElementForm {
     ceiling: e.ceiling ? String(Number(e.ceiling)) : '',
     brackets: e.brackets.length ? e.brackets.map((b) => ({ upTo: b.upTo === null ? '' : String(Number(b.upTo)), rate: String(Number(b.rate)) })) : [{ upTo: '', rate: '' }],
     preTax: e.preTax, appliesToAll: e.appliesToAll, sortOrder: String(e.sortOrder), isActive: e.isActive,
-    taxable: e.taxable !== false, roundUpTo: e.roundUpTo ? String(Number(e.roundUpTo)) : '',
+    taxable: e.taxable !== false, inGrossBase: e.inGrossBase !== false, roundUpTo: e.roundUpTo ? String(Number(e.roundUpTo)) : '',
   };
 }
 
@@ -344,6 +346,7 @@ export function elementRequest(form: ElementForm, editing = false): { body: Reco
   body['sortOrder'] = sortOrder;
   body['preTax'] = form.kind === 'DEDUCTION' && form.calculation !== 'BRACKETS' && form.preTax;
   body['taxable'] = form.kind !== 'EARNING' || form.taxable;
+  body['inGrossBase'] = form.kind !== 'EARNING' || form.inGrossBase;
   body['appliesToAll'] = form.appliesToAll;
   if (editing) body['isActive'] = form.isActive;
   else Object.assign(body, { code: form.code.trim(), kind: form.kind, calculation: form.calculation });

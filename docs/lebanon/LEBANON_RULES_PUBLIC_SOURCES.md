@@ -96,6 +96,7 @@ Other points:
 | Family and education allowances | 6% | none | 28,000,000 (from 1 May 2026; was 18M) | Decree 2923 of 24 Apr 2026; NSSF memo 831 | H |
 | End of service | 8.5% | none | no ceiling | Social Security Law | H |
 
+- Transport allowance and the NSSF base: no source found. **Owner's decision, 2026-12-26:** the transport allowance is left out of the NSSF base (pay item LB-TRANSPORT, in_gross_base = false). To be confirmed by a CPA.
 - Family allowances paid to employees (NSSF memo 831, from 1 May 2026): spouse 2,100,000 a month, each child 1,155,000, at most 5 children (H). An increase to 3,000,000 and 1,600,000 was agreed in Sept-Oct 2026; its decree was not confirmed (L).
 - Declarations: monthly for 10 or more employees, quarterly below (M). Late payment: 0.5 per thousand a day (M).
 - End-of-service indemnity: one month of the last wage per year of service; reduced to 50% (5 years or less), 65% (5-10), 75% (10-15), 85% (15-20) when an employee leaves work early; the employer pays any shortfall over the contributions. The pension reform (Law 319/2023) was not in force as of late 2026 (M).

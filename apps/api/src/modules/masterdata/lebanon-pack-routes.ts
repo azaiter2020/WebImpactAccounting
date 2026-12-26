@@ -107,10 +107,10 @@ export async function lebanonPackRoutes(fastify: FastifyInstance) {
         }
         await client.query(
           `INSERT INTO payroll_element (tenant_id, legal_entity_id, code, name, name_ar, kind, calculation, amount, rate, ceiling, brackets,
-             pre_tax, applies_to_all, sort_order, created_by, taxable, round_up_to, source)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,$13,$14,$15,$16,$17)`,
+             pre_tax, applies_to_all, sort_order, created_by, taxable, round_up_to, source, in_gross_base)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,$13,$14,$15,$16,$17,$18)`,
           [tenantId, entityId, i.code, i.name, i.nameAr, i.kind, i.calculation, i.amount, i.rate, i.ceiling, JSON.stringify(i.brackets),
-            i.appliesToAll, i.sortOrder, userId, i.taxable, i.roundUpTo, sourceNote(i.reference)]
+            i.appliesToAll, i.sortOrder, userId, i.taxable, i.roundUpTo, sourceNote(i.reference), i.inGrossBase]
         );
         created.push(i.code);
       }

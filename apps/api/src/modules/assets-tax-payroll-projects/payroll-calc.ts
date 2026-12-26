@@ -34,6 +34,8 @@ export type PayElement = {
   preTax: boolean; sortOrder: number;
   /** An earning left out of the tax base when false (a transport allowance). */
   taxable?: boolean | undefined;
+  /** An earning left out of the pay that percent-of-gross items apply to when false (a transport allowance outside social security). */
+  inGrossBase?: boolean | undefined;
   /** A table's result is rounded up to a multiple of this (null: to the cent). */
   roundUpTo?: MoneyInput | null | undefined;
 };
@@ -63,9 +65,12 @@ const round = (m: MoneyInput) => Money.round(m, PLACES);
 const text = (m: MoneyInput) => Money.toString(m);
 
 /** Why an item cannot be set up this way, or null. */
-export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rate' | 'brackets' | 'preTax' | 'taxable' | 'roundUpTo'>): { code: string; problem: string } | null {
+export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rate' | 'brackets' | 'preTax' | 'taxable' | 'roundUpTo' | 'inGrossBase'>): { code: string; problem: string } | null {
   if (e.taxable === false && e.kind !== 'EARNING') {
     return { code: 'payroll_element_taxable_earning', problem: 'Only an earning can be left out of the tax base' };
+  }
+  if (e.inGrossBase === false && e.kind !== 'EARNING') {
+    return { code: 'payroll_element_gross_base_earning', problem: 'Only an earning can be left out of the pay that percentages of gross apply to' };
   }
   if (e.roundUpTo !== null && e.roundUpTo !== undefined && e.calculation !== 'BRACKETS') {
     return { code: 'payroll_element_round_up_table', problem: 'Only a table of brackets is rounded up' };
@@ -155,9 +160,12 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
   const sumOf = (kind: PayDetail['kind']) => Money.sum(details.filter((d) => d.kind === kind).map((d) => d.amount));
   const gross = Money.add(basicAmount, sumOf('EARNING'));
 
-  for (const e of ordered.filter((x) => x.kind !== 'EARNING' && x.calculation !== 'BRACKETS')) fixedOrPercent(e, basicAmount, gross);
+  const earningsWhere = (left: (e: EmployeeElement | undefined) => boolean) =>
+    Money.sum(details.filter((d) => d.kind === 'EARNING' && left(ordered.find((e) => e.id === d.elementId))).map((d) => d.amount));
+  const grossBase = Money.sub(gross, earningsWhere((e) => e?.inGrossBase === false));
+  for (const e of ordered.filter((x) => x.kind !== 'EARNING' && x.calculation !== 'BRACKETS')) fixedOrPercent(e, basicAmount, grossBase);
   const preTax = Money.sum(details.filter((d) => d.kind === 'DEDUCTION' && ordered.find((e) => e.id === d.elementId)?.preTax).map((d) => d.amount));
-  const untaxed = Money.sum(details.filter((d) => d.kind === 'EARNING' && ordered.find((e) => e.id === d.elementId)?.taxable === false).map((d) => d.amount));
+  const untaxed = earningsWhere((e) => e?.taxable === false);
   const taxable = Money.max(Money.sub(Money.sub(gross, untaxed), preTax), 0);
   for (const e of ordered.filter((x) => x.calculation === 'BRACKETS')) {
     // The item's amount is its tax-free allowance for the period; an employee's own replaces it.

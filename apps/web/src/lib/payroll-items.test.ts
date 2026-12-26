@@ -4,7 +4,7 @@ import { blankElement, elementForm, elementRequest, payslipGroups, runActions, r
 describe('pay item form', () => {
   it('sends a fixed earning, a capped percentage and a table', () => {
     expect(elementRequest({ ...blankElement(), code: ' HOUSING ', name: 'Housing', amount: '200' })).toEqual({
-      body: { name: 'Housing', nameAr: null, amount: '200', sortOrder: 0, preTax: false, taxable: true, appliesToAll: true, code: 'HOUSING', kind: 'EARNING', calculation: 'FIXED' },
+      body: { name: 'Housing', nameAr: null, amount: '200', sortOrder: 0, preTax: false, taxable: true, inGrossBase: true, appliesToAll: true, code: 'HOUSING', kind: 'EARNING', calculation: 'FIXED' },
     });
     const ss = elementRequest({ ...blankElement(), code: 'SS', name: 'SS', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '3', ceiling: '5000', preTax: true });
     expect(ss).toMatchObject({ body: { rate: '3', ceiling: '5000', preTax: true } });
@@ -23,7 +23,9 @@ describe('pay item form', () => {
     });
     // Only an earning is left out of the tax base: a deduction always sends taxable.
     expect(tax).toMatchObject({ body: { amount: '37500000', roundUpTo: '10000', taxable: true } });
-    expect(elementRequest({ ...blankElement(), code: 'TR', name: 'Transport', amount: '450000', taxable: false })).toMatchObject({ body: { taxable: false } });
+    expect(elementRequest({ ...blankElement(), code: 'TR', name: 'Transport', amount: '450000', taxable: false, inGrossBase: false })).toMatchObject({ body: { taxable: false, inGrossBase: false } });
+    // Only an earning is left out of the gross base: a deduction always sends it in.
+    expect(elementRequest({ ...blankElement(), code: 'D', name: 'D', kind: 'DEDUCTION', amount: '1', inGrossBase: false })).toMatchObject({ body: { inGrossBase: true } });
     expect(elementRequest({ ...blankElement(), code: 'TAX', name: 'Tax', kind: 'DEDUCTION', calculation: 'BRACKETS', roundUpTo: '0', brackets: [{ upTo: '', rate: '4' }] }))
       .toEqual({ problem: 'roundUpTo' });
     const back = elementForm({ id: '1', code: 'TAX', name: 'Tax', nameAr: null, kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000.0000', rate: '0', ceiling: null,

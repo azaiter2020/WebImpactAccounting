@@ -76,6 +76,7 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect((await addItem({ code: 'X', name: 'X', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '150' })).status).toBe(400);
     expect((await addItem({ code: 'X', name: 'X', kind: 'DEDUCTION', calculation: 'FIXED', taxable: false })).body.code).toBe('payroll_element_taxable_earning');
     expect((await addItem({ code: 'X', name: 'X', kind: 'EARNING', calculation: 'FIXED', roundUpTo: '10' })).body.code).toBe('payroll_element_round_up_table');
+    expect((await addItem({ code: 'X', name: 'X', kind: 'CONTRIBUTION', calculation: 'FIXED', inGrossBase: false })).body.code).toBe('payroll_element_gross_base_earning');
     for (const [key, body] of [
       ['housing', { code: 'HOUSING', name: 'Housing', nameAr: 'سكن', kind: 'EARNING', calculation: 'FIXED', amount: '200', appliesToAll: true }],
       ['bonus', { code: 'BONUS', name: 'Bonus', kind: 'EARNING', calculation: 'FIXED', amount: '0' }],
@@ -91,7 +92,7 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     const list = await call(app, 'GET', path('payroll-elements'), { token: auditorToken });
     expect(list.body.elements.map((e: { code: string }) => e.code).sort()).toEqual(['BONUS', 'EMPCON', 'HOUSING', 'SS', 'TAX']);
     const renamed = await call(app, 'PATCH', path(`payroll-elements/${item.housing}`), { token: officerToken, body: { name: 'Housing allowance' } });
-    expect(renamed.body).toMatchObject({ name: 'Housing allowance', amount: '200.0000', appliesToAll: true, taxable: true, roundUpTo: null });
+    expect(renamed.body).toMatchObject({ name: 'Housing allowance', amount: '200.0000', appliesToAll: true, taxable: true, inGrossBase: true, roundUpTo: null });
     // A table's rounding step is kept and can be taken off again.
     const rounded = await call(app, 'PATCH', path(`payroll-elements/${item.tax}`), { token: officerToken, body: { roundUpTo: '5' } });
     expect(rounded.body).toMatchObject({ roundUpTo: '5.0000', amount: '0.0000' });

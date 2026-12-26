@@ -89,7 +89,7 @@ describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', 
     expect(items.find((i) => i.code === 'LB-SALARY-TAX')).toMatchObject({ amount: '418.9900', roundUpTo: '0.1100', source: expect.stringContaining('Law 324/2024') });
     expect(items.find((i) => i.code === 'LB-NSSF-EE')).toMatchObject({ rate: '3.0000', ceiling: '1340.7800' });
     const transport = items.find((i) => i.code === 'LB-TRANSPORT')!;
-    expect(transport).toMatchObject({ taxable: false, appliesToAll: false });
+    expect(transport).toMatchObject({ taxable: false, inGrossBase: false, appliesToAll: false });
     const accepted = await call(app, 'PATCH', path(`payroll-elements/${transport.id}`), { token: officer, body: { source: null } });
     expect(accepted.body.source).toBeNull();
   });

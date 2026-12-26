@@ -149,7 +149,10 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
             <label className="checkbox full-line"><input type="checkbox" checked={form.preTax} onChange={(e) => set({ preTax: e.target.checked })} /> {t('pi.preTax')}</label>
           )}
           {form.kind === 'EARNING' && (
-            <label className="checkbox full-line"><input type="checkbox" checked={form.taxable} onChange={(e) => set({ taxable: e.target.checked })} /> {t('pi.taxable')}</label>
+            <>
+              <label className="checkbox full-line"><input type="checkbox" checked={form.taxable} onChange={(e) => set({ taxable: e.target.checked })} /> {t('pi.taxable')}</label>
+              <label className="checkbox full-line"><input type="checkbox" checked={form.inGrossBase} onChange={(e) => set({ inGrossBase: e.target.checked })} /> {t('pi.inGrossBase')}</label>
+            </>
           )}
           <label className="checkbox full-line"><input type="checkbox" checked={form.appliesToAll} onChange={(e) => set({ appliesToAll: e.target.checked })} /> {t('pi.appliesToAll')}</label>
           <div className="field"><label htmlFor="pi-order">{t('pi.order')}</label><input id="pi-order" type="number" min="0" max="9999" step="1" value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} /></div>
@@ -172,7 +175,7 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
               {items.map((e) => (
                 <tr key={e.id}>
                   <td><span className="account-code">{e.code}</span></td>
-                  <td>{(locale === 'ar' && e.nameAr) || e.name}{e.preTax && <span className="muted"> · {t('pi.preTaxShort')}</span>}{e.taxable === false && <span className="muted"> · {t('pi.untaxedShort')}</span>}{e.source && <> <span className="tag tone-warning" title={e.source}>{t('lp.notReviewed')}</span></>}</td>
+                  <td>{(locale === 'ar' && e.nameAr) || e.name}{e.preTax && <span className="muted"> · {t('pi.preTaxShort')}</span>}{e.taxable === false && <span className="muted"> · {t('pi.untaxedShort')}</span>}{e.inGrossBase === false && <span className="muted"> · {t('pi.outOfGrossBaseShort')}</span>}{e.source && <> <span className="tag tone-warning" title={e.source}>{t('lp.notReviewed')}</span></>}</td>
                   <td>{t(`pi.kind.${e.kind}`)}</td>
                   <td>{summary(e)}</td>
                   <td>{e.appliesToAll ? t('pi.everyone') : t('pi.some')}</td>
