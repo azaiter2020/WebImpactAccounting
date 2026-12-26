@@ -169,6 +169,24 @@ export function requireAuth() {
 }
 
 const requiredPermissions = new Set<string>();
+/** The checks made by requirePermission / requireAnyPermission, to tell a guarded route from one that is not. */
+const permissionChecks = new WeakSet<object>();
+/** Each route as it was registered, and whether a permission check runs before its handler. */
+const registeredRoutes = new Map<string, boolean>();
+
+/** Notes a route as the app registers it (an onRoute hook in app.ts). */
+export function noteRoute(route: { method: string | string[]; url: string; preHandler?: unknown; onRequest?: unknown; preValidation?: unknown }): void {
+  const hooks = [route.onRequest, route.preValidation, route.preHandler].flatMap((h) => (Array.isArray(h) ? h : h ? [h] : []));
+  const guarded = hooks.some((h) => typeof h === 'function' && permissionChecks.has(h));
+  for (const method of Array.isArray(route.method) ? route.method : [route.method]) {
+    if (method !== 'HEAD' && method !== 'OPTIONS') registeredRoutes.set(`${method} ${route.url}`, guarded);
+  }
+}
+
+/** The routes registered without a permission check before their handler, as "METHOD /url". */
+export function routesWithoutPermission(): string[] {
+  return [...registeredRoutes].filter(([, guarded]) => !guarded).map(([route]) => route).sort();
+}
 
 /**
  * Every permission a route has asked for so far: routes ask when they are registered, so once the
@@ -185,19 +203,23 @@ export function requiredPermissionNames(): string[] {
  */
 export function requirePermission(permission: string) {
   requiredPermissions.add(permission);
-  return async (request: FastifyRequest, reply: FastifyReply) => {
+  const check = async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!user.permissions.includes(permission)) refuseMissing(reply, user, [permission]);
   };
+  permissionChecks.add(check);
+  return check;
 }
 
 /** Passes when the user holds at least one of the permissions. */
 export function requireAnyPermission(...permissions: string[]) {
   for (const p of permissions) requiredPermissions.add(p);
-  return async (request: FastifyRequest, reply: FastifyReply) => {
+  const check = async (request: FastifyRequest, reply: FastifyReply) => {
     const user = await authenticateToken(request, reply);
     if (!permissions.some((p) => user.permissions.includes(p))) refuseMissing(reply, user, permissions);
   };
+  permissionChecks.add(check);
+  return check;
 }
 
 export function requireRole(role: string) {

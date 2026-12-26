@@ -42,7 +42,7 @@ Checked against the code on 2026-12-26, as section 2 (not an independent verific
 
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
-| AUTHZ-01 | Deny by default | Each tenant route names the permission it needs (`requirePermission`, `middleware/auth.ts`); a user holds only the permissions of their roles | `audit.test.ts` (every permission a route asks for is defined) | Tests | 🟠 Partly: no test yet that every route asks for one |
+| AUTHZ-01 | Deny by default | Each tenant route names the permission it needs (`requirePermission`, `middleware/auth.ts`); every route is noted at registration with whether a permission check guards it | `middleware/route-guards.test.ts`: every route but a listed few (sign-in, probes, a person's own account, reopen decisions checked in the handler) has one, and those few still refuse requests without a token; `audit.test.ts` (every permission asked for is defined) | Tests | 🟢 Built, tested |
 | AUTHZ-02 | Tenant scope enforcement | Tenant id from the signed token sets the row-level security context for each request | `tenant-isolation.test.ts` (cannot read, reverse or use another tenant's records) | Tests | 🟢 Built, tested |
 | AUTHZ-03 | Legal entity scope enforcement | Company in the URL checked against the tenant (`requireEntityContext`); a record of one company refused in another's (`services/company-records.ts`, trigger on `journal_line`) | `cross-company.test.ts` | Tests | 🟢 Built, tested (no per-company roles: T-030) |
 | AUTHZ-04 | Branch scope enforcement | — | — | — | 🔴 Not built (entity-scoped roles T-030 awaits a decision) |
@@ -188,7 +188,7 @@ Checked against the code on 2026-12-26, as section 2 (not an independent verific
 | Verification | Date | Verifier | Result | Evidence |
 |--------------|------|----------|--------|----------|
 | Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built at first; the same day AUTH-02 gained a local guessable-password check and AUTH-11 a new-device email (now 11 built, 1 partly, 2 not built) | Section 2 table |
-| Authorization requirements (section 3) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 8 built and tested, 3 partly built, 2 not built | Section 3 table |
+| Authorization requirements (section 3) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 8 built and tested, 3 partly built, 2 not built at first; the same day AUTHZ-01 gained the route-guard test (now 9 built, 2 partly, 2 not built) | Section 3 table |
 
 ---
 

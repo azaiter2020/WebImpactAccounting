@@ -25,7 +25,7 @@ import { consolidationReportingIntegrationsRoutes } from './modules/consolidatio
 import { notificationRoutes } from './modules/notifications/routes.js';
 import { emailOutboxRoutes } from './modules/notifications/email-outbox.js';
 import { attachmentRoutes } from './modules/attachments/routes.js';
-import { authenticateToken } from './middleware/auth.js';
+import { authenticateToken, noteRoute } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
 import { databaseRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
@@ -67,6 +67,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   fastify.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
   });
+  // Every route is noted with whether a permission check guards it (middleware/auth.ts).
+  fastify.addHook('onRoute', (route) => noteRoute(route));
 
   // Register plugins
   await fastify.register(databasePlugin);
