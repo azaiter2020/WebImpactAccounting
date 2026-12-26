@@ -114,7 +114,7 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 | ENCR-06 | Field-level encryption (PII/Payroll) | — | — | — | 🔴 Not built |
 | ENCR-07 | Key rotation (DEK annual, KEK per Vault) | — | — | — | 🔴 Not built (no field-level keys yet) |
 | ENCR-08 | TLS cert auto-rotation | — | — | — | ⚪ Deployment setting, not yet deployed |
-| ENCR-09 | JWT signing key rotation (quarterly) | Tokens are signed and checked with `jose`; a JWKS can be used to check them (`middleware/auth.ts`) | — | — | 🟠 Partly: no rotation schedule or drill |
+| ENCR-09 | JWT signing key rotation (quarterly) | Tokens are signed and checked with `jose`; a JWKS can be used to check them (`middleware/auth.ts`). Changing the key without signing everyone out (2026-12-26, `utils/jwt-keys.ts`): set `JWT_SECRET_PREVIOUS` to the old key and `JWT_SECRET` to a new one, restart, and remove `JWT_SECRET_PREVIOUS` once `JWT_REFRESH_EXPIRY` (7 days) has passed. New tokens use the new key; access and refresh tokens of the old key are accepted until they expire; expiry, issuer and audience are checked as before. To cut off every old token at once (a leaked key), change `JWT_SECRET` without setting the previous key | `utils/jwt-keys.test.ts` | Tests | 🟠 Partly: the change is supported and tested; no schedule or recorded drill yet |
 
 ---
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { authenticateToken, requirePermission } from '../../middleware/auth.js';
 import argon2 from 'argon2';
 import { randomBytes } from 'node:crypto';
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT } from 'jose';
 import { getEnv } from '../../config/index.js';
 import { refusal, RefusalSchema, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { recordAuthEvent } from '../../services/audit.js';
@@ -25,6 +25,7 @@ import { finishRegistration, loginOptions, registrationOptions, verifyLogin, web
 import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
 import { appUrl } from '../../services/email.js';
 import { GUESSABLE_MESSAGE, guessablePassword } from '../../utils/password-strength.js';
+import { tokenKeys, verifyApiToken } from '../../utils/jwt-keys.js';
 import { emailConfirmationPublicRoutes, emailConfirmationRoutes } from './email-confirmation.js';
 import { checkRefreshToken, deviceFamily, deviceOf, endSessions, rotateSession, sessionRoutes, sessionTokenHash, startSession } from './sessions.js';
 
@@ -558,10 +559,7 @@ export async function identityRoutes(app: FastifyInstance) {
 
     let payload: { sub?: string; type?: string; tenant_id?: string; mfa_verified?: boolean; sid?: string };
     try {
-      ({ payload } = await jwtVerify(refreshToken, new TextEncoder().encode(env.JWT_SECRET), {
-        issuer: env.JWT_ISSUER,
-        audience: env.JWT_AUDIENCE,
-      }));
+      payload = await verifyApiToken(refreshToken, tokenKeys(env), { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
     } catch {
       refuse('Invalid refresh token');
       return;

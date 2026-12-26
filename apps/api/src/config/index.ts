@@ -21,6 +21,9 @@ const EnvSchema = z.object({
   REDIS_URL: z.string().url(),
 
   JWT_SECRET: z.string().min(32),
+  // During a key change: the key before JWT_SECRET. Tokens it signed are still accepted until they expire
+  // (the refresh token's lifetime, JWT_REFRESH_EXPIRY); new tokens use JWT_SECRET. Remove it afterwards.
+  JWT_SECRET_PREVIOUS: z.string().min(32).optional(),
   JWT_ACCESS_EXPIRY: z.string().default('15m'),
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
   JWT_ISSUER: z.string().default('impact-erp'),

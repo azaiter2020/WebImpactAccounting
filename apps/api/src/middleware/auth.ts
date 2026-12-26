@@ -1,5 +1,6 @@
 import { RequestAnswered } from './answered.js';
 import { refusal } from '../utils/refusal.js';
+import { tokenKeys, verifyApiToken } from '../utils/jwt-keys.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
@@ -108,10 +109,7 @@ export async function authenticateToken(
 
     // Try local JWT first
     try {
-      const { payload: localPayload } = await jwtVerify(token, new TextEncoder().encode(env.JWT_SECRET), {
-        issuer: env.JWT_ISSUER,
-        audience: env.JWT_AUDIENCE,
-      });
+      const localPayload = await verifyApiToken(token, tokenKeys(env), { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
       payload = localPayload as JWTPayloadExtended;
     } catch {
       // Fallback to OIDC JWKS
