@@ -225,7 +225,7 @@ The table above names the files planned in Phase 0. The tests were written under
 | T-018 | — (the web's API calls are unit-tested in `apps/web/src/lib/*.test.ts`; browser checks are run by hand) | 🔴 no automated end-to-end flow |
 | T-019 | `apps/web/e2e/rtl.e2e.ts` (Arabic screens with fixtures) | 🟠 a set of screens, not all pages |
 | T-020 | `apps/web/e2e/rtl.e2e.ts` with `e2e/__screenshots__` baselines; CI "Visual (RTL) Tests" job | 🟢 |
-| T-021 | — | 🔴 no automated accessibility check |
+| T-021 | `apps/web/e2e/a11y.e2e.ts` with `e2e/a11y.ts` (in-page checks, no checker package): page language and direction, a level-one heading, names for every button, link and form field, image alternatives, unique ids, table headers and AA text contrast, on six screens in English and Arabic and the icon menu; a self-test plants one fault of each kind and expects it found. Runs in the CI e2e job | 🟠 a set of screens, not all pages; not a full WCAG audit (no focus order or screen-reader pass) |
 | T-022 | — (documents print from browser print pages; Puppeteer awaits approval) | 🔴 |
 | T-023 | `scripts/backup-restore-rehearsal.sh`; CI "Backup/Restore Rehearsal" job | 🟢 (logical restore; no PITR, pgBackRest not set up) |
 | T-024 | `packages/db/src/migrate.test.ts`; CI applies, rolls back and re-applies every migration | 🟢 |
