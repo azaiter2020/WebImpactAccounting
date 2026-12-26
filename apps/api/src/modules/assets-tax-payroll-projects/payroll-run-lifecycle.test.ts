@@ -74,6 +74,8 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect((await addItem({ code: 'X', name: 'X', kind: 'EARNING', calculation: 'BRACKETS', brackets: [{ upTo: null, rate: '5' }] })).body.code)
       .toBe('payroll_element_earning_calculation');
     expect((await addItem({ code: 'X', name: 'X', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '150' })).status).toBe(400);
+    expect((await addItem({ code: 'X', name: 'X', kind: 'DEDUCTION', calculation: 'FIXED', taxable: false })).body.code).toBe('payroll_element_taxable_earning');
+    expect((await addItem({ code: 'X', name: 'X', kind: 'EARNING', calculation: 'FIXED', roundUpTo: '10' })).body.code).toBe('payroll_element_round_up_table');
     for (const [key, body] of [
       ['housing', { code: 'HOUSING', name: 'Housing', nameAr: 'سكن', kind: 'EARNING', calculation: 'FIXED', amount: '200', appliesToAll: true }],
       ['bonus', { code: 'BONUS', name: 'Bonus', kind: 'EARNING', calculation: 'FIXED', amount: '0' }],
@@ -89,7 +91,11 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     const list = await call(app, 'GET', path('payroll-elements'), { token: auditorToken });
     expect(list.body.elements.map((e: { code: string }) => e.code).sort()).toEqual(['BONUS', 'EMPCON', 'HOUSING', 'SS', 'TAX']);
     const renamed = await call(app, 'PATCH', path(`payroll-elements/${item.housing}`), { token: officerToken, body: { name: 'Housing allowance' } });
-    expect(renamed.body).toMatchObject({ name: 'Housing allowance', amount: '200.0000', appliesToAll: true });
+    expect(renamed.body).toMatchObject({ name: 'Housing allowance', amount: '200.0000', appliesToAll: true, taxable: true, roundUpTo: null });
+    // A table's rounding step is kept and can be taken off again.
+    const rounded = await call(app, 'PATCH', path(`payroll-elements/${item.tax}`), { token: officerToken, body: { roundUpTo: '5' } });
+    expect(rounded.body).toMatchObject({ roundUpTo: '5.0000', amount: '0.0000' });
+    expect((await call(app, 'PATCH', path(`payroll-elements/${item.tax}`), { token: officerToken, body: { roundUpTo: null } })).body.roundUpTo).toBeNull();
   });
 
   it('gives employees their own items, and ends a contract', async () => {
@@ -98,6 +104,10 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect((await give(emp['E-1']!, item.bonus!, { amount: '100' })).status).toBe(200);
     expect((await give(emp['E-1']!, item.bonus!, { rate: '5' })).body.code).toBe('payroll_element_no_rate');
     expect((await give(emp['E-1']!, item.bonus!, { excluded: true })).body.code).toBe('payroll_element_not_for_all');
+    expect((await give(emp['E-1']!, item.ss!, { amount: '5' })).body.code).toBe('payroll_element_no_amount');
+    // A tax table takes an employee's own tax-free allowance (family deductions); taken off again so the run below is unchanged.
+    expect((await give(emp['E-2']!, item.tax!, { amount: '50' })).body).toMatchObject({ amount: '50' });
+    expect((await call(app, 'DELETE', path(`payroll-employees/${emp['E-2']}/elements/${item.tax}`), { token: officerToken })).status).toBe(204);
     const one = await call(app, 'GET', path(`payroll-employees/${emp['E-1']}`), { token: auditorToken });
     expect(one.body.items.map((i: { code: string }) => i.code)).toEqual(expect.arrayContaining(['HOUSING', 'BONUS', 'SS', 'TAX', 'EMPCON']));
     expect(one.body.assignments).toEqual([expect.objectContaining({ code: 'BONUS', amount: '100.0000' })]);

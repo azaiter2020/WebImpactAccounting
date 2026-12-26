@@ -9,6 +9,7 @@ import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
 import { TAX_CODE_IN_USE_SQL, TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
 import { isoDate } from '../../utils/request-validation.js';
 import { RATE_LIMIT, SMALLEST_RATE } from '../../utils/decimal.js';
+import { lebanonPackRoutes } from './lebanon-pack-routes.js';
 
 const dateSchema = isoDate;
 
@@ -68,6 +69,8 @@ const UpdateTaxCodeSchema = z.object({
   effectiveTo: dateSchema.nullable().optional(),
   reportingBox: z.string().max(50).nullable().optional(),
   isActive: z.boolean().optional(),
+  /** Only cleared: the company has checked a code loaded from public sources and accepts it. */
+  source: z.null().optional(),
 }).refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Nothing to change' });
 
 const TaxCodeSchema = z.object({
@@ -76,17 +79,19 @@ const TaxCodeSchema = z.object({
   reportingBox: z.string().nullable(), isActive: z.boolean(),
   /** Something names it: what it charged can no longer change. */
   inUse: z.boolean(),
+  /** Loaded from public sources and not yet accepted by the company (null: entered or accepted by it). */
+  source: z.string().nullable(),
 });
 
 const TAX_CODE_COLUMNS = 'id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, '
-  + 'effective_from::text AS effective_from, effective_to::text AS effective_to, reporting_box, is_active, ' + TAX_CODE_IN_USE_SQL + ' AS in_use';
+  + 'effective_from::text AS effective_from, effective_to::text AS effective_to, reporting_box, is_active, source, ' + TAX_CODE_IN_USE_SQL + ' AS in_use';
 
 const taxCodeFromRow = (t: Record<string, unknown>) => ({
   id: t['id'] as string, code: t['code'] as string, nameEn: t['name_en'] as string, nameAr: (t['name_ar'] ?? null) as string | null,
   rate: Number(t['rate']), type: t['type'] as string, recoverability: (t['recoverability'] ?? null) as string | null,
   calculationBasis: (t['calculation_basis'] ?? null) as string | null, effectiveFrom: t['effective_from'] as string,
   effectiveTo: (t['effective_to'] ?? null) as string | null, reportingBox: (t['reporting_box'] ?? null) as string | null, isActive: t['is_active'] as boolean,
-  inUse: t['in_use'] === true,
+  inUse: t['in_use'] === true, source: (t['source'] ?? null) as string | null,
 });
 
 const TaxCodeParamsSchema = z.object({
@@ -116,6 +121,7 @@ export async function masterdataRoutes(app: FastifyInstance) {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
   });
+  await lebanonPackRoutes(app);
 
   // ==================== CURRENCIES ====================
   //
@@ -627,10 +633,10 @@ export async function masterdataRoutes(app: FastifyInstance) {
       if (overlap.rows.length > 0) return { status: 409 as const, ...refusal('tax_code_overlap', overlapRefusal(next.code, overlap.rows[0]), { code: next.code }) };
       const saved = await client.query(
         `UPDATE tax_code SET code = $2, name_en = $3, name_ar = $4, rate = $5, type = $6, recoverability = $7, calculation_basis = $8,
-           effective_from = $9, effective_to = $10, reporting_box = $11, is_active = $12, updated_at = NOW()
+           effective_from = $9, effective_to = $10, reporting_box = $11, is_active = $12, source = $13, updated_at = NOW()
          WHERE id = $1 RETURNING ${TAX_CODE_COLUMNS}`,
         [id, next.code, next.nameEn, next.nameAr || null, next.rate, next.type, next.recoverability || null, next.calculationBasis || null,
-          next.effectiveFrom, next.effectiveTo || null, next.reportingBox || null, next.isActive]
+          next.effectiveFrom, next.effectiveTo || null, next.reportingBox || null, next.isActive, next.source]
       );
       return { status: 200 as const, taxCode: taxCodeFromRow(saved.rows[0]) };
     });

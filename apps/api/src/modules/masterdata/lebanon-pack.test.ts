@@ -1,0 +1,96 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
+import { LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
+
+describe('the Lebanon pack', () => {
+  it('holds items the payroll accepts, each with a source that says it is not reviewed', () => {
+    for (const item of LEBANON_PAYROLL_ITEMS) expect(elementProblem({ ...item, preTax: false }), item.code).toBeNull();
+    for (const row of [...LEBANON_PAYROLL_ITEMS, ...LEBANON_TAX_CODES]) {
+      expect(sourceNote(row.reference)).toContain('not reviewed by a CPA');
+      expect(sourceNote(row.reference).length).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('converts LBP amounts with the rate the company typed, and leaves them for an LBP company', () => {
+    expect(fromLbp('120000000', null)).toBe('120000000');
+    expect(fromLbp('120000000', '89500')).toBe('1340.7800');
+    const tax = payrollItemsIn('89500').find((i) => i.code === 'LB-SALARY-TAX')!;
+    expect(tax).toMatchObject({ amount: '418.9900', roundUpTo: '0.1100' });
+    expect(tax.brackets[0]).toEqual({ upTo: '335.2000', rate: '2' });
+    expect(tax.brackets.at(-1)).toEqual({ upTo: null, rate: '25' });
+  });
+});
+
+describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', () => {
+  let app: FastifyInstance;
+  let data: TestData;
+  let T: TestTenant;
+  let chief: string;
+  let officer: string;
+  let auditor: string;
+
+  const path = (rest: string) => `/entities/${T.entityId}/${rest}`;
+
+  beforeAll(async () => {
+    app = await startApp();
+    data = new TestData();
+    T = await data.tenant('lebanon-pack');
+    chief = (await login(app, (await data.user('lp-chief', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
+    officer = (await login(app, (await data.user('lp-officer', { tenant: T, role: 'payroll_officer' })).email)).accessToken;
+    auditor = (await login(app, (await data.user('lp-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
+  });
+
+  afterAll(async () => {
+    await data?.cleanup();
+    await app?.close();
+  });
+
+  it('loads the tax codes once, marked with their source, for those who add tax codes', async () => {
+    const load = (token: string) => call(app, 'POST', path('rule-packs/lebanon/tax-codes'), { token, body: { effectiveFrom: '2026-01-01' } });
+    expect((await load(auditor)).status).toBe(403);
+    // A code the company already has is left alone.
+    expect((await call(app, 'POST', path('tax-codes'), {
+      token: chief, body: { code: 'LB-VAT-11', nameEn: 'Own VAT', rate: 11, type: 'VAT', effectiveFrom: '2025-01-01' },
+    })).status).toBe(201);
+    const first = await load(chief);
+    expect(first.status).toBe(201);
+    expect(first.body.skipped).toEqual(['LB-VAT-11']);
+    expect(first.body.created).toHaveLength(LEBANON_TAX_CODES.length - 1);
+    expect(await load(chief)).toMatchObject({ status: 200, body: { created: [] } });
+
+    const codes = (await call(app, 'GET', path('tax-codes?limit=100'), { token: chief })).body.taxCodes as Array<{ id: string; code: string; rate: number; source: string | null }>;
+    expect(codes.find((c) => c.code === 'LB-VAT-11')!.source).toBeNull();
+    const wht = codes.find((c) => c.code === 'LB-WHT-SRV')!;
+    expect(wht).toMatchObject({ rate: 8.5, source: expect.stringContaining('not reviewed by a CPA') });
+    // The company accepts it once checked.
+    const accepted = await call(app, 'PATCH', path(`tax-codes/${wht.id}`), { token: chief, body: { source: null } });
+    expect(accepted.body.source).toBeNull();
+    expect((await call(app, 'PATCH', path(`tax-codes/${wht.id}`), { token: chief, body: { source: 'x' } })).status).toBe(400);
+
+    const pack = await call(app, 'GET', path('rule-packs/lebanon'), { token: auditor });
+    expect(pack.body).toMatchObject({ reviewed: false, companyCurrency: 'USD', packCurrency: 'LBP' });
+    expect(pack.body.taxCodes.every((t: { present: boolean }) => t.present)).toBe(true);
+    expect(pack.body.payrollItems.some((t: { present: boolean }) => t.present)).toBe(false);
+  });
+
+  it('loads the payroll items in the company currency at the LBP rate it types, never one it picks', async () => {
+    const load = (body: Record<string, unknown>, token = officer) => call(app, 'POST', path('rule-packs/lebanon/payroll-items'), { token, body });
+    expect((await load({ lbpPerUnit: '89500' }, auditor)).status).toBe(403);
+    expect((await load({})).body).toMatchObject({ code: 'rule_pack_rate_required', details: { currency: 'USD' } });
+    expect((await load({ lbpPerUnit: '0' })).status).toBe(400);
+    const first = await load({ lbpPerUnit: '89500' });
+    expect(first.status).toBe(201);
+    expect(first.body.created).toHaveLength(LEBANON_PAYROLL_ITEMS.length);
+    expect(await load({ lbpPerUnit: '89500' })).toMatchObject({ status: 200, body: { created: [], skipped: LEBANON_PAYROLL_ITEMS.map((i) => i.code) } });
+
+    const items = (await call(app, 'GET', path('payroll-elements'), { token: auditor })).body.elements as Array<Record<string, unknown>>;
+    expect(items.find((i) => i.code === 'LB-SALARY-TAX')).toMatchObject({ amount: '418.9900', roundUpTo: '0.1100', source: expect.stringContaining('Law 324/2024') });
+    expect(items.find((i) => i.code === 'LB-NSSF-EE')).toMatchObject({ rate: '3.0000', ceiling: '1340.7800' });
+    const transport = items.find((i) => i.code === 'LB-TRANSPORT')!;
+    expect(transport).toMatchObject({ taxable: false, appliesToAll: false });
+    const accepted = await call(app, 'PATCH', path(`payroll-elements/${transport.id}`), { token: officer, body: { source: null } });
+    expect(accepted.body.source).toBeNull();
+  });
+});

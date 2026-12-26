@@ -7,6 +7,7 @@ import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
 import { Sidebar } from '../../components/Sidebar';
+import { LebanonPackPanel } from '../../components/LebanonPackPanel';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
 import { localToday } from '../../lib/periods';
@@ -114,6 +115,20 @@ export default function TaxCodesPage() {
     }
   }
 
+  async function accept(c: TaxCode) {
+    setBusy(true);
+    setError('');
+    try {
+      await updateTaxCode(token, entityId, c.id, { source: null });
+      setNotice(t('lp.accepted', { code: c.code }));
+      await load();
+    } catch (e) {
+      setError(errorText(e, t, t('tax.err.save')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const set = <K extends keyof TaxCodeForm>(key: K, value: TaxCodeForm[K]) =>
     setEditor((current) => (current ? { ...current, form: { ...current.form, [key]: value } } : current));
   const locked = Boolean(editor?.editing?.inUse);
@@ -140,6 +155,7 @@ export default function TaxCodesPage() {
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
+        {canCreate && entityId && <LebanonPackPanel token={token} entityId={entityId} part="taxCodes" onLoaded={load} />}
 
         {editor && (
           <section className="panel no-print" aria-labelledby="tax-form-title">
@@ -297,12 +313,17 @@ export default function TaxCodesPage() {
                         <td>
                           <span className={`state ${STATE_TONE[state]}`}>{t(`tax.state.${state}`)}</span>
                           {c.inUse && <span className="tag" title={t('tax.inUseNote')}>{t('tax.inUse')}</span>}
+                          {c.source && <span className="tag tone-warning" title={c.source}>{t('lp.notReviewed')}</span>}
                         </td>
                         {(canEdit || canCreate) && (
                           <td className="row-actions no-print">
                             {canEdit && (
                               <button type="button" className="icon-button" aria-label={t('tax.editLabel', { code: c.code })} title={t('tax.editLabel', { code: c.code })}
                                 onClick={() => open({ editing: c, form: formFrom(c) })}><Pencil size={16} aria-hidden="true" /></button>
+                            )}
+                            {canEdit && c.source && (
+                              <button type="button" className="button secondary small" disabled={busy} title={c.source}
+                                onClick={() => void accept(c)}>{t('lp.accept')}</button>
                             )}
                             {canEdit && canCreate && latest(c) && (
                               <button type="button" className="icon-button" aria-label={t('tax.nr.label', { code: c.code })} title={t('tax.nr.label', { code: c.code })}

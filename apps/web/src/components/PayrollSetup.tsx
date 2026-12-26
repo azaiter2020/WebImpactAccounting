@@ -15,6 +15,7 @@ import { today } from '../lib/reconciliation';
 import { remittancePrintHref } from '../lib/remittance-print';
 import { EmployeeClearancePanel } from './EmployeeClearance';
 import { EmptyState } from './EmptyState';
+import { LebanonPackPanel } from './LebanonPackPanel';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -60,6 +61,19 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
       await Promise.all([load(), onChanged()]);
     } catch (e) {
       setProblem(errorText(e, t, t('pi.failed')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function accept(e: PayElement) {
+    setBusy(true);
+    try {
+      await updateElement(token, entityId, e.id, { source: null });
+      notify(t('lp.accepted', { code: e.code }), true);
+      await load();
+    } catch (err) {
+      notify(errorText(err, t, t('pi.failed')), false);
     } finally {
       setBusy(false);
     }
@@ -112,6 +126,8 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
             <fieldset className="full-line brackets">
               <legend>{t('pi.brackets')}</legend>
               <p className="muted">{t('pi.bracketsHelp')}</p>
+              <div className="field"><label htmlFor="pi-allowance">{t('pi.allowance')}</label><input id="pi-allowance" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
+              <div className="field"><label htmlFor="pi-round-up">{t('pi.roundUpTo')}</label><input id="pi-round-up" type="number" min="0" step="0.01" value={form.roundUpTo} onChange={(e) => set({ roundUpTo: e.target.value })} /></div>
               {form.brackets.map((b, i) => (
                 <div className="bracket-row" key={i}>
                   <label htmlFor={`pi-b-up-${i}`}>{t('pi.upTo')}</label>
@@ -131,6 +147,9 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
           )}
           {form.kind === 'DEDUCTION' && form.calculation !== 'BRACKETS' && (
             <label className="checkbox full-line"><input type="checkbox" checked={form.preTax} onChange={(e) => set({ preTax: e.target.checked })} /> {t('pi.preTax')}</label>
+          )}
+          {form.kind === 'EARNING' && (
+            <label className="checkbox full-line"><input type="checkbox" checked={form.taxable} onChange={(e) => set({ taxable: e.target.checked })} /> {t('pi.taxable')}</label>
           )}
           <label className="checkbox full-line"><input type="checkbox" checked={form.appliesToAll} onChange={(e) => set({ appliesToAll: e.target.checked })} /> {t('pi.appliesToAll')}</label>
           <div className="field"><label htmlFor="pi-order">{t('pi.order')}</label><input id="pi-order" type="number" min="0" max="9999" step="1" value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} /></div>
@@ -153,13 +172,18 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
               {items.map((e) => (
                 <tr key={e.id}>
                   <td><span className="account-code">{e.code}</span></td>
-                  <td>{(locale === 'ar' && e.nameAr) || e.name}{e.preTax && <span className="muted"> · {t('pi.preTaxShort')}</span>}</td>
+                  <td>{(locale === 'ar' && e.nameAr) || e.name}{e.preTax && <span className="muted"> · {t('pi.preTaxShort')}</span>}{e.taxable === false && <span className="muted"> · {t('pi.untaxedShort')}</span>}{e.source && <> <span className="tag tone-warning" title={e.source}>{t('lp.notReviewed')}</span></>}</td>
                   <td>{t(`pi.kind.${e.kind}`)}</td>
                   <td>{summary(e)}</td>
                   <td>{e.appliesToAll ? t('pi.everyone') : t('pi.some')}</td>
                   <td><span className={`state ${e.isActive ? 'tone-success' : 'tone-neutral'}`}>{e.isActive ? t('pi.active') : t('pi.inactive')}</span></td>
                   {canManage && (
-                    <td className="row-actions"><button className="button secondary small" type="button" onClick={() => { setForm(elementForm(e)); setEditingId(e.id); setProblem(''); }}>{t('pr.change')}</button></td>
+                    <td className="row-actions">
+                      {e.source && (
+                        <button className="button secondary small" type="button" disabled={busy} title={e.source} onClick={() => void accept(e)}>{t('lp.accept')}</button>
+                      )}
+                      <button className="button secondary small" type="button" onClick={() => { setForm(elementForm(e)); setEditingId(e.id); setProblem(''); }}>{t('pr.change')}</button>
+                    </td>
                   )}
                 </tr>
               ))}
@@ -167,6 +191,7 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
           </table>
         </div>
       )}
+      {canManage && <LebanonPackPanel token={token} entityId={entityId} part="payrollItems" onLoaded={async () => { await Promise.all([load(), onChanged()]); }} />}
     </section>
   );
 }
@@ -320,8 +345,8 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
           if (!chosen) return;
           const value = assign.value.trim();
           const body = assign.excluded ? { excluded: true }
-            : chosen.calculation === 'FIXED' ? { amount: value || null }
-            : chosen.calculation === 'BRACKETS' ? {} : { rate: value || null };
+            : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? { amount: value || null }
+            : { rate: value || null };
           void act(() => setEmployeeItem(token, entityId, employeeId, chosen.id, body), t('pe.itemSaved', { code: chosen.code }))
             .then((ok) => { if (ok) setAssign({ elementId: '', value: '', excluded: false }); });
         }}>
@@ -332,10 +357,10 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
               {elements.filter((e) => e.isActive).map((e) => <option key={e.id} value={e.id}>{e.code} · {(locale === 'ar' && e.nameAr) || e.name}</option>)}
             </select>
           </div>
-          {chosen && chosen.calculation !== 'BRACKETS' && !assign.excluded && (
+          {chosen && !assign.excluded && (
             <div className="field">
-              <label htmlFor="pe-item-value">{chosen.calculation === 'FIXED' ? t('pe.ownAmount') : t('pe.ownRate')}</label>
-              <input id="pe-item-value" type="number" min="0" step={chosen.calculation === 'FIXED' ? '0.01' : '0.0001'} placeholder={chosen.calculation === 'FIXED' ? formatAmount(chosen.amount) : String(Number(chosen.rate))}
+              <label htmlFor="pe-item-value">{chosen.calculation === 'FIXED' ? t('pe.ownAmount') : chosen.calculation === 'BRACKETS' ? t('pe.ownAllowance') : t('pe.ownRate')}</label>
+              <input id="pe-item-value" type="number" min="0" step={chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? '0.01' : '0.0001'} placeholder={chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? formatAmount(chosen.amount) : String(Number(chosen.rate))}
                 value={assign.value} onChange={(e) => setAssign({ ...assign, value: e.target.value })} />
             </div>
           )}

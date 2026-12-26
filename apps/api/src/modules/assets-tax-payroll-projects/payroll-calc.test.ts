@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracketAmount, calculatePay, elementProblem, type EmployeeElement, type PayResult } from './payroll-calc.js';
+import { bracketAmount, calculatePay, elementProblem, roundUp, type EmployeeElement, type PayResult } from './payroll-calc.js';
 
 const item = (over: Partial<EmployeeElement> & Pick<EmployeeElement, 'id' | 'kind' | 'calculation'>): EmployeeElement => ({
   code: over.id.toUpperCase(), name: over.id, nameAr: null, amount: '0', rate: '0', ceiling: null, brackets: [], preTax: false, sortOrder: 0, ...over,
@@ -63,5 +63,37 @@ describe('payroll calculation', () => {
     expect(elementProblem({ kind: 'DEDUCTION', calculation: 'BRACKETS', rate: '0', brackets: [{ upTo: '10', rate: '2' }, { upTo: '5', rate: '2' }], preTax: false })?.code).toBe('payroll_element_brackets_order');
     expect(elementProblem({ kind: 'DEDUCTION', calculation: 'BRACKETS', rate: '0', brackets: [{ upTo: null, rate: '120' }], preTax: false })?.code).toBe('payroll_element_brackets_rate');
     expect(elementProblem({ kind: 'DEDUCTION', calculation: 'BRACKETS', rate: '0', brackets: [{ upTo: '10', rate: '2' }, { upTo: null, rate: '5' }], preTax: false })).toBeNull();
+    expect(elementProblem({ kind: 'DEDUCTION', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, taxable: false })?.code).toBe('payroll_element_taxable_earning');
+    expect(elementProblem({ kind: 'DEDUCTION', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, roundUpTo: '10' })?.code).toBe('payroll_element_round_up_table');
+    expect(elementProblem({ kind: 'EARNING', calculation: 'FIXED', rate: '0', brackets: [], preTax: false, taxable: false })).toBeNull();
+  });
+
+  it('rounds a table\'s result up to a step', () => {
+    expect(['0', '1', '10000', '10000.01', '1150493.8'].map((a) => roundUp(a, '10000')))
+      .toEqual(['0.0000', '10000.0000', '10000.0000', '20000.0000', '1160000.0000']);
+    expect(roundUp('12.345', null)).toBe('12.3500');
+  });
+
+  // The Lebanese salary tax as public sources give it (docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md, not reviewed by a CPA):
+  // monthly brackets, a family allowance taken off the base, the transport allowance left out, the tax rounded up to 10,000 LBP.
+  const lebaneseTax = item({
+    id: 'income-tax', kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000', roundUpTo: '10000',
+    brackets: [
+      { upTo: '30000000', rate: '2' }, { upTo: '75000000', rate: '4' }, { upTo: '150000000', rate: '7' }, { upTo: '300000000', rate: '11' },
+      { upTo: '600000000', rate: '15' }, { upTo: '1125000000', rate: '20' }, { upTo: null, rate: '25' },
+    ],
+  });
+  const lebaneseTransport = item({ id: 'transport-allowance', kind: 'EARNING', calculation: 'FIXED', amount: '9900000', taxable: false });
+
+  it('takes a tax-free allowance off the base, leaves untaxed earnings out, and rounds the tax up', () => {
+    // Married, non-working spouse: 37.5M + 18.75M = 56.25M a month. Base 100,012,345 - 56,250,000 = 43,762,345:
+    // 30M x 2% + 13,762,345 x 4% = 600,000 + 550,493.80 = 1,150,493.80, rounded up to 1,160,000.
+    const pay = calculatePay('100012345', [{ ...lebaneseTax, ownAmount: '56250000' }, lebaneseTransport]) as PayResult;
+    expect(pay).toMatchObject({ gross: '109912345.0000', deductions: '1160000.0000', net: '108752345.0000' });
+    expect(pay.details.find((d) => d.code === 'INCOME-TAX')).toMatchObject({ base: '43762345.0000', amount: '1160000.0000' });
+    // Single, on the item's own allowance: 50M - 37.5M = 12.5M at 2% = 250,000.
+    expect((calculatePay('50000000', [lebaneseTax]) as PayResult).deductions).toBe('250000.0000');
+    // Pay below the allowance pays no tax.
+    expect((calculatePay('30000000', [lebaneseTax, lebaneseTransport]) as PayResult).deductions).toBe('0.0000');
   });
 });

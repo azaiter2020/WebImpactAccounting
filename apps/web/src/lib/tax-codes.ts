@@ -30,6 +30,8 @@ export type TaxCode = {
   isActive: boolean;
   /** Something names it: what it charged can no longer change. */
   inUse: boolean;
+  /** Loaded from public sources and not yet accepted by the company (older APIs leave it out). */
+  source?: string | null;
 };
 
 /** The form's fields, as typed. */

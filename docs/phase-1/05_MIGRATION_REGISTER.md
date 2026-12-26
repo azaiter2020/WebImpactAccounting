@@ -237,6 +237,8 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 183 | 20261226350000 | `posted_journal_balances` | A posted or reversed journal must balance in the functional currency; checked when the transaction commits, for any writer. | APPLIED |
 | 184 | 20261226360000 | `posted_claims_production_assets_immutable` | Approved expense claims and their lines, completed production orders, capitalised fixed assets (cost, dates, category, number) and recurring-journal runs that made a journal cannot be changed; paying, depreciating, impairing and disposing still update their own columns. | APPLIED |
 | 185 | 20261226370000 | `journal_number_index` | Partial expression index on journal_header (company, JE number as a number) for JE-n numbers of up to 18 digits, so the next JE number is read from one index entry instead of every JE journal of the company while the numbering lock is held. Found by the load test (apps/api/src/load). | APPLIED |
+| 186 | 20261226380000 | `payroll_tax_allowance` | Pay items gain `taxable` (an earning left out of the income-tax base, such as a transport allowance) and `round_up_to` (a table's tax rounded up to a multiple). A tax table's amount is now its monthly tax-free allowance, and an employee's own amount on it is their allowance with family deductions. For the Lebanese salary tax from public sources (docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md). | APPLIED |
+| 187 | 20261226390000 | `rule_source` | `tax_code.source` and `payroll_element.source`: where a row's values came from when loaded from a rule pack (the Lebanese one, from public sources and not reviewed by a CPA). Screens mark such rows "Not reviewed" until the company accepts them, which clears it. NULL: entered or accepted by the company. | APPLIED |
 
 ---
 
@@ -1076,6 +1078,8 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226350000 | 2026-12-26 08:01 | migration runner (dev) | 12 ms | fc28ffe94b15 | APPLIED |
 | 20261226360000 | 2026-12-26 08:13 | migration runner (dev) | 9 ms | 0b9ba3ddf323 | APPLIED |
 | 20261226370000 | 2026-12-26 18:06 | migration runner (dev) | 29 ms | b382fc86c155 | APPLIED |
+| 20261226380000 | 2026-12-26 20:56 | migration runner (dev) | 14 ms | dad1345bcc4b | APPLIED |
+| 20261226390000 | 2026-12-26 21:08 | migration runner (dev) | 4 ms | 86dcd1a244c6 | APPLIED |
 
 ---
 

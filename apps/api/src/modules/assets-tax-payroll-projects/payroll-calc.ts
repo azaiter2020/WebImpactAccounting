@@ -8,8 +8,12 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
  *
  * Order: basic; earnings (fixed, or a percentage of basic) make gross pay;
  * deductions and contributions that are fixed or a percentage of basic or
- * gross (up to a ceiling); then BRACKETS deductions on gross less the pre-tax
- * deductions. Rates are the company's (PD-007): nothing here knows a tax rate.
+ * gross (up to a ceiling); then BRACKETS deductions on the taxable pay: gross less
+ * the earnings marked not taxable and the pre-tax deductions, less the item's
+ * tax-free allowance (its amount, or the employee's own: family deductions), with
+ * the result rounded up to a multiple when the item says so (migration
+ * 20261226380000). Rates are the company's (PD-007, docs/lebanon): nothing here
+ * knows a tax rate.
  *
  * A draft run can override an item's amount for one employee (overtime this
  * month, a one-off bonus): the amount given is used as it is.
@@ -28,6 +32,10 @@ export type PayElement = {
   kind: ElementKind; calculation: ElementCalculation;
   amount: MoneyInput; rate: MoneyInput; ceiling: MoneyInput | null; brackets: Bracket[];
   preTax: boolean; sortOrder: number;
+  /** An earning left out of the tax base when false (a transport allowance). */
+  taxable?: boolean | undefined;
+  /** A table's result is rounded up to a multiple of this (null: to the cent). */
+  roundUpTo?: MoneyInput | null | undefined;
 };
 
 /** An item as it applies to one employee: their own amount or rate, when they have one. */
@@ -55,7 +63,13 @@ const round = (m: MoneyInput) => Money.round(m, PLACES);
 const text = (m: MoneyInput) => Money.toString(m);
 
 /** Why an item cannot be set up this way, or null. */
-export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rate' | 'brackets' | 'preTax'>): { code: string; problem: string } | null {
+export function elementProblem(e: Pick<PayElement, 'kind' | 'calculation' | 'rate' | 'brackets' | 'preTax' | 'taxable' | 'roundUpTo'>): { code: string; problem: string } | null {
+  if (e.taxable === false && e.kind !== 'EARNING') {
+    return { code: 'payroll_element_taxable_earning', problem: 'Only an earning can be left out of the tax base' };
+  }
+  if (e.roundUpTo !== null && e.roundUpTo !== undefined && e.calculation !== 'BRACKETS') {
+    return { code: 'payroll_element_round_up_table', problem: 'Only a table of brackets is rounded up' };
+  }
   if (e.kind === 'EARNING' && (e.calculation === 'PERCENT_OF_GROSS' || e.calculation === 'BRACKETS')) {
     return { code: 'payroll_element_earning_calculation', problem: 'An earning is a fixed amount or a percentage of basic salary' };
   }
@@ -96,6 +110,15 @@ export function bracketAmount(base: MoneyInput, brackets: Bracket[]): string {
   return text(round(total));
 }
 
+/** Rounded up to a multiple of `step` (none: as it is). */
+export function roundUp(amount: MoneyInput, step: MoneyInput | null): string {
+  if (step === null || !Money.isPositive(step)) return text(round(amount));
+  const steps = Money.div(amount, step);
+  const whole = Money.round(steps, 0);
+  const up = Money.lt(whole, steps) ? Money.add(whole, 1) : whole;
+  return text(round(Money.mul(up, step)));
+}
+
 const capped = (base: MoneyInput, ceiling: MoneyInput | null) => (ceiling === null || ceiling === undefined ? Money.orZero(base) : Money.min(base, ceiling));
 const percentOf = (base: MoneyInput, rate: MoneyInput) => round(Money.div(Money.mul(base, rate), 100));
 
@@ -134,8 +157,14 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
 
   for (const e of ordered.filter((x) => x.kind !== 'EARNING' && x.calculation !== 'BRACKETS')) fixedOrPercent(e, basicAmount, gross);
   const preTax = Money.sum(details.filter((d) => d.kind === 'DEDUCTION' && ordered.find((e) => e.id === d.elementId)?.preTax).map((d) => d.amount));
-  const taxable = Money.max(Money.sub(gross, preTax), 0);
-  for (const e of ordered.filter((x) => x.calculation === 'BRACKETS')) add(e, bracketAmount(taxable, e.brackets), taxable, null);
+  const untaxed = Money.sum(details.filter((d) => d.kind === 'EARNING' && ordered.find((e) => e.id === d.elementId)?.taxable === false).map((d) => d.amount));
+  const taxable = Money.max(Money.sub(Money.sub(gross, untaxed), preTax), 0);
+  for (const e of ordered.filter((x) => x.calculation === 'BRACKETS')) {
+    // The item's amount is its tax-free allowance for the period; an employee's own replaces it.
+    const allowance = e.ownAmount !== null && e.ownAmount !== undefined ? e.ownAmount : e.amount;
+    const base = Money.max(Money.sub(taxable, Money.orZero(allowance ?? 0)), 0);
+    add(e, roundUp(bracketAmount(base, e.brackets), e.roundUpTo ?? null), base, null);
+  }
 
   if (details.some((d) => Money.isNegative(d.amount))) return { code: 'payroll_amount_negative', problem: 'Payroll amounts cannot be negative' };
   const deductions = sumOf('DEDUCTION');

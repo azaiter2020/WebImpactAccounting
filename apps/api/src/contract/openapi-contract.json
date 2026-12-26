@@ -6126,7 +6126,9 @@
    "nameAr?",
    "preTax?",
    "rate?",
-   "sortOrder?"
+   "roundUpTo?",
+   "sortOrder?",
+   "taxable?"
   ],
   "responses": {
    "200": []
@@ -6149,7 +6151,10 @@
    "nameAr?",
    "preTax?",
    "rate?",
-   "sortOrder?"
+   "roundUpTo?",
+   "sortOrder?",
+   "source?",
+   "taxable?"
   ],
   "responses": {
    "200": []
@@ -9625,6 +9630,51 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/rule-packs/lebanon": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": []
+  }
+ },
+ "POST /api/v1/entities/{entityId}/rule-packs/lebanon/payroll-items": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "lbpPerUnit?"
+  ],
+  "responses": {
+   "200": [
+    "created",
+    "skipped"
+   ],
+   "201": [
+    "created",
+    "skipped"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/rule-packs/lebanon/tax-codes": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "effectiveFrom"
+  ],
+  "responses": {
+   "200": [
+    "created",
+    "skipped"
+   ],
+   "201": [
+    "created",
+    "skipped"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/sales-order-lines/to-deliver": {
   "parameters": [
    "path:entityId"
@@ -10794,6 +10844,7 @@
     "taxCodes[].rate",
     "taxCodes[].recoverability",
     "taxCodes[].reportingBox",
+    "taxCodes[].source",
     "taxCodes[].type"
    ]
   }
@@ -10851,6 +10902,7 @@
    "rate?",
    "recoverability?",
    "reportingBox?",
+   "source?",
    "type?"
   ],
   "responses": {
@@ -10867,6 +10919,7 @@
     "rate",
     "recoverability",
     "reportingBox",
+    "source",
     "type"
    ],
    "400": [
@@ -13128,6 +13181,7 @@
     "rate",
     "recoverability",
     "reportingBox",
+    "source",
     "type"
    ],
    "404": [

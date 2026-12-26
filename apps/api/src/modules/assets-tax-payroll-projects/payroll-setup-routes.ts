@@ -30,6 +30,8 @@ const ElementFields = {
   ceiling: decimal('positive').nullable().optional(),
   brackets: z.array(BracketSchema).max(20).default([]),
   preTax: z.boolean().default(false),
+  taxable: z.boolean().default(true),
+  roundUpTo: decimal('positive').nullable().optional(),
   appliesToAll: z.boolean().default(false),
   sortOrder: z.number().int().min(0).max(9999).default(0),
 };
@@ -37,6 +39,9 @@ const ElementCreate = z.object({ code: z.string().trim().min(1).max(50), ...Elem
 const ElementUpdate = z.object({
   name: ElementFields.name.optional(), nameAr: ElementFields.nameAr, amount: decimal('nonnegative').optional(), rate: rateSchema.optional(),
   ceiling: ElementFields.ceiling, brackets: z.array(BracketSchema).max(20).optional(), preTax: z.boolean().optional(),
+  taxable: z.boolean().optional(), roundUpTo: ElementFields.roundUpTo,
+  /** Only cleared: the company has checked an item loaded from public sources and accepts it. */
+  source: z.null().optional(),
   appliesToAll: z.boolean().optional(), sortOrder: z.number().int().min(0).max(9999).optional(), isActive: z.boolean().optional(),
 }).strict();
 
@@ -61,19 +66,19 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 type Req<P> = FastifyRequest<{ Params: P }>;
 
 const ELEMENT_COLUMNS = `id, code, name, name_ar, kind, calculation, amount::text AS amount, rate::text AS rate, ceiling::text AS ceiling,
-  brackets, pre_tax, applies_to_all, is_active, sort_order`;
+  brackets, pre_tax, taxable, round_up_to::text AS round_up_to, source, applies_to_all, is_active, sort_order`;
 
 type ElementRow = {
   id: string; code: string; name: string; name_ar: string | null; kind: PayElement['kind']; calculation: PayElement['calculation'];
   amount: string; rate: string; ceiling: string | null; brackets: Array<{ upTo: string | null; rate: string }> | null;
-  pre_tax: boolean; applies_to_all: boolean; is_active: boolean; sort_order: number;
+  pre_tax: boolean; taxable: boolean; round_up_to: string | null; source: string | null; applies_to_all: boolean; is_active: boolean; sort_order: number;
 };
 
 export function elementBody(r: ElementRow) {
   return {
     id: r.id, code: r.code, name: r.name, nameAr: r.name_ar ?? null,
     kind: r.kind, calculation: r.calculation, amount: r.amount, rate: r.rate, ceiling: r.ceiling ?? null,
-    brackets: r.brackets ?? [], preTax: r.pre_tax,
+    brackets: r.brackets ?? [], preTax: r.pre_tax, taxable: r.taxable, roundUpTo: r.round_up_to ?? null, source: r.source ?? null,
     appliesToAll: r.applies_to_all, isActive: r.is_active, sortOrder: r.sort_order,
   };
 }
@@ -100,6 +105,7 @@ export async function employeeItems(pg: Queryable, entityId: string, employeeIds
       items.push({
         id: body.id, code: body.code, name: body.name, nameAr: body.nameAr, kind: body.kind, calculation: body.calculation,
         amount: body.amount, rate: body.rate, ceiling: body.ceiling, brackets: body.brackets, preTax: body.preTax, sortOrder: body.sortOrder,
+        taxable: body.taxable, roundUpTo: body.roundUpTo,
         ownAmount: a?.amount ?? null, ownRate: a?.rate ?? null,
       } satisfies EmployeeElement);
     }
@@ -134,10 +140,11 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
       if ((await pg.query('SELECT 1 FROM payroll_element WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, body.code])).rows.length) return null;
       return (await pg.query(
         `INSERT INTO payroll_element (tenant_id, legal_entity_id, code, name, name_ar, kind, calculation, amount, rate, ceiling, brackets,
-           pre_tax, applies_to_all, sort_order, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING ${ELEMENT_COLUMNS}`,
+           pre_tax, applies_to_all, sort_order, created_by, taxable, round_up_to)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING ${ELEMENT_COLUMNS}`,
         [request.tenantContext!.tenantId, entityId, body.code, body.name, body.nameAr ?? null, body.kind, body.calculation, body.amount, body.rate,
-          body.ceiling ?? null, JSON.stringify(body.brackets), body.preTax, body.appliesToAll, body.sortOrder, request.tenantContext!.userId]
+          body.ceiling ?? null, JSON.stringify(body.brackets), body.preTax, body.appliesToAll, body.sortOrder, request.tenantContext!.userId,
+          body.taxable, body.roundUpTo ?? null]
       )).rows[0];
     });
     if (!created) return reply.code(409).send(refusal('payroll_element_code_used', `Pay item ${body.code} already exists`, { code: body.code }));
@@ -156,10 +163,10 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     if (problem) return reply.code(400).send(refusal(problem.code, problem.problem));
     const row = (await pg.query(
       `UPDATE payroll_element SET name = $3, name_ar = $4, amount = $5, rate = $6, ceiling = $7, brackets = $8, pre_tax = $9,
-         applies_to_all = $10, sort_order = $11, is_active = $12, updated_at = now()
+         applies_to_all = $10, sort_order = $11, is_active = $12, taxable = $13, round_up_to = $14, source = $15, updated_at = now()
        WHERE id = $1 AND legal_entity_id = $2 RETURNING ${ELEMENT_COLUMNS}`,
       [elementId, entityId, next.name, next.nameAr, next.amount, next.rate, next.ceiling, JSON.stringify(next.brackets), next.preTax,
-        next.appliesToAll, next.sortOrder, next.isActive]
+        next.appliesToAll, next.sortOrder, next.isActive, next.taxable, next.roundUpTo, next.source]
     )).rows[0];
     return elementBody(row);
   });
@@ -238,8 +245,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     if (body.rate !== undefined && body.rate !== null && !['PERCENT_OF_BASIC', 'PERCENT_OF_GROSS'].includes(element.calculation)) {
       return reply.code(400).send(refusal('payroll_element_no_rate', `Pay item ${element.code} is not a percentage`, { code: element.code }));
     }
-    if (body.amount !== undefined && body.amount !== null && element.calculation !== 'FIXED') {
-      return reply.code(400).send(refusal('payroll_element_no_amount', `Pay item ${element.code} is not a fixed amount`, { code: element.code }));
+    // A fixed item's own amount replaces it; a tax table's own amount is the employee's tax-free allowance (family deductions).
+    if (body.amount !== undefined && body.amount !== null && !['FIXED', 'BRACKETS'].includes(element.calculation)) {
+      return reply.code(400).send(refusal('payroll_element_no_amount', `Pay item ${element.code} is not a fixed amount or a tax table`, { code: element.code }));
     }
     await pg.query(
       `INSERT INTO payroll_employee_element (employee_id, element_id, tenant_id, amount, rate, excluded, updated_by)

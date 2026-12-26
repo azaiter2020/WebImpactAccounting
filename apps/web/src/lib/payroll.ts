@@ -256,17 +256,25 @@ export type PayElement = {
   id: string; code: string; name: string; nameAr: string | null; kind: ElementKind; calculation: ElementCalculation;
   amount: string; rate: string; ceiling: string | null; brackets: Bracket[];
   preTax: boolean; appliesToAll: boolean; isActive: boolean; sortOrder: number;
+  /** An earning left out of the tax base when false. */
+  taxable?: boolean;
+  /** A table's result is rounded up to a multiple of this. */
+  roundUpTo?: string | null;
+  /** Loaded from public sources and not yet accepted by the company. */
+  source?: string | null;
 };
 
 export type ElementForm = {
   code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;
   amount: string; rate: string; ceiling: string; brackets: Array<{ upTo: string; rate: string }>;
   preTax: boolean; appliesToAll: boolean; sortOrder: string; isActive: boolean;
+  taxable: boolean; roundUpTo: string;
 };
 
 export const blankElement = (): ElementForm => ({
   code: '', name: '', nameAr: '', kind: 'EARNING', calculation: 'FIXED', amount: '', rate: '', ceiling: '',
   brackets: [{ upTo: '', rate: '' }], preTax: false, appliesToAll: true, sortOrder: '0', isActive: true,
+  taxable: true, roundUpTo: '',
 });
 
 export function elementForm(e: PayElement): ElementForm {
@@ -276,10 +284,11 @@ export function elementForm(e: PayElement): ElementForm {
     ceiling: e.ceiling ? String(Number(e.ceiling)) : '',
     brackets: e.brackets.length ? e.brackets.map((b) => ({ upTo: b.upTo === null ? '' : String(Number(b.upTo)), rate: String(Number(b.rate)) })) : [{ upTo: '', rate: '' }],
     preTax: e.preTax, appliesToAll: e.appliesToAll, sortOrder: String(e.sortOrder), isActive: e.isActive,
+    taxable: e.taxable !== false, roundUpTo: e.roundUpTo ? String(Number(e.roundUpTo)) : '',
   };
 }
 
-export type ElementProblem = 'code' | 'name' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'bracketOrder' | 'sortOrder';
+export type ElementProblem = 'code' | 'name' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'bracketOrder' | 'roundUpTo' | 'sortOrder';
 const PERCENT = (typed: string) => {
   const scaled = parseAmount(typed.trim());
   return scaled !== null && scaled >= BigInt(0) && scaled <= BigInt(100) * BigInt(10000);
@@ -290,7 +299,8 @@ export function elementRequest(form: ElementForm, editing = false): { body: Reco
   if (!editing && !form.code.trim()) return { problem: 'code' };
   if (!form.name.trim()) return { problem: 'name' };
   const body: Record<string, unknown> = { name: form.name.trim(), nameAr: form.nameAr.trim() || null };
-  if (form.calculation === 'FIXED') {
+  // A fixed item's amount, or a tax table's tax-free allowance.
+  if (form.calculation === 'FIXED' || form.calculation === 'BRACKETS') {
     const amount = form.amount.trim() === '' ? BigInt(0) : parseAmount(form.amount.trim());
     if (amount === null || amount < BigInt(0)) return { problem: 'amount' };
     body['amount'] = form.amount.trim() === '' ? '0' : typedAmount(form.amount);
@@ -323,11 +333,17 @@ export function elementRequest(form: ElementForm, editing = false): { body: Reco
       brackets.push({ upTo: typedAmount(b.upTo), rate: b.rate.trim() });
     }
     body['brackets'] = brackets;
+    if (form.roundUpTo.trim()) {
+      const step = parseAmount(form.roundUpTo.trim());
+      if (step === null || step <= BigInt(0)) return { problem: 'roundUpTo' };
+      body['roundUpTo'] = typedAmount(form.roundUpTo);
+    } else body['roundUpTo'] = null;
   }
   const sortOrder = Number(form.sortOrder || '0');
   if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) return { problem: 'sortOrder' };
   body['sortOrder'] = sortOrder;
   body['preTax'] = form.kind === 'DEDUCTION' && form.calculation !== 'BRACKETS' && form.preTax;
+  body['taxable'] = form.kind !== 'EARNING' || form.taxable;
   body['appliesToAll'] = form.appliesToAll;
   if (editing) body['isActive'] = form.isActive;
   else Object.assign(body, { code: form.code.trim(), kind: form.kind, calculation: form.calculation });

@@ -4,7 +4,7 @@ import { blankElement, elementForm, elementRequest, payslipGroups, runActions, r
 describe('pay item form', () => {
   it('sends a fixed earning, a capped percentage and a table', () => {
     expect(elementRequest({ ...blankElement(), code: ' HOUSING ', name: 'Housing', amount: '200' })).toEqual({
-      body: { name: 'Housing', nameAr: null, amount: '200', sortOrder: 0, preTax: false, appliesToAll: true, code: 'HOUSING', kind: 'EARNING', calculation: 'FIXED' },
+      body: { name: 'Housing', nameAr: null, amount: '200', sortOrder: 0, preTax: false, taxable: true, appliesToAll: true, code: 'HOUSING', kind: 'EARNING', calculation: 'FIXED' },
     });
     const ss = elementRequest({ ...blankElement(), code: 'SS', name: 'SS', kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', rate: '3', ceiling: '5000', preTax: true });
     expect(ss).toMatchObject({ body: { rate: '3', ceiling: '5000', preTax: true } });
@@ -13,7 +13,22 @@ describe('pay item form', () => {
       brackets: [{ upTo: '500', rate: '0' }, { upTo: '', rate: '10' }, { upTo: '', rate: '' }],
     });
     // A table is never itself taken before tax; the empty last row is ignored.
-    expect(tax).toMatchObject({ body: { brackets: [{ upTo: '500', rate: '0' }, { upTo: null, rate: '10' }], preTax: false } });
+    expect(tax).toMatchObject({ body: { brackets: [{ upTo: '500', rate: '0' }, { upTo: null, rate: '10' }], preTax: false, amount: '0', roundUpTo: null } });
+  });
+
+  it('sends a tax-free allowance and a rounding step on a table, and an untaxed earning', () => {
+    const tax = elementRequest({
+      ...blankElement(), code: 'TAX', name: 'Tax', kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000', roundUpTo: '10000', taxable: false,
+      brackets: [{ upTo: '30000000', rate: '2' }, { upTo: '', rate: '4' }],
+    });
+    // Only an earning is left out of the tax base: a deduction always sends taxable.
+    expect(tax).toMatchObject({ body: { amount: '37500000', roundUpTo: '10000', taxable: true } });
+    expect(elementRequest({ ...blankElement(), code: 'TR', name: 'Transport', amount: '450000', taxable: false })).toMatchObject({ body: { taxable: false } });
+    expect(elementRequest({ ...blankElement(), code: 'TAX', name: 'Tax', kind: 'DEDUCTION', calculation: 'BRACKETS', roundUpTo: '0', brackets: [{ upTo: '', rate: '4' }] }))
+      .toEqual({ problem: 'roundUpTo' });
+    const back = elementForm({ id: '1', code: 'TAX', name: 'Tax', nameAr: null, kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000.0000', rate: '0', ceiling: null,
+      brackets: [{ upTo: null, rate: '4' }], preTax: false, appliesToAll: true, isActive: true, sortOrder: 0, taxable: true, roundUpTo: '10000.0000' });
+    expect(back).toMatchObject({ amount: '37500000', roundUpTo: '10000', taxable: true });
   });
 
   it('says what is wrong', () => {

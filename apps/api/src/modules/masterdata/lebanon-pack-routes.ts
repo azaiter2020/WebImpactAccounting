@@ -1,0 +1,121 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
+import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
+import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { refusal } from '../../utils/refusal.js';
+import { isoDate } from '../../utils/request-validation.js';
+import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
+import {
+  LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, payrollItemsIn, sourceNote,
+} from './lebanon-pack.js';
+
+/**
+ * Loads the Lebanese tax codes and payroll items from public sources into a company
+ * (lebanon-pack.ts). Each row carries its source until the company accepts it; a code
+ * the company already has is left as it is. Loading tax codes needs
+ * masterdata.taxcode.create, payroll items payroll.element.manage: the same as adding them by hand.
+ */
+
+type Req<P> = FastifyRequest<{ Params: P }> & { tenantContext?: { tenantId: string; userId: string } };
+type Params = { entityId: string };
+
+const TaxCodesLoad = z.object({ effectiveFrom: isoDate }).strict();
+const PayrollItemsLoad = z.object({
+  /** LBP for one unit of the company's currency, typed by the company (PD-005); not used when the company keeps LBP. */
+  lbpPerUnit: decimal('positive').nullable().optional(),
+}).strict();
+
+const LoadedSchema = z.object({ created: z.array(z.string()), skipped: z.array(z.string()) });
+
+const currencyOf = async (pg: FastifyInstance['pg'], entityId: string) =>
+  String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
+
+export async function lebanonPackRoutes(fastify: FastifyInstance) {
+  fastify.get<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon', {
+    preHandler: [requireEntityContext, requireAnyPermission('masterdata.taxcode.read', 'payroll.run.read')],
+  }, async (request: Req<Params>) => {
+    const { entityId } = request.params;
+    const taxHave = new Set((await fastify.pg.query(
+      'SELECT DISTINCT upper(code) AS code FROM tax_code WHERE legal_entity_id = $1 AND upper(code) = ANY($2::text[])',
+      [entityId, LEBANON_TAX_CODES.map((t) => t.code)]
+    )).rows.map((r: { code: string }) => r.code));
+    const itemHave = new Set((await fastify.pg.query(
+      'SELECT upper(code) AS code FROM payroll_element WHERE legal_entity_id = $1 AND upper(code) = ANY($2::text[])',
+      [entityId, LEBANON_PAYROLL_ITEMS.map((i) => i.code)]
+    )).rows.map((r: { code: string }) => r.code));
+    return {
+      version: LEBANON_PACK_VERSION, document: LEBANON_PACK_DOCUMENT, reviewed: false,
+      companyCurrency: await currencyOf(fastify.pg, entityId), packCurrency: 'LBP',
+      taxCodes: LEBANON_TAX_CODES.map((t) => ({ ...t, present: taxHave.has(t.code) })),
+      payrollItems: LEBANON_PAYROLL_ITEMS.map((i) => ({ ...i, present: itemHave.has(i.code) })),
+    };
+  });
+
+  fastify.post<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon/tax-codes', {
+    schema: { body: TaxCodesLoad, response: { 200: LoadedSchema, 201: LoadedSchema } },
+    preHandler: [requireEntityContext, requirePermission('masterdata.taxcode.create')],
+  }, async (request: Req<Params>, reply) => {
+    const { entityId } = request.params;
+    const { effectiveFrom } = request.body as z.output<typeof TaxCodesLoad>;
+    const result = await fastify.pg.transaction(async (client) => {
+      const created: string[] = [];
+      const skipped: string[] = [];
+      for (const t of LEBANON_TAX_CODES) {
+        await lockIdempotencyKey(client, 'tax-code', entityId, t.code);
+        const have = await client.query('SELECT 1 FROM tax_code WHERE legal_entity_id = $1 AND upper(code) = upper($2) LIMIT 1', [entityId, t.code]);
+        if (have.rows.length) { skipped.push(t.code); continue; }
+        await client.query(
+          `INSERT INTO tax_code (legal_entity_id, code, name_en, name_ar, rate, type, recoverability, effective_from, is_active, source, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, NOW(), NOW())`,
+          [entityId, t.code, t.nameEn, t.nameAr, t.rate, t.type, t.recoverability, effectiveFrom, sourceNote(t.reference)]
+        );
+        created.push(t.code);
+      }
+      return { created, skipped };
+    });
+    return reply.code(result.created.length ? 201 : 200).send(result);
+  });
+
+  fastify.post<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon/payroll-items', {
+    schema: { body: PayrollItemsLoad, response: { 200: LoadedSchema, 201: LoadedSchema } },
+    preHandler: [requireEntityContext, requirePermission('payroll.element.manage')],
+  }, async (request: Req<Params>, reply) => {
+    const { entityId } = request.params;
+    const body = request.body as z.output<typeof PayrollItemsLoad>;
+    const currency = await currencyOf(fastify.pg, entityId);
+    const lbpPerUnit = currency === 'LBP' ? null : body.lbpPerUnit ?? null;
+    if (currency !== 'LBP' && lbpPerUnit === null) {
+      return reply.code(400).send(refusal('rule_pack_rate_required',
+        `The company keeps its books in ${currency}: type how many LBP make one ${currency}, so the pack's LBP amounts can be converted`, { currency }));
+    }
+    const items = payrollItemsIn(lbpPerUnit);
+    for (const item of items) {
+      const problem = elementProblem({ ...item, preTax: false });
+      if (problem) throw new Error(`Lebanon pack item ${item.code}: ${problem.problem}`);
+    }
+    const { tenantId, userId } = request.tenantContext!;
+    const result = await fastify.pg.transaction(async (client) => {
+      const created: string[] = [];
+      const skipped: string[] = [];
+      for (const i of items) {
+        await lockIdempotencyKey(client, 'payroll-element', entityId, i.code.toUpperCase());
+        if ((await client.query('SELECT 1 FROM payroll_element WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, i.code])).rows.length) {
+          skipped.push(i.code);
+          continue;
+        }
+        await client.query(
+          `INSERT INTO payroll_element (tenant_id, legal_entity_id, code, name, name_ar, kind, calculation, amount, rate, ceiling, brackets,
+             pre_tax, applies_to_all, sort_order, created_by, taxable, round_up_to, source)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,$13,$14,$15,$16,$17)`,
+          [tenantId, entityId, i.code, i.name, i.nameAr, i.kind, i.calculation, i.amount, i.rate, i.ceiling, JSON.stringify(i.brackets),
+            i.appliesToAll, i.sortOrder, userId, i.taxable, i.roundUpTo, sourceNote(i.reference)]
+        );
+        created.push(i.code);
+      }
+      return { created, skipped };
+    });
+    return reply.code(result.created.length ? 201 : 200).send(result);
+  });
+}

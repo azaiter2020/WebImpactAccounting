@@ -1,0 +1,107 @@
+/**
+ * Lebanese tax codes and payroll items as public sources give them, for a company to load
+ * (docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md, collected 2026-12-26 at the owner's request).
+ *
+ * NOT REVIEWED BY A CPA OR PAYROLL SPECIALIST (PD-007). Each value is loaded as company data
+ * carrying its source, so the company can correct it without a release, and the app's logic
+ * holds no Lebanese rule. Amounts are LBP; a company keeping its books in another currency
+ * types the LBP rate it uses (PD-005: the app never picks a rate).
+ */
+import { Money } from '@impact-erp/domain';
+import type { Bracket, ElementCalculation, ElementKind } from '../assets-tax-payroll-projects/payroll-calc.js';
+
+export const LEBANON_PACK_VERSION = '2026-12-26';
+export const LEBANON_PACK_DOCUMENT = 'docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md';
+
+const PWC = 'PwC Worldwide Tax Summaries, Lebanon (reviewed 1 Jul 2026)';
+const DELOITTE = 'Deloitte Lebanon Highlights 2026';
+const NSSF_805 = 'Decree 887 (14 Aug 2025), NSSF memo 805';
+const NSSF_831 = 'Decree 2923 (24 Apr 2026), NSSF memo 831';
+
+/** The note a loaded row carries: where it came from, and that nobody qualified has checked it. */
+export const sourceNote = (reference: string) =>
+  `Lebanon pack ${LEBANON_PACK_VERSION}, from public sources, not reviewed by a CPA: ${reference} (${LEBANON_PACK_DOCUMENT})`;
+
+export type PackTaxCode = {
+  code: string; nameEn: string; nameAr: string; rate: number; type: 'VAT' | 'WHT';
+  recoverability: 'FULL' | 'NONE' | null; reference: string;
+};
+
+export const LEBANON_TAX_CODES: PackTaxCode[] = [
+  { code: 'LB-VAT-11', nameEn: 'VAT 11%', nameAr: 'ضريبة القيمة المضافة 11%', rate: 11, type: 'VAT', recoverability: 'FULL', reference: `Law 64/2017; VAT Law 379/2001 Art. 25; ${PWC}` },
+  { code: 'LB-VAT-0', nameEn: 'VAT 0%, zero-rated (exports, services used abroad)', nameAr: 'ضريبة القيمة المضافة 0% (تصدير وخدمات تُستعمل في الخارج)', rate: 0, type: 'VAT', recoverability: 'FULL', reference: 'VAT Law Arts. 19-21' },
+  { code: 'LB-VAT-EX', nameEn: 'VAT exempt (input VAT not recoverable)', nameAr: 'معفى من ضريبة القيمة المضافة (لا تُسترد ضريبة المشتريات)', rate: 0, type: 'VAT', recoverability: 'NONE', reference: 'VAT Law Arts. 16-17' },
+  { code: 'LB-WHT-SRV', nameEn: 'Withholding 8.5%, non-resident services, royalties, technical fees', nameAr: 'اقتطاع 8.5% على خدمات غير المقيمين', rate: 8.5, type: 'WHT', recoverability: null, reference: `Budget Law 2024 (Decision 791); ${PWC}` },
+  { code: 'LB-WHT-GDS', nameEn: 'Withholding 3.4%, non-resident sale of materials and equipment', nameAr: 'اقتطاع 3.4% على بيع غير المقيمين للمواد والمعدات', rate: 3.4, type: 'WHT', recoverability: null, reference: `Budget Law 2024; ${PWC}` },
+  { code: 'LB-WHT-DIV', nameEn: 'Withholding 10%, dividends', nameAr: 'اقتطاع 10% على أنصبة الأرباح', rate: 10, type: 'WHT', recoverability: null, reference: `Decisions 322/323 (2023); ${PWC}` },
+  { code: 'LB-WHT-INT', nameEn: 'Withholding 7%, interest on deposits and treasury bills', nameAr: 'اقتطاع 7% على فوائد الودائع وسندات الخزينة', rate: 7, type: 'WHT', recoverability: null, reference: PWC },
+];
+
+export type PackPayrollItem = {
+  code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;
+  /** LBP. A tax table's amount is its monthly tax-free allowance. */
+  amount: string; rate: string;
+  /** LBP. */
+  ceiling: string | null;
+  /** Limits in LBP. */
+  brackets: Bracket[];
+  /** LBP. */
+  roundUpTo: string | null;
+  taxable: boolean; appliesToAll: boolean; sortOrder: number; reference: string;
+};
+
+export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
+  {
+    code: 'LB-TRANSPORT', name: 'Transport allowance (450,000 LBP a working day: set each employee\'s monthly amount)', nameAr: 'بدل النقل (450,000 ل.ل. عن كل يوم عمل: حدد المبلغ الشهري لكل موظف)',
+    kind: 'EARNING', calculation: 'FIXED', amount: '0', rate: '0', ceiling: null, brackets: [], roundUpTo: null,
+    taxable: false, appliesToAll: false, sortOrder: 10, reference: 'Decree 12966 (from 15 Feb 2024); exempt from salary tax',
+  },
+  {
+    code: 'LB-NSSF-EE', name: 'NSSF sickness and maternity, employee 3%', nameAr: 'الضمان الاجتماعي، المرض والأمومة، حصة الأجير 3%',
+    kind: 'DEDUCTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '3', ceiling: '120000000', brackets: [], roundUpTo: null,
+    taxable: true, appliesToAll: true, sortOrder: 20, reference: NSSF_805,
+  },
+  {
+    code: 'LB-SALARY-TAX', name: 'Salary tax (monthly brackets; allowance: employee 37.5M, set family deductions per employee)', nameAr: 'ضريبة الرواتب (شطور شهرية؛ التنزيل: 37.5 مليون للأجير، وتُحدَّد التنزيلات العائلية لكل موظف)',
+    kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000', rate: '0', ceiling: null,
+    brackets: [
+      { upTo: '30000000', rate: '2' }, { upTo: '75000000', rate: '4' }, { upTo: '150000000', rate: '7' }, { upTo: '300000000', rate: '11' },
+      { upTo: '600000000', rate: '15' }, { upTo: '1125000000', rate: '20' }, { upTo: null, rate: '25' },
+    ],
+    roundUpTo: '10000', taxable: true, appliesToAll: true, sortOrder: 30,
+    reference: `Law 324/2024 Art. 49, MoF Decisions 959 and 1195; ${DELOITTE}`,
+  },
+  {
+    code: 'LB-NSSF-SICK', name: 'NSSF sickness and maternity, employer 8%', nameAr: 'الضمان الاجتماعي، المرض والأمومة، حصة صاحب العمل 8%',
+    kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '8', ceiling: '120000000', brackets: [], roundUpTo: null,
+    taxable: true, appliesToAll: true, sortOrder: 40, reference: NSSF_805,
+  },
+  {
+    code: 'LB-NSSF-FAM', name: 'NSSF family allowances, employer 6%', nameAr: 'الضمان الاجتماعي، التقديمات العائلية، حصة صاحب العمل 6%',
+    kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '6', ceiling: '28000000', brackets: [], roundUpTo: null,
+    taxable: true, appliesToAll: true, sortOrder: 41, reference: NSSF_831,
+  },
+  {
+    code: 'LB-NSSF-EOS', name: 'NSSF end of service, employer 8.5%', nameAr: 'الضمان الاجتماعي، تعويض نهاية الخدمة، حصة صاحب العمل 8.5%',
+    kind: 'CONTRIBUTION', calculation: 'PERCENT_OF_GROSS', amount: '0', rate: '8.5', ceiling: null, brackets: [], roundUpTo: null,
+    taxable: true, appliesToAll: true, sortOrder: 42, reference: 'Social Security Law',
+  },
+];
+
+/** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
+export function fromLbp(amount: string, lbpPerUnit: string | null): string {
+  if (lbpPerUnit === null) return amount;
+  return Money.toString(Money.round(Money.div(amount, lbpPerUnit), 2));
+}
+
+/** The pack's payroll items in the company's currency. */
+export function payrollItemsIn(lbpPerUnit: string | null): PackPayrollItem[] {
+  const convert = (v: string | null) => (v === null ? null : fromLbp(v, lbpPerUnit));
+  return LEBANON_PAYROLL_ITEMS.map((item) => ({
+    ...item,
+    amount: fromLbp(item.amount, lbpPerUnit),
+    ceiling: convert(item.ceiling),
+    roundUpTo: convert(item.roundUpTo),
+    brackets: item.brackets.map((b) => ({ upTo: convert(b.upTo), rate: b.rate })),
+  }));
+}
