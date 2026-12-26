@@ -111,6 +111,15 @@ describe.skipIf(!integrationEnabled)('cash transfers', () => {
     await data.owner.query('DELETE FROM attachment WHERE id = $1', [advice]);
   });
 
+  it('keeps a posted transfer fixed in the database', async () => {
+    const posted = (await data.owner.query(
+      'SELECT id FROM cash_transaction WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(posted).toBeDefined();
+    const refused = /^Cash transaction .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE cash_transaction SET amount = amount + 1 WHERE id = $1', [posted.id])).rejects.toThrow(refused);
+    await expect(data.owner.query("UPDATE cash_transaction SET transaction_date = '2026-01-01' WHERE id = $1", [posted.id])).rejects.toThrow(refused);
+  });
+
   it('keeps a foreign-currency transfer at the rate it states, and never picks one', async () => {
     const missing = await transfer({ fromAccountId: cash.eurA, toAccountId: cash.eurB });
     expect(missing.status).toBe(422);

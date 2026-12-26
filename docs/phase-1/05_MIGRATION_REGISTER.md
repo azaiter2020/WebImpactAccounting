@@ -48,7 +48,7 @@
 
 ### 2.1 Full inventory
 
-Generated on 2026-12-26 from the `migrations/` folder and the development database's `schema_migrations` table: 179 migrations, each with a `-- DOWN` part that undoes it. The purpose is the migration's own header comment. The table above is the original MVP-0 plan; this list is what exists. The runner's tests roll every migration back and apply it again (see T-005 in the task register).
+Generated on 2026-12-26 from the `migrations/` folder and the development database's `schema_migrations` table: 180 migrations, each with a `-- DOWN` part that undoes it. The purpose is the migration's own header comment. The table above is the original MVP-0 plan; this list is what exists. The runner's tests roll every migration back and apply it again (see T-005 in the task register).
 
 | # | Version | Name | Purpose | Dev database |
 |---|---------|------|---------|--------------|
@@ -231,6 +231,7 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 177 | 20261226290000 | `posted_journal_immutable` | A posted or reversed journal's lines, amounts, accounts, date, period, currency and rate cannot be changed or deleted by any path (invariant J3); only a reversal undoes it. | APPLIED |
 | 178 | 20261226300000 | `posted_invoice_immutable` | A posted customer or supplier invoice and its lines cannot be changed or deleted by any path, except what settling and e-mailing it change; a credit note corrects it. | APPLIED |
 | 179 | 20261226310000 | `posted_settlement_immutable` | A posted receipt or payment cannot be changed by any path, except what settling, bouncing, depositing and e-mailing it change. | APPLIED |
+| 180 | 20261226320000 | `posted_credit_note_cash_immutable` | A posted credit note (and its lines) or cash transaction cannot be changed by any path; posted invoices and credit notes are deleted only with their tenant or company. | APPLIED |
 
 ---
 
@@ -1064,6 +1065,7 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226290000 | 2026-12-26 00:21 | migration runner (dev) | 11 ms | 31e2adf7c2d7 | APPLIED |
 | 20261226300000 | 2026-12-26 05:58 | migration runner (dev) | 7 ms | 5c4fc7876c1d | APPLIED |
 | 20261226310000 | 2026-12-26 06:13 | migration runner (dev) | 6 ms | 6b1f091eb1cc | APPLIED |
+| 20261226320000 | 2026-12-26 06:48 | migration runner (dev) | 8 ms | f57551f7c476 | APPLIED |
 
 ---
 

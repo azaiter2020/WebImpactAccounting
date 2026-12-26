@@ -235,6 +235,26 @@ describe.skipIf(!integrationEnabled)('credit notes', () => {
     expect(refused.body.code).toBe('credit_note_posted');
   });
 
+  it('keeps a posted credit note and its lines fixed in the database', async () => {
+    const id = (await data.owner.query(`SELECT id FROM ar_credit_note WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1`, [T.entityId])).rows[0].id;
+    const lineId = (await data.owner.query('SELECT id FROM ar_credit_note_line WHERE credit_note_id = $1 LIMIT 1', [id])).rows[0].id;
+    const refused = /^Credit note .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE ar_credit_note SET total_amount = total_amount + 1 WHERE id = $1', [id])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE ar_credit_note SET write_off = NOT write_off WHERE id = $1', [id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM ar_credit_note WHERE id = $1', [id])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE ar_credit_note_line SET unit_price = unit_price + 1 WHERE id = $1', [lineId])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM ar_credit_note_line WHERE id = $1', [lineId])).rejects.toThrow(refused);
+    const client = await data.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("UPDATE ar_credit_note SET updated_at = now() WHERE id = $1", [id]);
+      await client.query("UPDATE ar_credit_note_line SET description = 'reworded' WHERE id = $1", [lineId]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('refuses a draft invoice, a date before the invoice, an empty credit and a used number', async () => {
     const created = await call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
       token: preparer,

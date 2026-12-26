@@ -23,6 +23,8 @@ describe('database refusals', () => {
     ['JIM02', 'Invoice INV-0007 is posted: it cannot be changed or deleted; issue a credit note instead', 'invoice_posted', { invoice: 'INV-0007' }],
     ['JIM03', 'Receipt R-0012 is posted: it cannot be changed', 'receipt_posted', { receipt: 'R-0012' }],
     ['JIM03', 'Payment P-0003 is posted: it cannot be changed', 'payment_posted', { payment: 'P-0003' }],
+    ['JIM04', 'Credit note CN-0004 is posted: it cannot be changed', 'credit_note_posted_fixed', { number: 'CN-0004' }],
+    ['JIM04', 'Cash transaction TR-0009 is posted: it cannot be changed', 'cash_transaction_posted', { number: 'TR-0009' }],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who created or submitted it', 'sod_own_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who last edited it', 'sod_edited_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal approval must name the approver', 'sod_approver_missing', undefined],

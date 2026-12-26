@@ -93,7 +93,8 @@ describe.skipIf(!integrationEnabled)('sales by customer, purchases by supplier',
     await credit(usd, '2026-12-16', 20, 2);
     // A bad-debt write-off is not a sales return: left out.
     const writeOff = await credit(usd, '2026-12-17', 5);
-    await data.owner.query('UPDATE ar_credit_note SET write_off = true WHERE id = $1', [writeOff]);
+    // Marked as one directly (a write-off is made through the credit loss screens); the guard on posted credit notes is off for this one statement.
+    await data.withoutGuard('ar_credit_note', 'posted_document_immutable', 'UPDATE ar_credit_note SET write_off = true WHERE id = $1', [writeOff]);
 
     const res = await call(app, 'GET', `/entities/${T.entityId}/customers/sales?from=2026-12-10&to=2026-12-19`, { token: approver });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
