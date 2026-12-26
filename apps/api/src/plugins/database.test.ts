@@ -35,6 +35,13 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
         throw error;
       }
     });
+    // Starts queries side by side on the request's connection, and on a transaction's client.
+    app.get('/parallel', async () => {
+      setDbTenantContext(randomUUID(), null);
+      const loose = await Promise.all([1, 2, 3, 4].map((n) => app.pg.query('SELECT $1::int AS n, pg_sleep(0.01)', [n])));
+      const inTx = await app.pg.transaction((client) => Promise.all([5, 6, 7].map((n) => client.query('SELECT $1::int AS n', [n]))));
+      return { n: [...loose, ...inTx].map((result) => result.rows[0].n) };
+    });
     // Switches company on every query, so each one first applies the session settings again:
     // a cancel often lands while those settings are being applied.
     app.get('/churn', async () => {
@@ -100,6 +107,12 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
     return { results, ended: outcomes.slice(before) };
   }
 
+  it('answers queries started side by side on one connection, in order', async () => {
+    const response = await fetch(`${base}/parallel`);
+    expect(await response.json()).toEqual({ n: [1, 2, 3, 4, 5, 6, 7] });
+    await until(() => checkedOut() === 0, 'the connection to be returned');
+  });
+
   it('returns the connection of a request that is answered', async () => {
     const res = await fetch(`${base}/slow`);
     expect(res.status).toBe(200);
@@ -150,5 +163,40 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
       [`idempotency:test:${LOCK_TENANT}:key`]
     );
     expect(held.rows[0].n).toBe(0);
+  });
+});
+
+describe('serializeQueries', () => {
+  it('hands a connection one promise query at a time, in order, and goes on after a failure', async () => {
+    const { serializeQueries } = await import('./database.js');
+    let running = 0;
+    let most = 0;
+    const order: string[] = [];
+    const client = {
+      async query(text: string) {
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running -= 1;
+        order.push(text);
+        if (text === 'bad') throw new Error('refused');
+        return text;
+      },
+    };
+    serializeQueries(client);
+    const results = await Promise.allSettled(['a', 'bad', 'c'].map((text) => client.query(text)));
+    expect(most).toBe(1);
+    expect(order).toEqual(['a', 'bad', 'c']);
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+  });
+
+  it('passes callback calls straight through', async () => {
+    const { serializeQueries } = await import('./database.js');
+    const seen: unknown[][] = [];
+    const client = { query: (...args: unknown[]) => { seen.push(args); return 'direct'; } };
+    serializeQueries(client);
+    const callback = () => undefined;
+    expect(client.query('SELECT 1', [], callback)).toBe('direct');
+    expect(seen).toEqual([['SELECT 1', [], callback]]);
   });
 });

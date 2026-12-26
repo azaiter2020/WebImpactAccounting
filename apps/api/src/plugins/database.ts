@@ -136,6 +136,28 @@ function sessionSettings(state: RequestDbState | undefined, local: boolean): unk
   ];
 }
 
+type QueryFunction = (...args: unknown[]) => unknown;
+
+/**
+ * Makes a connection run its promise queries one after another in JavaScript, as pg
+ * already does internally. Code that starts queries side by side on one connection (a
+ * request's own connection, a transaction's client in Promise.all) then never hands pg
+ * a query while another runs: pg 8 warns about that and pg 9 drops it. Callback and
+ * submittable (cursor, stream) calls pass straight through.
+ */
+export function serializeQueries(client: object): void {
+  const target = client as { query: QueryFunction };
+  const original = target.query.bind(client) as QueryFunction;
+  let tail: Promise<unknown> = Promise.resolve();
+  target.query = (...args: unknown[]) => {
+    const first = args[0] as { submit?: unknown } | null | undefined;
+    if (typeof args[args.length - 1] === 'function' || typeof first?.submit === 'function') return original(...args);
+    const run = tail.then(() => original(...args));
+    tail = run.then(() => undefined, () => undefined);
+    return run;
+  };
+}
+
 async function runTransaction<T>(client: PoolClient, depth: number, callback: (client: PoolClient) => Promise<T>): Promise<T> {
   const savepoint = `sp_${depth}`;
   await client.query(depth === 0 ? 'BEGIN' : `SAVEPOINT ${savepoint}`);
@@ -168,6 +190,8 @@ async function databasePlugin(fastify: FastifyInstance) {
   const poolOptions = { max: 20, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 };
   const appPool = new Pool({ connectionString: env.DATABASE_APP_URL, ...poolOptions });
   const systemPool = new Pool({ connectionString: env.DATABASE_URL, ...poolOptions, max: 10 });
+  appPool.on('connect', serializeQueries);
+  systemPool.on('connect', serializeQueries);
 
   try {
     await systemPool.query('SELECT 1');
