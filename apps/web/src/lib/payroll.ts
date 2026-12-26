@@ -4,7 +4,8 @@
  */
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
-import { amountString, parseAmount, typedAmount } from './amounts';
+import { amountString, formatAmount, parseAmount, typedAmount } from './amounts';
+import type { Translate } from './i18n';
 import { toCsv } from './reports';
 
 type Fetch = typeof fetch;
@@ -265,6 +266,23 @@ export type PayElement = {
   /** Loaded from public sources and not yet accepted by the company. */
   source?: string | null;
 };
+
+/**
+ * How a pay item is worked out, in a few words: "200.00", "3% of gross (pay up to 5,000.00)",
+ * "Table of 7 brackets, after a tax-free allowance of 37,500,000.00, rounded up to 10,000.00".
+ */
+export function elementSummary(e: Pick<PayElement, 'calculation' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'roundUpTo'>, t: Translate): string {
+  if (e.calculation === 'FIXED') return t('pi.sum.fixed', { amount: formatAmount(e.amount) });
+  if (e.calculation === 'BRACKETS') {
+    return [
+      t('pi.sum.brackets', { count: e.brackets.length }),
+      Number(e.amount) > 0 ? t('pi.sum.allowance', { amount: formatAmount(e.amount) }) : null,
+      e.roundUpTo && Number(e.roundUpTo) > 0 ? t('pi.sum.roundUp', { amount: formatAmount(e.roundUpTo) }) : null,
+    ].filter(Boolean).join(t('pi.sum.and'));
+  }
+  const text = t(e.calculation === 'PERCENT_OF_BASIC' ? 'pi.sum.ofBasic' : 'pi.sum.ofGross', { rate: String(Number(e.rate)) });
+  return e.ceiling ? `${text} ${t('pi.sum.ceiling', { amount: formatAmount(e.ceiling) })}` : text;
+}
 
 export type ElementForm = {
   code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;

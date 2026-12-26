@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blankElement, elementForm, elementRequest, payslipGroups, runActions, runRegisterCsv, type RunDetail } from './payroll';
+import { translate } from './i18n';
+import { blankElement, elementForm, elementRequest, elementSummary, payslipGroups, runActions, runRegisterCsv, type RunDetail } from './payroll';
 
 describe('pay item form', () => {
   it('sends a fixed earning, a capped percentage and a table', () => {
@@ -31,6 +32,16 @@ describe('pay item form', () => {
     const back = elementForm({ id: '1', code: 'TAX', name: 'Tax', nameAr: null, kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000.0000', rate: '0', ceiling: null,
       brackets: [{ upTo: null, rate: '4' }], preTax: false, appliesToAll: true, isActive: true, sortOrder: 0, taxable: true, roundUpTo: '10000.0000' });
     expect(back).toMatchObject({ amount: '37500000', roundUpTo: '10000', taxable: true });
+  });
+
+  it('sums up a table with its tax-free allowance and rounding, in both languages', () => {
+    const tax = { calculation: 'BRACKETS' as const, amount: '37500000.0000', rate: '0', ceiling: null, brackets: Array(7).fill({ upTo: null, rate: '1' }), roundUpTo: '10000.0000' };
+    const en = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('en', key, vars);
+    const ar = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('ar', key, vars);
+    expect(elementSummary(tax, en)).toBe('Table of 7 brackets, after a tax-free allowance of 37,500,000.00, rounded up to 10,000.00');
+    expect(elementSummary(tax, ar)).toContain('37,500,000.00');
+    expect(elementSummary({ ...tax, amount: '0', roundUpTo: null }, en)).toBe('Table of 7 brackets');
+    expect(elementSummary({ ...tax, calculation: 'PERCENT_OF_GROSS', rate: '3.0000', ceiling: '120000000' }, en)).toBe('3% of gross (pay up to 120,000,000.00)');
   });
 
   it('says what is wrong', () => {

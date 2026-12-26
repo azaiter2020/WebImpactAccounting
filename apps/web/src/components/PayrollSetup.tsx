@@ -7,7 +7,7 @@ import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  CALCULATIONS_FOR, ELEMENT_KINDS, blankElement, createElement, createRemittance, elementForm, elementRequest, getEmployee,
+  CALCULATIONS_FOR, ELEMENT_KINDS, blankElement, elementSummary, createElement, createRemittance, elementForm, elementRequest, getEmployee,
   listElements, listRemittances, removeEmployeeItem, setEmployeeItem, terminateEmployee, updateElement, updateEmployee,
   type ElementForm, type EmployeeDetail, type PayElement, type Remittances,
 } from '../lib/payroll';
@@ -24,12 +24,7 @@ type Common = { token: string | null; entityId: string; notify: Notify; onChange
 /** How a pay item is worked out, in a few words: "200.00", "3% of gross, up to 5,000.00", "table of 2 brackets". */
 export function useElementSummary() {
   const { t } = useLocale();
-  return (e: Pick<PayElement, 'calculation' | 'amount' | 'rate' | 'ceiling' | 'brackets'>) => {
-    if (e.calculation === 'FIXED') return t('pi.sum.fixed', { amount: formatAmount(e.amount) });
-    if (e.calculation === 'BRACKETS') return t('pi.sum.brackets', { count: e.brackets.length });
-    const text = t(e.calculation === 'PERCENT_OF_BASIC' ? 'pi.sum.ofBasic' : 'pi.sum.ofGross', { rate: String(Number(e.rate)) });
-    return e.ceiling ? `${text} ${t('pi.sum.ceiling', { amount: formatAmount(e.ceiling) })}` : text;
-  };
+  return (e: Pick<PayElement, 'calculation' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'roundUpTo'>) => elementSummary(e, t);
 }
 
 /** The company's pay items: earnings, deductions and employer contributions, with the rates the company sets. */
