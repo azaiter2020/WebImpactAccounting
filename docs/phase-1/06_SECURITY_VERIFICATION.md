@@ -84,32 +84,36 @@ Checked against the code on 2026-12-26, as section 2 (not an independent verific
 
 ## 5. Data Protection & Encryption Verification
 
+Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set where the system is deployed, not in this code.
+
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
-| ENCR-01 | TLS 1.3 in transit | ALB/Reverse proxy config | Security scan: TLS version | Cert verification | 🟡 Planned |
-| ENCR-02 | mTLS service-to-service | Service mesh / mutual TLS | Integration: service calls | Cert verification | 🟡 Planned |
-| ENCR-03 | AES-256-GCM at rest (DB) | PostgreSQL TDE / volume encryption | Cloud provider config | Config verification | 🟡 Planned |
-| ENCR-04 | AES-256 at rest (Files) | S3 SSE-KMS / MinIO SSE | Cloud provider config | Config verification | 🟡 Planned |
-| ENCR-05 | Secrets never in code/config | Vault/Doppler injection; gitignored `secrets.yaml` | Git scan: TruffleHog | CI scan log | 🟡 Planned |
-| ENCR-06 | Field-level encryption (PII/Payroll) | `EncryptedValue` envelope; DEK per tenant | Unit: encrypt/decrypt; Integration: field access | Test coverage | 🟡 Planned |
-| ENCR-07 | Key rotation (DEK annual, KEK per Vault) | Vault rotation policy | Operational: rotation drill | Rotation log | 🟡 Planned |
-| ENCR-08 | TLS cert auto-rotation | ACME / managed certs | Operational: expiry monitoring | Cert monitoring | 🟡 Planned |
-| ENCR-09 | JWT signing key rotation (quarterly) | JWKS endpoint; key rotation | Integration: key rotation | Rotation log | 🟡 Planned |
+| ENCR-01 | TLS 1.3 in transit | Not in the code: set on the reverse proxy or load balancer when deployed | — | — | ⚪ Deployment setting, not yet deployed |
+| ENCR-02 | mTLS service-to-service | — | — | — | ⚪ Deployment setting, not yet deployed |
+| ENCR-03 | AES-256-GCM at rest (DB) | Not in the code: volume or managed-database encryption | — | — | ⚪ Deployment setting, not yet deployed |
+| ENCR-04 | AES-256 at rest (Files) | Files go to a local store or an S3-compatible store (`services/s3-storage.ts`); server-side encryption is the bucket's setting | `s3-storage.test.ts` | — | ⚪ Deployment setting; live MinIO check not done |
+| ENCR-05 | Secrets never in code/config | Secrets come from environment variables or `.secrets/` files (gitignored); TruffleHog scans each pull request (`.github/workflows/ci.yml`) | CI secret scan | CI log | 🟠 Partly: an old commit (`c531433`) still holds compose passwords, accepted for PR #1; no vault |
+| ENCR-06 | Field-level encryption (PII/Payroll) | — | — | — | 🔴 Not built |
+| ENCR-07 | Key rotation (DEK annual, KEK per Vault) | — | — | — | 🔴 Not built (no field-level keys yet) |
+| ENCR-08 | TLS cert auto-rotation | — | — | — | ⚪ Deployment setting, not yet deployed |
+| ENCR-09 | JWT signing key rotation (quarterly) | Tokens are signed and checked with `jose`; a JWKS can be used to check them (`middleware/auth.ts`) | — | — | 🟠 Partly: no rotation schedule or drill |
 
 ---
 
 ## 6. Audit Log Verification (ADR-011)
 
+Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set where the system is deployed, not in this code.
+
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
-| AUDIT-01 | Append-only `audit_event` table | Migration 7: no UPDATE/DELETE | Unit: insert only; Integration: reject update | Schema verification | 🟡 Planned |
-| AUDIT-02 | Hash chaining (SHA-256) | `previous_hash` + `row_hash` columns | Property: chain integrity | Tamper detection test | 🟡 Planned |
-| AUDIT-03 | All audited actions logged | 7 categories (Auth, AuthZ, Accounting, AR/AP, Payroll, Master Data, Config, Security) | Integration: each action produces log | Audit log coverage report | 🟡 Planned |
-| AUDIT-04 | Before/after state captured | `before_state`, `after_state` JSONB | Unit: update logs both | Test coverage | 🟡 Planned |
-| AUDIT-05 | Correlation ID linking | `correlation_id` column | Integration: related events linked | Test coverage | 🟡 Planned |
-| AUDIT-06 | Tenant/entity scoping | `tenant_id`, `legal_entity_id` on every row | Negative test: cross-tenant audit read | RLS test harness | 🟡 Planned |
-| AUDIT-07 | Retention policy enforced | 7yr default, 10yr Lebanon; partition by month | Operational: purge job | Purge log | 🟡 Planned |
-| AUDIT-08 | Separate auditor read path | Dedicated read replica / view | Integration: auditor access | Access verification | 🟡 Planned |
+| AUDIT-01 | Append-only `audit_event` table | Updates and deletes refused, even by the owner (migration `20261207110100`) | `audit.test.ts` (refuses updates and deletes; app role read-only) | Tests | 🟢 Built, tested |
+| AUDIT-02 | Hash chaining (SHA-256) | Each event hashed with the previous one | `audit.test.ts` (verifies the chain, intact under concurrent writes, detects a tampered event) | Tests | 🟢 Built, tested |
+| AUDIT-03 | All audited actions logged | A trigger on every business table writes an event in the same transaction; sign-in, sign-out, refresh, password and second-factor changes recorded as auth events | `audit.test.ts` (trigger on every business table; logins, logout, password change) | Tests | 🟢 Built, tested |
+| AUDIT-04 | Before/after state captured | `before_state`, `after_state`, secrets redacted | `audit.test.ts` (insert with state; password change without the hash) | Tests | 🟢 Built, tested |
+| AUDIT-05 | Correlation ID linking | The request id is stored as `correlation_id` on every event of the request | `audit.test.ts` (actor, request id, entity and state) | Tests | 🟢 Built, tested |
+| AUDIT-06 | Tenant/entity scoping | `tenant_id` and the company on each event; reads limited to the caller's tenant | `audit.test.ts` (the caller's tenant only) | Tests | 🟢 Built, tested |
+| AUDIT-07 | Retention policy enforced | — | — | — | 🔴 Not built: the retention period awaits a decision |
+| AUDIT-08 | Separate auditor read path | A read-only external auditor role with an end date (`identity/external-auditors.ts`); the app role can only read the audit table | `external-auditors.test.ts`, `audit.test.ts` | Tests | 🟢 Built, tested (a role, not a replica) |
 
 ---
 
@@ -189,6 +193,7 @@ Checked against the code on 2026-12-26, as section 2 (not an independent verific
 |--------------|------|----------|--------|----------|
 | Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built at first; the same day AUTH-02 gained a local guessable-password check and AUTH-11 a new-device email (now 11 built, 1 partly, 2 not built) | Section 2 table |
 | Authorization requirements (section 3) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 8 built and tested, 3 partly built, 2 not built at first; the same day AUTHZ-01 gained the route-guard test (now 9 built, 2 partly, 2 not built) | Section 3 table |
+| Data protection (section 5) and audit log (section 6) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | Encryption: 5 deployment settings, 2 partly, 2 not built. Audit: 7 built and tested, 1 not built (retention) | Sections 5 and 6 |
 
 ---
 
