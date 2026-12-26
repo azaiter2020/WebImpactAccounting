@@ -388,6 +388,19 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         </form>
       )}
 
+      {run.lines.some((l) => l.belowMinimumWage) && (
+        <div className="warning-text" role="note" aria-label={t('pr.minWage.title')}>
+          <p><strong>{t('pr.minWage.title')}</strong> {t('pr.minWage.intro')}</p>
+          <ul>
+            {run.lines.filter((l) => l.belowMinimumWage).map((l) => (
+              <li key={l.employeeId}>
+                <span className="account-code">{l.employeeNumber}</span> {name(l)}: {t('pr.minWage.item', { minimum: formatAmount(l.belowMinimumWage!) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {run.lines.some((l) => unpaidLeaveDays(l) > 0) && (
         <div className="warning-text" role="note" aria-label={t('pr.unpaid.title')}>
           <p><strong>{t('pr.unpaid.title')}</strong> {run.status === 'DRAFT' ? t('pr.unpaid.intro') : t('pr.unpaid.introDone')}</p>
@@ -416,7 +429,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
             {run.lines.map((l) => (
               <tr key={l.employeeId}>
                 <td><span className="account-code">{l.employeeNumber}</span></td>
-                <td>{name(l)}{!l.calculated && <span className="muted"> · {t('pr.typedIn')}</span>}{Object.keys(l.overrides).length > 0 && <span className="muted"> · {t('pr.hasTyped')}</span>}{unpaidLeaveDays(l) > 0 && <span className="muted"> · {t('pr.unpaid.mark', { days: dayCount(unpaidLeaveDays(l)) })}</span>}</td>
+                <td>{name(l)}{!l.calculated && <span className="muted"> · {t('pr.typedIn')}</span>}{Object.keys(l.overrides).length > 0 && <span className="muted"> · {t('pr.hasTyped')}</span>}{unpaidLeaveDays(l) > 0 && <span className="muted"> · {t('pr.unpaid.mark', { days: dayCount(unpaidLeaveDays(l)) })}</span>}{l.belowMinimumWage && <> <span className="tag tone-warning">{t('pr.minWage.mark')}</span></>}</td>
                 <td className="number">{formatAmount(l.grossPay)}</td>
                 <td className="number">{formatAmount(l.employeeDeductions)}</td>
                 <td className="number">{formatAmount(l.employerContributions)}</td>

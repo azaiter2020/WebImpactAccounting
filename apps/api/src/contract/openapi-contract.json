@@ -6478,6 +6478,26 @@
    "200": []
   }
  },
+ "GET /api/v1/entities/{entityId}/payroll-settings": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": []
+  }
+ },
+ "PUT /api/v1/entities/{entityId}/payroll-settings": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "minimumMonthlyWage"
+  ],
+  "responses": {
+   "200": []
+  }
+ },
  "GET /api/v1/entities/{entityId}/periods": {
   "parameters": [
    "path:entityId"
@@ -9653,6 +9673,26 @@
     "kept",
     "set",
     "tooNew"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/rule-packs/lebanon/minimum-wage": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "lbpPerUnit?"
+  ],
+  "responses": {
+   "200": [
+    "minimumMonthlyWage",
+    "set",
+    "source"
+   ],
+   "201": [
+    "minimumMonthlyWage",
+    "set",
+    "source"
    ]
   }
  },

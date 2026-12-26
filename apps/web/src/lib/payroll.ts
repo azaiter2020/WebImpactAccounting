@@ -180,6 +180,29 @@ export async function savePayrollAccounts(token: string | null, entityId: string
   return response.json();
 }
 
+/** The company's payroll settings: the minimum monthly wage runs compare basic pay with (null: no check). */
+export type PayrollSettings = { minimumMonthlyWage: string | null; source: string | null };
+
+export async function loadPayrollSettings(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<PayrollSettings> {
+  const response = await fetcher(`${base(entityId)}/payroll-settings`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the payroll settings');
+  return response.json();
+}
+
+/** Saving takes off a loaded value's source: the company now owns it. */
+export async function savePayrollSettings(token: string | null, entityId: string, minimumMonthlyWage: string | null, fetcher: Fetch = fetch): Promise<PayrollSettings> {
+  const response = await fetcher(`${base(entityId)}/payroll-settings`, { method: 'PUT', headers: headers(token, true), body: JSON.stringify({ minimumMonthlyWage }) });
+  if (!response.ok) throw await failure(response, 'Unable to save the payroll settings');
+  return response.json();
+}
+
+/** A typed minimum wage: empty is no check (null), else an amount of at least zero with up to 4 decimals; undefined when it is not one. */
+export function typedMinimumWage(typed: string): string | null | undefined {
+  const value = typed.trim().replace(/,/g, '');
+  if (value === '') return null;
+  return /^\d+(\.\d{1,4})?$/.test(value) ? value : undefined;
+}
+
 export async function listRuns(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<PayrollRun[]> {
   const response = await fetcher(`${base(entityId)}/payroll-runs`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the payroll runs');
@@ -387,6 +410,8 @@ export type RunLine = {
   advanceRecovery?: string; advanceRecoveries?: Array<{ advanceId: string; advanceNumber: string; amount: string }>;
   /** Approved unpaid leave overlapping the run's month. Shown for the officer; pay is not reduced on its own. */
   unpaidLeave?: Array<{ id: string; startDate: string; endDate: string; days: string }>;
+  /** The company's minimum monthly wage when the line's basic pay is below it; flagged, not refused. */
+  belowMinimumWage?: string | null;
 };
 
 /** Days of approved unpaid leave on a line (whole requests, as recorded). */

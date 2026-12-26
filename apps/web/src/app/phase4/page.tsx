@@ -8,6 +8,7 @@ import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { AssetPlacementPanel } from '../../components/AssetPlacement';
 import { AssetCountsPanel } from '../../components/AssetCounts';
 import { LeavePanel } from '../../components/LeavePanel';
+import { MinimumWagePanel } from '../../components/MinimumWagePanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
@@ -527,6 +528,7 @@ export default function PhaseFourPage() {
               canRemit={can(access, 'remitPayroll')} version={payrollVersion} />
             <PayrollAccountsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               current={payrollAccounts} canManage={can(access, 'managePayrollAccounts')} />
+            <MinimumWagePanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayrollAccounts')} />
             {payrollRec !== undefined && (
               <PayrollLedgerPanel r={payrollRec} controls={
                 <div className="inline-form">

@@ -240,6 +240,7 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 186 | 20261226380000 | `payroll_tax_allowance` | Pay items gain `taxable` (an earning left out of the income-tax base, such as a transport allowance) and `round_up_to` (a table's tax rounded up to a multiple). A tax table's amount is now its monthly tax-free allowance, and an employee's own amount on it is their allowance with family deductions. For the Lebanese salary tax from public sources (docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md). | APPLIED |
 | 187 | 20261226390000 | `rule_source` | `tax_code.source` and `payroll_element.source`: where a row's values came from when loaded from a rule pack (the Lebanese one, from public sources and not reviewed by a CPA). Screens mark such rows "Not reviewed" until the company accepts them, which clears it. NULL: entered or accepted by the company. | APPLIED |
 | 188 | 20261226400000 | `payroll_gross_base` | `payroll_element.in_gross_base`: an earning that is false is paid but left out of the pay that percent-of-gross items (social security) apply to. The owner decided on 2026-12-26 that the Lebanese transport allowance is outside the NSSF base. | APPLIED |
+| 189 | 20261226410000 | `payroll_settings` | `payroll_settings`, one row per company: the minimum monthly wage (company currency) a payroll run compares each line's basic pay with, flagging a line below it, never refusing it; `source` while it is a value loaded from the Lebanese pack (28,000,000 LBP, Decree 699) not yet accepted. RLS by tenant and entity, audited. | APPLIED |
 
 ---
 
@@ -1082,6 +1083,7 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226380000 | 2026-12-26 20:56 | migration runner (dev) | 14 ms | dad1345bcc4b | APPLIED |
 | 20261226390000 | 2026-12-26 21:08 | migration runner (dev) | 4 ms | 86dcd1a244c6 | APPLIED |
 | 20261226400000 | 2026-12-26 21:42 | migration runner (dev) | 5 ms | baaf1fe4d72f | APPLIED |
+| 20261226410000 | 2026-12-26 22:56 | migration runner (dev) | 36 ms | c4dd2395f1a0 | APPLIED |
 
 ---
 

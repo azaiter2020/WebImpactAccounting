@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
-import { LEBANON_ANNUAL_LEAVE, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
+import { LEBANON_ANNUAL_LEAVE, LEBANON_MINIMUM_WAGE, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
 
 describe('the Lebanon pack', () => {
   it('holds items the payroll accepts, each with a source that says it is not reviewed', () => {
@@ -119,5 +119,22 @@ describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', 
     expect(Object.fromEntries(balances.map((b) => [b.employee.number, b.entitlement === null ? null : Number(b.entitlement)])))
       .toEqual({ 'L-1': Number(LEBANON_ANNUAL_LEAVE.days), 'L-2': null, 'L-3': 21 });
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.annualLeave).toMatchObject({ days: '15', minimumServiceMonths: 12 });
+  });
+
+  it('sets the minimum wage once, converted at the LBP rate the company types, for those who set payroll accounts', async () => {
+    const load = (body: Record<string, unknown>, token = chief) => call(app, 'POST', path('rule-packs/lebanon/minimum-wage'), { token, body });
+    expect((await load({ lbpPerUnit: '89500' }, officer)).status).toBe(403);
+    expect((await load({})).body).toMatchObject({ code: 'rule_pack_rate_required', details: { currency: 'USD' } });
+    expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.minimumWage)
+      .toEqual({ ...LEBANON_MINIMUM_WAGE, present: false });
+    const first = await load({ lbpPerUnit: '89500' });
+    // 28,000,000 LBP at 89,500 a dollar.
+    expect(first).toMatchObject({ status: 201, body: { set: true, minimumMonthlyWage: '312.8500', source: expect.stringContaining('not reviewed by a CPA') } });
+    // Already set: kept, even at another rate.
+    expect(await load({ lbpPerUnit: '1' })).toMatchObject({ status: 200, body: { set: false, minimumMonthlyWage: '312.8500' } });
+    expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.minimumWage.present).toBe(true);
+    // Saving it (accepting it, or typing another) takes the source off.
+    expect((await call(app, 'PUT', path('payroll-settings'), { token: chief, body: { minimumMonthlyWage: '312.85' } })).body)
+      .toEqual({ minimumMonthlyWage: '312.8500', source: null });
   });
 });

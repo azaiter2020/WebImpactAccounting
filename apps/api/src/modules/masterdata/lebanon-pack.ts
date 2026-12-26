@@ -104,6 +104,12 @@ export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
  */
 export const LEBANON_ANNUAL_LEAVE = { days: '15', minimumServiceMonths: 12, reference: 'Labour Code of 23 Sep 1946, Art. 39' } as const;
 
+/**
+ * The minimum monthly wage for full-time work, in LBP: 28,000,000 from 1 Aug 2025 (was 18,000,000).
+ * A payroll run flags a basic pay below it; it never refuses one.
+ */
+export const LEBANON_MINIMUM_WAGE = { amount: '28000000', effectiveFrom: '2025-08-01', reference: 'Decree 699 (2025), minimum wage' } as const;
+
 /** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
 export function fromLbp(amount: string, lbpPerUnit: string | null): string {
   if (lbpPerUnit === null) return amount;

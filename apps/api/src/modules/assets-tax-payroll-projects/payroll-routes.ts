@@ -16,6 +16,7 @@ import {
 import { personNameSql } from '../../utils/person-name.js';
 import { calculatePay, type PayDetail } from './payroll-calc.js';
 import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
+import { belowMinimumWage, lineBasicPay, payrollSettingsRoutes } from './payroll-settings.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -185,6 +186,7 @@ const monthStart = (date: string) => `${date.slice(0, 8)}01`;
 export async function payrollRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
   await payrollSetupRoutes(fastify);
+  await payrollSettingsRoutes(fastify);
 
   async function readRun(entityId: string, runId: string) {
     return (await pg.query(`SELECT ${RUN_COLUMNS} FROM ${RUN_FROM} WHERE r.id = $1 AND r.legal_entity_id = $2`, [runId, entityId])).rows[0];
@@ -209,8 +211,10 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     return (await pg.query(
       `SELECT l.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, e.job_title,
               l.gross_pay::text AS gross_pay, l.employee_deductions::text AS employee_deductions,
-              l.employer_contributions::text AS employer_contributions, l.net_pay::text AS net_pay, l.details
-       FROM payroll_line l JOIN payroll_employee e ON e.id = l.employee_id
+              l.employer_contributions::text AS employer_contributions, l.net_pay::text AS net_pay, l.details,
+              s.minimum_monthly_wage::text AS minimum_wage
+       FROM payroll_line l JOIN payroll_employee e ON e.id = l.employee_id JOIN payroll_run r ON r.id = l.run_id
+       LEFT JOIN payroll_settings s ON s.legal_entity_id = r.legal_entity_id
        WHERE l.run_id = $1 ORDER BY e.employee_number`,
       [runId]
     )).rows.map((l) => ({
@@ -223,6 +227,11 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       advanceRecoveries: recovered.get(l.employee_id) ?? [],
       advanceRecovery: Money.toString(Money.sum((recovered.get(l.employee_id) ?? []).map((x) => x.amount))),
       unpaidLeave: unpaid.get(l.employee_id) ?? [],
+      // The company's minimum monthly wage when this line's basic pay is below it: flagged, not refused.
+      belowMinimumWage: belowMinimumWage(
+        lineBasicPay({ calculated: Boolean(l.details?.calculated), items: (l.details?.items ?? []) as PayDetail[], grossPay: l.gross_pay }),
+        l.minimum_wage ?? null,
+      ),
     }));
   }
 

@@ -7,15 +7,17 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { isoDate } from '../../utils/request-validation.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
+import { readPayrollSettings, savePayrollSettings } from '../assets-tax-payroll-projects/payroll-settings.js';
 import {
-  LEBANON_ANNUAL_LEAVE, LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, payrollItemsIn, sourceNote,
+  LEBANON_ANNUAL_LEAVE, LEBANON_MINIMUM_WAGE, LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote,
 } from './lebanon-pack.js';
 
 /**
  * Loads the Lebanese tax codes and payroll items from public sources into a company
  * (lebanon-pack.ts). Each row carries its source until the company accepts it; a code
  * the company already has is left as it is. Loading tax codes needs
- * masterdata.taxcode.create, payroll items payroll.element.manage, annual leave payroll.leave.manage:
+ * masterdata.taxcode.create, payroll items payroll.element.manage, annual leave payroll.leave.manage,
+ * the minimum wage payroll.accounts.manage:
  * the same as setting them by hand.
  */
 
@@ -27,6 +29,13 @@ const PayrollItemsLoad = z.object({
   /** LBP for one unit of the company's currency, typed by the company (PD-005); not used when the company keeps LBP. */
   lbpPerUnit: decimal('positive').nullable().optional(),
 }).strict();
+
+const MinimumWageLoaded = z.object({
+  /** False: the company already had a minimum wage, left as it is. */
+  set: z.boolean(),
+  minimumMonthlyWage: z.string().nullable(),
+  source: z.string().nullable(),
+});
 
 const LoadedSchema = z.object({ created: z.array(z.string()), skipped: z.array(z.string()) });
 
@@ -65,6 +74,7 @@ export async function lebanonPackRoutes(fastify: FastifyInstance) {
       taxCodes: LEBANON_TAX_CODES.map((t) => ({ ...t, present: taxHave.has(t.code) })),
       payrollItems: LEBANON_PAYROLL_ITEMS.map((i) => ({ ...i, present: itemHave.has(i.code) })),
       annualLeave: LEBANON_ANNUAL_LEAVE,
+      minimumWage: { ...LEBANON_MINIMUM_WAGE, present: (await readPayrollSettings(fastify.pg as never, entityId)).minimumMonthlyWage !== null },
     };
   });
 
@@ -120,6 +130,31 @@ export async function lebanonPackRoutes(fastify: FastifyInstance) {
       }
       return { set, kept, tooNew };
     });
+  });
+
+  // Sets the company's minimum monthly wage from the pack, converted like the payroll items; one already set is kept.
+  fastify.post<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon/minimum-wage', {
+    schema: { body: PayrollItemsLoad, response: { 200: MinimumWageLoaded, 201: MinimumWageLoaded } },
+    preHandler: [requireEntityContext, requirePermission('payroll.accounts.manage')],
+  }, async (request: Req<Params>, reply) => {
+    const { entityId } = request.params;
+    const body = request.body as z.output<typeof PayrollItemsLoad>;
+    const currency = await currencyOf(fastify.pg, entityId);
+    const lbpPerUnit = currency === 'LBP' ? null : body.lbpPerUnit ?? null;
+    if (currency !== 'LBP' && lbpPerUnit === null) {
+      return reply.code(400).send(refusal('rule_pack_rate_required',
+        `The company keeps its books in ${currency}: type how many LBP make one ${currency}, so the pack's LBP amounts can be converted`, { currency }));
+    }
+    const { tenantId, userId } = request.tenantContext!;
+    const result = await fastify.pg.transaction(async (client) => {
+      await lockIdempotencyKey(client, 'payroll-settings', entityId, 'minimum-wage');
+      const now = await readPayrollSettings(client as never, entityId);
+      if (now.minimumMonthlyWage !== null) return { set: false, ...now };
+      const saved = await savePayrollSettings(client as never, entityId, tenantId, userId,
+        fromLbp(LEBANON_MINIMUM_WAGE.amount, lbpPerUnit), sourceNote(LEBANON_MINIMUM_WAGE.reference));
+      return { set: true, ...saved };
+    });
+    return reply.code(result.set ? 201 : 200).send(result);
   });
 
   fastify.post<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon/payroll-items', {

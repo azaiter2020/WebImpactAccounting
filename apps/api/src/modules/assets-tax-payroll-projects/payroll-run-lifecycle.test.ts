@@ -141,6 +141,21 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     })).body.code).toBe('employee_not_started');
   });
 
+  it('flags a line whose basic pay is below the company minimum wage, without refusing it', async () => {
+    const settings = (body: Record<string, unknown>, token = chiefToken) => call(app, 'PUT', path('payroll-settings'), { token, body });
+    const flags = async () => Object.fromEntries(((await call(app, 'GET', path(`payroll-runs/${runId}`), { token: auditorToken })).body.lines as Array<{ employeeNumber: string; belowMinimumWage: string | null }>)
+      .map((l) => [l.employeeNumber, l.belowMinimumWage]));
+    expect(await flags()).toEqual({ 'E-1': null, 'E-2': null });
+    expect((await call(app, 'GET', path('payroll-settings'), { token: auditorToken })).body).toEqual({ minimumMonthlyWage: null, source: null });
+    expect((await settings({ minimumMonthlyWage: '900' }, officerToken)).status).toBe(403);
+    expect((await settings({ minimumMonthlyWage: '-1' })).status).toBe(400);
+    expect((await settings({ minimumMonthlyWage: '900' })).body).toEqual({ minimumMonthlyWage: '900.0000', source: null });
+    // E-2's basic is 800, below 900, though housing takes the gross to 1000; E-1's basic 1000 is not.
+    expect(await flags()).toEqual({ 'E-1': null, 'E-2': '900.0000' });
+    expect((await settings({ minimumMonthlyWage: null })).body.minimumMonthlyWage).toBeNull();
+    expect(await flags()).toEqual({ 'E-1': null, 'E-2': null });
+  });
+
   it('shows approved unpaid leave in the run month on the line, without changing pay', async () => {
     const leave = async (start: string, end: string, days: string, leaveType = 'UNPAID') => {
       const made = await call(app, 'POST', path('employee-leave'), {

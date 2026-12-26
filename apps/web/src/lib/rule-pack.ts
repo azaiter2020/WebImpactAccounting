@@ -13,7 +13,11 @@ export type LebanonPack = {
   taxCodes: PackTaxCode[]; payrollItems: PackPayrollItem[];
   /** Older APIs leave it out. */
   annualLeave?: { days: string; minimumServiceMonths: number; reference: string };
+  /** In LBP; present: the company already has a minimum wage. Older APIs leave it out. */
+  minimumWage?: { amount: string; effectiveFrom: string; reference: string; present: boolean };
 };
+/** set false: the company already had a minimum wage, kept as it was. */
+export type MinimumWageLoaded = { set: boolean; minimumMonthlyWage: string | null; source: string | null };
 /** Employee numbers: given the days, already with an entitlement (kept), not yet served the minimum. */
 export type LeaveLoaded = { set: string[]; kept: string[]; tooNew: string[] };
 export type Loaded = { created: string[]; skipped: string[] };
@@ -40,6 +44,10 @@ export const loadLebanonTaxCodes = (token: string | null, entityId: string, effe
 /** `lbpPerUnit`: the LBP for one unit of the company's currency, as the company types it; null for an LBP company. */
 export const loadLebanonPayrollItems = (token: string | null, entityId: string, lbpPerUnit: string | null, fetcher: Fetch = fetch) =>
   send<Loaded>(token, `/api/v1/entities/${id(entityId)}/rule-packs/lebanon/payroll-items`, 'POST', lbpPerUnit === null ? {} : { lbpPerUnit }, 'Unable to load the payroll items', fetcher);
+
+/** Sets the company's minimum monthly wage from the pack, unless it has one. `lbpPerUnit` as for the payroll items. */
+export const loadLebanonMinimumWage = (token: string | null, entityId: string, lbpPerUnit: string | null, fetcher: Fetch = fetch) =>
+  send<MinimumWageLoaded>(token, `/api/v1/entities/${id(entityId)}/rule-packs/lebanon/minimum-wage`, 'POST', lbpPerUnit === null ? {} : { lbpPerUnit }, 'Unable to set the minimum wage', fetcher);
 
 /** Gives the labour-law annual leave to active employees with no entitlement who have served the minimum by `asOf`. */
 export const loadLebanonAnnualLeave = (token: string | null, entityId: string, asOf: string, fetcher: Fetch = fetch) =>
