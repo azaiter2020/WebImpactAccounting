@@ -106,10 +106,11 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
 
     fastify.get(
       `/entities/:entityId/${path}/ageing`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: Query }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId } = parseRequest(Params, request.params);
-        const query = parseRequest(Query, request.query ?? {});
+        // Checked against Query on the way in; read as it came out (bands parsed into numbers).
+        const query = request.query as z.output<typeof Query>;
         const set = settings(query);
         if (!set) return reply.code(400).send(refusal('date_invalid', 'Give a real date'));
         const { asOf, basis, bands } = set;
@@ -167,10 +168,10 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
     // One party's open invoices on the day, oldest due first, each with its age and band.
     fastify.get(
       `/entities/:entityId/${path}/ageing/invoices`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: InvoiceQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId } = parseRequest(Params, request.params);
-        const query = parseRequest(InvoiceQuery, request.query ?? {});
+        const query = request.query as z.output<typeof InvoiceQuery>;
         const set = settings(query);
         if (!set) return reply.code(400).send(refusal('date_invalid', 'Give a real date'));
         const { asOf, basis, bands } = set;

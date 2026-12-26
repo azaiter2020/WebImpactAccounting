@@ -809,16 +809,17 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   });
 
   // The tenant's report runs, newest first, without their output.
+  const RunListQuery = z.object({
+    reportDefinitionId: z.string().uuid().optional(),
+    status: z.enum(['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  });
   fastify.get(
     '/reports/runs',
-    { preHandler: [requirePermission('accounting.report.view')] },
+    { schema: { querystring: RunListQuery }, preHandler: [requirePermission('accounting.report.view')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const q = parseRequest(z.object({
-        reportDefinitionId: z.string().uuid().optional(),
-        status: z.enum(['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']).optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(50),
-        offset: z.coerce.number().int().min(0).default(0),
-      }), request.query, 'query');
+      const q = request.query as z.output<typeof RunListQuery>;
       const result = await fastify.pg.query(
         `SELECT ${RUN_COLUMNS} FROM report_run r LEFT JOIN statement_run sr ON sr.id = r.statement_run_id
          WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.report_definition_id = $2) AND ($3::text IS NULL OR r.status = $3)
@@ -850,19 +851,21 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   );
 
   // Key ratios of a company for a window, worked out now (kpis.ts); a KPI report definition runs the same and keeps them.
+  const KpiQuery = z.object({
+    periodId: z.string().uuid().optional(),
+    accountingDate: dateSchema.optional(),
+    yearToDate: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+    fromDate: dateSchema.optional(),
+    toDate: dateSchema.optional(),
+    kpis: z.string().optional(),
+  });
   fastify.get(
     '/entities/:entityId/reports/kpis',
-    { preHandler: [requireEntityContext, requirePermission('accounting.report.view')] },
+    { schema: { querystring: KpiQuery }, preHandler: [requireEntityContext, requirePermission('accounting.report.view')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params, 'params');
-      const q = parseRequest(z.object({
-        periodId: z.string().uuid().optional(),
-        accountingDate: dateSchema.optional(),
-        yearToDate: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
-        fromDate: dateSchema.optional(),
-        toDate: dateSchema.optional(),
-        kpis: z.string().optional(),
-      }), request.query ?? {}, 'query');
+      // Checked against KpiQuery on the way in; read as it came out.
+      const q = request.query as z.output<typeof KpiQuery>;
       const codes = q.kpis ? q.kpis.split(',').map((c) => c.trim()).filter(Boolean) : [...KPI_CODES];
       const unknown = codes.filter((c) => !(KPI_CODES as readonly string[]).includes(c));
       if (unknown.length > 0) {

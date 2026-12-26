@@ -2826,7 +2826,12 @@
  },
  "GET /api/v1/entities/{entityId}/budget-proposal": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:byPeriod?",
+   "query:changePercent?",
+   "query:fiscalYearId",
+   "query:fromBudgetId?",
+   "query:fromFiscalYearId?"
   ],
   "body": null,
   "responses": {
@@ -3229,7 +3234,11 @@
  },
  "GET /api/v1/entities/{entityId}/customers/ageing": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOf?",
+   "query:bands?",
+   "query:basis?",
+   "query:currency?"
   ],
   "body": null,
   "responses": {
@@ -3238,7 +3247,12 @@
  },
  "GET /api/v1/entities/{entityId}/customers/ageing/invoices": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOf?",
+   "query:bands?",
+   "query:basis?",
+   "query:currency?",
+   "query:partyId"
   ],
   "body": null,
   "responses": {
@@ -8351,7 +8365,13 @@
  },
  "GET /api/v1/entities/{entityId}/reports/kpis": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:accountingDate?",
+   "query:fromDate?",
+   "query:kpis?",
+   "query:periodId?",
+   "query:toDate?",
+   "query:yearToDate?"
   ],
   "body": null,
   "responses": {
@@ -9384,7 +9404,11 @@
  },
  "GET /api/v1/entities/{entityId}/suppliers/ageing": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOf?",
+   "query:bands?",
+   "query:basis?",
+   "query:currency?"
   ],
   "body": null,
   "responses": {
@@ -9393,7 +9417,12 @@
  },
  "GET /api/v1/entities/{entityId}/suppliers/ageing/invoices": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:asOf?",
+   "query:bands?",
+   "query:basis?",
+   "query:currency?",
+   "query:partyId"
   ],
   "body": null,
   "responses": {
@@ -11655,7 +11684,12 @@
   }
  },
  "GET /api/v1/reports/runs": {
-  "parameters": [],
+  "parameters": [
+   "query:limit?",
+   "query:offset?",
+   "query:reportDefinitionId?",
+   "query:status?"
+  ],
   "body": null,
   "responses": {
    "200": []

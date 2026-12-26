@@ -530,9 +530,10 @@ export async function budgetRoutes(fastify: FastifyInstance) {
   // Lines to start a budget from: another budget's, or a fiscal year's posted actuals; nothing is saved.
   fastify.get<{ Params: EntityParams }>(
     '/entities/:entityId/budget-proposal',
-    { preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    { schema: { querystring: ProposalQuery }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request, reply) => {
-      const query = parseRequest(ProposalQuery, request.query ?? {}, 'query');
+      // Checked against ProposalQuery on the way in; read as it came out.
+      const query = request.query as z.output<typeof ProposalQuery>;
       const { entityId } = request.params;
       return refusing(reply, async () => {
         const year = await fiscalYear(pg, entityId, query.fiscalYearId);
