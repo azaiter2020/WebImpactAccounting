@@ -2,7 +2,7 @@ import { refusal, type Refusal, type RefusalDetails } from './refusal.js';
 
 /**
  * Refusals the database raises itself (trigger SQLSTATEs SOD01, SOD02, JST01, JPC01, JDI01,
- * JEI01, JAP01, JLC01, JIM01, JIM02), as a code and the values in the message, so the web app can
+ * JEI01, JAP01, JLC01, JIM01, JIM02, JIM03), as a code and the values in the message, so the web app can
  * say them in the user's language. The triggers word their messages in a fixed way
  * (see the migrations named beside each pattern); a message that matches none of
  * these is passed on as it is, with no code.
@@ -47,6 +47,9 @@ const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: R
   { sqlState: 'JIM01', pattern: /^Journal \S+ is (?:POSTED|REVERSED): its date, period, currency, rate and company cannot be changed; reverse it instead$/, code: 'journal_posted_figures' },
   // 20261226300000_posted_invoice_immutable
   { sqlState: 'JIM02', pattern: /^Invoice (.+) is posted: it cannot be changed or deleted; issue a credit note instead$/, code: 'invoice_posted', details: (m) => ({ invoice: m[1]! }) },
+  // 20261226310000_posted_settlement_immutable
+  { sqlState: 'JIM03', pattern: /^Receipt (.+) is posted: it cannot be changed$/, code: 'receipt_posted', details: (m) => ({ receipt: m[1]! }) },
+  { sqlState: 'JIM03', pattern: /^Payment (.+) is posted: it cannot be changed$/, code: 'payment_posted', details: (m) => ({ payment: m[1]! }) },
   // 20261207150000_journal_reject_cancel (enforce_journal_status_transition)
   { sqlState: 'JST01', pattern: /^A journal cannot go from (\S+) to (\S+)$/, code: 'journal_transition', details: (m) => ({ fromStatus: m[1]!, toStatus: m[2]! }) },
   // 20261207130000_prevent_self_approval, 20261207160000_journal_edit, 20261208235000_invoice_draft_edit, 20261208140000_period_reopen_approval

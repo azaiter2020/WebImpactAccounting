@@ -21,6 +21,8 @@ describe('database refusals', () => {
     ['JIM01', 'Journal 0b6c1f0e-1c1a-4a8e-9f00-000000000001 is POSTED: its lines cannot be changed; reverse it instead', 'journal_posted_lines', undefined],
     ['JIM01', 'Journal 0b6c1f0e-1c1a-4a8e-9f00-000000000001 is REVERSED: its date, period, currency, rate and company cannot be changed; reverse it instead', 'journal_posted_figures', undefined],
     ['JIM02', 'Invoice INV-0007 is posted: it cannot be changed or deleted; issue a credit note instead', 'invoice_posted', { invoice: 'INV-0007' }],
+    ['JIM03', 'Receipt R-0012 is posted: it cannot be changed', 'receipt_posted', { receipt: 'R-0012' }],
+    ['JIM03', 'Payment P-0003 is posted: it cannot be changed', 'payment_posted', { payment: 'P-0003' }],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who created or submitted it', 'sod_own_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who last edited it', 'sod_edited_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal approval must name the approver', 'sod_approver_missing', undefined],

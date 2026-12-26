@@ -224,6 +224,26 @@ describe.skipIf(!integrationEnabled)('AR/AP reconciliation', () => {
     }
   });
 
+  it('keeps a posted receipt and payment fixed in the database, while settling them still works', async () => {
+    const posted = async (table: string) =>
+      (await data.owner.query(`SELECT id FROM ${table} WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1`, [T.entityId])).rows[0].id as string;
+    const receipt = await posted('ar_receipt');
+    const payment = await posted('ap_payment');
+    await expect(data.owner.query('UPDATE ar_receipt SET amount = amount + 1 WHERE id = $1', [receipt])).rejects.toThrow(/^Receipt .+ is posted: it cannot be changed$/);
+    await expect(data.owner.query("UPDATE ar_receipt SET receipt_date = '2026-01-01' WHERE id = $1", [receipt])).rejects.toThrow(/is posted/);
+    await expect(data.owner.query('UPDATE ap_payment SET exchange_rate = 2 WHERE id = $1', [payment])).rejects.toThrow(/^Payment .+ is posted: it cannot be changed$/);
+
+    const client = await data.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("UPDATE ar_receipt SET unapplied_amount = 0, status = status WHERE id = $1", [receipt]);
+      await client.query("UPDATE ap_payment SET unapplied_amount = 0, status = status WHERE id = $1", [payment]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('refuses a date that is not one', async () => {
     const res = await call(app, 'GET', `/entities/${T.entityId}/ar-ap-reconciliation?asOfDate=yesterday`, { token: approver });
     expect(res.status).toBe(400);
