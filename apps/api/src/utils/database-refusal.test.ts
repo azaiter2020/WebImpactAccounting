@@ -20,6 +20,7 @@ describe('database refusals', () => {
     ['JST01', 'A journal cannot go from POSTED to DRAFT', 'journal_transition', { fromStatus: 'POSTED', toStatus: 'DRAFT' }],
     ['JIM01', 'Journal 0b6c1f0e-1c1a-4a8e-9f00-000000000001 is POSTED: its lines cannot be changed; reverse it instead', 'journal_posted_lines', undefined],
     ['JIM01', 'Journal 0b6c1f0e-1c1a-4a8e-9f00-000000000001 is REVERSED: its date, period, currency, rate and company cannot be changed; reverse it instead', 'journal_posted_figures', undefined],
+    ['JIM02', 'Invoice INV-0007 is posted: it cannot be changed or deleted; issue a credit note instead', 'invoice_posted', { invoice: 'INV-0007' }],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who created or submitted it', 'sod_own_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal cannot be approved by the user who last edited it', 'sod_edited_journal', undefined],
     ['SOD01', 'Segregation of duties: a journal approval must name the approver', 'sod_approver_missing', undefined],

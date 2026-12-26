@@ -167,6 +167,28 @@ export class TestData {
     return { id, email };
   }
 
+  /**
+   * Run one statement with a database guard switched off, to fake data that the guard now
+   * refuses (for example a posted invoice that disagrees with its journal, as data from
+   * before the guard might). The switch is inside one transaction: no other session ever
+   * sees the guard off.
+   */
+  async withoutGuard(table: string, trigger: string, sql: string, params: unknown[] = []): Promise<void> {
+    const client = await this.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
+      await client.query(sql, params);
+      await client.query(`ALTER TABLE ${table} ENABLE TRIGGER ${trigger}`);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   /** A journal header (no lines) in the tenant's open period. */
   async journal(tenant: TestTenant, createdBy: string, status: string): Promise<string> {
     const number = `JE-T-${Math.random().toString(36).slice(2, 10)}`;

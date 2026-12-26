@@ -192,13 +192,35 @@ describe.skipIf(!integrationEnabled)('AR/AP reconciliation', () => {
   });
 
   it('shows a document that disagrees with its journal as unexplained', async () => {
-    await data.owner.query('UPDATE ar_invoice SET total_func = total_func + 1 WHERE id = $1', [invoices.usd]);
+    const shift = (by: number) => data.withoutGuard('ar_invoice', 'posted_invoice_immutable', 'UPDATE ar_invoice SET total_func = total_func + $2 WHERE id = $1', [invoices.usd, by]);
+    await shift(1);
     try {
       const r = await reconcile('2026-12-14');
       expect(r.ar.openBalance).toBe('66.0000');
       expect(r.ar.unexplained).toBe('-1.0000');
     } finally {
-      await data.owner.query('UPDATE ar_invoice SET total_func = total_func - 1 WHERE id = $1', [invoices.usd]);
+      await shift(-1);
+    }
+  });
+
+  it('keeps a posted invoice and its lines fixed in the database, while settling it still works', async () => {
+    const lineId = (await data.owner.query('SELECT id FROM ar_invoice_line WHERE invoice_id = $1 ORDER BY line_number LIMIT 1', [invoices.usd])).rows[0].id;
+    const refused = /is posted: it cannot be changed or deleted; issue a credit note instead/;
+    await expect(data.owner.query('UPDATE ar_invoice SET total_amount = total_amount + 1 WHERE id = $1', [invoices.usd])).rejects.toThrow(refused);
+    await expect(data.owner.query("UPDATE ar_invoice SET invoice_date = '2026-01-01' WHERE id = $1", [invoices.usd])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE ar_invoice_line SET unit_price = unit_price + 1 WHERE id = $1', [lineId])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM ar_invoice_line WHERE id = $1', [lineId])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM ar_invoice WHERE id = $1', [invoices.usd])).rejects.toThrow(refused);
+
+    // What settling and e-mailing change still goes through (rolled back here).
+    const client = await data.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("UPDATE ar_invoice SET paid_amount = total_amount, status = 'PAID', updated_at = now() WHERE id = $1", [invoices.usd]);
+      await client.query("UPDATE ar_invoice_line SET description = 'reworded' WHERE id = $1", [lineId]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
     }
   });
 
