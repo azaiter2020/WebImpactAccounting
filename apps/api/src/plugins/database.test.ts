@@ -15,6 +15,8 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
   const LOCK_TENANT = randomUUID();
   /** How each handler ended: 'ok' or the error's name. */
   const outcomes: string[] = [];
+  /** How each /churn handler ended. */
+  const churn: string[] = [];
 
   beforeAll(async () => {
     const { default: databasePlugin, setDbTenantContext } = await import('./database.js');
@@ -30,6 +32,22 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
         return { ok: true };
       } catch (error) {
         outcomes.push((error as Error).name);
+        throw error;
+      }
+    });
+    // Switches company on every query, so each one first applies the session settings again:
+    // a cancel often lands while those settings are being applied.
+    app.get('/churn', async () => {
+      const tenant = randomUUID();
+      try {
+        for (let i = 0; i < 400; i += 1) {
+          setDbTenantContext(tenant, i % 2 === 0 ? randomUUID() : null);
+          await app.pg.query('SELECT 1');
+        }
+        churn.push('ok');
+        return { ok: true };
+      } catch (error) {
+        churn.push((error as Error).name);
         throw error;
       }
     });
@@ -102,6 +120,20 @@ describe.skipIf(!integrationEnabled)('request database connections', () => {
     expect(results.every((r) => r === 'cancelled')).toBe(true);
     expect(checkedOut()).toBe(0);
     expect(app.pg.poolStats().app.waiting).toBe(0);
+  });
+
+  it('stops a cancelled handler with RequestFinishedError even while its session settings are being applied', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const controller = new globalThis.AbortController();
+      const requests = Array.from({ length: 10 }, () => fetch(`${base}/churn`, { signal: controller.signal }).catch(() => 'cancelled'));
+      setTimeout(() => controller.abort(), 15 + round * 7);
+      await Promise.all(requests);
+    }
+    await until(() => churn.length >= 50, 'every handler to finish');
+    expect([...new Set(churn)].filter((name) => name !== 'ok' && name !== 'RequestFinishedError')).toEqual([]);
+    expect(churn).toContain('RequestFinishedError');
+    await until(() => checkedOut() === 0, 'every connection to be returned', 3_000).catch(() => undefined);
+    expect(checkedOut()).toBe(0);
   });
 
   it("releases a cancelled request's key lock before its connection goes back to the pool", async () => {

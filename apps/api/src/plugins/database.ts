@@ -197,6 +197,9 @@ async function databasePlugin(fastify: FastifyInstance) {
     const wanted = `${state.tenantId}|${state.entityId ?? ''}|${state.userId ?? ''}`;
     if (state.applied !== wanted) {
       await state.client.query(SESSION_SETTINGS_SQL, sessionSettings(state, false));
+      // The request may have ended while the settings were applied: its connection is already
+      // back in the pool, so this handler must stop rather than use it.
+      if (state.finished || !state.client) throw new RequestFinishedError();
       state.applied = wanted;
     }
     return state.client;

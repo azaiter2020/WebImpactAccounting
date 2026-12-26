@@ -5,7 +5,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, validatorCompiler, serializerCompiler } from 'fastify-type-provider-zod';
 import { getEnv } from './config/index.js';
-import databasePlugin from './plugins/database.js';
+import databasePlugin, { RequestFinishedError } from './plugins/database.js';
 import redisPlugin from './plugins/redis.js';
 import queuePlugin from './plugins/queue.js';
 import swaggerPlugin from './plugins/swagger.js';
@@ -211,6 +211,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   fastify.setErrorHandler((error: unknown, request, reply) => {
     // A check already answered the request (middleware/answered.ts): nothing more to send.
     if (error instanceof RequestAnswered) return;
+    // The caller went away (or the request was answered) before the handler finished its
+    // database work: not a server fault, and usually nobody is left to answer.
+    if (error instanceof RequestFinishedError) {
+      request.log.info({ url: request.url }, 'request ended before its database work did');
+      if (!reply.sent) reply.code(503).send({ error: 'request_ended', message: 'The request ended before its work did.' });
+      return;
+    }
     // A route's zod schema (validatorCompiler) refused the request: answer as parseRequest does.
     if (hasZodFastifySchemaValidationErrors(error)) {
       const part = (error as { validationContext?: string }).validationContext ?? 'body';
