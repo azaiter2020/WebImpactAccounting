@@ -48,6 +48,27 @@ test.describe('every screen in Arabic', () => {
   }
 });
 
+// The pages carry a Content Security Policy (next.config.js), and openApp's checks fail on
+// what it blocks. A load from another origin (a reserved .invalid name, so nothing is
+// fetched even if it were allowed) must be blocked and reported.
+test('the Content Security Policy blocks a load from another origin, and the checks report it', async ({ page }) => {
+  const app = await openApp(page, '/');
+  await expect(page.locator('main.main h1').first()).toBeVisible();
+  await page.evaluate(() => {
+    const img = globalThis.document.createElement('img');
+    img.src = 'https://csp-check.invalid/x.png';
+    globalThis.document.body.append(img);
+  });
+  await expect.poll(() => {
+    try {
+      app.expectAllPublished();
+      return 'nothing reported';
+    } catch (error) {
+      return String(error);
+    }
+  }).toMatch(/Content Security Policy/);
+});
+
 test('the contract check finds a wrong path, method, query, body or fixture', () => {
   expect(unpublished('GET', '/api/v1/entities/e1/journals')).toBeNull();
   expect(unpublished('GET', '/api/v1/audit/')).toBeNull();

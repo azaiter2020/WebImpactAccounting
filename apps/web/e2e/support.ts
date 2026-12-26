@@ -59,6 +59,11 @@ function answer(method: string, path: string, query: { get(name: string): string
 export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean } = {}) {
   const unanswered: string[] = [];
   const notPublished: string[] = [];
+  /** What the Content Security Policy (next.config.js) blocked: a screen that needs it widened. */
+  const blocked: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) blocked.push(message.text());
+  });
   await page.clock.setFixedTime(NOW);
   await page.context().addCookies([{ name: 'impact.locale', value: options.locale ?? 'en', url: BASE_URL }]);
   await page.addInitScript(({ session, collapsed }) => {
@@ -87,8 +92,12 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
     expectAllAnswered: () => {
       expect(unanswered, 'API calls without a fixture').toEqual([]);
       expect(notPublished, 'API calls that do not fit the published contract').toEqual([]);
+      expect(blocked, 'what the Content Security Policy blocked').toEqual([]);
     },
     /** Fails if a call or a fixture's answer does not fit the API's published contract. */
-    expectAllPublished: () => expect(notPublished, 'API calls that do not fit the published contract').toEqual([]),
+    expectAllPublished: () => {
+      expect(notPublished, 'API calls that do not fit the published contract').toEqual([]);
+      expect(blocked, 'what the Content Security Policy blocked').toEqual([]);
+    },
   };
 }
