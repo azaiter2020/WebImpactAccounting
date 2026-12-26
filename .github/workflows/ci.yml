@@ -61,10 +61,13 @@ jobs:
         run: npm run test:boundaries
       # The scripts' own tests (dev user, support bundle redaction); Node built-ins only.
       - name: Test the scripts
-        run: node --test scripts/support-bundle.test.mjs scripts/check-licenses.test.mjs
+        run: node --test scripts/support-bundle.test.mjs scripts/check-licenses.test.mjs scripts/check-web-api-calls.test.mjs
       # Every package in package-lock.json has an allowed or reviewed licence; reads the lockfile only.
       - name: Check dependency licences
         run: npm run test:licenses
+      # Every API address the web builds is a route in the published contract (apps/api/src/contract).
+      - name: Check the web calls published API routes
+        run: npm run test:web-api-calls
 
   integration-tests:
     name: Integration, RLS & Audit Tests
