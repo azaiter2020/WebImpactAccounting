@@ -3,6 +3,7 @@ import fp from 'fastify-plugin';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import { jsonSchemaTransform } from 'fastify-type-provider-zod';
+import { PUBLIC_ROUTES } from '../middleware/public-routes.js';
 import { getEnv } from '../config/index.js';
 
 async function swaggerPlugin(fastify: FastifyInstance) {
@@ -14,7 +15,13 @@ async function swaggerPlugin(fastify: FastifyInstance) {
 
   await fastify.register(fastifySwagger, {
     // Routes declare zod schemas: turn them into JSON Schema, or the description lists zod's own objects.
-    transform: jsonSchemaTransform,
+    // Public routes need no token: they say so, instead of inheriting the bearer token below.
+    transform: (input) => {
+      const out = jsonSchemaTransform(input);
+      const methods = [input.route.method].flat();
+      const isPublic = methods.some((m) => PUBLIC_ROUTES.includes(`${m} ${input.url}`));
+      return isPublic ? { ...out, schema: { ...out.schema, security: [] } } : out;
+    },
     openapi: {
       info: {
         title: 'Impact ERP API',

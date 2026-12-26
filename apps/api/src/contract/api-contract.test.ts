@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { integrationEnabled, startApp } from '../test/fixtures.js';
+import { PUBLIC_ROUTES } from '../middleware/public-routes.js';
 import { breakingChanges, contractOf, notJsonSchema, pathParameterMismatches, type Contract, type OpenApi } from './summary.js';
 
 /**
@@ -38,6 +39,16 @@ describe.skipIf(!integrationEnabled)('API contract (OpenAPI)', () => {
 
   it('names each path parameter as the path does', () => {
     expect(pathParameterMismatches(spec)).toEqual([]);
+  });
+
+  it('marks the public routes, and only those, as needing no token', () => {
+    const open = Object.entries(spec.paths).flatMap(([path, item]) => Object.entries(item)
+      .filter(([, op]) => Array.isArray((op as { security?: unknown[] }).security) && (op as { security: unknown[] }).security.length === 0)
+      .map(([method]) => `${method.toUpperCase()} ${path}`));
+    const described = (route: string) => route.replace(/:(\w+)/g, '{$1}');
+    const listed = PUBLIC_ROUTES.map(described).filter((route) => route.split(' ')[1]! in spec.paths);
+    expect(open.sort()).toEqual(listed.sort());
+    expect(listed).toContain('POST /api/v1/login');
   });
 
   it('makes no change that would break a client of the published contract', () => {
