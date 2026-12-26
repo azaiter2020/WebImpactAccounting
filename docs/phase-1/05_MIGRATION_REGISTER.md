@@ -48,7 +48,7 @@
 
 ### 2.1 Full inventory
 
-Generated on 2026-12-26 from the `migrations/` folder and the development database's `schema_migrations` table: 176 migrations, each with a `-- DOWN` part that undoes it. The purpose is the migration's own header comment. The table above is the original MVP-0 plan; this list is what exists. The runner's tests roll every migration back and apply it again (see T-005 in the task register).
+Generated on 2026-12-26 from the `migrations/` folder and the development database's `schema_migrations` table: 177 migrations, each with a `-- DOWN` part that undoes it. The purpose is the migration's own header comment. The table above is the original MVP-0 plan; this list is what exists. The runner's tests roll every migration back and apply it again (see T-005 in the task register).
 
 | # | Version | Name | Purpose | Dev database |
 |---|---------|------|---------|--------------|
@@ -228,6 +228,7 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 174 | 20261226260000 | `bank_statement_mt940` | Statements read from a bank's MT940 (SWIFT) export, recorded as such. | APPLIED |
 | 175 | 20261226270000 | `bank_statement_camt053` | Statements read from a bank's ISO 20022 camt.053 (XML) export, recorded as such. | APPLIED |
 | 176 | 20261226280000 | `bank_statement_ofx` | Statements read from a bank's OFX (or QFX) download, recorded as such. | APPLIED |
+| 177 | 20261226290000 | `posted_journal_immutable` | A posted or reversed journal's lines, amounts, accounts, date, period, currency and rate cannot be changed or deleted by any path (invariant J3); only a reversal undoes it. | APPLIED |
 
 ---
 
@@ -1058,6 +1059,7 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226260000 | 2026-12-25 21:21 | migration runner (dev) | 74 ms | 8c488558246b | APPLIED |
 | 20261226270000 | 2026-12-25 21:46 | migration runner (dev) | 31 ms | 7fdd1991e3dc | APPLIED |
 | 20261226280000 | 2026-12-25 23:23 | migration runner (dev) | 7 ms | 97e37a538aba | APPLIED |
+| 20261226290000 | 2026-12-26 00:21 | migration runner (dev) | 11 ms | 31e2adf7c2d7 | APPLIED |
 
 ---
 

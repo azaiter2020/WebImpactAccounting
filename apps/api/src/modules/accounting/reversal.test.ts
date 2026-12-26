@@ -272,6 +272,37 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     expect((await reverse(fx.id, { reversalType: 'FULL' })).status).toBe(201);
   });
 
+  it("keeps a posted journal's figures in the database, whoever writes, so only a reversal undoes it", async () => {
+    const posted = await postedJournal();
+    const [first] = posted.lineIds;
+    await expect(data.owner.query('UPDATE journal_line SET debit_func = 999 WHERE id = $1', [first]))
+      .rejects.toThrow(/is POSTED: its lines cannot be changed; reverse it instead/);
+    await expect(data.owner.query('UPDATE journal_line SET account_id = $2 WHERE id = $1', [first, revenue]))
+      .rejects.toThrow(/its lines cannot be changed/);
+    await expect(data.owner.query('DELETE FROM journal_line WHERE id = $1', [first])).rejects.toThrow(/its lines cannot be changed/);
+    await expect(data.owner.query("UPDATE journal_header SET accounting_date = '2026-12-09' WHERE id = $1", [posted.id]))
+      .rejects.toThrow(/its date, period, currency, rate and company cannot be changed/);
+    await expect(data.owner.query('UPDATE journal_header SET exchange_rate = 2 WHERE id = $1', [posted.id]))
+      .rejects.toThrow(/cannot be changed/);
+    // Wording may still be corrected.
+    await data.owner.query("UPDATE journal_line SET description = 'reworded' WHERE id = $1", [first]);
+    await data.owner.query("UPDATE journal_header SET description = 'reworded' WHERE id = $1", [posted.id]);
+    expect((await storedLines(posted.id)).map((l) => [l.debit, l.credit])).toEqual([['100.0000', '0.0000'], ['50.0000', '0.0000'], ['0.0000', '150.0000']]);
+
+    // Once reversed, still fixed.
+    const reversal = await reverse(posted.id, { reversalType: 'FULL' });
+    expect(reversal.status).toBe(201);
+    await postJournal(reversal.body.id);
+    expect((await state(posted.id)).status).toBe('REVERSED');
+    await expect(data.owner.query('UPDATE journal_line SET credit_func = 1 WHERE id = $1', [posted.lineIds[2]]))
+      .rejects.toThrow(/is REVERSED: its lines cannot be changed/);
+
+    // Deleting the journal row itself (as tenant clean-up does) takes its lines with it.
+    const gone = await postedJournal();
+    await data.owner.query('DELETE FROM journal_header WHERE id = $1', [gone.id]);
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM journal_line WHERE journal_id = $1', [gone.id])).rows[0].n).toBe(0);
+  });
+
   it('creates a DRAFT reversal and marks the original REVERSED only when it posts', async () => {
     const { id, lineIds } = await postedJournal();
     const res = await reverse(id, { reversalType: 'FULL', reversalReason: 'wrong period' });
