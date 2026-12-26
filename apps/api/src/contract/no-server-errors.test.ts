@@ -54,14 +54,14 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
     expect(await sweep(() => 'not-an-id')).toEqual([]);
   }, 300_000);
 
-  // Writes too, but only on routes naming a record besides the company: given ids that
-  // are not ids, they can find nothing to change.
-  it('writes to records whose ids are not ids', async () => {
+  // Writes too, with an empty body, but only on routes naming a record besides the company:
+  // given ids that are not ids, or that name nothing, they find nothing to change.
+  const writeSweep = async (idFor: () => string) => {
     const spec = app.swagger() as { paths: Record<string, Record<string, unknown>> };
     const failures: string[] = [];
     for (const [path, ops] of Object.entries(spec.paths)) {
       if (!/\{(?!entityId\})\w+\}/.test(path)) continue;
-      const url = path.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'entityId' ? T.entityId : 'not-an-id'));
+      const url = path.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'entityId' ? T.entityId : idFor()));
       for (const method of ['post', 'put', 'patch', 'delete'] as const) {
         if (!(method in ops)) continue;
         const res = await app.inject({
@@ -71,6 +71,14 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
         if (res.statusCode >= 500) failures.push(`${res.statusCode} ${method.toUpperCase()} ${url} ${res.body.slice(0, 160)}`);
       }
     }
-    expect(failures).toEqual([]);
+    return failures;
+  };
+
+  it('writes to records whose ids are not ids', async () => {
+    expect(await writeSweep(() => 'not-an-id')).toEqual([]);
+  }, 300_000);
+
+  it('writes to records that do not exist', async () => {
+    expect(await writeSweep(() => randomUUID())).toEqual([]);
   }, 300_000);
 });
