@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { databaseRefusal } from './database-refusal.js';
+import { databaseRefusal, valueTooLargeRefusal } from './database-refusal.js';
 
 describe('database refusals', () => {
   it.each([
@@ -47,5 +47,27 @@ describe('database refusals', () => {
   it('passes on a message it does not know, or one under another SQLSTATE, as it is', () => {
     expect(databaseRefusal('JAP01', 'Something new')).toEqual({ error: 'Something new' });
     expect(databaseRefusal('JPC01', 'Journal line 1: account 6000 is inactive')).toEqual({ error: 'Journal line 1: account 6000 is inactive' });
+  });
+});
+
+describe('values too large for their column', () => {
+  const pg = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+  it('words text too long for a varchar with its limit', () => {
+    expect(valueTooLargeRefusal(pg('22001', 'value too long for type character varying(255)'))).toEqual({
+      error: 'A text is longer than its field allows (at most 255 characters)', code: 'text_too_long', details: { maximum: 255 },
+    });
+    expect(valueTooLargeRefusal(pg('22001', 'value too long'))).toMatchObject({ code: 'text_too_long' });
+  });
+
+  it('words a number out of range', () => {
+    expect(valueTooLargeRefusal(pg('22003', 'numeric field overflow'))).toMatchObject({ code: 'number_out_of_range' });
+    expect(valueTooLargeRefusal(pg('22003', 'integer out of range'))).toMatchObject({ code: 'number_out_of_range' });
+  });
+
+  it('leaves other errors alone', () => {
+    expect(valueTooLargeRefusal(pg('23505', 'duplicate key'))).toBeUndefined();
+    expect(valueTooLargeRefusal(new Error('boom'))).toBeUndefined();
+    expect(valueTooLargeRefusal(null)).toBeUndefined();
   });
 });

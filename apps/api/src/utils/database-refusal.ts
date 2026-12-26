@@ -90,3 +90,23 @@ export function databaseRefusal(sqlState: string, message: string): Refusal {
   }
   return { error: message };
 }
+
+/**
+ * Postgres refusing a value its column cannot hold: text longer than a varchar (22001) or a
+ * number out of a numeric's or an integer's range (22003). Such a value came from the request
+ * (a field whose schema has no matching bound, or a total of very large amounts), so it is a
+ * 400 the web app can word, not a 500. Neither message names the column.
+ */
+export function valueTooLargeRefusal(error: unknown): Refusal | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  const text = typeof message === 'string' ? message : '';
+  if (code === '22001') {
+    const maximum = /character(?: varying)?\((\d+)\)/.exec(text)?.[1];
+    return maximum
+      ? refusal('text_too_long', `A text is longer than its field allows (at most ${maximum} characters)`, { maximum: Number(maximum) })
+      : refusal('text_too_long', 'A text is longer than its field allows');
+  }
+  if (code === '22003') return refusal('number_out_of_range', 'A number is too large to store');
+  return undefined;
+}

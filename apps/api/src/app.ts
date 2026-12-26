@@ -27,7 +27,7 @@ import { emailOutboxRoutes } from './modules/notifications/email-outbox.js';
 import { attachmentRoutes } from './modules/attachments/routes.js';
 import { authenticateToken, noteRoute } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
-import { databaseRefusal } from './utils/database-refusal.js';
+import { databaseRefusal, valueTooLargeRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError, invalidUuidRefusal, validationIssue } from './utils/request-validation.js';
 import { rateLimitKey, trustProxySetting } from './utils/rate-limit-key.js';
@@ -250,6 +250,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const badId = invalidUuidRefusal(error, request.params);
     if (badId) {
       reply.code(400).send(badId.reply());
+      return;
+    }
+    // A value its column cannot hold (22001, 22003): the client's, but worth a look, so a warning.
+    const tooLarge = valueTooLargeRefusal(error);
+    if (tooLarge) {
+      request.log.warn({ err: error }, 'Value refused by the database as too large');
+      reply.code(400).send(tooLarge);
       return;
     }
     const sqlState = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
