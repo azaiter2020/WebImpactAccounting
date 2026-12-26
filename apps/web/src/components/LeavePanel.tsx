@@ -12,6 +12,7 @@ import {
 import type { Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { leavePrintHref } from '../lib/leave-print';
+import { LebanonLeavePanel } from './LebanonPackPanel';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -205,6 +206,8 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
           </table>
         </div>
       )}
+
+      {canManage && <LebanonLeavePanel token={token} entityId={entityId} onLoaded={load} />}
 
       <div className="panel-head">
         <h3>{t('leave.requests', { year })}</h3>

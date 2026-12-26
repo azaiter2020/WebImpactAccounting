@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { errorText } from '../lib/api-error';
 import { localToday } from '../lib/periods';
-import { getLebanonPack, lbpRateProblem, loadLebanonPayrollItems, loadLebanonTaxCodes, type LebanonPack } from '../lib/rule-pack';
+import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, type LebanonPack } from '../lib/rule-pack';
 import { useLocale } from './LocaleProvider';
 
 type Props = { token: string | null; entityId: string; part: 'taxCodes' | 'payrollItems'; onLoaded: () => Promise<void> | void };
@@ -99,6 +99,72 @@ export function LebanonPackPanel({ token, entityId, part, onLoaded }: Props) {
             </div>
           </form>
         </>
+      )}
+    </details>
+  );
+}
+
+/**
+ * Gives the Lebanese labour-law annual leave (15 days after 12 months' service) to active employees
+ * with no entitlement. Employees with their own entitlement keep it; newer ones are listed, not guessed.
+ */
+export function LebanonLeavePanel({ token, entityId, onLoaded }: Omit<Props, 'part'>) {
+  const { t } = useLocale();
+  const [pack, setPack] = useState<LebanonPack | null>(null);
+  const [asOf, setAsOf] = useState(localToday(new Date()));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState<string[]>([]);
+
+  async function open() {
+    if (pack) return;
+    try { setPack(await getLebanonPack(token, entityId)); } catch (e) { setError(errorText(e, t, t('lp.err.load'))); }
+  }
+
+  async function load(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setDone([]);
+    try {
+      const result = await loadLebanonAnnualLeave(token, entityId, asOf);
+      const list = (numbers: string[]) => (numbers.length ? numbers.join(', ') : t('lp.leave.none'));
+      setDone([
+        t('lp.leave.set', { list: list(result.set) }),
+        t('lp.leave.kept', { list: list(result.kept) }),
+        t('lp.leave.tooNew', { list: list(result.tooNew) }),
+      ]);
+      await onLoaded();
+    } catch (e) {
+      setError(errorText(e, t, t('lp.err.save')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const rule = pack?.annualLeave;
+  return (
+    <details className="panel no-print" onToggle={(e) => { if (e.currentTarget.open) void open(); }}>
+      <summary><strong>{t('lp.titleLeave')}</strong></summary>
+      <p className="note" role="note">{t('lp.unreviewedLeave')}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {done.length > 0 && <div className="success" role="status">{done.map((line) => <p key={line}>{line}</p>)}</div>}
+      {!pack && !error && <p className="muted">{t('lp.loading')}</p>}
+      {pack && !rule && <p className="muted">{t('lp.leave.unavailable')}</p>}
+      {rule && (
+        <form className="form" noValidate onSubmit={load}>
+          <p className="full-line">{t('lp.leave.rule', { days: String(Number(rule.days)), months: String(rule.minimumServiceMonths) })} <span className="muted">({rule.reference})</span></p>
+          <p className="muted full-line">{t('lp.leave.how')}</p>
+          <div className="field">
+            <label htmlFor="lp-leave-as-of">{t('lp.leave.asOf', { months: String(rule.minimumServiceMonths) })}</label>
+            <input id="lp-leave-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+          </div>
+          <div className="actions">
+            <button className="button" type="submit" disabled={busy}>
+              <Download size={16} aria-hidden="true" /> {busy ? t('lp.loadingButton') : t('lp.leave.load')}
+            </button>
+          </div>
+        </form>
       )}
     </details>
   );

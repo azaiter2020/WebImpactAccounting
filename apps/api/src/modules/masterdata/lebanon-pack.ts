@@ -98,6 +98,12 @@ export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
   },
 ];
 
+/**
+ * Annual leave: 15 days on full pay after 12 months' service (Labour Code Art. 39). The seniority
+ * scale (17, 19, 21 days) is Ministry guidance, not law, so it is not loaded.
+ */
+export const LEBANON_ANNUAL_LEAVE = { days: '15', minimumServiceMonths: 12, reference: 'Labour Code of 23 Sep 1946, Art. 39' } as const;
+
 /** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
 export function fromLbp(amount: string, lbpPerUnit: string | null): string {
   if (lbpPerUnit === null) return amount;

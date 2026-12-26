@@ -9641,6 +9641,21 @@
    "200": []
   }
  },
+ "POST /api/v1/entities/{entityId}/rule-packs/lebanon/annual-leave": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "asOf"
+  ],
+  "responses": {
+   "200": [
+    "kept",
+    "set",
+    "tooNew"
+   ]
+  }
+ },
  "POST /api/v1/entities/{entityId}/rule-packs/lebanon/payroll-items": {
   "parameters": [
    "path:entityId"

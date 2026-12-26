@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
-import { LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
+import { LEBANON_ANNUAL_LEAVE, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
 
 describe('the Lebanon pack', () => {
   it('holds items the payroll accepts, each with a source that says it is not reviewed', () => {
@@ -100,5 +100,24 @@ describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', 
     expect(transport).toMatchObject({ taxable: false, inGrossBase: false, appliesToAll: false });
     const accepted = await call(app, 'PATCH', path(`payroll-elements/${transport.id}`), { token: officer, body: { source: null } });
     expect(accepted.body.source).toBeNull();
+  });
+
+  it('gives the labour-law annual leave to employees who served 12 months and have none, leaving the others', async () => {
+    const hire = async (n: string, start: string) => (await call(app, 'POST', path('payroll-employees'), {
+      token: officer, body: { employeeNumber: n, firstName: 'Rana', lastName: n, contractStartDate: start, grossSalary: '50000000' },
+    })).body.id as string;
+    await hire('L-1', '2025-12-31');
+    await hire('L-2', '2026-01-02');
+    const own = await hire('L-3', '2020-01-01');
+    expect((await call(app, 'PUT', path(`payroll-employees/${own}/leave-entitlement`), { token: officer, body: { annualLeaveDays: '21' } })).status).toBe(200);
+    const load = (token = officer) => call(app, 'POST', path('rule-packs/lebanon/annual-leave'), { token, body: { asOf: '2026-12-31' } });
+    expect((await load(auditor)).status).toBe(403);
+    // L-1 started a year before the date; L-2 two days short of it; L-3 keeps its own 21 days.
+    expect((await load()).body).toEqual({ set: ['L-1'], kept: ['L-3'], tooNew: ['L-2'] });
+    expect((await load()).body).toEqual({ set: [], kept: ['L-1', 'L-3'], tooNew: ['L-2'] });
+    const balances = (await call(app, 'GET', path('employee-leave/balances?year=2026'), { token: officer })).body.balances as Array<{ employee: { number: string }; entitlement: string | null }>;
+    expect(Object.fromEntries(balances.map((b) => [b.employee.number, b.entitlement === null ? null : Number(b.entitlement)])))
+      .toEqual({ 'L-1': Number(LEBANON_ANNUAL_LEAVE.days), 'L-2': null, 'L-3': 21 });
+    expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.annualLeave).toMatchObject({ days: '15', minimumServiceMonths: 12 });
   });
 });

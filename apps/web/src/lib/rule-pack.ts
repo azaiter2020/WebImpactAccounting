@@ -11,7 +11,11 @@ export type PackPayrollItem = { code: string; name: string; nameAr: string; kind
 export type LebanonPack = {
   version: string; document: string; reviewed: boolean; companyCurrency: string; packCurrency: string;
   taxCodes: PackTaxCode[]; payrollItems: PackPayrollItem[];
+  /** Older APIs leave it out. */
+  annualLeave?: { days: string; minimumServiceMonths: number; reference: string };
 };
+/** Employee numbers: given the days, already with an entitlement (kept), not yet served the minimum. */
+export type LeaveLoaded = { set: string[]; kept: string[]; tooNew: string[] };
 export type Loaded = { created: string[]; skipped: string[] };
 
 const id = (entityId: string) => encodeURIComponent(entityId);
@@ -36,6 +40,10 @@ export const loadLebanonTaxCodes = (token: string | null, entityId: string, effe
 /** `lbpPerUnit`: the LBP for one unit of the company's currency, as the company types it; null for an LBP company. */
 export const loadLebanonPayrollItems = (token: string | null, entityId: string, lbpPerUnit: string | null, fetcher: Fetch = fetch) =>
   send<Loaded>(token, `/api/v1/entities/${id(entityId)}/rule-packs/lebanon/payroll-items`, 'POST', lbpPerUnit === null ? {} : { lbpPerUnit }, 'Unable to load the payroll items', fetcher);
+
+/** Gives the labour-law annual leave to active employees with no entitlement who have served the minimum by `asOf`. */
+export const loadLebanonAnnualLeave = (token: string | null, entityId: string, asOf: string, fetcher: Fetch = fetch) =>
+  send<LeaveLoaded>(token, `/api/v1/entities/${id(entityId)}/rule-packs/lebanon/annual-leave`, 'POST', { asOf }, 'Unable to set the annual leave', fetcher);
 
 /** The rate typed for converting LBP, or a problem: a number above zero, at most 8 decimals. */
 export function lbpRateProblem(typed: string): boolean {

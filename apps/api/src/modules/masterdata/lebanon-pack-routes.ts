@@ -8,14 +8,15 @@ import { refusal } from '../../utils/refusal.js';
 import { isoDate } from '../../utils/request-validation.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
 import {
-  LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, payrollItemsIn, sourceNote,
+  LEBANON_ANNUAL_LEAVE, LEBANON_PACK_DOCUMENT, LEBANON_PACK_VERSION, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, payrollItemsIn, sourceNote,
 } from './lebanon-pack.js';
 
 /**
  * Loads the Lebanese tax codes and payroll items from public sources into a company
  * (lebanon-pack.ts). Each row carries its source until the company accepts it; a code
  * the company already has is left as it is. Loading tax codes needs
- * masterdata.taxcode.create, payroll items payroll.element.manage: the same as adding them by hand.
+ * masterdata.taxcode.create, payroll items payroll.element.manage, annual leave payroll.leave.manage:
+ * the same as setting them by hand.
  */
 
 type Req<P> = FastifyRequest<{ Params: P }> & { tenantContext?: { tenantId: string; userId: string } };
@@ -28,6 +29,19 @@ const PayrollItemsLoad = z.object({
 }).strict();
 
 const LoadedSchema = z.object({ created: z.array(z.string()), skipped: z.array(z.string()) });
+
+const AnnualLeaveLoad = z.object({
+  /** Who has served the minimum by this date gets the days. */
+  asOf: isoDate,
+}).strict();
+const LeaveLoadedSchema = z.object({
+  /** Employee numbers given the days. */
+  set: z.array(z.string()),
+  /** Already had an entitlement: left as it is. */
+  kept: z.array(z.string()),
+  /** Not yet served the minimum on the date: nothing set. */
+  tooNew: z.array(z.string()),
+});
 
 const currencyOf = async (pg: FastifyInstance['pg'], entityId: string) =>
   String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
@@ -50,6 +64,7 @@ export async function lebanonPackRoutes(fastify: FastifyInstance) {
       companyCurrency: await currencyOf(fastify.pg, entityId), packCurrency: 'LBP',
       taxCodes: LEBANON_TAX_CODES.map((t) => ({ ...t, present: taxHave.has(t.code) })),
       payrollItems: LEBANON_PAYROLL_ITEMS.map((i) => ({ ...i, present: itemHave.has(i.code) })),
+      annualLeave: LEBANON_ANNUAL_LEAVE,
     };
   });
 
@@ -76,6 +91,35 @@ export async function lebanonPackRoutes(fastify: FastifyInstance) {
       return { created, skipped };
     });
     return reply.code(result.created.length ? 201 : 200).send(result);
+  });
+
+  // Gives the labour-law annual leave to active employees with no entitlement who have served the minimum.
+  fastify.post<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon/annual-leave', {
+    schema: { body: AnnualLeaveLoad, response: { 200: LeaveLoadedSchema } },
+    preHandler: [requireEntityContext, requirePermission('payroll.leave.manage')],
+  }, async (request: Req<Params>) => {
+    const { entityId } = request.params;
+    const { asOf } = request.body as z.output<typeof AnnualLeaveLoad>;
+    return fastify.pg.transaction(async (client) => {
+      const rows = (await client.query(
+        `SELECT id, employee_number, annual_leave_days IS NOT NULL AS has_entitlement,
+                contract_start_date <= ($2::date - make_interval(months => $3::int)) AS served
+           FROM payroll_employee
+          WHERE legal_entity_id = $1 AND employment_status = 'ACTIVE'
+          ORDER BY employee_number FOR UPDATE`,
+        [entityId, asOf, LEBANON_ANNUAL_LEAVE.minimumServiceMonths]
+      )).rows as Array<{ id: string; employee_number: string; has_entitlement: boolean; served: boolean }>;
+      const set: string[] = [];
+      const kept: string[] = [];
+      const tooNew: string[] = [];
+      for (const r of rows) {
+        if (r.has_entitlement) { kept.push(r.employee_number); continue; }
+        if (!r.served) { tooNew.push(r.employee_number); continue; }
+        await client.query('UPDATE payroll_employee SET annual_leave_days = $2, updated_at = now() WHERE id = $1', [r.id, LEBANON_ANNUAL_LEAVE.days]);
+        set.push(r.employee_number);
+      }
+      return { set, kept, tooNew };
+    });
   });
 
   fastify.post<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon/payroll-items', {
