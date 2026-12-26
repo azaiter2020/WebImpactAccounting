@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { SECTIONS } from '../src/lib/navigation';
+import { accessibilityProblems } from './a11y';
 import { openApp } from './support';
 
 /**
@@ -8,7 +9,8 @@ import { openApp } from './support';
  * checks what must hold on any screen: the page reads right to left, the menu is
  * on the right, the screen has its heading, and nothing pushes the page sideways.
  * Calls without a fixture get a 404, so most screens show their error or empty
- * state here; the layout must hold in those states too.
+ * state here; the layout must hold in those states too. The automated accessibility
+ * check (a11y.ts, T-021) runs on each as well; a11y.e2e.ts covers screens with data.
  * Platform screens are left out: they need the platform operator, not a tenant user.
  */
 const screens = SECTIONS.flatMap((section) => section.links).filter((link) => !link.platform);
@@ -38,6 +40,7 @@ test.describe('every screen in Arabic', () => {
       });
       expect(layout).toEqual({ direction: 'rtl', menuOnRight: true, headingStartsRight: true, sideways: 0 });
       expect(errors, 'errors thrown in the page').toEqual([]);
+      expect(await accessibilityProblems(page)).toEqual([]);
     });
   }
 });
