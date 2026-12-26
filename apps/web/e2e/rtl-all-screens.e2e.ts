@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { SECTIONS } from '../src/lib/navigation';
 import { accessibilityProblems } from './a11y';
 import { openApp } from './support';
-import { unpublished } from './contract';
+import { callProblems, unpublished } from './contract';
 
 /**
  * Right-to-left layout of every screen in the menu (T-019). The screenshots in
@@ -48,9 +48,18 @@ test.describe('every screen in Arabic', () => {
   }
 });
 
-test('the contract check finds a wrong path and a wrong method', () => {
+test('the contract check finds a wrong path, method, query, body or fixture', () => {
   expect(unpublished('GET', '/api/v1/entities/e1/journals')).toBeNull();
   expect(unpublished('GET', '/api/v1/audit/')).toBeNull();
   expect(unpublished('GET', '/api/v1/entities/e1/journalz')).toMatch(/no such route/);
   expect(unpublished('DELETE', '/api/v1/entities/e1/journals')).toMatch(/the route takes GET, POST/);
+  const url = (path: string) => new URL(`http://localhost${path}`);
+  expect(callProblems({ method: 'POST', url: url('/api/v1/login'), body: { email: 'a@b.c', password: 'x' }, status: 200, answer: { accessToken: 't', user: { email: 'a@b.c', firstName: 'A', id: '1', lastName: 'B', mfaEnabled: false, passwordChangeRequired: false, roles: [], tenantId: 't' } } })).toEqual([]);
+  expect(callProblems({ method: 'GET', url: url('/api/v1/entities/e1/journals?statuz=POSTED') })).toEqual(['GET /api/v1/entities/e1/journals: query parameter statuz is not one the API takes']);
+  expect(callProblems({ method: 'POST', url: url('/api/v1/login'), body: { email: 'a@b.c', pasword: 'x' } })).toEqual([
+    'POST /api/v1/login: body lacks required password',
+    'POST /api/v1/login: body field pasword is not one the API takes',
+  ]);
+  expect(callProblems({ method: 'GET', url: url('/api/v1/entities/e1/journals'), status: 200, answer: { journals: [{ id: 'j1' }], nextCursor: null } }))
+    .toContain('GET /api/v1/entities/e1/journals: the 200 answer lacks journals[0].status, which the API always returns');
 });

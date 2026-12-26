@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 import { expect, type Page } from '@playwright/test';
-import { unpublished } from './contract';
+import { callProblems } from './contract';
 
 /**
  * A signed-in browser with a fixed clock and an API answered from e2e/fixtures
@@ -10,7 +10,8 @@ import { unpublished } from './contract';
  * thirteen journals). Calls without a fixture get a 404 and are listed in
  * `unanswered`, so a screen that starts calling something new fails the test
  * instead of drawing an error that would end up in the baseline. Every call is also
- * checked against the API's published contract (method and path), answered or not.
+ * checked against the API's published contract (method, path, query and body), and
+ * each fixture's answer against the fields the API always returns.
  */
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, 'fixtures', `${name}.json`), 'utf8'));
 
@@ -67,9 +68,12 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
   await page.route('**/api/v1/**', (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const problem = unpublished(request.method(), url.pathname);
-    if (problem) notPublished.push(problem);
+    let body: unknown;
+    try {
+      body = request.postDataJSON();
+    } catch { /* no JSON body */ }
     const found = answer(request.method(), url.pathname, url.searchParams);
+    notPublished.push(...callProblems({ method: request.method(), url, body, status: found ? found.status ?? 200 : undefined, answer: found?.body }));
     if (!found) {
       unanswered.push(`${request.method()} ${url.pathname}${url.search}`);
       return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'No e2e fixture' }) });
@@ -82,9 +86,9 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
     /** Fails if a screen called the API for something the fixtures do not hold, or that the API does not publish. */
     expectAllAnswered: () => {
       expect(unanswered, 'API calls without a fixture').toEqual([]);
-      expect(notPublished, 'API calls the API does not publish').toEqual([]);
+      expect(notPublished, 'API calls that do not fit the published contract').toEqual([]);
     },
-    /** Fails if a screen called a method or path the API does not publish. */
-    expectAllPublished: () => expect(notPublished, 'API calls the API does not publish').toEqual([]),
+    /** Fails if a call or a fixture's answer does not fit the API's published contract. */
+    expectAllPublished: () => expect(notPublished, 'API calls that do not fit the published contract').toEqual([]),
   };
 }

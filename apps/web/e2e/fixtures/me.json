@@ -128,5 +128,7 @@
   "tax.transaction.create"
  ],
  "createdAt": "2026-12-06T20:48:31.016Z",
- "passwordChangeRequired": false
+ "passwordChangeRequired": false,
+ "emailVerified": true,
+ "modulesOff": []
 }

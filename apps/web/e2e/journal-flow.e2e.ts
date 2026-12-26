@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { unpublished } from './contract';
+import { callProblems } from './contract';
 
 /**
  * End to end through the screens (T-018): sign in, write a journal, send it for
@@ -49,6 +49,7 @@ type Sent = {
 function fakeApi() {
   const journals: Stored[] = [];
   const unanswered: string[] = [];
+  const contractProblems: string[] = [];
   const requests: { method: string; path: string; body: unknown }[] = [];
   /** Who the refresh cookie belongs to: set at sign-in, cleared at sign-out. */
   let signedIn: Person | null = null;
@@ -65,11 +66,16 @@ function fakeApi() {
     ...summary(j), periodId: '00000000-0000-4000-8000-000000000017', functionalCurrency: 'LBP',
     approvedBy: j.approvedBy, approvedAt: j.approvedBy ? NOW.toISOString() : null, postedBy: j.postedBy, postedAt: j.postedBy ? NOW.toISOString() : null,
     reversedAt: null, reversalJournalId: null, reversalReason: null, reversesJournalId: null, rejectedBy: null, rejectedAt: null, rejectionReason: null,
-    cancelledAt: null, cancellationReason: null, lastEditedAt: null,
+    cancelledAt: null, cancelledBy: null, cancellationReason: null, lastEditedAt: null, reversedBy: null, reverseOn: null, autoReversalProblem: null,
+    descriptionAr: null, idempotencyKey: `e2e-${j.id}`, postingRuleVersion: null, journalImport: null, recurringJournal: null,
     people: { [people.preparer.id]: 'Rania Haddad', [people.approver.id]: 'Karim Saad' },
     lines: j.lines.map((l, i) => {
       const account = accounts.find((a) => a.id === l.accountId)!;
-      return { id: `${j.id}-${i}`, lineNumber: i + 1, accountCode: account.code, accountNameEn: account.nameEn, ...l, currency: 'LBP', exchangeRate: '1' };
+      return {
+        id: `${j.id}-${i}`, lineNumber: i + 1, accountCode: account.code, accountNameEn: account.nameEn, ...l, currency: 'LBP', exchangeRate: '1', descriptionAr: null,
+        branchId: null, departmentId: null, costCenterId: null, profitCenterId: null, projectId: null, customerId: null, supplierId: null, employeeId: null, assetId: null,
+        taxCodeId: null, taxClassification: null, taxAmountFunc: null,
+      };
     }),
   });
   const trialBalance = () => {
@@ -107,11 +113,11 @@ function fakeApi() {
       const person = Object.values(people).find((p) => p.email === body?.email);
       if (!person || body?.password !== 'correct horse battery staple') return { status: 401, body: { error: 'Invalid email or password', code: 'invalid_credentials' } };
       signedIn = person;
-      return { body: { accessToken: tokenFor(person), user: { id: person.id, email: person.email, firstName: person.firstName, lastName: person.lastName, tenantId: person.tenantId, roles: person.roles } } };
+      return { body: { accessToken: tokenFor(person), user: { id: person.id, email: person.email, firstName: person.firstName, lastName: person.lastName, tenantId: person.tenantId, roles: person.roles, mfaEnabled: false, passwordChangeRequired: false } } };
     }
     if (method === 'POST' && path === '/api/v1/logout') {
       signedIn = null;
-      return { body: {} };
+      return { body: { message: 'Signed out' } };
     }
     if (method === 'POST' && path === '/api/v1/refresh') {
       return signedIn ? { body: { accessToken: tokenFor(signedIn) } } : { status: 401, body: { error: 'Your session has ended' } };
@@ -119,8 +125,8 @@ function fakeApi() {
     if (!who) return { status: 401, body: { error: 'Sign in first' } };
     if (method === 'GET') {
       if (path === '/api/v1/me') return { body: who };
-      if (path === '/api/v1/me/tenants') return { body: { tenants: [{ id: who.tenantId, name: 'Cedar Trading', role: 'tenant_admin' }] } };
-      if (path === '/api/v1/entities') return { body: { entities: [{ id: ENTITY_ID, name: 'Cedar Trading', baseCurrency: 'LBP', status: 'ACTIVE' }], nextCursor: null } };
+      if (path === '/api/v1/me/tenants') return { body: { tenants: [{ id: who.tenantId, name: 'Cedar Trading', role: 'tenant_admin', current: true }] } };
+      if (path === '/api/v1/entities') return { body: { entities: [{ id: ENTITY_ID, name: 'Cedar Trading', legalName: 'Cedar Trading SAL', baseCurrency: 'LBP', status: 'ACTIVE', createdAt: NOW.toISOString() }], nextCursor: null } };
       if (path === '/api/v1/notifications') return { body: fixture('notifications') };
       if (path === '/api/v1/currencies') return { body: fixture('currencies') };
       if (path === `${entity}/periods`) return { body: fixture('periods') };
@@ -151,7 +157,7 @@ function fakeApi() {
         })),
       };
       journals.push(j);
-      return { status: 201, body: { id: j.id, journalNumber: j.journalNumber, status: j.status, version: j.version } };
+      return { status: 201, body: { id: j.id, journalNumber: j.journalNumber, status: j.status, version: j.version, accountingDate: j.accountingDate } };
     }
     const step = path.match(/^\/api\/v1\/journals\/([^/]+)\/(submit|approve|post)$/);
     if (method === 'POST' && step) {
@@ -167,7 +173,8 @@ function fakeApi() {
       if (action === 'approve') j.approvedBy = who.id;
       if (action === 'post') j.postedBy = who.id;
       j.version++;
-      return { body: { id: j.id, status: j.status, version: j.version } };
+      const at = { submit: 'submittedAt', approve: 'approvedAt', post: 'postedAt' }[action as 'submit'];
+      return { body: { id: j.id, status: j.status, version: j.version, journalNumber: j.journalNumber, [at]: NOW.toISOString() } };
     }
     return null;
   }
@@ -181,6 +188,7 @@ function fakeApi() {
     } catch { /* no body */ }
     requests.push({ method: request.method(), path: url.pathname, body });
     const found = answer(request.method(), url.pathname, url.searchParams, body, personOf(request.headers()['authorization']));
+    contractProblems.push(...callProblems({ method: request.method(), url, body, status: found ? found.status ?? 200 : undefined, answer: found?.body }));
     if (!found) {
       unanswered.push(`${request.method()} ${url.pathname}${url.search}`);
       return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'No e2e fake' }) });
@@ -188,7 +196,7 @@ function fakeApi() {
     return route.fulfill({ status: found.status ?? 200, contentType: 'application/json', body: JSON.stringify(found.body) });
   }
 
-  return { journals, unanswered, requests, handle };
+  return { journals, unanswered, requests, contractProblems, handle };
 }
 
 async function signIn(page: Page, email: string) {
@@ -251,6 +259,7 @@ test('sign in, write a journal, have it approved and posted, and see it in the t
   await expect(rent).toContainText('45,000,000');
   await expect(page.locator('table tbody tr', { hasText: '512' }).first()).toContainText('45,000,000');
   expect(api.unanswered, 'API calls the fake did not answer').toEqual([]);
-  // Every call the screens made, sign-in and workflow steps included, is a method and path the API publishes.
-  expect(api.requests.map((r) => unpublished(r.method, r.path)).filter(Boolean), 'API calls the API does not publish').toEqual([]);
+  // Every call the screens made, sign-in and workflow steps included, fits the API's published contract,
+  // and so does every answer the fake gave.
+  expect(api.contractProblems, 'API calls that do not fit the published contract').toEqual([]);
 });
