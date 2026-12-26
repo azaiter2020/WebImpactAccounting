@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { errorText } from '../lib/api-error';
 import { localToday } from '../lib/periods';
-import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, noticeFor, type LebanonPack } from '../lib/rule-pack';
+import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, noticeFor, sickLeaveFor, type LebanonPack } from '../lib/rule-pack';
 import { useLocale } from './LocaleProvider';
 
 type Props = { token: string | null; entityId: string; part: 'taxCodes' | 'payrollItems'; onLoaded: () => Promise<void> | void };
@@ -188,6 +188,35 @@ export function LebanonNoticeNote({ token, entityId, startDate, endDate }: { tok
   return (
     <p className="note full-line" role="note">
       {t('lp.notice.text', { years: String(notice.years), months: String(notice.months) })} <span className="muted">({pack.notice.reference}; {t('lp.notReviewed')})</span>
+    </p>
+  );
+}
+
+/**
+ * The Lebanese sick leave a year for an employee's service on a date, as guidance beside the sick days already
+ * taken: shown only to a company that uses the Lebanese payroll items (public sources, not reviewed).
+ */
+export function LebanonSickLeaveNote({ token, entityId, startDate, onDate, sickTaken }: {
+  token: string | null; entityId: string; startDate: string; onDate: string; sickTaken: string | null;
+}) {
+  const { t } = useLocale();
+  const [pack, setPack] = useState<LebanonPack | null>(null);
+  useEffect(() => {
+    let live = true;
+    getLebanonPack(token, entityId).then((p) => { if (live) setPack(p); }, () => undefined);
+    return () => { live = false; };
+  }, [token, entityId]);
+  if (!pack?.sickLeave || !pack.payrollItems.some((i) => i.present)) return null;
+  const found = sickLeaveFor(startDate, onDate, pack.sickLeave);
+  if (!found) return null;
+  return (
+    <p className="note full-line" role="note">
+      {found.step
+        ? t('lp.sick.text', { months: String(found.months), full: found.step.fullPayMonths, half: found.step.halfPayMonths })
+        : t('lp.sick.none', { months: String(found.months), from: String(pack.sickLeave.scale[0]?.serviceMonthsFrom ?? '') })}
+      {found.step?.disputed && <> {t('lp.sick.disputed')}</>}
+      {sickTaken !== null && <> {t('lp.sick.taken', { days: sickTaken })}</>}
+      {' '}<span className="muted">({pack.sickLeave.reference}; {t('lp.notReviewed')})</span>
     </p>
   );
 }

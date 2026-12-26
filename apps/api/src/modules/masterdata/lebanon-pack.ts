@@ -125,6 +125,22 @@ export const LEBANON_NOTICE = {
   ],
 } as const;
 
+/**
+ * Sick leave a year by months of service (Labour Code Art. 40), as months on full pay and as many on half pay:
+ * from 3 months' service 0.5, from 2 years 1, from 4 years 1.5 (sources disagree: some say 1), from 6 years 2,
+ * from 10 years 2.5. Shown as guidance when sick leave is recorded; nothing is checked or worked out from it.
+ */
+export const LEBANON_SICK_LEAVE = {
+  reference: 'Labour Code of 23 Sep 1946, Art. 40',
+  scale: [
+    { serviceMonthsFrom: 3, fullPayMonths: '0.5', halfPayMonths: '0.5', disputed: false },
+    { serviceMonthsFrom: 24, fullPayMonths: '1', halfPayMonths: '1', disputed: false },
+    { serviceMonthsFrom: 48, fullPayMonths: '1.5', halfPayMonths: '1.5', disputed: true },
+    { serviceMonthsFrom: 72, fullPayMonths: '2', halfPayMonths: '2', disputed: false },
+    { serviceMonthsFrom: 120, fullPayMonths: '2.5', halfPayMonths: '2.5', disputed: false },
+  ],
+} as const;
+
 /** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
 export function fromLbp(amount: string, lbpPerUnit: string | null): string {
   if (lbpPerUnit === null) return amount;

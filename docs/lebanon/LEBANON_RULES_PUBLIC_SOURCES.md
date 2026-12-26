@@ -107,7 +107,7 @@ Other points:
 |---|---|---|---|
 | Annual leave | 15 days on full pay after 12 months' service; parts of at least 6 days | Art. 39 | H |
 | Seniority scale (guidance, not law) | 15 / 17 / 19 / 21 days at 1-5 / 5-10 / 10-15 / over 15 years | Ministry of Labour guidance | M |
-| Sick leave (full / half pay) | 3 mo-2 yrs: 0.5 / 0.5 month; 2-4: 1 / 1; 4-6: 1.5 / 1.5 (or 1: sources disagree); 6-10: 2 / 2; over 10: 2.5 / 2.5 | Art. 40 | M-H |
+| Sick leave (full / half pay) | 3 mo-2 yrs: 0.5 / 0.5 month; 2-4: 1 / 1; 4-6: 1.5 / 1.5 (or 1: sources disagree); 6-10: 2 / 2; over 10: 2.5 / 2.5 | Art. 40; shown as guidance (the 4-6 step marked disputed) when sick leave is recorded in a company using the Lebanese payroll items | M-H |
 | Maternity | 10 weeks on full pay, paid by the employer | Art. 28 (Law 267 of 2014) | H |
 | Paternity | none in force | | H |
 | Bereavement | 2 days | Art. 38 | M |

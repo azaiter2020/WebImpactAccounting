@@ -17,6 +17,12 @@ export type LebanonPack = {
   minimumWage?: { amount: string; effectiveFrom: string; reference: string; present: boolean };
   /** Notice of termination by full years of service; the last step has no upper bound. Older APIs leave it out. */
   notice?: NoticeRule;
+  /** Sick leave a year by months of service. Older APIs leave it out. */
+  sickLeave?: SickLeaveRule;
+};
+export type SickLeaveRule = {
+  reference: string;
+  scale: Array<{ serviceMonthsFrom: number; fullPayMonths: string; halfPayMonths: string; disputed: boolean }>;
 };
 export type NoticeRule = { reference: string; scale: Array<{ serviceYearsBelow: number | null; months: number }> };
 /** set false: the company already had a minimum wage, kept as it was. */
@@ -64,6 +70,22 @@ export function fullYears(start: string, end: string): number | null {
   let years = Number(b[1]) - Number(a[1]);
   if (b[2]! + b[3]! < a[2]! + a[3]!) years -= 1;
   return Math.max(years, 0);
+}
+
+/** Full months from one ISO date to another (0 when the end is not after the start), or null for a date that is not one. */
+export function fullMonths(start: string, end: string): number | null {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start);
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(end);
+  if (!a || !b) return null;
+  const months = (Number(b[1]) - Number(a[1])) * 12 + Number(b[2]) - Number(a[2]) - (Number(b[3]) < Number(a[3]) ? 1 : 0);
+  return Math.max(months, 0);
+}
+
+/** The sick leave step for service from `start` to `onDate`: the step (null before the first) and the months served. */
+export function sickLeaveFor(start: string, onDate: string, rule: SickLeaveRule): { months: number; step: SickLeaveRule['scale'][number] | null } | null {
+  const months = fullMonths(start, onDate);
+  if (months === null) return null;
+  return { months, step: [...rule.scale].reverse().find((s) => months >= s.serviceMonthsFrom) ?? null };
 }
 
 /** The notice for a contract that ends on `end` after starting on `start`, from the rule's scale; null when it cannot be told. */

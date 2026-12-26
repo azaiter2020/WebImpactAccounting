@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
-import { LEBANON_ANNUAL_LEAVE, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
+import { LEBANON_ANNUAL_LEAVE, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_PAYROLL_ITEMS, LEBANON_SICK_LEAVE, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
 
 describe('the Lebanon pack', () => {
   it('holds items the payroll accepts, each with a source that says it is not reviewed', () => {
@@ -26,6 +26,15 @@ describe('the Lebanon pack', () => {
     expect(scale.at(-1)!.serviceYearsBelow).toBeNull();
     for (let i = 1; i < scale.length; i++) expect(scale[i]!.months).toBeGreaterThan(scale[i - 1]!.months);
     for (let i = 1; i < scale.length - 1; i++) expect(scale[i]!.serviceYearsBelow!).toBeGreaterThan(scale[i - 1]!.serviceYearsBelow!);
+  });
+
+  it('keeps the sick leave scale rising with service, the disputed step marked', () => {
+    const scale = LEBANON_SICK_LEAVE.scale;
+    for (let i = 1; i < scale.length; i++) {
+      expect(scale[i]!.serviceMonthsFrom).toBeGreaterThan(scale[i - 1]!.serviceMonthsFrom);
+      expect(Number(scale[i]!.fullPayMonths)).toBeGreaterThan(Number(scale[i - 1]!.fullPayMonths));
+    }
+    expect(scale.filter((s) => s.disputed).map((s) => s.serviceMonthsFrom)).toEqual([48]);
   });
 
   it('converts LBP amounts with the rate the company typed, and leaves them for an LBP company', () => {
@@ -127,6 +136,7 @@ describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', 
       .toEqual({ 'L-1': Number(LEBANON_ANNUAL_LEAVE.days), 'L-2': null, 'L-3': 21 });
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.annualLeave).toMatchObject({ days: '15', minimumServiceMonths: 12 });
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.notice).toEqual(LEBANON_NOTICE);
+    expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.sickLeave).toEqual(LEBANON_SICK_LEAVE);
   });
 
   it('sets the minimum wage once, converted at the LBP rate the company types, for those who set payroll accounts', async () => {

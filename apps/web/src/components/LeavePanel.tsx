@@ -12,7 +12,7 @@ import {
 import type { Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { leavePrintHref } from '../lib/leave-print';
-import { LebanonLeavePanel } from './LebanonPackPanel';
+import { LebanonLeavePanel, LebanonSickLeaveNote } from './LebanonPackPanel';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -154,6 +154,12 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
           {form.f.leaveType === 'ANNUAL' && (() => {
             const b = byEmployee.get(form.f.employeeId);
             return b && b.annualLeft !== null ? <p className="muted full-line">{t('leave.leftNow', { days: dayCount(b.annualLeft) })}</p> : null;
+          })()}
+          {form.f.leaveType === 'SICK' && (() => {
+            const e = active.find((x) => x.id === form.f.employeeId);
+            const b = byEmployee.get(form.f.employeeId);
+            return e ? <LebanonSickLeaveNote token={token} entityId={entityId} startDate={e.contract_start_date} onDate={form.f.startDate}
+              sickTaken={b ? dayCount(b.sick) : null} /> : null;
           })()}
           <div className="field full-line"><label htmlFor="leave-note">{t('leave.note')}</label>
             <input id="leave-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadPayrollSettings, savePayrollSettings, typedMinimumWage } from './payroll';
-import { fullYears, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonMinimumWage, loadLebanonPayrollItems, noticeFor } from './rule-pack';
+import { fullMonths, fullYears, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonMinimumWage, loadLebanonPayrollItems, noticeFor, sickLeaveFor } from './rule-pack';
 
 describe('Lebanon pack', () => {
   it('takes only a typed LBP rate above zero', () => {
@@ -79,5 +79,27 @@ describe('the Lebanese notice period', () => {
     expect(noticeFor('2015-01-01', '2026-12-31', rule)).toEqual({ years: 11, months: 3 });
     expect(noticeFor('2014-01-01', '2026-01-01', rule)).toEqual({ years: 12, months: 4 });
     expect(noticeFor('', '2026-01-01', rule)).toBeNull();
+  });
+});
+
+describe('the Lebanese sick leave', () => {
+  const rule = { reference: 'Art. 40', scale: [
+    { serviceMonthsFrom: 3, fullPayMonths: '0.5', halfPayMonths: '0.5', disputed: false },
+    { serviceMonthsFrom: 24, fullPayMonths: '1', halfPayMonths: '1', disputed: false },
+    { serviceMonthsFrom: 48, fullPayMonths: '1.5', halfPayMonths: '1.5', disputed: true },
+  ] };
+
+  it('counts full months of service', () => {
+    expect(fullMonths('2026-01-31', '2026-04-30')).toBe(2);
+    expect(fullMonths('2026-01-15', '2026-04-15')).toBe(3);
+    expect(fullMonths('2026-05-01', '2026-01-01')).toBe(0);
+    expect(fullMonths('2026-01-01', '')).toBeNull();
+  });
+
+  it('takes the step for the months served, none before the first', () => {
+    expect(sickLeaveFor('2026-01-15', '2026-04-14', rule)).toEqual({ months: 2, step: null });
+    expect(sickLeaveFor('2026-01-15', '2026-04-15', rule)?.step?.fullPayMonths).toBe('0.5');
+    expect(sickLeaveFor('2022-01-01', '2026-01-01', rule)?.step).toMatchObject({ fullPayMonths: '1.5', disputed: true });
+    expect(sickLeaveFor('2024-01-01', '2025-12-31', rule)?.step?.fullPayMonths).toBe('0.5');
   });
 });
