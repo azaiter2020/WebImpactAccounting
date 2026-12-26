@@ -55,6 +55,8 @@ export type PayDetail = {
   amount: string;
   /** The amount was typed on the run, not worked out. */
   overridden: boolean;
+  /** A table's tax-free allowance, taken off before the brackets (older lines leave it out). */
+  allowance?: string | null;
 };
 
 export type PayResult = { gross: string; deductions: string; contributions: string; net: string; details: PayDetail[] };
@@ -140,7 +142,7 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
   }];
   const ordered = [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
   const rateOf = (e: EmployeeElement) => (e.ownRate !== null && e.ownRate !== undefined ? e.ownRate : e.rate);
-  const add = (e: EmployeeElement, amount: MoneyInput, base: MoneyInput | null, rate: MoneyInput | null) => {
+  const add = (e: EmployeeElement, amount: MoneyInput, base: MoneyInput | null, rate: MoneyInput | null, allowance: MoneyInput | null = null) => {
     const override = overrides[e.id];
     details.push({
       elementId: e.id, code: e.code, name: e.name, nameAr: e.nameAr, kind: e.kind, calculation: e.calculation,
@@ -148,6 +150,7 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
       rate: override === undefined && rate !== null ? text(rate) : null,
       amount: text(override === undefined ? amount : round(override)),
       overridden: override !== undefined,
+      ...(allowance !== null ? { allowance: override === undefined ? text(round(allowance)) : null } : {}),
     });
   };
   const fixedOrPercent = (e: EmployeeElement, basicBase: MoneyInput, grossBase: MoneyInput) => {
@@ -171,7 +174,7 @@ export function calculatePay(basic: MoneyInput, items: EmployeeElement[], overri
     // The item's amount is its tax-free allowance for the period; an employee's own replaces it.
     const allowance = e.ownAmount !== null && e.ownAmount !== undefined ? e.ownAmount : e.amount;
     const base = Money.max(Money.sub(taxable, Money.orZero(allowance ?? 0)), 0);
-    add(e, roundUp(bracketAmount(base, e.brackets), e.roundUpTo ?? null), base, null);
+    add(e, roundUp(bracketAmount(base, e.brackets), e.roundUpTo ?? null), base, null, Money.orZero(allowance ?? 0));
   }
 
   if (details.some((d) => Money.isNegative(d.amount))) return { code: 'payroll_amount_negative', problem: 'Payroll amounts cannot be negative' };

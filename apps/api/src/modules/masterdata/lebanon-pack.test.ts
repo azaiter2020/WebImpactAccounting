@@ -13,6 +13,14 @@ describe('the Lebanon pack', () => {
     }
   });
 
+  it('keeps payroll item names short, as payslips print them, with set-up notes apart', () => {
+    for (const item of LEBANON_PAYROLL_ITEMS) {
+      expect(item.name.length, item.code).toBeLessThanOrEqual(50);
+      expect(item.name, item.code).not.toMatch(/[()]/);
+    }
+    expect(LEBANON_PAYROLL_ITEMS.find((i) => i.code === 'LB-SALARY-TAX')).toMatchObject({ name: 'Salary tax', note: expect.stringContaining('37.5M') });
+  });
+
   it('converts LBP amounts with the rate the company typed, and leaves them for an LBP company', () => {
     expect(fromLbp('120000000', null)).toBe('120000000');
     expect(fromLbp('120000000', '89500')).toBe('1340.7800');

@@ -47,7 +47,11 @@ export default function PayslipPage() {
   const how = (i: PayDetail) => {
     if (i.overridden) return t('slip.typed');
     if (i.calculation === 'PERCENT_OF_BASIC' || i.calculation === 'PERCENT_OF_GROSS') return t('slip.rateOf', { rate: String(Number(i.rate)), base: formatAmount(i.base ?? '0') });
-    if (i.calculation === 'BRACKETS') return t('slip.table', { base: formatAmount(i.base ?? '0') });
+    if (i.calculation === 'BRACKETS') {
+      return i.allowance && Number(i.allowance) > 0
+        ? t('slip.tableAllowance', { base: formatAmount(i.base ?? '0'), allowance: formatAmount(i.allowance) })
+        : t('slip.table', { base: formatAmount(i.base ?? '0') });
+    }
     return '';
   };
   const section = (title: string, items: PayDetail[], total: string) => (

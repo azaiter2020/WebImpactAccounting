@@ -38,7 +38,10 @@ export const LEBANON_TAX_CODES: PackTaxCode[] = [
 ];
 
 export type PackPayrollItem = {
+  /** Short: printed on payslips. */
   code: string; name: string; nameAr: string; kind: ElementKind; calculation: ElementCalculation;
+  /** How to set it up for each employee, shown where the pack is loaded (none: nothing to do). */
+  note?: string; noteAr?: string;
   /** LBP. A tax table's amount is its monthly tax-free allowance. */
   amount: string; rate: string;
   /** LBP. */
@@ -55,7 +58,8 @@ export type PackPayrollItem = {
 
 export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
   {
-    code: 'LB-TRANSPORT', name: 'Transport allowance (450,000 LBP a working day: set each employee\'s monthly amount)', nameAr: 'بدل النقل (450,000 ل.ل. عن كل يوم عمل: حدد المبلغ الشهري لكل موظف)',
+    code: 'LB-TRANSPORT', name: 'Transport allowance', nameAr: 'بدل النقل',
+    note: 'Give each employee their monthly amount: 450,000 LBP a working day.', noteAr: 'أعطِ كل موظف مبلغه الشهري: 450,000 ل.ل. عن كل يوم عمل.',
     kind: 'EARNING', calculation: 'FIXED', amount: '0', rate: '0', ceiling: null, brackets: [], roundUpTo: null,
     taxable: false, inGrossBase: false, appliesToAll: false, sortOrder: 10,
     reference: 'Decree 12966 (from 15 Feb 2024); exempt from salary tax; left out of the NSSF base at the owner\'s decision (2026-12-26), no source found',
@@ -66,7 +70,9 @@ export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
     taxable: true, inGrossBase: true, appliesToAll: true, sortOrder: 20, reference: NSSF_805,
   },
   {
-    code: 'LB-SALARY-TAX', name: 'Salary tax (monthly brackets; allowance: employee 37.5M, set family deductions per employee)', nameAr: 'ضريبة الرواتب (شطور شهرية؛ التنزيل: 37.5 مليون للأجير، وتُحدَّد التنزيلات العائلية لكل موظف)',
+    code: 'LB-SALARY-TAX', name: 'Salary tax', nameAr: 'ضريبة الرواتب',
+    note: 'Monthly brackets after a tax-free allowance of 37.5M for the employee. Give each employee with family their own allowance: add 18.75M for a non-working spouse and 3.75M a child (at most 5), 75M in all at most.',
+    noteAr: 'شطور شهرية بعد تنزيل معفى قدره 37.5 مليون للأجير. أعطِ كل موظف له عائلة تنزيله الخاص: أضف 18.75 مليون للزوج/الزوجة غير العامل و3.75 مليون عن كل ولد (5 كحد أقصى)، و75 مليون كحد أقصى للمجموع.',
     kind: 'DEDUCTION', calculation: 'BRACKETS', amount: '37500000', rate: '0', ceiling: null,
     brackets: [
       { upTo: '30000000', rate: '2' }, { upTo: '75000000', rate: '4' }, { upTo: '150000000', rate: '7' }, { upTo: '300000000', rate: '11' },

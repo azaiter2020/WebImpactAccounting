@@ -358,6 +358,8 @@ export type PayDetail = {
   elementId: string | null; code: string; name: string; nameAr: string | null;
   kind: 'BASIC' | ElementKind; calculation: ElementCalculation | 'BASIC';
   base: string | null; rate: string | null; amount: string; overridden: boolean;
+  /** A table's tax-free allowance, taken off before the brackets. */
+  allowance?: string | null;
 };
 export type RunLine = {
   employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null;

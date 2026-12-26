@@ -92,7 +92,10 @@ describe('payroll calculation', () => {
     // 30M x 2% + 13,762,345 x 4% = 600,000 + 550,493.80 = 1,150,493.80, rounded up to 1,160,000.
     const pay = calculatePay('100012345', [{ ...lebaneseTax, ownAmount: '56250000' }, lebaneseTransport]) as PayResult;
     expect(pay).toMatchObject({ gross: '109912345.0000', deductions: '1160000.0000', net: '108752345.0000' });
-    expect(pay.details.find((d) => d.code === 'INCOME-TAX')).toMatchObject({ base: '43762345.0000', amount: '1160000.0000' });
+    expect(pay.details.find((d) => d.code === 'INCOME-TAX')).toMatchObject({ base: '43762345.0000', amount: '1160000.0000', allowance: '56250000.0000' });
+    // A typed tax amount was not worked out from an allowance.
+    const typed = calculatePay('100012345', [{ ...lebaneseTax, ownAmount: '56250000' }], { 'income-tax': '5' }) as PayResult;
+    expect(typed.details.find((d) => d.code === 'INCOME-TAX')).toMatchObject({ overridden: true, allowance: null });
     // Single, on the item's own allowance: 50M - 37.5M = 12.5M at 2% = 250,000.
     expect((calculatePay('50000000', [lebaneseTax]) as PayResult).deductions).toBe('250000.0000');
     // Left out of the base percentages of gross apply to: NSSF 3% of 100,012,345, not of 109,912,345.

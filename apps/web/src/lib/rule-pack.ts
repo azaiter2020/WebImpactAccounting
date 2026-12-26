@@ -7,7 +7,7 @@ import { readApiError } from './api-error';
 type Fetch = typeof fetch;
 
 export type PackTaxCode = { code: string; nameEn: string; nameAr: string; rate: number; type: string; reference: string; present: boolean };
-export type PackPayrollItem = { code: string; name: string; nameAr: string; kind: string; reference: string; present: boolean };
+export type PackPayrollItem = { code: string; name: string; nameAr: string; kind: string; reference: string; present: boolean; note?: string; noteAr?: string };
 export type LebanonPack = {
   version: string; document: string; reviewed: boolean; companyCurrency: string; packCurrency: string;
   taxCodes: PackTaxCode[]; payrollItems: PackPayrollItem[];

@@ -50,8 +50,8 @@ export function LebanonPackPanel({ token, entityId, part, onLoaded }: Props) {
   }
 
   const rows = pack ? (part === 'taxCodes'
-    ? pack.taxCodes.map((c) => ({ code: c.code, name: locale === 'ar' ? c.nameAr : c.nameEn, reference: c.reference, present: c.present }))
-    : pack.payrollItems.map((i) => ({ code: i.code, name: locale === 'ar' ? i.nameAr : i.name, reference: i.reference, present: i.present }))) : [];
+    ? pack.taxCodes.map((c) => ({ code: c.code, name: locale === 'ar' ? c.nameAr : c.nameEn, note: undefined as string | undefined, reference: c.reference, present: c.present }))
+    : pack.payrollItems.map((i) => ({ code: i.code, name: locale === 'ar' ? i.nameAr : i.name, note: locale === 'ar' ? i.noteAr : i.note, reference: i.reference, present: i.present }))) : [];
 
   return (
     <details className="panel no-print" onToggle={(e) => { if (e.currentTarget.open) void open(); }}>
@@ -69,7 +69,7 @@ export function LebanonPackPanel({ token, entityId, part, onLoaded }: Props) {
                 {rows.map((r) => (
                   <tr key={r.code}>
                     <td><span className="account-code">{r.code}</span></td>
-                    <td>{r.name}</td>
+                    <td>{r.name}{r.note && <span className="note" style={{ display: 'block' }}>{r.note}</span>}</td>
                     <td className="muted">{r.reference}</td>
                     <td>{r.present ? <span className="tag">{t('lp.present')}</span> : t('lp.toAdd')}</td>
                   </tr>
