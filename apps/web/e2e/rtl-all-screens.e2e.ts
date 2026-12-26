@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { SECTIONS } from '../src/lib/navigation';
 import { accessibilityProblems } from './a11y';
 import { openApp } from './support';
+import { unpublished } from './contract';
 
 /**
  * Right-to-left layout of every screen in the menu (T-019). The screenshots in
@@ -11,6 +12,7 @@ import { openApp } from './support';
  * Calls without a fixture get a 404, so most screens show their error or empty
  * state here; the layout must hold in those states too. The automated accessibility
  * check (a11y.ts, T-021) runs on each as well; a11y.e2e.ts covers screens with data.
+ * Every call a screen makes must be a method and path the API publishes (contract.ts).
  * Platform screens are left out: they need the platform operator, not a tenant user.
  */
 const screens = SECTIONS.flatMap((section) => section.links).filter((link) => !link.platform);
@@ -20,7 +22,7 @@ test.describe('every screen in Arabic', () => {
     test(`${link.href}`, async ({ page }) => {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await openApp(page, link.href, { locale: 'ar' });
+      const app = await openApp(page, link.href, { locale: 'ar' });
       const heading = page.locator('main.main h1').first();
       await expect(heading).toBeVisible();
       await page.waitForLoadState('networkidle');
@@ -41,6 +43,14 @@ test.describe('every screen in Arabic', () => {
       expect(layout).toEqual({ direction: 'rtl', menuOnRight: true, headingStartsRight: true, sideways: 0 });
       expect(errors, 'errors thrown in the page').toEqual([]);
       expect(await accessibilityProblems(page)).toEqual([]);
+      app.expectAllPublished();
     });
   }
+});
+
+test('the contract check finds a wrong path and a wrong method', () => {
+  expect(unpublished('GET', '/api/v1/entities/e1/journals')).toBeNull();
+  expect(unpublished('GET', '/api/v1/audit/')).toBeNull();
+  expect(unpublished('GET', '/api/v1/entities/e1/journalz')).toMatch(/no such route/);
+  expect(unpublished('DELETE', '/api/v1/entities/e1/journals')).toMatch(/the route takes GET, POST/);
 });

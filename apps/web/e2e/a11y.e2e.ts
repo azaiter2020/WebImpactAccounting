@@ -22,9 +22,10 @@ for (const locale of ['en', 'ar'] as const) {
   test.describe(`accessibility, ${locale}`, () => {
     for (const screen of screens) {
       test(screen.path, async ({ page }) => {
-        await openApp(page, screen.path, { locale });
+        const app = await openApp(page, screen.path, { locale });
         await expect(page.locator(screen.ready).first()).toBeVisible();
         expect(await accessibilityProblems(page)).toEqual([]);
+        app.expectAllPublished();
       });
     }
 

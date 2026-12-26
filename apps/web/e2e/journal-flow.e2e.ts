@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { unpublished } from './contract';
 
 /**
  * End to end through the screens (T-018): sign in, write a journal, send it for
@@ -250,4 +251,6 @@ test('sign in, write a journal, have it approved and posted, and see it in the t
   await expect(rent).toContainText('45,000,000');
   await expect(page.locator('table tbody tr', { hasText: '512' }).first()).toContainText('45,000,000');
   expect(api.unanswered, 'API calls the fake did not answer').toEqual([]);
+  // Every call the screens made, sign-in and workflow steps included, is a method and path the API publishes.
+  expect(api.requests.map((r) => unpublished(r.method, r.path)).filter(Boolean), 'API calls the API does not publish').toEqual([]);
 });

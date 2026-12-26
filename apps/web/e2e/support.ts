@@ -2,13 +2,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 import { expect, type Page } from '@playwright/test';
+import { unpublished } from './contract';
 
 /**
  * A signed-in browser with a fixed clock and an API answered from e2e/fixtures
  * (anonymised answers of the dev API: the draft Lebanese chart, a fiscal year,
  * thirteen journals). Calls without a fixture get a 404 and are listed in
  * `unanswered`, so a screen that starts calling something new fails the test
- * instead of drawing an error that would end up in the baseline.
+ * instead of drawing an error that would end up in the baseline. Every call is also
+ * checked against the API's published contract (method and path), answered or not.
  */
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, 'fixtures', `${name}.json`), 'utf8'));
 
@@ -55,6 +57,7 @@ function answer(method: string, path: string, query: { get(name: string): string
 
 export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean } = {}) {
   const unanswered: string[] = [];
+  const notPublished: string[] = [];
   await page.clock.setFixedTime(NOW);
   await page.context().addCookies([{ name: 'impact.locale', value: options.locale ?? 'en', url: BASE_URL }]);
   await page.addInitScript(({ session, collapsed }) => {
@@ -64,6 +67,8 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
   await page.route('**/api/v1/**', (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    const problem = unpublished(request.method(), url.pathname);
+    if (problem) notPublished.push(problem);
     const found = answer(request.method(), url.pathname, url.searchParams);
     if (!found) {
       unanswered.push(`${request.method()} ${url.pathname}${url.search}`);
@@ -74,7 +79,12 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
   await page.goto(path);
   await expect(page.locator('html')).toHaveAttribute('dir', options.locale === 'ar' ? 'rtl' : 'ltr');
   return {
-    /** Fails if a screen called the API for something the fixtures do not hold. */
-    expectAllAnswered: () => expect(unanswered, 'API calls without a fixture').toEqual([]),
+    /** Fails if a screen called the API for something the fixtures do not hold, or that the API does not publish. */
+    expectAllAnswered: () => {
+      expect(unanswered, 'API calls without a fixture').toEqual([]);
+      expect(notPublished, 'API calls the API does not publish').toEqual([]);
+    },
+    /** Fails if a screen called a method or path the API does not publish. */
+    expectAllPublished: () => expect(notPublished, 'API calls the API does not publish').toEqual([]),
   };
 }
