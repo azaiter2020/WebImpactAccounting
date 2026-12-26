@@ -98,6 +98,31 @@ describe.skipIf(!integrationEnabled)('signed-in devices', () => {
     expect((await periods(laptop.accessToken)).status).toBe(200);
   });
 
+  it('tells the person when their account is signed in from a kind of device it had not used', async () => {
+    const user = await data.user('sessions-newdevice', { tenant: T, role: 'finance_director' });
+    const EDGE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 Edg/120.0';
+    const EDGE_NEWER = EDGE.replace(/120\.0/g, '131.0');
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    const signIn = async (agent: string) => (await app.inject({ method: 'POST', url: '/api/v1/login', headers: { 'user-agent': agent }, payload: { email: user.email, password: PASSWORD } })).statusCode;
+    const told = async () => (await data.owner.query(
+      `SELECT to_address, subject, body_text FROM email_message WHERE user_id = $1 AND kind = 'new_sign_in' ORDER BY created_at`, [user.id])).rows;
+    // The first sign-in ever, the same kind of device again, and a newer version of it: nothing to tell.
+    expect(await signIn(EDGE)).toBe(200);
+    expect(await signIn(EDGE)).toBe(200);
+    expect(await signIn(EDGE_NEWER)).toBe(200);
+    expect(await told()).toEqual([]);
+    // A phone it had not used: one email to the person, saying what, and what to do if it was not them.
+    expect(await signIn(IPHONE)).toBe(200);
+    const [mail, ...more] = await told();
+    expect(more).toEqual([]);
+    expect(mail).toMatchObject({ to_address: user.email, subject: 'New sign-in to your account' });
+    expect(mail.body_text).toContain('from Safari on iOS');
+    expect(mail.body_text).toContain('/account/password');
+    // Known from then on.
+    expect(await signIn(IPHONE)).toBe(200);
+    expect(await told()).toHaveLength(1);
+  });
+
   it('signs out every device when the password is changed or reset by an administrator', async () => {
     const user = await data.user('sessions-password', { tenant: T, role: 'finance_director' });
     const laptop = await login(app, user.email);

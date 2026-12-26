@@ -29,7 +29,7 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 | AUTH-08 | MFA: WebAuthn/FIDO2 | `identity/webauthn.ts` | `webauthn.test.ts` | Tests | 🟢 Built, tested |
 | AUTH-09 | Recovery codes (10 single-use) | Generated at MFA setup (`identity/routes.ts`) | `identity.test.ts` (single-use recovery codes) | Tests | 🟢 Built, tested |
 | AUTH-10 | Session management | Sessions in the database (`user_session`, `identity/sessions.ts`), not Redis: list, end one, end all others, end all on password change | `sessions.test.ts`, `session-access.test.ts` | Tests | 🟢 Built, tested |
-| AUTH-11 | Device fingerprinting | Each session records user agent and IP, shown on the signed-in devices list | `sessions.test.ts` | Tests | 🟠 Partly: no anomaly alert |
+| AUTH-11 | Device fingerprinting | Each session records user agent and IP, shown on the signed-in devices list; a sign-in from a kind of device (browser and system) the account had not used emails the person what, when and from which address, and what to do if it was not them (`identity/sessions.ts` deviceFamily, `identity/routes.ts`) | `sessions.test.ts` | Tests | 🟢 Built, tested (alert by email; nothing is refused) |
 | AUTH-12 | Platform operator separation | Operators hold only `platform.*` permissions; 403 on tenant data | See T-031 in the task register | Tests | 🟢 Built, tested |
 | AUTH-13 | Break-glass procedure | — | — | — | 🔴 Not built (T-031, awaiting a decision) |
 | AUTH-14 | Audit all auth events | `auth.login`, `auth.refresh`, `auth.logout`, `auth.mfa_change` events (`identity/routes.ts`) | Audit tests | Tests | 🟢 Built, tested |
@@ -185,7 +185,7 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 
 | Verification | Date | Verifier | Result | Evidence |
 |--------------|------|----------|--------|----------|
-| Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built (AUTH-02 gained a local guessable-password check the same day) | Section 2 table |
+| Authentication requirements (section 2) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 10 built and tested, 2 partly built, 2 not built at first; the same day AUTH-02 gained a local guessable-password check and AUTH-11 a new-device email (now 11 built, 1 partly, 2 not built) | Section 2 table |
 
 ---
 

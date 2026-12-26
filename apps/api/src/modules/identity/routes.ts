@@ -23,9 +23,10 @@ import type { PoolClient, QueryResult } from 'pg';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { finishRegistration, loginOptions, registrationOptions, verifyLogin, webauthnMethods } from './webauthn.js';
 import { passwordResetLinkRoutes, sendInvitation } from './password-reset-link.js';
+import { appUrl } from '../../services/email.js';
 import { GUESSABLE_MESSAGE, guessablePassword } from '../../utils/password-strength.js';
 import { emailConfirmationPublicRoutes, emailConfirmationRoutes } from './email-confirmation.js';
-import { checkRefreshToken, deviceOf, endSessions, rotateSession, sessionRoutes, sessionTokenHash, startSession } from './sessions.js';
+import { checkRefreshToken, deviceFamily, deviceOf, endSessions, rotateSession, sessionRoutes, sessionTokenHash, startSession } from './sessions.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -245,9 +246,34 @@ async function issueTokens(
     });
     if (!rotated) return null;
   } else {
-    await startSession(pg, { id: sessionId, userId: user.id, tenantId: claims.tenantId, mfaVerified, tokenHash, ttlSeconds, ...session.start });
+    const started = await startSession(pg, { id: sessionId, userId: user.id, tenantId: claims.tenantId, mfaVerified, tokenHash, ttlSeconds, ...session.start });
+    if (started.newDevice) await tellOfNewDevice(pg, user, claims.tenantId, session.start);
   }
   return { accessToken, refreshToken };
+}
+
+/** The email kind telling someone their account was signed in from a new kind of device. */
+export const NEW_SIGN_IN_EMAIL = 'new_sign_in';
+
+/**
+ * Tells the person their account was just signed in from a kind of device it had not
+ * used before (security verification AUTH-11): when, what, from which address, and what
+ * to do if it was not them. Sent through the email outbox; nothing is refused.
+ */
+async function tellOfNewDevice(pg: SystemDb, user: { id: string; email: string }, tenantId: string, device: Device): Promise<void> {
+  const when = new Date().toISOString().replace('T', ' ').slice(0, 16);
+  const app = appUrl();
+  const body = [
+    `Your account ${user.email} was signed in on ${when} (UTC) from ${deviceFamily(device.userAgent)}${device.ip ? `, address ${device.ip}` : ''}.`,
+    'It is a kind of device this account had not signed in from before.',
+    '',
+    'If this was you, there is nothing to do.',
+    `If it was not, change your password now (${app}/account/password) and sign out the other devices (${app}/account/security).`,
+  ].join('\n');
+  await pg.query(
+    `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, $3, $4, $5, $6)`,
+    [tenantId, user.id, NEW_SIGN_IN_EMAIL, user.email, 'New sign-in to your account', body]
+  );
 }
 
 /**
