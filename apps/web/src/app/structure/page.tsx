@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { localToday } from '../../lib/periods';
+import { useToday } from '../../lib/use-today';
 import { Archive, ArchiveRestore, Pencil, Plus, Printer, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
@@ -25,6 +25,7 @@ export default function StructurePage() {
   const { token, entityId, access } = useSession();
   const { locale, t } = useLocale();
   const [kind, setKind] = useState<StructureKind>('branches');
+  const today = useToday();
   const [lists, setLists] = useState<Lists>({ branches: null, departments: null, cost_centers: null, profit_centers: null });
   const [editor, setEditor] = useState<Editor | null>(null);
   const [busy, setBusy] = useState(false);
@@ -172,7 +173,7 @@ export default function StructurePage() {
 
         <section className="panel">
           <div className="toolbar">
-            <h2 className="print-only">{t(`str.kind.${kind}`)} · {t('lst.printAsOf', { date: localToday(new Date()) })}</h2>
+            <h2 className="print-only">{t(`str.kind.${kind}`)}{today && ` · ${t('lst.printAsOf', { date: today })}`}</h2>
             <div className="tabs no-print" role="tablist" aria-label={t('page.structure')}>
               {STRUCTURE_KINDS.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? 'tab active' : 'tab'} onClick={() => switchKind(k)}>

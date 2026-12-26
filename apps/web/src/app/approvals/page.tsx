@@ -17,7 +17,7 @@ import {
   approvesOtherWork, batchSummary, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, waitingReference, type BatchAction, type BatchResult, type WaitingItem,
 } from '../../lib/approvals';
 import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
-import { localToday } from '../../lib/periods';
+import { useToday } from '../../lib/use-today';
 
 type Tab = 'approve' | 'post' | 'mine';
 
@@ -44,6 +44,7 @@ export default function ApprovalsPage() {
   const [submitted, setSubmitted] = useState<JournalSummary[] | null>(null);
   const [approved, setApproved] = useState<JournalSummary[] | null>(null);
   const [tab, setTab] = useState<Tab>('approve');
+  const today = useToday();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
@@ -153,7 +154,7 @@ export default function ApprovalsPage() {
 
         <section className="panel">
           <div className="toolbar">
-            <h2 className="print-only">{tabs.find(([key]) => key === tab)?.[1]} · {t('lst.printAsOf', { date: localToday(new Date()) })}</h2>
+            <h2 className="print-only">{tabs.find(([key]) => key === tab)?.[1]}{today && ` · ${t('lst.printAsOf', { date: today })}`}</h2>
             <div className="tabs no-print" role="tablist" aria-label={t('approvals.queue')}>
               {tabs.filter(([, , , allowed]) => allowed).map(([key, label, count]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'tab active' : 'tab'} onClick={() => switchTab(key)}>

@@ -195,7 +195,8 @@ async function signIn(page: Page, email: string) {
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill('correct horse battery staple');
   await page.locator('form button[type="submit"]').click();
-  await expect(page.locator('main.main h1')).toBeVisible();
+  // With one entity the app picks it and opens the overview; a busy dev server can take a few seconds to serve it.
+  await expect(page.locator('main.main h1')).toBeVisible({ timeout: 20_000 });
 }
 
 test('sign in, write a journal, have it approved and posted, and see it in the trial balance', async ({ page }) => {

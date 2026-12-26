@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test';
+import { SECTIONS } from '../src/lib/navigation';
+import { openApp } from './support';
+
+/**
+ * Right-to-left layout of every screen in the menu (T-019). The screenshots in
+ * rtl.e2e.ts cover a few screens in detail; this walks all of them in Arabic and
+ * checks what must hold on any screen: the page reads right to left, the menu is
+ * on the right, the screen has its heading, and nothing pushes the page sideways.
+ * Calls without a fixture get a 404, so most screens show their error or empty
+ * state here; the layout must hold in those states too.
+ * Platform screens are left out: they need the platform operator, not a tenant user.
+ */
+const screens = SECTIONS.flatMap((section) => section.links).filter((link) => !link.platform);
+
+test.describe('every screen in Arabic', () => {
+  for (const link of screens) {
+    test(`${link.href}`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await openApp(page, link.href, { locale: 'ar' });
+      const heading = page.locator('main.main h1').first();
+      await expect(heading).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      const layout = await page.evaluate(() => {
+        const doc = globalThis.document;
+        const menu = doc.querySelector('aside.sidebar')!.getBoundingClientRect();
+        const main = doc.querySelector('main.main')!;
+        const box = main.getBoundingClientRect();
+        const h1 = main.querySelector('h1')!.getBoundingClientRect();
+        return {
+          direction: globalThis.getComputedStyle(main).direction,
+          menuOnRight: menu.left >= box.right - 1,
+          headingStartsRight: box.right - h1.right < box.width / 3,
+          sideways: doc.scrollingElement!.scrollWidth - doc.scrollingElement!.clientWidth,
+        };
+      });
+      expect(layout).toEqual({ direction: 'rtl', menuOnRight: true, headingStartsRight: true, sideways: 0 });
+      expect(errors, 'errors thrown in the page').toEqual([]);
+    });
+  }
+});
