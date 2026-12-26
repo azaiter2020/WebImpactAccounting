@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
+import { jsonSchemaTransform } from 'fastify-type-provider-zod';
 import { getEnv } from '../config/index.js';
 
 async function swaggerPlugin(fastify: FastifyInstance) {
@@ -12,6 +13,8 @@ async function swaggerPlugin(fastify: FastifyInstance) {
   }
 
   await fastify.register(fastifySwagger, {
+    // Routes declare zod schemas: turn them into JSON Schema, or the description lists zod's own objects.
+    transform: jsonSchemaTransform,
     openapi: {
       info: {
         title: 'Impact ERP API',
