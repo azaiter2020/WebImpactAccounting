@@ -25,9 +25,13 @@ export function refusalOf(outcome: object): Refusal {
   return { error: o.error ?? '', ...(o.code ? { code: o.code } : {}), ...(o.details ? { details: o.details } : {}) };
 }
 
-/** Response schema for a refusal (a plain `{ error }` still fits). */
+/**
+ * Response schema for a refusal (a plain `{ error }` still fits). Loose: the serializer
+ * would otherwise drop what a refusal carries beyond these (a validation reply's `issues`,
+ * `currentVersion`, `missingRate`...; see Refusal).
+ */
 export const RefusalSchema = z.object({
   error: z.string(),
   code: z.string().optional(),
   details: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-});
+}).loose();

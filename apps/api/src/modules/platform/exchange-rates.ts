@@ -98,7 +98,8 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       body: LoadSchema,
       response: {
         201: z.object({ created: z.number().int(), unchanged: z.number().int(), rates: z.array(SharedRate) }),
-        400: RefusalSchema.extend({ problems: z.array(Problem) }),
+        // A request that fails the body schema gets the validation reply, with no problems.
+        400: RefusalSchema.extend({ problems: z.array(Problem).optional() }),
         409: RefusalSchema.extend({ problems: z.array(Problem) }),
       },
       tags: ['Platform'],

@@ -12444,10 +12444,7 @@
     "unchanged"
    ],
    "400": [
-    "error",
-    "problems",
-    "problems[].error",
-    "problems[].index"
+    "error"
    ],
    "409": [
     "error",

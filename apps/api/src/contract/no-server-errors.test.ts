@@ -14,13 +14,15 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
   let data: TestData;
   let T: TestTenant;
   let token: string;
+  let admin: string;
   let paths: string[];
 
   beforeAll(async () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('probe');
-    token = (await login(app, (await data.user('probe-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    admin = (await data.user('probe-admin', { tenant: T, role: 'tenant_admin' })).email;
+    token = (await login(app, admin)).accessToken;
     await app.ready();
     const spec = app.swagger() as { paths: Record<string, Record<string, unknown>> };
     paths = Object.entries(spec.paths).filter(([, ops]) => 'get' in ops).map(([path]) => path);
@@ -71,6 +73,38 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
     }
     expect(failures).toEqual([]);
   }, 300_000);
+
+  // Every write that publishes a body, given one with each top-level field set to a value
+  // of the wrong kind or out of range. Ids in the path name nothing (or the test company).
+  // Some calls may succeed and write to the test tenant, which is removed afterwards; a call
+  // that signs the test user out is followed by a fresh sign-in.
+  it('with body values of the wrong kind or out of range', async () => {
+    type Op = { requestBody?: { content?: Record<string, { schema?: { properties?: Record<string, unknown> } }> } };
+    const spec = app.swagger() as { paths: Record<string, Record<string, Op>> };
+    const failures: string[] = [];
+    const values: unknown[] = ['zz-not-valid', -1, 1e20, '2026-02-30', '99999999999999999999.9999', '1e400', 'x'.repeat(5000)];
+    for (const [path, ops] of Object.entries(spec.paths)) {
+      if (/\/(logout|me|sessions|password|mfa|auth)\b/.test(path)) continue;
+      for (const method of ['post', 'put', 'patch'] as const) {
+        const props = ops[method]?.requestBody?.content?.['application/json']?.schema?.properties;
+        if (!props || Object.keys(props).length === 0) continue;
+        const url = path.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'entityId' ? T.entityId : randomUUID()));
+        for (const value of values) {
+          const body = Object.fromEntries(Object.keys(props).map((key) => [key, value]));
+          const send = () => app.inject({
+            method: method.toUpperCase() as 'POST', url, headers: { authorization: `Bearer ${token}` }, payload: body,
+          });
+          let res = await send();
+          if (res.statusCode === 401) {
+            token = (await login(app, admin)).accessToken;
+            res = await send();
+          }
+          if (res.statusCode >= 500) failures.push(`${res.statusCode} ${method.toUpperCase()} ${path} ${JSON.stringify(value).slice(0, 30)} ${res.body.slice(0, 160)}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 600_000);
 
   // Writes too, with an empty body, but only on routes naming a record besides the company:
   // given ids that are not ids, or that name nothing, they find nothing to change.
