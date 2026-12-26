@@ -222,4 +222,13 @@ describe.skipIf(!integrationEnabled)('applying credits later', () => {
     expect(await refused({ invoiceId: small, amount: 5, date: '2026-12-17' })).toMatchObject({ code: 'application_too_early', details: { date: '2026-12-18' } });
     await expectReconciled(['2026-12-31']);
   });
+
+  it('keeps an allocation that booked an exchange difference fixed in the database', async () => {
+    const allocation = (await data.owner.query(
+      `SELECT a.id FROM ar_receipt_allocation a JOIN ar_receipt r ON r.id = a.receipt_id
+       WHERE r.legal_entity_id = $1 AND a.journal_id IS NOT NULL LIMIT 1`, [T.entityId])).rows[0];
+    expect(allocation).toBeDefined();
+    await expect(data.owner.query('UPDATE ar_receipt_allocation SET amount = amount + 1 WHERE id = $1', [allocation.id]))
+      .rejects.toThrow(/^Allocation .+ is posted: it cannot be changed$/);
+  });
 });

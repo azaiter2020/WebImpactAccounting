@@ -647,6 +647,13 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(journal.description).toBe('Inventory receipt SM-002');
   });
 
+  it('keeps a posted landed cost fixed in the database', async () => {
+    const voucher = (await data.owner.query('SELECT id FROM landed_cost WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(voucher).toBeDefined();
+    await expect(data.owner.query('UPDATE landed_cost SET amount = amount + 1 WHERE id = $1', [voucher.id]))
+      .rejects.toThrow(/^Landed cost .+ is posted: it cannot be changed$/);
+  });
+
   it('keeps a posted stock movement fixed in the database', async () => {
     const movement = (await data.owner.query('SELECT id FROM inventory_movement WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
     expect(movement).toBeDefined();
