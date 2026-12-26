@@ -173,7 +173,7 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 | IR-01 | P0 response: 1 hour | PagerDuty + Slack + runbook | Drill: simulated breach | Drill log | 🟡 Planned |
 | IR-02 | P1 response: 4 hours | Slack + runbook | Drill: simulated exploit | Drill log | 🟡 Planned |
 | IR-03 | Breach notification (Law 81/2018) | Template + process | Legal review | Legal sign-off | 🟡 Planned |
-| IR-04 | Forensic readiness | Log retention, correlation IDs | Drill: log analysis | Drill log | 🟡 Planned |
+| IR-04 | Forensic readiness | Log retention, correlation IDs | Drill: log analysis | Drill log | 🟠 Partly: every audit event carries the request id (AUDIT-05) and the audit chain detects tampering (AUDIT-02); log retention awaits the retention decision (AUDIT-07); no drill run |
 
 ---
 
@@ -181,10 +181,10 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 
 | Req ID | Requirement | Implementation | Test | Evidence | Status |
 |--------|-------------|----------------|------|----------|--------|
-| SB-01 | Generates sanitized bundle | `scripts/support-bundle.sh` | Integration: run + verify | Bundle contents | 🟡 Planned |
-| SB-02 | Redacts secrets | Redaction patterns (password, email, card, SSN) | Unit: redaction test | Test coverage | 🟡 Planned |
-| SB-03 | Includes diagnostics | Docker, PG, Redis, app, system, network | Integration: run + verify | Bundle contents | 🟡 Planned |
-| SB-04 | No PII/credentials | Verification scan | Scan: TruffleHog on bundle | Scan log | 🟡 Planned |
+| SB-01 | Generates sanitized bundle | `scripts/support-bundle.mjs` (`npm run support:bundle`; Node only, no shell or extra package), packed with the system's tar | Run against the development installation on 2026-12-26 | 7-file bundle | 🟢 Built, run |
+| SB-02 | Redacts secrets | Every file is redacted before it is written: URL passwords, password/secret/token/key/cookie settings, bearer tokens, JSON web tokens, private keys, e-mail addresses, card numbers (network prefix and Luhn check), IBANs. Settings show names only, except a short list of harmless ones; database URLs lose user and password | `scripts/support-bundle.test.mjs` (CI: Architecture Boundaries job) | Test output | 🟢 Built, tested (no national ID pattern: none is defined for Lebanon yet) |
+| SB-03 | Includes diagnostics | System, package versions and commit, the app's settings, containers and their recent logs, PostgreSQL (version, size, connections, migration log, RLS count; no business rows), the API health answers (which include Redis), chosen log files | Run against the development installation | Bundle contents | 🟠 Partly: no network diagnostics |
+| SB-04 | No PII/credentials | The finished bundle is scanned again with the same detectors; if anything is found it is deleted and the script fails, naming only the file and the kind | `support-bundle.test.mjs` ("names the files that still hold something sensitive"); development run checked against the development passwords and `.env` values: none present | Test output | 🟢 Built, tested (own detectors, not TruffleHog) |
 
 ---
 
@@ -213,6 +213,7 @@ Checked against the code on 2026-12-26, as section 2. ⚪ marks what is set wher
 | Authorization requirements (section 3) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | 8 built and tested, 3 partly built, 2 not built at first; the same day AUTHZ-01 gained the route-guard test (now 9 built, 2 partly, 2 not built) | Section 3 table |
 | Data protection (section 5) and audit log (section 6) compared with the code and its tests | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | Encryption: 5 deployment settings, 2 partly, 2 not built. Audit: 7 built and tested, 1 not built (retention) | Sections 5 and 6 |
 | RLS tests (section 4) and CI security scans (section 7.1) compared with the code and the CI workflow | 2026-12-26 | Claude Code (automated reading, not an independent verifier) | RLS: 6 built and tested, 2 partly, 3 not built (scopes await T-030); a new test checks RLS on every table. Scans: 2 built, 1 partly, 2 not built | Sections 4.3 and 7.1 |
+| Support bundle (section 9) built and run; incident response (section 8) checked | 2026-12-26 | Claude Code (automated reading and a development run, not an independent verifier) | SB-01, SB-02, SB-04 built and tested; SB-03 partly (no network diagnostics). IR-01..03 are processes not yet in place; IR-04 partly | Sections 8 and 9 |
 
 ---
 
