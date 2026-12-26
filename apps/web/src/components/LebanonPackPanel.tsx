@@ -1,10 +1,10 @@
 'use client';
 
 import { Download } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { errorText } from '../lib/api-error';
 import { localToday } from '../lib/periods';
-import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, type LebanonPack } from '../lib/rule-pack';
+import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, noticeFor, type LebanonPack } from '../lib/rule-pack';
 import { useLocale } from './LocaleProvider';
 
 type Props = { token: string | null; entityId: string; part: 'taxCodes' | 'payrollItems'; onLoaded: () => Promise<void> | void };
@@ -167,5 +167,27 @@ export function LebanonLeavePanel({ token, entityId, onLoaded }: Omit<Props, 'pa
         </form>
       )}
     </details>
+  );
+}
+
+/**
+ * The Lebanese notice period for a contract being ended, as guidance: shown only to a company that uses the
+ * Lebanese payroll items, from the rule loaded with the pack (public sources, not reviewed). Nothing is checked.
+ */
+export function LebanonNoticeNote({ token, entityId, startDate, endDate }: { token: string | null; entityId: string; startDate: string; endDate: string }) {
+  const { t } = useLocale();
+  const [pack, setPack] = useState<LebanonPack | null>(null);
+  useEffect(() => {
+    let live = true;
+    getLebanonPack(token, entityId).then((p) => { if (live) setPack(p); }, () => undefined);
+    return () => { live = false; };
+  }, [token, entityId]);
+  if (!pack?.notice || !pack.payrollItems.some((i) => i.present)) return null;
+  const notice = noticeFor(startDate, endDate, pack.notice);
+  if (!notice) return null;
+  return (
+    <p className="note full-line" role="note">
+      {t('lp.notice.text', { years: String(notice.years), months: String(notice.months) })} <span className="muted">({pack.notice.reference}; {t('lp.notReviewed')})</span>
+    </p>
   );
 }

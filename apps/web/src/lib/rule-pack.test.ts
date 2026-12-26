@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadPayrollSettings, savePayrollSettings, typedMinimumWage } from './payroll';
-import { lbpRateProblem, loadLebanonAnnualLeave, loadLebanonMinimumWage, loadLebanonPayrollItems } from './rule-pack';
+import { fullYears, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonMinimumWage, loadLebanonPayrollItems, noticeFor } from './rule-pack';
 
 describe('Lebanon pack', () => {
   it('takes only a typed LBP rate above zero', () => {
@@ -59,5 +59,25 @@ describe('the minimum wage setting', () => {
     expect(await loadPayrollSettings('t', 'e', fetcher)).toEqual({ minimumMonthlyWage: null, source: null });
     await savePayrollSettings('t', 'e', null, fetcher);
     expect(calls).toEqual([['/api/v1/entities/e/payroll-settings', 'GET', null], ['/api/v1/entities/e/payroll-settings', 'PUT', { minimumMonthlyWage: null }]]);
+  });
+});
+
+describe('the Lebanese notice period', () => {
+  const rule = { reference: 'Art. 50', scale: [{ serviceYearsBelow: 3, months: 1 }, { serviceYearsBelow: 6, months: 2 }, { serviceYearsBelow: 12, months: 3 }, { serviceYearsBelow: null, months: 4 }] };
+
+  it('counts full years of service, a day short not counting', () => {
+    expect(fullYears('2020-03-15', '2023-03-15')).toBe(3);
+    expect(fullYears('2020-03-15', '2023-03-14')).toBe(2);
+    expect(fullYears('2020-02-29', '2021-02-28')).toBe(0);
+    expect(fullYears('2026-05-01', '2026-01-01')).toBe(0);
+    expect(fullYears('x', '2026-01-01')).toBeNull();
+  });
+
+  it('takes the step for the years served', () => {
+    expect(noticeFor('2024-01-01', '2026-12-31', rule)).toEqual({ years: 2, months: 1 });
+    expect(noticeFor('2023-01-01', '2026-01-01', rule)).toEqual({ years: 3, months: 2 });
+    expect(noticeFor('2015-01-01', '2026-12-31', rule)).toEqual({ years: 11, months: 3 });
+    expect(noticeFor('2014-01-01', '2026-01-01', rule)).toEqual({ years: 12, months: 4 });
+    expect(noticeFor('', '2026-01-01', rule)).toBeNull();
   });
 });

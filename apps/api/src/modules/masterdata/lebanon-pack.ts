@@ -110,6 +110,21 @@ export const LEBANON_ANNUAL_LEAVE = { days: '15', minimumServiceMonths: 12, refe
  */
 export const LEBANON_MINIMUM_WAGE = { amount: '28000000', effectiveFrom: '2025-08-01', reference: 'Decree 699 (2025), minimum wage' } as const;
 
+/**
+ * Notice of termination for a contract of indefinite term, by full years of service (Labour Code Art. 50):
+ * under 3 years 1 month, 3 to under 6 years 2, 6 to under 12 years 3, 12 or more 4. Shown as guidance
+ * when a contract is ended; nothing is checked or worked out from it.
+ */
+export const LEBANON_NOTICE = {
+  reference: 'Labour Code of 23 Sep 1946, Art. 50',
+  scale: [
+    { serviceYearsBelow: 3, months: 1 },
+    { serviceYearsBelow: 6, months: 2 },
+    { serviceYearsBelow: 12, months: 3 },
+    { serviceYearsBelow: null, months: 4 },
+  ],
+} as const;
+
 /** An LBP amount in the company's currency: as it is for LBP, else divided by the LBP rate the company typed, to the cent. */
 export function fromLbp(amount: string, lbpPerUnit: string | null): string {
   if (lbpPerUnit === null) return amount;

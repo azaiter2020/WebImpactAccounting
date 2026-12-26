@@ -15,7 +15,10 @@ export type LebanonPack = {
   annualLeave?: { days: string; minimumServiceMonths: number; reference: string };
   /** In LBP; present: the company already has a minimum wage. Older APIs leave it out. */
   minimumWage?: { amount: string; effectiveFrom: string; reference: string; present: boolean };
+  /** Notice of termination by full years of service; the last step has no upper bound. Older APIs leave it out. */
+  notice?: NoticeRule;
 };
+export type NoticeRule = { reference: string; scale: Array<{ serviceYearsBelow: number | null; months: number }> };
 /** set false: the company already had a minimum wage, kept as it was. */
 export type MinimumWageLoaded = { set: boolean; minimumMonthlyWage: string | null; source: string | null };
 /** Employee numbers: given the days, already with an entitlement (kept), not yet served the minimum. */
@@ -52,6 +55,24 @@ export const loadLebanonMinimumWage = (token: string | null, entityId: string, l
 /** Gives the labour-law annual leave to active employees with no entitlement who have served the minimum by `asOf`. */
 export const loadLebanonAnnualLeave = (token: string | null, entityId: string, asOf: string, fetcher: Fetch = fetch) =>
   send<LeaveLoaded>(token, `/api/v1/entities/${id(entityId)}/rule-packs/lebanon/annual-leave`, 'POST', { asOf }, 'Unable to set the annual leave', fetcher);
+
+/** Full years from one ISO date to another (0 when the end is not after the start), or null for a date that is not one. */
+export function fullYears(start: string, end: string): number | null {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start);
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(end);
+  if (!a || !b) return null;
+  let years = Number(b[1]) - Number(a[1]);
+  if (b[2]! + b[3]! < a[2]! + a[3]!) years -= 1;
+  return Math.max(years, 0);
+}
+
+/** The notice for a contract that ends on `end` after starting on `start`, from the rule's scale; null when it cannot be told. */
+export function noticeFor(start: string, end: string, rule: NoticeRule): { years: number; months: number } | null {
+  const years = fullYears(start, end);
+  if (years === null) return null;
+  const step = rule.scale.find((s) => s.serviceYearsBelow === null || years < s.serviceYearsBelow);
+  return step ? { years, months: step.months } : null;
+}
 
 /** The rate typed for converting LBP, or a problem: a number above zero, at most 8 decimals. */
 export function lbpRateProblem(typed: string): boolean {

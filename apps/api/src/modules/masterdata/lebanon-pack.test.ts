@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { elementProblem } from '../assets-tax-payroll-projects/payroll-calc.js';
-import { LEBANON_ANNUAL_LEAVE, LEBANON_MINIMUM_WAGE, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
+import { LEBANON_ANNUAL_LEAVE, LEBANON_MINIMUM_WAGE, LEBANON_NOTICE, LEBANON_PAYROLL_ITEMS, LEBANON_TAX_CODES, fromLbp, payrollItemsIn, sourceNote } from './lebanon-pack.js';
 
 describe('the Lebanon pack', () => {
   it('holds items the payroll accepts, each with a source that says it is not reviewed', () => {
@@ -19,6 +19,13 @@ describe('the Lebanon pack', () => {
       expect(item.name, item.code).not.toMatch(/[()]/);
     }
     expect(LEBANON_PAYROLL_ITEMS.find((i) => i.code === 'LB-SALARY-TAX')).toMatchObject({ name: 'Salary tax', note: expect.stringContaining('37.5M') });
+  });
+
+  it('keeps the notice scale rising with service, ending open', () => {
+    const scale = LEBANON_NOTICE.scale;
+    expect(scale.at(-1)!.serviceYearsBelow).toBeNull();
+    for (let i = 1; i < scale.length; i++) expect(scale[i]!.months).toBeGreaterThan(scale[i - 1]!.months);
+    for (let i = 1; i < scale.length - 1; i++) expect(scale[i]!.serviceYearsBelow!).toBeGreaterThan(scale[i - 1]!.serviceYearsBelow!);
   });
 
   it('converts LBP amounts with the rate the company typed, and leaves them for an LBP company', () => {
@@ -119,6 +126,7 @@ describe.skipIf(!integrationEnabled)('loading the Lebanon pack into a company', 
     expect(Object.fromEntries(balances.map((b) => [b.employee.number, b.entitlement === null ? null : Number(b.entitlement)])))
       .toEqual({ 'L-1': Number(LEBANON_ANNUAL_LEAVE.days), 'L-2': null, 'L-3': 21 });
     expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.annualLeave).toMatchObject({ days: '15', minimumServiceMonths: 12 });
+    expect((await call(app, 'GET', path('rule-packs/lebanon'), { token: officer })).body.notice).toEqual(LEBANON_NOTICE);
   });
 
   it('sets the minimum wage once, converted at the LBP rate the company types, for those who set payroll accounts', async () => {

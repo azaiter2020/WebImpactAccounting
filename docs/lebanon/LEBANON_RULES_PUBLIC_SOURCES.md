@@ -116,7 +116,7 @@ Other points:
 | Minimum wage | 28,000,000 a month from 1 Aug 2025 (was 18,000,000); loaded as the company's minimum monthly wage, which payroll runs flag basic pay below (never refuse) | Decree 699 (number from one source) | H amount |
 | Transport allowance | 450,000 a working day from 15 Feb 2024 | Decree 12966 | H |
 | Transport allowance, pending | 5 litres of gasoline a day, 500,000-800,000; approved by Cabinet 1 Oct 2026, publication not confirmed | draft decree | L |
-| Notice | up to 3 years: 1 month; 3-6: 2; 6-12: 3; 12 or more: 4 | Art. 50 | H |
+| Notice | up to 3 years: 1 month; 3-6: 2; 6-12: 3; 12 or more: 4 (read as full years: under 3, 3 to under 6, 6 to under 12); shown as guidance when a contract is ended in a company using the Lebanese payroll items | Art. 50 | H |
 | Probation | at most 3 months | Art. 74 | H |
 | Public holidays | 1 May and 22 Nov are the legal ones; employers follow the yearly public-sector list (fixed dates, both Easters, Eid al-Fitr and al-Adha, Hijri new year, Ashura, the Prophet's birthday); set yearly by memorandum | Decree 15215/2005 | M |
 
