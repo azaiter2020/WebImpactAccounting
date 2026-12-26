@@ -250,4 +250,15 @@ describe.skipIf(!integrationEnabled)('fixed asset impairments', () => {
     expect(schedule.body.totals).toMatchObject({ depreciationDisposals: '200.0000', depreciationClosing: '0.0000', netBookValueClosing: '0.0000' });
     expect((await impair({ impairmentDate: '2026-12-31', amount: 10 })).body.code).toBe('asset_disposed');
   });
+
+  it('keeps a capitalised asset\'s cost, dates and number fixed in the database', async () => {
+    const asset = (await data.owner.query('SELECT id FROM fixed_asset WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(asset).toBeDefined();
+    const refused = /^Fixed asset .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE fixed_asset SET acquisition_cost = acquisition_cost + 1 WHERE id = $1', [asset.id])).rejects.toThrow(refused);
+    await expect(data.owner.query("UPDATE fixed_asset SET in_service_date = in_service_date + 1 WHERE id = $1", [asset.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM fixed_asset WHERE id = $1', [asset.id])).rejects.toThrow(refused);
+    // Its name and what depreciation records still change.
+    expect((await data.owner.query("UPDATE fixed_asset SET name = name || '', current_book_value = current_book_value WHERE id = $1", [asset.id])).rowCount).toBe(1);
+  });
 });

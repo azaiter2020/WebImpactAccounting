@@ -246,4 +246,15 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     expect(cancelled.body).toMatchObject({ status: 'CANCELLED', cancelledBy: { id: expect.any(String) } });
     expect((await call(app, 'POST', `${base()}/${draft.id}/submit`, { token: alice, body: { expectedVersion: 2 } })).body.code).toBe('expense_claim_not_editable');
   });
+
+  it('keeps an approved claim and its lines fixed in the database', async () => {
+    const claim = (await data.owner.query('SELECT id FROM expense_claim WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(claim).toBeDefined();
+    const refused = /^Expense claim .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE expense_claim SET total = total + 1 WHERE id = $1', [claim.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE expense_claim_line SET amount = amount + 1 WHERE claim_id = $1', [claim.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM expense_claim_line WHERE claim_id = $1', [claim.id])).rejects.toThrow(refused);
+    // Paying it still moves it on.
+    expect((await data.owner.query('UPDATE expense_claim SET version = version WHERE id = $1', [claim.id])).rowCount).toBe(1);
+  });
 });

@@ -212,4 +212,13 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
     expect((await call(app, 'GET', path('production-orders'), { token: token.auditor! })).body.orders.map((o: { order_number: string; status: string }) => [o.order_number, o.status]))
       .toEqual([['PO-2', 'CANCELLED'], ['PO-1', 'COMPLETED']]);
   });
+
+  it('keeps a completed production order fixed in the database', async () => {
+    const order = (await data.owner.query('SELECT id FROM production_order WHERE legal_entity_id = $1 AND completion_journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(order).toBeDefined();
+    const refused = /^Production order .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE production_order SET finished_value = finished_value + 1 WHERE id = $1', [order.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM production_order WHERE id = $1', [order.id])).rejects.toThrow(refused);
+    expect((await data.owner.query('UPDATE production_order SET updated_at = now() WHERE id = $1', [order.id])).rowCount).toBe(1);
+  });
 });

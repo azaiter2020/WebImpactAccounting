@@ -57,6 +57,11 @@ const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: R
   { sqlState: 'JIM04', pattern: /^Stock movement (.+) is posted: it cannot be changed$/, code: 'stock_movement_posted', details: (m) => ({ number: m[1]! }) },
   { sqlState: 'JIM04', pattern: /^Depreciation run (.+) is posted: it cannot be changed$/, code: 'depreciation_run_posted', details: (m) => ({ date: m[1]! }) },
   { sqlState: 'JIM04', pattern: /^Payroll run (.+) is posted: it cannot be changed$/, code: 'payroll_run_posted', details: (m) => ({ number: m[1]! }) },
+  // 20261226360000_posted_claims_production_assets_immutable
+  { sqlState: 'JIM04', pattern: /^Expense claim (.+) is posted: it cannot be changed$/, code: 'expense_claim_posted', details: (m) => ({ number: m[1]! }) },
+  { sqlState: 'JIM04', pattern: /^Production order (.+) is posted: it cannot be changed$/, code: 'production_order_posted', details: (m) => ({ number: m[1]! }) },
+  { sqlState: 'JIM04', pattern: /^Fixed asset (.+) is posted: it cannot be changed$/, code: 'fixed_asset_posted', details: (m) => ({ number: m[1]! }) },
+  { sqlState: 'JIM04', pattern: /^Recurring journal occurrence (.+) is posted: it cannot be changed$/, code: 'recurring_occurrence_posted', details: (m) => ({ date: m[1]! }) },
   // 20261226350000_posted_journal_balances
   {
     sqlState: 'JBL01', pattern: /^Journal (.+) does not balance: debits (\S+) and credits (\S+) in the functional currency$/, code: 'journal_posted_unbalanced',

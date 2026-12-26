@@ -227,4 +227,11 @@ describe.skipIf(!integrationEnabled)('recurring journals', () => {
     const paused = await call(app, 'POST', path(`/${created.body.id}/pause`), { token: preparer.token, body: { expectedVersion: 1 } });
     expect(paused.status).toBe(409);
   });
+
+  it('keeps the log of a run that made a journal fixed in the database', async () => {
+    const made = (await data.owner.query('SELECT id FROM recurring_journal_occurrence WHERE tenant_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.tenantId])).rows[0];
+    expect(made).toBeDefined();
+    await expect(data.owner.query("UPDATE recurring_journal_occurrence SET outcome = 'FAILED' WHERE id = $1", [made.id]))
+      .rejects.toThrow(/^Recurring journal occurrence .+ is posted: it cannot be changed$/);
+  });
 });
