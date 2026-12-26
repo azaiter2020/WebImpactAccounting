@@ -40,12 +40,12 @@ This section records what the code and the CI pipeline do today for each risk. I
 | Risk ID | What the code does today | Evidence |
 |---------|--------------------------|----------|
 | PR1-001 | No Lebanese tax, VAT or NSSF rate is written into the code. Rates are entered as data by the company and wait for the tax reviewer (PD-007) | Tax code and payroll settings screens; pending decision PD-007 |
-| PR1-002 | Exchange rates are entered by hand. The system never picks a rate by itself, and the Lebanese pound rate never comes from a feed (PD-005) | FX rate screens; pending decision PD-005 |
+| PR1-002 | An optional feed can load European Central Bank reference rates as shared spot and closing rates (off unless a provider is configured). The Lebanese pound is never taken from a feed: its rates are entered by hand until PD-005 and PD-007 choose between the official, Sayrafa and market rates | `modules/platform/rate-feed.ts` (`NEVER_FROM_FEED`), `rate-feed.test.ts`; pending decisions PD-005, PD-007 |
 | PR1-004 | The API is built on Fastify with zod request schemas. Spike TS-001 was not run and ADR-002 is still Proposed, so the risk is now "chosen in code, not ratified" rather than "blocking" | `apps/api/src/app.ts`; 03_ADR_STATUS.md section 1.1 |
 | PR1-005 | Sign-in is local (Argon2id passwords, short JWT access tokens, refresh token in an HttpOnly cookie, TOTP and WebAuthn second factors). No OIDC provider. Spike TS-002 was not run and ADR-004 is still Proposed | `modules/identity`; 06_SECURITY_VERIFICATION.md section 2 |
 | PR1-006 | Documents print from browser print pages. Puppeteer PDF rendering awaits approval to install the package | Print pages in `apps/web`; task register TS-003 |
 | PR1-007 | The Lebanese chart-of-accounts template is marked DRAFT in the code and waits for PD-006 | `modules/accounting/coa-templates.ts` |
-| PR1-009 | No BDL or Sayrafa feed is connected. Manual entry is the only path, which is also the fallback the mitigation asks for | FX rate screens |
+| PR1-009 | No BDL or Sayrafa feed is connected. Feed providers plug in by name (`registerRateProvider`); the only built-in one is the ECB. Lebanese pound rates are entered by hand, which is the fallback the mitigation asks for | `modules/platform/rate-feed.ts`, `providers/ecb.ts` |
 | PR1-011 | CI applies every migration, rolls back to the first one, applies them again, and runs a backup-and-restore rehearsal. Every migration has a DOWN part | `.github/workflows/ci.yml` (integration and backup/restore jobs); 05_MIGRATION_REGISTER.md |
 | PR1-012 | CI runs Playwright visual tests of the Arabic right-to-left screens against Linux baselines | `.github/workflows/ci.yml` (Visual (RTL) Tests job) |
 | PR1-014 | CI runs `npm audit --audit-level=high`, a Trivy file-system scan and a TruffleHog secret scan on each pull request | `.github/workflows/ci.yml` (Security Scans job) |
