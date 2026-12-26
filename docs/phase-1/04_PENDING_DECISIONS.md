@@ -159,6 +159,7 @@
 | **Owner** | Tech Lead |
 | **Required By** | Sprint 2 |
 | **Status** | 🟡 DEFINED (proposed) |
+| **Progress** | A load test exists (2026-12-26, `apps/api/src/load/load.test.ts`, run with `LOAD_TEST=1`, not in CI): over HTTP, its own test tenant with 80 accounts and 300 posted journals, 20 users. First run on a developer laptop: reads (user, chart, journal list, one journal) p95 120 to 188 ms; trial balance, balance sheet and profit and loss p95 189 to 218 ms; submitting, approving and posting a journal p95 71 to 88 ms. Writing a journal p95 1.1 s with 20 people saving at once in one company (52 ms with one): journals of a company are numbered one at a time, gap-free, so concurrent saves wait for each other. The next-number lookup no longer scans the company's journals (migration 20261226370000); the next run gave 0.68 s p95 for writing (everything ran faster on that run, so part of the drop is the machine). The run fails on writing until this is settled; whether to keep gap-free JE numbers at save time is open. No CI gate yet: timings depend on the machine |
 
 ### PD-012: First External Integrations & Migration Sources
 | Field | Value |

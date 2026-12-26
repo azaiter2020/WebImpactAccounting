@@ -252,12 +252,14 @@ export async function insertManualJournal(client: Client, input: {
   const { tenantId, entityId, userId, draft, idempotencyKey, functionalCurrency, amounts, periodId } = input;
   // Next JE number for the entity. The lock (held until commit) stops two
   // concurrent creates taking the same number; only JE-<digits> numbers
-  // count, so REV-, AR_INVOICE- etc. journals don't break the sequence.
+  // count, so REV-, AR_INVOICE- etc. journals don't break the sequence. The predicate is
+  // journal_header_je_number_idx's (migration 20261226370000) word for word, so MAX reads one
+  // index entry instead of every JE journal of the company while the lock is held.
   await client.query(`SELECT pg_advisory_xact_lock(hashtext('journal_number:' || $1))`, [entityId]);
   const next = await client.query(
     `SELECT COALESCE(MAX(substring(journal_number FROM 4)::bigint), 0) + 1 AS next_number
      FROM journal_header
-     WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]+$'`,
+     WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]{1,18}$'`,
     [entityId]
   );
   const journalNumber = `JE-${String(next.rows[0].next_number).padStart(6, '0')}`;

@@ -236,6 +236,7 @@ Generated on 2026-12-26 from the `migrations/` folder and the development databa
 | 182 | 20261226340000 | `posted_records_immutable` | Amortization postings, impairments, credit loss runs, FX revaluations, landed costs, payroll remittances, project costs, goods receipts, elimination entries and settlement allocations cannot be changed once they have their journal. | APPLIED |
 | 183 | 20261226350000 | `posted_journal_balances` | A posted or reversed journal must balance in the functional currency; checked when the transaction commits, for any writer. | APPLIED |
 | 184 | 20261226360000 | `posted_claims_production_assets_immutable` | Approved expense claims and their lines, completed production orders, capitalised fixed assets (cost, dates, category, number) and recurring-journal runs that made a journal cannot be changed; paying, depreciating, impairing and disposing still update their own columns. | APPLIED |
+| 185 | 20261226370000 | `journal_number_index` | Partial expression index on journal_header (company, JE number as a number) for JE-n numbers of up to 18 digits, so the next JE number is read from one index entry instead of every JE journal of the company while the numbering lock is held. Found by the load test (apps/api/src/load). | APPLIED |
 
 ---
 
@@ -1074,6 +1075,7 @@ Development database (`impact_erp`), read from `schema_migrations` on 2026-12-26
 | 20261226340000 | 2026-12-26 07:36 | migration runner (dev) | 6 ms | 901599f02b8e | APPLIED |
 | 20261226350000 | 2026-12-26 08:01 | migration runner (dev) | 12 ms | fc28ffe94b15 | APPLIED |
 | 20261226360000 | 2026-12-26 08:13 | migration runner (dev) | 9 ms | 0b9ba3ddf323 | APPLIED |
+| 20261226370000 | 2026-12-26 18:06 | migration runner (dev) | 29 ms | b382fc86c155 | APPLIED |
 
 ---
 
