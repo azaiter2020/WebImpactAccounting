@@ -7,6 +7,7 @@ import { RATE_USED_SQL } from '../masterdata/rate-usage.js';
 import { insertSharedRates, sharedRateProblems } from './shared-rates.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
+import { RATE_LIMIT, SMALLEST_RATE } from '../../utils/decimal.js';
 
 /**
  * The shared exchange rates (exchange_rate.tenant_id NULL): market data every
@@ -23,7 +24,7 @@ const RateRow = z.object({
   fromCurrency: z.string().length(3).toUpperCase(),
   toCurrency: z.string().length(3).toUpperCase(),
   rateType: z.enum(RATE_TYPES),
-  rate: z.number().positive(),
+  rate: z.number().min(SMALLEST_RATE).lt(RATE_LIMIT),
   effectiveAt: z.string().datetime(),
 });
 

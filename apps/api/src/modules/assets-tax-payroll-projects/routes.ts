@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { decimal } from '../../utils/decimal.js';
+import { decimal, AMOUNT_LIMIT, SMALLEST_AMOUNT } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money } from '@impact-erp/domain';
@@ -57,7 +57,7 @@ export const AssetSchema = z.object({
   acquisitionCost: decimal('nonnegative'),
   residualValue: decimal('nonnegative').default('0'),
   // Units of production: the units the asset is expected to produce over its life.
-  totalUnits: z.number().positive().optional(),
+  totalUnits: z.number().min(SMALLEST_AMOUNT).lt(AMOUNT_LIMIT).optional(),
   // The acquisition journal debits the category's asset account and credits
   // this one (the bank, a payable, a clearing account). Left out, nothing is
   // posted: the asset's cost reached the ledger another way, such as a supplier
@@ -117,7 +117,7 @@ async function categoryAccountsProblem(pg: Queryable, entityId: string, body: Pa
 }
 
 const AssetUsageSchema = z.object({
-  units: z.number().min(0),
+  units: z.number().min(0).lt(AMOUNT_LIMIT),
   note: z.string().max(1000).optional(),
 });
 

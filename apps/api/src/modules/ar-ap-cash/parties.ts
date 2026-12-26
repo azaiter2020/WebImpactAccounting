@@ -8,6 +8,7 @@ import { refusal, type RefusalDetails } from '../../utils/refusal.js';
 import { takeSeriesNumber } from './document-series.js';
 import { partyImportRoutes } from './party-import-routes.js';
 import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
+import { AMOUNT_LIMIT } from '../../utils/decimal.js';
 
 /**
  * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
@@ -48,7 +49,7 @@ const CreateBase = z.object({
   accountId: z.string().uuid().optional(),
 });
 const CreateSchema = {
-  customer: CreateBase.extend({ creditLimit: z.number().min(0).default(0) }),
+  customer: CreateBase.extend({ creditLimit: z.number().min(0).lt(AMOUNT_LIMIT).default(0) }),
   supplier: CreateBase.extend({
     withholdingTaxRate: z.number().min(0).max(100).default(0),
     bankName: optionalText(255), bankAccountName: optionalText(255), bankAccountNumber: optionalText(50),
@@ -77,7 +78,7 @@ const UpdateBase = z.object({
   isActive: z.boolean().optional(),
 });
 const UpdateSchema = {
-  customer: UpdateBase.extend({ creditLimit: z.number().min(0).optional() }),
+  customer: UpdateBase.extend({ creditLimit: z.number().min(0).lt(AMOUNT_LIMIT).optional() }),
   supplier: UpdateBase.extend({
     withholdingTaxRate: z.number().min(0).max(100).optional(),
     bankName: nullableText(255), bankAccountName: nullableText(255), bankAccountNumber: nullableText(50),

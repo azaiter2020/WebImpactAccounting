@@ -8,6 +8,7 @@ import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
 import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
 import { TAX_CODE_IN_USE_SQL, TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
 import { isoDate } from '../../utils/request-validation.js';
+import { RATE_LIMIT, SMALLEST_RATE } from '../../utils/decimal.js';
 
 const dateSchema = isoDate;
 
@@ -19,7 +20,7 @@ const CreateExchangeRateSchema = z.object({
   fromCurrency: z.string().length(3).toUpperCase(),
   toCurrency: z.string().length(3).toUpperCase(),
   rateType: z.enum(['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL']),
-  rate: z.number().positive(),
+  rate: z.number().min(SMALLEST_RATE).lt(RATE_LIMIT),
   effectiveAt: z.string().datetime(),
   source: z.enum(['CENTRAL_BANK', 'PROVIDER', 'MANUAL', 'CALCULATED']),
   sourceReference: z.string().max(500).optional(),

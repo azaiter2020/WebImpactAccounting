@@ -11,6 +11,7 @@ import { withIdempotencyLock } from '../../services/idempotency.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { resolveStatementWindow } from '../accounting/report-windows.js';
 import { KPI_CODES, KpiReportLayoutSchema, kpiReport, type KpiCode } from './kpis.js';
+import { AMOUNT_LIMIT, SMALLEST_AMOUNT } from '../../utils/decimal.js';
 
 const dateSchema = isoDate;
 
@@ -48,7 +49,7 @@ const IntercompanySchema = z.object({
   counterpartyEntityId: z.string().uuid(),
   transactionDate: dateSchema,
   transactionType: z.enum(['SALE', 'LOAN', 'DIVIDEND', 'OTHER']),
-  amount: z.number().positive(),
+  amount: z.number().min(SMALLEST_AMOUNT).lt(AMOUNT_LIMIT),
   currency: z.string().length(3),
   sourceDocumentReference: z.string().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),
@@ -58,7 +59,7 @@ const EliminationSchema = z.object({
   intercompanyTransactionId: z.string().uuid().optional(),
   debitAccountCode: z.string().min(1).max(50),
   creditAccountCode: z.string().min(1).max(50),
-  amount: z.number().positive(),
+  amount: z.number().min(SMALLEST_AMOUNT).lt(AMOUNT_LIMIT),
   description: z.string().optional(),
 });
 

@@ -10,6 +10,17 @@ import { z } from 'zod';
  */
 const DECIMAL = /^-?\d{1,15}(\.\d{1,10})?$/;
 
+/**
+ * Bounds for amounts, quantities and rates sent as plain JSON numbers: NUMERIC(19,4) holds
+ * magnitudes below 10^15 and keeps 0.0001; NUMERIC(19,8) (exchange rates) holds below 10^11
+ * and keeps 0.00000001. Beyond them the database refused the value (a 500), and a smaller
+ * positive value was stored as zero.
+ */
+export const AMOUNT_LIMIT = 1e15;
+export const SMALLEST_AMOUNT = 0.0001;
+export const RATE_LIMIT = 1e11;
+export const SMALLEST_RATE = 0.00000001;
+
 export const DECIMAL_MESSAGE = 'A decimal number, such as 1250.50';
 export const NOT_NEGATIVE_MESSAGE = 'Must not be negative';
 export const POSITIVE_MESSAGE = 'Must be greater than zero';

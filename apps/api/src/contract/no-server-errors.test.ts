@@ -90,7 +90,14 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
         if (!props || Object.keys(props).length === 0) continue;
         const url = path.replace(/\{(\w+)\}/g, (_, name: string) => (name === 'entityId' ? T.entityId : randomUUID()));
         for (const value of values) {
-          const body = Object.fromEntries(Object.keys(props).map((key) => [key, value]));
+          // An array of objects (lines) gets one item with each of its fields set to the value.
+          const fill = (schema: unknown): unknown => {
+            const item = (schema as { type?: string; items?: { properties?: Record<string, unknown> } });
+            return item?.type === 'array' && item.items?.properties
+              ? [Object.fromEntries(Object.keys(item.items.properties).map((key) => [key, value]))]
+              : value;
+          };
+          const body = Object.fromEntries(Object.entries(props).map(([key, schema]) => [key, fill(schema)]));
           const send = () => app.inject({
             method: method.toUpperCase() as 'POST', url, headers: { authorization: `Bearer ${token}` }, payload: body,
           });
@@ -133,4 +140,24 @@ describe.skipIf(!integrationEnabled)('GET routes never answer a server error', (
   it('writes to records that do not exist', async () => {
     expect(await writeSweep(() => randomUUID())).toEqual([]);
   }, 300_000);
+
+  // Numbers a column cannot hold (NUMERIC(19,4) amounts, NUMERIC(19,8) rates), in otherwise
+  // valid requests: refused as 400, and a rate too small to keep is not stored as zero.
+  it('refuses numbers too large or too small for their column', async () => {
+    await data.currencies(T, 'EUR');
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${token}` }, payload });
+    const customer = (creditLimit: number) => post(`/api/v1/entities/${T.entityId}/customers`, { code: `P${randomUUID().slice(0, 8)}`, name: 'Probe', creditLimit });
+    const rate = (value: number) => post('/api/v1/exchange-rates', {
+      fromCurrency: 'EUR', toCurrency: 'USD', rateType: 'SPOT', rate: value, source: 'MANUAL',
+      effectiveAt: `20${String(10 + Math.floor(Math.random() * 80))}-0${1 + Math.floor(Math.random() * 9)}-1${Math.floor(Math.random() * 9)}T00:00:00Z`,
+    });
+    const seen = {
+      creditLimitHuge: (await customer(1e20)).statusCode,
+      creditLimitMax: (await customer(999_999_999_999_999)).statusCode,
+      rateHuge: (await rate(1e20)).statusCode,
+      rateOk: (await rate(1.2345)).statusCode,
+      rateTiny: (await rate(1e-12)).statusCode,
+    };
+    expect(seen).toEqual({ creditLimitHuge: 400, creditLimitMax: 201, rateHuge: 400, rateOk: 201, rateTiny: 400 });
+  });
 });
