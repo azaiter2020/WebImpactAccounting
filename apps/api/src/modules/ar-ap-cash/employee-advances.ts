@@ -29,6 +29,7 @@ import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
 import { CLAIM_APPROVE, CLAIM_CREATE, CLAIM_PAY } from './expense-claims.js';
 import { takeSeriesNumber } from './document-series.js';
+import { AdvanceListOut, AdvanceOut, Refused, iso } from './claim-schemas.js';
 
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
 const DateText = isoDate;
@@ -168,9 +169,9 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       claims: r.claims as Array<{ id: string; number: string; amount: string }>,
       /** Cash handed back (cashAccount) or taken from pay (payrollRunId). */
       returns: r.returns as Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string | null; payrollRunId: string | null }>,
-      createdBy: person(r.created_by, r.created_name), createdAt: r.created_at, lastEditedBy: person(r.last_edited_by, r.edited_name),
-      approvedBy: person(r.approved_by, r.approved_name), approvedAt: r.approved_at,
-      cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: r.cancelled_at, version: r.version,
+      createdBy: person(r.created_by, r.created_name), createdAt: iso(r.created_at), lastEditedBy: person(r.last_edited_by, r.edited_name),
+      approvedBy: person(r.approved_by, r.approved_name), approvedAt: iso(r.approved_at),
+      cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: iso(r.cancelled_at), version: r.version,
     };
   }
 
@@ -180,7 +181,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return reply.code(status).send(detail(found));
   }
 
-  fastify.get('/entities/:entityId/employee-advances', { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-advances', { schema: { querystring: ListQuery, response: { 200: AdvanceListOut, ...Refused } }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(ListQuery, request.query ?? {}, 'query');
     const where = ['d.legal_entity_id = $1'];
@@ -204,13 +205,13 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     };
   });
 
-  fastify.get('/entities/:entityId/employee-advances/:id', { preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request, reply) => {
+  fastify.get('/entities/:entityId/employee-advances/:id', { schema: { response: { 200: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     return answer(reply, entityId, id);
   });
 
   const employeeAdvancesBody = AdvanceSchema.extend({ idempotencyKey: z.string().min(1).max(255) });
-  fastify.post('/entities/:entityId/employee-advances', { schema: { body: employeeAdvancesBody }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/employee-advances', { schema: { body: employeeAdvancesBody, response: { 200: AdvanceOut, 201: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const body = (request.body as z.output<typeof employeeAdvancesBody>);
     const problem = await advanceProblem(db, entityId, body);
@@ -237,7 +238,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
 
   /** Changes a draft; whoever changes it can no longer approve it. */
   const employeeAdvancesBody2 = AdvanceSchema.extend(VersionSchema.shape);
-  fastify.put('/entities/:entityId/employee-advances/:id', { schema: { body: employeeAdvancesBody2 }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.put('/entities/:entityId/employee-advances/:id', { schema: { body: employeeAdvancesBody2, response: { 200: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof employeeAdvancesBody2>);
     const found = await readOne(entityId, id);
@@ -256,7 +257,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return answer(reply, entityId, id);
   });
 
-  fastify.post('/entities/:entityId/employee-advances/:id/approve', { schema: { body: VersionSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/employee-advances/:id/approve', { schema: { body: VersionSchema, response: { 200: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof VersionSchema>);
     const { userId } = who(request);
@@ -274,7 +275,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     return answer(reply, entityId, id);
   });
 
-  fastify.post('/entities/:entityId/employee-advances/:id/cancel', { schema: { body: VersionSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/employee-advances/:id/cancel', { schema: { body: VersionSchema, response: { 200: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof VersionSchema>);
     const found = await readOne(entityId, id);
@@ -291,7 +292,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
   });
 
   /** Pays an approved advance to the employee from a cash or bank account in the company's currency. */
-  fastify.post('/entities/:entityId/employee-advances/:id/pay', { schema: { body: PaySchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/employee-advances/:id/pay', { schema: { body: PaySchema, response: { 200: AdvanceOut, 201: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof PaySchema>);
     const { tenantId, userId } = who(request);
@@ -347,7 +348,8 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       });
       return answer(reply, entityId, id, status);
     } catch (error) {
-      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      // Posting refusals may be 422, which is not declared and goes out as plain JSON.
+      if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
       const used = numberUsed(error, number);
       if (used) return reply.code(409).send(used);
       throw error;
@@ -358,7 +360,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
    * Records cash the employee handed back from a paid advance, up to what is still open: DR cash, CR the
    * advances account (tagged with the employee). Fully accounted for, the advance is SETTLED.
    */
-  fastify.post('/entities/:entityId/employee-advances/:id/return', { schema: { body: ReturnSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/employee-advances/:id/return', { schema: { body: ReturnSchema, response: { 200: AdvanceOut, 201: AdvanceOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof ReturnSchema>);
     const { tenantId, userId } = who(request);
@@ -428,7 +430,8 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       });
       return answer(reply, entityId, id, status);
     } catch (error) {
-      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      // Posting refusals may be 422, which is not declared and goes out as plain JSON.
+      if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
       const used = numberUsed(error, number);
       if (used) return reply.code(409).send(used);
       throw error;

@@ -32,6 +32,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { notify, withdraw } from '../notifications/notify.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
+import { ClaimChoicesOut, ClaimListOut, ClaimOut, Refused, iso } from './claim-schemas.js';
 import { takeSeriesNumber } from './document-series.js';
 
 export const CLAIM_CREATE = 'ap.claim.create';
@@ -199,11 +200,11 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         : null,
       paidDate: r.paid_date ?? null, settlementJournalId: r.settlement_journal_id ?? null, advanceApplied: r.advance_applied,
       advances: advances.map((a) => ({ id: a.id, number: a.advance_number, amount: a.amount })),
-      createdBy: person(r.created_by, r.created_name), createdAt: r.created_at, lastEditedBy: person(r.last_edited_by, r.edited_name),
-      submittedBy: person(r.submitted_by, r.submitted_name), submittedAt: r.submitted_at,
-      approvedBy: person(r.approved_by, r.approved_name), approvedAt: r.approved_at,
-      rejectedBy: person(r.rejected_by, r.rejected_name), rejectedAt: r.rejected_at, rejectionReason: r.rejection_reason ?? null,
-      cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: r.cancelled_at, version: r.version, files: r.files,
+      createdBy: person(r.created_by, r.created_name), createdAt: iso(r.created_at), lastEditedBy: person(r.last_edited_by, r.edited_name),
+      submittedBy: person(r.submitted_by, r.submitted_name), submittedAt: iso(r.submitted_at),
+      approvedBy: person(r.approved_by, r.approved_name), approvedAt: iso(r.approved_at),
+      rejectedBy: person(r.rejected_by, r.rejected_name), rejectedAt: iso(r.rejected_at), rejectionReason: r.rejection_reason ?? null,
+      cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: iso(r.cancelled_at), version: r.version, files: r.files,
       lines: lines.map((l) => ({
         id: l.id, lineNumber: l.line_number, expenseDate: l.expense_date, accountId: l.account_id, account: `${l.account_code} ${l.account_name}`,
         description: l.description, amount: l.amount, projectId: l.project_id ?? null,
@@ -219,7 +220,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     return reply.code(status).send(detail(found));
   }
 
-  fastify.get('/entities/:entityId/expense-claims', { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/expense-claims', { schema: { querystring: ListQuery, response: { 200: ClaimListOut, ...Refused } }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(ListQuery, request.query ?? {}, 'query');
     const where = ['c.legal_entity_id = $1'];
@@ -254,7 +255,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
    * What a claim form chooses from: active employees (number and name only, no pay details), projects,
    * expense, liability and (for advances) asset accounts open for posting, and the cash accounts in the company's currency.
    */
-  fastify.get('/entities/:entityId/expense-claims/choices', { preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/expense-claims/choices', { schema: { response: { 200: ClaimChoicesOut, ...Refused } }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const base = (await db.query('SELECT trim(base_currency) AS c FROM legal_entity WHERE id = $1', [entityId])).rows[0]?.c ?? null;
     const employees = (await db.query(
@@ -282,12 +283,12 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     };
   });
 
-  fastify.get('/entities/:entityId/expense-claims/:id', { preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request, reply) => {
+  fastify.get('/entities/:entityId/expense-claims/:id', { schema: { response: { 200: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requireAnyPermission(...READ)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     return answer(reply, entityId, id);
   });
 
-  fastify.post('/entities/:entityId/expense-claims', { schema: { body: CreateSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims', { schema: { body: CreateSchema, response: { 200: ClaimOut, 201: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const body = (request.body as z.output<typeof CreateSchema>);
     const problem = await claimProblem(db, entityId, body);
@@ -311,7 +312,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
   });
 
   /** Changes a draft or sent-back claim; whoever changes it can no longer approve it. */
-  fastify.put('/entities/:entityId/expense-claims/:id', { schema: { body: EditSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
+  fastify.put('/entities/:entityId/expense-claims/:id', { schema: { body: EditSchema, response: { 200: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof EditSchema>);
     const found = await readOne(entityId, id);
@@ -357,11 +358,11 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
 
   const sentBackKey = (id: string) => `expense-claim-sent-back:${id}`;
 
-  fastify.post('/entities/:entityId/expense-claims/:id/submit', { preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) =>
+  fastify.post('/entities/:entityId/expense-claims/:id/submit', { schema: { response: { 200: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) =>
     move(request, reply, ['DRAFT', 'REJECTED'], refusal('expense_claim_not_editable', 'Only a draft or sent-back claim can be submitted'),
       `status = 'SUBMITTED', submitted_by = $4, submitted_at = now()`, [], (c) => withdraw(db, sentBackKey(c.id))));
 
-  fastify.post('/entities/:entityId/expense-claims/:id/reject', { schema: { body: RejectSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims/:id/reject', { schema: { body: RejectSchema, response: { 200: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
     const { reason } = (request.body as z.output<typeof RejectSchema>);
     return move(request, reply, ['SUBMITTED'], refusal('expense_claim_not_submitted', 'Only a submitted claim can be approved or sent back'),
       `status = 'REJECTED', rejected_by = $4, rejected_at = now(), rejection_reason = $5`, [reason], (c) => notify(db, {
@@ -373,12 +374,12 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       }));
   });
 
-  fastify.post('/entities/:entityId/expense-claims/:id/cancel', { preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) =>
+  fastify.post('/entities/:entityId/expense-claims/:id/cancel', { schema: { response: { 200: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_CREATE)] }, async (request, reply) =>
     move(request, reply, ['DRAFT', 'REJECTED'], refusal('expense_claim_not_cancellable', 'Only a draft or sent-back claim can be cancelled'),
       `status = 'CANCELLED', cancelled_by = $4, cancelled_at = now()`, [], (c) => withdraw(db, sentBackKey(c.id))));
 
   /** Approves a claim someone else prepared, changed and submitted, posting it on the claim's date. */
-  fastify.post('/entities/:entityId/expense-claims/:id/approve', { schema: { body: VersionSchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims/:id/approve', { schema: { body: VersionSchema, response: { 200: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_APPROVE)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof VersionSchema>);
     const { userId } = who(request);
@@ -413,7 +414,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         );
       });
     } catch (error) {
-      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      // Posting refusals may be 422, which is not declared and goes out as plain JSON.
+      if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
       throw error;
     }
     return answer(reply, entityId, id);
@@ -423,7 +425,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
    * Pays an approved claim back to the employee: first from their paid advances named, then the rest
    * from a cash or bank account in the company's currency. One journal, dated the payment's date.
    */
-  fastify.post('/entities/:entityId/expense-claims/:id/pay', { schema: { body: PaySchema }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
+  fastify.post('/entities/:entityId/expense-claims/:id/pay', { schema: { body: PaySchema, response: { 200: ClaimOut, 201: ClaimOut, ...Refused } }, preHandler: [requireEntityContext, requirePermission(CLAIM_PAY)] }, async (request, reply) => {
     const { entityId, id } = parseRequest(ItemParams, request.params, 'params');
     const body = (request.body as z.output<typeof PaySchema>);
     const { tenantId, userId } = who(request);
@@ -539,7 +541,8 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       });
       return answer(reply, entityId, id, status);
     } catch (error) {
-      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      // Posting refusals may be 422, which is not declared and goes out as plain JSON.
+      if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
       const failure = error as { code?: string; constraint?: string };
       if (failure.code === '23505' && failure.constraint === 'cash_transaction_legal_entity_id_transaction_number_key') {
         return reply.code(409).send(refusal('claim_payment_number_used', `Number ${number} is already used by another cash movement`, { number }));
