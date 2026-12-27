@@ -90,3 +90,51 @@ export const EmployeeDetailOut = EmployeeOut.extend({
   items: z.array(z.object({ elementId: id, code: z.string(), name: z.string(), nameAr: z.string().nullable(), kind: z.string() }).loose()),
 });
 export const AssignmentOut = z.object({ employeeId: id, elementId: id, amount: money.nullable(), rate: money.nullable(), excluded: z.boolean() }).loose();
+
+/** The company's payroll accounts. */
+export const AccountsOut = z.object({
+  wagesExpenseAccountId: id, employerCostExpenseAccountId: id, netPayAccountId: id, deductionsAccountId: id, contributionsAccountId: id,
+  updatedBy: id, updatedAt: z.string(),
+}).loose();
+
+/** A payment of deductions or contributions to the authorities (REMITTANCE_COLUMNS). */
+export const RemittanceOut = z.object({
+  id, kind: z.string(), payment_date: z.string(), amount: money, reference: z.string().nullable(),
+  liability_account_id: id, paid_from_account_id: id, journal_id: id, journal_number: z.string(), created_by: id, created_at: z.string(),
+  liability_account_code: z.string().nullable(), liability_account_name: z.string().nullable(), liability_account_name_ar: z.string().nullable(),
+  paid_from_account_code: z.string().nullable(), paid_from_account_name: z.string().nullable(), paid_from_account_name_ar: z.string().nullable(),
+  created_by_name: z.string().nullable(),
+}).loose();
+export const RemittancesOut = z.object({ remittances: z.array(RemittanceOut), outstanding: z.object({ deductions: money, contributions: money }) });
+
+/** Payroll's liabilities against the ledger (PayrollReconciliation). */
+export const ReconciliationOut = z.object({
+  asOfDate: z.string(), currency: z.string(), runCount: z.number().int(), unpaidNetPay: money, register: money, ledgerBalance: money, difference: money,
+  accounts: z.array(z.object({
+    accountId: id, code: z.string(), name: z.string(), netPay: money, deductions: money, contributions: money, register: money, ledger: money, difference: money,
+  }).loose()),
+  otherEntries: z.array(z.object({
+    journalId: id, journalNumber: z.string(), accountingDate: z.string(), source: z.string(), description: z.string().nullable(), accountCode: z.string(), amount: money,
+  }).loose()),
+  otherEntriesTotal: money,
+  unpostedRuns: z.array(z.object({ runId: id, runNumber: z.string(), payrollDate: z.string(), gross: money, net: money }).loose()),
+  unexplained: money,
+}).loose();
+
+/** What is still outstanding with an employee before they leave. */
+export const ClearanceOut = z.object({
+  assets: z.array(z.object({ id, number: z.string(), name: z.string(), since: z.string() }).loose()),
+  advances: z.array(z.object({ id, number: z.string(), status: z.string(), amount: money, open: money }).loose()),
+  claims: z.array(z.object({ id, number: z.string(), status: z.string(), amount: money }).loose()),
+  balance: z.object({ owes: money, owed: money }),
+  waitingLeave: z.array(z.object({ id, leaveType: z.string(), startDate: z.string(), endDate: z.string(), days: z.string() }).loose()),
+  leave: z.object({ year: z.number().int(), entitlement: z.string(), taken: z.string(), left: z.string() }).nullable(),
+  clear: z.boolean(),
+}).loose();
+
+/** A remittance row with its timestamp as ISO text (the same JSON a Date gives). */
+export function remittanceRow<T extends Record<string, unknown> | undefined>(row: T): T {
+  if (!row) return row;
+  const v = row['created_at'];
+  return { ...row, created_at: v instanceof Date ? v.toISOString() : v };
+}

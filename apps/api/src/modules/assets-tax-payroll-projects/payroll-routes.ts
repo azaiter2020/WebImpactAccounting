@@ -18,7 +18,9 @@ import { calculatePay, type PayDetail } from './payroll-calc.js';
 import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
 import { belowMinimumWage, lineBasicPay, payrollSettingsRoutes } from './payroll-settings.js';
 import { payrollSummaryRoutes } from './payroll-summary.js';
-import { EmployeeListOut, EmployeeOut, PayslipOut, RunDetailOut, RunListOut, runRow } from './payroll-schemas.js';
+import {
+  AccountsOut, EmployeeListOut, EmployeeOut, PayslipOut, ReconciliationOut, RemittanceOut, RemittancesOut, RunDetailOut, RunListOut, RunOut, remittanceRow, runRow,
+} from './payroll-schemas.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -448,7 +450,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-accounts',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { response: { 200: AccountsOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest, reply) => {
       const accounts = await readPayrollAccounts(pg, request.params.entityId);
       if (!accounts) return reply.code(404).send(refusal('payroll_accounts_not_set', 'This entity has no payroll accounts yet'));
@@ -458,7 +460,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.put<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-accounts',
-    { schema: { body: AccountsSchema }, preHandler: [requireEntityContext, requirePermission('payroll.accounts.manage')] },
+    { schema: { body: AccountsSchema, response: { 200: AccountsOut } }, preHandler: [requireEntityContext, requirePermission('payroll.accounts.manage')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof AccountsSchema>);
@@ -760,7 +762,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // per run; asking again with the same date and account returns the payment.
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/payment',
-    { schema: { body: PaymentSchema }, preHandler: [requireEntityContext, requirePermission('payroll.run.pay')] },
+    { schema: { body: PaymentSchema, response: { 200: RunOut, 201: RunOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.pay')] },
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
       const body = (request.body as z.output<typeof PaymentSchema>);
@@ -854,7 +856,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-remittances',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { response: { 200: RemittancesOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
       const { entityId } = request.params;
       const rows = (await pg.query(
@@ -862,7 +864,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
          WHERE m.legal_entity_id = $1 ORDER BY m.payment_date DESC, m.created_at DESC`, [entityId]
       )).rows;
       return {
-        remittances: rows,
+        remittances: rows.map(remittanceRow),
         outstanding: { deductions: await outstanding(entityId, 'DEDUCTIONS', null), contributions: await outstanding(entityId, 'CONTRIBUTIONS', null) },
       };
     }
@@ -871,14 +873,14 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // Paying deductions or contributions over to the authority: Dr the payable, Cr the account paid from.
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-remittances',
-    { schema: { body: RemittanceSchema }, preHandler: [requireEntityContext, requirePermission('payroll.remittance.create')] },
+    { schema: { body: RemittanceSchema, response: { 200: RemittanceOut, 201: RemittanceOut } }, preHandler: [requireEntityContext, requirePermission('payroll.remittance.create')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof RemittanceSchema>);
       return withIdempotencyLock(fastify.pg, 'payroll_remittance', entityId, body.idempotencyKey, async () => {
-        const read = async (id: string) => (await pg.query(
+        const read = async (id: string) => remittanceRow((await pg.query(
           `SELECT ${REMITTANCE_COLUMNS} FROM payroll_remittance m JOIN journal_header j ON j.id = m.journal_id WHERE m.id = $1`, [id]
-        )).rows[0];
+        )).rows[0]);
         const existing = (await pg.query('SELECT id FROM payroll_remittance WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
         if (existing) return reply.code(200).send(await read(existing.id));
         try {
@@ -928,7 +930,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   const payrollReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-reconciliation',
-    { schema: { querystring: payrollReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { querystring: payrollReconciliationQuery, response: { 200: ReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
       const query = parseRequest(payrollReconciliationQuery, request.query ?? {}, 'query');
       return reconcilePayroll(pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));

@@ -6240,7 +6240,15 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "contributionsAccountId",
+    "deductionsAccountId",
+    "employerCostExpenseAccountId",
+    "netPayAccountId",
+    "updatedAt",
+    "updatedBy",
+    "wagesExpenseAccountId"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/payroll-accounts": {
@@ -6255,7 +6263,15 @@
    "wagesExpenseAccountId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "contributionsAccountId",
+    "deductionsAccountId",
+    "employerCostExpenseAccountId",
+    "netPayAccountId",
+    "updatedAt",
+    "updatedBy",
+    "wagesExpenseAccountId"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/payroll-elements": {
@@ -6523,7 +6539,39 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "advances",
+    "advances[].amount",
+    "advances[].id",
+    "advances[].number",
+    "advances[].open",
+    "advances[].status",
+    "assets",
+    "assets[].id",
+    "assets[].name",
+    "assets[].number",
+    "assets[].since",
+    "balance",
+    "balance.owed",
+    "balance.owes",
+    "claims",
+    "claims[].amount",
+    "claims[].id",
+    "claims[].number",
+    "claims[].status",
+    "clear",
+    "leave",
+    "leave.entitlement",
+    "leave.left",
+    "leave.taken",
+    "leave.year",
+    "waitingLeave",
+    "waitingLeave[].days",
+    "waitingLeave[].endDate",
+    "waitingLeave[].id",
+    "waitingLeave[].leaveType",
+    "waitingLeave[].startDate"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/payroll-employees/{employeeId}/elements/{elementId}": {
@@ -6607,7 +6655,41 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "accounts",
+    "accounts[].accountId",
+    "accounts[].code",
+    "accounts[].contributions",
+    "accounts[].deductions",
+    "accounts[].difference",
+    "accounts[].ledger",
+    "accounts[].name",
+    "accounts[].netPay",
+    "accounts[].register",
+    "asOfDate",
+    "currency",
+    "difference",
+    "ledgerBalance",
+    "otherEntries",
+    "otherEntriesTotal",
+    "otherEntries[].accountCode",
+    "otherEntries[].accountingDate",
+    "otherEntries[].amount",
+    "otherEntries[].description",
+    "otherEntries[].journalId",
+    "otherEntries[].journalNumber",
+    "otherEntries[].source",
+    "register",
+    "runCount",
+    "unexplained",
+    "unpaidNetPay",
+    "unpostedRuns",
+    "unpostedRuns[].gross",
+    "unpostedRuns[].net",
+    "unpostedRuns[].payrollDate",
+    "unpostedRuns[].runId",
+    "unpostedRuns[].runNumber"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/payroll-remittances": {
@@ -6616,7 +6698,30 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "outstanding",
+    "outstanding.contributions",
+    "outstanding.deductions",
+    "remittances",
+    "remittances[].amount",
+    "remittances[].created_at",
+    "remittances[].created_by",
+    "remittances[].created_by_name",
+    "remittances[].id",
+    "remittances[].journal_id",
+    "remittances[].journal_number",
+    "remittances[].kind",
+    "remittances[].liability_account_code",
+    "remittances[].liability_account_id",
+    "remittances[].liability_account_name",
+    "remittances[].liability_account_name_ar",
+    "remittances[].paid_from_account_code",
+    "remittances[].paid_from_account_id",
+    "remittances[].paid_from_account_name",
+    "remittances[].paid_from_account_name_ar",
+    "remittances[].payment_date",
+    "remittances[].reference"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/payroll-remittances": {
@@ -6632,7 +6737,46 @@
    "reference?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "id",
+    "journal_id",
+    "journal_number",
+    "kind",
+    "liability_account_code",
+    "liability_account_id",
+    "liability_account_name",
+    "liability_account_name_ar",
+    "paid_from_account_code",
+    "paid_from_account_id",
+    "paid_from_account_name",
+    "paid_from_account_name_ar",
+    "payment_date",
+    "reference"
+   ],
+   "201": [
+    "amount",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "id",
+    "journal_id",
+    "journal_number",
+    "kind",
+    "liability_account_code",
+    "liability_account_id",
+    "liability_account_name",
+    "liability_account_name_ar",
+    "paid_from_account_code",
+    "paid_from_account_id",
+    "paid_from_account_name",
+    "paid_from_account_name_ar",
+    "payment_date",
+    "reference"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/payroll-runs": {
@@ -7188,7 +7332,60 @@
    "paymentDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "advance_recovery_total",
+    "approved_at",
+    "approved_by",
+    "approved_by_name",
+    "created_by",
+    "created_by_name",
+    "deduction_total",
+    "employee_count",
+    "employer_cost_total",
+    "gross_total",
+    "id",
+    "journal_id",
+    "journal_number",
+    "net_to_pay",
+    "net_total",
+    "paid_date",
+    "payment_journal_id",
+    "payment_journal_number",
+    "payroll_date",
+    "returned_reason",
+    "run_number",
+    "status",
+    "submitted_at",
+    "submitted_by",
+    "submitted_by_name"
+   ],
+   "201": [
+    "advance_recovery_total",
+    "approved_at",
+    "approved_by",
+    "approved_by_name",
+    "created_by",
+    "created_by_name",
+    "deduction_total",
+    "employee_count",
+    "employer_cost_total",
+    "gross_total",
+    "id",
+    "journal_id",
+    "journal_number",
+    "net_to_pay",
+    "net_total",
+    "paid_date",
+    "payment_journal_id",
+    "payment_journal_number",
+    "payroll_date",
+    "returned_reason",
+    "run_number",
+    "status",
+    "submitted_at",
+    "submitted_by",
+    "submitted_by_name"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/payroll-runs/{runId}/payslips/{employeeId}": {

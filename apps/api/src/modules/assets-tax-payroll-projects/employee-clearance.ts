@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { ClearanceOut } from './payroll-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 const Params = z.object({ entityId: z.string().uuid(), employeeId: z.string().uuid() });
@@ -25,7 +26,7 @@ export async function employeeClearanceRoutes(fastify: FastifyInstance): Promise
   const rows = async <T>(sql: string, params: unknown[]) => (await db.query(sql, params)).rows as T[];
 
   fastify.get('/entities/:entityId/payroll-employees/:employeeId/clearance',
-    { preHandler: [requireEntityContext, requireAnyPermission('payroll.employee.manage', 'payroll.run.read')] },
+    { schema: { response: { 200: ClearanceOut } }, preHandler: [requireEntityContext, requireAnyPermission('payroll.employee.manage', 'payroll.run.read')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, employeeId } = parseRequest(Params, request.params, 'params');
       const employee = (await rows<{ id: string; entitlement: string | null; year: number }>(
