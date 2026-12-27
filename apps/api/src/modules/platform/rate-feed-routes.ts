@@ -1,7 +1,7 @@
 import { RequestAnswered } from '../../middleware/answered.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { refusal } from '../../utils/refusal.js';
+import { refusal, RefusalSchema } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 import { orEmptyBody, isoDate } from '../../utils/request-validation.js';
@@ -13,6 +13,18 @@ import {
 export const RATE_FEED_SCHEDULE = '0 18 * * 1-5';
 
 const RunSchema = z.object({ rateDate: isoDate.optional() });
+
+/** A feed run as recorded (FEED_RUN_COLUMNS). Loose: extra fields pass through. */
+const FeedRunOut = z.object({
+  id: z.string(), provider: z.string(), rate_date: z.string(), status: z.string(), rates_created: z.number().int().nullable(), rates_unchanged: z.number().int().nullable(),
+  skipped_currencies: z.unknown(), error: z.string().nullable(), source_reference: z.string().nullable(), requested_by: z.string().nullable(),
+  started_at: z.union([z.string(), z.date()]), finished_at: z.union([z.string(), z.date()]).nullable(),
+}).loose();
+const FeedOut = z.object({
+  provider: z.object({ name: z.string(), source: z.string(), isOfficial: z.boolean() }).loose().nullable(), problem: z.string().nullable(),
+  availableProviders: z.array(z.unknown()), rateTypes: z.array(z.string()), neverFromFeed: z.array(z.object({ currency: z.string(), reason: z.string() }).loose()),
+  schedule: z.string(), runs: z.array(FeedRunOut),
+}).loose();
 
 /** The configured provider's name, read when asked so a change of setting needs no code. */
 export const feedSetting = () => process.env['EXCHANGE_RATE_FEED_PROVIDER'];
@@ -36,7 +48,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
     }
   }
 
-  fastify.get('/', { preHandler: [requirePermission('platform.exchangerate.manage')] }, async () => {
+  fastify.get('/', { schema: { response: { 200: FeedOut } }, preHandler: [requirePermission('platform.exchangerate.manage')] }, async () => {
     const { provider: configured, problem } = provider();
     const runs = await fastify.pg.system.query(`SELECT ${FEED_RUN_COLUMNS} FROM exchange_rate_feed_run ORDER BY started_at DESC LIMIT 30`);
     return {
@@ -52,7 +64,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
   });
 
   // Runs the feed now (by default for today, UTC). Recorded as the operator's run.
-  fastify.post('/runs', { schema: { body: orEmptyBody(RunSchema) }, preHandler: [requirePermission('platform.exchangerate.manage')] }, async (request: any, reply: any) => {
+  fastify.post('/runs', { schema: { body: orEmptyBody(RunSchema), response: { 201: FeedRunOut, 409: RefusalSchema } }, preHandler: [requirePermission('platform.exchangerate.manage')] }, async (request: any, reply: any) => {
     const body = (request.body as z.output<typeof RunSchema>);
     const { provider: configured, problem } = provider();
     if (!configured) {

@@ -20415,7 +20415,24 @@
   "parameters": [],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "events",
+    "webhooks",
+    "webhooks[].consecutiveFailures",
+    "webhooks[].createdAt",
+    "webhooks[].description",
+    "webhooks[].disabledReason",
+    "webhooks[].endpointUrl",
+    "webhooks[].eventTypes",
+    "webhooks[].id",
+    "webhooks[].isActive",
+    "webhooks[].lastDelivery",
+    "webhooks[].lastDelivery.at",
+    "webhooks[].lastDelivery.error",
+    "webhooks[].lastDelivery.httpStatus",
+    "webhooks[].lastDelivery.status",
+    "webhooks[].updatedAt"
+   ]
   }
  },
  "POST /api/v1/integrations/webhooks": {
@@ -20426,7 +20443,32 @@
    "eventTypes"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "consecutiveFailures",
+    "createdAt",
+    "description",
+    "disabledReason",
+    "endpointUrl",
+    "eventTypes",
+    "id",
+    "isActive",
+    "lastDelivery",
+    "lastDelivery.at",
+    "lastDelivery.error",
+    "lastDelivery.httpStatus",
+    "lastDelivery.status",
+    "signingSecret",
+    "updatedAt"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/integrations/webhooks/{id}": {
@@ -20440,7 +20482,31 @@
    "isActive?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "consecutiveFailures",
+    "createdAt",
+    "description",
+    "disabledReason",
+    "endpointUrl",
+    "eventTypes",
+    "id",
+    "isActive",
+    "lastDelivery",
+    "lastDelivery.at",
+    "lastDelivery.error",
+    "lastDelivery.httpStatus",
+    "lastDelivery.status",
+    "updatedAt"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/integrations/webhooks/{id}": {
@@ -20458,7 +20524,30 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "deliveries",
+    "deliveries[].attempts",
+    "deliveries[].createdAt",
+    "deliveries[].deliveredAt",
+    "deliveries[].error",
+    "deliveries[].eventId",
+    "deliveries[].eventType",
+    "deliveries[].httpStatus",
+    "deliveries[].id",
+    "deliveries[].nextAttemptAt",
+    "deliveries[].responseMs",
+    "deliveries[].status",
+    "deliveries[].test"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/integrations/webhooks/{id}/deliveries/{deliveryId}/retry": {
@@ -20468,7 +20557,18 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "queued"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/integrations/webhooks/{id}/secret": {
@@ -20477,7 +20577,32 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "consecutiveFailures",
+    "createdAt",
+    "description",
+    "disabledReason",
+    "endpointUrl",
+    "eventTypes",
+    "id",
+    "isActive",
+    "lastDelivery",
+    "lastDelivery.at",
+    "lastDelivery.error",
+    "lastDelivery.httpStatus",
+    "lastDelivery.status",
+    "signingSecret",
+    "updatedAt"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/integrations/webhooks/{id}/test": {
@@ -20486,7 +20611,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "delivered",
+    "error",
+    "httpStatus"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/journals/{id}": {
@@ -21575,7 +21713,32 @@
   "parameters": [],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "availableProviders",
+    "neverFromFeed",
+    "neverFromFeed[].currency",
+    "neverFromFeed[].reason",
+    "problem",
+    "provider",
+    "provider.isOfficial",
+    "provider.name",
+    "provider.source",
+    "rateTypes",
+    "runs",
+    "runs[].error",
+    "runs[].finished_at",
+    "runs[].id",
+    "runs[].provider",
+    "runs[].rate_date",
+    "runs[].rates_created",
+    "runs[].rates_unchanged",
+    "runs[].requested_by",
+    "runs[].skipped_currencies",
+    "runs[].source_reference",
+    "runs[].started_at",
+    "runs[].status",
+    "schedule"
+   ]
   }
  },
  "POST /api/v1/platform/exchange-rate-feed/runs": {
@@ -21584,7 +21747,23 @@
    "rateDate?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "error",
+    "finished_at",
+    "id",
+    "provider",
+    "rate_date",
+    "rates_created",
+    "rates_unchanged",
+    "requested_by",
+    "skipped_currencies",
+    "source_reference",
+    "started_at",
+    "status"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/platform/exchange-rates/": {

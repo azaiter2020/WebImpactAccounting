@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { RefusalSchema } from '../../utils/refusal.js';
 import {
   TEST_EVENT, WEBHOOK_EVENTS, ENDPOINT_PROBLEMS, endpointProblemCode, httpTransport, newSigningSecret, sendTestEvent, type WebhookTransport,
 } from './webhooks.js';
@@ -44,13 +45,32 @@ const body = (s: Row) => ({
   lastDelivery: s.last_status ? { status: s.last_status, at: iso(s.last_at), httpStatus: s.last_http_status ?? null, error: s.last_error ?? null } : null,
 });
 
+/** What the routes answer. Loose: extra fields pass through. The signing secret is answered only when made. */
+const WebhookRefused = { 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema } as const;
+const stamp = z.string().nullable();
+const WebhookOut = z.object({
+  id: z.string(), endpointUrl: z.string(), eventTypes: z.array(z.string()), description: z.string().nullable(), isActive: z.boolean(),
+  disabledReason: z.string().nullable(), consecutiveFailures: z.number().int(), createdAt: stamp, updatedAt: stamp,
+  lastDelivery: z.object({ status: z.string(), at: stamp, httpStatus: z.number().int().nullable(), error: z.string().nullable() }).loose().nullable(),
+}).loose();
+const WebhookSecretOut = WebhookOut.extend({ signingSecret: z.string() }).loose();
+const WebhookListOut = z.object({ webhooks: z.array(WebhookOut), events: z.array(z.string()) });
+const TestOut = z.object({ delivered: z.boolean(), httpStatus: z.number().int().nullable(), error: z.string().nullable() }).loose();
+const DeliveriesOut = z.object({
+  deliveries: z.array(z.object({
+    id: z.string(), eventId: z.string().nullable(), eventType: z.string(), test: z.boolean(), status: z.string(), attempts: z.number().int(),
+    httpStatus: z.number().int().nullable(), error: z.string().nullable(), responseMs: z.number().nullable(), nextAttemptAt: stamp, deliveredAt: stamp, createdAt: stamp,
+  }).loose()),
+});
+const QueuedOut = z.object({ queued: z.boolean() });
+
 type Req = FastifyRequest & { tenantContext: { tenantId: string; userId: string } };
 
 export async function webhookRoutes(fastify: FastifyInstance, transport: () => WebhookTransport = () => httpTransport()): Promise<void> {
   const guard = { preHandler: [requirePermission('integration.webhook.manage')] };
   const one = async (id: string) => (await fastify.pg.query(`SELECT ${COLUMNS} FROM webhook_subscription s WHERE s.id = $1`, [id])).rows[0] as Row | undefined;
 
-  fastify.get('/integrations/webhooks', guard, async (_request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/integrations/webhooks', { ...guard, schema: { response: { 200: WebhookListOut } } }, async (_request: FastifyRequest, reply: FastifyReply) => {
     const result = await fastify.pg.query(
       `SELECT ${COLUMNS}, d.status AS last_status, COALESCE(d.delivered_at, d.created_at) AS last_at,
               d.last_http_status, d.last_error
@@ -63,7 +83,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     reply.send({ webhooks: result.rows.map(body), events: WEBHOOK_EVENTS });
   });
 
-  fastify.post('/integrations/webhooks', { ...guard, schema: { body: CreateSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/integrations/webhooks', { ...guard, schema: { body: CreateSchema, response: { 201: WebhookSecretOut, ...WebhookRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const input = (request.body as z.output<typeof CreateSchema>);
     const { tenantId, userId } = (request as Req).tenantContext;
     const problem = endpointProblemCode(input.endpointUrl);
@@ -87,7 +107,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     reply.code(201).send({ ...body(made.rows[0]), signingSecret: secret });
   });
 
-  fastify.patch('/integrations/webhooks/:id', { ...guard, schema: { body: UpdateSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.patch('/integrations/webhooks/:id', { ...guard, schema: { body: UpdateSchema, response: { 200: WebhookOut, ...WebhookRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = parseRequest(IdParams, request.params);
     const change = (request.body as z.output<typeof UpdateSchema>);
     const current = await one(id);
@@ -130,7 +150,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
   });
 
   // A new signing secret, shown once; the old one stops working at once.
-  fastify.post('/integrations/webhooks/:id/secret', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/integrations/webhooks/:id/secret', { ...guard, schema: { response: { 200: WebhookSecretOut, ...WebhookRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = parseRequest(IdParams, request.params);
     const secret = newSigningSecret();
     const updated = await fastify.pg.query(
@@ -157,7 +177,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
   });
 
   // Sends a test event now (even while switched off) and says how the endpoint answered.
-  fastify.post('/integrations/webhooks/:id/test', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/integrations/webhooks/:id/test', { ...guard, schema: { response: { 200: TestOut, ...WebhookRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = parseRequest(IdParams, request.params);
     const { tenantId, userId } = (request as Req).tenantContext;
     if (!(await one(id))) {
@@ -172,7 +192,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
     reply.send({ delivered: outcome.status === 'DELIVERED', httpStatus: outcome.httpStatus, error: outcome.error });
   });
 
-  fastify.get('/integrations/webhooks/:id/deliveries', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/integrations/webhooks/:id/deliveries', { ...guard, schema: { response: { 200: DeliveriesOut, ...WebhookRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = parseRequest(IdParams, request.params);
     if (!(await one(id))) {
       reply.code(404).send({ error: 'Webhook not found', code: 'webhook_not_found' });
@@ -195,7 +215,7 @@ export async function webhookRoutes(fastify: FastifyInstance, transport: () => W
   });
 
   // Tries a delivery that gave up (or was cancelled) again from the start, with the same body.
-  fastify.post('/integrations/webhooks/:id/deliveries/:deliveryId/retry', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/integrations/webhooks/:id/deliveries/:deliveryId/retry', { ...guard, schema: { response: { 200: QueuedOut, ...WebhookRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id, deliveryId } = parseRequest(z.object({ id: z.guid(), deliveryId: z.guid() }), request.params);
     const current = await one(id);
     if (!current) {
