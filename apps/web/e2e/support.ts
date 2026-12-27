@@ -24,10 +24,11 @@ const journals = fixture('journals');
 
 /** An unsigned token: the screens only read roles and permissions from it, and every call is answered here. */
 const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const token = [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.roles, permissions: me.permissions, exp: 4102444800 }), 'e2e'].join('.');
+const tokenWith = (permissions: string[]) =>
+  [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.roles, permissions, exp: 4102444800 }), 'e2e'].join('.');
 
 const session = {
-  accessToken: token,
+  accessToken: tokenWith(me.permissions),
   refreshable: false,
   user: { id: me.id, email: me.email, firstName: me.firstName, lastName: me.lastName, tenantId: me.tenantId, roles: me.roles },
   entityId: ENTITY_ID,
@@ -36,9 +37,22 @@ const session = {
 
 type Answer = { status?: number; body: unknown };
 
-function answer(method: string, path: string, query: { get(name: string): string | null }): Answer | null {
+/** The payroll run, its employees and the pay summary of the payroll fixtures. */
+const PAYROLL_RUN_ID = '00000000-0000-4000-8000-0000000000a1';
+export const PAYROLL = {
+  runId: PAYROLL_RUN_ID,
+  employees: { '00000000-0000-4000-8000-000000000101': 'payslip-e1', '00000000-0000-4000-8000-000000000102': 'payslip-e2' } as Record<string, string>,
+};
+
+function answer(method: string, path: string, query: { get(name: string): string | null }, meBody: unknown = me): Answer | null {
   if (method !== 'GET') return null;
-  if (path === '/api/v1/me') return { body: me };
+  if (path === '/api/v1/me') return { body: meBody };
+  if (path === '/api/v1/entities') return { body: fixture('entities') };
+  if (path === `/api/v1/entities/${ENTITY_ID}`) return { body: fixture('entity') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/payroll-runs/${PAYROLL_RUN_ID}`) return { body: fixture('payroll-run') };
+  const slip = path.match(new RegExp(`^/api/v1/entities/${ENTITY_ID}/payroll-runs/${PAYROLL_RUN_ID}/payslips/([0-9a-f-]+)$`));
+  if (slip && PAYROLL.employees[slip[1]!]) return { body: fixture(PAYROLL.employees[slip[1]!]!) };
+  if (path === `/api/v1/entities/${ENTITY_ID}/payroll-summary`) return { body: fixture('payroll-summary') };
   if (path === '/api/v1/notifications') return { body: fixture('notifications') };
   if (path === '/api/v1/currencies') return { body: fixture('currencies') };
   if (path === `/api/v1/entities/${ENTITY_ID}/periods`) return { body: fixture('periods') };
@@ -56,7 +70,11 @@ function answer(method: string, path: string, query: { get(name: string): string
   return null;
 }
 
-export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean } = {}) {
+/** permissions: more than the fixture user's own, for screens that need them (the menu stays as it is in the pictures otherwise). */
+export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean; permissions?: string[] } = {}) {
+  const permissions = [...new Set([...me.permissions, ...(options.permissions ?? [])])];
+  const meBody = { ...me, permissions };
+  const signedIn = options.permissions ? { ...session, accessToken: tokenWith(permissions) } : session;
   const unanswered: string[] = [];
   const notPublished: string[] = [];
   /** What the Content Security Policy (next.config.js) blocked: a screen that needs it widened. */
@@ -69,7 +87,7 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
   await page.addInitScript(({ session, collapsed }) => {
     globalThis.sessionStorage.setItem('impact-erp.session', session);
     globalThis.localStorage.setItem('impact.sidebarCollapsed', collapsed ? '1' : '0');
-  }, { session: JSON.stringify(session), collapsed: options.collapsed ?? false });
+  }, { session: JSON.stringify(signedIn), collapsed: options.collapsed ?? false });
   await page.route('**/api/v1/**', (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -77,7 +95,7 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
     try {
       body = request.postDataJSON();
     } catch { /* no JSON body */ }
-    const found = answer(request.method(), url.pathname, url.searchParams);
+    const found = answer(request.method(), url.pathname, url.searchParams, meBody);
     notPublished.push(...callProblems({ method: request.method(), url, body, status: found ? found.status ?? 200 : undefined, answer: found?.body }));
     if (!found) {
       unanswered.push(`${request.method()} ${url.pathname}${url.search}`);

@@ -1,0 +1,109 @@
+{
+ "company": {
+  "name": "Cedar Trading",
+  "currency": "LBP"
+ },
+ "run": {
+  "id": "00000000-0000-4000-8000-0000000000a1",
+  "runNumber": "PR-2026-11",
+  "payrollDate": "2026-11-30",
+  "status": "POSTED"
+ },
+ "employee": {
+  "id": "00000000-0000-4000-8000-000000000102",
+  "employeeNumber": "E-2",
+  "firstName": "Karim",
+  "lastName": "Saad",
+  "nameAr": "كريم سعد",
+  "jobTitle": null,
+  "socialSecurityNumber": null,
+  "bankAccountRef": null
+ },
+ "line": {
+  "employeeId": "00000000-0000-4000-8000-000000000102",
+  "employeeNumber": "E-2",
+  "firstName": "Karim",
+  "lastName": "Saad",
+  "nameAr": "كريم سعد",
+  "jobTitle": null,
+  "grossPay": "32163461.5400",
+  "employeeDeductions": "1400000.0000",
+  "employerContributions": "6450000.0000",
+  "netPay": "30763461.5400",
+  "calculated": true,
+  "items": [
+   {
+    "elementId": null,
+    "code": "BASIC",
+    "name": "Basic salary",
+    "nameAr": null,
+    "kind": "BASIC",
+    "calculation": "BASIC",
+    "base": null,
+    "rate": null,
+    "amount": "30000000.0000",
+    "overridden": false
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000205",
+    "code": "LB-OVERTIME",
+    "name": "Overtime",
+    "nameAr": "ساعات إضافية",
+    "kind": "EARNING",
+    "calculation": "HOURLY",
+    "base": "144230.7692",
+    "rate": "50.0000",
+    "amount": "2163461.5400",
+    "overridden": false,
+    "hours": "10.0000"
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000203",
+    "code": "LB-NSSF-EE",
+    "name": "NSSF (employee)",
+    "nameAr": "الضمان الاجتماعي (الأجير)",
+    "kind": "DEDUCTION",
+    "calculation": "PERCENT_OF_GROSS",
+    "base": "30000000.0000",
+    "rate": "3.0000",
+    "amount": "900000.0000",
+    "overridden": false
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000202",
+    "code": "LB-SALARY-TAX",
+    "name": "Salary tax",
+    "nameAr": "ضريبة الرواتب",
+    "kind": "DEDUCTION",
+    "calculation": "BRACKETS",
+    "base": "5000000.0000",
+    "rate": null,
+    "amount": "500000.0000",
+    "overridden": false,
+    "allowance": "27163461.5400"
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000204",
+    "code": "LB-NSSF-ER",
+    "name": "NSSF (employer)",
+    "nameAr": "الضمان الاجتماعي (صاحب العمل)",
+    "kind": "CONTRIBUTION",
+    "calculation": "PERCENT_OF_GROSS",
+    "base": "30000000.0000",
+    "rate": "21.5000",
+    "amount": "6450000.0000",
+    "overridden": false
+   }
+  ],
+  "overrides": {},
+  "hours": {
+   "00000000-0000-4000-8000-000000000205": "10.0000"
+  },
+  "advanceRecoveries": [],
+  "advanceRecovery": "0.0000",
+  "unpaidLeave": [],
+  "belowMinimumWage": null
+ },
+ "leave": [],
+ "annualLeave": null
+}
