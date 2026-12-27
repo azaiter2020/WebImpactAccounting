@@ -9,6 +9,7 @@ import { takeSeriesNumber } from './document-series.js';
 import { partyImportRoutes } from './party-import-routes.js';
 import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
 import { AMOUNT_LIMIT } from '../../utils/decimal.js';
+import { AssignedOut, PARTY_LIST_OUT, PARTY_OUT, PartyCreatedOut, PartyRefused, partyRow } from './party-schemas.js';
 
 /**
  * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
@@ -166,7 +167,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof Refused) return reply.code(error.status).send(error.code ? refusal(error.code, error.message, error.details) : { error: error.message });
+      if (error instanceof Refused) return reply.code(error.status as 400).send(error.code ? refusal(error.code, error.message, error.details) : { error: error.message });
       if ((error as { code?: string } | null)?.code === '23505') return reply.code(409).send(refusal(`${kind}_code_used`, `That ${kind} code is already used`));
       throw error;
     }
@@ -196,7 +197,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
     const partyCreateBody = CreateSchema[kind];
     fastify.post<EntityRoute>(
       `/entities/:entityId/${s.path}`,
-      { schema: { body: partyCreateBody }, preHandler: [requireEntityContext, requirePermission(s.create)] },
+      { schema: { body: partyCreateBody, response: { 201: PartyCreatedOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(s.create)] },
       async (request, reply) => {
         const body = (request.body as z.output<typeof partyCreateBody>) as CreateBody;
         return refusing(reply, kind, async () => {
@@ -230,17 +231,17 @@ export async function partyRoutes(fastify: FastifyInstance) {
             }
             return result.rows[0];
           });
-          reply.code(201).send(made);
+          reply.code(201).send(partyRow(made));
         });
       }
     );
 
     fastify.get<EntityRoute>(
       `/entities/:entityId/${s.path}`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { response: { 200: PARTY_LIST_OUT[kind] } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request) => {
         const result = await fastify.pg.query(`${listSelect(kind)} WHERE p.legal_entity_id = $1 ORDER BY p.name`, [request.params.entityId]);
-        return { [s.path]: result.rows };
+        return { [s.path]: result.rows.map(partyRow) };
       }
     );
 
@@ -249,7 +250,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
     // where none is (an account already set is never replaced here).
     fastify.post<EntityRoute>(
       `/entities/:entityId/${s.path}/assign-account`,
-      { schema: { body: AssignAccountSchema }, preHandler: [requireEntityContext, requirePermission(s.update)] },
+      { schema: { body: AssignAccountSchema, response: { 200: AssignedOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(s.update)] },
       async (request, reply) => {
         const body = (request.body as z.output<typeof AssignAccountSchema>);
         const entityId = request.params.entityId;
@@ -272,7 +273,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
     const partyUpdateBody = UpdateSchema[kind];
     fastify.patch(
       `/entities/:entityId/${s.path}/:partyId`,
-      { schema: { body: orEmptyBody(partyUpdateBody) }, preHandler: [requireEntityContext, requirePermission(s.update)] },
+      { schema: { body: orEmptyBody(partyUpdateBody), response: { 200: PARTY_OUT[kind], ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(s.update)] },
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params);
         const body = (request.body as z.output<typeof partyUpdateBody>) as UpdateBody;
@@ -316,7 +317,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
               [partyId, ...fields.map(([, value]) => value)]
             );
           }
-          return (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1`, [partyId])).rows[0];
+          return partyRow((await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1`, [partyId])).rows[0]);
         });
       }
     );
@@ -328,7 +329,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
     const h = HOLD[kind];
     fastify.post(
       `/entities/:entityId/${SHAPE[kind].path}/:partyId/${h.path}`,
-      { schema: { body: orEmptyBody(HoldSchema) }, preHandler: [requireEntityContext, requirePermission(h.permission)] },
+      { schema: { body: orEmptyBody(HoldSchema), response: { 200: PARTY_OUT[kind], ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(h.permission)] },
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params);
         const body = (request.body as z.output<typeof HoldSchema>);
@@ -343,7 +344,7 @@ export async function partyRoutes(fastify: FastifyInstance) {
               : `UPDATE ${kind} SET ${c} = false, ${c}_reason = NULL, ${c}_by = NULL, ${c}_at = NULL, updated_at = now() WHERE id = $1`,
             body.hold ? [partyId, body.reason, request.tenantContext!.userId] : [partyId]
           );
-          return (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1`, [partyId])).rows[0];
+          return partyRow((await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1`, [partyId])).rows[0]);
         });
       }
     );

@@ -10,6 +10,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { ContactListOut, ContactOut, PartyRefused } from './party-schemas.js';
 
 const KINDS = {
   customers: { column: 'customer_id', table: 'customer', read: 'ar.customer.read', update: 'ar.customer.update', missing: 'customer_not_found', noun: 'Customer' },
@@ -47,14 +48,14 @@ export async function partyContactRoutes(fastify: FastifyInstance): Promise<void
     const notFound = (reply: FastifyReply) => reply.code(404).send(refusal(k.missing, `${k.noun} not found`));
     const contactGone = (reply: FastifyReply) => reply.code(404).send(refusal('contact_not_found', 'Contact not found'));
 
-    fastify.get(`/entities/:entityId/${path}/:partyId/contacts`, { preHandler: [requireEntityContext, requirePermission(k.read)] },
+    fastify.get(`/entities/:entityId/${path}/:partyId/contacts`, { schema: { response: { 200: ContactListOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(k.read)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params, 'params');
         if (!(await party(pg, entityId, partyId))) return notFound(reply);
         return { contacts: await list(partyId) };
       });
 
-    fastify.post(`/entities/:entityId/${path}/:partyId/contacts`, { schema: { body: ContactSchema }, preHandler: [requireEntityContext, requirePermission(k.update)] },
+    fastify.post(`/entities/:entityId/${path}/:partyId/contacts`, { schema: { body: ContactSchema, response: { 201: ContactOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(k.update)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, partyId } = parseRequest(PartyParams, request.params, 'params');
         const body = (request.body as z.output<typeof ContactSchema>);
@@ -73,7 +74,7 @@ export async function partyContactRoutes(fastify: FastifyInstance): Promise<void
         return reply.code(201).send(shape(made));
       });
 
-    fastify.put(`/entities/:entityId/${path}/:partyId/contacts/:contactId`, { schema: { body: ContactSchema }, preHandler: [requireEntityContext, requirePermission(k.update)] },
+    fastify.put(`/entities/:entityId/${path}/:partyId/contacts/:contactId`, { schema: { body: ContactSchema, response: { 200: ContactOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(k.update)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, partyId, contactId } = parseRequest(ContactParams, request.params, 'params');
         const body = (request.body as z.output<typeof ContactSchema>);

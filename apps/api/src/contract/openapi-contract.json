@@ -3648,7 +3648,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "customers",
+    "customers[].account_id",
+    "customers[].account_locked",
+    "customers[].code",
+    "customers[].credit_limit",
+    "customers[].currency",
+    "customers[].email",
+    "customers[].id",
+    "customers[].is_active",
+    "customers[].name",
+    "customers[].name_ar",
+    "customers[].payment_term_days",
+    "customers[].phone",
+    "customers[].price_list_id",
+    "customers[].sales_hold",
+    "customers[].sales_hold_at",
+    "customers[].sales_hold_by_name",
+    "customers[].sales_hold_reason",
+    "customers[].tax_id"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/customers": {
@@ -3668,7 +3688,22 @@
    "taxId?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "code",
+    "created_at",
+    "id",
+    "is_active",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers/ageing": {
@@ -3707,7 +3742,20 @@
    "partyIds?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "codes",
+    "remaining",
+    "updated"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers/export": {
@@ -3954,7 +4002,35 @@
    "taxId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "account_id",
+    "account_locked",
+    "code",
+    "credit_limit",
+    "currency",
+    "email",
+    "id",
+    "is_active",
+    "name",
+    "name_ar",
+    "payment_term_days",
+    "phone",
+    "price_list_id",
+    "sales_hold",
+    "sales_hold_at",
+    "sales_hold_by_name",
+    "sales_hold_reason",
+    "tax_id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers/{partyId}/contacts": {
@@ -3964,7 +4040,25 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "contacts",
+    "contacts[].email",
+    "contacts[].id",
+    "contacts[].isPrimary",
+    "contacts[].jobTitle",
+    "contacts[].name",
+    "contacts[].note",
+    "contacts[].phone"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/customers/{partyId}/contacts": {
@@ -3981,7 +4075,24 @@
    "phone?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "email",
+    "id",
+    "isPrimary",
+    "jobTitle",
+    "name",
+    "note",
+    "phone"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/customers/{partyId}/contacts/{contactId}": {
@@ -3999,7 +4110,24 @@
    "phone?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "email",
+    "id",
+    "isPrimary",
+    "jobTitle",
+    "name",
+    "note",
+    "phone"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/customers/{partyId}/contacts/{contactId}": {
@@ -4023,7 +4151,35 @@
    "reason?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "account_id",
+    "account_locked",
+    "code",
+    "credit_limit",
+    "currency",
+    "email",
+    "id",
+    "is_active",
+    "name",
+    "name_ar",
+    "payment_term_days",
+    "phone",
+    "price_list_id",
+    "sales_hold",
+    "sales_hold_at",
+    "sales_hold_by_name",
+    "sales_hold_reason",
+    "tax_id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers/{partyId}/statement": {
@@ -13125,7 +13281,33 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "suppliers",
+    "suppliers[].account_id",
+    "suppliers[].account_locked",
+    "suppliers[].bank_account_name",
+    "suppliers[].bank_account_number",
+    "suppliers[].bank_details_changed_at",
+    "suppliers[].bank_details_changed_by_name",
+    "suppliers[].bank_name",
+    "suppliers[].code",
+    "suppliers[].currency",
+    "suppliers[].email",
+    "suppliers[].iban",
+    "suppliers[].id",
+    "suppliers[].is_active",
+    "suppliers[].name",
+    "suppliers[].name_ar",
+    "suppliers[].payment_hold",
+    "suppliers[].payment_hold_at",
+    "suppliers[].payment_hold_by_name",
+    "suppliers[].payment_hold_reason",
+    "suppliers[].payment_term_days",
+    "suppliers[].phone",
+    "suppliers[].swift_bic",
+    "suppliers[].tax_id",
+    "suppliers[].withholding_tax_rate"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/suppliers": {
@@ -13150,7 +13332,22 @@
    "withholdingTaxRate?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "code",
+    "created_at",
+    "id",
+    "is_active",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/suppliers/ageing": {
@@ -13189,7 +13386,20 @@
    "partyIds?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "codes",
+    "remaining",
+    "updated"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/suppliers/export": {
@@ -13423,7 +13633,41 @@
    "withholdingTaxRate?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "account_id",
+    "account_locked",
+    "bank_account_name",
+    "bank_account_number",
+    "bank_details_changed_at",
+    "bank_details_changed_by_name",
+    "bank_name",
+    "code",
+    "currency",
+    "email",
+    "iban",
+    "id",
+    "is_active",
+    "name",
+    "name_ar",
+    "payment_hold",
+    "payment_hold_at",
+    "payment_hold_by_name",
+    "payment_hold_reason",
+    "payment_term_days",
+    "phone",
+    "swift_bic",
+    "tax_id",
+    "withholding_tax_rate"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/suppliers/{partyId}/contacts": {
@@ -13433,7 +13677,25 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "contacts",
+    "contacts[].email",
+    "contacts[].id",
+    "contacts[].isPrimary",
+    "contacts[].jobTitle",
+    "contacts[].name",
+    "contacts[].note",
+    "contacts[].phone"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/suppliers/{partyId}/contacts": {
@@ -13450,7 +13712,24 @@
    "phone?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "email",
+    "id",
+    "isPrimary",
+    "jobTitle",
+    "name",
+    "note",
+    "phone"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/suppliers/{partyId}/contacts/{contactId}": {
@@ -13468,7 +13747,24 @@
    "phone?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "email",
+    "id",
+    "isPrimary",
+    "jobTitle",
+    "name",
+    "note",
+    "phone"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/suppliers/{partyId}/contacts/{contactId}": {
@@ -13492,7 +13788,41 @@
    "reason?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "account_id",
+    "account_locked",
+    "bank_account_name",
+    "bank_account_number",
+    "bank_details_changed_at",
+    "bank_details_changed_by_name",
+    "bank_name",
+    "code",
+    "currency",
+    "email",
+    "iban",
+    "id",
+    "is_active",
+    "name",
+    "name_ar",
+    "payment_hold",
+    "payment_hold_at",
+    "payment_hold_by_name",
+    "payment_hold_reason",
+    "payment_term_days",
+    "phone",
+    "swift_bic",
+    "tax_id",
+    "withholding_tax_rate"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/suppliers/{partyId}/statement": {
