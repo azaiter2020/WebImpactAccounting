@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -163,9 +164,19 @@ describe.skipIf(!integrationEnabled)('sales quotations', () => {
     expect((await act(id, 'email', {})).body.code).toBe('quotation_email_pending');
     const after = (await call(app, 'GET', `${base()}/${id}`, { token: sales })).body;
     expect(after).toMatchObject({ status: 'SENT', email: { to: 'buyer@example.test', language: 'ar' } });
-    const message = (await data.owner.query("SELECT kind, subject, body_text FROM email_message WHERE to_address = 'buyer@example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
+    const message = (await data.owner.query("SELECT kind, subject, body_text, attachments FROM email_message WHERE to_address = 'buyer@example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
     expect(message).toMatchObject({ kind: 'customer_quotation', subject: expect.stringContaining('Q-MAIL') });
     expect(message.body_text).toContain('BOX Box');
+    expect(message.body_text).toContain('تجدون عرض السعر مرفقاً بصيغة PDF.');
+    // It goes as a PDF, which can also be downloaded on its own.
+    expect(message.attachments).toEqual([{ filename: 'Q-MAIL.pdf', contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    for (const language of ['en', 'ar']) {
+      const pdf = await app.inject({ method: 'GET', url: `/api/v1${base()}/${id}/pdf?language=${language}`, headers: { authorization: `Bearer ${sales}` } });
+      expect(pdf.statusCode, pdf.body.slice(0, 200)).toBe(200);
+      expect(pdf.headers['content-type']).toBe('application/pdf');
+      expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    }
     expect((await deliverTenantEmails(app, data.owner, T.tenantId)).sentTo).toContain('buyer@example.test');
     // Gone: it may be emailed again; a settled quotation may not.
     expect((await act(id, 'email', { language: 'en' })).status).toBe(200);

@@ -58,6 +58,13 @@ export function decideQuotation(token: string | null, entityId: string, id: stri
 }
 
 /** Email an open quotation to the customer's address in English or Arabic; a draft becomes sent. */
+/** A quotation as the PDF the API prints: the same file its email carries. */
+export async function downloadQuotationPdf(token: string | null, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<globalThis.Blob> {
+  const response = await fetcher(`${base(entityId)}/${encodeURIComponent(id)}/pdf?language=${language}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to make the quotation PDF');
+  return response.blob();
+}
+
 export function emailQuotation(token: string | null, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
   return call(fetcher, `${base(entityId)}/${encodeURIComponent(id)}/email`, token, 'POST', { language }, 'Unable to email the quotation');
 }

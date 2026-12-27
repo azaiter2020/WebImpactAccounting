@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -100,9 +101,19 @@ describe.skipIf(!integrationEnabled)('order emails', () => {
     expect((await email('purchase-orders', id, {}, buyer)).body.code).toBe('purchase_order_email_pending');
     const after = (await call(app, 'GET', `/entities/${T.entityId}/purchase-orders/${id}`, { token: buyer })).body;
     expect(after).toMatchObject({ status: 'DRAFT', email: { to: 'sales@olive.example.test', language: 'ar' } });
-    const message = (await data.owner.query("SELECT kind, subject, body_text FROM email_message WHERE to_address = 'sales@olive.example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
+    const message = (await data.owner.query("SELECT kind, subject, body_text, attachments FROM email_message WHERE to_address = 'sales@olive.example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
     expect(message).toMatchObject({ kind: 'supplier_purchase_order', subject: expect.stringContaining('PO-MAIL') });
     expect(message.body_text).toContain('BOX Box');
+    expect(message.body_text).toContain('تجدون أمر الشراء مرفقاً بصيغة PDF.');
+    // It goes as a PDF, which can also be downloaded on its own.
+    expect(message.attachments).toEqual([{ filename: 'PO-MAIL.pdf', contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    for (const language of ['en', 'ar']) {
+      const pdf = await app.inject({ method: 'GET', url: `/api/v1/entities/${T.entityId}/purchase-orders/${id}/pdf?language=${language}`, headers: { authorization: `Bearer ${buyer}` } });
+      expect(pdf.statusCode, pdf.body.slice(0, 200)).toBe(200);
+      expect(pdf.headers['content-type']).toBe('application/pdf');
+      expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    }
     expect((await deliverTenantEmails(app, data.owner, T.tenantId)).sentTo).toContain('sales@olive.example.test');
     // Gone: it may be emailed again; a cancelled order may not.
     expect((await email('purchase-orders', id, { language: 'en' }, buyer)).status).toBe(200);
@@ -110,6 +121,10 @@ describe.skipIf(!integrationEnabled)('order emails', () => {
     expect((await call(app, 'POST', `/entities/${T.entityId}/purchase-orders/${id}/cancel`, { token: buyer, body: {} })).status).toBe(200);
     expect((await email('purchase-orders', id, {}, buyer)).body.code).toBe('order_not_open');
     expect((await email('purchase-orders', randomUUID(), {}, buyer)).status).toBe(404);
+    // Cancelled, it still prints (stamped), for whoever may read orders only.
+    expect((await app.inject({ method: 'GET', url: `/api/v1/entities/${T.entityId}/purchase-orders/${id}/pdf`, headers: { authorization: `Bearer ${buyer}` } })).statusCode).toBe(200);
+    const unknown = await app.inject({ method: 'GET', url: `/api/v1/entities/${T.entityId}/purchase-orders/${randomUUID()}/pdf`, headers: { authorization: `Bearer ${buyer}` } });
+    expect(unknown.json()).toMatchObject({ code: 'order_not_found' });
   });
 
   it('confirms an open sales order to the customer only, once at a time', async () => {
@@ -121,8 +136,17 @@ describe.skipIf(!integrationEnabled)('order emails', () => {
     expect(sent.body).toMatchObject({ to: 'buy@cedar.example.test', language: 'en', status: 'PENDING' });
     expect((await email('sales-orders', id, {}, seller)).body.code).toBe('sales_order_email_pending');
     expect((await call(app, 'GET', `/entities/${T.entityId}/sales-orders/${id}`, { token: seller })).body.email).toMatchObject({ to: 'buy@cedar.example.test' });
-    const message = (await data.owner.query("SELECT kind, subject FROM email_message WHERE to_address = 'buy@cedar.example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
-    expect(message).toEqual({ kind: 'customer_sales_order', subject: expect.stringContaining('Order confirmation SO-MAIL') });
+    const message = (await data.owner.query("SELECT kind, subject, attachments FROM email_message WHERE to_address = 'buy@cedar.example.test' AND tenant_id = $1", [T.tenantId])).rows[0];
+    expect(message).toMatchObject({ kind: 'customer_sales_order', subject: expect.stringContaining('Order confirmation SO-MAIL') });
+    // It goes as a PDF, which can also be downloaded on its own.
+    expect(message.attachments).toEqual([{ filename: 'SO-MAIL.pdf', contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    for (const language of ['en', 'ar']) {
+      const pdf = await app.inject({ method: 'GET', url: `/api/v1/entities/${T.entityId}/sales-orders/${id}/pdf?language=${language}`, headers: { authorization: `Bearer ${seller}` } });
+      expect(pdf.statusCode, pdf.body.slice(0, 200)).toBe(200);
+      expect(pdf.headers['content-type']).toBe('application/pdf');
+      expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    }
     expect((await deliverTenantEmails(app, data.owner, T.tenantId)).sentTo).toContain('buy@cedar.example.test');
   });
 });

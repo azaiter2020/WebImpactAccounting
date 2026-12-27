@@ -15154,6 +15154,22 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/purchase-orders/{id}/pdf": {
+  "parameters": [
+   "path:entityId",
+   "path:id",
+   "query:language?"
+  ],
+  "body": null,
+  "responses": {
+   "404": [
+    "error"
+   ],
+   "503": [
+    "error"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/purchase-orders/{orderId}": {
   "parameters": [
    "path:entityId",
@@ -15336,6 +15352,9 @@
     "error"
    ],
    "409": [
+    "error"
+   ],
+   "503": [
     "error"
    ]
   }
@@ -18062,6 +18081,22 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/sales-orders/{id}/pdf": {
+  "parameters": [
+   "path:entityId",
+   "path:id",
+   "query:language?"
+  ],
+  "body": null,
+  "responses": {
+   "404": [
+    "error"
+   ],
+   "503": [
+    "error"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/sales-orders/{orderId}": {
   "parameters": [
    "path:entityId",
@@ -18279,6 +18314,9 @@
    ],
    "409": [
     "error"
+   ],
+   "503": [
+    "error"
    ]
   }
  },
@@ -18350,6 +18388,22 @@
     "error"
    ],
    "409": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/sales-quotations/{id}/pdf": {
+  "parameters": [
+   "path:entityId",
+   "path:id",
+   "query:language?"
+  ],
+  "body": null,
+  "responses": {
+   "404": [
+    "error"
+   ],
+   "503": [
     "error"
    ]
   }
@@ -18548,6 +18602,9 @@
     "error"
    ],
    "409": [
+    "error"
+   ],
+   "503": [
     "error"
    ]
   }

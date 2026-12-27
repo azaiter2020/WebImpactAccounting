@@ -89,6 +89,13 @@ export async function emailOrder(token: string | null, entityId: string, kind: K
   return response.json();
 }
 
+/** A purchase order (ap) or sales order confirmation (ar) as the PDF the API prints: the same file its email carries. */
+export async function downloadOrderPdf(token: string | null, entityId: string, kind: Kind, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<globalThis.Blob> {
+  const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}/pdf?language=${language}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await readApiError(response, 'Unable to make the order PDF');
+  return response.blob();
+}
+
 /** Replace an open order's header and lines (PUT): the body of orderRequest without its key. */
 export async function updateOrder(token: string | null, entityId: string, kind: Kind, id: string, body: unknown, fetcher: Fetch = fetch): Promise<{ id: string; order_number: string }> {
   const response = await fetcher(`${base(entityId)}/${PATH[kind]}/${encodeURIComponent(id)}`, { method: 'PUT', headers: headers(token, true), body: JSON.stringify(body) });

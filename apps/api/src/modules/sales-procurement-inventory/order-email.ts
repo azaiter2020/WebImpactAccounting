@@ -5,7 +5,8 @@
  * subtotal, tax, total): keep them in step.
  * - A purchase order goes to the supplier, kind 'supplier_purchase_order'.
  * - A sales order goes to the customer as an order confirmation, kind 'customer_sales_order'.
- * Each goes to the party's own address only, while the order is open (draft).
+ * Each goes to the party's own address only, while the order is open (draft), with the
+ * order as a PDF in the email's language (order-pdf.ts).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
@@ -14,10 +15,12 @@ import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
-import { refusal } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { amount, type EmailLanguage } from '../ar-ap-cash/reminder-email.js';
 import { EmailStateOut, OrderRefused } from './order-schemas.js';
 import { quantity } from '../ar-ap-cash/invoice-email.js';
+import { attachment, makePdf } from '../ar-ap-cash/pdf-reply.js';
+import { tradePdf } from './order-pdf.js';
 
 export type OrderEmailKind = 'purchase' | 'sales';
 export type OrderEmailLine = {
@@ -53,6 +56,7 @@ const TEXT = {
     tax: 'Tax',
     total: 'Total',
     companyTax: (id: string) => `Tax number: ${id}`,
+    attached: { purchase: 'The purchase order is attached as a PDF.', sales: 'The order confirmation is attached as a PDF.' },
     signOff: 'Yours faithfully,',
   },
   ar: {
@@ -75,6 +79,7 @@ const TEXT = {
     tax: 'الضريبة',
     total: 'المجموع',
     companyTax: (id: string) => `الرقم الضريبي: ${id}`,
+    attached: { purchase: 'تجدون أمر الشراء مرفقاً بصيغة PDF.', sales: 'تجدون تأكيد الطلبية مرفقاً بصيغة PDF.' },
     signOff: 'وتفضلوا بقبول فائق الاحترام،',
   },
 };
@@ -84,6 +89,8 @@ export function orderEmail(input: {
   party: { name: string; nameAr: string | null };
   order: { number: string; date: string; currency: string; subtotal: string; tax: string; total: string };
   lines: OrderEmailLine[];
+  /** The order goes with it as a PDF (order-pdf.ts). */
+  attached?: boolean;
 }): { subject: string; text: string } {
   const all = TEXT[input.language];
   const t = all[input.kind];
@@ -106,6 +113,7 @@ export function orderEmail(input: {
       `${all.total}: ${money(o.total)}`,
       '',
       t.close(o.number),
+      ...(input.attached ? [all.attached[input.kind]] : []),
       '',
       all.signOff,
       input.company.name,
@@ -155,7 +163,7 @@ export async function orderEmailRoutes(fastify: FastifyInstance) {
     const k = KINDS[kind];
     // Email an open order to the party's address (no other), in English or Arabic; one email waiting at a time.
     fastify.post(`/entities/:entityId/${k.path}/:orderId/email`, {
-      schema: { body: orEmptyBody(EmailBody), response: { 200: EmailStateOut, ...OrderRefused } },
+      schema: { body: orEmptyBody(EmailBody), response: { 200: EmailStateOut, ...OrderRefused, 503: RefusalSchema } },
       preHandler: [requireEntityContext, requirePermission(k.permission)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
@@ -191,10 +199,14 @@ export async function orderEmailRoutes(fastify: FastifyInstance) {
           order: { number: o.order_number, date: o.order_date, currency: String(o.currency).trim(), subtotal: o.subtotal, tax: o.tax_amount, total: o.total_amount },
           lines: lines.map((l) => ({ item: `${l.code} ${l.name}`, warehouse: l.warehouse_code ? `${l.warehouse_code} ${l.warehouse_name}` : null,
             quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount_amount, taxAmount: l.tax_amount, lineTotal: l.line_total })),
+          attached: true,
         });
+        // The order itself, as a PDF in the email's language.
+        const pdf = await makePdf(request, () => tradePdf(client, kind, entityId, orderId, language));
+        if ('refused' in pdf) return { status: 503, body: pdf.refused };
         const message = (await client.query(
-          'INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-          [tenantId, userId, k.outbox, to, email.subject, email.text]
+          'INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+          [tenantId, userId, k.outbox, to, email.subject, email.text, attachment(pdf.made)]
         )).rows[0];
         await client.query(
           `UPDATE ${k.table} SET email_message_id = $2, emailed_to = $3, emailed_at = now(), emailed_by = $4, email_language = $5, updated_at = now() WHERE id = $1`,

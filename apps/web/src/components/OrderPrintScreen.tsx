@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -12,7 +12,8 @@ import { listParties, type Kind } from '../lib/ar-ap';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import { loadSeller, type PrintParty, type PrintSeller } from '../lib/invoice-print';
 import { orderDocument, orderMailState } from '../lib/order-print';
-import { emailOrder, getOrder, type OrderDetail } from '../lib/orders';
+import { downloadOrderPdf, emailOrder, getOrder, type OrderDetail } from '../lib/orders';
+import { saveFile } from '../lib/save-file';
 
 /**
  * One order laid out for the other party: a purchase order for the supplier ('ap')
@@ -27,6 +28,7 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
   const [party, setParty] = useState<PrintParty | null>(null);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [error, setError] = useState('');
+  const [pdfBusy, setPdfBusy] = useState(false);
   const maySend = can(access, kind === 'ap' ? 'createPurchaseOrder' : 'createSalesOrder');
 
   useEffect(() => { setOrderId(new globalThis.URLSearchParams(globalThis.location.search).get('id')); }, []);
@@ -57,12 +59,29 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
   const back = orderId ? `/${kind}/orders?id=${encodeURIComponent(orderId)}` : `/${kind}/orders`;
 
+  // The API's PDF, in the screen's language: the same file its email carries.
+  async function downloadPdf() {
+    if (!order) return;
+    setPdfBusy(true);
+    setError('');
+    try {
+      saveFile(await downloadOrderPdf(token, entityId, kind, order.id, locale), `${order.order_number}.pdf`);
+    } catch (e) {
+      setError(errorText(e, t, t('oprint.pdfFailed')));
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   return (
     <div className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={back}><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('oprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
+        </button>
+        <button className="button secondary" type="button" disabled={!order || pdfBusy} onClick={() => void downloadPdf()}>
+          <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
         </button>
       </div>
 

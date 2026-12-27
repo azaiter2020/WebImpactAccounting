@@ -6,12 +6,14 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { refusal } from '../../utils/refusal.js';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { OrderLineSchema, orderTotals, referenceProblem } from './orders.js';
 import { AcceptedOut, EmailStateOut, OrderRefused, QuotationDetailOut, QuotationListOut, QuotationRefOut } from './order-schemas.js';
 import { quotationEmail } from './quotation-email.js';
+import { attachment, makePdf } from '../ar-ap-cash/pdf-reply.js';
+import { tradePdf } from './order-pdf.js';
 
 /**
  * Sales quotations: an offer to a customer of items at prices, valid until a
@@ -312,9 +314,10 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // Email an open quotation to the customer's address (no other), in English or Arabic; a draft becomes sent.
+  // Email an open quotation to the customer's address (no other), in English or Arabic, with the quotation
+  // as a PDF in that language (order-pdf.ts); a draft becomes sent.
   fastify.post('/entities/:entityId/sales-quotations/:quotationId/email', {
-    schema: { body: orEmptyBody(EmailBody), response: { 200: EmailStateOut, ...OrderRefused } },
+    schema: { body: orEmptyBody(EmailBody), response: { 200: EmailStateOut, ...OrderRefused, 503: RefusalSchema } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
@@ -348,10 +351,15 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
         quotation: { number: q.quotation_number, date: q.quotation_date, validUntil: q.valid_until, currency: String(q.currency).trim(),
           subtotal: q.subtotal, tax: q.tax_amount, total: q.total_amount, note: q.note },
         lines: lines.map((l) => ({ item: `${l.code} ${l.name}`, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount_amount, taxAmount: l.tax_amount, lineTotal: l.line_total })),
+        attached: true,
       });
+      // The quotation itself, as a PDF in the email's language.
+      const pdf = await makePdf(request, () => tradePdf(client, 'quotation', entityId, quotationId, language));
+      if ('refused' in pdf) return { status: 503, body: pdf.refused };
       const message = (await client.query(
-        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'customer_quotation', $3, $4, $5) RETURNING id`,
-        [tenantId, userId, to, email.subject, email.text]
+        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
+         VALUES ($1, $2, 'customer_quotation', $3, $4, $5, $6) RETURNING id`,
+        [tenantId, userId, to, email.subject, email.text, attachment(pdf.made)]
       )).rows[0];
       await client.query(
         `UPDATE sales_quotation SET email_message_id = $2, emailed_to = $3, emailed_at = now(), emailed_by = $4, email_language = $5,

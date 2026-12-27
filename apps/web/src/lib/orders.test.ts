@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOrder, endAction, endOrder, getOrder, invoiceFromOrder, leftToInvoice, listOpenLines, orderEditForm, setDeliveryDate, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
+import { createOrder, downloadOrderPdf, endAction, endOrder, getOrder, invoiceFromOrder, leftToInvoice, listOpenLines, orderEditForm, setDeliveryDate, updateOrder, listOrders, newOrderForm, orderFormProblem, orderFormTotals, orderRequest, type OrderDetail, type OrderForm } from './orders';
 import { invoiceRequest } from './ar-ap';
 
 const filled = (change: Partial<OrderForm> = {}): OrderForm => ({
@@ -193,5 +193,18 @@ describe('delivery dates and the order book', () => {
     const book = vi.fn(async () => new Response(JSON.stringify({ asOf: '2026-12-10', lines: [], truncated: false }), { status: 200 }));
     expect((await listOpenLines('t', 'e', 'ar', '2026-12-10', book as unknown as typeof fetch)).lines).toEqual([]);
     expect((book.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e/sales-orders/open-lines?asOf=2026-12-10');
+  });
+});
+
+describe('order PDFs', () => {
+  it('fetches the PDF the API prints for a purchase or sales order, and says why it could not', async () => {
+    const fetcher = vi.fn(async () => new Response('%PDF-1.4', { status: 200 }));
+    expect(await (await downloadOrderPdf('tok', 'e 1', 'ap', 'o/1', 'ar', fetcher as unknown as typeof fetch)).text()).toBe('%PDF-1.4');
+    await downloadOrderPdf('tok', 'e', 'ar', 'o', 'en', fetcher as unknown as typeof fetch);
+    expect(fetcher.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([
+      '/api/v1/entities/e%201/purchase-orders/o%2F1/pdf?language=ar', '/api/v1/entities/e/sales-orders/o/pdf?language=en',
+    ]);
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
+    await expect(downloadOrderPdf('tok', 'e', 'ap', 'o', 'en', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
   });
 });

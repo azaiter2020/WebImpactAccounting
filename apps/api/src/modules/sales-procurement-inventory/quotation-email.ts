@@ -22,6 +22,7 @@ const TEXT = {
     total: 'Total',
     note: 'Note',
     accept: (number: string) => `To accept, reply quoting ${number} and we will confirm your order.`,
+    attached: 'The quotation is attached as a PDF.',
     sellerTax: (id: string) => `Tax number: ${id}`,
     signOff: 'Yours faithfully,',
   },
@@ -37,6 +38,7 @@ const TEXT = {
     total: 'المجموع',
     note: 'ملاحظة',
     accept: (number: string) => `للقبول، يرجى الرد مع ذكر الرقم ${number} وسنؤكد طلبكم.`,
+    attached: 'تجدون عرض السعر مرفقاً بصيغة PDF.',
     sellerTax: (id: string) => `الرقم الضريبي: ${id}`,
     signOff: 'وتفضلوا بقبول فائق الاحترام،',
   },
@@ -47,6 +49,8 @@ export function quotationEmail(input: {
   customer: { name: string; nameAr: string | null };
   quotation: { number: string; date: string; validUntil: string; currency: string; subtotal: string; tax: string; total: string; note: string | null };
   lines: QuotationEmailLine[];
+  /** The quotation goes with it as a PDF (order-pdf.ts). */
+  attached?: boolean;
 }): { subject: string; text: string } {
   const t = TEXT[input.language];
   const q = input.quotation;
@@ -69,6 +73,7 @@ export function quotationEmail(input: {
       ...(q.note?.trim() ? ['', `${t.note}: ${q.note.trim()}`] : []),
       '',
       t.accept(q.number),
+      ...(input.attached ? [t.attached] : []),
       '',
       t.signOff,
       input.seller.name,

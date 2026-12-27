@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../../../../components/LocaleProvider';
@@ -11,7 +11,8 @@ import { errorText } from '../../../../lib/api-error';
 import { listParties } from '../../../../lib/ar-ap';
 import { loadSeller, type PrintParty, type PrintSeller } from '../../../../lib/invoice-print';
 import { quotationDocument, quotationMailState } from '../../../../lib/quotation-print';
-import { emailQuotation, getQuotation, type QuotationDetail } from '../../../../lib/quotations';
+import { downloadQuotationPdf, emailQuotation, getQuotation, type QuotationDetail } from '../../../../lib/quotations';
+import { saveFile } from '../../../../lib/save-file';
 
 /** One sales quotation laid out for the customer: print it, save it as a PDF, or email it. */
 export default function PrintQuotationPage() {
@@ -22,6 +23,7 @@ export default function PrintQuotationPage() {
   const [seller, setSeller] = useState<PrintSeller | null>(null);
   const [buyer, setBuyer] = useState<PrintParty | null>(null);
   const [error, setError] = useState('');
+  const [pdfBusy, setPdfBusy] = useState(false);
   const maySend = can(access, 'createQuotation');
 
   useEffect(() => { setQuotationId(new globalThis.URLSearchParams(globalThis.location.search).get('id')); }, []);
@@ -48,12 +50,29 @@ export default function PrintQuotationPage() {
   // The title names the file the print dialog saves.
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
+  // The API's PDF, in the screen's language: the same file its email carries.
+  async function downloadPdf() {
+    if (!quotation) return;
+    setPdfBusy(true);
+    setError('');
+    try {
+      saveFile(await downloadQuotationPdf(token, entityId, quotation.id, locale), `${quotation.quotation_number}.pdf`);
+    } catch (e) {
+      setError(errorText(e, t, t('qprint.pdfFailed')));
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   return (
     <div className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/ar/quotations"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('qprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
+        </button>
+        <button className="button secondary" type="button" disabled={!quotation || pdfBusy} onClick={() => void downloadPdf()}>
+          <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
         </button>
       </div>
 

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  downloadQuotationPdf,
   defaultValidUntil, newQuotationForm, quotationActions, quotationEditForm, quotationFormProblem, quotationRequest, suggestedOrderNumber, type QuotationDetail,
 } from './quotations';
 
@@ -56,5 +57,15 @@ describe('quotations', () => {
   it('suggests the order number from the quotation number', () => {
     expect(suggestedOrderNumber('Q-0012')).toBe('SO-0012');
     expect(suggestedOrderNumber('2026/14')).toBe('SO-2026/14');
+  });
+});
+
+describe('quotation PDFs', () => {
+  it('fetches the PDF the API prints, and says why it could not', async () => {
+    const fetcher = vi.fn(async () => new Response('%PDF-1.4', { status: 200 }));
+    expect(await (await downloadQuotationPdf('tok', 'e 1', 'q/1', 'ar', fetcher as unknown as typeof fetch)).text()).toBe('%PDF-1.4');
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/sales-quotations/q%2F1/pdf?language=ar');
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
+    await expect(downloadQuotationPdf('tok', 'e', 'q', 'en', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
   });
 });
