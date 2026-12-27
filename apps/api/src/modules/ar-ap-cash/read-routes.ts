@@ -7,6 +7,7 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { invoiceEmailState, receiptEmailState } from './invoice-emails.js';
 import { DocumentRefused, InvoiceDetailOut, InvoiceListOut, SETTLEMENT_LIST_OUT, SettlementOut } from './document-schemas.js';
+import { CashAccountListOut, CashActivityOut, CashRefused } from './cash-schemas.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 
 /**
@@ -142,7 +143,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
   // Cash and bank accounts: whoever enters receipts or payments picks one.
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/cash-accounts',
-    { preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'ar.receipt.create', 'ap.payment.create', 'accounting.reconcile')] },
+    { schema: { response: { 200: CashAccountListOut } }, preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'ar.receipt.create', 'ap.payment.create', 'accounting.reconcile')] },
     async (request) => {
       const rows = (await fastify.pg.query(
         `SELECT id, code, name, account_type, currency, gl_account_id, bank_name, iban, is_active
@@ -170,7 +171,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
   });
   fastify.get(
     '/entities/:entityId/cash-accounts/:cashAccountId/activity',
-    { schema: { querystring: ActivityQuery }, preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'accounting.reconcile')] },
+    { schema: { querystring: ActivityQuery, response: { 200: CashActivityOut, ...CashRefused } }, preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'accounting.reconcile')] },
     async (request, reply) => {
       const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
       const query = parseRequest(ActivityQuery, request.query ?? {});

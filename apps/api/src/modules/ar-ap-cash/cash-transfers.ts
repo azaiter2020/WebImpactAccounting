@@ -8,6 +8,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
+import { CashRefused, TransferListOut, TransferOut, TransferSavedOut } from './cash-schemas.js';
 import { takeSeriesNumber } from './document-series.js';
 
 /**
@@ -44,7 +45,7 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 export async function cashTransferRoutes(fastify: FastifyInstance) {
   fastify.post(
     '/entities/:entityId/cash-transfers',
-    { schema: { body: TransferSchema }, preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
+    { schema: { body: TransferSchema, response: { 200: TransferSavedOut, 201: TransferSavedOut, ...CashRefused } }, preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof TransferSchema>);
@@ -146,7 +147,7 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
   const cashTransfersQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
   fastify.get(
     '/entities/:entityId/cash-transfers',
-    { schema: { querystring: cashTransfersQuery }, preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
+    { schema: { querystring: cashTransfersQuery, response: { 200: TransferListOut } }, preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const { limit } = parseRequest(cashTransfersQuery, request.query ?? {});
@@ -159,7 +160,7 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
   // One transfer (its printed voucher). A cheque deposit also lists the cheques paid in (its deposit slip).
   fastify.get(
     '/entities/:entityId/cash-transfers/:id',
-    { preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
+    { schema: { response: { 200: TransferOut, ...CashRefused } }, preHandler: [requireEntityContext, requireAnyPermission('cash.transfer.create', 'cash.account.manage', 'accounting.reconcile')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, id } = parseRequest(EntityParams.extend({ id: z.guid() }), request.params, 'params');
       const row = (await fastify.pg.query(`${TRANSFER_SELECT} AND t.id = $2`, [entityId, id])).rows[0];

@@ -47,6 +47,7 @@ import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
 import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut, SettlementSavedOut } from './document-schemas.js';
+import { CashAccountRowOut, CashRefused } from './cash-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 const dateSchema = isoDate;
@@ -192,7 +193,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
-    { schema: { body: CashAccountSchema }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    { schema: { body: CashAccountSchema, response: { 201: CashAccountRowOut, ...CashRefused } }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof CashAccountSchema>);
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
@@ -227,7 +228,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   // Rename a cash account, change its bank details, or retire it (no new receipts or payments) or bring it back.
   fastify.patch(
     '/entities/:entityId/cash-accounts/:cashAccountId',
-    { schema: { body: CashAccountChangeSchema }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    { schema: { body: CashAccountChangeSchema, response: { 200: CashAccountRowOut, ...CashRefused } }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
       const body = (request.body as z.output<typeof CashAccountChangeSchema>);

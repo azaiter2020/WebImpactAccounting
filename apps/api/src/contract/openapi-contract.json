@@ -4676,7 +4676,17 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "lines",
+    "lines[].amount",
+    "lines[].date",
+    "lines[].description",
+    "lines[].reference",
+    "lines[].statement",
+    "lines[].statement.id",
+    "lines[].statement.reference",
+    "lines[].statement.statementDate"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/bank-statement-lines/{lineId}/book": {
@@ -4691,7 +4701,21 @@
    "exchangeRateId?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/bank-statement-lines/{lineId}/match": {
@@ -4704,7 +4728,19 @@
    "kind"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/bank-statement-lines/{lineId}/match": {
@@ -4714,7 +4750,19 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/bank-statements": {
@@ -4724,7 +4772,22 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "statements",
+    "statements[].cashAccount",
+    "statements[].cashAccount.code",
+    "statements[].cashAccount.currency",
+    "statements[].cashAccount.id",
+    "statements[].cashAccount.name",
+    "statements[].closingBalance",
+    "statements[].createdAt",
+    "statements[].id",
+    "statements[].lineCount",
+    "statements[].matchedCount",
+    "statements[].openingBalance",
+    "statements[].reference",
+    "statements[].statementDate"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/bank-statements": {
@@ -4746,7 +4809,21 @@
    "statementDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id"
+   ],
+   "201": [
+    "id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/bank-statements/{statementId}": {
@@ -4756,7 +4833,70 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "cashAccount",
+    "cashAccount.code",
+    "cashAccount.currency",
+    "cashAccount.id",
+    "cashAccount.name",
+    "closingBalance",
+    "id",
+    "ledger",
+    "ledger.accountCode",
+    "ledger.accountName",
+    "ledger.balance",
+    "lines",
+    "lines[].amount",
+    "lines[].date",
+    "lines[].description",
+    "lines[].id",
+    "lines[].lineNumber",
+    "lines[].match",
+    "lines[].match.amount",
+    "lines[].match.date",
+    "lines[].match.id",
+    "lines[].match.kind",
+    "lines[].match.number",
+    "lines[].reference",
+    "lines[].status",
+    "lines[].suggestion",
+    "lines[].suggestion.amount",
+    "lines[].suggestion.date",
+    "lines[].suggestion.id",
+    "lines[].suggestion.kind",
+    "lines[].suggestion.number",
+    "openingBalance",
+    "openingDiffers",
+    "previous",
+    "previous.closingBalance",
+    "previous.id",
+    "previous.reference",
+    "previous.statementDate",
+    "reconciliation",
+    "reconciliation.adjustedBank",
+    "reconciliation.difference",
+    "reconciliation.reconciled",
+    "reference",
+    "statementDate",
+    "totals",
+    "totals.unmatchedBook",
+    "totals.unmatchedLines",
+    "unmatchedBook",
+    "unmatchedBook[].amount",
+    "unmatchedBook[].date",
+    "unmatchedBook[].id",
+    "unmatchedBook[].kind",
+    "unmatchedBook[].number"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/bank-statements/{statementId}": {
@@ -4776,7 +4916,19 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "lines",
+    "matched"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/boms": {
@@ -5121,7 +5273,18 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "cashAccounts",
+    "cashAccounts[].accountType",
+    "cashAccounts[].bankName",
+    "cashAccounts[].code",
+    "cashAccounts[].currency",
+    "cashAccounts[].glAccountId",
+    "cashAccounts[].iban",
+    "cashAccounts[].id",
+    "cashAccounts[].isActive",
+    "cashAccounts[].name"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/cash-accounts": {
@@ -5138,7 +5301,23 @@
    "name"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "account_type",
+    "code",
+    "currency",
+    "id",
+    "is_active",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/cash-accounts/{cashAccountId}": {
@@ -5153,7 +5332,23 @@
    "name?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "account_type",
+    "code",
+    "currency",
+    "id",
+    "is_active",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/cash-accounts/{cashAccountId}/activity": {
@@ -5166,7 +5361,41 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "broughtForward",
+    "cashAccount",
+    "cashAccount.bankName",
+    "cashAccount.code",
+    "cashAccount.currency",
+    "cashAccount.id",
+    "cashAccount.name",
+    "closing",
+    "count",
+    "entries",
+    "entries[].amount",
+    "entries[].date",
+    "entries[].id",
+    "entries[].journalId",
+    "entries[].kind",
+    "entries[].number",
+    "entries[].partyName",
+    "entries[].paymentMethod",
+    "entries[].reference",
+    "from",
+    "more",
+    "to",
+    "totalIn",
+    "totalOut"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/cash-transfers": {
@@ -5176,7 +5405,29 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "transfers",
+    "transfers[].amount",
+    "transfers[].createdAt",
+    "transfers[].createdBy",
+    "transfers[].createdByName",
+    "transfers[].currency",
+    "transfers[].date",
+    "transfers[].description",
+    "transfers[].exchangeRate",
+    "transfers[].from",
+    "transfers[].from.code",
+    "transfers[].from.id",
+    "transfers[].from.name",
+    "transfers[].id",
+    "transfers[].journalId",
+    "transfers[].number",
+    "transfers[].reference",
+    "transfers[].to",
+    "transfers[].to.code",
+    "transfers[].to.id",
+    "transfers[].to.name"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/cash-transfers": {
@@ -5196,7 +5447,27 @@
    "transferNumber?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number"
+   ],
+   "201": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/cash-transfers/{id}": {
@@ -5206,7 +5477,51 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "cheques",
+    "cheques[].amount",
+    "cheques[].bank",
+    "cheques[].bouncedOn",
+    "cheques[].chequeNumber",
+    "cheques[].customer",
+    "cheques[].customer.code",
+    "cheques[].customer.id",
+    "cheques[].customer.name",
+    "cheques[].customer.nameAr",
+    "cheques[].dueDate",
+    "cheques[].receiptDate",
+    "cheques[].receiptId",
+    "cheques[].receiptNumber",
+    "createdAt",
+    "createdBy",
+    "createdByName",
+    "currency",
+    "date",
+    "description",
+    "exchangeRate",
+    "from",
+    "from.code",
+    "from.id",
+    "from.name",
+    "id",
+    "journalId",
+    "number",
+    "reference",
+    "to",
+    "to.code",
+    "to.id",
+    "to.name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/cheques/deposit": {

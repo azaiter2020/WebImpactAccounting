@@ -9,6 +9,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
+import { CashRefused, LineBookedOut, LineMatchedOut, MatchedSuggestedOut, StatementLinesOut, StatementListOut, StatementOut, StatementSavedOut } from './cash-schemas.js';
 import { dropAttachments } from '../attachments/routes.js';
 
 /**
@@ -256,7 +257,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   const guard = { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] };
 
   // Enter a statement: its lines must take the opening balance to the closing one.
-  fastify.post('/entities/:entityId/bank-statements', { ...guard, schema: { body: StatementSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/entities/:entityId/bank-statements', { ...guard, schema: { body: StatementSchema, response: { 200: StatementSavedOut, 201: StatementSavedOut, ...CashRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const body = (request.body as z.output<typeof StatementSchema>);
     const movement = Money.sum(body.lines.map((l) => Money.round(l.amount)));
@@ -309,7 +310,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   // new statement can say which of its lines an earlier one already holds (bank
   // exports often overlap). Capped: it is a check, not a report.
   const statementLinesQuery = z.object({ cashAccountId: z.string().uuid(), from: day, to: day });
-  fastify.get('/entities/:entityId/bank-statement-lines', { ...guard, schema: { querystring: statementLinesQuery } }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/bank-statement-lines', { ...guard, schema: { querystring: statementLinesQuery, response: { 200: StatementLinesOut } } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(statementLinesQuery, request.query ?? {}, 'query');
     const rows = (await fastify.pg.query(
@@ -345,7 +346,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
 
   // Statements, newest first, with how many of their lines are matched.
   const statementsQuery = z.object({ cashAccountId: z.string().uuid().optional() });
-  fastify.get('/entities/:entityId/bank-statements', { ...guard, schema: { querystring: statementsQuery } }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/bank-statements', { ...guard, schema: { querystring: statementsQuery, response: { 200: StatementListOut } } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const { cashAccountId } = parseRequest(statementsQuery, request.query ?? {}, 'query');
     const rows = (await fastify.pg.query(
@@ -370,7 +371,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
 
   // One statement: its lines with their matches, what the books hold that no line
   // matches (up to the statement date), and a suggested match for each open line.
-  fastify.get('/entities/:entityId/bank-statements/:statementId', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/entities/:entityId/bank-statements/:statementId', { ...guard, schema: { response: { 200: StatementOut, ...CashRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, statementId } = parseRequest(StatementParams, request.params, 'params');
     const statement = (await fastify.pg.query(
       `SELECT s.*, c.code, c.name, c.currency FROM bank_statement s JOIN cash_account c ON c.id = s.cash_account_id
@@ -433,7 +434,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   });
 
   // Match one statement line to the receipt, payment or transfer it shows.
-  fastify.post('/entities/:entityId/bank-statement-lines/:lineId/match', { ...guard, schema: { body: MatchSchema } }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/entities/:entityId/bank-statement-lines/:lineId/match', { ...guard, schema: { body: MatchSchema, response: { 200: LineMatchedOut, ...CashRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
     const body = (request.body as z.output<typeof MatchSchema>);
     try {
@@ -473,7 +474,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
 
   // Take every suggestion on a statement at once: the same offers the statement shows
   // (equal signed amount, closest date, each entry once), worked out again under lock.
-  fastify.post('/entities/:entityId/bank-statements/:statementId/match-suggested', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/entities/:entityId/bank-statements/:statementId/match-suggested', { ...guard, schema: { response: { 200: MatchedSuggestedOut, ...CashRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, statementId } = parseRequest(StatementParams, request.params, 'params');
     try {
       const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
@@ -516,7 +517,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   // Book a line the books did not have (bank charges, interest): money in or out of the
   // account against an income or expense account, posted at once and matched to the line.
   fastify.post('/entities/:entityId/bank-statement-lines/:lineId/book', {
-    schema: { body: BookSchema },
+    schema: { body: BookSchema, response: { 201: LineBookedOut, ...CashRefused } },
     preHandler: [requireEntityContext, requirePermission('accounting.reconcile'), requirePermission('cash.entry.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
@@ -592,7 +593,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
   });
 
   // Undo a match.
-  fastify.delete('/entities/:entityId/bank-statement-lines/:lineId/match', guard, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/entities/:entityId/bank-statement-lines/:lineId/match', { ...guard, schema: { response: { 200: LineMatchedOut, ...CashRefused } } }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, lineId } = parseRequest(LineParams, request.params, 'params');
     const booked = (await fastify.pg.query(
       `SELECT t.transaction_number FROM bank_statement_line l JOIN cash_transaction t ON t.id = l.matched_cash_transaction_id
