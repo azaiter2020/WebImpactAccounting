@@ -11,6 +11,7 @@ import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 import { InventoryRefused, ItemAccountsOut, MovementListOut, MovementOut, MovementSavedOut } from './inventory-schemas.js';
+import { InventoryAccountsOut, InventoryReconciliationOut, InventoryStockOut } from './inventory-schemas.js';
 import { personNameSql } from '../../utils/person-name.js';
 
 /**
@@ -560,7 +561,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
   const inventoryReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-reconciliation',
-    { schema: { querystring: inventoryReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
+    { schema: { querystring: inventoryReconciliationQuery, response: { 200: InventoryReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
     async (request: EntityRequest) => {
       const query = parseRequest(inventoryReconciliationQuery, request.query ?? {}, 'query');
       const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);
@@ -571,7 +572,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
   // The accounts a receipt and an adjustment post against. Arithmetic, not a policy choice.
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-accounts',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: InventoryAccountsOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: EntityRequest, reply: FastifyReply) => {
       const accounts = await readInventoryAccounts(fastify.pg, request.params.entityId);
       if (!accounts) return reply.code(404).send(refusal('inventory_accounts_missing', 'This entity has no inventory accounts yet'));
@@ -581,7 +582,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.put<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-accounts',
-    { schema: { body: AccountsSchema }, preHandler: [requireEntityContext, requirePermission('inventory.accounts.manage')] },
+    { schema: { body: AccountsSchema, response: { 200: InventoryAccountsOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.accounts.manage')] },
     async (request: EntityRequest, reply: FastifyReply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof AccountsSchema>);
@@ -733,7 +734,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-stock',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: InventoryStockOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const rows = (await fastify.pg.query(
         `SELECT s.warehouse_id, w.code AS warehouse_code, w.name AS warehouse_name, s.item_id, i.code AS item_code, i.name AS item_name,

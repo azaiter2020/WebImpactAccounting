@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { GrniReconciliationOut, ReturnableReceiptsOut, ReturnsToCreditOut, UnmatchedReceiptsOut } from './ledger-schemas.js';
 import { Refusal, type PostingLine } from './document-posting.js';
 
 /**
@@ -354,7 +355,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
   const unmatchedQuery = z.object({ invoiceId: z.string().uuid().optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/goods-receipts/unmatched',
-    { schema: { querystring: unmatchedQuery }, preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
+    { schema: { querystring: unmatchedQuery, response: { 200: UnmatchedReceiptsOut } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
       const query = parseRequest(unmatchedQuery, request.query ?? {}, 'query');
       const setup = await grniAccount(pg, request.params.entityId);
@@ -379,7 +380,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
   const toCreditQuery = z.object({ invoiceId: z.string().uuid() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/goods-returns/to-credit',
-    { schema: { querystring: toCreditQuery }, preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
+    { schema: { querystring: toCreditQuery, response: { 200: ReturnsToCreditOut } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
       const query = parseRequest(toCreditQuery, request.query ?? {}, 'query');
       const rows = (await pg.query(
@@ -406,7 +407,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
   // Receipts with goods that can still go back to the supplier, and the invoice (if any) that holds each.
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/goods-receipts/returnable',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: ReturnableReceiptsOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
       const rows = (await pg.query(
         `SELECT * FROM (
@@ -435,7 +436,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
   const grniReconciliationQuery = z.object({ asOfDate: isoDate.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/grni-reconciliation',
-    { schema: { querystring: grniReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: grniReconciliationQuery, response: { 200: GrniReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
       const query = parseRequest(grniReconciliationQuery, request.query ?? {}, 'query');
       return reconcileGrni(pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));

@@ -90,3 +90,17 @@ export const PriceLookupOut = z.object({
   applies: z.string(),
   prices: z.array(z.object({ itemId: id, unitPrice: money, validFrom: z.string() }).loose()),
 }).loose();
+
+const lineOf = { id, order_id: id, order_number: z.string(), order_date: z.string(), line_number: z.number().int(), item_id: id, item_code: z.string(), item_name: z.string(), warehouse_id: id.nullable() };
+/** Order lines a delivery, a customer return or a goods receipt is recorded against (database rows as they are). */
+export const ToDeliverOut = z.object({
+  lines: z.array(z.object({ ...lineOf, customer_name: z.string(), quantity: money, delivered_quantity: money, remaining: money }).loose()),
+});
+export const ToReturnOut = z.object({
+  lines: z.array(z.object({ ...lineOf, customer_name: z.string(), delivered_quantity: money, returned_quantity: money, returnable: money }).loose()),
+});
+export const ToReceiveOut = z.object({
+  lines: z.array(z.object({
+    ...lineOf, currency: z.string(), supplier_name: z.string(), quantity: money, received_quantity: money, remaining: money, unit_price: money,
+  }).loose()),
+});

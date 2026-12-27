@@ -9682,7 +9682,21 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "receipts",
+    "receipts[].id",
+    "receipts[].invoice_number",
+    "receipts[].invoice_status",
+    "receipts[].item_code",
+    "receipts[].item_id",
+    "receipts[].item_name",
+    "receipts[].movement_date",
+    "receipts[].movement_number",
+    "receipts[].returnable",
+    "receipts[].supplier_name",
+    "receipts[].unit_cost",
+    "receipts[].warehouse_id"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/goods-receipts/unmatched": {
@@ -9692,7 +9706,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "grniAccountId",
+    "receipts",
+    "receipts[].id",
+    "receipts[].item_code",
+    "receipts[].item_name",
+    "receipts[].movement_date",
+    "receipts[].movement_number",
+    "receipts[].order_number",
+    "receipts[].order_supplier_id",
+    "receipts[].quantity",
+    "receipts[].unit_cost",
+    "receipts[].value"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/goods-returns/to-credit": {
@@ -9702,7 +9729,24 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "grniAccount",
+    "grniAccount.code",
+    "grniAccount.id",
+    "grniAccount.nameAr",
+    "grniAccount.nameEn",
+    "grniAccountId",
+    "returns",
+    "returns[].id",
+    "returns[].invoice_unit_price",
+    "returns[].item_code",
+    "returns[].item_name",
+    "returns[].movement_date",
+    "returns[].movement_number",
+    "returns[].quantity",
+    "returns[].receipt_number",
+    "returns[].value"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/grni-reconciliation": {
@@ -9712,7 +9756,45 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOfDate",
+    "currency",
+    "difference",
+    "grniAccount",
+    "grniAccount.code",
+    "grniAccount.id",
+    "grniAccount.name",
+    "grniAccount.nameAr",
+    "ledgerBalance",
+    "openReceipts",
+    "openReceipts[].itemCode",
+    "openReceipts[].matchedBy",
+    "openReceipts[].movementDate",
+    "openReceipts[].movementNumber",
+    "openReceipts[].quantity",
+    "openReceipts[].receiptId",
+    "openReceipts[].value",
+    "otherEntries",
+    "otherEntriesTotal",
+    "otherEntries[].accountCode",
+    "otherEntries[].accountingDate",
+    "otherEntries[].amount",
+    "otherEntries[].description",
+    "otherEntries[].journalId",
+    "otherEntries[].journalNumber",
+    "otherEntries[].source",
+    "register",
+    "returnsAwaitingCredit",
+    "returnsAwaitingCredit[].invoiceNumber",
+    "returnsAwaitingCredit[].itemCode",
+    "returnsAwaitingCredit[].movementDate",
+    "returnsAwaitingCredit[].movementNumber",
+    "returnsAwaitingCredit[].quantity",
+    "returnsAwaitingCredit[].receiptNumber",
+    "returnsAwaitingCredit[].returnId",
+    "returnsAwaitingCredit[].value",
+    "unexplained"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/inventory-accounts": {
@@ -9721,7 +9803,22 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "adjustmentAccountId",
+    "grniAccountId",
+    "priceVarianceAccountId",
+    "updatedAt",
+    "updatedBy"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/inventory-accounts": {
@@ -9734,7 +9831,22 @@
    "priceVarianceAccountId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "adjustmentAccountId",
+    "grniAccountId",
+    "priceVarianceAccountId",
+    "updatedAt",
+    "updatedBy"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/inventory-movements": {
@@ -9856,7 +9968,32 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "accounts",
+    "accounts[].accountId",
+    "accounts[].code",
+    "accounts[].difference",
+    "accounts[].ledger",
+    "accounts[].name",
+    "accounts[].stockValue",
+    "asOfDate",
+    "currency",
+    "difference",
+    "ledgerBalance",
+    "onHandQuantity",
+    "otherEntries",
+    "otherEntriesTotal",
+    "otherEntries[].accountCode",
+    "otherEntries[].accountingDate",
+    "otherEntries[].amount",
+    "otherEntries[].description",
+    "otherEntries[].journalId",
+    "otherEntries[].journalNumber",
+    "otherEntries[].source",
+    "stockValue",
+    "unassignedStockValue",
+    "unexplained"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/inventory-stock": {
@@ -9865,7 +10002,18 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "stock",
+    "stock[].average_cost",
+    "stock[].item_code",
+    "stock[].item_id",
+    "stock[].item_name",
+    "stock[].quantity",
+    "stock[].value",
+    "stock[].warehouse_code",
+    "stock[].warehouse_id",
+    "stock[].warehouse_name"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/item-categories": {
@@ -14474,7 +14622,24 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "lines",
+    "lines[].currency",
+    "lines[].id",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].order_date",
+    "lines[].order_id",
+    "lines[].order_number",
+    "lines[].quantity",
+    "lines[].received_quantity",
+    "lines[].remaining",
+    "lines[].supplier_name",
+    "lines[].unit_price",
+    "lines[].warehouse_id"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/purchase-orders": {
@@ -17311,7 +17476,22 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "lines",
+    "lines[].customer_name",
+    "lines[].delivered_quantity",
+    "lines[].id",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].order_date",
+    "lines[].order_id",
+    "lines[].order_number",
+    "lines[].quantity",
+    "lines[].remaining",
+    "lines[].warehouse_id"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/sales-order-lines/to-return": {
@@ -17320,7 +17500,22 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "lines",
+    "lines[].customer_name",
+    "lines[].delivered_quantity",
+    "lines[].id",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].order_date",
+    "lines[].order_id",
+    "lines[].order_number",
+    "lines[].returnable",
+    "lines[].returned_quantity",
+    "lines[].warehouse_id"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/sales-orders": {
@@ -18552,7 +18747,37 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "lines",
+    "lines[].committed",
+    "lines[].expected",
+    "lines[].id",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lastPrice",
+    "lines[].lastPrice.currency",
+    "lines[].lastPrice.orderDate",
+    "lines[].lastPrice.orderNumber",
+    "lines[].lastPrice.unitPrice",
+    "lines[].onHand",
+    "lines[].onOrder",
+    "lines[].reorderPoint",
+    "lines[].reorderQuantity",
+    "lines[].suggested",
+    "lines[].supplier",
+    "lines[].supplier.code",
+    "lines[].supplier.currency",
+    "lines[].supplier.id",
+    "lines[].supplier.name",
+    "lines[].supplier.nameAr",
+    "lines[].updatedAt",
+    "lines[].warehouseCode",
+    "lines[].warehouseId",
+    "lines[].warehouseName",
+    "lines[].warehouseNameAr"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/stock-valuation": {

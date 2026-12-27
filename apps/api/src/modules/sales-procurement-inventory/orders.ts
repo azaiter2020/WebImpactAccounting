@@ -13,6 +13,7 @@ import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { salesOrderInvoiced } from '../ar-ap-cash/sales-order-invoicing.js';
 import { DeliveryDateOut, OrderDetailOut, OrderListOut, OrderRefOut, OrderRefused } from './order-schemas.js';
+import { ToDeliverOut, ToReceiveOut, ToReturnOut } from './order-schemas.js';
 import { orderEmailState } from './order-email.js';
 
 /**
@@ -363,6 +364,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
   // Sales order lines with goods still to deliver: what an issue can be recorded against.
   fastify.get('/entities/:entityId/sales-order-lines/to-deliver', {
+    schema: { response: { 200: ToDeliverOut } },
     preHandler: [requireEntityContext, requirePermission('sales.order.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -385,6 +387,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
   // Sales order lines with goods delivered and not yet back, whatever the order's state: what a customer return is recorded against.
   fastify.get('/entities/:entityId/sales-order-lines/to-return', {
+    schema: { response: { 200: ToReturnOut } },
     preHandler: [requireEntityContext, requirePermission('sales.order.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -411,6 +414,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
   // Purchase order lines with goods still to come: what a receipt can be recorded against.
   fastify.get('/entities/:entityId/purchase-order-lines/to-receive', {
+    schema: { response: { 200: ToReceiveOut } },
     preHandler: [requireEntityContext, requirePermission('purchase.order.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');

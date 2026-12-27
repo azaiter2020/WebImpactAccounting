@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { InventoryRefused, ReorderLevelListOut, ReorderLevelOut } from './inventory-schemas.js';
+import { StockToReorderOut } from './inventory-schemas.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 
 /**
@@ -130,7 +131,7 @@ export async function reorderLevelRoutes(fastify: FastifyInstance) {
   const stockToReorderQuery = z.object({ all: z.enum(['true', 'false']).optional() });
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/stock-to-reorder',
-    { schema: { querystring: stockToReorderQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: stockToReorderQuery, response: { 200: StockToReorderOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const { entityId } = parseRequest(Params, request.params);
       const { all } = parseRequest(stockToReorderQuery, request.query ?? {});

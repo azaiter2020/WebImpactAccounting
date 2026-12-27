@@ -94,3 +94,31 @@ export const ReorderLevelOut = z.object({
   updatedAt: z.string(),
 }).loose();
 export const ReorderLevelListOut = z.object({ levels: z.array(ReorderLevelOut) });
+
+export const InventoryAccountsOut = z.object({
+  grniAccountId: id, adjustmentAccountId: id, priceVarianceAccountId: id.nullable(), updatedBy: id.nullable(), updatedAt: z.string(),
+}).loose();
+
+export const InventoryStockOut = z.object({
+  stock: z.array(z.object({
+    warehouse_id: id, warehouse_code: z.string(), warehouse_name: z.string(), item_id: id, item_code: z.string(), item_name: z.string(),
+    quantity: amount, value: amount, average_cost: amount.nullable(),
+  }).loose()),
+});
+
+export const InventoryReconciliationOut = z.object({
+  asOfDate: z.string(), currency: z.string(), onHandQuantity: amount, stockValue: amount, ledgerBalance: amount, difference: amount,
+  accounts: z.array(z.object({ accountId: id, code: z.string(), name: z.string(), stockValue: amount, ledger: amount, difference: amount }).loose()),
+  unassignedStockValue: amount,
+  otherEntries: z.array(z.object({
+    journalId: id, journalNumber: text, accountingDate: z.string(), source: z.string(), description: text, accountCode: z.string(), amount,
+  }).loose()),
+  otherEntriesTotal: amount, unexplained: amount,
+}).loose();
+
+export const StockToReorderOut = z.object({
+  lines: z.array(ReorderLevelOut.extend({
+    onHand: amount, onOrder: amount, committed: amount, expected: amount, suggested: amount,
+    lastPrice: z.object({ unitPrice: amount, currency: z.string(), orderDate: z.string(), orderNumber: z.string() }).loose().nullable(),
+  }).loose()),
+});

@@ -51,3 +51,38 @@ export const ArApReconciliationOut = z.object({ asOfDate: z.string(), currency: 
 
 export const SeriesOut = z.object({ type: z.string(), prefix: z.string(), nextNumber: z.number().int(), digits: z.number().int(), next: z.string() }).loose();
 export const SeriesListOut = z.object({ series: z.array(SeriesOut) });
+
+/** Goods receipts an invoice line can name, with the GRNI account matched lines are coded to (database rows as they are). */
+export const UnmatchedReceiptsOut = z.object({
+  receipts: z.array(z.object({
+    id, movement_number: z.string(), movement_date: z.string(), item_code: z.string(), item_name: z.string(),
+    quantity: money, unit_cost: text, value: text, order_number: text, order_supplier_id: id.nullable(),
+  }).loose()),
+  grniAccountId: id.nullable(),
+});
+export const ReturnsToCreditOut = z.object({
+  returns: z.array(z.object({
+    id, movement_number: z.string(), movement_date: z.string(), item_code: z.string(), item_name: z.string(),
+    quantity: money, value: text, receipt_number: z.string(), invoice_unit_price: text,
+  }).loose()),
+  grniAccountId: id.nullable(),
+  grniAccount: z.object({ id, code: z.string(), nameEn: z.string(), nameAr: text }).loose().nullable(),
+});
+export const ReturnableReceiptsOut = z.object({
+  receipts: z.array(z.object({
+    id, movement_number: z.string(), movement_date: z.string(), item_id: id, item_code: z.string(), item_name: z.string(),
+    warehouse_id: id.nullable(), unit_cost: text, returnable: money, supplier_name: text, invoice_number: text, invoice_status: text,
+  }).loose()),
+});
+const entry = z.object({ journalId: id, journalNumber: text, accountingDate: z.string(), source: z.string(), description: text, accountCode: z.string(), amount: money }).loose();
+export const GrniReconciliationOut = z.object({
+  asOfDate: z.string(), currency: z.string(),
+  grniAccount: z.object({ id, code: z.string(), name: z.string(), nameAr: text }).loose().nullable(),
+  openReceipts: z.array(z.object({
+    receiptId: id, movementNumber: z.string(), movementDate: z.string(), itemCode: z.string(), quantity: money, value: money, matchedBy: text,
+  }).loose()),
+  returnsAwaitingCredit: z.array(z.object({
+    returnId: id, movementNumber: z.string(), movementDate: z.string(), itemCode: z.string(), quantity: money, value: money, receiptNumber: z.string(), invoiceNumber: z.string(),
+  }).loose()),
+  register: money, ledgerBalance: money, difference: money, otherEntries: z.array(entry), otherEntriesTotal: money, unexplained: money,
+}).loose();
