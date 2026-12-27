@@ -253,6 +253,7 @@ export const ACTION_PERMISSIONS = {
   moveAsset: 'assets.asset.transfer',
   manageAssetCounts: 'assets.verification.manage',
   completeAssetCounts: 'assets.verification.complete',
+  runDepreciation: 'assets.depreciation.run',
   manageCreditLoss: 'ar.allowance.manage',
   manageProjects: 'projects.project.manage',
   readProjects: 'projects.project.read',

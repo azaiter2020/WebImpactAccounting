@@ -108,8 +108,8 @@ export const DepreciationRunOut = z.object({
 }).loose();
 export const DepreciationRunListOut = z.object({
   runs: z.array(z.object({
-    id, periodId: id.nullable(), runDate: z.string(), status: z.string(), totalDepreciation: money.nullable(), journalId: id.nullable(),
-    createdBy: id.nullable(), createdAt: z.string(),
+    id, periodId: id.nullable(), periodName: text, periodNumber: z.number().int().nullable(), periodStart: text, periodEnd: text, runDate: z.string(), status: z.string(), totalDepreciation: money.nullable(), journalId: id.nullable(),
+    journalNumber: text, createdBy: id.nullable(), createdByName: text, assetCount: z.number().int(), createdAt: z.string(),
   }).loose()),
 });
 

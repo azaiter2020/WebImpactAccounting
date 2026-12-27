@@ -7462,11 +7462,18 @@
   "responses": {
    "200": [
     "runs",
+    "runs[].assetCount",
     "runs[].createdAt",
     "runs[].createdBy",
+    "runs[].createdByName",
     "runs[].id",
     "runs[].journalId",
+    "runs[].journalNumber",
+    "runs[].periodEnd",
     "runs[].periodId",
+    "runs[].periodName",
+    "runs[].periodNumber",
+    "runs[].periodStart",
     "runs[].runDate",
     "runs[].status",
     "runs[].totalDepreciation"

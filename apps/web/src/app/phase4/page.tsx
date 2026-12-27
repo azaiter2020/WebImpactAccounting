@@ -7,6 +7,7 @@ import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, Imp
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { AssetPlacementPanel } from '../../components/AssetPlacement';
 import { AssetCountsPanel } from '../../components/AssetCounts';
+import { DepreciationRunsPanel } from '../../components/AssetDepreciation';
 import { LeavePanel } from '../../components/LeavePanel';
 import { MinimumWagePanel } from '../../components/MinimumWagePanel';
 import { PayrollSummaryPanel } from '../../components/PayrollSummaryPanel';
@@ -455,6 +456,8 @@ export default function PhaseFourPage() {
                 </div>
               } />
             )}
+            {entityId && <DepreciationRunsPanel token={token} entityId={entityId} canRun={can(access, 'runDepreciation')} notify={notify}
+              onRun={async () => { setAssetsChanged((n) => n + 1); await Promise.all([loadData(), loadAssetRec()]); }} />}
             {entityId && <AssetSchedulePanel token={token} entityId={entityId} />}
             {entityId && <AssetCountsPanel token={token} entityId={entityId} canManage={can(access, 'manageAssetCounts')} canComplete={can(access, 'completeAssetCounts')} notify={notify}
               refresh={assetsChanged}

@@ -442,10 +442,15 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { schema: { response: { 200: DepreciationRunListOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const result = await fastify.pg.query(
-        `SELECT id, period_id AS "periodId", run_date AS "runDate", status,
-                total_depreciation AS "totalDepreciation", journal_id AS "journalId", created_by AS "createdBy",
-                created_at AS "createdAt"
-         FROM depreciation_run WHERE legal_entity_id = $1 ORDER BY run_date DESC, created_at DESC`,
+        // With the period's name, the journal's number, who ran it (none: the nightly job) and how many assets it charged.
+        `SELECT r.id, r.period_id AS "periodId", p.name AS "periodName", p.period_number AS "periodNumber", p.start_date::text AS "periodStart", p.end_date::text AS "periodEnd",
+                r.run_date AS "runDate", r.status,
+                r.total_depreciation AS "totalDepreciation", r.journal_id AS "journalId", j.journal_number AS "journalNumber",
+                r.created_by AS "createdBy", COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) AS "createdByName",
+                (SELECT count(*)::int FROM depreciation_line l WHERE l.run_id = r.id) AS "assetCount", r.created_at AS "createdAt"
+         FROM depreciation_run r LEFT JOIN period p ON p.id = r.period_id LEFT JOIN journal_header j ON j.id = r.journal_id
+         LEFT JOIN "user" u ON u.id = r.created_by
+         WHERE r.legal_entity_id = $1 ORDER BY r.run_date DESC, r.created_at DESC`,
         [request.params.entityId]
       );
       return { runs: result.rows };

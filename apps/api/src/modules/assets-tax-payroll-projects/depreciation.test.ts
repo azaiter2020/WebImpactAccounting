@@ -319,6 +319,9 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     expect(await runScheduledDepreciation(app, { today: '2027-01-01', tenantId: T.tenantId })).toEqual([]);
     const list = await call(app, 'GET', `/entities/${T.entityId}/depreciation-runs`, { token });
     expect(list.body.runs.map((r: any) => r.runDate)).toEqual(['2026-12-31', '2026-11-30', '2026-10-31']);
+    // Each with its period, journal and how many assets it charged.
+    expect(list.body.runs[0]).toMatchObject({ periodStart: '2026-12-01', periodEnd: '2026-12-31', journalNumber: expect.any(String), assetCount: expect.any(Number) });
+    expect(list.body.runs.every((r: any) => r.assetCount >= 0)).toBe(true);
     expect(await asset('X')).toMatchObject({ accumulated_depreciation: '400.0000', current_book_value: '3300.0000' });
   });
 
