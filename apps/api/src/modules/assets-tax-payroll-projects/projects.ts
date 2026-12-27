@@ -5,7 +5,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
-import { ProjectCostsOut, ProjectOut, ProjectRefused, TaskListOut, TaskOut } from './project-schemas.js';
+import { ProjectCostListOut, ProjectCostSavedOut, ProjectCostsOut, ProjectOut, ProjectRefused, TaskListOut, TaskOut } from './project-schemas.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /**
@@ -86,6 +86,7 @@ function isCodeClash(error: unknown): boolean {
 export async function projectRoutes(fastify: FastifyInstance) {
   // Every project of the company with what has been spent on it.
   fastify.get('/entities/:entityId/project-costs', {
+    schema: { response: { 200: ProjectCostListOut } },
     preHandler: [requireEntityContext, requirePermission('projects.project.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -247,7 +248,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/project-costs', {
-    schema: { body: ProjectCostSchema },
+    schema: { body: ProjectCostSchema, response: { 201: ProjectCostSavedOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');

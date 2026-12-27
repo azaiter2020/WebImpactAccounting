@@ -25,7 +25,7 @@ import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
 import { projectTimeRoutes } from './project-time.js';
 import { projectProfitRoutes } from './project-profit.js';
-import { AssetCreatedOut, AssetDetailOut, AssetListOut, AssetRefused, CategoryListOut, CategoryOut, UsageListOut, UsageOut } from './asset-schemas.js';
+import { AssetCreatedOut, AssetDetailOut, AssetListOut, AssetReconciliationOut, AssetRefused, DepreciationRunListOut, DepreciationRunOut, CategoryListOut, CategoryOut, UsageListOut, UsageOut } from './asset-schemas.js';
 import { taxRoutes } from './tax.js';
 
 const dateSchema = isoDate;
@@ -289,7 +289,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   const assetReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/asset-reconciliation',
-    { schema: { querystring: assetReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { querystring: assetReconciliationQuery, response: { 200: AssetReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const query = parseRequest(assetReconciliationQuery, request.query ?? {}, 'query');
       return reconcileAssets(fastify.pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
@@ -424,7 +424,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/depreciation-runs',
-    { schema: { body: DepreciationRunSchema }, preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
+    { schema: { body: DepreciationRunSchema, response: { 200: DepreciationRunOut, 201: DepreciationRunOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.depreciation.run')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof DepreciationRunSchema>);
       const outcome = await runDepreciation(fastify, {
@@ -439,7 +439,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/depreciation-runs',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: DepreciationRunListOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, period_id AS "periodId", run_date AS "runDate", status,

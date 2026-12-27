@@ -3727,7 +3727,74 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "accumulated",
+    "accumulated.accounts",
+    "accumulated.accounts[].accountId",
+    "accumulated.accounts[].code",
+    "accumulated.accounts[].difference",
+    "accumulated.accounts[].ledger",
+    "accumulated.accounts[].name",
+    "accumulated.accounts[].register",
+    "accumulated.difference",
+    "accumulated.ledgerBalance",
+    "accumulated.otherEntries",
+    "accumulated.otherEntriesTotal",
+    "accumulated.otherEntries[].accountCode",
+    "accumulated.otherEntries[].accountingDate",
+    "accumulated.otherEntries[].amount",
+    "accumulated.otherEntries[].description",
+    "accumulated.otherEntries[].journalId",
+    "accumulated.otherEntries[].journalNumber",
+    "accumulated.otherEntries[].source",
+    "accumulated.register",
+    "accumulated.unassigned",
+    "accumulated.unexplained",
+    "accumulated.unpostedAssets",
+    "accumulated.unpostedAssets[].accountCode",
+    "accumulated.unpostedAssets[].acquisitionDate",
+    "accumulated.unpostedAssets[].amount",
+    "accumulated.unpostedAssets[].assetId",
+    "accumulated.unpostedAssets[].assetNumber",
+    "accumulated.unpostedAssets[].name",
+    "accumulated.unpostedTotal",
+    "asOfDate",
+    "assetCount",
+    "cost",
+    "cost.accounts",
+    "cost.accounts[].accountId",
+    "cost.accounts[].code",
+    "cost.accounts[].difference",
+    "cost.accounts[].ledger",
+    "cost.accounts[].name",
+    "cost.accounts[].register",
+    "cost.difference",
+    "cost.ledgerBalance",
+    "cost.otherEntries",
+    "cost.otherEntriesTotal",
+    "cost.otherEntries[].accountCode",
+    "cost.otherEntries[].accountingDate",
+    "cost.otherEntries[].amount",
+    "cost.otherEntries[].description",
+    "cost.otherEntries[].journalId",
+    "cost.otherEntries[].journalNumber",
+    "cost.otherEntries[].source",
+    "cost.register",
+    "cost.unassigned",
+    "cost.unexplained",
+    "cost.unpostedAssets",
+    "cost.unpostedAssets[].accountCode",
+    "cost.unpostedAssets[].acquisitionDate",
+    "cost.unpostedAssets[].amount",
+    "cost.unpostedAssets[].assetId",
+    "cost.unpostedAssets[].assetNumber",
+    "cost.unpostedAssets[].name",
+    "cost.unpostedTotal",
+    "currency",
+    "netBookValue",
+    "netBookValue.ledger",
+    "netBookValue.register"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/asset-schedule": {
@@ -7192,7 +7259,17 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "runs",
+    "runs[].createdAt",
+    "runs[].createdBy",
+    "runs[].id",
+    "runs[].journalId",
+    "runs[].periodId",
+    "runs[].runDate",
+    "runs[].status",
+    "runs[].totalDepreciation"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/depreciation-runs": {
@@ -7205,7 +7282,27 @@
    "runDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "skipped",
+    "skipped[].assetId",
+    "skipped[].assetNumber",
+    "skipped[].reason"
+   ],
+   "201": [
+    "skipped",
+    "skipped[].assetId",
+    "skipped[].assetNumber",
+    "skipped[].reason"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/document-series": {
@@ -13980,7 +14077,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "projects",
+    "projects[].actual_cost",
+    "projects[].budget_amount",
+    "projects[].budget_currency",
+    "projects[].code",
+    "projects[].cost_count",
+    "projects[].end_date",
+    "projects[].id",
+    "projects[].name",
+    "projects[].name_ar",
+    "projects[].start_date",
+    "projects[].status"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/project-costs": {
@@ -13996,7 +14106,25 @@
    "taskId?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "amount",
+    "cost_date",
+    "cost_type",
+    "id",
+    "project_id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/project-profit": {
@@ -19647,7 +19775,23 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "byCode",
+    "byCode[].direction",
+    "byCode[].name_ar",
+    "byCode[].name_en",
+    "byCode[].rate",
+    "byCode[].reporting_box",
+    "byCode[].tax_amount",
+    "byCode[].tax_code",
+    "byCode[].tax_code_id",
+    "byCode[].taxable_amount",
+    "byCode[].transactions",
+    "summary",
+    "summary[].direction",
+    "summary[].tax_amount",
+    "summary[].taxable_amount"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/tax-transactions": {
@@ -19666,7 +19810,15 @@
    "transactionDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id"
+   ],
+   "201": [
+    "id"
+   ],
+   "400": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/warehouses": {

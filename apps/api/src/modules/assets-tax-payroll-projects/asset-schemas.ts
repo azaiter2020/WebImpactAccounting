@@ -97,3 +97,31 @@ export const VerificationOut = z.object({
 export const VerificationListOut = z.object({
   verifications: z.array(z.object({ ...sheetHeader, assets: z.number().int(), checked: z.number().int(), problems: z.number().int() }).loose()),
 });
+
+const skipped = z.array(z.object({ assetId: id, assetNumber: z.string(), reason: z.string() }).loose());
+/** A depreciation run as posted, or (201 with only `skipped`) nothing due and no run recorded. */
+export const DepreciationRunOut = z.object({
+  id: id.optional(), status: z.string().optional(), periodId: id.nullish(), runDate: z.string().optional(), totalDepreciation: money.optional(),
+  journalId: id.nullish(),
+  lines: z.array(z.object({ assetId: id, amount: money, openingBookValue: money, closingBookValue: money }).loose()).optional(),
+  skipped,
+}).loose();
+export const DepreciationRunListOut = z.object({
+  runs: z.array(z.object({
+    id, periodId: id.nullable(), runDate: z.string(), status: z.string(), totalDepreciation: money.nullable(), journalId: id.nullable(),
+    createdBy: id.nullable(), createdAt: z.string(),
+  }).loose()),
+});
+
+const entry = z.object({ journalId: id, journalNumber: text, accountingDate: z.string(), source: z.string(), description: text, accountCode: z.string(), amount: money }).loose();
+const reconciledSide = z.object({
+  register: money, ledgerBalance: money, difference: money,
+  accounts: z.array(z.object({ accountId: id, code: z.string(), name: z.string(), register: money, ledger: money, difference: money }).loose()),
+  unassigned: money, otherEntries: z.array(entry), otherEntriesTotal: money,
+  unpostedAssets: z.array(z.object({ assetId: id, assetNumber: z.string(), name: z.string(), acquisitionDate: z.string(), accountCode: text, amount: money }).loose()),
+  unpostedTotal: money, unexplained: money,
+}).loose();
+export const AssetReconciliationOut = z.object({
+  asOfDate: z.string(), currency: z.string(), assetCount: z.number().int(), cost: reconciledSide, accumulated: reconciledSide,
+  netBookValue: z.object({ register: money, ledger: money }).loose(),
+}).loose();

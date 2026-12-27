@@ -44,3 +44,8 @@ export const TimeSummaryOut = z.object({
   rows: z.array(z.object({ project: projectRef, task: taskRef, employee, approved: amount, waiting: amount }).loose()),
 });
 export const TimeApprovedOut = z.object({ approved: z.number().int() });
+
+export const ProjectCostListOut = z.object({
+  projects: z.array(ProjectOut.extend({ actual_cost: z.union([amount, z.number()]), cost_count: z.number().int() }).loose()),
+});
+export const ProjectCostSavedOut = z.object({ id, project_id: id, cost_type: z.string(), amount, cost_date: z.string() }).loose();

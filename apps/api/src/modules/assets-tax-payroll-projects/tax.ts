@@ -5,6 +5,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
+import { TaxRefused, TaxSummaryOut, TaxTransactionOut } from './tax-schemas.js';
 import { foreignRecordProblem, taxCodeDateProblem } from '../../services/company-records.js';
 
 /**
@@ -36,7 +37,7 @@ const Window = z.object({ dateFrom: dateSchema.optional(), dateTo: dateSchema.op
 
 export async function taxRoutes(fastify: FastifyInstance) {
   fastify.post('/entities/:entityId/tax-transactions', {
-    schema: { body: TaxTransactionSchema },
+    schema: { body: TaxTransactionSchema, response: { 200: TaxTransactionOut, 201: TaxTransactionOut, ...TaxRefused } },
     preHandler: [requireEntityContext, requirePermission('tax.transaction.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -66,7 +67,7 @@ export async function taxRoutes(fastify: FastifyInstance) {
 
   // Totals by direction, and by tax code within each direction, over the dates given.
   fastify.get('/entities/:entityId/tax-summary', {
-    schema: { querystring: Window },
+    schema: { querystring: Window, response: { 200: TaxSummaryOut } },
     preHandler: [requireEntityContext, requirePermission('tax.report.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
