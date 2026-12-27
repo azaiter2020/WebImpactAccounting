@@ -66,5 +66,15 @@ describe('web API calls against the published routes', () => {
     ]);
     assert.deepEqual(run(source).problems, ['lib/x.ts: /api/v1/entities/${…}/reports/trial-balanse']);
   });
+
+  it('follows a helper built on another, and a constant address', () => {
+    const source = [
+      "const BASE = '/api/v1/journals';",
+      'const base = (entityId: string) => `/api/v1/entities/${entityId}`;',
+      'const one = (e: string, id: string) => `${base(e)}/recurring-journals/${id}`;',
+      'fetch(`${one(e, id)}/resume`); fetch(`${one(e, id)}/restart`); fetch(`${BASE}/${id}`);',
+    ].join('\n');
+    assert.deepEqual(run(source).problems, ['lib/x.ts: /api/v1/entities/${…}/recurring-journals/${…}/restart']);
+  });
 });
 

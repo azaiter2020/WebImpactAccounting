@@ -82,18 +82,51 @@ export function addressesIn(source) {
   return found;
 }
 
+/** A name at the very start of a template: `${name}` or a call `${name(...)}`. */
+function leadingName(t) {
+  const first = t.exprs[0];
+  if (!first || first.at !== 0) return null;
+  const m = /^([A-Za-z_$][\w$]*)(\s*\(.*\))?$/s.exec(first.code);
+  return m ? { name: m[1], call: Boolean(m[2]) } : null;
+}
+
 /**
- * Addresses built on a helper the same file defines as an arrow function returning an /api/v1/
- * template, such as `const base = (entityId: string) => \`/api/v1/entities/${…}\``: each template
- * that starts with `${base(...)}` is read as the helper's address followed by the rest of it.
+ * Addresses built on a helper the same file defines: an arrow function returning an /api/v1/
+ * template, such as `const base = (entityId: string) => \`/api/v1/entities/${…}\``, or a constant
+ * holding one (`const BASE = '/api/v1/sod-rules'`). A helper may itself start with another
+ * (`const one = (e, id) => \`${base(e)}/${id}\``). Each template that starts with `${base(...)}` or
+ * `${BASE}` is read as the helper's address followed by the rest of it.
  */
 export function helperAddressesIn(source) {
-  const helpers = new Map();
-  const def = /(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\([^()]*\)\s*(?::\s*string\s*)?=>\s*`(?=\/api\/v1\/)/g;
+  const defs = [];
+  const fn = /(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\([^()]*\)\s*(?::\s*string\s*)?=>\s*`/g;
+  const constant = /(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(['"`])/g;
   let m;
-  while ((m = def.exec(source)) !== null) {
+  while ((m = fn.exec(source)) !== null) {
     const t = readTemplate(source, m.index + m[0].length);
-    if (t) helpers.set(m[1], t.text);
+    if (t) defs.push({ name: m[1], call: true, t });
+  }
+  while ((m = constant.exec(source)) !== null) {
+    const start = m.index + m[0].length;
+    if (m[2] === '`') {
+      const t = readTemplate(source, start);
+      if (t) defs.push({ name: m[1], call: false, t });
+    } else {
+      const end = source.indexOf(m[2], start);
+      if (end !== -1) defs.push({ name: m[1], call: false, t: { text: source.slice(start, end), exprs: [], end } });
+    }
+  }
+  // Helpers whose address is known: written out, or (pass by pass) starting with one already known.
+  const helpers = new Map();
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const d of defs) {
+      if (helpers.has(d.name)) continue;
+      if (d.t.text.startsWith('/api/v1/')) { helpers.set(d.name, { call: d.call, text: d.t.text }); changed = true; continue; }
+      const lead = leadingName(d.t);
+      const known = lead && helpers.get(lead.name);
+      if (known && known.call === lead.call) { helpers.set(d.name, { call: d.call, text: known.text + d.t.text.slice(1) }); changed = true; }
+    }
   }
   if (helpers.size === 0) return [];
   const found = [];
@@ -101,10 +134,9 @@ export function helperAddressesIn(source) {
     if (source[i + 1] !== '$' || source[i + 2] !== '{') continue;
     const t = readTemplate(source, i + 1);
     if (!t) continue;
-    const call = /^([A-Za-z_$][\w$]*)\s*\(/.exec(t.exprs[0]?.code ?? '');
-    if (call && t.exprs[0].at === 0 && helpers.has(call[1]) && t.exprs[0].code.endsWith(')')) {
-      found.push({ text: helpers.get(call[1]) + t.text.slice(1), template: true });
-    }
+    const lead = leadingName(t);
+    const known = lead && helpers.get(lead.name);
+    if (known && known.call === lead.call) found.push({ text: known.text + t.text.slice(1), template: true });
     i = t.end;
   }
   return found;
