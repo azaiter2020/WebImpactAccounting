@@ -1,11 +1,13 @@
 'use client';
 
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
 import { loadPayrollSummary, payrollSummaryCsv, type PayrollSummary } from '../lib/payroll';
+import { statementPrintHref } from '../lib/pay-statement';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 
@@ -83,6 +85,7 @@ export function PayrollSummaryPanel({ token, entityId, version }: { token: strin
                   <th className="number">{t('pay.run.deductions')}</th>
                   <th className="number">{t('pay.run.contributions')}</th>
                   <th className="number">{t('pay.run.net')}</th>
+                  <th><span className="visually-hidden">{t('ps.statement')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -104,6 +107,8 @@ export function PayrollSummaryPanel({ token, entityId, version }: { token: strin
                     <td className="number">{formatAmount(e.employeeDeductions)}</td>
                     <td className="number">{formatAmount(e.employerContributions)}</td>
                     <td className="number"><strong>{formatAmount(e.netPay)}</strong></td>
+                    <td><Link className="button secondary small" href={statementPrintHref(e.employeeId, summary.fromDate, summary.toDate)}
+                      aria-label={t('ps.statementFor', { number: e.employeeNumber })}><Printer size={14} aria-hidden="true" /> {t('ps.statement')}</Link></td>
                   </tr>
                 ))}
               </tbody>
@@ -116,6 +121,7 @@ export function PayrollSummaryPanel({ token, entityId, version }: { token: strin
                   <td className="number">{formatAmount(summary.totals.employeeDeductions)}</td>
                   <td className="number">{formatAmount(summary.totals.employerContributions)}</td>
                   <td className="number"><strong>{formatAmount(summary.totals.netPay)}</strong></td>
+                  <td />
                 </tr>
               </tfoot>
             </table>

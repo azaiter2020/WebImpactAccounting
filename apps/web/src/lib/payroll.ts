@@ -199,7 +199,7 @@ export type PayrollSummary = {
   /** key: the item id, or BASIC for the basic salary. */
   items: Array<{ key: string; elementId: string | null; code: string; name: string; nameAr: string | null; kind: string; calculation: string }>;
   employees: Array<SummaryFigures & {
-    employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null;
+    employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle?: string | null;
     /** Runs the employee was on; typedRuns of them were typed in as three amounts, without items. */
     runs: number; typedRuns: number;
   }>;

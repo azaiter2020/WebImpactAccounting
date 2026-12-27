@@ -25,7 +25,7 @@ import type { PayDetail } from './payroll-calc.js';
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> };
 
 export type SummaryLine = {
-  employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null;
+  employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null; jobTitle: string | null;
   runId: string; grossPay: string; employeeDeductions: string; employerContributions: string; netPay: string;
   calculated: boolean; items: PayDetail[];
 };
@@ -43,7 +43,7 @@ const SummarySchema = z.object({
     kind: z.string(), calculation: z.string(),
   })),
   employees: z.array(z.object({
-    employeeId: z.string().uuid(), employeeNumber: z.string(), firstName: z.string(), lastName: z.string(), nameAr: z.string().nullable(),
+    employeeId: z.string().uuid(), employeeNumber: z.string(), firstName: z.string(), lastName: z.string(), nameAr: z.string().nullable(), jobTitle: z.string().nullable(),
     /** Runs the employee was on, and of those the lines typed in as three amounts (no items). */
     runs: z.number().int(), typedRuns: z.number().int(),
     ...Totals,
@@ -76,7 +76,7 @@ export function summarisePayLines(lines: readonly SummaryLine[]): Pick<PayrollSu
   const money = ['grossPay', 'employeeDeductions', 'employerContributions', 'netPay'] as const;
   for (const l of lines) {
     const p = people.get(l.employeeId) ?? {
-      employeeId: l.employeeId, employeeNumber: l.employeeNumber, firstName: l.firstName, lastName: l.lastName, nameAr: l.nameAr,
+      employeeId: l.employeeId, employeeNumber: l.employeeNumber, firstName: l.firstName, lastName: l.lastName, nameAr: l.nameAr, jobTitle: l.jobTitle,
       runs: 0, typedRuns: 0, grossPay: '0', employeeDeductions: '0', employerContributions: '0', netPay: '0', items: {},
     };
     p.runs += 1;
@@ -108,7 +108,7 @@ export async function buildPayrollSummary(pg: Queryable, entityId: string, fromD
     [entityId, fromDate, toDate]
   )).rows as Array<{ id: string; run_number: string; payroll_date: string }>;
   const lines = (await pg.query(
-    `SELECT l.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, l.run_id,
+    `SELECT l.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, e.job_title, l.run_id,
             l.gross_pay::text AS gross_pay, l.employee_deductions::text AS employee_deductions,
             l.employer_contributions::text AS employer_contributions, l.net_pay::text AS net_pay, l.details
      FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id JOIN payroll_employee e ON e.id = l.employee_id
@@ -116,7 +116,7 @@ export async function buildPayrollSummary(pg: Queryable, entityId: string, fromD
      ORDER BY r.payroll_date, r.run_number, e.employee_number`,
     [entityId, fromDate, toDate]
   )).rows as Array<{
-    employee_id: string; employee_number: string; first_name: string; last_name: string; name_ar: string | null; run_id: string;
+    employee_id: string; employee_number: string; first_name: string; last_name: string; name_ar: string | null; job_title: string | null; run_id: string;
     gross_pay: string; employee_deductions: string; employer_contributions: string; net_pay: string;
     details: { calculated?: boolean; items?: PayDetail[] } | null;
   }>;
@@ -125,7 +125,7 @@ export async function buildPayrollSummary(pg: Queryable, entityId: string, fromD
     runs: runs.map((r) => ({ id: r.id, runNumber: r.run_number, payrollDate: r.payroll_date })),
     ...summarisePayLines(lines.map((l) => ({
       employeeId: l.employee_id, employeeNumber: l.employee_number, firstName: l.first_name, lastName: l.last_name,
-      nameAr: l.name_ar ?? null, runId: l.run_id,
+      nameAr: l.name_ar ?? null, jobTitle: l.job_title ?? null, runId: l.run_id,
       grossPay: l.gross_pay, employeeDeductions: l.employee_deductions, employerContributions: l.employer_contributions, netPay: l.net_pay,
       calculated: Boolean(l.details?.calculated), items: l.details?.items ?? [],
     }))),

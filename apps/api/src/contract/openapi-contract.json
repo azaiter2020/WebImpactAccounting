@@ -6519,6 +6519,7 @@
     "employees[].firstName",
     "employees[].grossPay",
     "employees[].items",
+    "employees[].jobTitle",
     "employees[].lastName",
     "employees[].nameAr",
     "employees[].netPay",

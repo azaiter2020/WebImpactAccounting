@@ -295,7 +295,7 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect(year.body.items.map((i: { code: string }) => i.code)).toEqual(['BASIC', 'BONUS', 'HOUSING', 'SS', 'TAX', 'EMPCON']);
     expect(year.body.employees.map((e: { employeeNumber: string }) => e.employeeNumber)).toEqual(['E-1', 'E-2']);
     const e1 = year.body.employees[0];
-    expect(e1).toMatchObject({ runs: 1, typedRuns: 0, grossPay: '1300.0000', employeeDeductions: '115.1000', employerContributions: '104.0000', netPay: '1184.9000' });
+    expect(e1).toMatchObject({ jobTitle: 'Clerk', runs: 1, typedRuns: 0, grossPay: '1300.0000', employeeDeductions: '115.1000', employerContributions: '104.0000', netPay: '1184.9000' });
     expect(e1.items[item.tax!]).toEqual({ amount: '76.1000', base: '1261.0000', allowance: '0.0000', hours: null });
     expect(e1.items.BASIC).toMatchObject({ amount: '1000.0000', base: null });
     expect(year.body.totals).toMatchObject({ grossPay: '2400.0000', netPay: '2195.2000' });

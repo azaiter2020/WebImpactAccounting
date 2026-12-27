@@ -5,7 +5,7 @@ import { summarisePayLines, type SummaryLine } from './payroll-summary.js';
 const detail = (d: Partial<PayDetail> & Pick<PayDetail, 'code' | 'kind' | 'calculation' | 'amount'>): PayDetail =>
   ({ elementId: d.code === 'BASIC' ? null : `id-${d.code}`, name: d.code, nameAr: null, base: null, rate: null, overridden: false, ...d });
 const line = (employeeNumber: string, runId: string, items: PayDetail[] | null, gross: string): SummaryLine => ({
-  employeeId: `emp-${employeeNumber}`, employeeNumber, firstName: 'A', lastName: employeeNumber, nameAr: null, runId,
+  employeeId: `emp-${employeeNumber}`, employeeNumber, firstName: 'A', lastName: employeeNumber, nameAr: null, jobTitle: null, runId,
   grossPay: gross, employeeDeductions: '0', employerContributions: '0', netPay: gross, calculated: items !== null, items: items ?? [],
 });
 
