@@ -10916,7 +10916,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "orders",
+    "orders[].currency",
+    "orders[].delivery_date",
+    "orders[].id",
+    "orders[].order_date",
+    "orders[].order_number",
+    "orders[].party_id",
+    "orders[].party_name",
+    "orders[].status",
+    "orders[].subtotal",
+    "orders[].tax_amount",
+    "orders[].total_amount"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-orders": {
@@ -10939,7 +10952,25 @@
    "supplierId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "201": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/purchase-orders/open-lines": {
@@ -10980,7 +11011,48 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "currency",
+    "delivery_date",
+    "email",
+    "email.at",
+    "email.by",
+    "email.by.id",
+    "email.by.name",
+    "email.language",
+    "email.status",
+    "email.to",
+    "id",
+    "lines",
+    "lines[].discount_amount",
+    "lines[].id",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].line_total",
+    "lines[].quantity",
+    "lines[].tax_amount",
+    "lines[].unit_price",
+    "lines[].warehouse_id",
+    "order_date",
+    "order_number",
+    "party_id",
+    "party_name",
+    "status",
+    "subtotal",
+    "tax_amount",
+    "total_amount"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/purchase-orders/{orderId}": {
@@ -11003,7 +11075,20 @@
    "supplierId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-orders/{orderId}/cancel": {
@@ -11013,7 +11098,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-orders/{orderId}/close": {
@@ -11023,7 +11121,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-orders/{orderId}/delivery-date": {
@@ -11035,7 +11146,19 @@
    "deliveryDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "delivery_date",
+    "id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-orders/{orderId}/email": {
@@ -11047,7 +11170,24 @@
    "language?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "at",
+    "by",
+    "by.id",
+    "by.name",
+    "language",
+    "status",
+    "to"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/purchase-orders/{orderId}/receipts": {
@@ -13372,7 +13512,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "orders",
+    "orders[].currency",
+    "orders[].delivery_date",
+    "orders[].id",
+    "orders[].order_date",
+    "orders[].order_number",
+    "orders[].party_id",
+    "orders[].party_name",
+    "orders[].status",
+    "orders[].subtotal",
+    "orders[].tax_amount",
+    "orders[].total_amount"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-orders": {
@@ -13395,7 +13548,25 @@
    "orderNumber?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "201": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/sales-orders/open-lines": {
@@ -13436,7 +13607,48 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "currency",
+    "delivery_date",
+    "email",
+    "email.at",
+    "email.by",
+    "email.by.id",
+    "email.by.name",
+    "email.language",
+    "email.status",
+    "email.to",
+    "id",
+    "lines",
+    "lines[].discount_amount",
+    "lines[].id",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].line_total",
+    "lines[].quantity",
+    "lines[].tax_amount",
+    "lines[].unit_price",
+    "lines[].warehouse_id",
+    "order_date",
+    "order_number",
+    "party_id",
+    "party_name",
+    "status",
+    "subtotal",
+    "tax_amount",
+    "total_amount"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/sales-orders/{orderId}": {
@@ -13459,7 +13671,20 @@
    "orderNumber?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-orders/{orderId}/cancel": {
@@ -13469,7 +13694,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-orders/{orderId}/close": {
@@ -13479,7 +13717,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "order_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/sales-orders/{orderId}/deliveries": {
@@ -13525,7 +13776,19 @@
    "deliveryDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "delivery_date",
+    "id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-orders/{orderId}/email": {
@@ -13537,7 +13800,24 @@
    "language?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "at",
+    "by",
+    "by.id",
+    "by.name",
+    "language",
+    "status",
+    "to"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/sales-quotations": {
@@ -13546,7 +13826,28 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "quotations",
+    "quotations[].created_at",
+    "quotations[].currency",
+    "quotations[].decided_at",
+    "quotations[].expired",
+    "quotations[].id",
+    "quotations[].note",
+    "quotations[].party_code",
+    "quotations[].party_id",
+    "quotations[].party_name",
+    "quotations[].quotation_date",
+    "quotations[].quotation_number",
+    "quotations[].sales_order_id",
+    "quotations[].sales_order_number",
+    "quotations[].sent_at",
+    "quotations[].status",
+    "quotations[].subtotal",
+    "quotations[].tax_amount",
+    "quotations[].total_amount",
+    "quotations[].valid_until"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-quotations": {
@@ -13570,7 +13871,25 @@
    "validUntil"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "quotation_number",
+    "status"
+   ],
+   "201": [
+    "id",
+    "quotation_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/sales-quotations/{quotationId}": {
@@ -13580,7 +13899,55 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "created_at",
+    "currency",
+    "decided_at",
+    "email",
+    "email.at",
+    "email.by",
+    "email.by.id",
+    "email.by.name",
+    "email.language",
+    "email.status",
+    "email.to",
+    "expired",
+    "id",
+    "lines",
+    "lines[].discount_amount",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].line_total",
+    "lines[].quantity",
+    "lines[].tax_amount",
+    "lines[].unit_price",
+    "lines[].warehouse_id",
+    "note",
+    "party_code",
+    "party_id",
+    "party_name",
+    "quotation_date",
+    "quotation_number",
+    "sales_order_id",
+    "sales_order_number",
+    "sent_at",
+    "status",
+    "subtotal",
+    "tax_amount",
+    "total_amount",
+    "valid_until"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/sales-quotations/{quotationId}": {
@@ -13604,7 +13971,20 @@
    "validUntil"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "quotation_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-quotations/{quotationId}/accept": {
@@ -13618,7 +13998,21 @@
    "orderNumber?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "orderNumber",
+    "salesOrderId",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-quotations/{quotationId}/cancel": {
@@ -13628,7 +14022,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "quotation_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-quotations/{quotationId}/decline": {
@@ -13638,7 +14045,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "quotation_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-quotations/{quotationId}/email": {
@@ -13650,7 +14070,24 @@
    "language?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "at",
+    "by",
+    "by.id",
+    "by.name",
+    "language",
+    "status",
+    "to"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/sales-quotations/{quotationId}/send": {
@@ -13660,7 +14097,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "quotation_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/slow-moving-stock": {

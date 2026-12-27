@@ -10,6 +10,7 @@ import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { OrderLineSchema, orderTotals, referenceProblem } from './orders.js';
+import { AcceptedOut, EmailStateOut, OrderRefused, QuotationDetailOut, QuotationListOut, QuotationRefOut } from './order-schemas.js';
 import { quotationEmail } from './quotation-email.js';
 
 /**
@@ -143,6 +144,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
   }
 
   fastify.get('/entities/:entityId/sales-quotations', {
+    schema: { response: { 200: QuotationListOut } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -151,6 +153,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get('/entities/:entityId/sales-quotations/:quotationId', {
+    schema: { response: { 200: QuotationDetailOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
@@ -160,7 +163,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/sales-quotations', {
-    schema: { body: QuotationSchema },
+    schema: { body: QuotationSchema, response: { 200: QuotationRefOut, 201: QuotationRefOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -197,7 +200,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
 
   // Change an open quotation (draft or sent): header and lines replaced as a whole; a sent one stays sent.
   fastify.put('/entities/:entityId/sales-quotations/:quotationId', {
-    schema: { body: ChangeSchema },
+    schema: { body: ChangeSchema, response: { 200: QuotationRefOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
@@ -230,6 +233,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
   // Mark sent (a draft only), declined or cancelled (draft or sent).
   for (const [action, to] of [['send', 'SENT'], ['decline', 'DECLINED'], ['cancel', 'CANCELLED']] as const) {
     fastify.post(`/entities/:entityId/sales-quotations/:quotationId/${action}`, {
+      schema: { response: { 200: QuotationRefOut, ...OrderRefused } },
       preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
@@ -252,7 +256,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
 
   // Accept: a sales order with the quotation's lines, made in the same transaction; the quotation then names it.
   fastify.post('/entities/:entityId/sales-quotations/:quotationId/accept', {
-    schema: { body: AcceptSchema },
+    schema: { body: AcceptSchema, response: { 200: AcceptedOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create'), requirePermission('sales.order.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');
@@ -310,7 +314,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
 
   // Email an open quotation to the customer's address (no other), in English or Arabic; a draft becomes sent.
   fastify.post('/entities/:entityId/sales-quotations/:quotationId/email', {
-    schema: { body: orEmptyBody(EmailBody) },
+    schema: { body: orEmptyBody(EmailBody), response: { 200: EmailStateOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.quotation.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, quotationId } = parseRequest(QuotationParams, request.params, 'params');

@@ -12,6 +12,7 @@ import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { salesOrderInvoiced } from '../ar-ap-cash/sales-order-invoicing.js';
+import { DeliveryDateOut, OrderDetailOut, OrderListOut, OrderRefOut, OrderRefused } from './order-schemas.js';
 import { orderEmailState } from './order-email.js';
 
 /**
@@ -173,7 +174,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     // against it (a receipt locks the order, so the two cannot cross). Lines are replaced as a whole.
     const orderEditBody = kind === 'sales' ? SalesOrderSchema.omit({ idempotencyKey: true }) : PurchaseOrderSchema.omit({ idempotencyKey: true });
     fastify.put(`/entities/:entityId/${k.path}/:orderId`, {
-      schema: { body: orderEditBody },
+      schema: { body: orderEditBody, response: { 200: OrderRefOut, ...OrderRefused } },
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
@@ -216,7 +217,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     });
 
     fastify.post(`/entities/:entityId/${k.path}`, {
-      schema: { body: schema },
+      schema: { body: schema, response: { 200: OrderRefOut, 201: OrderRefOut, ...OrderRefused } },
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
@@ -257,7 +258,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     // Change when the goods are expected on an open order (null: no date), even once some have moved.
     const deliveryDateBody = z.object({ deliveryDate: dateSchema.nullable() });
     fastify.post(`/entities/:entityId/${k.path}/:orderId/delivery-date`, {
-      schema: { body: deliveryDateBody },
+      schema: { body: deliveryDateBody, response: { 200: DeliveryDateOut, ...OrderRefused } },
       preHandler: [requireEntityContext, requirePermission(k.create)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
@@ -279,6 +280,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
     // The company's orders, newest first.
     fastify.get(`/entities/:entityId/${k.path}`, {
+      schema: { response: { 200: OrderListOut } },
       preHandler: [requireEntityContext, requirePermission(k.read)],
     }, async (request: FastifyRequest) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
@@ -296,6 +298,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
 
     // One order with its lines.
     fastify.get(`/entities/:entityId/${k.path}/:orderId`, {
+      schema: { response: { 200: OrderDetailOut, ...OrderRefused } },
       preHandler: [requireEntityContext, requirePermission(k.read)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
@@ -324,6 +327,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     // close a purchase order partly received that expects nothing more. The reply goes out after the transaction.
     for (const action of ['cancel', 'close'] as const) {
       fastify.post(`/entities/:entityId/${k.path}/:orderId/${action}`, {
+        schema: { response: { 200: OrderRefOut, ...OrderRefused } },
         preHandler: [requireEntityContext, requirePermission(k.create)],
       }, async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');

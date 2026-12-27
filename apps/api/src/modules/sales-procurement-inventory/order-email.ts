@@ -16,6 +16,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, orEmptyBody } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { amount, type EmailLanguage } from '../ar-ap-cash/reminder-email.js';
+import { EmailStateOut, OrderRefused } from './order-schemas.js';
 import { quantity } from '../ar-ap-cash/invoice-email.js';
 
 export type OrderEmailKind = 'purchase' | 'sales';
@@ -154,7 +155,7 @@ export async function orderEmailRoutes(fastify: FastifyInstance) {
     const k = KINDS[kind];
     // Email an open order to the party's address (no other), in English or Arabic; one email waiting at a time.
     fastify.post(`/entities/:entityId/${k.path}/:orderId/email`, {
-      schema: { body: orEmptyBody(EmailBody) },
+      schema: { body: orEmptyBody(EmailBody), response: { 200: EmailStateOut, ...OrderRefused } },
       preHandler: [requireEntityContext, requirePermission(k.permission)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, orderId } = parseRequest(OrderParams, request.params, 'params');
