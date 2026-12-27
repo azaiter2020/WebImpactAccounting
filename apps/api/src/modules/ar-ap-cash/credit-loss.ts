@@ -8,6 +8,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
 import { appliedBySql } from './applications.js';
+import { CreditLossRunOut, CreditLossRunsOut, LedgerRefused } from './ledger-schemas.js';
 import { AGE_BUCKETS, ageBucket, type AgeBucket } from './party-statement.js';
 
 /**
@@ -150,7 +151,7 @@ export async function creditLossRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/credit-loss-runs',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.read')] },
+    { schema: { response: { 200: CreditLossRunsOut } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.read')] },
     async (request) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
       const rows = (await pg.query(`${RUN_SELECT} WHERE r.legal_entity_id = $1 ORDER BY r.as_of_date DESC, r.created_at DESC LIMIT 50`, [entityId])).rows;
@@ -160,7 +161,7 @@ export async function creditLossRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/credit-loss-runs',
-    { schema: { body: RunSchema }, preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] },
+    { schema: { body: RunSchema, response: { 200: CreditLossRunOut, 201: CreditLossRunOut, ...LedgerRefused } }, preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] },
     async (request, reply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
       const body: RunBody = (request.body as z.output<typeof RunSchema>);
@@ -243,9 +244,10 @@ export async function creditLossRoutes(fastify: FastifyInstance) {
           return { status: 201, id: run.id };
         });
         if ('preview' in outcome) return reply.code(200).send(outcome.preview);
-        return reply.code(outcome.status).send(await readRun(outcome.id));
+        return reply.code(outcome.status as 200).send(await readRun(outcome.id));
       } catch (error) {
-        if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+        // A posting refusal (422) is not declared and goes out as it is.
+        if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
         throw error;
       }
     }

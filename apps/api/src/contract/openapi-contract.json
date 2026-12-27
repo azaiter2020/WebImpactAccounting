@@ -2649,7 +2649,54 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "ap",
+    "ap.accounts",
+    "ap.accounts[].accountId",
+    "ap.accounts[].code",
+    "ap.accounts[].difference",
+    "ap.accounts[].ledger",
+    "ap.accounts[].name",
+    "ap.accounts[].subledger",
+    "ap.difference",
+    "ap.invoiceCount",
+    "ap.ledgerBalance",
+    "ap.openBalance",
+    "ap.otherEntries",
+    "ap.otherEntriesTotal",
+    "ap.otherEntries[].accountCode",
+    "ap.otherEntries[].accountingDate",
+    "ap.otherEntries[].amount",
+    "ap.otherEntries[].description",
+    "ap.otherEntries[].journalId",
+    "ap.otherEntries[].journalNumber",
+    "ap.otherEntries[].source",
+    "ap.unexplained",
+    "ar",
+    "ar.accounts",
+    "ar.accounts[].accountId",
+    "ar.accounts[].code",
+    "ar.accounts[].difference",
+    "ar.accounts[].ledger",
+    "ar.accounts[].name",
+    "ar.accounts[].subledger",
+    "ar.difference",
+    "ar.invoiceCount",
+    "ar.ledgerBalance",
+    "ar.openBalance",
+    "ar.otherEntries",
+    "ar.otherEntriesTotal",
+    "ar.otherEntries[].accountCode",
+    "ar.otherEntries[].accountingDate",
+    "ar.otherEntries[].amount",
+    "ar.otherEntries[].description",
+    "ar.otherEntries[].journalId",
+    "ar.otherEntries[].journalNumber",
+    "ar.otherEntries[].source",
+    "ar.unexplained",
+    "asOfDate",
+    "currency"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-applications": {
@@ -4664,7 +4711,13 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "bookings",
+    "bookings[].accountId",
+    "bookings[].date",
+    "bookings[].description",
+    "bookings[].direction"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/bank-statement-lines": {
@@ -5910,7 +5963,31 @@
    "toAccountId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "count",
+    "currency",
+    "id",
+    "journalId",
+    "number"
+   ],
+   "201": [
+    "amount",
+    "count",
+    "currency",
+    "id",
+    "journalId",
+    "number"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/cheques/issued": {
@@ -6129,7 +6206,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "runs",
+    "runs[].adjustment",
+    "runs[].allowance",
+    "runs[].allowance.current",
+    "runs[].allowance.days1to30",
+    "runs[].allowance.days31to60",
+    "runs[].allowance.days61to90",
+    "runs[].allowance.over90",
+    "runs[].allowanceAccount",
+    "runs[].allowanceAccount.code",
+    "runs[].allowanceAccount.id",
+    "runs[].allowanceAccount.name",
+    "runs[].allowanceAccount.nameAr",
+    "runs[].asOfDate",
+    "runs[].createdAt",
+    "runs[].createdBy",
+    "runs[].expenseAccount",
+    "runs[].expenseAccount.code",
+    "runs[].expenseAccount.id",
+    "runs[].expenseAccount.name",
+    "runs[].expenseAccount.nameAr",
+    "runs[].id",
+    "runs[].journalId",
+    "runs[].journalNumber",
+    "runs[].note",
+    "runs[].open",
+    "runs[].open.current",
+    "runs[].open.days1to30",
+    "runs[].open.days31to60",
+    "runs[].open.days61to90",
+    "runs[].open.over90",
+    "runs[].previousAllowance",
+    "runs[].rates",
+    "runs[].rates.current",
+    "runs[].rates.days1to30",
+    "runs[].rates.days31to60",
+    "runs[].rates.days61to90",
+    "runs[].rates.over90",
+    "runs[].requiredAllowance"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/credit-loss-runs": {
@@ -6151,7 +6268,95 @@
    "rates.over90"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "adjustment",
+    "allowance",
+    "allowance.current",
+    "allowance.days1to30",
+    "allowance.days31to60",
+    "allowance.days61to90",
+    "allowance.over90",
+    "allowanceAccount",
+    "allowanceAccount.code",
+    "allowanceAccount.id",
+    "allowanceAccount.name",
+    "allowanceAccount.nameAr",
+    "asOfDate",
+    "createdAt",
+    "createdBy",
+    "expenseAccount",
+    "expenseAccount.code",
+    "expenseAccount.id",
+    "expenseAccount.name",
+    "expenseAccount.nameAr",
+    "id",
+    "journalId",
+    "journalNumber",
+    "note",
+    "open",
+    "open.current",
+    "open.days1to30",
+    "open.days31to60",
+    "open.days61to90",
+    "open.over90",
+    "previousAllowance",
+    "rates",
+    "rates.current",
+    "rates.days1to30",
+    "rates.days31to60",
+    "rates.days61to90",
+    "rates.over90",
+    "requiredAllowance"
+   ],
+   "201": [
+    "adjustment",
+    "allowance",
+    "allowance.current",
+    "allowance.days1to30",
+    "allowance.days31to60",
+    "allowance.days61to90",
+    "allowance.over90",
+    "allowanceAccount",
+    "allowanceAccount.code",
+    "allowanceAccount.id",
+    "allowanceAccount.name",
+    "allowanceAccount.nameAr",
+    "asOfDate",
+    "createdAt",
+    "createdBy",
+    "expenseAccount",
+    "expenseAccount.code",
+    "expenseAccount.id",
+    "expenseAccount.name",
+    "expenseAccount.nameAr",
+    "id",
+    "journalId",
+    "journalNumber",
+    "note",
+    "open",
+    "open.current",
+    "open.days1to30",
+    "open.days31to60",
+    "open.days61to90",
+    "open.over90",
+    "previousAllowance",
+    "rates",
+    "rates.current",
+    "rates.days1to30",
+    "rates.days31to60",
+    "rates.days61to90",
+    "rates.over90",
+    "requiredAllowance"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers": {
@@ -7009,7 +7214,14 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "series",
+    "series[].digits",
+    "series[].next",
+    "series[].nextNumber",
+    "series[].prefix",
+    "series[].type"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/document-series/{type}": {
@@ -7023,7 +7235,22 @@
    "prefix"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "digits",
+    "next",
+    "nextNumber",
+    "prefix",
+    "type"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/document-series/{type}": {
@@ -7773,7 +8000,24 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOf",
+    "employees",
+    "employees[].active",
+    "employees[].id",
+    "employees[].lastDay",
+    "employees[].name",
+    "employees[].nameAr",
+    "employees[].net",
+    "employees[].number",
+    "employees[].other",
+    "employees[].owed",
+    "employees[].owes",
+    "totals",
+    "totals.net",
+    "totals.owed",
+    "totals.owes"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/employee-balances/{employeeId}": {
@@ -7785,7 +8029,40 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "broughtForward",
+    "closing",
+    "employee",
+    "employee.id",
+    "employee.name",
+    "employee.nameAr",
+    "employee.number",
+    "from",
+    "lines",
+    "lines[].account",
+    "lines[].account.code",
+    "lines[].account.nameAr",
+    "lines[].account.nameEn",
+    "lines[].account.type",
+    "lines[].balance",
+    "lines[].credit",
+    "lines[].date",
+    "lines[].debit",
+    "lines[].description",
+    "lines[].journalId",
+    "lines[].journalNumber",
+    "lines[].source",
+    "to"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/employee-leave": {

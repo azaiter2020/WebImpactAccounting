@@ -24,6 +24,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal } from './document-posting.js';
+import { CashRefused, DepositOut } from './cash-schemas.js';
 import { takeSeriesNumber } from './document-series.js';
 
 const Params = z.object({ entityId: z.string().uuid() });
@@ -59,7 +60,7 @@ export function depositProblem(cheques: DepositCheque[], date: string): { status
 }
 
 export async function chequeDepositRoutes(fastify: FastifyInstance) {
-  fastify.post('/entities/:entityId/cheques/deposit', { schema: { body: DepositSchema }, preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
+  fastify.post('/entities/:entityId/cheques/deposit', { schema: { body: DepositSchema, response: { 200: DepositOut, 201: DepositOut, ...CashRefused } }, preHandler: [requireEntityContext, requirePermission('cash.transfer.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(Params, request.params, 'params');
       const body = (request.body as z.output<typeof DepositSchema>);

@@ -48,6 +48,7 @@ import { foreignRecordProblem } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
 import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut, SettlementSavedOut } from './document-schemas.js';
 import { CashAccountRowOut, CashRefused } from './cash-schemas.js';
+import { ArApReconciliationOut } from './ledger-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 const dateSchema = isoDate;
@@ -577,7 +578,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
   const arApReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get(
     '/entities/:entityId/ar-ap-reconciliation',
-    { schema: { querystring: arApReconciliationQuery }, preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
+    { schema: { querystring: arApReconciliationQuery, response: { 200: ArApReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
     async (request) => {
       const { asOfDate } = parseRequest(arApReconciliationQuery, request.query ?? {});
       return reconcileReceivablesAndPayables(fastify.pg, paramsOf(request).entityId, asOfDate ?? new Date().toISOString().slice(0, 10));

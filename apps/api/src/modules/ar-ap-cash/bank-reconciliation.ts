@@ -10,6 +10,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal, createPostedJournal, documentRate } from './document-posting.js';
 import { CashRefused, LineBookedOut, LineMatchedOut, MatchedSuggestedOut, StatementLinesOut, StatementListOut, StatementOut, StatementSavedOut } from './cash-schemas.js';
+import { BankBookingsOut } from './cash-schemas.js';
 import { dropAttachments } from '../attachments/routes.js';
 
 /**
@@ -330,7 +331,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
 
   // How statement lines were booked before, newest first: the line's own words and
   // the income or expense account it went to, so a like line can be offered the same.
-  fastify.get('/entities/:entityId/bank-bookings', guard, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/bank-bookings', { ...guard, schema: { response: { 200: BankBookingsOut } } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const rows = (await fastify.pg.query(
       `SELECT l.description, t.direction, t.offset_account_id, t.transaction_date

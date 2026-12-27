@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
+import { LedgerRefused, SeriesListOut, SeriesOut } from './ledger-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN', 'ASSET_COUNT', 'EMPLOYEE', 'CUSTOMER', 'SUPPLIER', 'ITEM', 'FIXED_ASSET', 'PROJECT'] as const;
@@ -93,7 +94,7 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
       'sales.quotation.create', 'sales.quotation.read', 'sales.order.create', 'sales.order.read', 'purchase.order.create', 'purchase.order.read',
       'ar.receipt.create', 'ap.payment.create', 'inventory.movement.create',
       'purchase.requisition.create', 'cash.transfer.create', 'ap.claim.pay',
-      'inventory.count.manage', 'inventory.landed_cost.create', 'manufacturing.order.create', 'payroll.run.create', 'assets.verification.manage', 'payroll.employee.manage', 'ar.customer.create', 'ap.supplier.create', 'inventory.item.create', 'assets.asset.create', 'projects.project.manage')] },
+      'inventory.count.manage', 'inventory.landed_cost.create', 'manufacturing.order.create', 'payroll.run.create', 'assets.verification.manage', 'payroll.employee.manage', 'ar.customer.create', 'ap.supplier.create', 'inventory.item.create', 'assets.asset.create', 'projects.project.manage')], schema: { response: { 200: SeriesListOut } } },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(
@@ -102,7 +103,7 @@ export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<vo
       return { series: rows.map(shape) };
     });
 
-  fastify.put('/entities/:entityId/document-series/:type', { schema: { body: SeriesSchema }, preHandler: [requireEntityContext, requirePermission('ar.series.manage')] },
+  fastify.put('/entities/:entityId/document-series/:type', { schema: { body: SeriesSchema, response: { 200: SeriesOut, ...LedgerRefused } }, preHandler: [requireEntityContext, requirePermission('ar.series.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, type } = parseRequest(TypeParams, request.params, 'params');
       const body = (request.body as z.output<typeof SeriesSchema>);

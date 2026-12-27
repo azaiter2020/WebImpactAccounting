@@ -17,6 +17,7 @@ import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { EmployeeBalancesOut, EmployeeStatementOut, LedgerRefused } from './ledger-schemas.js';
 import { CLAIM_APPROVE, CLAIM_CREATE, CLAIM_PAY } from './expense-claims.js';
 
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
@@ -29,7 +30,7 @@ const StatementQuery = z.object({ from: DateText.optional(), to: DateText.option
 export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<void> {
   const guard = { preHandler: [requireEntityContext, requireAnyPermission(...READ)] };
 
-  fastify.get('/entities/:entityId/employee-balances', { ...guard, schema: { querystring: BalancesQuery } }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-balances', { ...guard, schema: { querystring: BalancesQuery, response: { 200: EmployeeBalancesOut } } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const { asOf } = parseRequest(BalancesQuery, request.query ?? {}, 'query');
     const rows = (await fastify.pg.query(
@@ -59,7 +60,7 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
     return { asOf: asOf ?? null, employees, totals: { owes: sum('owes'), owed: sum('owed'), net: sum('net') } };
   });
 
-  fastify.get('/entities/:entityId/employee-balances/:employeeId', { ...guard, schema: { querystring: StatementQuery } }, async (request, reply) => {
+  fastify.get('/entities/:entityId/employee-balances/:employeeId', { ...guard, schema: { querystring: StatementQuery, response: { 200: EmployeeStatementOut, ...LedgerRefused } } }, async (request, reply) => {
     const { entityId, employeeId } = parseRequest(EmployeeParams, request.params, 'params');
     const { from, to } = parseRequest(StatementQuery, request.query ?? {}, 'query');
     if (from && to && from > to) return reply.code(400).send(refusal('validation_date_range', 'The start date is after the end date', { from, to }));

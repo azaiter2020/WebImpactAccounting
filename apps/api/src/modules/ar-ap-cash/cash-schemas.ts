@@ -81,3 +81,8 @@ export const LineMatchedOut = z.object({
 }).loose();
 export const MatchedSuggestedOut = z.object({ matched: z.number().int(), lines: z.array(z.unknown()) }).loose();
 export const LineBookedOut = z.object({ id, number: z.string(), journalId: id.nullable(), exchangeRate: loosely.nullable() }).loose();
+
+export const DepositOut = z.object({ id, number: z.string(), journalId: id.nullable(), amount: money, currency: z.string(), count: z.number().int() }).loose();
+export const BankBookingsOut = z.object({
+  bookings: z.array(z.object({ description: z.string(), direction: z.string(), accountId: id.nullable(), date: z.string() }).loose()),
+});
