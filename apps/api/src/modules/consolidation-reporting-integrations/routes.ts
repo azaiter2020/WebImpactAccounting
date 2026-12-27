@@ -861,9 +861,15 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
     toDate: dateSchema.optional(),
     kpis: z.string().optional(),
   });
+  // What the ratios answer (kpis.ts KpiReport). Loose: extra fields pass through.
+  const KpiReportOut = z.object({
+    legalEntityId: z.string(), fromDate: z.string(), toDate: z.string(), currency: z.string(),
+    kpis: z.array(z.object({ code: z.string(), unit: z.string(), value: z.string().nullable(), numerator: z.string().nullable(), denominator: z.string().nullable() }).loose()),
+    inputs: z.record(z.string(), z.unknown()), unclassified: z.array(z.string()),
+  }).loose();
   fastify.get(
     '/entities/:entityId/reports/kpis',
-    { schema: { querystring: KpiQuery }, preHandler: [requireEntityContext, requirePermission('accounting.report.view')] },
+    { schema: { querystring: KpiQuery, response: { 200: KpiReportOut } }, preHandler: [requireEntityContext, requirePermission('accounting.report.view')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params, 'params');
       // Checked against KpiQuery on the way in; read as it came out.

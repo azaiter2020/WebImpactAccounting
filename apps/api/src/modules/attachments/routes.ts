@@ -7,7 +7,7 @@ import { env } from '../../config/index.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
-import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
+import { refusal, RefusalSchema, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /** The file check's words (services/file-storage.ts) with their code. */
 function fileRefusal(problem: string, fileName: string): RefusalBody {
@@ -101,6 +101,16 @@ const SELECT = `SELECT a.id, a.owner_type, a.owner_id, a.file_name, a.file_size,
 const CASH_JOURNAL_SQL = `CASE WHEN a.owner_type = 'cash_transaction'
   THEN (SELECT t.journal_id FROM cash_transaction t WHERE t.id = a.owner_id AND t.legal_entity_id = a.legal_entity_id) END`;
 
+/** What the list, register and upload answer. Loose: extra fields pass through. */
+const AttachmentOut = z.object({
+  id: z.string(), ownerType: z.string(), ownerId: z.string(), fileName: z.string(), fileSize: z.number(), mimeType: z.string(), checksum: z.string(),
+  uploadedBy: z.string().nullable(), uploadedByEmail: z.string().nullable(), uploadedAt: z.string(),
+}).loose();
+const AttachmentListOut = z.object({ attachments: z.array(AttachmentOut) });
+const RegisterOut = z.object({
+  attachments: z.array(AttachmentOut.extend({ reference: z.string().nullable(), journalId: z.string().nullable() }).loose()), more: z.boolean(),
+});
+
 function view(row: Row) {
   return {
     id: row.id, ownerType: row.owner_type, ownerId: row.owner_id, fileName: row.file_name,
@@ -171,7 +181,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
 
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments',
-    { schema: { querystring: OwnerQuery }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    { schema: { querystring: OwnerQuery, response: { 200: AttachmentListOut } }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
     async (request) => {
       const { ownerType, ownerId } = parseRequest(OwnerQuery, request.query);
       const rows = (await pg.query(
@@ -184,7 +194,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
 
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments/register',
-    { schema: { querystring: RegisterQuery }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
+    { schema: { querystring: RegisterQuery, response: { 200: RegisterOut } }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
     async (request) => {
       const query = parseRequest(RegisterQuery, request.query ?? {});
       const where = ['a.legal_entity_id = $1'];
@@ -208,7 +218,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
 
   fastify.post<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments',
-    { schema: { querystring: UploadQuery }, preHandler: [requireEntityContext, requirePermission('document.attachment.create')] },
+    { schema: { querystring: UploadQuery, response: { 201: AttachmentOut, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema, 413: RefusalSchema } }, preHandler: [requireEntityContext, requirePermission('document.attachment.create')] },
     async (request, reply) => {
       const query = parseRequest(UploadQuery, request.query);
       const { entityId } = request.params;

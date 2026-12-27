@@ -2639,7 +2639,23 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "items",
+    "items[].amount",
+    "items[].currency",
+    "items[].date",
+    "items[].detail",
+    "items[].files",
+    "items[].id",
+    "items[].kind",
+    "items[].parentId",
+    "items[].preparedBy",
+    "items[].preparedBy.id",
+    "items[].preparedBy.name",
+    "items[].reference",
+    "items[].since",
+    "kinds"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-ap-reconciliation": {
@@ -4724,7 +4740,19 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "attachments",
+    "attachments[].checksum",
+    "attachments[].fileName",
+    "attachments[].fileSize",
+    "attachments[].id",
+    "attachments[].mimeType",
+    "attachments[].ownerId",
+    "attachments[].ownerType",
+    "attachments[].uploadedAt",
+    "attachments[].uploadedBy",
+    "attachments[].uploadedByEmail"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/attachments": {
@@ -4736,7 +4764,30 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "201": [
+    "checksum",
+    "fileName",
+    "fileSize",
+    "id",
+    "mimeType",
+    "ownerId",
+    "ownerType",
+    "uploadedAt",
+    "uploadedBy",
+    "uploadedByEmail"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "413": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/attachments/register": {
@@ -4749,7 +4800,22 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "attachments",
+    "attachments[].checksum",
+    "attachments[].fileName",
+    "attachments[].fileSize",
+    "attachments[].id",
+    "attachments[].journalId",
+    "attachments[].mimeType",
+    "attachments[].ownerId",
+    "attachments[].ownerType",
+    "attachments[].reference",
+    "attachments[].uploadedAt",
+    "attachments[].uploadedBy",
+    "attachments[].uploadedByEmail",
+    "more"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/attachments/{attachmentId}": {
@@ -17164,7 +17230,20 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "currency",
+    "fromDate",
+    "inputs",
+    "kpis",
+    "kpis[].code",
+    "kpis[].denominator",
+    "kpis[].numerator",
+    "kpis[].unit",
+    "kpis[].value",
+    "legalEntityId",
+    "toDate",
+    "unclassified"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/reports/profit-and-loss": {
@@ -17524,7 +17603,26 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "annualLeave",
+    "companyCurrency",
+    "document",
+    "endOfService",
+    "maternity",
+    "minimumWage",
+    "minimumWage.present",
+    "notice",
+    "packCurrency",
+    "payrollItems",
+    "payrollItems[].code",
+    "payrollItems[].present",
+    "reviewed",
+    "sickLeave",
+    "taxCodes",
+    "taxCodes[].code",
+    "taxCodes[].present",
+    "version"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/rule-packs/lebanon/annual-leave": {

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { moduleOfPermission } from '../../services/modules.js';
@@ -232,11 +233,21 @@ export async function approvalsWaiting(db: Queryable, entityId: string, user: Us
   return { kinds, items };
 }
 
+/** What the waiting list answers. Loose: extra fields pass through. */
+const WaitingOut = z.object({
+  kinds: z.array(z.string()),
+  items: z.array(z.object({
+    kind: z.string(), id: z.string(), reference: z.string(), detail: z.string().nullable(), date: z.string().nullable(), amount: z.string().nullable(),
+    currency: z.string().nullable(), preparedBy: z.object({ id: z.string(), name: z.string() }).loose(), since: z.string(),
+    parentId: z.string().nullable(), files: z.number().int().nullable(),
+  }).loose()),
+});
+
 export async function approvalsWaitingRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/approvals/waiting',
-    { preHandler: [requireEntityContext, requireAnyPermission(...Object.values(APPROVAL_KINDS).flat())] },
+    { schema: { response: { 200: WaitingOut } }, preHandler: [requireEntityContext, requireAnyPermission(...Object.values(APPROVAL_KINDS).flat())] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) =>
       approvalsWaiting(pg, request.params.entityId, (request as unknown as { user: User }).user),
   );

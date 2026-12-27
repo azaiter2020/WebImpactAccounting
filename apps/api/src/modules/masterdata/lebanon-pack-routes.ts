@@ -52,11 +52,21 @@ const LeaveLoadedSchema = z.object({
   tooNew: z.array(z.string()),
 });
 
+/** What the pack answers: its rules as data, each tax code and payroll item marked present when the company has it. Loose. */
+const coded = z.object({ code: z.string(), present: z.boolean() }).loose();
+const PackOut = z.object({
+  version: z.string(), document: z.unknown(), reviewed: z.boolean(), companyCurrency: z.string(), packCurrency: z.string(),
+  taxCodes: z.array(coded), payrollItems: z.array(coded),
+  annualLeave: z.unknown(), notice: z.unknown(), sickLeave: z.unknown(), endOfService: z.unknown(), maternity: z.unknown(),
+  minimumWage: z.object({ present: z.boolean() }).loose(),
+}).loose();
+
 const currencyOf = async (pg: FastifyInstance['pg'], entityId: string) =>
   String(((await pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string }).base_currency).trim();
 
 export async function lebanonPackRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: Params }>('/entities/:entityId/rule-packs/lebanon', {
+    schema: { response: { 200: PackOut } },
     preHandler: [requireEntityContext, requireAnyPermission('masterdata.taxcode.read', 'payroll.run.read')],
   }, async (request: Req<Params>) => {
     const { entityId } = request.params;
