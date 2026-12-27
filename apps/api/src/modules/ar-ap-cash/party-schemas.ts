@@ -49,3 +49,40 @@ export function partyRow<T extends Record<string, unknown> | undefined>(row: T):
   for (const [k, v] of Object.entries(out)) if (v instanceof Date) out[k] = v.toISOString();
   return out as T;
 }
+
+const ageingFields = {
+  current: z.string(), days1to30: z.string(), days31to60: z.string(), days61to90: z.string(), over90: z.string(), unapplied: z.string(), total: z.string(),
+};
+const band = z.object({ from: z.number().int().nullable(), to: z.number().int().nullable() });
+
+/** Receivables or payables by age on a date (party-ageing.ts). */
+export const AgeingOut = z.object({
+  asOf: z.string(), basis: z.string(), bands: z.array(band),
+  rows: z.array(z.object({
+    partyId: id, code: z.string(), name: z.string(), nameAr: text, hold: text, currency: z.string(), ...ageingFields, byBand: z.array(z.string()),
+  }).loose()),
+  totals: z.array(z.object({ currency: z.string(), ...ageingFields, byBand: z.array(z.string()) }).loose()),
+}).loose();
+
+/** One party's open invoices on a date, with their age and band. */
+export const AgeingInvoicesOut = z.object({
+  asOf: z.string(), basis: z.string(), bands: z.array(band),
+  party: z.object({ id, code: z.string(), name: z.string(), nameAr: text }).loose(),
+  invoices: z.array(z.object({
+    invoiceId: id, invoiceNumber: z.string(), dueDate: z.string(), invoiceDate: z.string(), currency: z.string(),
+    total: z.string(), open: z.string(), days: z.number().int(), band: z.number().int(),
+  }).loose()),
+}).loose();
+
+/** A customer's or supplier's statement (party-statement.ts). */
+export const StatementOut = z.object({
+  party: z.object({ id, code: z.string(), name: z.string(), nameAr: text, taxId: text, email: text, phone: text }).loose(),
+  currency: z.string(), from: z.string(), to: z.string(), openingBalance: z.string(),
+  entries: z.array(z.object({
+    type: z.string(), id, number: z.string(), date: z.string(), dueDate: z.string().optional(), reference: text.optional(),
+    invoiced: z.string(), paid: z.string(), balance: z.string(),
+  }).loose()),
+  totals: z.object({ invoiced: z.string(), paid: z.string(), credited: z.string(), refunded: z.string(), bounced: z.string() }).loose(),
+  closingBalance: z.string(),
+  ageing: z.object(ageingFields).loose(),
+}).loose();

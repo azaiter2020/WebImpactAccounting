@@ -3716,7 +3716,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOf",
+    "bands",
+    "bands[].from",
+    "bands[].to",
+    "basis",
+    "rows",
+    "rows[].byBand",
+    "rows[].code",
+    "rows[].currency",
+    "rows[].current",
+    "rows[].days1to30",
+    "rows[].days31to60",
+    "rows[].days61to90",
+    "rows[].hold",
+    "rows[].name",
+    "rows[].nameAr",
+    "rows[].over90",
+    "rows[].partyId",
+    "rows[].total",
+    "rows[].unapplied",
+    "totals",
+    "totals[].byBand",
+    "totals[].currency",
+    "totals[].current",
+    "totals[].days1to30",
+    "totals[].days31to60",
+    "totals[].days61to90",
+    "totals[].over90",
+    "totals[].total",
+    "totals[].unapplied"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers/ageing/invoices": {
@@ -3730,7 +3770,37 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOf",
+    "bands",
+    "bands[].from",
+    "bands[].to",
+    "basis",
+    "invoices",
+    "invoices[].band",
+    "invoices[].currency",
+    "invoices[].days",
+    "invoices[].dueDate",
+    "invoices[].invoiceDate",
+    "invoices[].invoiceId",
+    "invoices[].invoiceNumber",
+    "invoices[].open",
+    "invoices[].total",
+    "party",
+    "party.code",
+    "party.id",
+    "party.name",
+    "party.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/customers/assign-account": {
@@ -4192,7 +4262,52 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "ageing",
+    "ageing.current",
+    "ageing.days1to30",
+    "ageing.days31to60",
+    "ageing.days61to90",
+    "ageing.over90",
+    "ageing.total",
+    "ageing.unapplied",
+    "closingBalance",
+    "currency",
+    "entries",
+    "entries[].balance",
+    "entries[].date",
+    "entries[].id",
+    "entries[].invoiced",
+    "entries[].number",
+    "entries[].paid",
+    "entries[].type",
+    "from",
+    "openingBalance",
+    "party",
+    "party.code",
+    "party.email",
+    "party.id",
+    "party.name",
+    "party.nameAr",
+    "party.phone",
+    "party.taxId",
+    "to",
+    "totals",
+    "totals.bounced",
+    "totals.credited",
+    "totals.invoiced",
+    "totals.paid",
+    "totals.refunded"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/customers/{partyId}/statement/emails": {
@@ -13360,7 +13475,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOf",
+    "bands",
+    "bands[].from",
+    "bands[].to",
+    "basis",
+    "rows",
+    "rows[].byBand",
+    "rows[].code",
+    "rows[].currency",
+    "rows[].current",
+    "rows[].days1to30",
+    "rows[].days31to60",
+    "rows[].days61to90",
+    "rows[].hold",
+    "rows[].name",
+    "rows[].nameAr",
+    "rows[].over90",
+    "rows[].partyId",
+    "rows[].total",
+    "rows[].unapplied",
+    "totals",
+    "totals[].byBand",
+    "totals[].currency",
+    "totals[].current",
+    "totals[].days1to30",
+    "totals[].days31to60",
+    "totals[].days61to90",
+    "totals[].over90",
+    "totals[].total",
+    "totals[].unapplied"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/suppliers/ageing/invoices": {
@@ -13374,7 +13529,37 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOf",
+    "bands",
+    "bands[].from",
+    "bands[].to",
+    "basis",
+    "invoices",
+    "invoices[].band",
+    "invoices[].currency",
+    "invoices[].days",
+    "invoices[].dueDate",
+    "invoices[].invoiceDate",
+    "invoices[].invoiceId",
+    "invoices[].invoiceNumber",
+    "invoices[].open",
+    "invoices[].total",
+    "party",
+    "party.code",
+    "party.id",
+    "party.name",
+    "party.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/suppliers/assign-account": {
@@ -13835,7 +14020,52 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "ageing",
+    "ageing.current",
+    "ageing.days1to30",
+    "ageing.days31to60",
+    "ageing.days61to90",
+    "ageing.over90",
+    "ageing.total",
+    "ageing.unapplied",
+    "closingBalance",
+    "currency",
+    "entries",
+    "entries[].balance",
+    "entries[].date",
+    "entries[].id",
+    "entries[].invoiced",
+    "entries[].number",
+    "entries[].paid",
+    "entries[].type",
+    "from",
+    "openingBalance",
+    "party",
+    "party.code",
+    "party.email",
+    "party.id",
+    "party.name",
+    "party.nameAr",
+    "party.phone",
+    "party.taxId",
+    "to",
+    "totals",
+    "totals.bounced",
+    "totals.credited",
+    "totals.invoiced",
+    "totals.paid",
+    "totals.refunded"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/suppliers/{supplierId}/last-prices": {

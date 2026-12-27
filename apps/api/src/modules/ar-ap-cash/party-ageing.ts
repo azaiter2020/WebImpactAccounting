@@ -10,6 +10,7 @@ import {
   AGE_BASES, AGE_BUCKETS, DEFAULT_AGE_EDGES, ageBands, ageInDays, ageing, bandIndex, byBand,
   type AgeBand, type AgeBasis, type Ageing,
 } from './party-statement.js';
+import { AgeingInvoicesOut, AgeingOut, PartyRefused } from './party-schemas.js';
 
 /**
  * Receivables (customers) or payables (suppliers) by age on a date: one row per
@@ -106,7 +107,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
 
     fastify.get(
       `/entities/:entityId/${path}/ageing`,
-      { schema: { querystring: Query }, preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: Query, response: { 200: AgeingOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId } = parseRequest(Params, request.params);
         // Checked against Query on the way in; read as it came out (bands parsed into numbers).
@@ -168,7 +169,7 @@ export async function partyAgeingRoutes(fastify: FastifyInstance) {
     // One party's open invoices on the day, oldest due first, each with its age and band.
     fastify.get(
       `/entities/:entityId/${path}/ageing/invoices`,
-      { schema: { querystring: InvoiceQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: InvoiceQuery, response: { 200: AgeingInvoicesOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId } = parseRequest(Params, request.params);
         const query = request.query as z.output<typeof InvoiceQuery>;

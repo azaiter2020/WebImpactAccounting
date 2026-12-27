@@ -5,6 +5,7 @@ import { Money, type MoneyInput } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
+import { PartyRefused, StatementOut } from './party-schemas.js';
 import { appliedBySql } from './applications.js';
 
 /**
@@ -110,12 +111,12 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
     const s = SHAPE[side];
     fastify.get(
       `/entities/:entityId/${s.path}/:partyId/statement`,
-      { schema: { querystring: Bounds }, preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: Bounds, response: { 200: StatementOut, ...PartyRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId, partyId } = parseRequest(Params, request.params);
         const bounds = parseRequest(Bounds, request.query ?? {});
         const result = await readStatement(fastify.pg, side, entityId, partyId, bounds);
-        if ('refused' in result) return reply.code(result.refused.status).send(result.refused.body);
+        if ('refused' in result) return reply.code(result.refused.status as 400).send(result.refused.body);
         return result.statement;
       }
     );
