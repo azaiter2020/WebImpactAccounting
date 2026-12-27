@@ -11698,7 +11698,46 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "entries",
+    "entries[].createdBy",
+    "entries[].createdById",
+    "entries[].decidedBy",
+    "entries[].decisionNote",
+    "entries[].edited",
+    "entries[].employee",
+    "entries[].employee.id",
+    "entries[].employee.name",
+    "entries[].employee.nameAr",
+    "entries[].employee.number",
+    "entries[].hours",
+    "entries[].id",
+    "entries[].lastEditedById",
+    "entries[].note",
+    "entries[].project",
+    "entries[].project.code",
+    "entries[].project.id",
+    "entries[].project.name",
+    "entries[].status",
+    "entries[].task",
+    "entries[].task.code",
+    "entries[].task.id",
+    "entries[].task.name",
+    "entries[].workDate",
+    "more"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/project-time": {
@@ -11715,7 +11754,70 @@
    "workDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "createdBy",
+    "createdById",
+    "decidedBy",
+    "decisionNote",
+    "edited",
+    "employee",
+    "employee.id",
+    "employee.name",
+    "employee.nameAr",
+    "employee.number",
+    "hours",
+    "id",
+    "lastEditedById",
+    "note",
+    "project",
+    "project.code",
+    "project.id",
+    "project.name",
+    "status",
+    "task",
+    "task.code",
+    "task.id",
+    "task.name",
+    "workDate"
+   ],
+   "201": [
+    "createdBy",
+    "createdById",
+    "decidedBy",
+    "decisionNote",
+    "edited",
+    "employee",
+    "employee.id",
+    "employee.name",
+    "employee.nameAr",
+    "employee.number",
+    "hours",
+    "id",
+    "lastEditedById",
+    "note",
+    "project",
+    "project.code",
+    "project.id",
+    "project.name",
+    "status",
+    "task",
+    "task.code",
+    "task.id",
+    "task.name",
+    "workDate"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/project-time/approve": {
@@ -11726,7 +11828,21 @@
    "ids"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "approved"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/project-time/people": {
@@ -11735,7 +11851,15 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "people",
+    "people[].end",
+    "people[].id",
+    "people[].name",
+    "people[].nameAr",
+    "people[].number",
+    "people[].start"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/project-time/summary": {
@@ -11748,7 +11872,38 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "from",
+    "rows",
+    "rows[].approved",
+    "rows[].employee",
+    "rows[].employee.id",
+    "rows[].employee.name",
+    "rows[].employee.nameAr",
+    "rows[].employee.number",
+    "rows[].project",
+    "rows[].project.code",
+    "rows[].project.id",
+    "rows[].project.name",
+    "rows[].task",
+    "rows[].task.code",
+    "rows[].task.id",
+    "rows[].task.name",
+    "rows[].waiting",
+    "to"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/project-time/{entryId}": {
@@ -11765,7 +11920,44 @@
    "workDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "createdBy",
+    "createdById",
+    "decidedBy",
+    "decisionNote",
+    "edited",
+    "employee",
+    "employee.id",
+    "employee.name",
+    "employee.nameAr",
+    "employee.number",
+    "hours",
+    "id",
+    "lastEditedById",
+    "note",
+    "project",
+    "project.code",
+    "project.id",
+    "project.name",
+    "status",
+    "task",
+    "task.code",
+    "task.id",
+    "task.name",
+    "workDate"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/project-time/{entryId}": {
@@ -11787,7 +11979,44 @@
    "note"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "createdBy",
+    "createdById",
+    "decidedBy",
+    "decisionNote",
+    "edited",
+    "employee",
+    "employee.id",
+    "employee.name",
+    "employee.nameAr",
+    "employee.number",
+    "hours",
+    "id",
+    "lastEditedById",
+    "note",
+    "project",
+    "project.code",
+    "project.id",
+    "project.name",
+    "status",
+    "task",
+    "task.code",
+    "task.id",
+    "task.name",
+    "workDate"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/projects": {
@@ -11803,7 +12032,29 @@
    "startDate?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "budget_amount",
+    "budget_currency",
+    "code",
+    "end_date",
+    "id",
+    "name",
+    "name_ar",
+    "start_date",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/projects/{projectId}": {
@@ -11820,7 +12071,29 @@
    "status?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "budget_amount",
+    "budget_currency",
+    "code",
+    "end_date",
+    "id",
+    "name",
+    "name_ar",
+    "start_date",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/projects/{projectId}/costs": {
@@ -11830,7 +12103,30 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "costs",
+    "costs[].amount",
+    "costs[].cost_date",
+    "costs[].cost_type",
+    "costs[].created_at",
+    "costs[].created_by_name",
+    "costs[].document_reference",
+    "costs[].id",
+    "costs[].task_code",
+    "costs[].task_name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/projects/{projectId}/tasks": {
@@ -11840,7 +12136,28 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "tasks",
+    "tasks[].actual_cost",
+    "tasks[].budget_amount",
+    "tasks[].code",
+    "tasks[].cost_count",
+    "tasks[].id",
+    "tasks[].name",
+    "tasks[].status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/projects/{projectId}/tasks": {
@@ -11854,7 +12171,27 @@
    "name"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "actual_cost",
+    "budget_amount",
+    "code",
+    "cost_count",
+    "id",
+    "name",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/projects/{projectId}/tasks/{taskId}": {
@@ -11869,7 +12206,27 @@
    "status?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "actual_cost",
+    "budget_amount",
+    "code",
+    "cost_count",
+    "id",
+    "name",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/purchase-order-lines/to-receive": {

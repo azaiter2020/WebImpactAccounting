@@ -5,6 +5,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { ProjectCostsOut, ProjectOut, ProjectRefused, TaskListOut, TaskOut } from './project-schemas.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /**
@@ -101,7 +102,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/projects', {
-    schema: { body: ProjectSchema },
+    schema: { body: ProjectSchema, response: { 201: ProjectOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -134,7 +135,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // Rename, re-date, re-budget, close or reopen a project.
   fastify.patch('/entities/:entityId/projects/:projectId', {
-    schema: { body: ProjectChangeSchema },
+    schema: { body: ProjectChangeSchema, response: { 200: ProjectOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
@@ -167,6 +168,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // A project's tasks with what has been spent on each.
   fastify.get('/entities/:entityId/projects/:projectId/tasks', {
+    schema: { response: { 200: TaskListOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
@@ -178,7 +180,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // Add a task to an open project.
   fastify.post('/entities/:entityId/projects/:projectId/tasks', {
-    schema: { body: TaskSchema },
+    schema: { body: TaskSchema, response: { 201: TaskOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');
@@ -206,7 +208,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // Rename, re-budget, close or reopen a task.
   fastify.patch('/entities/:entityId/projects/:projectId/tasks/:taskId', {
-    schema: { body: TaskChangeSchema },
+    schema: { body: TaskChangeSchema, response: { 200: TaskOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId, taskId } = parseRequest(TaskParams, request.params, 'params');
@@ -225,6 +227,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
 
   // A project's costs, newest first.
   fastify.get('/entities/:entityId/projects/:projectId/costs', {
+    schema: { response: { 200: ProjectCostsOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, projectId } = parseRequest(ProjectParams, request.params, 'params');

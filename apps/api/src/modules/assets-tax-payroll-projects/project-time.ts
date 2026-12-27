@@ -11,6 +11,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { decimal } from '../../utils/decimal.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { ProjectRefused, TimeApprovedOut, TimeEntriesOut, TimeEntryOut, TimePeopleOut, TimeSummaryOut } from './project-schemas.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 
 export const TIME_RECORD = 'projects.time.record';
@@ -126,7 +127,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     }
   }
 
-  fastify.get('/entities/:entityId/project-time', { schema: { querystring: RangeQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/entities/:entityId/project-time', { schema: { querystring: RangeQuery, response: { 200: TimeEntriesOut, ...ProjectRefused } }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const q = parseRequest(RangeQuery, request.query, 'query');
     const problem = rangeProblem(q.from, q.to);
@@ -141,7 +142,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
   });
 
   // Who hours can be recorded for: number, name and contract dates only (no pay), for those who record or approve hours.
-  fastify.get('/entities/:entityId/project-time/people', { preHandler: [requireEntityContext, requireAnyPermission(TIME_RECORD, TIME_APPROVE)] },
+  fastify.get('/entities/:entityId/project-time/people', { schema: { response: { 200: TimePeopleOut } }, preHandler: [requireEntityContext, requireAnyPermission(TIME_RECORD, TIME_APPROVE)] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(
@@ -152,7 +153,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     });
 
   // Hours by project, task and employee: approved, and waiting for a decision.
-  fastify.get('/entities/:entityId/project-time/summary', { schema: { querystring: RangeQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/entities/:entityId/project-time/summary', { schema: { querystring: RangeQuery, response: { 200: TimeSummaryOut, ...ProjectRefused } }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const q = parseRequest(RangeQuery, request.query, 'query');
     const problem = rangeProblem(q.from, q.to);
@@ -179,7 +180,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     };
   });
 
-  fastify.post('/entities/:entityId/project-time', { schema: { body: CreateSchema }, preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
+  fastify.post('/entities/:entityId/project-time', { schema: { body: CreateSchema, response: { 200: TimeEntryOut, 201: TimeEntryOut, ...ProjectRefused } }, preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof CreateSchema>);
@@ -211,7 +212,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     if (row.status !== 'DRAFT') throw new Refusal(409, refusal('project_time_status', 'These hours have been decided already', { status: String(row.status) }));
   }
 
-  fastify.put('/entities/:entityId/project-time/:entryId', { schema: { body: EntrySchema }, preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
+  fastify.put('/entities/:entityId/project-time/:entryId', { schema: { body: EntrySchema, response: { 200: TimeEntryOut, ...ProjectRefused } }, preHandler: [requireEntityContext, requirePermission(TIME_RECORD)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, entryId } = parseRequest(EntryParams, request.params, 'params');
       const body = (request.body as z.output<typeof EntrySchema>);
@@ -248,7 +249,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
     });
 
   // Approving several entries at once: all of them, or none when one cannot be.
-  fastify.post('/entities/:entityId/project-time/approve', { schema: { body: ApproveSchema }, preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
+  fastify.post('/entities/:entityId/project-time/approve', { schema: { body: ApproveSchema, response: { 200: TimeApprovedOut, ...ProjectRefused } }, preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const { ids } = (request.body as z.output<typeof ApproveSchema>);
@@ -278,7 +279,7 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
       }
     });
 
-  fastify.post('/entities/:entityId/project-time/:entryId/reject', { schema: { body: RejectSchema }, preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
+  fastify.post('/entities/:entityId/project-time/:entryId/reject', { schema: { body: RejectSchema, response: { 200: TimeEntryOut, ...ProjectRefused } }, preHandler: [requireEntityContext, requirePermission(TIME_APPROVE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, entryId } = parseRequest(EntryParams, request.params, 'params');
       const { note } = (request.body as z.output<typeof RejectSchema>);
