@@ -56,6 +56,7 @@ function answer(method: string, path: string, query: { get(name: string): string
   if (path === '/api/v1/notifications') return { body: fixture('notifications') };
   if (path === '/api/v1/currencies') return { body: fixture('currencies') };
   if (path === `/api/v1/entities/${ENTITY_ID}/periods`) return { body: fixture('periods') };
+  if (path === `/api/v1/entities/${ENTITY_ID}/depreciation-runs`) return { body: fixture('depreciation-runs') };
   if (path === `/api/v1/entities/${ENTITY_ID}/accounts`) return { body: fixture('accounts') };
   if (path === `/api/v1/entities/${ENTITY_ID}/reports/balance-sheet`) return { body: fixture('report-bs') };
   if (path === `/api/v1/entities/${ENTITY_ID}/reports/cash-flow`) return { body: fixture('report-cf') };
@@ -70,11 +71,14 @@ function answer(method: string, path: string, query: { get(name: string): string
   return null;
 }
 
-/** permissions: more than the fixture user's own, for screens that need them (the menu stays as it is in the pictures otherwise). */
-export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean; permissions?: string[] } = {}) {
-  const permissions = [...new Set([...me.permissions, ...(options.permissions ?? [])])];
+/**
+ * permissions: more than the fixture user's own, for screens that need them (the menu stays as it is in the pictures otherwise);
+ * without: fixture permissions taken away, to see a screen as someone who lacks them.
+ */
+export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean; permissions?: string[]; without?: string[] } = {}) {
+  const permissions = [...new Set([...me.permissions, ...(options.permissions ?? [])])].filter((p) => !(options.without ?? []).includes(p));
   const meBody = { ...me, permissions };
-  const signedIn = options.permissions ? { ...session, accessToken: tokenWith(permissions) } : session;
+  const signedIn = options.permissions || options.without ? { ...session, accessToken: tokenWith(permissions) } : session;
   const unanswered: string[] = [];
   const notPublished: string[] = [];
   /** What the Content Security Policy (next.config.js) blocked: a screen that needs it widened. */
