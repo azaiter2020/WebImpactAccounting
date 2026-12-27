@@ -12,6 +12,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { AssetRefused, VerificationListOut, VerificationOut } from './asset-schemas.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /** A row as read: the columns these queries select, each typed where it is used. */
@@ -101,7 +102,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
     return sheet;
   };
 
-  fastify.get('/entities/:entityId/asset-verifications', { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+  fastify.get('/entities/:entityId/asset-verifications', { schema: { response: { 200: VerificationListOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const rows = (await pg.query(
@@ -115,7 +116,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
       return { verifications: rows.map((r) => ({ ...headerOut(r), assets: r.assets as number, checked: r.checked as number, problems: r.problems as number })) };
     });
 
-  fastify.get('/entities/:entityId/asset-verifications/:verificationId', { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+  fastify.get('/entities/:entityId/asset-verifications/:verificationId', { schema: { response: { 200: VerificationOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, verificationId } = parseRequest(SheetParams, request.params, 'params');
       const sheet = await readSheet(entityId, verificationId);
@@ -124,7 +125,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
     });
 
   // A new sheet: the assets not disposed of, acquired by the day, placed at the branch that day (or all).
-  fastify.post('/entities/:entityId/asset-verifications', { schema: { body: SheetSchema }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
+  fastify.post('/entities/:entityId/asset-verifications', { schema: { body: SheetSchema, response: { 200: VerificationOut, 201: VerificationOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof SheetSchema>);
@@ -179,7 +180,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
     });
 
   // What was found: a result (or none yet) and a note per asset on the sheet.
-  fastify.put('/entities/:entityId/asset-verifications/:verificationId/lines', { schema: { body: LinesSchema }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
+  fastify.put('/entities/:entityId/asset-verifications/:verificationId/lines', { schema: { body: LinesSchema, response: { 200: VerificationOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, verificationId } = parseRequest(SheetParams, request.params, 'params');
       const body = (request.body as z.output<typeof LinesSchema>);
@@ -201,7 +202,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
       }
     });
 
-  fastify.post('/entities/:entityId/asset-verifications/:verificationId/cancel', { preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
+  fastify.post('/entities/:entityId/asset-verifications/:verificationId/cancel', { schema: { response: { 200: VerificationOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission(VERIFY_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, verificationId } = parseRequest(SheetParams, request.params, 'params');
       try {
@@ -217,7 +218,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
     });
 
   // Completing: every asset has a result, and whoever completes it neither made nor filled it in.
-  fastify.post('/entities/:entityId/asset-verifications/:verificationId/complete', { preHandler: [requireEntityContext, requirePermission(VERIFY_COMPLETE)] },
+  fastify.post('/entities/:entityId/asset-verifications/:verificationId/complete', { schema: { response: { 200: VerificationOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission(VERIFY_COMPLETE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, verificationId } = parseRequest(SheetParams, request.params, 'params');
       const { userId } = request.tenantContext!;

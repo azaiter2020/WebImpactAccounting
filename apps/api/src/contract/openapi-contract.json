@@ -2550,7 +2550,21 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "categories",
+    "categories[].accumulated_depreciation_account_id",
+    "categories[].asset_account_id",
+    "categories[].code",
+    "categories[].declining_balance_factor",
+    "categories[].depreciation_expense_account_id",
+    "categories[].depreciation_method",
+    "categories[].disposal_account_id",
+    "categories[].id",
+    "categories[].impairment_account_id",
+    "categories[].is_active",
+    "categories[].name",
+    "categories[].useful_life_months"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/asset-categories": {
@@ -2571,7 +2585,26 @@
    "usefulLifeMonths"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "code",
+    "declining_balance_factor",
+    "depreciation_method",
+    "disposal_account_id",
+    "id",
+    "impairment_account_id",
+    "is_active",
+    "name",
+    "useful_life_months"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/asset-categories/{categoryId}": {
@@ -2584,7 +2617,29 @@
    "impairmentAccountId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "accumulated_depreciation_account_id",
+    "asset_account_id",
+    "code",
+    "declining_balance_factor",
+    "depreciation_expense_account_id",
+    "depreciation_method",
+    "disposal_account_id",
+    "id",
+    "impairment_account_id",
+    "is_active",
+    "name",
+    "useful_life_months"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/asset-reconciliation": {
@@ -2668,7 +2723,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "verifications",
+    "verifications[].assets",
+    "verifications[].branch",
+    "verifications[].branch.id",
+    "verifications[].branch.name",
+    "verifications[].branch.nameAr",
+    "verifications[].checked",
+    "verifications[].completedAt",
+    "verifications[].completedBy",
+    "verifications[].countedAt",
+    "verifications[].countedBy",
+    "verifications[].createdAt",
+    "verifications[].createdBy",
+    "verifications[].date",
+    "verifications[].id",
+    "verifications[].note",
+    "verifications[].number",
+    "verifications[].problems",
+    "verifications[].status"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/asset-verifications": {
@@ -2683,7 +2758,91 @@
    "verificationNumber?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "branch",
+    "branch.id",
+    "branch.name",
+    "branch.nameAr",
+    "completedAt",
+    "completedBy",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "date",
+    "id",
+    "lines",
+    "lines[].assetId",
+    "lines[].assetNumber",
+    "lines[].assetStatus",
+    "lines[].bookValue",
+    "lines[].branch",
+    "lines[].branch.name",
+    "lines[].branch.nameAr",
+    "lines[].custodian",
+    "lines[].custodian.name",
+    "lines[].custodian.number",
+    "lines[].lineNumber",
+    "lines[].name",
+    "lines[].note",
+    "lines[].result",
+    "note",
+    "number",
+    "status",
+    "totals",
+    "totals.assets",
+    "totals.damaged",
+    "totals.found",
+    "totals.missing",
+    "totals.open"
+   ],
+   "201": [
+    "branch",
+    "branch.id",
+    "branch.name",
+    "branch.nameAr",
+    "completedAt",
+    "completedBy",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "date",
+    "id",
+    "lines",
+    "lines[].assetId",
+    "lines[].assetNumber",
+    "lines[].assetStatus",
+    "lines[].bookValue",
+    "lines[].branch",
+    "lines[].branch.name",
+    "lines[].branch.nameAr",
+    "lines[].custodian",
+    "lines[].custodian.name",
+    "lines[].custodian.number",
+    "lines[].lineNumber",
+    "lines[].name",
+    "lines[].note",
+    "lines[].result",
+    "note",
+    "number",
+    "status",
+    "totals",
+    "totals.assets",
+    "totals.damaged",
+    "totals.found",
+    "totals.missing",
+    "totals.open"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/asset-verifications/{verificationId}": {
@@ -2693,7 +2852,53 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "branch",
+    "branch.id",
+    "branch.name",
+    "branch.nameAr",
+    "completedAt",
+    "completedBy",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "date",
+    "id",
+    "lines",
+    "lines[].assetId",
+    "lines[].assetNumber",
+    "lines[].assetStatus",
+    "lines[].bookValue",
+    "lines[].branch",
+    "lines[].branch.name",
+    "lines[].branch.nameAr",
+    "lines[].custodian",
+    "lines[].custodian.name",
+    "lines[].custodian.number",
+    "lines[].lineNumber",
+    "lines[].name",
+    "lines[].note",
+    "lines[].result",
+    "note",
+    "number",
+    "status",
+    "totals",
+    "totals.assets",
+    "totals.damaged",
+    "totals.found",
+    "totals.missing",
+    "totals.open"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/asset-verifications/{verificationId}/cancel": {
@@ -2703,7 +2908,53 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "branch",
+    "branch.id",
+    "branch.name",
+    "branch.nameAr",
+    "completedAt",
+    "completedBy",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "date",
+    "id",
+    "lines",
+    "lines[].assetId",
+    "lines[].assetNumber",
+    "lines[].assetStatus",
+    "lines[].bookValue",
+    "lines[].branch",
+    "lines[].branch.name",
+    "lines[].branch.nameAr",
+    "lines[].custodian",
+    "lines[].custodian.name",
+    "lines[].custodian.number",
+    "lines[].lineNumber",
+    "lines[].name",
+    "lines[].note",
+    "lines[].result",
+    "note",
+    "number",
+    "status",
+    "totals",
+    "totals.assets",
+    "totals.damaged",
+    "totals.found",
+    "totals.missing",
+    "totals.open"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/asset-verifications/{verificationId}/complete": {
@@ -2713,7 +2964,53 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "branch",
+    "branch.id",
+    "branch.name",
+    "branch.nameAr",
+    "completedAt",
+    "completedBy",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "date",
+    "id",
+    "lines",
+    "lines[].assetId",
+    "lines[].assetNumber",
+    "lines[].assetStatus",
+    "lines[].bookValue",
+    "lines[].branch",
+    "lines[].branch.name",
+    "lines[].branch.nameAr",
+    "lines[].custodian",
+    "lines[].custodian.name",
+    "lines[].custodian.number",
+    "lines[].lineNumber",
+    "lines[].name",
+    "lines[].note",
+    "lines[].result",
+    "note",
+    "number",
+    "status",
+    "totals",
+    "totals.assets",
+    "totals.damaged",
+    "totals.found",
+    "totals.missing",
+    "totals.open"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/asset-verifications/{verificationId}/lines": {
@@ -2728,7 +3025,53 @@
    "lines[].result"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "branch",
+    "branch.id",
+    "branch.name",
+    "branch.nameAr",
+    "completedAt",
+    "completedBy",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "date",
+    "id",
+    "lines",
+    "lines[].assetId",
+    "lines[].assetNumber",
+    "lines[].assetStatus",
+    "lines[].bookValue",
+    "lines[].branch",
+    "lines[].branch.name",
+    "lines[].branch.nameAr",
+    "lines[].custodian",
+    "lines[].custodian.name",
+    "lines[].custodian.number",
+    "lines[].lineNumber",
+    "lines[].name",
+    "lines[].note",
+    "lines[].result",
+    "note",
+    "number",
+    "status",
+    "totals",
+    "totals.assets",
+    "totals.damaged",
+    "totals.found",
+    "totals.missing",
+    "totals.open"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/assets": {
@@ -2737,7 +3080,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "assets",
+    "assets[].accumulated_depreciation",
+    "assets[].accumulated_impairment",
+    "assets[].acquisition_cost",
+    "assets[].acquisition_date",
+    "assets[].asset_number",
+    "assets[].current_book_value",
+    "assets[].disposal_date",
+    "assets[].disposal_gain_loss",
+    "assets[].disposal_proceeds",
+    "assets[].id",
+    "assets[].name",
+    "assets[].placement",
+    "assets[].placement.branch",
+    "assets[].placement.branch.code",
+    "assets[].placement.branch.id",
+    "assets[].placement.branch.name",
+    "assets[].placement.branch.nameAr",
+    "assets[].placement.costCenter",
+    "assets[].placement.costCenter.code",
+    "assets[].placement.costCenter.id",
+    "assets[].placement.costCenter.name",
+    "assets[].placement.costCenter.nameAr",
+    "assets[].placement.createdAt",
+    "assets[].placement.createdBy",
+    "assets[].placement.custodian",
+    "assets[].placement.custodian.id",
+    "assets[].placement.custodian.name",
+    "assets[].placement.custodian.number",
+    "assets[].placement.department",
+    "assets[].placement.department.code",
+    "assets[].placement.department.id",
+    "assets[].placement.department.name",
+    "assets[].placement.department.nameAr",
+    "assets[].placement.effectiveDate",
+    "assets[].placement.id",
+    "assets[].placement.note",
+    "assets[].residual_value",
+    "assets[].status"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/assets": {
@@ -2760,7 +3143,25 @@
    "totalUnits?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "asset_number",
+    "id",
+    "status"
+   ],
+   "201": [
+    "asset_number",
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/assets/{assetId}": {
@@ -2770,7 +3171,53 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "accumulatedDepreciation",
+    "accumulatedImpairment",
+    "acquisitionDate",
+    "bookValue",
+    "category",
+    "category.code",
+    "category.decliningFactor",
+    "category.id",
+    "category.method",
+    "category.name",
+    "category.usefulLifeMonths",
+    "cost",
+    "createdAt",
+    "createdByName",
+    "depreciation",
+    "depreciation[].amount",
+    "depreciation[].closing",
+    "depreciation[].journalNumber",
+    "depreciation[].opening",
+    "depreciation[].period",
+    "depreciation[].periodEnd",
+    "depreciation[].runDate",
+    "description",
+    "disposal",
+    "disposal.date",
+    "disposal.gainLoss",
+    "disposal.journalNumber",
+    "disposal.proceeds",
+    "id",
+    "inServiceDate",
+    "journalNumber",
+    "name",
+    "number",
+    "residualValue",
+    "status",
+    "totalUnits"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/assets/{assetId}/disposal": {
@@ -2784,7 +3231,45 @@
    "proceedsAccountId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "accumulated_depreciation",
+    "accumulated_impairment",
+    "acquisition_cost",
+    "asset_number",
+    "current_book_value",
+    "disposal_date",
+    "disposal_gain_loss",
+    "disposal_journal_id",
+    "disposal_journal_number",
+    "disposal_proceeds",
+    "id",
+    "name",
+    "status"
+   ],
+   "201": [
+    "accumulated_depreciation",
+    "accumulated_impairment",
+    "acquisition_cost",
+    "asset_number",
+    "current_book_value",
+    "disposal_date",
+    "disposal_gain_loss",
+    "disposal_journal_id",
+    "disposal_journal_number",
+    "disposal_proceeds",
+    "id",
+    "name",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/assets/{assetId}/impairment-reversals": {
@@ -2800,7 +3285,45 @@
    "reversalDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "asset_id",
+    "book_value_after",
+    "book_value_before",
+    "created_at",
+    "created_by",
+    "created_by_email",
+    "id",
+    "impairment_date",
+    "journal_id",
+    "journal_number",
+    "kind",
+    "reason"
+   ],
+   "201": [
+    "amount",
+    "asset_id",
+    "book_value_after",
+    "book_value_before",
+    "created_at",
+    "created_by",
+    "created_by_email",
+    "id",
+    "impairment_date",
+    "journal_id",
+    "journal_number",
+    "kind",
+    "reason"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/assets/{assetId}/impairments": {
@@ -2810,7 +3333,31 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "impairments",
+    "impairments[].amount",
+    "impairments[].asset_id",
+    "impairments[].book_value_after",
+    "impairments[].book_value_before",
+    "impairments[].created_at",
+    "impairments[].created_by",
+    "impairments[].created_by_email",
+    "impairments[].id",
+    "impairments[].impairment_date",
+    "impairments[].journal_id",
+    "impairments[].journal_number",
+    "impairments[].kind",
+    "impairments[].reason"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/assets/{assetId}/impairments": {
@@ -2826,7 +3373,45 @@
    "recoverableAmount?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "asset_id",
+    "book_value_after",
+    "book_value_before",
+    "created_at",
+    "created_by",
+    "created_by_email",
+    "id",
+    "impairment_date",
+    "journal_id",
+    "journal_number",
+    "kind",
+    "reason"
+   ],
+   "201": [
+    "amount",
+    "asset_id",
+    "book_value_after",
+    "book_value_before",
+    "created_at",
+    "created_by",
+    "created_by_email",
+    "id",
+    "impairment_date",
+    "journal_id",
+    "journal_number",
+    "kind",
+    "reason"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/assets/{assetId}/placements": {
@@ -2836,7 +3421,42 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "placements",
+    "placements[].branch",
+    "placements[].branch.code",
+    "placements[].branch.id",
+    "placements[].branch.name",
+    "placements[].branch.nameAr",
+    "placements[].costCenter",
+    "placements[].costCenter.code",
+    "placements[].costCenter.id",
+    "placements[].costCenter.name",
+    "placements[].costCenter.nameAr",
+    "placements[].createdAt",
+    "placements[].createdBy",
+    "placements[].custodian",
+    "placements[].custodian.id",
+    "placements[].custodian.name",
+    "placements[].custodian.number",
+    "placements[].department",
+    "placements[].department.code",
+    "placements[].department.id",
+    "placements[].department.name",
+    "placements[].department.nameAr",
+    "placements[].effectiveDate",
+    "placements[].id",
+    "placements[].note"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/assets/{assetId}/placements": {
@@ -2853,7 +3473,42 @@
    "note?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "placements",
+    "placements[].branch",
+    "placements[].branch.code",
+    "placements[].branch.id",
+    "placements[].branch.name",
+    "placements[].branch.nameAr",
+    "placements[].costCenter",
+    "placements[].costCenter.code",
+    "placements[].costCenter.id",
+    "placements[].costCenter.name",
+    "placements[].costCenter.nameAr",
+    "placements[].createdAt",
+    "placements[].createdBy",
+    "placements[].custodian",
+    "placements[].custodian.id",
+    "placements[].custodian.name",
+    "placements[].custodian.number",
+    "placements[].department",
+    "placements[].department.code",
+    "placements[].department.id",
+    "placements[].department.name",
+    "placements[].department.nameAr",
+    "placements[].effectiveDate",
+    "placements[].id",
+    "placements[].note"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/assets/{assetId}/usage": {
@@ -2863,7 +3518,28 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "totalUnits",
+    "unitsRecorded",
+    "usage",
+    "usage[].endDate",
+    "usage[].note",
+    "usage[].periodId",
+    "usage[].periodName",
+    "usage[].recordedAt",
+    "usage[].recordedBy",
+    "usage[].startDate",
+    "usage[].units"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/assets/{assetId}/usage/{periodId}": {
@@ -2877,7 +3553,22 @@
    "units"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "note",
+    "periodId",
+    "recordedAt",
+    "recordedBy",
+    "units"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/attachments": {

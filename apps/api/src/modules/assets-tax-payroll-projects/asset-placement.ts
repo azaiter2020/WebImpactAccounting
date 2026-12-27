@@ -15,6 +15,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
+import { AssetRefused, PlacementListOut } from './asset-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -108,7 +109,7 @@ export async function assetPlacementRoutes(fastify: FastifyInstance): Promise<vo
   )).rows as Row[]).map(placementOf);
 
   fastify.get('/entities/:entityId/assets/:assetId/placements',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: PlacementListOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, assetId } = parseRequest(Params, request.params, 'params');
       const asset = (await db.query('SELECT 1 FROM fixed_asset WHERE id = $1 AND legal_entity_id = $2', [assetId, entityId])).rows[0];
@@ -117,7 +118,7 @@ export async function assetPlacementRoutes(fastify: FastifyInstance): Promise<vo
     });
 
   fastify.post('/entities/:entityId/assets/:assetId/placements',
-    { schema: { body: MoveSchema }, preHandler: [requireEntityContext, requirePermission(ASSET_TRANSFER)] },
+    { schema: { body: MoveSchema, response: { 201: PlacementListOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission(ASSET_TRANSFER)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, assetId } = parseRequest(Params, request.params, 'params');
       const body = (request.body as z.output<typeof MoveSchema>);

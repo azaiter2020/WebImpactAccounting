@@ -8,6 +8,7 @@ import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js'
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { depreciationCharge, monthsInService, type DepreciableAsset } from './depreciation.js';
+import { AssetRefused, ImpairmentListOut, ImpairmentOut } from './asset-schemas.js';
 import { isoDate } from '../../utils/request-validation.js';
 
 /**
@@ -157,7 +158,7 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/impairments',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: ImpairmentListOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request, reply) => {
       const { entityId, assetId } = request.params;
       const asset = (await pg.query('SELECT 1 FROM fixed_asset WHERE id = $1 AND legal_entity_id = $2', [assetId, entityId])).rows[0];
@@ -325,14 +326,14 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/impairments',
-    { schema: { body: ImpairmentSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
+    { schema: { body: ImpairmentSchema, response: { 200: ImpairmentOut, 201: ImpairmentOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
     writeDown('IMPAIRMENT')
   );
 
   // Reversing an impairment when the asset's value has come back, as far as the impairments and IAS 36.117 allow.
   fastify.post<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/impairment-reversals',
-    { schema: { body: ReversalSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
+    { schema: { body: ReversalSchema, response: { 200: ImpairmentOut, 201: ImpairmentOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.impair')] },
     writeDown('REVERSAL')
   );
 }

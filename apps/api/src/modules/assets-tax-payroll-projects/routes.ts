@@ -25,6 +25,7 @@ import { budgetRoutes } from './budgets.js';
 import { projectRoutes } from './projects.js';
 import { projectTimeRoutes } from './project-time.js';
 import { projectProfitRoutes } from './project-profit.js';
+import { AssetCreatedOut, AssetDetailOut, AssetListOut, AssetRefused, CategoryListOut, CategoryOut, UsageListOut, UsageOut } from './asset-schemas.js';
 import { taxRoutes } from './tax.js';
 
 const dateSchema = isoDate;
@@ -214,7 +215,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/asset-categories',
-    { schema: { body: AssetCategorySchema }, preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
+    { schema: { body: AssetCategorySchema, response: { 201: CategoryOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof AssetCategorySchema>);
       const accountProblem = await categoryAccountsProblem(fastify.pg, request.params.entityId, body);
@@ -248,7 +249,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/assets',
-    { schema: { body: AssetSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
+    { schema: { body: AssetSchema, response: { 200: AssetCreatedOut, 201: AssetCreatedOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.create')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof AssetSchema>);
       // The same request arriving twice at once: the second waits, then finds the first's record.
@@ -264,7 +265,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
           const created = await fastify.pg.transaction(() => registerAsset(request, body));
           return reply.code(201).send(created);
         } catch (error) {
-          if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+          if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
           throw error;
         }
       });
@@ -273,7 +274,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/asset-categories',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: CategoryListOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, depreciation_method, useful_life_months, declining_balance_factor,
@@ -297,7 +298,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/assets',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: AssetListOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT f.id, f.asset_number, f.name, f.acquisition_date, f.acquisition_cost,
@@ -316,7 +317,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   // One asset with its category and every month's depreciation charged, for its printed asset card.
   fastify.get<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: AssetDetailOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request, reply) => {
       const { assetId } = parseRequest(z.object({ assetId: z.guid() }), { assetId: request.params.assetId }, 'params');
       const a = (await fastify.pg.query(
@@ -359,7 +360,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
   // the period has been depreciated; after that, record more in a later period.
   fastify.put<{ Params: { entityId: string; assetId: string; periodId: string } }>(
     '/entities/:entityId/assets/:assetId/usage/:periodId',
-    { schema: { body: AssetUsageSchema }, preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
+    { schema: { body: AssetUsageSchema, response: { 200: UsageOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.usage.record')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof AssetUsageSchema>);
       const { entityId, assetId, periodId } = request.params;
@@ -396,13 +397,13 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         );
         return { status: 200, body: saved.rows[0] };
       });
-      return reply.code(outcome.status).send(outcome.body);
+      return reply.code(outcome.status as 200).send(outcome.body as never);
     }
   );
 
   fastify.get<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/usage',
-    { preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
+    { schema: { response: { 200: UsageListOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request, reply) => {
       const { entityId, assetId } = request.params;
       const asset = await fastify.pg.query(

@@ -8,6 +8,7 @@ import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/do
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { impairmentAccountProblem } from './asset-impairment.js';
+import { AssetRefused, CategoryListOut, DisposedOut } from './asset-schemas.js';
 import { isoDate } from '../../utils/request-validation.js';
 
 /**
@@ -105,7 +106,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
   // The category's gain or loss on disposal account (the other three are fixed once its assets have posted).
   fastify.patch<{ Params: { entityId: string; categoryId: string } }>(
     '/entities/:entityId/asset-categories/:categoryId',
-    { schema: { body: CategoryChangeSchema }, preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
+    { schema: { body: CategoryChangeSchema, response: { 200: CategoryListOut.shape.categories.element, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.category.manage')] },
     async (request, reply) => {
       const { entityId, categoryId } = request.params;
       const body = (request.body as z.output<typeof CategoryChangeSchema>);
@@ -135,7 +136,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; assetId: string } }>(
     '/entities/:entityId/assets/:assetId/disposal',
-    { schema: { body: DisposalSchema }, preHandler: [requireEntityContext, requirePermission('assets.asset.dispose')] },
+    { schema: { body: DisposalSchema, response: { 200: DisposedOut, 201: DisposedOut, ...AssetRefused } }, preHandler: [requireEntityContext, requirePermission('assets.asset.dispose')] },
     async (request: FastifyRequest<{ Params: { entityId: string; assetId: string } }>, reply) => {
       const { entityId, assetId } = request.params;
       const body = (request.body as z.output<typeof DisposalSchema>);
@@ -232,7 +233,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
         });
         return reply.code(status).send(await readAsset(entityId, assetId));
       } catch (error) {
-        if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+        if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
         throw error;
       }
     }
