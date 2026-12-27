@@ -29,6 +29,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { BounceOut, DocumentRefused } from './document-schemas.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
 
 const Params = z.object({ entityId: z.string().uuid(), id: z.string().uuid() });
@@ -90,7 +91,7 @@ export async function chequeBounceRoutes(fastify: FastifyInstance) {
   for (const kind of ['ar', 'ap'] as const) {
     const s = SHAPE[kind];
     const code = (what: string) => `${s.code}_${what}`;
-    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: BounceSchema }, preHandler: [requireEntityContext, requirePermission(s.permission)] },
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: BounceSchema, response: { 200: BounceOut, 201: BounceOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.permission)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, id } = parseRequest(Params, request.params, 'params');
         const body = (request.body as z.output<typeof BounceSchema>);

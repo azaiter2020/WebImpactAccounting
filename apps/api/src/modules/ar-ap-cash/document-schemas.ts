@@ -52,3 +52,51 @@ export const CreditNoteDetailOut = z.object({
 }).loose();
 export const CreditSavedOut = z.object({ id, creditNumber: z.string(), status: z.string() }).loose();
 export const CreditPostedOut = z.object({ id, status: z.string(), journalId: id.nullable(), applied: money.optional(), leftOnAccount: money.optional() }).loose();
+
+const loosely = z.union([z.string(), z.number()]);
+
+const settlement = z.object({
+  id, number: z.string(), partyId: id, partyName: z.string(), date: z.string(), currency: z.string(), amount: money.nullable(),
+  unapplied: money.nullable(), paymentMethod: text, reference: text,
+  cheque: z.object({ number: z.string(), bank: text, dueDate: text }).loose().nullable(),
+  cashAccount: z.object({ id, code: z.string().nullish(), name: z.string().nullish(), bankName: z.string().nullish() }).loose().nullable(),
+  exchangeRate: money.nullable(), realizedFx: money.nullable(), journalId: id.nullable(), createdBy: id, createdAt: z.string(),
+  allocations: z.array(z.object({ invoiceId: id, invoiceNumber: z.string(), amount: money.nullable(), realizedFx: money.nullable() }).loose()),
+  bounce: z.object({ date: z.string(), reason: text, id, number: z.string(), journalId: id.nullable() }).loose().nullable(),
+  fileCount: z.number().int(),
+}).loose();
+export const SettlementOut = settlement;
+export const SETTLEMENT_LIST_OUT = {
+  ar: z.object({ receipts: z.array(settlement), nextCursor: id.nullable() }),
+  ap: z.object({ payments: z.array(settlement), nextCursor: id.nullable() }),
+} as const;
+/** A receipt or payment recorded (201), or the one an earlier request with the same key recorded. */
+export const SettlementSavedOut = z.object({
+  id, number: z.string(), status: z.string(), journalId: id.nullable(), exchangeRate: loosely.nullable(), realizedFx: loosely.nullable(),
+}).loose();
+
+/** A cheque bounced (customer's) or cancelled (the company's): the cash movement and the invoices reopened. */
+export const BounceOut = z.object({
+  id, bouncedOn: z.string(), journalId: id.nullable(),
+  reopened: z.array(z.object({ invoiceId: id, invoiceNumber: z.string(), amount: money }).loose()),
+}).loose();
+
+const refund = {
+  id, number: z.string(), date: z.string(), amount: money, currency: z.string(), exchangeRate: money.nullable(), creditFunc: money.nullable(),
+  realizedFx: money.nullable(), reference: text, cashAccount: z.string(), sourceType: z.string(), sourceId: id, sourceNumber: text,
+};
+export const RefundListOut = z.object({
+  refunds: z.array(z.object({ ...refund, journalId: id.nullable(), partyId: id, partyName: z.string() }).loose()),
+});
+export const RefundOut = z.object({
+  ...refund, journalNumber: text, party: z.object({ id, code: z.string(), name: z.string(), nameAr: text }).loose(),
+  createdByName: text, createdAt: z.string(),
+}).loose();
+export const RefundSavedOut = z.object({
+  id, number: z.string(), refunded: loosely, realizedFx: loosely.nullable(), journalId: id.nullable(),
+}).loose();
+
+export const AvailableCreditsOut = z.object({
+  credits: z.array(z.object({ type: z.string(), id, number: z.string(), date: z.string(), currency: z.string(), rate: loosely.nullable(), available: loosely }).loose()),
+});
+export const AppliedOut = z.object({ applied: loosely, realizedFx: loosely.nullable(), journalId: id.nullable() }).loose();

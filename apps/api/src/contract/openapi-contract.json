@@ -1117,7 +1117,28 @@
    "sourceType"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "applied",
+    "journalId",
+    "realizedFx"
+   ],
+   "201": [
+    "applied",
+    "journalId",
+    "realizedFx"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-applications/available": {
@@ -1127,7 +1148,28 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "credits",
+    "credits[].available",
+    "credits[].currency",
+    "credits[].date",
+    "credits[].id",
+    "credits[].number",
+    "credits[].rate",
+    "credits[].type"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-credit-notes": {
@@ -2279,7 +2321,43 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "nextCursor",
+    "payments",
+    "payments[].allocations",
+    "payments[].allocations[].amount",
+    "payments[].allocations[].invoiceId",
+    "payments[].allocations[].invoiceNumber",
+    "payments[].allocations[].realizedFx",
+    "payments[].amount",
+    "payments[].bounce",
+    "payments[].bounce.date",
+    "payments[].bounce.id",
+    "payments[].bounce.journalId",
+    "payments[].bounce.number",
+    "payments[].bounce.reason",
+    "payments[].cashAccount",
+    "payments[].cashAccount.id",
+    "payments[].cheque",
+    "payments[].cheque.bank",
+    "payments[].cheque.dueDate",
+    "payments[].cheque.number",
+    "payments[].createdAt",
+    "payments[].createdBy",
+    "payments[].currency",
+    "payments[].date",
+    "payments[].exchangeRate",
+    "payments[].fileCount",
+    "payments[].id",
+    "payments[].journalId",
+    "payments[].number",
+    "payments[].partyId",
+    "payments[].partyName",
+    "payments[].paymentMethod",
+    "payments[].realizedFx",
+    "payments[].reference",
+    "payments[].unapplied"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ap-payments": {
@@ -2307,7 +2385,34 @@
    "supplierId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "status"
+   ],
+   "201": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-payments/{id}": {
@@ -2317,7 +2422,53 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "allocations",
+    "allocations[].amount",
+    "allocations[].invoiceId",
+    "allocations[].invoiceNumber",
+    "allocations[].realizedFx",
+    "amount",
+    "bounce",
+    "bounce.date",
+    "bounce.id",
+    "bounce.journalId",
+    "bounce.number",
+    "bounce.reason",
+    "cashAccount",
+    "cashAccount.id",
+    "cheque",
+    "cheque.bank",
+    "cheque.dueDate",
+    "cheque.number",
+    "createdAt",
+    "createdBy",
+    "currency",
+    "date",
+    "exchangeRate",
+    "fileCount",
+    "id",
+    "journalId",
+    "number",
+    "partyId",
+    "partyName",
+    "paymentMethod",
+    "realizedFx",
+    "reference",
+    "unapplied"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ap-payments/{id}/void": {
@@ -2332,7 +2483,36 @@
    "reason?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bouncedOn",
+    "id",
+    "journalId",
+    "reopened",
+    "reopened[].amount",
+    "reopened[].invoiceId",
+    "reopened[].invoiceNumber"
+   ],
+   "201": [
+    "bouncedOn",
+    "id",
+    "journalId",
+    "reopened",
+    "reopened[].amount",
+    "reopened[].invoiceId",
+    "reopened[].invoiceNumber"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-refunds": {
@@ -2343,7 +2523,25 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "refunds",
+    "refunds[].amount",
+    "refunds[].cashAccount",
+    "refunds[].creditFunc",
+    "refunds[].currency",
+    "refunds[].date",
+    "refunds[].exchangeRate",
+    "refunds[].id",
+    "refunds[].journalId",
+    "refunds[].number",
+    "refunds[].partyId",
+    "refunds[].partyName",
+    "refunds[].realizedFx",
+    "refunds[].reference",
+    "refunds[].sourceId",
+    "refunds[].sourceNumber",
+    "refunds[].sourceType"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ap-refunds": {
@@ -2363,7 +2561,32 @@
    "sourceType"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "refunded"
+   ],
+   "201": [
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "refunded"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-refunds/{id}": {
@@ -2373,7 +2596,41 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "cashAccount",
+    "createdAt",
+    "createdByName",
+    "creditFunc",
+    "currency",
+    "date",
+    "exchangeRate",
+    "id",
+    "journalNumber",
+    "number",
+    "party",
+    "party.code",
+    "party.id",
+    "party.name",
+    "party.nameAr",
+    "realizedFx",
+    "reference",
+    "sourceId",
+    "sourceNumber",
+    "sourceType"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/approvals/waiting": {
@@ -2408,7 +2665,28 @@
    "sourceType"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "applied",
+    "journalId",
+    "realizedFx"
+   ],
+   "201": [
+    "applied",
+    "journalId",
+    "realizedFx"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-applications/available": {
@@ -2418,7 +2696,28 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "credits",
+    "credits[].available",
+    "credits[].currency",
+    "credits[].date",
+    "credits[].id",
+    "credits[].number",
+    "credits[].rate",
+    "credits[].type"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-credit-notes": {
@@ -2935,7 +3234,43 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "nextCursor",
+    "receipts",
+    "receipts[].allocations",
+    "receipts[].allocations[].amount",
+    "receipts[].allocations[].invoiceId",
+    "receipts[].allocations[].invoiceNumber",
+    "receipts[].allocations[].realizedFx",
+    "receipts[].amount",
+    "receipts[].bounce",
+    "receipts[].bounce.date",
+    "receipts[].bounce.id",
+    "receipts[].bounce.journalId",
+    "receipts[].bounce.number",
+    "receipts[].bounce.reason",
+    "receipts[].cashAccount",
+    "receipts[].cashAccount.id",
+    "receipts[].cheque",
+    "receipts[].cheque.bank",
+    "receipts[].cheque.dueDate",
+    "receipts[].cheque.number",
+    "receipts[].createdAt",
+    "receipts[].createdBy",
+    "receipts[].currency",
+    "receipts[].date",
+    "receipts[].exchangeRate",
+    "receipts[].fileCount",
+    "receipts[].id",
+    "receipts[].journalId",
+    "receipts[].number",
+    "receipts[].partyId",
+    "receipts[].partyName",
+    "receipts[].paymentMethod",
+    "receipts[].realizedFx",
+    "receipts[].reference",
+    "receipts[].unapplied"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-receipts": {
@@ -2963,7 +3298,34 @@
    "reference?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "status"
+   ],
+   "201": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-receipts/{id}": {
@@ -2973,7 +3335,53 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "allocations",
+    "allocations[].amount",
+    "allocations[].invoiceId",
+    "allocations[].invoiceNumber",
+    "allocations[].realizedFx",
+    "amount",
+    "bounce",
+    "bounce.date",
+    "bounce.id",
+    "bounce.journalId",
+    "bounce.number",
+    "bounce.reason",
+    "cashAccount",
+    "cashAccount.id",
+    "cheque",
+    "cheque.bank",
+    "cheque.dueDate",
+    "cheque.number",
+    "createdAt",
+    "createdBy",
+    "currency",
+    "date",
+    "exchangeRate",
+    "fileCount",
+    "id",
+    "journalId",
+    "number",
+    "partyId",
+    "partyName",
+    "paymentMethod",
+    "realizedFx",
+    "reference",
+    "unapplied"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-receipts/{id}/bounce": {
@@ -2988,7 +3396,36 @@
    "reason?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bouncedOn",
+    "id",
+    "journalId",
+    "reopened",
+    "reopened[].amount",
+    "reopened[].invoiceId",
+    "reopened[].invoiceNumber"
+   ],
+   "201": [
+    "bouncedOn",
+    "id",
+    "journalId",
+    "reopened",
+    "reopened[].amount",
+    "reopened[].invoiceId",
+    "reopened[].invoiceNumber"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-receipts/{id}/email": {
@@ -3028,7 +3465,25 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "refunds",
+    "refunds[].amount",
+    "refunds[].cashAccount",
+    "refunds[].creditFunc",
+    "refunds[].currency",
+    "refunds[].date",
+    "refunds[].exchangeRate",
+    "refunds[].id",
+    "refunds[].journalId",
+    "refunds[].number",
+    "refunds[].partyId",
+    "refunds[].partyName",
+    "refunds[].realizedFx",
+    "refunds[].reference",
+    "refunds[].sourceId",
+    "refunds[].sourceNumber",
+    "refunds[].sourceType"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-refunds": {
@@ -3048,7 +3503,32 @@
    "sourceType"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "refunded"
+   ],
+   "201": [
+    "id",
+    "journalId",
+    "number",
+    "realizedFx",
+    "refunded"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-refunds/{id}": {
@@ -3058,7 +3538,41 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "cashAccount",
+    "createdAt",
+    "createdByName",
+    "creditFunc",
+    "currency",
+    "date",
+    "exchangeRate",
+    "id",
+    "journalNumber",
+    "number",
+    "party",
+    "party.code",
+    "party.id",
+    "party.name",
+    "party.nameAr",
+    "realizedFx",
+    "reference",
+    "sourceId",
+    "sourceNumber",
+    "sourceType"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/asset-categories": {

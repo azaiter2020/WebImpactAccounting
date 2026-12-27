@@ -46,7 +46,7 @@ import {
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
-import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut } from './document-schemas.js';
+import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut, SettlementSavedOut } from './document-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 const dateSchema = isoDate;
@@ -563,13 +563,13 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ar-receipts',
-    { schema: { body: ReceiptSchema }, preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
+    { schema: { body: ReceiptSchema, response: { 200: SettlementSavedOut, 201: SettlementSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
     async (request, reply) => settleDocument('receipt', request, reply)
   );
 
   fastify.post(
     '/entities/:entityId/ap-payments',
-    { schema: { body: PaymentSchema }, preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
+    { schema: { body: PaymentSchema, response: { 200: SettlementSavedOut, 201: SettlementSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
     async (request, reply) => settleDocument('payment', request, reply)
   );
 

@@ -31,6 +31,7 @@ import { personNameSql } from '../../utils/person-name.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
 import { creditsOf } from './applications.js';
 import { takeSeriesNumber } from './document-series.js';
+import { DocumentRefused, RefundListOut, RefundOut, RefundSavedOut } from './document-schemas.js';
 import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
 
 type Kind = 'ar' | 'ap';
@@ -86,7 +87,7 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
     const s = SHAPE[kind];
 
     // Refunds, newest first, with the cash account and what each refunded.
-    fastify.get(`/entities/:entityId/${s.path}`, { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
+    fastify.get(`/entities/:entityId/${s.path}`, { schema: { querystring: ListQuery, response: { 200: RefundListOut } }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const query = parseRequest(ListQuery, request.query ?? {}, 'query');
       const where = ['r.legal_entity_id = $1', `r.side = '${s.side}'`];
@@ -118,7 +119,7 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
     });
 
     // One refund (by its id in the list or the id its creation answered with), for its printed voucher: the party, the cash account, what it refunded, the journal and who recorded it.
-    fastify.get(`/entities/:entityId/${s.path}/:id`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.get(`/entities/:entityId/${s.path}/:id`, { schema: { response: { 200: RefundOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, id } = parseRequest(EntityParams.extend({ id: z.string().uuid() }), request.params, 'params');
       const r = (await fastify.pg.query(
         `SELECT r.id, t.transaction_number, t.transaction_date, r.amount::text AS amount, trim(t.currency) AS currency, t.exchange_rate::text AS rate,
@@ -145,7 +146,7 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
       };
     });
 
-    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: RefundSchema }, preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: RefundSchema, response: { 200: RefundSavedOut, 201: RefundSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof RefundSchema>);
       const amount = Money.toString(Money.round(body.amount));

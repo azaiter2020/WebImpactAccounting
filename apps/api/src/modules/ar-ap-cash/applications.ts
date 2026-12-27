@@ -26,6 +26,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
+import { AppliedOut, AvailableCreditsOut, DocumentRefused } from './document-schemas.js';
 import { Refusal, createPostedJournal, realizedFxAccounts, type PostingLine } from './document-posting.js';
 
 type Kind = 'ar' | 'ap';
@@ -141,7 +142,7 @@ export async function applicationRoutes(fastify: FastifyInstance): Promise<void>
     const s = SHAPE[kind];
 
     // What the invoice's customer (supplier) has on the account, in the invoice's currency.
-    fastify.get(`/entities/:entityId/${s.path}/available`, { schema: { querystring: AvailableQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.get(`/entities/:entityId/${s.path}/available`, { schema: { querystring: AvailableQuery, response: { 200: AvailableCreditsOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const { invoiceId } = parseRequest(AvailableQuery, request.query ?? {}, 'query');
       const invoice = (await fastify.pg.query(
@@ -152,7 +153,7 @@ export async function applicationRoutes(fastify: FastifyInstance): Promise<void>
       return { credits: credits.map(({ availableFunc: _func, partyId: _party, ...c }) => ({ ...c, type: c.type === 'SETTLEMENT' ? s.settlementType : 'CREDIT_NOTE' })) };
     });
 
-    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: ApplySchema }, preHandler: [requireEntityContext, requirePermission(s.apply)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: ApplySchema, response: { 200: AppliedOut, 201: AppliedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.apply)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof ApplySchema>);
       const amount = Money.toString(Money.round(body.amount));

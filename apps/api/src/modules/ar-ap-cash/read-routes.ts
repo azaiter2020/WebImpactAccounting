@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { invoiceEmailState, receiptEmailState } from './invoice-emails.js';
-import { DocumentRefused, InvoiceDetailOut, InvoiceListOut } from './document-schemas.js';
+import { DocumentRefused, InvoiceDetailOut, InvoiceListOut, SETTLEMENT_LIST_OUT, SettlementOut } from './document-schemas.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 
 /**
@@ -418,7 +418,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
     // One receipt (ar) or payment (ap) with its allocations: for its printed voucher.
     fastify.get(
       `/entities/:entityId/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}/:id`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { response: { 200: SettlementOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId, id } = parseRequest(DocumentParams, request.params);
         const found = await fastify.pg.query(`${settlementSelect} WHERE d.id = $1 AND d.legal_entity_id = $2`, [id, entityId]);
@@ -432,7 +432,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
     // Receipts (ar) or payments (ap), newest first, with their allocations.
     fastify.get<{ Params: { entityId: string } }>(
       `/entities/:entityId/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}`,
-      { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: ListQuery, response: { 200: SETTLEMENT_LIST_OUT[kind] } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request) => {
         const query = parseRequest(ListQuery, request.query ?? {});
         const params: unknown[] = [request.params.entityId];
