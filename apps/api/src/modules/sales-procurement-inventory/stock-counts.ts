@@ -9,6 +9,7 @@ import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
+import { InventoryRefused, StockCountListOut, StockCountOut } from './inventory-schemas.js';
 import { recordMovementIn, type EntityRequest } from './inventory-routes.js';
 
 /**
@@ -115,7 +116,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/stock-counts',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: StockCountListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
       const rows = (await pg.query(
@@ -135,7 +136,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string; countId: string } }>(
     '/entities/:entityId/stock-counts/:countId',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: StockCountOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request, reply) => {
       const { entityId, countId } = parseRequest(CountParams, request.params);
       const count = await readCount(entityId, countId);
@@ -147,7 +148,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
   // A new sheet: the items in the warehouse (or every active stock item) with what is on hand now.
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/stock-counts',
-    { schema: { body: CountSchema }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
+    { schema: { body: CountSchema, response: { 200: StockCountOut, 201: StockCountOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
     async (request, reply) => {
       const { entityId } = parseRequest(z.object({ entityId: z.string().uuid() }), request.params);
       const body = (request.body as z.output<typeof CountSchema>);
@@ -209,7 +210,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
   // What was found: counts entered (or cleared) line by line; an item not on the sheet is added to it.
   fastify.put<{ Params: { entityId: string; countId: string } }>(
     '/entities/:entityId/stock-counts/:countId/lines',
-    { schema: { body: LinesSchema }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
+    { schema: { body: LinesSchema, response: { 200: StockCountOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
     async (request, reply) => {
       const { entityId, countId } = parseRequest(CountParams, request.params);
       const body = (request.body as z.output<typeof LinesSchema>);
@@ -250,7 +251,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; countId: string } }>(
     '/entities/:entityId/stock-counts/:countId/cancel',
-    { preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
+    { schema: { response: { 200: StockCountOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.count.manage')] },
     async (request, reply) => {
       const { entityId, countId } = parseRequest(CountParams, request.params);
       try {
@@ -268,7 +269,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
   // Post the sheet: a COUNT movement for every line, all or none, by someone who neither made nor counted it.
   fastify.post<{ Params: { entityId: string; countId: string } }>(
     '/entities/:entityId/stock-counts/:countId/post',
-    { preHandler: [requireEntityContext, requirePermission('inventory.count.post')] },
+    { schema: { response: { 200: StockCountOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.count.post')] },
     async (request, reply) => {
       const { entityId, countId } = parseRequest(CountParams, request.params);
       const { userId } = request.tenantContext!;

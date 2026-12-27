@@ -10,6 +10,7 @@ import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/do
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
+import { InventoryRefused, ItemAccountsOut, MovementListOut, MovementOut, MovementSavedOut } from './inventory-schemas.js';
 import { personNameSql } from '../../utils/person-name.js';
 
 /**
@@ -524,7 +525,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-movements',
-    { schema: { body: MovementSchema }, preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
+    { schema: { body: MovementSchema, response: { 200: MovementSavedOut, 201: MovementSavedOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
     async (request: EntityRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof MovementSchema>);
       // The same request arriving twice at once: the second waits, then finds the first's record.
@@ -624,7 +625,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
   // item's stock against the account it names now.
   fastify.patch<{ Params: { entityId: string; itemId: string } }>(
     '/entities/:entityId/items/:itemId/accounts',
-    { schema: { body: ItemAccountsSchema }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    { schema: { body: ItemAccountsSchema, response: { 200: ItemAccountsOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request, reply) => {
       const { entityId, itemId } = request.params;
       const body = (request.body as z.output<typeof ItemAccountsSchema>);
@@ -665,7 +666,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-movements',
-    { schema: { querystring: MovementListQuery }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: MovementListQuery, response: { 200: MovementListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const query = parseRequest(MovementListQuery, request.query ?? {}, 'query');
       const rows = (await fastify.pg.query(
@@ -695,7 +696,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
   // One movement, for its printed voucher (goods issue, receipt, transfer note): item, warehouses and who recorded it.
   fastify.get<{ Params: { entityId: string; id: string } }>(
     '/entities/:entityId/inventory-movements/:id',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: MovementOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request, reply) => {
       const { id } = parseRequest(z.object({ id: z.guid() }), { id: request.params.id }, 'params');
       const m = (await fastify.pg.query(

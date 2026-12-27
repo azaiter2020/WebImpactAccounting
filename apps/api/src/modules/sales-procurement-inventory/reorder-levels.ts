@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { InventoryRefused, ReorderLevelListOut, ReorderLevelOut } from './inventory-schemas.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 
 /**
@@ -71,7 +72,7 @@ export async function reorderLevelRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/reorder-levels',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: ReorderLevelListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const { entityId } = parseRequest(Params, request.params);
       const rows = (await pg.query(`${LEVEL_SELECT} WHERE l.legal_entity_id = $1 ORDER BY i.code, w.code`, [entityId])).rows;
@@ -82,7 +83,7 @@ export async function reorderLevelRoutes(fastify: FastifyInstance) {
   // Set (or change) the level for an item in a warehouse.
   fastify.put<{ Params: { entityId: string } }>(
     '/entities/:entityId/reorder-levels',
-    { schema: { body: LevelSchema }, preHandler: [requireEntityContext, requirePermission('inventory.reorder.manage')] },
+    { schema: { body: LevelSchema, response: { 200: ReorderLevelOut, 201: ReorderLevelOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.reorder.manage')] },
     async (request, reply) => {
       const { entityId } = parseRequest(Params, request.params);
       const body = (request.body as z.output<typeof LevelSchema>);

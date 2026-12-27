@@ -26,6 +26,7 @@ import { deliveryNoteRoutes } from './delivery-notes.js';
 import { orderBookRoutes } from './order-book.js';
 import { priceListRoutes } from './price-lists.js';
 import { priceListImportRoutes } from './price-list-import-routes.js';
+import { InventoryRefused, ItemChangedOut, ItemCreatedOut, ItemListOut, WarehouseListOut, WarehouseOut } from './inventory-schemas.js';
 import { categoryProblem, itemCategoryRoutes } from './item-categories.js';
 
 
@@ -87,7 +88,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
-    { schema: { body: ItemSchema }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    { schema: { body: ItemSchema, response: { 201: ItemCreatedOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof ItemSchema>);
       const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
@@ -149,7 +150,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { response: { 200: ItemListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT i.id, i.code, i.name, i.name_ar, i.barcode, i.item_type, i.valuation_method,
@@ -166,7 +167,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
-    { schema: { body: WarehouseSchema }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    { schema: { body: WarehouseSchema, response: { 201: WarehouseOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof WarehouseSchema>);
       if (body.allowNegativeStock) {
@@ -202,7 +203,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   // An item is not retired while it is in stock or an open order still expects it: nothing could then move or bill it.
   fastify.patch(
     '/entities/:entityId/items/:itemId',
-    { schema: { body: ItemChangeSchema }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    { schema: { body: ItemChangeSchema, response: { 200: ItemChangedOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, itemId } = parseRequest(ItemParams, request.params, 'params');
       const body = (request.body as z.output<typeof ItemChangeSchema>);
@@ -267,7 +268,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   // A warehouse holding stock stays active, so what is on hand is never stranded where nothing can move it.
   fastify.patch(
     '/entities/:entityId/warehouses/:warehouseId',
-    { schema: { body: WarehouseChangeSchema }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    { schema: { body: WarehouseChangeSchema, response: { 200: WarehouseOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, warehouseId } = parseRequest(WarehouseParams, request.params, 'params');
       const body = (request.body as z.output<typeof WarehouseChangeSchema>);
@@ -306,7 +307,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
-    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
+    { schema: { response: { 200: WarehouseListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, name_ar, branch_id, allow_negative_stock, is_active

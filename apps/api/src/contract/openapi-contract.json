@@ -9095,7 +9095,25 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "movements",
+    "movements[].created_at",
+    "movements[].from_warehouse",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].item_name",
+    "movements[].journal_id",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].order_number",
+    "movements[].quantity",
+    "movements[].quantity_change",
+    "movements[].to_warehouse",
+    "movements[].unit_cost",
+    "movements[].value_change"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/inventory-movements": {
@@ -9117,7 +9135,21 @@
    "warehouseId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id"
+   ],
+   "201": [
+    "id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/inventory-movements/{id}": {
@@ -9127,7 +9159,44 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "createdAt",
+    "createdByName",
+    "date",
+    "from",
+    "from.code",
+    "from.name",
+    "from.nameAr",
+    "id",
+    "item",
+    "item.code",
+    "item.id",
+    "item.name",
+    "item.nameAr",
+    "item.uom",
+    "journalNumber",
+    "number",
+    "orderNumber",
+    "quantity",
+    "quantityChange",
+    "status",
+    "to",
+    "to.code",
+    "to.name",
+    "to.nameAr",
+    "type",
+    "unitCost",
+    "valueChange"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/inventory-reconciliation": {
@@ -9236,7 +9305,25 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "items",
+    "items[].barcode",
+    "items[].base_uom",
+    "items[].category_id",
+    "items[].code",
+    "items[].cogs_account_id",
+    "items[].has_movements",
+    "items[].id",
+    "items[].inventory_account_id",
+    "items[].is_active",
+    "items[].item_type",
+    "items[].name",
+    "items[].name_ar",
+    "items[].production_role",
+    "items[].sales_account_id",
+    "items[].standard_cost",
+    "items[].valuation_method"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/items": {
@@ -9259,7 +9346,26 @@
    "valuationMethod?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "category_id",
+    "code",
+    "created_at",
+    "id",
+    "is_active",
+    "item_type",
+    "name",
+    "production_role",
+    "valuation_method"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/items/export": {
@@ -9353,7 +9459,25 @@
    "productionRole?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "barcode",
+    "category_id",
+    "code",
+    "id",
+    "is_active",
+    "name",
+    "name_ar",
+    "production_role"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/items/{itemId}/accounts": {
@@ -9367,7 +9491,22 @@
    "salesAccountId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "code",
+    "cogs_account_id",
+    "id",
+    "inventory_account_id",
+    "sales_account_id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/items/{itemId}/purchase-prices": {
@@ -9703,7 +9842,35 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "landedCosts",
+    "landedCosts[].amount",
+    "landedCosts[].clearingAccount",
+    "landedCosts[].clearingAccount.code",
+    "landedCosts[].clearingAccount.id",
+    "landedCosts[].clearingAccount.name",
+    "landedCosts[].clearingAccount.nameAr",
+    "landedCosts[].description",
+    "landedCosts[].id",
+    "landedCosts[].journalId",
+    "landedCosts[].journalNumber",
+    "landedCosts[].landedCostDate",
+    "landedCosts[].landedCostNumber",
+    "landedCosts[].method",
+    "landedCosts[].receipts",
+    "landedCosts[].receipts[].allocated",
+    "landedCosts[].receipts[].itemCode",
+    "landedCosts[].receipts[].itemName",
+    "landedCosts[].receipts[].itemNameAr",
+    "landedCosts[].receipts[].movementDate",
+    "landedCosts[].receipts[].movementNumber",
+    "landedCosts[].receipts[].receiptId",
+    "landedCosts[].receipts[].toCostOfSales",
+    "landedCosts[].receipts[].toStock",
+    "landedCosts[].receipts[].warehouseCode",
+    "landedCosts[].toCostOfSales",
+    "landedCosts[].toStock"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/landed-costs": {
@@ -9722,7 +9889,71 @@
    "receiptIds"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "amount",
+    "clearingAccount",
+    "clearingAccount.code",
+    "clearingAccount.id",
+    "clearingAccount.name",
+    "clearingAccount.nameAr",
+    "description",
+    "id",
+    "journalId",
+    "journalNumber",
+    "landedCostDate",
+    "landedCostNumber",
+    "method",
+    "receipts",
+    "receipts[].allocated",
+    "receipts[].itemCode",
+    "receipts[].itemName",
+    "receipts[].itemNameAr",
+    "receipts[].movementDate",
+    "receipts[].movementNumber",
+    "receipts[].receiptId",
+    "receipts[].toCostOfSales",
+    "receipts[].toStock",
+    "receipts[].warehouseCode",
+    "toCostOfSales",
+    "toStock"
+   ],
+   "201": [
+    "amount",
+    "clearingAccount",
+    "clearingAccount.code",
+    "clearingAccount.id",
+    "clearingAccount.name",
+    "clearingAccount.nameAr",
+    "description",
+    "id",
+    "journalId",
+    "journalNumber",
+    "landedCostDate",
+    "landedCostNumber",
+    "method",
+    "receipts",
+    "receipts[].allocated",
+    "receipts[].itemCode",
+    "receipts[].itemName",
+    "receipts[].itemNameAr",
+    "receipts[].movementDate",
+    "receipts[].movementNumber",
+    "receipts[].receiptId",
+    "receipts[].toCostOfSales",
+    "receipts[].toStock",
+    "receipts[].warehouseCode",
+    "toCostOfSales",
+    "toStock"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/landed-costs/receipts": {
@@ -9733,7 +9964,19 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "receipts",
+    "receipts[].id",
+    "receipts[].itemCode",
+    "receipts[].itemName",
+    "receipts[].itemNameAr",
+    "receipts[].landed",
+    "receipts[].movementDate",
+    "receipts[].movementNumber",
+    "receipts[].quantity",
+    "receipts[].value",
+    "receipts[].warehouseCode"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/manufacturing-accounts": {
@@ -15559,7 +15802,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "levels",
+    "levels[].id",
+    "levels[].itemCode",
+    "levels[].itemId",
+    "levels[].itemName",
+    "levels[].itemNameAr",
+    "levels[].reorderPoint",
+    "levels[].reorderQuantity",
+    "levels[].supplier",
+    "levels[].supplier.code",
+    "levels[].supplier.currency",
+    "levels[].supplier.id",
+    "levels[].supplier.name",
+    "levels[].supplier.nameAr",
+    "levels[].updatedAt",
+    "levels[].warehouseCode",
+    "levels[].warehouseId",
+    "levels[].warehouseName",
+    "levels[].warehouseNameAr"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/reorder-levels": {
@@ -15574,7 +15837,55 @@
    "warehouseId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "itemCode",
+    "itemId",
+    "itemName",
+    "itemNameAr",
+    "reorderPoint",
+    "reorderQuantity",
+    "supplier",
+    "supplier.code",
+    "supplier.currency",
+    "supplier.id",
+    "supplier.name",
+    "supplier.nameAr",
+    "updatedAt",
+    "warehouseCode",
+    "warehouseId",
+    "warehouseName",
+    "warehouseNameAr"
+   ],
+   "201": [
+    "id",
+    "itemCode",
+    "itemId",
+    "itemName",
+    "itemNameAr",
+    "reorderPoint",
+    "reorderQuantity",
+    "supplier",
+    "supplier.code",
+    "supplier.currency",
+    "supplier.id",
+    "supplier.name",
+    "supplier.nameAr",
+    "updatedAt",
+    "warehouseCode",
+    "warehouseId",
+    "warehouseName",
+    "warehouseNameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/reorder-levels/{levelId}": {
@@ -17268,7 +17579,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "counts",
+    "counts[].countDate",
+    "counts[].countNumber",
+    "counts[].countedAt",
+    "counts[].countedBy",
+    "counts[].countedLines",
+    "counts[].createdAt",
+    "counts[].createdBy",
+    "counts[].id",
+    "counts[].lines",
+    "counts[].note",
+    "counts[].postedAt",
+    "counts[].postedBy",
+    "counts[].status",
+    "counts[].warehouse",
+    "counts[].warehouse.code",
+    "counts[].warehouse.id",
+    "counts[].warehouse.name",
+    "counts[].warehouse.nameAr"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/stock-counts": {
@@ -17284,7 +17615,79 @@
    "warehouseId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "countDate",
+    "countNumber",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "id",
+    "lines",
+    "lines[].counted",
+    "lines[].difference",
+    "lines[].differenceValue",
+    "lines[].expected",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lineNumber",
+    "lines[].movementNumber",
+    "lines[].onHand",
+    "lines[].unitCost",
+    "lines[].uom",
+    "note",
+    "postedAt",
+    "postedBy",
+    "status",
+    "warehouse",
+    "warehouse.code",
+    "warehouse.id",
+    "warehouse.name",
+    "warehouse.nameAr"
+   ],
+   "201": [
+    "countDate",
+    "countNumber",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "id",
+    "lines",
+    "lines[].counted",
+    "lines[].difference",
+    "lines[].differenceValue",
+    "lines[].expected",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lineNumber",
+    "lines[].movementNumber",
+    "lines[].onHand",
+    "lines[].unitCost",
+    "lines[].uom",
+    "note",
+    "postedAt",
+    "postedBy",
+    "status",
+    "warehouse",
+    "warehouse.code",
+    "warehouse.id",
+    "warehouse.name",
+    "warehouse.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/stock-counts/{countId}": {
@@ -17294,7 +17697,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "countDate",
+    "countNumber",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "id",
+    "lines",
+    "lines[].counted",
+    "lines[].difference",
+    "lines[].differenceValue",
+    "lines[].expected",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lineNumber",
+    "lines[].movementNumber",
+    "lines[].onHand",
+    "lines[].unitCost",
+    "lines[].uom",
+    "note",
+    "postedAt",
+    "postedBy",
+    "status",
+    "warehouse",
+    "warehouse.code",
+    "warehouse.id",
+    "warehouse.name",
+    "warehouse.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/stock-counts/{countId}/cancel": {
@@ -17304,7 +17747,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "countDate",
+    "countNumber",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "id",
+    "lines",
+    "lines[].counted",
+    "lines[].difference",
+    "lines[].differenceValue",
+    "lines[].expected",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lineNumber",
+    "lines[].movementNumber",
+    "lines[].onHand",
+    "lines[].unitCost",
+    "lines[].uom",
+    "note",
+    "postedAt",
+    "postedBy",
+    "status",
+    "warehouse",
+    "warehouse.code",
+    "warehouse.id",
+    "warehouse.name",
+    "warehouse.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/stock-counts/{countId}/lines": {
@@ -17319,7 +17802,47 @@
    "lines[].unitCost?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "countDate",
+    "countNumber",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "id",
+    "lines",
+    "lines[].counted",
+    "lines[].difference",
+    "lines[].differenceValue",
+    "lines[].expected",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lineNumber",
+    "lines[].movementNumber",
+    "lines[].onHand",
+    "lines[].unitCost",
+    "lines[].uom",
+    "note",
+    "postedAt",
+    "postedBy",
+    "status",
+    "warehouse",
+    "warehouse.code",
+    "warehouse.id",
+    "warehouse.name",
+    "warehouse.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/stock-counts/{countId}/post": {
@@ -17329,7 +17852,47 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "countDate",
+    "countNumber",
+    "countedAt",
+    "countedBy",
+    "createdAt",
+    "createdBy",
+    "id",
+    "lines",
+    "lines[].counted",
+    "lines[].difference",
+    "lines[].differenceValue",
+    "lines[].expected",
+    "lines[].itemCode",
+    "lines[].itemId",
+    "lines[].itemName",
+    "lines[].itemNameAr",
+    "lines[].lineNumber",
+    "lines[].movementNumber",
+    "lines[].onHand",
+    "lines[].unitCost",
+    "lines[].uom",
+    "note",
+    "postedAt",
+    "postedBy",
+    "status",
+    "warehouse",
+    "warehouse.code",
+    "warehouse.id",
+    "warehouse.name",
+    "warehouse.nameAr"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/stock-to-reorder": {
@@ -18237,7 +18800,16 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "warehouses",
+    "warehouses[].allow_negative_stock",
+    "warehouses[].branch_id",
+    "warehouses[].code",
+    "warehouses[].id",
+    "warehouses[].is_active",
+    "warehouses[].name",
+    "warehouses[].name_ar"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/warehouses": {
@@ -18252,7 +18824,24 @@
    "nameAr?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "allow_negative_stock",
+    "branch_id",
+    "code",
+    "id",
+    "is_active",
+    "name",
+    "name_ar"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/warehouses/{warehouseId}": {
@@ -18267,7 +18856,24 @@
    "nameAr?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "allow_negative_stock",
+    "branch_id",
+    "code",
+    "id",
+    "is_active",
+    "name",
+    "name_ar"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{id}": {
