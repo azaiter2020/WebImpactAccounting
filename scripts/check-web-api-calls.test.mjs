@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressesIn, check, pathOf, routesOf } from './check-web-api-calls.mjs';
+import { addressesIn, check, helperAddressesIn, pathOf, routesOf } from './check-web-api-calls.mjs';
 
 const routes = routesOf({
   'GET /api/v1/audit/': {},
@@ -49,4 +49,22 @@ describe('web API calls against the published routes', () => {
       'lib/x.ts: /api/v1/entities/${…}/reports/trial-balanse',
     ]);
   });
+
+  it('reads addresses built on a helper the file defines, and reports a wrong one', () => {
+    const source = [
+      'const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;',
+      'fetch(`${base(e)}/recurring-journals/${encodeURIComponent(id)}/resume`);',
+      'fetch(`${base(e)}/reports/trial-balance?${q}`);',
+      'fetch(`${base(e)}/reports/trial-balanse`);',
+      // Not a helper of this file, or not a call at the start: left alone.
+      'fetch(`${other(e)}/nowhere`); fetch(`x${base(e)}/nowhere`);',
+    ].join('\n');
+    assert.deepEqual(helperAddressesIn(source).map((a) => a.text), [
+      '/api/v1/entities/\u2026/recurring-journals/\u2026/resume',
+      '/api/v1/entities/\u2026/reports/trial-balance?\u2026',
+      '/api/v1/entities/\u2026/reports/trial-balanse',
+    ]);
+    assert.deepEqual(run(source).problems, ['lib/x.ts: /api/v1/entities/${…}/reports/trial-balanse']);
+  });
 });
+

@@ -11,13 +11,56 @@
  * A `${...}` part stands for anything; a query string and a trailing `${...}` that does
  * not start a path segment (an optional suffix or query) are left out. Paths are compared,
  * not methods. Addresses built entirely elsewhere (a variable holding the whole path) are
- * not seen.
+ * not seen, except through a helper the same file defines as an arrow function returning an
+ * /api/v1/ template (helperAddressesIn).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Where the ${ ... } opened at i closes (just past its brace), skipping nested braces and strings. */
+function exprEnd(source, i) {
+  let depth = 1;
+  let k = i + 2;
+  while (k < source.length && depth > 0) {
+    const d = source[k];
+    if (d === '{') depth += 1;
+    else if (d === '}') depth -= 1;
+    else if (d === '`' || d === "'" || d === '"') {
+      const close = source.indexOf(d, k + 1);
+      if (close === -1) break;
+      k = close;
+    }
+    k += 1;
+  }
+  return k;
+}
+
+/**
+ * A template literal from start (its first character after the backtick) to its closing backtick:
+ * its text with each ${...} as …, the source of each ${...}, and where it ends. Null if it never closes.
+ */
+function readTemplate(source, start) {
+  let j = start;
+  let text = '';
+  const exprs = [];
+  while (j < source.length) {
+    const c = source[j];
+    if (c === '`') return { text, exprs, end: j };
+    if (c === '$' && source[j + 1] === '{') {
+      const k = exprEnd(source, j);
+      exprs.push({ at: text.length, code: source.slice(j + 2, k - 1).trim() });
+      text += '\u2026';
+      j = k;
+      continue;
+    }
+    text += c;
+    j += 1;
+  }
+  return null;
+}
 
 /** The API addresses written in a source file: strings and templates starting with /api/v1/. */
 export function addressesIn(source) {
@@ -33,35 +76,36 @@ export function addressesIn(source) {
       continue;
     }
     if (quote !== '`') continue;
-    // A template: read to its closing backtick, skipping over ${ ... } with nested braces and strings.
-    let j = start;
-    let text = '';
-    let ok = false;
-    while (j < source.length) {
-      const c = source[j];
-      if (c === '`') { ok = true; break; }
-      if (c === '$' && source[j + 1] === '{') {
-        let depth = 1;
-        let k = j + 2;
-        while (k < source.length && depth > 0) {
-          const d = source[k];
-          if (d === '{') depth += 1;
-          else if (d === '}') depth -= 1;
-          else if (d === '`' || d === "'" || d === '"') {
-            const close = source.indexOf(d, k + 1);
-            if (close === -1) break;
-            k = close;
-          }
-          k += 1;
-        }
-        text += '\u2026';
-        j = k;
-        continue;
-      }
-      text += c;
-      j += 1;
+    const t = readTemplate(source, start);
+    if (t) found.push({ text: t.text, template: true });
+  }
+  return found;
+}
+
+/**
+ * Addresses built on a helper the same file defines as an arrow function returning an /api/v1/
+ * template, such as `const base = (entityId: string) => \`/api/v1/entities/${…}\``: each template
+ * that starts with `${base(...)}` is read as the helper's address followed by the rest of it.
+ */
+export function helperAddressesIn(source) {
+  const helpers = new Map();
+  const def = /(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\([^()]*\)\s*(?::\s*string\s*)?=>\s*`(?=\/api\/v1\/)/g;
+  let m;
+  while ((m = def.exec(source)) !== null) {
+    const t = readTemplate(source, m.index + m[0].length);
+    if (t) helpers.set(m[1], t.text);
+  }
+  if (helpers.size === 0) return [];
+  const found = [];
+  for (let i = source.indexOf('`'); i !== -1; i = source.indexOf('`', i + 1)) {
+    if (source[i + 1] !== '$' || source[i + 2] !== '{') continue;
+    const t = readTemplate(source, i + 1);
+    if (!t) continue;
+    const call = /^([A-Za-z_$][\w$]*)\s*\(/.exec(t.exprs[0]?.code ?? '');
+    if (call && t.exprs[0].at === 0 && helpers.has(call[1]) && t.exprs[0].code.endsWith(')')) {
+      found.push({ text: helpers.get(call[1]) + t.text.slice(1), template: true });
     }
-    if (ok) found.push({ text, template: true });
+    i = t.end;
   }
   return found;
 }
@@ -108,7 +152,7 @@ export function check(files, routes) {
   const problems = [];
   let checked = 0;
   for (const [file, source] of files) {
-    for (const address of addressesIn(source)) {
+    for (const address of [...addressesIn(source), ...helperAddressesIn(source)]) {
       const p = pathOf(address);
       if (!p) continue;
       checked += 1;
