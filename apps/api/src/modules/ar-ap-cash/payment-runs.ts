@@ -14,6 +14,8 @@ import { takeSeriesNumber } from './document-series.js';
 import { RateFields } from './invoice-drafts.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
 import { paymentAdviceEmail } from './payment-advice-email.js';
+import { paymentPdf } from './voucher-pdf.js';
+import { attachment, makePdf } from './pdf-reply.js';
 import { isoDate } from '../../utils/request-validation.js';
 
 /**
@@ -600,7 +602,7 @@ export async function paymentRunRoutes(app: FastifyInstance) {
       params: ItemParams, body: z.object({ language: z.enum(['en', 'ar']).default('en') }),
       response: {
         200: z.object({ run: DetailSchema, queued: z.number().int(), alreadySent: z.number().int(), noAddress: z.array(z.string()) }),
-        404: RefusalSchema, 409: RefusalSchema,
+        404: RefusalSchema, 409: RefusalSchema, 503: RefusalSchema,
       },
       tags, security,
     },
@@ -629,10 +631,15 @@ export async function paymentRunRoutes(app: FastifyInstance) {
           language, seller: seller.name, paymentNumber: payee.payment.number, date: run.paymentDate, method: run.paymentMethod, currency: run.currency,
           total: payee.amount, supplier: { name: payee.supplier.name, nameAr }, bank: payee.bank, reference: `Payment run ${run.runNumber}`,
           invoices: run.lines.filter((l) => l.supplier.id === payee.supplier.id).map((l) => ({ invoiceNumber: l.invoiceNumber, invoiceDate: l.invoiceDate, amount: l.amount })),
+          attached: true,
         });
+        // The payment voucher, as a PDF in the email's language.
+        const pdf = await makePdf(request, () => paymentPdf(fastify.pg, entityId, payee.payment!.id, language));
+        if ('refused' in pdf) return { status: 503 as const, body: pdf.refused };
         const message = await fastify.pg.query(
-          `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'payment_advice', $3, $4, $5) RETURNING id`,
-          [tenantId, userId, to, email.subject, email.text]
+          `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
+           VALUES ($1, $2, 'payment_advice', $3, $4, $5, $6) RETURNING id`,
+          [tenantId, userId, to, email.subject, email.text, attachment(pdf.made)]
         );
         await fastify.pg.query(
           'UPDATE ap_payment SET advice_email_message_id = $2, advice_emailed_to = $3, advice_emailed_at = now(), advice_emailed_by = $4, advice_language = $5 WHERE id = $1',

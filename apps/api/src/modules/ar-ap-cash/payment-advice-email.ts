@@ -25,6 +25,7 @@ const TEXT = {
     total: 'Total paid',
     reference: 'Our reference',
     question: 'If anything here does not match your records, please let us know.',
+    attached: 'The payment voucher is attached as a PDF.',
     signOff: 'Yours faithfully,',
   },
   ar: {
@@ -37,6 +38,7 @@ const TEXT = {
     total: 'إجمالي المدفوع',
     reference: 'مرجعنا',
     question: 'إن لم يطابق أي شيء هنا سجلاتكم، نرجو إعلامنا.',
+    attached: 'تجدون سند الصرف مرفقاً بصيغة PDF.',
     signOff: 'وتفضلوا بقبول فائق الاحترام،',
   },
 };
@@ -51,6 +53,8 @@ export function paymentAdviceEmail(input: {
   language: EmailLanguage; seller: string; paymentNumber: string; date: string; method: string; currency: string; total: string;
   supplier: { name: string; nameAr: string | null }; bank: { iban: string | null; accountNumber: string | null } | null;
   invoices: AdviceInvoice[]; reference: string;
+  /** The payment voucher goes with it as a PDF (voucher-pdf.ts). */
+  attached?: boolean;
 }): { subject: string; text: string } {
   const t = TEXT[input.language];
   const name = input.language === 'ar' && input.supplier.nameAr ? input.supplier.nameAr : input.supplier.name;
@@ -72,6 +76,7 @@ export function paymentAdviceEmail(input: {
       `${t.reference}: ${input.reference}`,
       '',
       t.question,
+      ...(input.attached ? [t.attached] : []),
       '',
       t.signOff,
       input.seller,

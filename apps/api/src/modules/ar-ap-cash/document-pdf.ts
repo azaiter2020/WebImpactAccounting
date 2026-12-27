@@ -1,5 +1,5 @@
 /**
- * What the PDFs of documents sent to customers share (invoice-pdf.ts, receipt-pdf.ts): the
+ * What the PDFs of documents sent to customers and suppliers share (invoice-pdf.ts, voucher-pdf.ts, statement-pdf.ts): the
  * page, its base style, the company heading and the words for its numbers, in English or
  * Arabic (right to left). Printed by services/pdf.ts.
  */

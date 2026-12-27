@@ -93,12 +93,17 @@ export async function emailReceipt(token: string, entityId: string, id: string, 
   return response.json();
 }
 
-/** A customer receipt voucher as the PDF the API prints, in English or Arabic: the same file its email carries. */
-export async function downloadReceiptPdf(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<globalThis.Blob> {
-  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-receipts/${encodeURIComponent(id)}/pdf?language=${language}`, {
+/**
+ * A customer receipt (ar) or supplier payment (ap) voucher as the PDF the API prints, in English or
+ * Arabic: the same file the receipt email (payment advice) carries.
+ */
+export async function downloadReceiptPdf(
+  token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch, kind: 'ar' | 'ap' = 'ar',
+): Promise<globalThis.Blob> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${kind === 'ar' ? 'ar-receipts' : 'ap-payments'}/${encodeURIComponent(id)}/pdf?language=${language}`, {
     headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
   });
-  if (!response.ok) throw await readApiError(response, 'Unable to make the receipt PDF');
+  if (!response.ok) throw await readApiError(response, kind === 'ar' ? 'Unable to make the receipt PDF' : 'Unable to make the payment PDF');
   return response.blob();
 }
 

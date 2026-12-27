@@ -62,15 +62,15 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
   const heading = doc ? `${t(words.title)} ${doc.number}` : null;
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
-  // Customer receipts: the API's PDF, in the screen's language (the file the receipt email carries).
+  // The API's PDF, in the screen's language (the file the receipt email or payment advice carries).
   async function downloadPdf() {
     if (!receipt) return;
     setPdfBusy(true);
     setError('');
     try {
-      saveFile(await downloadReceiptPdf(token, entityId, receipt.id, locale), `${receipt.number}.pdf`);
+      saveFile(await downloadReceiptPdf(token, entityId, receipt.id, locale, fetch, kind), `${receipt.number}.pdf`);
     } catch (e) {
-      setError(errorText(e, t, t('rcpt.pdfFailed')));
+      setError(errorText(e, t, t(kind === 'ar' ? 'rcpt.pdfFailed' : 'pay.pdfFailed')));
     } finally {
       setPdfBusy(false);
     }
@@ -83,11 +83,9 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
-        {kind === 'ar' && (
-          <button className="button secondary" type="button" disabled={!receipt || pdfBusy} onClick={() => void downloadPdf()}>
-            <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
-          </button>
-        )}
+        <button className="button secondary" type="button" disabled={!receipt || pdfBusy} onClick={() => void downloadPdf()}>
+          <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
+        </button>
       </div>
 
       {receipt && maySend && !receipt.bounce && (

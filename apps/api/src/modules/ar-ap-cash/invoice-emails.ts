@@ -6,7 +6,8 @@
  * once that email is no longer waiting to go.
  *
  * Each email carries the document as a PDF in the same language (invoice-pdf.ts,
- * receipt-pdf.ts), which can also be downloaded on its own.
+ * voucher-pdf.ts), which can also be downloaded on its own, as can a supplier
+ * payment's voucher (sent with the payment advice, payment-runs.ts).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -18,7 +19,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { invoiceEmail } from './invoice-email.js';
 import { invoicePdf } from './invoice-pdf.js';
-import { receiptPdf } from './receipt-pdf.js';
+import { paymentPdf, receiptPdf } from './voucher-pdf.js';
 import { receiptEmail } from './receipt-email.js';
 import { attachment, makePdf, sendPdf, type MadePdf } from './pdf-reply.js';
 
@@ -65,10 +66,15 @@ const PdfQuery = z.object({ language: z.enum(['en', 'ar']).default('en') });
 
 type PdfMaker = (pg: FastifyInstance['pg'], entityId: string, id: string, language: 'en' | 'ar') => Promise<MadePdf | null>;
 
-/** The documents a customer receives, as PDFs: where each is found and what is said when it is not. */
-const PDF_DOCUMENTS: Array<{ path: string; make: PdfMaker; notFound: [string, string] }> = [
-  { path: 'ar-invoices', make: invoicePdf, notFound: ['invoice_not_found', 'Invoice not found'] },
-  { path: 'ar-receipts', make: receiptPdf, notFound: ['receipt_not_found', 'Receipt not found'] },
+/**
+ * The documents sent to customers and suppliers, as PDFs: where each is found, who may read it
+ * (receipts and payments with their side's invoices, as read-routes.ts reads them), and what is
+ * said when it is not found.
+ */
+const PDF_DOCUMENTS: Array<{ path: string; make: PdfMaker; read: string; notFound: [string, string] }> = [
+  { path: 'ar-invoices', make: invoicePdf, read: 'ar.invoice.read', notFound: ['invoice_not_found', 'Invoice not found'] },
+  { path: 'ar-receipts', make: receiptPdf, read: 'ar.invoice.read', notFound: ['receipt_not_found', 'Receipt not found'] },
+  { path: 'ap-payments', make: paymentPdf, read: 'ap.invoice.read', notFound: ['payment_not_found', 'Payment not found'] },
 ];
 
 export async function invoiceEmailRoutes(app: FastifyInstance) {
@@ -80,10 +86,9 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
       schema: {
         params: Params, querystring: PdfQuery,
         response: { 404: RefusalSchema, 503: RefusalSchema },
-        tags: ['Accounts Receivable'], security: [{ bearerAuth: [] }],
+        tags: [document.path.startsWith('ap-') ? 'Accounts Payable' : 'Accounts Receivable'], security: [{ bearerAuth: [] }],
       },
-      // Receipts are read with the invoices' permission too (read-routes.ts).
-      preHandler: [requireEntityContext, requirePermission('ar.invoice.read')],
+      preHandler: [requireEntityContext, requirePermission(document.read)],
     }, async (request, reply) => {
       const { entityId, id } = request.params;
       const result = await makePdf(request, () => document.make(fastify.pg, entityId, id, request.query.language));

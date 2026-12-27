@@ -101,5 +101,8 @@ describe('emailing a receipt', () => {
     expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/ar-receipts/r%2F1/pdf?language=en');
     const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
     await expect(downloadReceiptPdf('tok', 'e', 'r', 'ar', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
+    const payment = vi.fn(async () => new Response('%PDF-1.4', { status: 200 }));
+    await downloadReceiptPdf('tok', 'e', 'p/1', 'ar', payment as unknown as typeof fetch, 'ap');
+    expect((payment.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e/ap-payments/p%2F1/pdf?language=ar');
   });
 });

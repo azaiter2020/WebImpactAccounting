@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -21,6 +22,8 @@ describe('a payment advice by email', () => {
     expect(ar.text).toContain('السادة شركة القطع المحترمين،');
     expect(ar.text).toContain('عبر شيك.');
     expect(ar.text).not.toContain('9114');
+    expect(paymentAdviceEmail({ ...input, language: 'en', attached: true }).text)
+      .toContain('If anything here does not match your records, please let us know.\nThe payment voucher is attached as a PDF.\n');
     expect([accountEnding(null), accountEnding({ iban: null, accountNumber: '12 345' }), accountEnding({ iban: null, accountNumber: '12' })]).toEqual([null, '2345', null]);
   });
 });
@@ -363,8 +366,18 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     const s5 = sent.body.run.payees.find((p: { supplier: { code: string } }) => p.supplier.code === 'S5');
     expect(s5).toMatchObject({ email: 's5@example.test', advice: { to: 's5@example.test', language: 'ar', status: 'PENDING' } });
     const message = (await data.owner.query(
-      'SELECT m.kind, m.subject, m.body_text FROM email_message m JOIN ap_payment p ON p.advice_email_message_id = m.id WHERE p.id = $1', [s5.payment.id]
+      'SELECT m.kind, m.subject, m.body_text, m.attachments FROM email_message m JOIN ap_payment p ON p.advice_email_message_id = m.id WHERE p.id = $1', [s5.payment.id]
     )).rows[0];
+    // The payment voucher goes with it as a PDF, and can be downloaded on its own.
+    expect(message.attachments).toEqual([{ filename: expect.stringMatching(/\.pdf$/), contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    expect(message.body_text).toContain('تجدون سند الصرف مرفقاً بصيغة PDF.');
+    const voucher = await app.inject({ method: 'GET', url: `/api/v1${path(`ap-payments/${s5.payment.id}/pdf`)}?language=ar`, headers: { authorization: `Bearer ${clerk}` } });
+    expect(voucher.statusCode, voucher.body.slice(0, 200)).toBe(200);
+    expect(voucher.headers['content-type']).toBe('application/pdf');
+    expect(voucher.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    const missing = await app.inject({ method: 'GET', url: `/api/v1${path(`ap-payments/${randomUUID()}/pdf`)}`, headers: { authorization: `Bearer ${clerk}` } });
+    expect(missing.json()).toMatchObject({ code: 'payment_not_found' });
     expect(message).toMatchObject({ kind: 'payment_advice', subject: expect.stringContaining(s5.payment.number) });
     expect(message.body_text).toContain('السادة مورد مُشعَر المحترمين،');
     expect(message.body_text).toContain('المنتهي بـ 9114');

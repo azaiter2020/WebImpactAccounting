@@ -43,7 +43,7 @@ export function receiptEmail(input: {
   language: EmailLanguage; seller: string; customer: { name: string; nameAr: string | null };
   receipt: { number: string; date: string; currency: string; amount: string; unapplied: string; method: string; reference: string | null };
   allocations: ReceiptAllocation[];
-  /** The voucher goes with it as a PDF (receipt-pdf.ts). */
+  /** The voucher goes with it as a PDF (voucher-pdf.ts). */
   attached?: boolean;
 }): { subject: string; text: string } {
   const t = TEXT[input.language];
