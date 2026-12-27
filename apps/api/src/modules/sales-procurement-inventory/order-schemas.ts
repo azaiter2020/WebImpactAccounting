@@ -50,3 +50,43 @@ export const QuotationDetailOut = z.object({
 }).loose();
 export const QuotationRefOut = z.object({ id, quotation_number: z.string(), status: z.string() }).loose();
 export const AcceptedOut = z.object({ id, status: z.string(), salesOrderId: id, orderNumber: z.string() }).loose();
+
+const requisitionHeader = {
+  id, requisition_number: z.string(), request_date: z.string(), needed_by: text, purpose: text, currency: z.string(), estimated_total: money,
+  status: z.string(), suggested_supplier_id: id.nullable(), suggested_supplier_name: text, requested_by_id: id, requested_by: z.string(),
+  created_at: z.string(), submitted_at: text, decided_by_id: id.nullable(), decided_by: text, decided_at: text, decision_note: text,
+  purchase_order_id: id.nullable(), purchase_order_number: text,
+};
+export const RequisitionListOut = z.object({ requisitions: z.array(z.object(requisitionHeader).loose()) });
+export const RequisitionDetailOut = z.object({
+  ...requisitionHeader,
+  lines: z.array(z.object({
+    line_number: z.number().int(), item_id: id, item_code: z.string(), item_name: z.string(), warehouse_id: id.nullable(), warehouse_code: text,
+    quantity: money, estimated_price: money.nullable(),
+  }).loose()),
+}).loose();
+export const RequisitionRefOut = z.object({ id, requisition_number: z.string(), status: z.string() }).loose();
+export const RequisitionOrderedOut = z.object({ id, status: z.string(), purchaseOrderId: id, orderNumber: z.string() }).loose();
+/** With the refusal to approve one's own requisition. */
+export const RequisitionRefused = { ...OrderRefused, 403: RefusalSchema } as const;
+
+const priceList = { id, code: z.string(), name: z.string(), currency: z.string(), is_active: z.boolean() };
+export const PriceListOut = z.object(priceList).loose();
+export const PriceListsOut = z.object({
+  priceLists: z.array(z.object({ ...priceList, item_count: z.number().int(), customer_count: z.number().int() }).loose()),
+});
+export const PriceListDetailOut = z.object({
+  ...priceList, date: z.string(),
+  prices: z.array(z.object({
+    id, item_id: id, item_code: z.string(), item_name: z.string(), item_name_ar: text, uom: text, valid_from: z.string(), unit_price: money, current: z.boolean(),
+  }).loose()),
+  customers: z.array(z.object({ id, code: z.string(), name: z.string(), currency: text }).loose()),
+}).loose();
+export const PricesSavedOut = z.object({ saved: z.number().int() });
+export const PriceListCustomerOut = z.object({ id, code: z.string(), name: z.string() }).loose();
+/** A customer's prices on a day: applies says why none apply (none, inactive, currency) or yes. */
+export const PriceLookupOut = z.object({
+  priceList: z.object({ id, code: z.string(), name: z.string(), currency: z.string() }).loose().nullable(),
+  applies: z.string(),
+  prices: z.array(z.object({ itemId: id, unitPrice: money, validFrom: z.string() }).loose()),
+}).loose();

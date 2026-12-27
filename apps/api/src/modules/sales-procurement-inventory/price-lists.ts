@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
+import { OrderRefused, PriceListCustomerOut, PriceListDetailOut, PriceListOut, PriceListsOut, PriceLookupOut, PricesSavedOut } from './order-schemas.js';
 import { referenceProblem } from './orders.js';
 
 /**
@@ -49,6 +50,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
       { id: string; code: string; name: string; currency: string; is_active: boolean } | undefined;
 
   fastify.get('/entities/:entityId/price-lists', {
+    schema: { response: { 200: PriceListsOut } },
     preHandler: [requireEntityContext, requirePermission('sales.price.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -62,7 +64,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/price-lists', {
-    schema: { body: ListSchema },
+    schema: { body: ListSchema, response: { 201: PriceListOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -88,7 +90,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // Rename it, or stop or restart using it (a list no longer used gives no prices; its customers stay on it).
   fastify.patch('/entities/:entityId/price-lists/:listId', {
-    schema: { body: ChangeSchema },
+    schema: { body: ChangeSchema, response: { 200: PriceListOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
@@ -104,7 +106,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // One list: every price it has held (newest first per item), the price each item has on the day, and its customers.
   fastify.get('/entities/:entityId/price-lists/:listId', {
-    schema: { querystring: DateQuery },
+    schema: { querystring: DateQuery, response: { 200: PriceListDetailOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.price.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
@@ -127,7 +129,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // Set prices from a date on, all or none; a price already set for the item on that date is replaced.
   fastify.post('/entities/:entityId/price-lists/:listId/prices', {
-    schema: { body: PricesSchema },
+    schema: { body: PricesSchema, response: { 200: PricesSavedOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
@@ -168,7 +170,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
 
   // Put a customer on the list (off any other it was on), or take one off.
   fastify.post('/entities/:entityId/price-lists/:listId/customers', {
-    schema: { body: CustomerSchema },
+    schema: { body: CustomerSchema, response: { 200: PriceListCustomerOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.price.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, listId } = parseRequest(ListParams, request.params, 'params');
@@ -199,7 +201,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
    * when it is active and in the document's currency; otherwise none, and why (no list, not used, other currency).
    */
   fastify.get('/entities/:entityId/price-lookup', {
-    schema: { querystring: LookupQuery },
+    schema: { querystring: LookupQuery, response: { 200: PriceLookupOut, ...OrderRefused } },
     preHandler: [requireEntityContext, requirePermission('sales.price.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');

@@ -10230,7 +10230,16 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "priceLists",
+    "priceLists[].code",
+    "priceLists[].currency",
+    "priceLists[].customer_count",
+    "priceLists[].id",
+    "priceLists[].is_active",
+    "priceLists[].item_count",
+    "priceLists[].name"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/price-lists": {
@@ -10243,7 +10252,22 @@
    "name"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "code",
+    "currency",
+    "id",
+    "is_active",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/price-lists/import/sample": {
@@ -10265,7 +10289,38 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "code",
+    "currency",
+    "customers",
+    "customers[].code",
+    "customers[].currency",
+    "customers[].id",
+    "customers[].name",
+    "date",
+    "id",
+    "is_active",
+    "name",
+    "prices",
+    "prices[].current",
+    "prices[].id",
+    "prices[].item_code",
+    "prices[].item_id",
+    "prices[].item_name",
+    "prices[].item_name_ar",
+    "prices[].unit_price",
+    "prices[].uom",
+    "prices[].valid_from"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/price-lists/{listId}": {
@@ -10278,7 +10333,22 @@
    "name?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "code",
+    "currency",
+    "id",
+    "is_active",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/price-lists/{listId}/customers": {
@@ -10290,7 +10360,20 @@
    "customerId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "code",
+    "id",
+    "name"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/price-lists/{listId}/customers/{customerId}": {
@@ -10386,7 +10469,18 @@
    "prices[].validFrom"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "saved"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/price-lists/{listId}/prices/{priceId}": {
@@ -10409,7 +10503,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "applies",
+    "priceList",
+    "priceList.code",
+    "priceList.currency",
+    "priceList.id",
+    "priceList.name",
+    "prices",
+    "prices[].itemId",
+    "prices[].unitPrice",
+    "prices[].validFrom"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/production-orders": {
@@ -11230,7 +11344,29 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "requisitions",
+    "requisitions[].created_at",
+    "requisitions[].currency",
+    "requisitions[].decided_at",
+    "requisitions[].decided_by",
+    "requisitions[].decided_by_id",
+    "requisitions[].decision_note",
+    "requisitions[].estimated_total",
+    "requisitions[].id",
+    "requisitions[].needed_by",
+    "requisitions[].purchase_order_id",
+    "requisitions[].purchase_order_number",
+    "requisitions[].purpose",
+    "requisitions[].request_date",
+    "requisitions[].requested_by",
+    "requisitions[].requested_by_id",
+    "requisitions[].requisition_number",
+    "requisitions[].status",
+    "requisitions[].submitted_at",
+    "requisitions[].suggested_supplier_id",
+    "requisitions[].suggested_supplier_name"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-requisitions": {
@@ -11252,7 +11388,28 @@
    "suggestedSupplierId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "201": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}": {
@@ -11262,7 +11419,49 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "created_at",
+    "currency",
+    "decided_at",
+    "decided_by",
+    "decided_by_id",
+    "decision_note",
+    "estimated_total",
+    "id",
+    "lines",
+    "lines[].estimated_price",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].line_number",
+    "lines[].quantity",
+    "lines[].warehouse_code",
+    "lines[].warehouse_id",
+    "needed_by",
+    "purchase_order_id",
+    "purchase_order_number",
+    "purpose",
+    "request_date",
+    "requested_by",
+    "requested_by_id",
+    "requisition_number",
+    "status",
+    "submitted_at",
+    "suggested_supplier_id",
+    "suggested_supplier_name"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}": {
@@ -11284,7 +11483,23 @@
    "suggestedSupplierId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}/approve": {
@@ -11296,7 +11511,23 @@
    "note?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}/cancel": {
@@ -11308,7 +11539,23 @@
    "note?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}/order": {
@@ -11328,7 +11575,24 @@
    "supplierId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "orderNumber",
+    "purchaseOrderId",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}/reject": {
@@ -11340,7 +11604,23 @@
    "note?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/purchase-requisitions/{requisitionId}/submit": {
@@ -11352,7 +11632,23 @@
    "note?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "requisition_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/recurring-invoices": {

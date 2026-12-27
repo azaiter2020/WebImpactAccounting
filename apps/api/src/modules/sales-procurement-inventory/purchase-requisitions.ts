@@ -10,6 +10,7 @@ import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validati
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { RequisitionDetailOut, RequisitionListOut, RequisitionOrderedOut, RequisitionRefOut, RequisitionRefused } from './order-schemas.js';
 import { orderTotals, referenceProblem } from './orders.js';
 
 /**
@@ -110,6 +111,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
   };
 
   fastify.get('/entities/:entityId/purchase-requisitions', {
+    schema: { response: { 200: RequisitionListOut } },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -117,6 +119,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get('/entities/:entityId/purchase-requisitions/:requisitionId', {
+    schema: { response: { 200: RequisitionDetailOut, ...RequisitionRefused } },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.read')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
@@ -132,7 +135,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/purchase-requisitions', {
-    schema: { body: RequisitionSchema },
+    schema: { body: RequisitionSchema, response: { 200: RequisitionRefOut, 201: RequisitionRefOut, ...RequisitionRefused } },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -169,7 +172,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
 
   // Change a draft: header and lines replaced as a whole.
   fastify.put('/entities/:entityId/purchase-requisitions/:requisitionId', {
-    schema: { body: ChangeSchema },
+    schema: { body: ChangeSchema, response: { 200: RequisitionRefOut, ...RequisitionRefused } },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
@@ -209,7 +212,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
   } as const;
   for (const [action, move] of Object.entries(MOVES)) {
     fastify.post(`/entities/:entityId/purchase-requisitions/:requisitionId/${action}`, {
-      schema: { body: orEmptyBody(DecisionSchema) },
+      schema: { body: orEmptyBody(DecisionSchema), response: { 200: RequisitionRefOut, ...RequisitionRefused } },
       preHandler: [requireEntityContext, requirePermission(move.permission)],
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
@@ -240,7 +243,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
 
   // Order an approved requisition: a draft purchase order with its lines at the prices given (the estimates otherwise), in one transaction.
   fastify.post('/entities/:entityId/purchase-requisitions/:requisitionId/order', {
-    schema: { body: OrderSchema },
+    schema: { body: OrderSchema, response: { 200: RequisitionOrderedOut, ...RequisitionRefused } },
     preHandler: [requireEntityContext, requirePermission('purchase.requisition.read'), requirePermission('purchase.order.create')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId, requisitionId } = parseRequest(RequisitionParams, request.params, 'params');
