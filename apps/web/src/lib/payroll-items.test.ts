@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from './i18n';
-import { blankElement, elementForm, elementRequest, elementSummary, payslipGroups, loadPayrollSummary, payrollSummaryCsv, runActions, runRegisterCsv, type PayrollSummary, type RunDetail } from './payroll';
+import { blankElement, elementForm, elementRequest, elementSummary, payslipGroups, loadPayrollSummary, payrollSummaryCsv, payslipsInOrder, payslipsPrintHref, runActions, runRegisterCsv, type PayrollSummary, type RunDetail } from './payroll';
 
 describe('pay item form', () => {
   it('sends an hourly earning with its hours a month and premium, refusing no hours', () => {
@@ -164,5 +164,12 @@ describe('pay summary CSV', () => {
     const fetcher = (async (url: string) => { urls.push(url); return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
     await loadPayrollSummary('t', 'e', '2026-01-01', '2026-12-31', fetcher);
     expect(urls).toEqual(['/api/v1/entities/e/payroll-summary?fromDate=2026-01-01&toDate=2026-12-31']);
+  });
+});
+
+describe('all payslips of a run', () => {
+  it('takes employees in number order, as people read numbers', () => {
+    expect(payslipsInOrder([{ employeeId: 'c', employeeNumber: 'E-10' }, { employeeId: 'a', employeeNumber: 'E-2' }, { employeeId: 'b', employeeNumber: 'E-3' }])).toEqual(['a', 'b', 'c']);
+    expect(payslipsPrintHref('r 1')).toBe('/phase4/payslips?run=r%201');
   });
 });

@@ -7,7 +7,7 @@ import { amountString, formatAmount, parseAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { saveText } from '../lib/audit';
 import {
-  changeRunLine, createRun, deleteRun, getRun, instalmentRecoveries, lineToPay, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries, unpaidLeaveDays,
+  changeRunLine, createRun, deleteRun, getRun, instalmentRecoveries, lineToPay, payslipsPrintHref, removeRunLine, runActions, runRecovers, runRegisterCsv, runStep, setRecoveries, unpaidLeaveDays,
   type Employee, type RunDetail, type RunLine, type RunStep,
 } from '../lib/payroll';
 import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
@@ -378,6 +378,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
         {may.pay && <button className="button secondary" type="button" onClick={() => onPay(run.id)}>{t('pay.pay.button')}</button>}
         <button className="button secondary" type="button" onClick={register}><Download size={16} aria-hidden="true" /> {t('pr.register')}</button>
         <Link className="button secondary" href={registerPrintHref(run.id)}><Printer size={16} aria-hidden="true" /> {t('pr.registerPrint')}</Link>
+        {run.lines.length > 0 && <Link className="button secondary" href={payslipsPrintHref(run.id)}><FileText size={16} aria-hidden="true" /> {t('pr.allPayslips')}</Link>}
         {may.remove && (
           <button className="button danger" type="button" disabled={busy} onClick={() => {
             if (!globalThis.confirm(t('pr.deleteConfirm', { number: run.run_number }))) return;

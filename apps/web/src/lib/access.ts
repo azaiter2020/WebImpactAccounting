@@ -95,6 +95,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/cash/forecast': ['accounting.report.view', 'accounting.reconcile', 'cash.account.manage'],
   '/cash/bank/print': ['accounting.reconcile'],
   '/phase4/payslip': ['payroll.run.read'],
+  '/phase4/payslips': ['payroll.run.read'],
   '/phase4/timesheet': ['projects.time.record', 'projects.time.approve', 'projects.project.read'],
   '/phase4/payroll-register': ['payroll.run.read'],
   '/phase4/pay-statement': ['payroll.run.read'],

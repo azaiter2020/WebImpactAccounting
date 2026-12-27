@@ -624,6 +624,10 @@ export const setRecoveries = (token: string | null, entityId: string, runId: str
   send<RunDetail>(token, runUrl(entityId, runId, '/advance-recoveries'), 'PUT', { recoveries }, 'Unable to change the advance recoveries', fetcher);
 export const deleteRun = (token: string | null, entityId: string, runId: string, fetcher: Fetch = fetch) =>
   send<null>(token, runUrl(entityId, runId), 'DELETE', undefined, 'Unable to delete the payroll run', fetcher);
+/** The employees of a run in employee number order (numbers compared as people read them: E-2 before E-10). */
+export const payslipsInOrder = (lines: ReadonlyArray<Pick<RunLine, 'employeeId' | 'employeeNumber'>>) =>
+  [...lines].sort((a, b) => a.employeeNumber.localeCompare(b.employeeNumber, 'en', { numeric: true })).map((l) => l.employeeId);
+export const payslipsPrintHref = (runId: string) => `/phase4/payslips?run=${encodeURIComponent(runId)}`;
 export const getPayslip = (token: string | null, entityId: string, runId: string, employeeId: string, fetcher: Fetch = fetch) =>
   send<Payslip>(token, runUrl(entityId, runId, `/payslips/${encodeURIComponent(employeeId)}`), 'GET', undefined, 'Unable to load the payslip', fetcher);
 
