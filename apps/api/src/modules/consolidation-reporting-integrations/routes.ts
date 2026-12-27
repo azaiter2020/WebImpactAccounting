@@ -4,13 +4,14 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { reportRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 import { nextRunAt, normalRecipients, recipientProblem, scheduleProblem } from './report-schedules.js';
 import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validation.js';
-import { refusal } from '../../utils/refusal.js';
+import { refusal, RefusalSchema } from '../../utils/refusal.js';
 import { webhookRoutes } from './webhook-routes.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { resolveStatementWindow } from '../accounting/report-windows.js';
 import { KPI_CODES, KpiReportLayoutSchema, kpiReport, type KpiCode } from './kpis.js';
+import { ConsolidationRunOut, DefinitionCreatedOut, DefinitionListOut, EliminationOut, ExportQueuedOut, GroupListOut, GroupOut, GroupRefused, ImportQueuedOut, IntercompanyOut, MemberListOut, MemberOut, ReportRefused, RunListOut, RunOut, RunQueuedOut, ScheduleListOut, ScheduleOut } from './group-report-schemas.js';
 import { AMOUNT_LIMIT, SMALLEST_AMOUNT } from '../../utils/decimal.js';
 
 const dateSchema = isoDate;
@@ -161,7 +162,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups',
-    { schema: { body: ConsolidationGroupSchema }, preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: ConsolidationGroupSchema, response: { 201: GroupOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ConsolidationGroupSchema>);
       const parent = await fastify.pg.query(
@@ -198,7 +199,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.get(
     '/consolidation/groups',
-    { preHandler: [requirePermission('consolidation.group.read')] },
+    { schema: { response: { 200: GroupListOut } }, preHandler: [requirePermission('consolidation.group.read')] },
     async (request: FastifyRequest) => {
       const result = await fastify.pg.query(`${GROUP_SELECT} WHERE g.tenant_id = $1 ORDER BY g.name`, [ctx(request).tenantId]);
       return { groups: result.rows };
@@ -210,7 +211,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // used, so they stay; the name and status can still change.
   fastify.patch(
     '/consolidation/groups/:groupId',
-    { schema: { body: orEmptyBody(ConsolidationGroupUpdateSchema) }, preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: orEmptyBody(ConsolidationGroupUpdateSchema), response: { 200: GroupOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ConsolidationGroupUpdateSchema>);
       const groupId = await tenantGroup(request, reply);
@@ -267,7 +268,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups/:groupId/members',
-    { schema: { body: ConsolidationMemberSchema }, preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: ConsolidationMemberSchema, response: { 201: MemberOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ConsolidationMemberSchema>);
       if (!(await tenantGroup(request, reply, { active: true }))) return reply;
@@ -324,7 +325,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.get(
     '/consolidation/groups/:groupId/members',
-    { preHandler: [requirePermission('consolidation.group.read')] },
+    { schema: { response: { 200: MemberListOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.group.read')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const groupId = await tenantGroup(request, reply);
       if (!groupId) return reply;
@@ -335,7 +336,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.patch(
     '/consolidation/groups/:groupId/members/:memberId',
-    { schema: { body: orEmptyBody(ConsolidationMemberUpdateSchema) }, preHandler: [requirePermission('consolidation.group.manage')] },
+    { schema: { body: orEmptyBody(ConsolidationMemberUpdateSchema), response: { 200: MemberOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.group.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ConsolidationMemberUpdateSchema>);
       const member = await tenantMember(request, reply);
@@ -387,7 +388,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups/:groupId/runs',
-    { schema: { body: ConsolidationRunSchema }, preHandler: [requirePermission('consolidation.run.create')] },
+    { schema: { body: ConsolidationRunSchema, response: { 200: ConsolidationRunOut, 201: ConsolidationRunOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.run.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ConsolidationRunSchema>);
       if (!(await tenantGroup(request, reply, { active: true }))) return reply;
@@ -428,7 +429,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/groups/:groupId/intercompany',
-    { schema: { body: IntercompanySchema }, preHandler: [requirePermission('consolidation.elimination.manage')] },
+    { schema: { body: IntercompanySchema, response: { 200: IntercompanyOut, 201: IntercompanyOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof IntercompanySchema>);
       const groupId = await tenantGroup(request, reply, { active: true });
@@ -476,7 +477,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/consolidation/runs/:runId/eliminations',
-    { schema: { body: EliminationSchema }, preHandler: [requirePermission('consolidation.elimination.manage')] },
+    { schema: { body: EliminationSchema, response: { 201: EliminationOut, ...GroupRefused } }, preHandler: [requirePermission('consolidation.elimination.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof EliminationSchema>);
       const { runId } = parseRequest(RunParams, request.params, 'params');
@@ -519,7 +520,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/reports/definitions',
-    { schema: { body: ReportDefinitionSchema }, preHandler: [requirePermission('report.definition.manage')] },
+    { schema: { body: ReportDefinitionSchema, response: { 201: DefinitionCreatedOut, 400: RefusalSchema } }, preHandler: [requirePermission('report.definition.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ReportDefinitionSchema>);
       // A STATEMENT report runs a financial statement: its layout names which.
@@ -562,7 +563,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // The tenant's report definitions, for whoever sets up reports or schedules them.
   fastify.get(
     '/reports/definitions',
-    { preHandler: [requireAnyPermission('report.definition.manage', 'report.schedule.manage')] },
+    { schema: { response: { 200: DefinitionListOut } }, preHandler: [requireAnyPermission('report.definition.manage', 'report.schedule.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, report_type, legal_entity_id, layout, is_active
@@ -622,7 +623,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/reports/schedules',
-    { schema: { body: ReportScheduleSchema }, preHandler: [requirePermission('report.schedule.manage')] },
+    { schema: { body: ReportScheduleSchema, response: { 201: ScheduleOut, ...ReportRefused } }, preHandler: [requirePermission('report.schedule.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof ReportScheduleSchema>);
       const tenantId = ctx(request).tenantId;
@@ -658,7 +659,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.get(
     '/reports/schedules',
-    { preHandler: [requirePermission('report.schedule.manage')] },
+    { schema: { response: { 200: ScheduleListOut } }, preHandler: [requirePermission('report.schedule.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const result = await fastify.pg.query(
         `SELECT ${SCHEDULE_COLUMNS} FROM report_schedule WHERE tenant_id = $1 ORDER BY name, id`,
@@ -673,7 +674,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // person it runs as, since they are the one vouching for it now.
   fastify.patch(
     '/reports/schedules/:scheduleId',
-    { schema: { body: orEmptyBody(ReportScheduleUpdateSchema) }, preHandler: [requirePermission('report.schedule.manage')] },
+    { schema: { body: orEmptyBody(ReportScheduleUpdateSchema), response: { 200: ScheduleOut, ...ReportRefused } }, preHandler: [requirePermission('report.schedule.manage')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { scheduleId } = parseRequest(z.object({ scheduleId: z.string().uuid() }), request.params, 'params');
       const change = (request.body as z.output<typeof ReportScheduleUpdateSchema>);
@@ -735,7 +736,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   const runBody2 = z.object({ parameters: z.record(z.string(), z.unknown()).default({}) });
   fastify.post(
     '/reports/:reportDefinitionId/run',
-    { schema: { body: orEmptyBody(runBody2) }, preHandler: [requirePermission('report.run.create')] },
+    { schema: { body: orEmptyBody(runBody2), response: { 202: RunQueuedOut, ...ReportRefused } }, preHandler: [requirePermission('report.run.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { reportDefinitionId } = parseRequest(z.object({ reportDefinitionId: z.string().uuid() }), request.params, 'params');
       const body = (request.body as z.output<typeof runBody2>);
@@ -819,7 +820,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   });
   fastify.get(
     '/reports/runs',
-    { schema: { querystring: RunListQuery }, preHandler: [requirePermission('accounting.report.view')] },
+    { schema: { querystring: RunListQuery, response: { 200: RunListOut } }, preHandler: [requirePermission('accounting.report.view')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const q = request.query as z.output<typeof RunListQuery>;
       const result = await fastify.pg.query(
@@ -835,7 +836,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // A report run, with the report it produced once completed.
   fastify.get(
     '/reports/runs/:runId',
-    { preHandler: [requirePermission('accounting.report.view')] },
+    { schema: { response: { 200: RunOut, ...ReportRefused } }, preHandler: [requirePermission('accounting.report.view')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { runId } = parseRequest(z.object({ runId: z.string().uuid() }), request.params, 'params');
       const result = await fastify.pg.query(
@@ -894,7 +895,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/integrations/imports',
-    { schema: { body: DataJobSchema }, preHandler: [requirePermission('integration.import.create')] },
+    { schema: { body: DataJobSchema, response: { 202: ImportQueuedOut } }, preHandler: [requirePermission('integration.import.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof DataJobSchema>);
       const result = await fastify.pg.query(
@@ -921,7 +922,7 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
 
   fastify.post(
     '/integrations/exports',
-    { schema: { body: DataJobSchema }, preHandler: [requirePermission('integration.export.create')] },
+    { schema: { body: DataJobSchema, response: { 202: ExportQueuedOut } }, preHandler: [requirePermission('integration.export.create')] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = (request.body as z.output<typeof DataJobSchema>);
       const result = await fastify.pg.query(

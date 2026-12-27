@@ -147,7 +147,14 @@
   "parameters": [],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "groups",
+    "groups[].consolidation_method",
+    "groups[].functional_currency",
+    "groups[].id",
+    "groups[].name",
+    "groups[].status"
+   ]
   }
  },
  "POST /api/v1/consolidation/groups": {
@@ -159,7 +166,22 @@
    "parentEntityId"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "consolidation_method",
+    "functional_currency",
+    "id",
+    "name",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/consolidation/groups/{groupId}": {
@@ -174,7 +196,22 @@
    "status?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "consolidation_method",
+    "functional_currency",
+    "id",
+    "name",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/consolidation/groups/{groupId}/intercompany": {
@@ -192,7 +229,23 @@
    "transactionType"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "status"
+   ],
+   "201": [
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/consolidation/groups/{groupId}/members": {
@@ -201,7 +254,24 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "members",
+    "members[].consolidation_method",
+    "members[].control_percentage",
+    "members[].id",
+    "members[].is_active",
+    "members[].legal_entity_id",
+    "members[].ownership_percentage"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/consolidation/groups/{groupId}/members": {
@@ -215,7 +285,23 @@
    "ownershipPercentage?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "consolidation_method",
+    "control_percentage",
+    "id",
+    "is_active",
+    "legal_entity_id",
+    "ownership_percentage"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/consolidation/groups/{groupId}/members/{memberId}": {
@@ -230,7 +316,23 @@
    "ownershipPercentage?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "consolidation_method",
+    "control_percentage",
+    "id",
+    "is_active",
+    "legal_entity_id",
+    "ownership_percentage"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/consolidation/groups/{groupId}/members/{memberId}": {
@@ -253,7 +355,25 @@
    "runNumber"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "run_number",
+    "status"
+   ],
+   "201": [
+    "id",
+    "run_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/consolidation/runs/{runId}/eliminations": {
@@ -268,7 +388,22 @@
    "intercompanyTransactionId?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "amount",
+    "credit_account_code",
+    "debit_account_code",
+    "description",
+    "id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/currencies": {
@@ -20248,7 +20383,13 @@
    "type"
   ],
   "responses": {
-   "200": []
+   "202": [
+    "created_at",
+    "destination_format",
+    "export_type",
+    "id",
+    "status"
+   ]
   }
  },
  "POST /api/v1/integrations/imports": {
@@ -20261,7 +20402,13 @@
    "type"
   ],
   "responses": {
-   "200": []
+   "202": [
+    "created_at",
+    "id",
+    "import_type",
+    "source_format",
+    "status"
+   ]
   }
  },
  "GET /api/v1/integrations/webhooks": {
@@ -21792,7 +21939,16 @@
   "parameters": [],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "definitions",
+    "definitions[].code",
+    "definitions[].id",
+    "definitions[].isActive",
+    "definitions[].layout",
+    "definitions[].legalEntityId",
+    "definitions[].name",
+    "definitions[].reportType"
+   ]
   }
  },
  "POST /api/v1/reports/definitions": {
@@ -21806,7 +21962,16 @@
    "reportType"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "code",
+    "id",
+    "is_active",
+    "name",
+    "report_type"
+   ],
+   "400": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/reports/runs": {
@@ -21818,7 +21983,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "runs",
+    "runs[].completedAt",
+    "runs[].createdAt",
+    "runs[].createdBy",
+    "runs[].definition",
+    "runs[].errorCode",
+    "runs[].errorDetails",
+    "runs[].errorMessage",
+    "runs[].id",
+    "runs[].outputHash",
+    "runs[].parameters",
+    "runs[].reportDefinitionId",
+    "runs[].scheduleId",
+    "runs[].startedAt",
+    "runs[].statementRun",
+    "runs[].statementRun.id",
+    "runs[].statementRun.legalEntityId",
+    "runs[].statementRun.outputHash",
+    "runs[].status"
+   ]
   }
  },
  "GET /api/v1/reports/runs/{runId}": {
@@ -21827,14 +22012,59 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "completedAt",
+    "createdAt",
+    "createdBy",
+    "definition",
+    "errorCode",
+    "errorDetails",
+    "errorMessage",
+    "id",
+    "outputHash",
+    "parameters",
+    "report",
+    "reportDefinitionId",
+    "scheduleId",
+    "startedAt",
+    "statementRun",
+    "statementRun.id",
+    "statementRun.legalEntityId",
+    "statementRun.outputHash",
+    "status"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/reports/schedules": {
   "parameters": [],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "schedules",
+    "schedules[].attachCsv",
+    "schedules[].createdAt",
+    "schedules[].createdBy",
+    "schedules[].cronExpression",
+    "schedules[].deliveryFormat",
+    "schedules[].id",
+    "schedules[].isActive",
+    "schedules[].lastError",
+    "schedules[].lastErrorCode",
+    "schedules[].lastErrorDetails",
+    "schedules[].lastRunAt",
+    "schedules[].name",
+    "schedules[].nextRunAt",
+    "schedules[].parameters",
+    "schedules[].recipients",
+    "schedules[].reportDefinitionId",
+    "schedules[].timezone"
+   ]
   }
  },
  "POST /api/v1/reports/schedules": {
@@ -21850,7 +22080,31 @@
    "timezone?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "attachCsv",
+    "createdAt",
+    "createdBy",
+    "cronExpression",
+    "deliveryFormat",
+    "id",
+    "isActive",
+    "lastError",
+    "lastErrorCode",
+    "lastErrorDetails",
+    "lastRunAt",
+    "name",
+    "nextRunAt",
+    "parameters",
+    "recipients",
+    "reportDefinitionId",
+    "timezone"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/reports/schedules/{scheduleId}": {
@@ -21867,7 +22121,31 @@
    "timezone?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "attachCsv",
+    "createdAt",
+    "createdBy",
+    "cronExpression",
+    "deliveryFormat",
+    "id",
+    "isActive",
+    "lastError",
+    "lastErrorCode",
+    "lastErrorDetails",
+    "lastRunAt",
+    "name",
+    "nextRunAt",
+    "parameters",
+    "recipients",
+    "reportDefinitionId",
+    "timezone"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/reports/{reportDefinitionId}/run": {
@@ -21878,7 +22156,17 @@
    "parameters?"
   ],
   "responses": {
-   "200": []
+   "202": [
+    "created_at",
+    "id",
+    "status"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/roles": {
