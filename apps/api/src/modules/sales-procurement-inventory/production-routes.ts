@@ -12,6 +12,9 @@ import { refusal } from '../../utils/refusal.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, valueMovement } from './inventory-valuation.js';
 import { changeStockOf, lockStock } from './inventory-routes.js';
+import {
+  BomListOut, BomOut, ManufacturingAccountsOut, ProductionOrderListOut, ProductionOrderOut, ProductionRefused, WipOut,
+} from './production-schemas.js';
 import { finishedCost, requiredQuantity, returnedValue } from './production.js';
 
 /**
@@ -301,14 +304,14 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // ---- Accounts ----
 
-  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing-accounts', { preHandler: read }, async (request: EntityRequest, reply) => {
+  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing-accounts', { schema: { response: { 200: ManufacturingAccountsOut, ...ProductionRefused } }, preHandler: read }, async (request: EntityRequest, reply) => {
     const accounts = await readAccounts(request.params.entityId);
     if (!accounts) return reply.code(404).send(refusal('manufacturing_accounts_missing', 'Set the work in progress account before production'));
     return accounts;
   });
 
   fastify.put<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing-accounts',
-    { schema: { body: AccountsBody }, preHandler: [requireEntityContext, requirePermission('manufacturing.accounts.manage')] },
+    { schema: { body: AccountsBody, response: { 200: ManufacturingAccountsOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.accounts.manage')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof AccountsBody>);
@@ -346,7 +349,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // ---- Bills of materials ----
 
-  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/boms', { preHandler: read }, async (request: EntityRequest) => {
+  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/boms', { schema: { response: { 200: BomListOut } }, preHandler: read }, async (request: EntityRequest) => {
     const rows = (await pg.query(
       `SELECT b.id, b.code, b.name, b.finished_item_id, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar,
               b.output_quantity::text AS output_quantity, b.is_active, (SELECT count(*)::int FROM bom_line l WHERE l.bom_id = b.id) AS line_count
@@ -355,14 +358,14 @@ export async function productionRoutes(fastify: FastifyInstance) {
     return { boms: rows };
   });
 
-  fastify.get<{ Params: { entityId: string; id: string } }>('/entities/:entityId/boms/:id', { preHandler: read }, async (request: IdRequest, reply) => {
+  fastify.get<{ Params: { entityId: string; id: string } }>('/entities/:entityId/boms/:id', { schema: { response: { 200: BomOut, ...ProductionRefused } }, preHandler: read }, async (request: IdRequest, reply) => {
     const bom = await readBom(request.params.entityId, request.params.id);
     if (!bom) return reply.code(404).send(refusal('bom_not_found', 'Bill of materials not found'));
     return bom;
   });
 
   fastify.post<{ Params: { entityId: string } }>('/entities/:entityId/boms',
-    { schema: { body: BomCreate }, preHandler: [requireEntityContext, requirePermission('manufacturing.bom.manage')] },
+    { schema: { body: BomCreate, response: { 201: BomOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.bom.manage')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof BomCreate>);
@@ -395,7 +398,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // Changing a bill changes orders made from it later; orders already made keep the materials they were given.
   fastify.patch<{ Params: { entityId: string; id: string } }>('/entities/:entityId/boms/:id',
-    { schema: { body: BomChange }, preHandler: [requireEntityContext, requirePermission('manufacturing.bom.manage')] },
+    { schema: { body: BomChange, response: { 200: BomOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.bom.manage')] },
     async (request: IdRequest, reply) => {
       const { entityId, id } = request.params;
       const body = (request.body as z.output<typeof BomChange>);
@@ -421,20 +424,20 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // ---- Production orders ----
 
-  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/production-orders', { preHandler: read }, async (request: EntityRequest) => {
+  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/production-orders', { schema: { response: { 200: ProductionOrderListOut } }, preHandler: read }, async (request: EntityRequest) => {
     const rows = (await pg.query(`SELECT ${ORDER_COLUMNS} FROM ${ORDER_FROM} WHERE o.legal_entity_id = $1 ORDER BY o.planned_date DESC, o.order_number DESC`,
       [request.params.entityId])).rows;
     return { orders: rows };
   });
 
-  fastify.get<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id', { preHandler: read }, async (request: IdRequest, reply) => {
+  fastify.get<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id', { schema: { response: { 200: ProductionOrderOut, ...ProductionRefused } }, preHandler: read }, async (request: IdRequest, reply) => {
     const order = await readOrder(request.params.entityId, request.params.id);
     if (!order) return reply.code(404).send(refusal('production_order_not_found', 'Production order not found'));
     return order;
   });
 
   fastify.post<{ Params: { entityId: string } }>('/entities/:entityId/production-orders',
-    { schema: { body: OrderCreate }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.create')] },
+    { schema: { body: OrderCreate, response: { 200: ProductionOrderOut, 201: ProductionOrderOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.create')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof OrderCreate>);
@@ -489,7 +492,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
   };
 
   fastify.post<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id/release',
-    { preHandler: [requireEntityContext, requirePermission('manufacturing.order.create')] },
+    { schema: { response: { 200: ProductionOrderOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.create')] },
     async (request: IdRequest, reply) => statusChange(request, reply, async () => {
       const order = await lockOrder(request.params.entityId, request.params.id, ['DRAFT']);
       await pg.query(`UPDATE production_order SET status = 'RELEASED', released_by = $2, released_at = now(), updated_at = now() WHERE id = $1`,
@@ -499,7 +502,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
   // Cancelling: only while the order holds nothing (materials issued are returned first).
   const cancelBody = z.object({ reason: z.string().trim().min(1).max(500) });
   fastify.post<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id/cancel',
-    { schema: { body: cancelBody }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.create')] },
+    { schema: { body: cancelBody, response: { 200: ProductionOrderOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.create')] },
     async (request: IdRequest, reply) => {
       const body = (request.body as z.output<typeof cancelBody>);
       return statusChange(request, reply, async () => {
@@ -512,7 +515,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // Issuing materials to the order (by default, what is still needed of each).
   fastify.post<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id/issue',
-    { schema: { body: IssueBody }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.execute')] },
+    { schema: { body: IssueBody, response: { 200: ProductionOrderOut, 201: ProductionOrderOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.execute')] },
     async (request: IdRequest, reply) => {
       const { entityId, id } = request.params;
       const body = (request.body as z.output<typeof IssueBody>);
@@ -549,7 +552,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // Returning unused materials from the order, at what they were issued at.
   fastify.post<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id/return',
-    { schema: { body: ReturnBody }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.execute')] },
+    { schema: { body: ReturnBody, response: { 200: ProductionOrderOut, 201: ProductionOrderOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.execute')] },
     async (request: IdRequest, reply) => {
       const { entityId, id } = request.params;
       const body = (request.body as z.output<typeof ReturnBody>);
@@ -582,7 +585,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // Completing: the finished goods come in at the order's actual cost and the order leaves nothing in work in progress.
   fastify.post<{ Params: { entityId: string; id: string } }>('/entities/:entityId/production-orders/:id/complete',
-    { schema: { body: CompleteBody }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.execute')] },
+    { schema: { body: CompleteBody, response: { 200: ProductionOrderOut, 201: ProductionOrderOut, ...ProductionRefused } }, preHandler: [requireEntityContext, requirePermission('manufacturing.order.execute')] },
     async (request: IdRequest, reply) => {
       const { entityId, id } = request.params;
       const body = (request.body as z.output<typeof CompleteBody>);
@@ -623,7 +626,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // Work in progress against the ledger, as of a date: materials held by orders not completed by then.
   const wipQuery = z.object({ asOfDate: dateSchema.optional() });
-  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { schema: { querystring: wipQuery }, preHandler: read }, async (request: EntityRequest) => {
+  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { schema: { querystring: wipQuery, response: { 200: WipOut } }, preHandler: read }, async (request: EntityRequest) => {
     const { entityId } = request.params;
     const query = parseRequest(wipQuery, request.query ?? {}, 'query');
     const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);

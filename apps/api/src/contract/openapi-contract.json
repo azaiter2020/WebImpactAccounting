@@ -3754,7 +3754,19 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "boms",
+    "boms[].code",
+    "boms[].finished_item_id",
+    "boms[].id",
+    "boms[].is_active",
+    "boms[].item_code",
+    "boms[].item_name",
+    "boms[].item_name_ar",
+    "boms[].line_count",
+    "boms[].name",
+    "boms[].output_quantity"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/boms": {
@@ -3772,7 +3784,37 @@
    "outputQuantity?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "code",
+    "created_at",
+    "finished_item_id",
+    "id",
+    "is_active",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].quantity",
+    "lines[].scrap_percent",
+    "lines[].uom",
+    "name",
+    "output_quantity",
+    "used"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/boms/{id}": {
@@ -3782,7 +3824,37 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "code",
+    "created_at",
+    "finished_item_id",
+    "id",
+    "is_active",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].quantity",
+    "lines[].scrap_percent",
+    "lines[].uom",
+    "name",
+    "output_quantity",
+    "used"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PATCH /api/v1/entities/{entityId}/boms/{id}": {
@@ -3800,7 +3872,37 @@
    "outputQuantity?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "code",
+    "created_at",
+    "finished_item_id",
+    "id",
+    "is_active",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].quantity",
+    "lines[].scrap_percent",
+    "lines[].uom",
+    "name",
+    "output_quantity",
+    "used"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/branches": {
@@ -8294,7 +8396,21 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "conversionAccountId",
+    "updatedAt",
+    "updatedBy",
+    "wipAccountId"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/manufacturing-accounts": {
@@ -8306,7 +8422,21 @@
    "wipAccountId"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "conversionAccountId",
+    "updatedAt",
+    "updatedBy",
+    "wipAccountId"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/manufacturing/wip": {
@@ -8316,7 +8446,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "accountId",
+    "asOfDate",
+    "difference",
+    "ledger",
+    "orders",
+    "orders[].orderId",
+    "orders[].orderNumber",
+    "orders[].status",
+    "orders[].value",
+    "otherEntries",
+    "otherEntriesTotal",
+    "otherEntries[].accountingDate",
+    "otherEntries[].amount",
+    "otherEntries[].description",
+    "otherEntries[].journalId",
+    "otherEntries[].journalNumber",
+    "otherEntries[].source",
+    "register",
+    "unexplained"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/payment-reminders": {
@@ -10532,7 +10682,42 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "orders",
+    "orders[].bom_code",
+    "orders[].bom_id",
+    "orders[].cancelled_reason",
+    "orders[].completed_by",
+    "orders[].completed_by_name",
+    "orders[].completed_date",
+    "orders[].completion_journal_id",
+    "orders[].completion_journal_number",
+    "orders[].conversion_cost",
+    "orders[].created_at",
+    "orders[].created_by",
+    "orders[].created_by_name",
+    "orders[].finished_item_id",
+    "orders[].finished_value",
+    "orders[].id",
+    "orders[].item_code",
+    "orders[].item_name",
+    "orders[].item_name_ar",
+    "orders[].material_cost",
+    "orders[].materials_warehouse_code",
+    "orders[].materials_warehouse_id",
+    "orders[].notes",
+    "orders[].order_number",
+    "orders[].output_warehouse_code",
+    "orders[].output_warehouse_id",
+    "orders[].planned_date",
+    "orders[].planned_quantity",
+    "orders[].produced_quantity",
+    "orders[].released_at",
+    "orders[].released_by",
+    "orders[].released_by_name",
+    "orders[].status",
+    "orders[].wip_value"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/production-orders": {
@@ -10550,7 +10735,127 @@
    "quantity"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "201": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/production-orders/{id}": {
@@ -10560,7 +10865,71 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/production-orders/{id}/cancel": {
@@ -10572,7 +10941,71 @@
    "reason"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/production-orders/{id}/complete": {
@@ -10587,7 +11020,127 @@
    "producedQuantity"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "201": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/production-orders/{id}/issue": {
@@ -10603,7 +11156,127 @@
    "lines[].quantity?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "201": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/production-orders/{id}/release": {
@@ -10613,7 +11286,71 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/production-orders/{id}/return": {
@@ -10629,7 +11366,127 @@
    "lines[].quantity"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "201": [
+    "bom_code",
+    "bom_id",
+    "cancelled_reason",
+    "completed_by",
+    "completed_by_name",
+    "completed_date",
+    "completion_journal_id",
+    "completion_journal_number",
+    "conversion_cost",
+    "created_at",
+    "created_by",
+    "created_by_name",
+    "finished_item_id",
+    "finished_value",
+    "id",
+    "item_code",
+    "item_name",
+    "item_name_ar",
+    "lines",
+    "lines[].average_cost",
+    "lines[].issued_quantity",
+    "lines[].issued_value",
+    "lines[].item_code",
+    "lines[].item_id",
+    "lines[].item_name",
+    "lines[].item_name_ar",
+    "lines[].line_number",
+    "lines[].on_hand",
+    "lines[].required_quantity",
+    "lines[].uom",
+    "material_cost",
+    "materials_warehouse_code",
+    "materials_warehouse_id",
+    "movements",
+    "movements[].id",
+    "movements[].item_code",
+    "movements[].journal_number",
+    "movements[].movement_date",
+    "movements[].movement_number",
+    "movements[].movement_type",
+    "movements[].quantity",
+    "movements[].value_change",
+    "notes",
+    "order_number",
+    "output_warehouse_code",
+    "output_warehouse_id",
+    "planned_date",
+    "planned_quantity",
+    "produced_quantity",
+    "released_at",
+    "released_by",
+    "released_by_name",
+    "status",
+    "wip_value"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/profit_centers": {
