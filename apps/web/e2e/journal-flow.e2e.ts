@@ -209,6 +209,8 @@ async function signIn(page: Page, email: string) {
 }
 
 test('sign in, write a journal, have it approved and posted, and see it in the trial balance', async ({ page }) => {
+  // Two sign-ins and four screens: about 20 s alone, but past the usual 60 s on a dev server busy with the rest of the suite.
+  test.setTimeout(180_000);
   const api = fakeApi();
   await page.clock.setFixedTime(NOW);
   await page.context().addCookies([{ name: 'impact.locale', value: 'en', url: process.env['E2E_BASE_URL'] ?? 'http://localhost:3000' }]);
