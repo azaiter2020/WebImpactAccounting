@@ -11,15 +11,16 @@
 import { Buffer } from 'node:buffer';
 import { amountInWords } from '@impact-erp/domain/amount-words';
 import { Money } from '@impact-erp/domain';
-import { SafeHtml, html } from '../../services/html-template.js';
+import { html, type SafeHtml } from '../../services/html-template.js';
 import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from './reminder-email.js';
+import { bdi, filled, labelled, pdfFileName, pdfPage, sellerBlock, taxIdLabel, type PdfLanguage, type PdfSeller } from './document-pdf.js';
 
-export type PdfLanguage = 'en' | 'ar';
+export type { PdfLanguage } from './document-pdf.js';
 
 const WORDS = {
   en: {
-    invoice: 'Invoice', taxInvoice: 'Tax invoice', taxId: 'Tax number: ', registration: 'Registration number: ', billTo: 'Bill to',
+    invoice: 'Invoice', taxInvoice: 'Tax invoice', billTo: 'Bill to',
     number: 'Invoice number', date: 'Invoice date', due: 'Due date', currency: 'Currency', item: 'Item', description: 'Description',
     quantity: 'Qty', unitPrice: 'Unit price', discount: 'Discount', net: 'Amount', tax: 'Tax', lineTotal: 'Total',
     subtotal: 'Subtotal', totalTax: 'Tax', total: 'Total', paid: 'Paid', balance: 'Balance due', inWords: 'Amount in words:',
@@ -27,7 +28,7 @@ const WORDS = {
     draft: 'Draft', draftNote: 'This is a draft. It is not an invoice until it is posted.',
   },
   ar: {
-    invoice: 'فاتورة', taxInvoice: 'فاتورة ضريبية', taxId: 'الرقم الضريبي: ', registration: 'رقم السجل: ', billTo: 'إلى',
+    invoice: 'فاتورة', taxInvoice: 'فاتورة ضريبية', billTo: 'إلى',
     number: 'رقم الفاتورة', date: 'تاريخ الفاتورة', due: 'تاريخ الاستحقاق', currency: 'العملة', item: 'الصنف', description: 'الوصف',
     quantity: 'الكمية', unitPrice: 'سعر الوحدة', discount: 'الخصم', net: 'المبلغ', tax: 'الضريبة', lineTotal: 'المجموع',
     subtotal: 'المجموع قبل الضريبة', totalTax: 'الضريبة', total: 'المجموع', paid: 'المدفوع', balance: 'الرصيد المستحق', inWords: 'المبلغ كتابةً:',
@@ -42,14 +43,13 @@ export type InvoicePdfData = {
   subtotal: string; tax: string; total: string; paid: string;
   /** The rate posted and the total in the company's currency (null on an invoice in it). */
   baseCurrency: string; exchangeRate: string | null; totalFunc: string | null;
-  seller: { name: string; taxId: string | null; registrationNumber: string | null };
+  seller: PdfSeller;
   customer: { name: string; nameAr: string | null; taxId: string | null; email: string | null; phone: string | null };
   lines: Array<{ number: number; item: string | null; description: string | null; quantity: string; unitPrice: string; discount: string; tax: string; total: string }>;
 };
 
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
-const filled = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
 const isZero = (value: string) => Money.isZero(Money.round(value));
 
 /** "1,250.5" for 1250.5000: up to four places, no trailing zeros. */
@@ -97,20 +97,8 @@ export async function loadInvoicePdfData(pg: Queryable, entityId: string, invoic
   };
 }
 
-/** The fixed style sheet (no user data in it, so not escaped). */
+/** The invoice's own style, on top of the documents' base style (no user data in it). */
 const STYLE = `
-@page { size: A4; margin: 14mm; }
-* { box-sizing: border-box; }
-html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; color: #111827; font-size: 10pt; line-height: 1.5;
-  font-family: "Noto Sans", "Noto Naskh Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; }
-[dir="rtl"] body, body[dir="rtl"] { font-family: "Noto Naskh Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; }
-.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-bottom: 12px; border-bottom: 2px solid #111827; }
-.seller { font-size: 14pt; font-weight: 700; }
-.title { margin: 0; font-size: 20pt; font-weight: 700; text-align: end; }
-.muted { color: #4b5563; font-size: 9pt; }
-.label { color: #6b7280; font-size: 8.5pt; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
-[dir="rtl"] .label { text-transform: none; letter-spacing: 0; font-size: 9pt; }
 .buyer { font-size: 11.5pt; font-weight: 600; }
 .parties { display: flex; justify-content: space-between; gap: 24px; margin: 16px 0; }
 .facts { display: grid; grid-template-columns: auto auto; gap: 2px 16px; margin: 0; align-self: flex-start; }
@@ -128,11 +116,8 @@ tr { break-inside: avoid; }
 .totals dt { color: #4b5563; }
 .totals dd { margin: 0; padding-inline-start: 28px; text-align: end; font-variant-numeric: tabular-nums; }
 .totals .grand { padding-top: 5px; border-top: 1px solid #111827; color: #111827; font-size: 11.5pt; font-weight: 700; }
-.words { margin-top: 14px; }
 .base { margin-top: 12px; text-align: end; }
 .draft-note { margin: 10px 0 0; padding: 6px 10px; border: 1px dashed #b45309; border-radius: 4px; color: #92400e; background: #fffbeb; }
-.watermark { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
-  font-size: 96pt; font-weight: 800; color: rgba(180, 83, 9, 0.08); transform: rotate(-24deg); text-transform: uppercase; }
 `;
 
 /** The invoice as an HTML document, ready to print. */
@@ -140,13 +125,9 @@ export function invoicePdfHtml(data: InvoicePdfData, language: PdfLanguage): str
   const w = WORDS[language];
   const title = isZero(data.tax) ? w.invoice : w.taxInvoice;
   const draft = data.status === 'DRAFT';
-  // Each value in its own direction (a Latin name or number inside Arabic text, and the reverse).
-  const bdi = (value: string) => html`<bdi>${value}</bdi>`;
-  const labelled = (label: string, value: string | null) => (filled(value) ? html`${label}${bdi(value)}` : null);
-  const sellerDetails = [labelled(w.taxId, data.seller.taxId), labelled(w.registration, data.seller.registrationNumber)].filter((d) => d !== null);
   const c = data.customer;
   const buyerName = language === 'ar' && filled(c.nameAr) ? c.nameAr : c.name;
-  const buyerDetails = [labelled(w.taxId, c.taxId), labelled('', c.email), labelled('', c.phone)].filter((d) => d !== null);
+  const buyerDetails = [labelled(taxIdLabel(language), c.taxId), labelled('', c.email), labelled('', c.phone)].filter((d) => d !== null);
   const withItems = data.lines.some((l) => filled(l.item));
   const withDiscount = data.lines.some((l) => !isZero(l.discount));
   const paid = !isZero(data.paid);
@@ -163,13 +144,9 @@ export function invoicePdfHtml(data: InvoicePdfData, language: PdfLanguage): str
     <td class="number">${net(l.total, l.tax)}</td><td class="number">${money(l.tax)}</td><td class="number">${money(l.total)}</td>
   </tr>`);
 
-  return html`<!doctype html>
-<html lang="${language}" dir="${language === 'ar' ? 'rtl' : 'ltr'}">
-<head><meta charset="utf-8"><title>${title} ${data.number}</title><style>${new SafeHtml(STYLE)}</style></head>
-<body>
-${draft ? html`<div class="watermark" aria-hidden="true">${w.draft}</div>` : null}
+  const body = html`${draft ? html`<div class="watermark" aria-hidden="true">${w.draft}</div>` : null}
 <header class="head">
-  <div><div class="seller"><bdi>${data.seller.name}</bdi></div>${sellerDetails.map((d) => html`<div class="muted">${d}</div>`)}</div>
+  ${sellerBlock(data.seller, language)}
   <h1 class="title">${title}</h1>
 </header>
 ${draft ? html`<p class="draft-note">${w.draftNote}</p>` : null}
@@ -196,9 +173,8 @@ ${draft ? html`<p class="draft-note">${w.draftNote}</p>` : null}
   ${paid ? html`<dt>${w.paid}</dt><dd>${money(data.paid)}</dd><dt class="grand">${w.balance}</dt><dd class="grand"><bdi>${money(balance)} ${data.currency}</bdi></dd>` : null}
 </dl>
 ${words ? html`<p class="words"><span class="label">${w.inWords}</span> ${words}</p>` : null}
-${inBase ? html`<p class="muted base">${inBase}</p>` : null}
-</body>
-</html>`.value;
+${inBase ? html`<p class="muted base">${inBase}</p>` : null}`;
+  return pdfPage({ language, title: `${title} ${data.number}`, style: STYLE, body });
 }
 
 /** The invoice's PDF and the file name to give it, or null when the invoice is not the company's. */
@@ -206,5 +182,5 @@ export async function invoicePdf(pg: Queryable, entityId: string, invoiceId: str
   const data = await loadInvoicePdfData(pg, entityId, invoiceId);
   if (!data) return null;
   const pdf = await htmlToPdf(invoicePdfHtml(data, language));
-  return { number: data.number, filename: `${data.number.replace(/[^\w.-]+/g, '_')}.pdf`, pdf };
+  return { number: data.number, filename: pdfFileName(data.number), pdf };
 }

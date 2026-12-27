@@ -93,6 +93,15 @@ export async function emailReceipt(token: string, entityId: string, id: string, 
   return response.json();
 }
 
+/** A customer receipt voucher as the PDF the API prints, in English or Arabic: the same file its email carries. */
+export async function downloadReceiptPdf(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<globalThis.Blob> {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/ar-receipts/${encodeURIComponent(id)}/pdf?language=${language}`, {
+    headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to make the receipt PDF');
+  return response.blob();
+}
+
 /** Whether a customer receipt can be emailed now: 'noAddress', 'pending' (an email is waiting to go) or 'ready'. */
 export function receiptEmailState(receipt: Pick<Settlement, 'email'>, customerEmail: string | null | undefined): 'noAddress' | 'pending' | 'ready' {
   if (receipt.email?.status === 'PENDING') return 'pending';

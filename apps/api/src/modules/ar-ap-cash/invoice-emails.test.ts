@@ -57,6 +57,7 @@ describe('a receipt by email', () => {
       'In payment of:', '- Invoice INV-1: 1,000.00 USD', '- Invoice INV-2: 300.00 USD', '- Kept on account: 200.00 USD', '',
       'Yours faithfully,', 'Cedar Trading SAL',
     ]);
+    expect(receiptEmail({ ...input, language: 'en', attached: true }).text).toContain('- Kept on account: 200.00 USD\n\nThe receipt is attached as a PDF.\n');
     const ar = receiptEmail({ ...input, language: 'ar', allocations: [], receipt: { ...input.receipt, method: 'CASH', reference: null } });
     expect(ar.subject).toBe('سند قبض RC-7 من Cedar Trading SAL');
     expect(ar.text).toContain('طريقة الدفع: نقداً.');
@@ -213,9 +214,24 @@ describe.skipIf(!integrationEnabled)('emailing customer invoices', () => {
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     expect(sent.body).toMatchObject({ to: 'c1@example.test', language: 'en', status: 'PENDING' });
     const message = (await data.owner.query(
-      'SELECT m.kind, m.body_text FROM email_message m JOIN ar_receipt r ON r.email_message_id = m.id WHERE r.id = $1', [receipt.body.id]
+      'SELECT m.kind, m.body_text, m.attachments FROM email_message m JOIN ar_receipt r ON r.email_message_id = m.id WHERE r.id = $1', [receipt.body.id]
     )).rows[0];
     expect(message.kind).toBe('customer_receipt');
+    // The voucher goes with it as a PDF, and can be downloaded on its own.
+    const number = receipt.body.receiptNumber ?? receipt.body.number;
+    expect(message.attachments).toEqual([{ filename: expect.stringMatching(/^RC-.+\.pdf$/), contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    expect(message.body_text).toContain('The receipt is attached as a PDF.');
+    for (const language of ['en', 'ar']) {
+      const pdf = await app.inject({ method: 'GET', url: `/api/v1${path(`ar-receipts/${receipt.body.id}/pdf`)}?language=${language}`, headers: { authorization: `Bearer ${auditor}` } });
+      expect(pdf.statusCode, pdf.body.slice(0, 200)).toBe(200);
+      expect(pdf.headers['content-type']).toBe('application/pdf');
+      expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+      if (number) expect(pdf.headers['content-disposition']).toContain(`${number}.pdf`);
+    }
+    const missing = await app.inject({ method: 'GET', url: `/api/v1${path(`ar-receipts/${randomUUID()}/pdf`)}`, headers: { authorization: `Bearer ${auditor}` } });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ code: 'receipt_not_found' });
     expect(message.body_text).toContain('we have received 150.00 USD from you on 2026-12-19, paid by cheque.');
     expect(message.body_text).toContain(`- Invoice ${inv.invoiceNumber}: 120.00 USD`);
     expect(message.body_text).toContain('- Kept on account: 30.00 USD');

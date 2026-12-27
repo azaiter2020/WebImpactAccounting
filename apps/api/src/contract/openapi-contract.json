@@ -3671,6 +3671,25 @@
    ],
    "409": [
     "error"
+   ],
+   "503": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/ar-receipts/{id}/pdf": {
+  "parameters": [
+   "path:entityId",
+   "path:id",
+   "query:language?"
+  ],
+  "body": null,
+  "responses": {
+   "404": [
+    "error"
+   ],
+   "503": [
+    "error"
    ]
   }
  },

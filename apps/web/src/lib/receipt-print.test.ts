@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Settlement } from './ar-ap';
-import { getReceipt, receiptDocument, receiptPrintHref, emailReceipt, receiptEmailState } from './receipt-print';
+import { downloadReceiptPdf, getReceipt, receiptDocument, receiptPrintHref, emailReceipt, receiptEmailState } from './receipt-print';
 
 const receipt = (over: Partial<Settlement> = {}): Settlement => ({
   id: 'r1', number: 'RC-7', partyId: 'c1', partyName: 'Cedar Foods', date: '2026-12-14', currency: 'USD',
@@ -92,5 +92,14 @@ describe('emailing a receipt', () => {
     expect(url).toBe('/api/v1/entities/e%201/ar-receipts/r%2F1/email');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ language: 'ar' });
+  });
+
+
+  it('fetches the voucher PDF the API prints, and says why it could not', async () => {
+    const fetcher = vi.fn(async () => new Response('%PDF-1.4', { status: 200 }));
+    expect(await (await downloadReceiptPdf('tok', 'e 1', 'r/1', 'en', fetcher as unknown as typeof fetch)).text()).toBe('%PDF-1.4');
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/ar-receipts/r%2F1/pdf?language=en');
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
+    await expect(downloadReceiptPdf('tok', 'e', 'r', 'ar', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -9,8 +9,9 @@ import { useSession } from './SessionProvider';
 import { listParties, type Settlement } from '../lib/ar-ap';
 import { can } from '../lib/access';
 import { MailBar } from './MailBar';
+import { saveFile } from '../lib/save-file';
 import { loadSeller, type PrintParty } from '../lib/invoice-print';
-import { emailReceipt, getReceipt, receiptDocument, receiptEmailState, type ReceiptDocument } from '../lib/receipt-print';
+import { downloadReceiptPdf, emailReceipt, getReceipt, receiptDocument, receiptEmailState, type ReceiptDocument } from '../lib/receipt-print';
 
 
 /** Per kind: the words that differ between a receipt voucher and a payment voucher. */
@@ -35,6 +36,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<Settlement | null>(null);
   const [partyEmail, setPartyEmail] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   // Customer receipts only: whoever records receipts may email them.
   const maySend = kind === 'ar' && can(access, 'createReceipt');
 
@@ -60,6 +62,20 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
   const heading = doc ? `${t(words.title)} ${doc.number}` : null;
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
+  // Customer receipts: the API's PDF, in the screen's language (the file the receipt email carries).
+  async function downloadPdf() {
+    if (!receipt) return;
+    setPdfBusy(true);
+    setError('');
+    try {
+      saveFile(await downloadReceiptPdf(token, entityId, receipt.id, locale), `${receipt.number}.pdf`);
+    } catch (e) {
+      setError(errorText(e, t, t('rcpt.pdfFailed')));
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   return (
     <div className="print-page">
       <div className="print-toolbar no-print">
@@ -67,6 +83,11 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
+        {kind === 'ar' && (
+          <button className="button secondary" type="button" disabled={!receipt || pdfBusy} onClick={() => void downloadPdf()}>
+            <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
+          </button>
+        )}
       </div>
 
       {receipt && maySend && !receipt.bounce && (

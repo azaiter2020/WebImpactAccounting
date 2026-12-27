@@ -21,6 +21,7 @@ const TEXT = {
     invoice: (number: string) => `Invoice ${number}`,
     onAccount: 'Kept on account',
     nothingApplied: 'It is kept on your account, to be set against your next invoices.',
+    attached: 'The receipt is attached as a PDF.',
     signOff: 'Yours faithfully,',
   },
   ar: {
@@ -33,6 +34,7 @@ const TEXT = {
     invoice: (number: string) => `الفاتورة ${number}`,
     onAccount: 'رصيد على الحساب',
     nothingApplied: 'وقد أُبقي المبلغ رصيداً على حسابكم يُخصم من فواتيركم القادمة.',
+    attached: 'تجدون سند القبض مرفقاً بصيغة PDF.',
     signOff: 'وتفضلوا بقبول فائق الاحترام،',
   },
 };
@@ -41,6 +43,8 @@ export function receiptEmail(input: {
   language: EmailLanguage; seller: string; customer: { name: string; nameAr: string | null };
   receipt: { number: string; date: string; currency: string; amount: string; unapplied: string; method: string; reference: string | null };
   allocations: ReceiptAllocation[];
+  /** The voucher goes with it as a PDF (receipt-pdf.ts). */
+  attached?: boolean;
 }): { subject: string; text: string } {
   const t = TEXT[input.language];
   const r = input.receipt;
@@ -64,6 +68,7 @@ export function receiptEmail(input: {
           ...(Money.isZero(r.unapplied) ? [] : [`- ${t.onAccount}: ${money(r.unapplied)}`]),
         ]
         : [t.nothingApplied]),
+      ...(input.attached ? ['', t.attached] : []),
       '',
       t.signOff,
       input.seller,
