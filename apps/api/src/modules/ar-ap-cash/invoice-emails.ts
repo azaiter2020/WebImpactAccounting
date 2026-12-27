@@ -4,16 +4,22 @@
  * 'customer_invoice' or 'customer_receipt' (text in invoice-email.ts and
  * receipt-email.ts). The document keeps its latest email; it may be sent again
  * once that email is no longer waiting to go.
+ *
+ * An invoice's email carries the invoice as a PDF in the same language
+ * (invoice-pdf.ts), which can also be downloaded on its own.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { QueryResult } from 'pg';
 import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
-import { requireAnyPermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { contentDisposition } from '../../services/file-storage.js';
+import { PdfUnavailableError } from '../../services/pdf.js';
 import { invoiceEmail } from './invoice-email.js';
+import { invoicePdf } from './invoice-pdf.js';
 import { receiptEmail } from './receipt-email.js';
 
 /** Whoever makes or posts customer invoices may email them. */
@@ -55,15 +61,49 @@ async function documentEmailState(pg: Queryable, table: 'ar_invoice' | 'ar_recei
 
 const Params = z.object({ entityId: z.guid(), id: z.guid() });
 const Body = z.object({ language: z.enum(['en', 'ar']).default('en') });
+const PdfQuery = z.object({ language: z.enum(['en', 'ar']).default('en') });
+
+/** The refusal when no browser can print the PDF (services/pdf.ts). */
+const pdfUnavailable = (error: PdfUnavailableError) =>
+  refusal('pdf_unavailable', `The PDF cannot be made on this server: ${error.message}`);
 
 export async function invoiceEmailRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
   const user = (request: FastifyRequest) => request.tenantContext as { tenantId: string; userId: string };
 
+  fastify.get('/entities/:entityId/ar-invoices/:id/pdf', {
+    schema: {
+      params: Params, querystring: PdfQuery,
+      response: { 404: RefusalSchema, 503: RefusalSchema },
+      tags: ['Accounts Receivable'], security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('ar.invoice.read')],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    let made;
+    try {
+      made = await invoicePdf(fastify.pg, entityId, id, request.query.language);
+    } catch (error) {
+      if (error instanceof PdfUnavailableError) {
+        request.log.error({ err: error }, 'Invoice PDF not made');
+        return reply.code(503).send(pdfUnavailable(error));
+      }
+      throw error;
+    }
+    if (!made) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
+    return reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Length', made.pdf.length)
+      .header('Content-Disposition', contentDisposition(made.filename))
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Cache-Control', 'private, no-store')
+      .send(made.pdf);
+  });
+
   fastify.post('/entities/:entityId/ar-invoices/:id/email', {
     schema: {
       params: Params, body: Body,
-      response: { 200: InvoiceEmailSchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema },
+      response: { 200: InvoiceEmailSchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema, 503: RefusalSchema },
       tags: ['Accounts Receivable'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requireAnyPermission(...INVOICE_EMAIL_PERMISSIONS)],
@@ -106,10 +146,24 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
           subtotal: inv.subtotal, tax: inv.tax_amount, total: inv.total_amount, paid: inv.paid_amount,
         },
         lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, taxAmount: l.tax_amount, lineTotal: l.line_total })),
+        attached: true,
       });
+      // The invoice itself, as a PDF in the email's language.
+      let made;
+      try {
+        made = await invoicePdf(fastify.pg, entityId, id, language);
+      } catch (error) {
+        if (error instanceof PdfUnavailableError) {
+          request.log.error({ err: error }, 'Invoice PDF not made for the email');
+          return { status: 503 as const, body: pdfUnavailable(error) };
+        }
+        throw error;
+      }
+      const attachments = made ? [{ filename: made.filename, contentType: 'application/pdf', contentBase64: made.pdf.toString('base64') }] : [];
       const message = await fastify.pg.query(
-        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'customer_invoice', $3, $4, $5) RETURNING id`,
-        [tenantId, userId, to, email.subject, email.text]
+        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
+         VALUES ($1, $2, 'customer_invoice', $3, $4, $5, $6) RETURNING id`,
+        [tenantId, userId, to, email.subject, email.text, JSON.stringify(attachments)]
       );
       await fastify.pg.query(
         'UPDATE ar_invoice SET email_message_id = $2, emailed_to = $3, emailed_at = now(), emailed_by = $4, email_language = $5 WHERE id = $1',

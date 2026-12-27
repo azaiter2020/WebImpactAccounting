@@ -7,6 +7,7 @@ import {
   ATTACHMENT_ACCEPT, attachmentProblem, attachmentsRemovable, deleteAttachment, downloadAttachment, fileSize, listAttachments, uploadAttachment,
   type Attachment, type OwnerType,
 } from '../lib/attachments';
+import { saveFile } from '../lib/save-file';
 import { useLocale } from './LocaleProvider';
 
 
@@ -71,15 +72,7 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
   async function save(file: Attachment) {
     setError('');
     try {
-      const blob = await downloadAttachment(token, entityId, file.id);
-      const url = globalThis.URL.createObjectURL(blob);
-      const link = globalThis.document.createElement('a');
-      link.href = url;
-      link.download = file.fileName;
-      globalThis.document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => globalThis.URL.revokeObjectURL(url), 10_000);
+      saveFile(await downloadAttachment(token, entityId, file.id), file.fileName);
     } catch (e) {
       setError(errorText(e, t, t('att.downloadFailed')));
     }

@@ -25,6 +25,7 @@ const TEXT = {
     balance: 'Balance due',
     sellerTax: (id: string) => `Tax number: ${id}`,
     quote: (number: string) => `Please quote ${number} with your payment.`,
+    attached: 'The invoice is attached as a PDF.',
     signOff: 'Yours faithfully,',
   },
   ar: {
@@ -42,6 +43,7 @@ const TEXT = {
     balance: 'الرصيد المستحق',
     sellerTax: (id: string) => `الرقم الضريبي: ${id}`,
     quote: (number: string) => `نرجو ذكر الرقم ${number} عند السداد.`,
+    attached: 'تجدون الفاتورة مرفقة بصيغة PDF.',
     signOff: 'وتفضلوا بقبول فائق الاحترام،',
   },
 };
@@ -60,6 +62,8 @@ export function invoiceEmail(input: {
   customer: { name: string; nameAr: string | null };
   invoice: { number: string; date: string; dueDate: string; currency: string; subtotal: string; tax: string; total: string; paid: string };
   lines: InvoiceEmailLine[];
+  /** The invoice goes with it as a PDF (invoice-pdf.ts). */
+  attached?: boolean;
 }): { subject: string; text: string } {
   const t = TEXT[input.language];
   const { invoice: inv } = input;
@@ -84,6 +88,7 @@ export function invoiceEmail(input: {
       ...(paid ? [`${t.paid}: ${money(inv.paid)}`, `${t.balance}: ${money(Money.toString(Money.sub(inv.total, inv.paid)))}`] : []),
       '',
       t.quote(inv.number),
+      ...(input.attached ? [t.attached] : []),
       '',
       t.signOff,
       input.seller.name,

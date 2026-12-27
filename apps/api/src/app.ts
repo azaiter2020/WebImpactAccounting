@@ -9,6 +9,7 @@ import databasePlugin, { RequestFinishedError } from './plugins/database.js';
 import redisPlugin from './plugins/redis.js';
 import queuePlugin from './plugins/queue.js';
 import swaggerPlugin from './plugins/swagger.js';
+import { closePdfBrowser } from './services/pdf.js';
 import { platformRoutes } from './modules/platform/routes.js';
 import { platformExchangeRateRoutes } from './modules/platform/exchange-rates.js';
 import { platformRateFeedRoutes } from './modules/platform/rate-feed-routes.js';
@@ -83,6 +84,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await fastify.register(redisPlugin);
   await fastify.register(queuePlugin);
   await fastify.register(swaggerPlugin);
+  // The browser that prints PDFs (services/pdf.ts), if one was started.
+  fastify.addHook('onClose', closePdfBrowser);
 
   // Register core middleware
   fastify.decorate('authenticateToken', authenticateToken);

@@ -343,6 +343,13 @@ export async function emailInvoice(token: string, entityId: string, id: string, 
   return postJson(`${base(entityId)}/ar-invoices/${encodeURIComponent(id)}/email`, token, { language }, 'Unable to email the invoice', fetcher);
 }
 
+/** A customer invoice as the PDF the API prints, in English or Arabic: the same file its email carries. */
+export async function downloadInvoicePdf(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<globalThis.Blob> {
+  const response = await fetcher(`${base(entityId)}/ar-invoices/${encodeURIComponent(id)}/pdf?language=${language}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to make the invoice PDF');
+  return response.blob();
+}
+
 /**
  * Whether a customer invoice can be emailed now: 'draft' (not posted), 'noAddress' (the customer
  * has no email), 'pending' (an email is waiting to go), or 'ready' (also after an earlier one went).

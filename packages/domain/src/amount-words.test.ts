@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountInWords, englishNumber, splitAmount } from './amount-words';
+import { amountInWords, englishNumber, splitAmount } from './amount-words.js';
 
 const ar = (amount: string, currency = 'LBP') => amountInWords(amount, currency, 'ar');
 const en = (amount: string, currency = 'LBP') => amountInWords(amount, currency, 'en');

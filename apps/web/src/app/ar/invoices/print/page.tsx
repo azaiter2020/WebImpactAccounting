@@ -1,12 +1,13 @@
 'use client';
 
 import { errorText } from '../../../../lib/api-error';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../../../../components/LocaleProvider';
 import { useSession } from '../../../../components/SessionProvider';
-import { emailInvoice, getInvoice, invoiceEmailState, listParties, type InvoiceDetail } from '../../../../lib/ar-ap';
+import { downloadInvoicePdf, emailInvoice, getInvoice, invoiceEmailState, listParties, type InvoiceDetail } from '../../../../lib/ar-ap';
+import { saveFile } from '../../../../lib/save-file';
 import { can } from '../../../../lib/access';
 import { MailBar } from '../../../../components/MailBar';
 import { invoiceDocument, loadSeller, type InvoiceDocument, type PrintParty } from '../../../../lib/invoice-print';
@@ -21,6 +22,7 @@ export default function PrintInvoicePage() {
   const [error, setError] = useState('');
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
   const [customerEmail, setCustomerEmail] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const maySend = can(access, 'createArInvoice') || can(access, 'postArInvoice');
 
   useEffect(() => { setInvoiceId(new globalThis.URLSearchParams(globalThis.location.search).get('id')); }, []);
@@ -43,6 +45,20 @@ export default function PrintInvoicePage() {
   }, [token, entityId, invoiceId, t]);
 
   const doc = loaded?.build(locale) ?? null;
+
+  // The API's PDF, in the screen's language: the same file the invoice email carries.
+  async function downloadPdf() {
+    if (!invoice) return;
+    setPdfBusy(true);
+    setError('');
+    try {
+      saveFile(await downloadInvoicePdf(token, entityId, invoice.id, locale), `${invoice.invoiceNumber}.pdf`);
+    } catch (e) {
+      setError(errorText(e, t, t('print.pdfFailed')));
+    } finally {
+      setPdfBusy(false);
+    }
+  }
   // The title names the file the print dialog saves.
   const heading = doc ? `${t(doc.title)} ${doc.number}` : null;
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
@@ -53,6 +69,9 @@ export default function PrintInvoicePage() {
         <Link className="button secondary" href="/ar/invoices"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('print.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
+        </button>
+        <button className="button secondary" type="button" disabled={!invoice || pdfBusy} onClick={() => void downloadPdf()}>
+          <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
         </button>
       </div>
 

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -24,6 +25,9 @@ describe('an invoice by email', () => {
       'Subtotal: 250.00 USD', 'Tax: 27.50 USD', 'Total: 277.50 USD', '',
       'Please quote INV-7 with your payment.', '', 'Yours faithfully,', 'Cedar Trading SAL', 'Tax number: 123-456',
     ]);
+    // With the PDF attached it says so, after asking for the number.
+    expect(invoiceEmail({ ...input, language: 'en', attached: true }).text).toContain('Please quote INV-7 with your payment.\nThe invoice is attached as a PDF.\n');
+    expect(invoiceEmail({ ...input, language: 'ar', attached: true }).text).toContain('تجدون الفاتورة مرفقة بصيغة PDF.');
     const ar = invoiceEmail({ ...input, language: 'ar', invoice: { ...input.invoice, tax: '0', paid: '100' }, seller: { name: 'Cedar', taxId: null } });
     expect(ar.subject).toBe('فاتورة INV-7 من Cedar');
     expect(ar.text).toContain('السادة أكمي المحترمين،');
@@ -130,8 +134,12 @@ describe.skipIf(!integrationEnabled)('emailing customer invoices', () => {
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     expect(sent.body).toMatchObject({ to: 'c1@example.test', language: 'ar', status: 'PENDING', by: { name: expect.any(String) } });
     const message = (await data.owner.query(
-      'SELECT m.kind, m.subject, m.body_text FROM email_message m JOIN ar_invoice i ON i.email_message_id = m.id WHERE i.id = $1', [inv.id]
+      'SELECT m.kind, m.subject, m.body_text, m.attachments FROM email_message m JOIN ar_invoice i ON i.email_message_id = m.id WHERE i.id = $1', [inv.id]
     )).rows[0];
+    // The invoice goes with it as a PDF.
+    expect(message.attachments).toEqual([{ filename: `${inv.invoiceNumber}.pdf`, contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    expect(message.body_text).toContain('تجدون الفاتورة مرفقة بصيغة PDF.');
     expect(message).toMatchObject({ kind: 'customer_invoice', subject: `فاتورة ${inv.invoiceNumber} من Invoice Mail SAL` });
     expect(message.body_text).toContain('السادة عميل C1 المحترمين،');
     expect(message.body_text).toContain('1. Widgets: 3 × 40.00 = 120.00 USD');
@@ -161,6 +169,27 @@ describe.skipIf(!integrationEnabled)('emailing customer invoices', () => {
     const fresh = (await call(app, 'GET', path(`ar-invoices/${inv.id}`), { token: clerk })).body;
     expect(fresh.email).toBeNull();
     expect((await email(randomUUID(), 'en')).status).toBe(404);
+  });
+
+  it('gives the invoice as a PDF to whoever may read invoices, draft or posted', async () => {
+    const inv = await draft('C1');
+    const pdf = (id: string, token: string, language = 'en') => app.inject({
+      method: 'GET', url: `/api/v1${path(`ar-invoices/${id}/pdf`)}?language=${language}`, headers: { authorization: `Bearer ${token}` },
+    });
+    for (const language of ['en', 'ar']) {
+      const res = await pdf(inv.id, auditor, language);
+      expect(res.statusCode, res.body.slice(0, 200)).toBe(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toContain(`${inv.invoiceNumber}.pdf`);
+      expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    }
+    expect((await pdf(randomUUID(), auditor)).statusCode).toBe(404);
+    expect((await pdf(inv.id, auditor, 'fr')).statusCode).toBe(400);
+    // Another company's invoice is not found from this one.
+    const other = await data.tenant('invoice-pdf-other');
+    const outsider = (await login(app, (await data.user('ie-outsider', { tenant: other, role: 'tenant_admin' })).email)).accessToken;
+    const crossed = await app.inject({ method: 'GET', url: `/api/v1/entities/${other.entityId}/ar-invoices/${inv.id}/pdf`, headers: { authorization: `Bearer ${outsider}` } });
+    expect(crossed.statusCode).toBe(404);
   });
 
   it('emails a receipt to the customer with the invoices it paid', async () => {

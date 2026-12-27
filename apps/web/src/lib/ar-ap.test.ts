@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  emailInvoice, invoiceEmailState,
+  downloadInvoicePdf, emailInvoice, invoiceEmailState,
   MissingRateError, MissingRealizedAccountsError, autoAllocate, canPostInvoice, createSettlement, deleteInvoice, functionalTotal,
   invoiceEditForm, invoiceFormProblem, isEditableInvoice, listUnmatchedReceipts, matchLineToReceipt, updateInvoice,
   invoiceRequest, invoiceTotals, listInvoices, listOpenInvoices, listSettlements, newInvoiceForm, newSettlementForm, noRate, postInvoice,
@@ -435,6 +435,15 @@ describe('emailing a customer invoice', () => {
     expect(url).toBe('/api/v1/entities/e%201/ar-invoices/i%2F1/email');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ language: 'ar' });
+  });
+
+  it('fetches the PDF the API prints, in the language asked, and says why it could not', async () => {
+    const fetcher = vi.fn(async () => new Response('%PDF-1.4', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
+    const pdf = await downloadInvoicePdf('tok', 'e 1', 'i/1', 'ar', fetcher as unknown as typeof fetch);
+    expect(await pdf.text()).toBe('%PDF-1.4');
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/ar-invoices/i%2F1/pdf?language=ar');
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
+    await expect(downloadInvoicePdf('tok', 'e', 'i', 'en', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
   });
 });
 

@@ -90,6 +90,13 @@ const EnvSchema = z.object({
   // load shared rates from each weekday: 'ecb' (European Central Bank reference
   // rates). Unset or 'none': no feed.
   EXCHANGE_RATE_FEED_PROVIDER: z.string().optional(),
+
+  // PDFs (services/pdf.ts) are printed by a headless Chromium or Edge. Unset: the usual
+  // install places are tried (Edge or Chrome on Windows, /usr/bin/chromium in the image).
+  PDF_BROWSER_PATH: z.string().optional(),
+  // true starts the browser without its sandbox: only for a container that cannot give it
+  // one. The pages it prints have scripts off and no network either way.
+  PDF_BROWSER_NO_SANDBOX: z.enum(['true', 'false']).optional(),
 });
 
 /** Whether the API description is served: as set, or by default everywhere but production. */
