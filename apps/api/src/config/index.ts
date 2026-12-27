@@ -68,7 +68,9 @@ const EnvSchema = z.object({
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).optional(),
   S3_PREFIX: z.string().default('attachments/'),
 
-  SWAGGER_ENABLED: z.coerce.boolean().default(true),
+  // The API description and its page (/docs, /docs/json). Unset: on, except in production.
+  // Read as the words true or false (z.coerce.boolean would read "false" as true).
+  SWAGGER_ENABLED: z.enum(['true', 'false']).optional(),
 
   // Email (services/email.ts). MAIL_TRANSPORT: smtp sends through SMTP_URL; log writes
   // each email to the log instead (the default in development); none leaves emails
@@ -90,7 +92,12 @@ const EnvSchema = z.object({
   EXCHANGE_RATE_FEED_PROVIDER: z.string().optional(),
 });
 
-export type Env = z.infer<typeof EnvSchema>;
+/** Whether the API description is served: as set, or by default everywhere but production. */
+export function swaggerEnabled(setting: 'true' | 'false' | undefined, nodeEnv: 'development' | 'test' | 'production'): boolean {
+  return setting === undefined ? nodeEnv !== 'production' : setting === 'true';
+}
+
+export type Env = Omit<z.infer<typeof EnvSchema>, 'SWAGGER_ENABLED'> & { SWAGGER_ENABLED: boolean };
 
 let cachedEnv: Env | null = null;
 
@@ -108,7 +115,7 @@ export function getEnv(): Env {
     process.exit(1);
   }
 
-  cachedEnv = result.data;
+  cachedEnv = { ...result.data, SWAGGER_ENABLED: swaggerEnabled(result.data.SWAGGER_ENABLED, result.data.NODE_ENV) };
   return cachedEnv;
 }
 
