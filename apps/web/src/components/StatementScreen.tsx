@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../lib/api-error';
-import { ArrowLeft, Mail, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, Mail, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
@@ -12,8 +12,9 @@ import { loadSeller, type PrintSeller } from '../lib/invoice-print';
 import { localToday } from '../lib/periods';
 import { can } from '../lib/access';
 import { emailStatusKey } from '../lib/payment-reminders';
+import { saveFile } from '../lib/save-file';
 import {
-  AGE_BUCKETS, AGE_LABEL, emailStatement, getPartyStatement, listStatementEmails, statementEmailState, type StatementEmail, isZeroAmount, rangeProblem, readStatementQuery, statementHref, takenOffTotal, addedTotal,
+  AGE_BUCKETS, AGE_LABEL, downloadStatementPdf, emailStatement, getPartyStatement, listStatementEmails, statementEmailState, type StatementEmail, isZeroAmount, rangeProblem, readStatementQuery, statementHref, takenOffTotal, addedTotal,
   type PartyStatement, type StatementRange, type StatementSide,
 } from '../lib/statements';
 
@@ -40,6 +41,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
   const [language, setLanguage] = useState<'en' | 'ar' | null>(null);
   const [mailing, setMailing] = useState(false);
   const [mailMessage, setMailMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   // Customers only: whoever sends payment reminders may email a statement.
   const maySend = side === 'ar' && can(access, 'sendReminders');
 
@@ -102,6 +104,20 @@ export function StatementScreen({ side }: { side: StatementSide }) {
 
   const partyName = statement ? (locale === 'ar' && statement.party.nameAr ? statement.party.nameAr : statement.party.name) : '';
   const heading = statement ? `${t('stmt.title')} ${partyName} ${statement.to}` : null;
+
+  // Customer statements: the API's PDF of the statement shown, in the screen's language (the file its email carries).
+  async function downloadPdf() {
+    if (!statement || !partyId) return;
+    setPdfBusy(true);
+    setError('');
+    try {
+      saveFile(await downloadStatementPdf(token, entityId, partyId, statement, locale), `Statement-${statement.party.code}-${statement.to}.pdf`);
+    } catch (e) {
+      setError(errorText(e, t, t('stmt.pdfFailed')));
+    } finally {
+      setPdfBusy(false);
+    }
+  }
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
   // Isolated left to right, so a minus sign stays in front of the number in Arabic too.
   const money = (value: string) => <bdi dir="ltr">{formatAmount(value)}</bdi>;
@@ -131,6 +147,11 @@ export function StatementScreen({ side }: { side: StatementSide }) {
         <button className="button" type="button" disabled={!statement} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
+        {side === 'ar' && (
+          <button className="button secondary" type="button" disabled={!statement || !partyId || pdfBusy} onClick={() => void downloadPdf()}>
+            <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
+          </button>
+        )}
       </div>
 
       {statement && maySend && (() => {

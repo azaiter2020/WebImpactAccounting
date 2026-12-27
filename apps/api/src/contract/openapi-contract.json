@@ -7391,6 +7391,31 @@
    ],
    "409": [
     "error"
+   ],
+   "503": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/customers/{partyId}/statement/pdf": {
+  "parameters": [
+   "path:entityId",
+   "path:partyId",
+   "query:currency?",
+   "query:from?",
+   "query:language?",
+   "query:to?"
+  ],
+  "body": null,
+  "responses": {
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "503": [
+    "error"
    ]
   }
  },

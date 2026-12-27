@@ -5,6 +5,9 @@
  * reminders may send it. Each statement emailed is recorded with the period,
  * currency and closing balance it showed; the same statement is not sent again
  * while the last one is still waiting to go.
+ *
+ * The email carries the statement as a PDF in its language (statement-pdf.ts), which can
+ * also be downloaded on its own.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -17,10 +20,13 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { Bounds, readStatement } from './party-statement.js';
 import { statementEmail } from './statement-email.js';
 import { SEND_PERMISSION } from './payment-reminders.js';
+import { statementPdf, statementPdfFor } from './statement-pdf.js';
+import { attachment, makePdf, sendPdf } from './pdf-reply.js';
 
 const READ_PERMISSION = 'ar.invoice.read';
 const Params = z.object({ entityId: z.guid(), partyId: z.guid() });
 const Body = Bounds.extend({ language: z.enum(['en', 'ar']).default('en') });
+const PdfQuery = Body;
 
 const StatementEmailSchema = z.object({
   id: z.guid(), from: z.string(), to: z.string(), currency: z.string(), closingBalance: z.string(),
@@ -50,6 +56,19 @@ export async function statementEmailRoutes(app: FastifyInstance) {
   const base = '/entities/:entityId/customers/:partyId/statement/emails';
   const user = (request: FastifyRequest) => request.tenantContext as { tenantId: string; userId: string };
 
+  /** The customer's statement for the period and currency (as GET .../statement shows it), as a PDF. */
+  fastify.get('/entities/:entityId/customers/:partyId/statement/pdf', {
+    schema: { params: Params, querystring: PdfQuery, response: { 400: RefusalSchema, 404: RefusalSchema, 503: RefusalSchema }, tags, security },
+    preHandler: [requireEntityContext, requirePermission(READ_PERMISSION)],
+  }, async (request, reply) => {
+    const { entityId, partyId } = request.params;
+    const { language, ...bounds } = request.query;
+    const result = await makePdf(request, () => statementPdf(fastify.pg, entityId, partyId, bounds, language));
+    if ('refused' in result) return reply.code(503).send(result.refused);
+    if ('refused' in result.made) return reply.code(result.made.refused.status as 400).send(result.made.refused.body);
+    return sendPdf(reply, result.made.made);
+  });
+
   /** The statements emailed to a customer, newest first (the last 20). */
   fastify.get(base, {
     schema: { params: Params, response: { 200: z.object({ emails: z.array(StatementEmailSchema) }) }, tags, security },
@@ -66,7 +85,7 @@ export async function statementEmailRoutes(app: FastifyInstance) {
   fastify.post(base, {
     schema: {
       params: Params, body: Body,
-      response: { 201: StatementEmailSchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema },
+      response: { 201: StatementEmailSchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema, 503: RefusalSchema },
       tags, security,
     },
     preHandler: [requireEntityContext, requirePermission(SEND_PERMISSION)],
@@ -90,10 +109,14 @@ export async function statementEmailRoutes(app: FastifyInstance) {
         return { refused: { status: 409, body: refusal('statement_email_pending', `This statement is already on its way to ${waiting.emailed_to}`, { email: waiting.emailed_to }) } };
       }
       const seller = (await fastify.pg.query("SELECT COALESCE(NULLIF(legal_name, ''), name) AS name FROM legal_entity WHERE id = $1", [entityId])).rows[0] as { name: string };
-      const email = statementEmail({ language, seller: seller.name, statement: st });
+      const email = statementEmail({ language, seller: seller.name, statement: st, attached: true });
+      // The statement itself, as a PDF in the email's language.
+      const pdf = await makePdf(request, () => statementPdfFor(fastify.pg, entityId, st, language));
+      if ('refused' in pdf) return { refused: { status: 503, body: pdf.refused } };
       const message = await fastify.pg.query(
-        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text) VALUES ($1, $2, 'customer_statement', $3, $4, $5) RETURNING id`,
-        [tenantId, userId, to, email.subject, email.text]
+        `INSERT INTO email_message (tenant_id, user_id, kind, to_address, subject, body_text, attachments)
+         VALUES ($1, $2, 'customer_statement', $3, $4, $5, $6) RETURNING id`,
+        [tenantId, userId, to, email.subject, email.text, attachment(pdf.made)]
       );
       const saved = await fastify.pg.query(
         `INSERT INTO ar_statement_email (tenant_id, legal_entity_id, customer_id, period_from, period_to, currency, closing_balance, language, email_message_id, emailed_to, emailed_by)

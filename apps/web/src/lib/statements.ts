@@ -134,6 +134,18 @@ export async function emailStatement(
   return response.json();
 }
 
+/** A customer's statement for the period and currency shown, as the PDF the API prints: the same file its email carries. */
+export async function downloadStatementPdf(
+  token: string, entityId: string, customerId: string, statement: Pick<PartyStatement, 'from' | 'to' | 'currency'>, language: 'en' | 'ar', fetcher: Fetch = fetch,
+): Promise<globalThis.Blob> {
+  const query = new globalThis.URLSearchParams({ from: statement.from, to: statement.to, currency: statement.currency, language });
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/customers/${encodeURIComponent(customerId)}/statement/pdf?${query}`, {
+    headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to make the statement PDF');
+  return response.blob();
+}
+
 /** Whether the statement shown can be emailed: 'noAddress', 'pending' (the same one is waiting to go) or 'ready'. */
 export function statementEmailState(statement: Pick<PartyStatement, 'from' | 'to' | 'currency' | 'party'>, emails: StatementEmail[]): 'noAddress' | 'pending' | 'ready' {
   if (!statement.party.email?.trim()) return 'noAddress';

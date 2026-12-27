@@ -8,7 +8,6 @@
  * Each email carries the document as a PDF in the same language (invoice-pdf.ts,
  * receipt-pdf.ts), which can also be downloaded on its own.
  */
-import type { Buffer } from 'node:buffer';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { QueryResult } from 'pg';
@@ -17,12 +16,11 @@ import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
-import { contentDisposition } from '../../services/file-storage.js';
-import { PdfUnavailableError } from '../../services/pdf.js';
 import { invoiceEmail } from './invoice-email.js';
 import { invoicePdf } from './invoice-pdf.js';
 import { receiptPdf } from './receipt-pdf.js';
 import { receiptEmail } from './receipt-email.js';
+import { attachment, makePdf, sendPdf, type MadePdf } from './pdf-reply.js';
 
 /** Whoever makes or posts customer invoices may email them. */
 export const INVOICE_EMAIL_PERMISSIONS = ['ar.invoice.create', 'ar.invoice.approve'];
@@ -65,32 +63,13 @@ const Params = z.object({ entityId: z.guid(), id: z.guid() });
 const Body = z.object({ language: z.enum(['en', 'ar']).default('en') });
 const PdfQuery = z.object({ language: z.enum(['en', 'ar']).default('en') });
 
-/** The refusal when no browser can print the PDF (services/pdf.ts). */
-const pdfUnavailable = (error: PdfUnavailableError) =>
-  refusal('pdf_unavailable', `The PDF cannot be made on this server: ${error.message}`);
-
-type MadePdf = { filename: string; pdf: Buffer } | null;
-type PdfMaker = (pg: FastifyInstance['pg'], entityId: string, id: string, language: 'en' | 'ar') => Promise<MadePdf>;
+type PdfMaker = (pg: FastifyInstance['pg'], entityId: string, id: string, language: 'en' | 'ar') => Promise<MadePdf | null>;
 
 /** The documents a customer receives, as PDFs: where each is found and what is said when it is not. */
 const PDF_DOCUMENTS: Array<{ path: string; make: PdfMaker; notFound: [string, string] }> = [
   { path: 'ar-invoices', make: invoicePdf, notFound: ['invoice_not_found', 'Invoice not found'] },
   { path: 'ar-receipts', make: receiptPdf, notFound: ['receipt_not_found', 'Receipt not found'] },
 ];
-
-/** The document's PDF, or the 503 refusal when this server cannot print one (logged). */
-async function makePdf(request: FastifyRequest, make: () => Promise<MadePdf>): Promise<{ made: MadePdf } | { refused: ReturnType<typeof pdfUnavailable> }> {
-  try {
-    return { made: await make() };
-  } catch (error) {
-    if (!(error instanceof PdfUnavailableError)) throw error;
-    request.log.error({ err: error }, 'PDF not made');
-    return { refused: pdfUnavailable(error) };
-  }
-}
-
-/** As an email attachment (email_message.attachments). */
-const attachment = (made: MadePdf) => JSON.stringify(made ? [{ filename: made.filename, contentType: 'application/pdf', contentBase64: made.pdf.toString('base64') }] : []);
 
 export async function invoiceEmailRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
@@ -111,14 +90,7 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
       if ('refused' in result) return reply.code(503).send(result.refused);
       const { made } = result;
       if (!made) return reply.code(404).send(refusal(...document.notFound));
-      return reply
-        .header('Content-Type', 'application/pdf')
-        .header('Content-Length', made.pdf.length)
-        .header('Content-Disposition', contentDisposition(made.filename))
-        .header('X-Content-Type-Options', 'nosniff')
-        .header('Cache-Control', 'private, no-store')
-        // Raw bytes: no 200 schema is declared, so the serializer leaves them alone.
-        .send(made.pdf as never);
+      return sendPdf(reply, made);
     });
   }
 

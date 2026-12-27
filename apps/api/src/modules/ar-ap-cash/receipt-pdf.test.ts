@@ -38,7 +38,7 @@ describe('a receipt voucher as a PDF', () => {
 
   it('says when its cheque bounced, and when nothing was applied', () => {
     const page = receiptPdfHtml({ ...data, bounced: { date: '2027-01-20', reason: 'No funds' }, allocations: [], unapplied: '0' }, 'en');
-    expect(page).toContain('<strong>Cheque bounced on 2027-01-20: this receipt no longer stands</strong> · No funds');
+    expect(page).toContain('<strong>Cheque bounced on <bdi>2027-01-20</bdi>: this receipt no longer stands</strong> · No funds');
     expect(page).toContain('Kept on account\n');
   });
 });

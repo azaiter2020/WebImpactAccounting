@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -35,6 +36,8 @@ describe('a statement by email', () => {
     expect(ar.text).toContain('لا فواتير ولا مقبوضات في هذه الفترة.');
     expect(ar.text).toContain('الرصيد المستحق: 1,000.00 USD');
     expect(ar.text).not.toContain('المستحق حسب العمر');
+    expect(statementEmail({ language: 'en', seller: 'Cedar', statement, attached: true }).text)
+      .toContain('If anything here does not match your records, please let us know.\nThe statement is attached as a PDF.\n');
   });
 });
 
@@ -98,8 +101,12 @@ describe.skipIf(!integrationEnabled)('emailing customer statements', () => {
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);
     expect(sent.body).toMatchObject({ from: '2026-12-01', to: '2026-12-31', currency: 'USD', closingBalance: '250.0000', language: 'ar', emailedTo: 'c1@example.test', status: 'PENDING' });
     const message = (await data.owner.query(
-      'SELECT m.kind, m.subject, m.body_text FROM email_message m JOIN ar_statement_email s ON s.email_message_id = m.id WHERE s.id = $1', [sent.body.id]
+      'SELECT m.kind, m.subject, m.body_text, m.attachments FROM email_message m JOIN ar_statement_email s ON s.email_message_id = m.id WHERE s.id = $1', [sent.body.id]
     )).rows[0];
+    // The statement goes with it as a PDF.
+    expect(message.attachments).toEqual([{ filename: 'Statement-C1-2026-12-31.pdf', contentType: 'application/pdf', contentBase64: expect.any(String) }]);
+    expect(Buffer.from(message.attachments[0].contentBase64, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
+    expect(message.body_text).toContain('تجدون كشف الحساب مرفقاً بصيغة PDF.');
     expect(message).toMatchObject({ kind: 'customer_statement', subject: 'كشف حساب من 2026-12-01 إلى 2026-12-31 من Statement Mail SAL' });
     expect(message.body_text).toContain('السادة عميل C1 المحترمين،');
     expect(message.body_text).toContain('متأخر 1–30 يومًا: 250.00 USD');
@@ -119,6 +126,21 @@ describe.skipIf(!integrationEnabled)('emailing customer statements', () => {
     expect(list.status).toBe(200);
     expect(list.body.emails.map((e: { from: string; status: string }) => [e.from, e.status]))
       .toEqual([['2026-12-01', 'PENDING'], ['2026-11-01', 'SENT'], ['2026-12-01', 'SENT']]);
+  });
+
+  it('gives the statement as a PDF to whoever may read invoices, and refuses as the statement does', async () => {
+    const pdf = (customer: string, query: string, token = auditor) => app.inject({
+      method: 'GET', url: `/api/v1${path(`customers/${customer}/statement/pdf`)}?${query}`, headers: { authorization: `Bearer ${token}` },
+    });
+    for (const language of ['en', 'ar']) {
+      const res = await pdf(customers.C1!, `from=2026-12-01&to=2026-12-31&language=${language}`);
+      expect(res.statusCode, res.body.slice(0, 200)).toBe(200);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toContain('Statement-C1-2026-12-31.pdf');
+      expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    }
+    expect((await pdf(customers.C1!, 'from=2026-12-31&to=2026-12-01')).json()).toMatchObject({ code: 'statement_dates_order' });
+    expect((await pdf(randomUUID(), 'language=en')).statusCode).toBe(404);
   });
 
   it('refuses a customer with no address, backwards dates and an unknown customer', async () => {

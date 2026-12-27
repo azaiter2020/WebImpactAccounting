@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defaultRange, emailStatement, getPartyStatement, listStatementEmails, statementEmailState, type StatementEmail, isZeroAmount, rangeProblem, readStatementQuery, statementHref } from './statements';
+import { defaultRange, downloadStatementPdf, emailStatement, getPartyStatement, listStatementEmails, statementEmailState, type StatementEmail, isZeroAmount, rangeProblem, readStatementQuery, statementHref } from './statements';
 
 describe('statement range', () => {
   it('defaults to the month so far', () => {
@@ -67,5 +67,14 @@ describe('emailing a statement', () => {
     expect(url).toBe('/api/v1/entities/e%201/customers/c%2F1/statement/emails');
     expect(JSON.parse(init.body)).toEqual({ from: '2026-12-01', to: '2026-12-31', currency: 'USD', language: 'ar' });
     expect((await listStatementEmails('tok', 'e 1', 'c/1', fetcher as unknown as typeof fetch))[0]?.status).toBe('SENT');
+  });
+
+  it('fetches the statement PDF the API prints for the period and currency shown', async () => {
+    const fetcher = vi.fn(async () => new Response('%PDF-1.4', { status: 200 }));
+    const pdf = await downloadStatementPdf('tok', 'e 1', 'c/1', { from: '2026-12-01', to: '2026-12-31', currency: 'USD' }, 'ar', fetcher as unknown as typeof fetch);
+    expect(await pdf.text()).toBe('%PDF-1.4');
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/customers/c%2F1/statement/pdf?from=2026-12-01&to=2026-12-31&currency=USD&language=ar');
+    const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
+    await expect(downloadStatementPdf('tok', 'e', 'c', { from: '2026-12-01', to: '2026-12-31', currency: 'USD' }, 'en', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
   });
 });

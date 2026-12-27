@@ -28,6 +28,7 @@ const TEXT = {
     age: { current: 'Not yet due', days1to30: '1–30 days late', days31to60: '31–60 days late', days61to90: '61–90 days late', over90: 'Over 90 days late' } as Record<AgeBucket, string>,
     unapplied: 'Paid, not yet applied',
     question: 'If anything here does not match your records, please let us know.',
+    attached: 'The statement is attached as a PDF.',
     signOff: 'Yours faithfully,',
   },
   ar: {
@@ -48,6 +49,7 @@ const TEXT = {
     age: { current: 'غير مستحق بعد', days1to30: 'متأخر 1–30 يومًا', days31to60: 'متأخر 31–60 يومًا', days61to90: 'متأخر 61–90 يومًا', over90: 'متأخر أكثر من 90 يومًا' } as Record<AgeBucket, string>,
     unapplied: 'مدفوع غير مخصص',
     question: 'إن كان في هذا الكشف ما لا يطابق سجلاتكم، فنرجو إعلامنا.',
+    attached: 'تجدون كشف الحساب مرفقاً بصيغة PDF.',
     signOff: 'وتفضلوا بقبول فائق الاحترام،',
   },
 };
@@ -58,7 +60,11 @@ export type StatementForEmail = {
   openingBalance: string; entries: StatementEntry[]; closingBalance: string; ageing: Ageing;
 };
 
-export function statementEmail(input: { language: EmailLanguage; seller: string; statement: StatementForEmail }): { subject: string; text: string } {
+export function statementEmail(input: {
+  language: EmailLanguage; seller: string; statement: StatementForEmail;
+  /** The statement goes with it as a PDF (statement-pdf.ts). */
+  attached?: boolean;
+}): { subject: string; text: string } {
   const t = TEXT[input.language];
   const st = input.statement;
   const name = input.language === 'ar' && st.party.nameAr ? st.party.nameAr : st.party.name;
@@ -88,6 +94,7 @@ export function statementEmail(input: { language: EmailLanguage; seller: string;
       ...(ages.length ? ['', t.ageing(st.to), ...ages] : []),
       '',
       t.question,
+      ...(input.attached ? [t.attached] : []),
       '',
       t.signOff,
       input.seller,

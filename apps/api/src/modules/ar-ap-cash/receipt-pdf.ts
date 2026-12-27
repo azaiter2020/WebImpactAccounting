@@ -6,7 +6,7 @@
 import type { Buffer } from 'node:buffer';
 import { amountInWords } from '@impact-erp/domain/amount-words';
 import { Money } from '@impact-erp/domain';
-import { html } from '../../services/html-template.js';
+import { html, type SafeHtml } from '../../services/html-template.js';
 import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from './reminder-email.js';
 import { METHOD } from './payment-advice-email.js';
@@ -18,14 +18,14 @@ const WORDS = {
     chequeNo: (n: string) => `No. ${n}`, dated: (d: string) => `dated ${d}`, sep: ', ', into: 'Received into', for: 'In payment of',
     invoice: (n: string) => `Invoice ${n}:`, onAccount: 'Kept on account:', nothingApplied: 'Kept on account',
     receivedBy: 'Received by', signature: 'Signature',
-    bounced: (date: string) => `Cheque bounced on ${date}: this receipt no longer stands`,
+    bounced: (date: SafeHtml) => html`Cheque bounced on ${date}: this receipt no longer stands`,
   },
   ar: {
     title: 'سند قبض', amount: 'المبلغ المقبوض', from: 'استلمنا من', method: 'طريقة الدفع', reference: 'المرجع', cheque: 'الشيك',
     chequeNo: (n: string) => `رقم ${n}`, dated: (d: string) => `بتاريخ ${d}`, sep: '، ', into: 'قُبض في', for: 'وذلك عن',
     invoice: (n: string) => `الفاتورة ${n}:`, onAccount: 'رصيد على الحساب:', nothingApplied: 'رصيد على الحساب',
     receivedBy: 'المستلم', signature: 'التوقيع',
-    bounced: (date: string) => `ارتجع الشيك في ${date}: هذا السند لم يعد قائماً`,
+    bounced: (date: SafeHtml) => html`ارتجع الشيك في ${date}: هذا السند لم يعد قائماً`,
   },
 } as const;
 
@@ -116,7 +116,7 @@ export function receiptPdfHtml(data: ReceiptPdfData, language: PdfLanguage): str
   ${sellerBlock(data.seller, language)}
   <div class="voucher-title"><h1 class="title">${w.title}</h1><div class="muted">${bdi(data.number)} · ${bdi(data.date)}</div></div>
 </header>
-${data.bounced ? html`<p class="returned"><strong>${w.bounced(data.bounced.date)}</strong>${filled(data.bounced.reason) ? html` · ${data.bounced.reason}` : null}</p>` : null}
+${data.bounced ? html`<p class="returned"><strong>${w.bounced(bdi(data.bounced.date))}</strong>${filled(data.bounced.reason) ? html` · ${data.bounced.reason}` : null}</p>` : null}
 <div class="amount-box">
   <div class="label">${w.amount}</div>
   <div class="amount-value">${money(data.amount)}</div>
