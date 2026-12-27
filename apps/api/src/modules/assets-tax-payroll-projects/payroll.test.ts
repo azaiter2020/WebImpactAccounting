@@ -208,6 +208,8 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     const repeat = await run(body, officerToken);
     expect(repeat.status).toBe(200);
     expect(repeat.body.id).toBe(runId);
+    // The same answer as the first, lines included.
+    expect(repeat.body.lines).toHaveLength(2);
     expect((await run({ runNumber: 'PR-DEC' })).status).toBe(409);
     // Not paid, nor approved, while a draft; the preparer cannot approve it, nor can whoever submits it.
     const act = (what: string, as: string, payload: Record<string, unknown> = {}) => call(app, 'POST', path(`payroll-runs/${runId}/${what}`), { token: as, body: payload });

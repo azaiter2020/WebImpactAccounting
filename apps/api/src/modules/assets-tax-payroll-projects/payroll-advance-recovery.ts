@@ -17,6 +17,7 @@ import { decimal } from '../../utils/decimal.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { refusal } from '../../utils/refusal.js';
+import { RunDetailOut } from './payroll-schemas.js';
 import { Refusal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -121,7 +122,7 @@ export async function payrollRecoveryRoutes(fastify: FastifyInstance, lockDraft:
   const pg = fastify.pg as unknown as Queryable;
   fastify.put<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/advance-recoveries',
-    { schema: { body: RecoveriesSchema }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: RecoveriesSchema, response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: FastifyRequest<{ Params: { entityId: string; runId: string } }>, reply) => {
       const { entityId, runId } = request.params;
       const body = (request.body as z.output<typeof RecoveriesSchema>);

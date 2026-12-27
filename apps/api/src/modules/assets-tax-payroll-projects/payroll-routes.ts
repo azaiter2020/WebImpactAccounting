@@ -18,6 +18,7 @@ import { calculatePay, type PayDetail } from './payroll-calc.js';
 import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
 import { belowMinimumWage, lineBasicPay, payrollSettingsRoutes } from './payroll-settings.js';
 import { payrollSummaryRoutes } from './payroll-summary.js';
+import { PayslipOut, RunDetailOut, RunListOut, runRow } from './payroll-schemas.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -198,7 +199,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   await payrollSummaryRoutes(fastify);
 
   async function readRun(entityId: string, runId: string) {
-    return (await pg.query(`SELECT ${RUN_COLUMNS} FROM ${RUN_FROM} WHERE r.id = $1 AND r.legal_entity_id = $2`, [runId, entityId])).rows[0];
+    return runRow((await pg.query(`SELECT ${RUN_COLUMNS} FROM ${RUN_FROM} WHERE r.id = $1 AND r.legal_entity_id = $2`, [runId, entityId])).rows[0]);
   }
 
   async function runLines(runId: string) {
@@ -529,19 +530,19 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-runs',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { response: { 200: RunListOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
       const result = await pg.query(
         `SELECT ${RUN_COLUMNS} FROM ${RUN_FROM} WHERE r.legal_entity_id = $1 ORDER BY r.payroll_date DESC, r.run_number DESC`,
         [request.params.entityId]
       );
-      return { runs: result.rows };
+      return { runs: result.rows.map(runRow) };
     }
   );
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-runs',
-    { schema: { body: RunSchema }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: RunSchema, response: { 200: RunDetailOut, 201: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: EntityRequest, reply) => {
       const body = (request.body as z.output<typeof RunSchema>);
       const { entityId } = request.params;
@@ -550,7 +551,8 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         const existing = (await pg.query(
           'SELECT id FROM payroll_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey]
         )).rows[0] as { id: string } | undefined;
-        if (existing) return reply.code(200).send(await readRun(entityId, existing.id));
+        // The same run as the first answer gave, lines included.
+        if (existing) return reply.code(200).send({ ...(await readRun(entityId, existing.id)), lines: await runLines(existing.id) });
         try {
           // The run and its lines together, or neither.
           const run = await fastify.pg.transaction(() => createRun(request, body));
@@ -567,7 +569,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: RunRequest, reply) => {
       const run = await readRun(request.params.entityId, request.params.runId);
       if (!run) return reply.code(404).send(refusal('payroll_run_not_found', 'Payroll run not found'));
@@ -579,7 +581,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // or, on a typed-in line, the three amounts. An employee not on the run yet is added.
   fastify.put<{ Params: { entityId: string; runId: string; employeeId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/lines/:employeeId',
-    { schema: { body: LineChange }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: LineChange, response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: LineRequest, reply) => {
       const { entityId, runId, employeeId } = request.params;
       const body = (request.body as z.output<typeof LineChange>);
@@ -622,7 +624,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.delete<{ Params: { entityId: string; runId: string; employeeId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/lines/:employeeId',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: LineRequest, reply) => {
       const { entityId, runId, employeeId } = request.params;
       return change(reply, entityId, runId, async () => {
@@ -638,7 +640,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // Working a draft out again from the employees' salaries and pay items as they are now; typed amounts are kept.
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/recalculate',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
       return change(reply, entityId, runId, async () => {
@@ -658,7 +660,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/submit',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
       return change(reply, entityId, runId, async () => {
@@ -678,7 +680,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   const returnBody = z.object({ reason: z.string().trim().min(1).max(500) });
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/return',
-    { schema: { body: returnBody }, preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
+    { schema: { body: returnBody, response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
       const body = (request.body as z.output<typeof returnBody>);
@@ -691,7 +693,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/approve',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
+    { schema: { response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.approve')] },
     async (request: RunRequest, reply) => change(reply, request.params.entityId, request.params.runId, () => approveRun(request))
   );
 
@@ -715,7 +717,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   // One employee's payslip for a run.
   fastify.get<{ Params: { entityId: string; runId: string; employeeId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/payslips/:employeeId',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { response: { 200: PayslipOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: LineRequest, reply) => {
       const { entityId, runId, employeeId } = request.params;
       const run = await readRun(entityId, runId);
