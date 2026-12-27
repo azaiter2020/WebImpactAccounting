@@ -18,6 +18,7 @@ type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: A
 type Req = FastifyRequest<{ Params: { entityId: string } }> & { tenantContext?: { tenantId: string; userId: string } };
 
 export type PayrollSettings = { minimumMonthlyWage: string | null; source: string | null };
+const SettingsOut = z.object({ minimumMonthlyWage: z.string().nullable(), source: z.string().nullable() });
 
 const SettingsBody = z.object({
   /** In the company's currency; null: no check. Saving clears the source: the company now owns the value. */
@@ -63,11 +64,12 @@ export async function payrollSettingsRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
 
   fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/payroll-settings', {
+    schema: { response: { 200: SettingsOut } },
     preHandler: [requireEntityContext, requirePermission('payroll.run.read')],
   }, async (request: Req) => readPayrollSettings(pg, request.params.entityId));
 
   fastify.put<{ Params: { entityId: string } }>('/entities/:entityId/payroll-settings', {
-    schema: { body: SettingsBody },
+    schema: { body: SettingsBody, response: { 200: SettingsOut } },
     preHandler: [requireEntityContext, requirePermission('payroll.accounts.manage')],
   }, async (request: Req) => {
     const body = request.body as z.output<typeof SettingsBody>;

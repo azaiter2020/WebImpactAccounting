@@ -57,14 +57,34 @@ const SELECT = `
   FROM employee_leave l JOIN payroll_employee e ON e.id = l.employee_id JOIN "user" cu ON cu.id = l.created_by
   LEFT JOIN "user" eu ON eu.id = l.last_edited_by LEFT JOIN "user" du ON du.id = l.decided_by`;
 
+/** A timestamp as ISO text: what JSON makes of the Date the database gives, so the answer fits LeaveOut. */
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string | null) ?? null);
+
+const Person = z.object({ id: z.string(), number: z.string(), name: z.string(), nameAr: z.string().nullable() });
+/** What the leave routes answer, for the published API description. Loose: a field added later passes through. */
+const LeaveOut = z.object({
+  id: z.string(), employee: Person, leaveType: z.string(), startDate: z.string(), endDate: z.string(), days: z.string(),
+  note: z.string().nullable(), status: z.string(), createdBy: z.string(), createdAt: z.string(),
+  lastEditedBy: z.string().nullable(), lastEditedAt: z.string().nullable(), decidedBy: z.string().nullable(), decidedAt: z.string().nullable(),
+  decisionNote: z.string().nullable(),
+}).loose();
+const BalancesOut = z.object({
+  year: z.number().int(),
+  balances: z.array(z.object({
+    employee: Person, active: z.boolean(), entitlement: z.string().nullable(), annualTaken: z.string(), annualWaiting: z.string(),
+    annualLeft: z.string().nullable(), sick: z.string(), unpaid: z.string(), maternity: z.string(), other: z.string(),
+  }).loose()),
+});
+const EntitlementOut = z.object({ employeeId: z.string(), annualLeaveDays: z.string().nullable() });
+
 const leaveOut = (r: Row) => ({
   id: r.id as string,
   employee: { id: r.employee_id as string, number: r.employee_number as string, name: `${String(r.first_name)} ${String(r.last_name)}`, nameAr: (r.name_ar as string | null) ?? null },
   leaveType: r.leave_type as string, startDate: r.start_date as string, endDate: r.end_date as string, days: r.days as string,
   note: (r.note as string | null) ?? null, status: r.status as string,
-  createdBy: r.created_by_name as string, createdAt: r.created_at as string,
-  lastEditedBy: (r.last_edited_by_name as string | null) ?? null, lastEditedAt: (r.last_edited_at as string | null) ?? null,
-  decidedBy: (r.decided_by_name as string | null) ?? null, decidedAt: (r.decided_at as string | null) ?? null,
+  createdBy: r.created_by_name as string, createdAt: iso(r.created_at) as string,
+  lastEditedBy: (r.last_edited_by_name as string | null) ?? null, lastEditedAt: iso(r.last_edited_at),
+  decidedBy: (r.decided_by_name as string | null) ?? null, decidedAt: iso(r.decided_at),
   decisionNote: (r.decision_note as string | null) ?? null,
 });
 
@@ -137,7 +157,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     return row;
   };
 
-  fastify.get('/entities/:entityId/employee-leave', { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-leave', { schema: { querystring: ListQuery, response: { 200: z.object({ leave: z.array(LeaveOut) }) } }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const query = parseRequest(ListQuery, request.query, 'query');
     const rows = (await pg.query(
@@ -148,7 +168,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
   });
 
   // A year's leave by employee: the annual entitlement, what was approved and what waits, and the other kinds taken.
-  fastify.get('/entities/:entityId/employee-leave/balances', { schema: { querystring: YearQuery }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
+  fastify.get('/entities/:entityId/employee-leave/balances', { schema: { querystring: YearQuery, response: { 200: BalancesOut } }, preHandler: [requireEntityContext, read] }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const { year } = parseRequest(YearQuery, request.query, 'query');
     const rows = (await pg.query(
@@ -181,7 +201,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     };
   });
 
-  fastify.put('/entities/:entityId/payroll-employees/:employeeId/leave-entitlement', { schema: { body: EntitlementSchema }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.put('/entities/:entityId/payroll-employees/:employeeId/leave-entitlement', { schema: { body: EntitlementSchema, response: { 200: EntitlementOut } }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, employeeId } = parseRequest(EmployeeParams, request.params, 'params');
       const body = (request.body as z.output<typeof EntitlementSchema>);
@@ -196,7 +216,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
       return { employeeId: row.id as string, annualLeaveDays: (row.annual_leave_days as string | null) ?? null };
     });
 
-  fastify.post('/entities/:entityId/employee-leave', { schema: { body: CreateSchema }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.post('/entities/:entityId/employee-leave', { schema: { body: CreateSchema, response: { 200: LeaveOut, 201: LeaveOut } }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof CreateSchema>);
@@ -222,7 +242,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     });
 
   // Changing a request waiting for a decision: whoever changes it last cannot approve it.
-  fastify.put('/entities/:entityId/employee-leave/:leaveId', { schema: { body: ChangeSchema }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.put('/entities/:entityId/employee-leave/:leaveId', { schema: { body: ChangeSchema, response: { 200: LeaveOut } }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, leaveId } = parseRequest(LeaveParams, request.params, 'params');
       const body = (request.body as z.output<typeof ChangeSchema>);
@@ -245,7 +265,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
     });
 
   for (const step of ['approve', 'reject'] as const) {
-    fastify.post(`/entities/:entityId/employee-leave/:leaveId/${step}`, { schema: { body: orEmptyBody(DecisionSchema) }, preHandler: [requireEntityContext, requirePermission(LEAVE_APPROVE)] },
+    fastify.post(`/entities/:entityId/employee-leave/:leaveId/${step}`, { schema: { body: orEmptyBody(DecisionSchema), response: { 200: LeaveOut } }, preHandler: [requireEntityContext, requirePermission(LEAVE_APPROVE)] },
       async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, leaveId } = parseRequest(LeaveParams, request.params, 'params');
         const body = (request.body as z.output<typeof DecisionSchema>);
@@ -268,7 +288,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
   }
 
   // Withdrawing a request, or approved leave not taken after all.
-  fastify.post('/entities/:entityId/employee-leave/:leaveId/cancel', { preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
+  fastify.post('/entities/:entityId/employee-leave/:leaveId/cancel', { schema: { response: { 200: LeaveOut } }, preHandler: [requireEntityContext, requirePermission(LEAVE_MANAGE)] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, leaveId } = parseRequest(LeaveParams, request.params, 'params');
       try {

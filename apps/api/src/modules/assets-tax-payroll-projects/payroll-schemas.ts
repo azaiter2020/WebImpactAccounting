@@ -62,3 +62,31 @@ export function runRow<T extends Record<string, unknown> | undefined>(row: T): T
   const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v);
   return { ...row, submitted_at: iso(row['submitted_at']), approved_at: iso(row['approved_at']) };
 }
+
+/** A pay item (elementBody). Brackets come from stored JSON: rates and limits as text, or numbers in older rows. */
+const loosely = z.union([z.string(), z.number()]);
+export const ElementOut = z.object({
+  id, code: z.string(), name: z.string(), nameAr: z.string().nullable(), kind: z.string(), calculation: z.string(),
+  amount: money, rate: money, ceiling: money.nullable(),
+  brackets: z.array(z.object({ upTo: loosely.nullable(), rate: loosely }).loose()),
+  preTax: z.boolean(), taxable: z.boolean(), inGrossBase: z.boolean(), roundUpTo: money.nullable(), source: z.string().nullable(),
+  appliesToAll: z.boolean(), isActive: z.boolean(), sortOrder: z.number().int(),
+}).loose();
+export const ElementListOut = z.object({ elements: z.array(ElementOut) });
+
+/** An employee row (EMPLOYEE_COLUMNS). */
+export const EmployeeOut = z.object({
+  id, employee_number: z.string(), first_name: z.string(), last_name: z.string(), name_ar: z.string().nullable(), job_title: z.string().nullable(),
+  employment_status: z.string(), contract_start_date: z.string(), contract_end_date: z.string().nullable(), gross_salary: money.nullable(),
+  termination_reason: z.string().nullable(), social_security_number: z.string().nullable(), bank_account_ref: z.string().nullable(),
+}).loose();
+export const EmployeeListOut = z.object({ employees: z.array(EmployeeOut) });
+export const EmployeeDetailOut = EmployeeOut.extend({
+  assignments: z.array(z.object({
+    elementId: id, code: z.string(), name: z.string(), nameAr: z.string().nullable(), kind: z.string(), calculation: z.string(),
+    amount: money.nullable(), rate: money.nullable(), excluded: z.boolean(),
+  }).loose()),
+  /** The items a run pays this employee with now. */
+  items: z.array(z.object({ elementId: id, code: z.string(), name: z.string(), nameAr: z.string().nullable(), kind: z.string() }).loose()),
+});
+export const AssignmentOut = z.object({ employeeId: id, elementId: id, amount: money.nullable(), rate: money.nullable(), excluded: z.boolean() }).loose();

@@ -18,7 +18,7 @@ import { calculatePay, type PayDetail } from './payroll-calc.js';
 import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
 import { belowMinimumWage, lineBasicPay, payrollSettingsRoutes } from './payroll-settings.js';
 import { payrollSummaryRoutes } from './payroll-summary.js';
-import { PayslipOut, RunDetailOut, RunListOut, runRow } from './payroll-schemas.js';
+import { EmployeeListOut, EmployeeOut, PayslipOut, RunDetailOut, RunListOut, runRow } from './payroll-schemas.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -488,7 +488,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-employees',
-    { preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
+    { schema: { response: { 200: EmployeeListOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
       const result = await pg.query(`SELECT ${EMPLOYEE_COLUMNS} FROM payroll_employee WHERE legal_entity_id = $1 ORDER BY employee_number`, [request.params.entityId]);
       return { employees: result.rows };
@@ -497,7 +497,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/payroll-employees',
-    { schema: { body: EmployeeSchema }, preHandler: [requireEntityContext, requirePermission('payroll.employee.manage')] },
+    { schema: { body: EmployeeSchema, response: { 201: EmployeeOut } }, preHandler: [requireEntityContext, requirePermission('payroll.employee.manage')] },
     async (request: EntityRequest, reply) => {
       const { entityId } = request.params;
       const body = (request.body as z.output<typeof EmployeeSchema>);
