@@ -46,6 +46,7 @@ import {
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
 import { dropAttachments } from '../attachments/routes.js';
+import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut } from './document-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 
 const dateSchema = isoDate;
@@ -478,13 +479,13 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ar-invoices',
-    { schema: { body: ArInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
+    { schema: { body: ArInvoiceSchema, response: { 201: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => createInvoice('ar', request, reply)
   );
 
   fastify.put(
     '/entities/:entityId/ar-invoices/:id',
-    { schema: { body: EditArInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
+    { schema: { body: EditArInvoiceSchema, response: { 200: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => editInvoice('ar', request, reply)
   );
 
@@ -496,19 +497,19 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ar-invoices/:id/post',
-    { schema: { body: orEmptyBody(PostInvoiceSchema) }, preHandler: [requireEntityContext, requirePermission('ar.invoice.approve')] },
+    { schema: { body: orEmptyBody(PostInvoiceSchema), response: { 200: InvoicePostedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.approve')] },
     async (request, reply) => postInvoice('ar', request, reply)
   );
 
   fastify.post(
     '/entities/:entityId/ap-invoices',
-    { schema: { body: ApInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
+    { schema: { body: ApInvoiceSchema, response: { 201: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => createInvoice('ap', request, reply)
   );
 
   fastify.put(
     '/entities/:entityId/ap-invoices/:id',
-    { schema: { body: EditApInvoiceSchema }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
+    { schema: { body: EditApInvoiceSchema, response: { 200: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => editInvoice('ap', request, reply)
   );
 
@@ -520,7 +521,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
   fastify.post(
     '/entities/:entityId/ap-invoices/:id/post',
-    { schema: { body: orEmptyBody(PostInvoiceSchema) }, preHandler: [requireEntityContext, requirePermission('ap.invoice.approve')] },
+    { schema: { body: orEmptyBody(PostInvoiceSchema), response: { 200: InvoicePostedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.approve')] },
     async (request, reply) => postInvoice('ap', request, reply)
   );
 

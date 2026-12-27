@@ -1138,7 +1138,35 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "creditNotes",
+    "creditNotes[].applied",
+    "creditNotes[].createdAt",
+    "creditNotes[].createdBy",
+    "creditNotes[].creditDate",
+    "creditNotes[].creditNumber",
+    "creditNotes[].currency",
+    "creditNotes[].exchangeRate",
+    "creditNotes[].id",
+    "creditNotes[].invoiceId",
+    "creditNotes[].invoiceNumber",
+    "creditNotes[].journalId",
+    "creditNotes[].leftOnAccount",
+    "creditNotes[].partyId",
+    "creditNotes[].partyName",
+    "creditNotes[].postedAt",
+    "creditNotes[].postedBy",
+    "creditNotes[].reason",
+    "creditNotes[].refunded",
+    "creditNotes[].status",
+    "creditNotes[].subtotal",
+    "creditNotes[].supplierReference",
+    "creditNotes[].taxAmount",
+    "creditNotes[].total",
+    "creditNotes[].totalFunc",
+    "creditNotes[].usedLater",
+    "creditNotes[].writeOff"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ap-credit-notes": {
@@ -1163,7 +1191,23 @@
    "supplierReference?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "creditNumber",
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-credit-notes/{id}": {
@@ -1173,7 +1217,54 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "applied",
+    "createdAt",
+    "createdBy",
+    "creditDate",
+    "creditNumber",
+    "currency",
+    "exchangeRate",
+    "id",
+    "invoiceId",
+    "invoiceNumber",
+    "journalId",
+    "leftOnAccount",
+    "lines",
+    "lines[].accountId",
+    "lines[].description",
+    "lines[].lineNumber",
+    "lines[].lineTotal",
+    "lines[].quantity",
+    "lines[].taxAmount",
+    "lines[].unitPrice",
+    "partyId",
+    "partyName",
+    "postedAt",
+    "postedBy",
+    "reason",
+    "refunded",
+    "status",
+    "subtotal",
+    "supplierReference",
+    "taxAmount",
+    "total",
+    "totalFunc",
+    "usedLater",
+    "writeOff"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/ap-credit-notes/{id}": {
@@ -1193,7 +1284,23 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "journalId",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-invoices": {
@@ -1212,7 +1319,34 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "invoices",
+    "invoices[].createdAt",
+    "invoices[].createdBy",
+    "invoices[].currency",
+    "invoices[].dueDate",
+    "invoices[].exchangeRate",
+    "invoices[].exchangeRateId",
+    "invoices[].fileCount",
+    "invoices[].id",
+    "invoices[].invoiceDate",
+    "invoices[].invoiceNumber",
+    "invoices[].journalId",
+    "invoices[].lastEditedAt",
+    "invoices[].lastEditedBy",
+    "invoices[].open",
+    "invoices[].paid",
+    "invoices[].partyId",
+    "invoices[].partyName",
+    "invoices[].status",
+    "invoices[].subtotal",
+    "invoices[].supplierReference",
+    "invoices[].taxAccountId",
+    "invoices[].taxAmount",
+    "invoices[].total",
+    "invoices[].totalFunc",
+    "nextCursor"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ap-invoices": {
@@ -1245,7 +1379,24 @@
    "taxAccountId?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "exchangeRate",
+    "id",
+    "invoice_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-invoices/{id}": {
@@ -1255,7 +1406,70 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "createdAt",
+    "createdBy",
+    "createdByName",
+    "currency",
+    "dueDate",
+    "exchangeRate",
+    "exchangeRateId",
+    "fileCount",
+    "id",
+    "invoiceDate",
+    "invoiceNumber",
+    "journalId",
+    "journalNumber",
+    "lastEditedAt",
+    "lastEditedBy",
+    "lastEditedByName",
+    "lines",
+    "lines[].account",
+    "lines[].account.code",
+    "lines[].account.name",
+    "lines[].account.nameAr",
+    "lines[].accountId",
+    "lines[].description",
+    "lines[].lineNumber",
+    "lines[].lineTotal",
+    "lines[].quantity",
+    "lines[].taxAmount",
+    "lines[].unitPrice",
+    "open",
+    "paid",
+    "partyId",
+    "partyName",
+    "postedAt",
+    "postedByName",
+    "settlements",
+    "settlements[].amount",
+    "settlements[].bouncedOn",
+    "settlements[].date",
+    "settlements[].id",
+    "settlements[].number",
+    "settlements[].realizedFx",
+    "settlements[].settledFunc",
+    "settlements[].type",
+    "status",
+    "subtotal",
+    "supplierReference",
+    "taxAccountId",
+    "taxAmount",
+    "total",
+    "totalFunc"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/ap-invoices/{id}": {
@@ -1288,7 +1502,24 @@
    "taxAccountId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "invoice_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/ap-invoices/{id}": {
@@ -1312,7 +1543,24 @@
    "overrideCreditLimit?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ap-payment-runs": {
@@ -2181,7 +2429,35 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "creditNotes",
+    "creditNotes[].applied",
+    "creditNotes[].createdAt",
+    "creditNotes[].createdBy",
+    "creditNotes[].creditDate",
+    "creditNotes[].creditNumber",
+    "creditNotes[].currency",
+    "creditNotes[].exchangeRate",
+    "creditNotes[].id",
+    "creditNotes[].invoiceId",
+    "creditNotes[].invoiceNumber",
+    "creditNotes[].journalId",
+    "creditNotes[].leftOnAccount",
+    "creditNotes[].partyId",
+    "creditNotes[].partyName",
+    "creditNotes[].postedAt",
+    "creditNotes[].postedBy",
+    "creditNotes[].reason",
+    "creditNotes[].refunded",
+    "creditNotes[].status",
+    "creditNotes[].subtotal",
+    "creditNotes[].supplierReference",
+    "creditNotes[].taxAmount",
+    "creditNotes[].total",
+    "creditNotes[].totalFunc",
+    "creditNotes[].usedLater",
+    "creditNotes[].writeOff"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-credit-notes": {
@@ -2206,7 +2482,23 @@
    "supplierReference?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "creditNumber",
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-credit-notes/{id}": {
@@ -2216,7 +2508,54 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "applied",
+    "createdAt",
+    "createdBy",
+    "creditDate",
+    "creditNumber",
+    "currency",
+    "exchangeRate",
+    "id",
+    "invoiceId",
+    "invoiceNumber",
+    "journalId",
+    "leftOnAccount",
+    "lines",
+    "lines[].accountId",
+    "lines[].description",
+    "lines[].lineNumber",
+    "lines[].lineTotal",
+    "lines[].quantity",
+    "lines[].taxAmount",
+    "lines[].unitPrice",
+    "partyId",
+    "partyName",
+    "postedAt",
+    "postedBy",
+    "reason",
+    "refunded",
+    "status",
+    "subtotal",
+    "supplierReference",
+    "taxAmount",
+    "total",
+    "totalFunc",
+    "usedLater",
+    "writeOff"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/ar-credit-notes/{id}": {
@@ -2236,7 +2575,23 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "id",
+    "journalId",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-invoices": {
@@ -2255,7 +2610,34 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "invoices",
+    "invoices[].createdAt",
+    "invoices[].createdBy",
+    "invoices[].currency",
+    "invoices[].dueDate",
+    "invoices[].exchangeRate",
+    "invoices[].exchangeRateId",
+    "invoices[].fileCount",
+    "invoices[].id",
+    "invoices[].invoiceDate",
+    "invoices[].invoiceNumber",
+    "invoices[].journalId",
+    "invoices[].lastEditedAt",
+    "invoices[].lastEditedBy",
+    "invoices[].open",
+    "invoices[].paid",
+    "invoices[].partyId",
+    "invoices[].partyName",
+    "invoices[].status",
+    "invoices[].subtotal",
+    "invoices[].supplierReference",
+    "invoices[].taxAccountId",
+    "invoices[].taxAmount",
+    "invoices[].total",
+    "invoices[].totalFunc",
+    "nextCursor"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-invoices": {
@@ -2287,7 +2669,24 @@
    "taxAccountId?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "exchangeRate",
+    "id",
+    "invoice_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-invoices/{id}": {
@@ -2297,7 +2696,70 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "createdAt",
+    "createdBy",
+    "createdByName",
+    "currency",
+    "dueDate",
+    "exchangeRate",
+    "exchangeRateId",
+    "fileCount",
+    "id",
+    "invoiceDate",
+    "invoiceNumber",
+    "journalId",
+    "journalNumber",
+    "lastEditedAt",
+    "lastEditedBy",
+    "lastEditedByName",
+    "lines",
+    "lines[].account",
+    "lines[].account.code",
+    "lines[].account.name",
+    "lines[].account.nameAr",
+    "lines[].accountId",
+    "lines[].description",
+    "lines[].lineNumber",
+    "lines[].lineTotal",
+    "lines[].quantity",
+    "lines[].taxAmount",
+    "lines[].unitPrice",
+    "open",
+    "paid",
+    "partyId",
+    "partyName",
+    "postedAt",
+    "postedByName",
+    "settlements",
+    "settlements[].amount",
+    "settlements[].bouncedOn",
+    "settlements[].date",
+    "settlements[].id",
+    "settlements[].number",
+    "settlements[].realizedFx",
+    "settlements[].settledFunc",
+    "settlements[].type",
+    "status",
+    "subtotal",
+    "supplierReference",
+    "taxAccountId",
+    "taxAmount",
+    "total",
+    "totalFunc"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/ar-invoices/{id}": {
@@ -2329,7 +2791,24 @@
    "taxAccountId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "invoice_number",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "DELETE /api/v1/entities/{entityId}/ar-invoices/{id}": {
@@ -2382,7 +2861,24 @@
    "overrideCreditLimit?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "exchangeRate",
+    "id",
+    "journalId",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/ar-invoices/{id}/write-off": {
@@ -2399,7 +2895,28 @@
    "writeOffDate"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "creditNumber",
+    "id",
+    "status"
+   ],
+   "201": [
+    "creditNumber",
+    "id",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/ar-receipts": {

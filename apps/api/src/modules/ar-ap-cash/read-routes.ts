@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { invoiceEmailState, receiptEmailState } from './invoice-emails.js';
+import { DocumentRefused, InvoiceDetailOut, InvoiceListOut } from './document-schemas.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 
 /**
@@ -282,7 +283,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
     // Newest first (invoice date, then entry), paged by the last invoice's id.
     fastify.get<{ Params: { entityId: string } }>(
       `/entities/:entityId/${kind}-invoices`,
-      { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { querystring: ListQuery, response: { 200: InvoiceListOut } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request) => {
         const query = parseRequest(ListQuery, request.query ?? {});
         const params: unknown[] = [request.params.entityId];
@@ -314,7 +315,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
     // One invoice with its lines and what settled it.
     fastify.get(
       `/entities/:entityId/${kind}-invoices/:id`,
-      { preHandler: [requireEntityContext, requirePermission(s.read)] },
+      { schema: { response: { 200: InvoiceDetailOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] },
       async (request, reply) => {
         const { entityId, id } = parseRequest(DocumentParams, request.params);
         const found = await fastify.pg.query(`${invoiceSelect} WHERE i.id = $1 AND i.legal_entity_id = $2`, [id, entityId]);

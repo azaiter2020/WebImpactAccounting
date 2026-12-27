@@ -42,6 +42,7 @@ import { settledSql } from './applications.js';
 import { takeSeriesNumber } from './document-series.js';
 import { dropAttachments } from '../attachments/routes.js';
 import { Refusal, createPostedJournal, type PostingLine } from './document-posting.js';
+import { CreditNoteDetailOut, CreditNoteListOut, CreditPostedOut, CreditSavedOut, DocumentRefused } from './document-schemas.js';
 import { creditedReturns, goodsReturnProblem, lockReturns, returnCreditPosting } from './goods-receipt-matching.js';
 
 type Kind = 'ar' | 'ap';
@@ -224,7 +225,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     const s = CREDIT_SHAPE[kind];
 
     // Write a draft credit note against a posted invoice.
-    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: CreditNoteSchema }, preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}`, { schema: { body: CreditNoteSchema, response: { 201: CreditSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.create)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const body = (request.body as z.output<typeof CreditNoteSchema>);
       const problem = await foreignRecordProblem(fastify.pg, entityId, body.lines.flatMap((l): CompanyReference[] => [['account', l.accountId], ['project', l.projectId], ['item', l.itemId]]));
@@ -301,7 +302,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
 
     // Customer invoices: draft the write-off of what will not be collected.
     if (kind === 'ar') {
-      fastify.post('/entities/:entityId/ar-invoices/:id/write-off', { schema: { body: WriteOffSchema }, preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] }, async (request: FastifyRequest, reply: FastifyReply) => {
+      fastify.post('/entities/:entityId/ar-invoices/:id/write-off', { schema: { body: WriteOffSchema, response: { 200: CreditSavedOut, 201: CreditSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.allowance.manage')] }, async (request: FastifyRequest, reply: FastifyReply) => {
         const { entityId, id } = parseRequest(Params, request.params, 'params');
         const body = (request.body as z.output<typeof WriteOffSchema>);
         return refusing(reply, async () => {
@@ -378,7 +379,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     }
 
     // Post it: reverse its lines and take it off the invoice.
-    fastify.post(`/entities/:entityId/${s.path}/:id/post`, { preHandler: [requireEntityContext, requirePermission(s.post)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.post(`/entities/:entityId/${s.path}/:id/post`, { schema: { response: { 200: CreditPostedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.post)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, id } = parseRequest(Params, request.params, 'params');
       return refusing(reply, async () => {
         const result = await fastify.pg.transaction(async (client) => {
@@ -496,7 +497,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
     });
 
     // List: newest first, for an invoice or a party.
-    fastify.get(`/entities/:entityId/${s.path}`, { schema: { querystring: ListQuery }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
+    fastify.get(`/entities/:entityId/${s.path}`, { schema: { querystring: ListQuery, response: { 200: CreditNoteListOut } }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest) => {
       const { entityId } = parseRequest(EntityParams, request.params, 'params');
       const query = parseRequest(ListQuery, request.query ?? {}, 'query');
       const where = ['c.legal_entity_id = $1'];
@@ -515,7 +516,7 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       return { creditNotes: rows.map(creditOut) };
     });
 
-    fastify.get(`/entities/:entityId/${s.path}/:id`, { preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    fastify.get(`/entities/:entityId/${s.path}/:id`, { schema: { response: { 200: CreditNoteDetailOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission(s.read)] }, async (request: FastifyRequest, reply: FastifyReply) => {
       const { entityId, id } = parseRequest(Params, request.params, 'params');
       const found = await readOne(kind, entityId, id);
       if (!found) return reply.code(404).send(refusal('credit_note_not_found', 'Credit note not found'));
