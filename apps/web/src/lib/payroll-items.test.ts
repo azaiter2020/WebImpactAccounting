@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from './i18n';
-import { blankElement, elementForm, elementRequest, elementSummary, payslipGroups, runActions, runRegisterCsv, type RunDetail } from './payroll';
+import { blankElement, elementForm, elementRequest, elementSummary, payslipGroups, loadPayrollSummary, payrollSummaryCsv, runActions, runRegisterCsv, type PayrollSummary, type RunDetail } from './payroll';
 
 describe('pay item form', () => {
   it('sends an hourly earning with its hours a month and premium, refusing no hours', () => {
@@ -124,5 +124,45 @@ describe('payroll run', () => {
     expect(groups.earnings.map((i) => i.code)).toEqual(['BASIC', 'HOUSING']);
     expect(groups.deductions.map((i) => i.code)).toEqual(['TAX']);
     expect(groups.contributions.map((i) => i.code)).toEqual(['EMPCON']);
+  });
+});
+
+describe('pay summary CSV', () => {
+  it('writes a row per employee, item columns, then hours and taxable pay in item order, and a total row', () => {
+    const none = { amount: '0', base: null, allowance: null, hours: null };
+    const summary: PayrollSummary = {
+      fromDate: '2026-01-01', toDate: '2026-12-31', currency: 'LBP',
+      runs: [{ id: 'r1', runNumber: 'PR-1', payrollDate: '2026-01-31' }, { id: 'r2', runNumber: 'PR-2', payrollDate: '2026-02-28' }],
+      items: [
+        { key: 'BASIC', elementId: null, code: 'BASIC', name: 'Basic salary', nameAr: 'الراتب الأساسي', kind: 'BASIC', calculation: 'BASIC' },
+        { key: 'ot', elementId: 'ot', code: 'OT', name: 'Overtime', nameAr: null, kind: 'EARNING', calculation: 'HOURLY' },
+        { key: 'tax', elementId: 'tax', code: 'TAX', name: 'Salary tax', nameAr: null, kind: 'DEDUCTION', calculation: 'BRACKETS' },
+      ],
+      employees: [{
+        employeeId: 'e1', employeeNumber: '=E-1', firstName: 'Rana', lastName: 'H', nameAr: null, runs: 2, typedRuns: 0,
+        grossPay: '2100.0000', employeeDeductions: '30.0000', employerContributions: '0.0000', netPay: '2070.0000',
+        items: { BASIC: { ...none, amount: '2000.0000' }, ot: { ...none, amount: '100.0000', hours: '12.5000' }, tax: { amount: '30.0000', base: '700.0000', allowance: '1400.0000', hours: null } },
+      }],
+      totals: {
+        grossPay: '2100.0000', employeeDeductions: '30.0000', employerContributions: '0.0000', netPay: '2070.0000',
+        items: { BASIC: { ...none, amount: '2000.0000' }, ot: { ...none, amount: '100.0000', hours: '12.5000' }, tax: { amount: '30.0000', base: '700.0000', allowance: '1400.0000', hours: null } },
+      },
+    };
+    const labels = { number: 'No', name: 'Name', runs: 'Runs', gross: 'Gross', deductions: 'Ded', contributions: 'Con', net: 'Net', total: 'Total',
+      base: (i: string) => `${i}: taxable`, hours: (i: string) => `${i}: hours` };
+    const csv = payrollSummaryCsv(summary, labels).split('\r\n');
+    expect(csv[0]).toBe('2026-01-01 – 2026-12-31,LBP');
+    expect(csv[1]).toBe('No,Name,Runs,Basic salary,Overtime,Salary tax,Overtime: hours,Salary tax: taxable,Gross,Ded,Con,Net');
+    // A number a spreadsheet would run as a formula is kept as text.
+    expect(csv[2]).toBe("'=E-1,Rana H,2,2000.0000,100.0000,30.0000,12.5000,700.0000,2100.0000,30.0000,0.0000,2070.0000");
+    expect(csv[3]).toBe(',Total,2,2000.0000,100.0000,30.0000,12.5000,700.0000,2100.0000,30.0000,0.0000,2070.0000');
+    expect(payrollSummaryCsv(summary, labels, true).split('\r\n')[1]).toContain('الراتب الأساسي');
+  });
+
+  it('asks for the window of dates', async () => {
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => { urls.push(url); return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
+    await loadPayrollSummary('t', 'e', '2026-01-01', '2026-12-31', fetcher);
+    expect(urls).toEqual(['/api/v1/entities/e/payroll-summary?fromDate=2026-01-01&toDate=2026-12-31']);
   });
 });

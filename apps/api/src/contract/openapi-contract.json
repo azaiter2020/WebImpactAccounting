@@ -6501,6 +6501,55 @@
    "200": []
   }
  },
+ "GET /api/v1/entities/{entityId}/payroll-summary": {
+  "parameters": [
+   "path:entityId",
+   "query:fromDate",
+   "query:toDate"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "currency",
+    "employees",
+    "employees[].employeeDeductions",
+    "employees[].employeeId",
+    "employees[].employeeNumber",
+    "employees[].employerContributions",
+    "employees[].firstName",
+    "employees[].grossPay",
+    "employees[].items",
+    "employees[].lastName",
+    "employees[].nameAr",
+    "employees[].netPay",
+    "employees[].runs",
+    "employees[].typedRuns",
+    "fromDate",
+    "items",
+    "items[].calculation",
+    "items[].code",
+    "items[].elementId",
+    "items[].key",
+    "items[].kind",
+    "items[].name",
+    "items[].nameAr",
+    "runs",
+    "runs[].id",
+    "runs[].payrollDate",
+    "runs[].runNumber",
+    "toDate",
+    "totals",
+    "totals.employeeDeductions",
+    "totals.employerContributions",
+    "totals.grossPay",
+    "totals.items",
+    "totals.netPay"
+   ],
+   "400": [
+    "error"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/periods": {
   "parameters": [
    "path:entityId"

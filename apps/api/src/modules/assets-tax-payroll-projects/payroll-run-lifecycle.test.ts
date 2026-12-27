@@ -286,4 +286,26 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     const end = await call(app, 'POST', path(`payroll-employees/${emp['E-1']}/terminate`), { token: officerToken, body: { endDate: '2026-12-20', reason: 'x' } });
     expect(end.body).toMatchObject({ code: 'employee_paid_after_end', details: { run: 'PR-12' } });
   });
+
+  it('adds up what each employee was paid by item over posted runs in a window', async () => {
+    const summary = (from: string, to: string) => call(app, 'GET', path(`payroll-summary?fromDate=${from}&toDate=${to}`), { token: auditorToken });
+    const year = await summary('2026-01-01', '2026-12-31');
+    expect(year.status).toBe(200);
+    expect(year.body.runs.map((r: { runNumber: string }) => r.runNumber)).toEqual(['PR-12']);
+    expect(year.body.items.map((i: { code: string }) => i.code)).toEqual(['BASIC', 'BONUS', 'HOUSING', 'SS', 'TAX', 'EMPCON']);
+    expect(year.body.employees.map((e: { employeeNumber: string }) => e.employeeNumber)).toEqual(['E-1', 'E-2']);
+    const e1 = year.body.employees[0];
+    expect(e1).toMatchObject({ runs: 1, typedRuns: 0, grossPay: '1300.0000', employeeDeductions: '115.1000', employerContributions: '104.0000', netPay: '1184.9000' });
+    expect(e1.items[item.tax!]).toEqual({ amount: '76.1000', base: '1261.0000', allowance: '0.0000', hours: null });
+    expect(e1.items.BASIC).toMatchObject({ amount: '1000.0000', base: null });
+    expect(year.body.totals).toMatchObject({ grossPay: '2400.0000', netPay: '2195.2000' });
+    // E-2 after the raise: 1100 gross, SS 33, tax on 1067 = 56.70.
+    expect(year.body.totals.items[item.tax!]).toMatchObject({ amount: '132.8000', base: '2328.0000' });
+    expect(year.body.totals.items[item.ss!]).toMatchObject({ amount: '72.0000', base: '2400.0000' });
+
+    // Outside the window, nothing; dates the wrong way round or malformed are refused.
+    expect((await summary('2026-01-01', '2026-11-30')).body).toMatchObject({ runs: [], employees: [], totals: { grossPay: '0' } });
+    expect((await summary('2026-12-31', '2026-01-01')).body.code).toBe('dates_reversed');
+    expect((await summary('2026-02-30', '2026-12-31')).status).toBe(400);
+  });
 });

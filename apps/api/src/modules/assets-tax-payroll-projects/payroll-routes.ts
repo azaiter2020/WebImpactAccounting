@@ -17,6 +17,7 @@ import { personNameSql } from '../../utils/person-name.js';
 import { calculatePay, type PayDetail } from './payroll-calc.js';
 import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
 import { belowMinimumWage, lineBasicPay, payrollSettingsRoutes } from './payroll-settings.js';
+import { payrollSummaryRoutes } from './payroll-summary.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -194,6 +195,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable;
   await payrollSetupRoutes(fastify);
   await payrollSettingsRoutes(fastify);
+  await payrollSummaryRoutes(fastify);
 
   async function readRun(entityId: string, runId: string) {
     return (await pg.query(`SELECT ${RUN_COLUMNS} FROM ${RUN_FROM} WHERE r.id = $1 AND r.legal_entity_id = $2`, [runId, entityId])).rows[0];

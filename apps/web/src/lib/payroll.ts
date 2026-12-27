@@ -189,6 +189,57 @@ export async function loadPayrollSettings(token: string | null, entityId: string
   return response.json();
 }
 
+/** One item's total over the window: for a percentage or a table also what it was applied to, a table's allowance, an hourly item's hours. */
+export type SummaryItemTotal = { amount: string; base: string | null; allowance: string | null; hours: string | null };
+type SummaryFigures = { grossPay: string; employeeDeductions: string; employerContributions: string; netPay: string; items: Record<string, SummaryItemTotal> };
+/** What each employee was paid over a window, by item, from the posted runs dated in it (GET …/payroll-summary). */
+export type PayrollSummary = {
+  fromDate: string; toDate: string; currency: string;
+  runs: Array<{ id: string; runNumber: string; payrollDate: string }>;
+  /** key: the item id, or BASIC for the basic salary. */
+  items: Array<{ key: string; elementId: string | null; code: string; name: string; nameAr: string | null; kind: string; calculation: string }>;
+  employees: Array<SummaryFigures & {
+    employeeId: string; employeeNumber: string; firstName: string; lastName: string; nameAr: string | null;
+    /** Runs the employee was on; typedRuns of them were typed in as three amounts, without items. */
+    runs: number; typedRuns: number;
+  }>;
+  totals: SummaryFigures;
+};
+
+export async function loadPayrollSummary(token: string | null, entityId: string, fromDate: string, toDate: string, fetcher: Fetch = fetch): Promise<PayrollSummary> {
+  const query = `fromDate=${encodeURIComponent(fromDate)}&toDate=${encodeURIComponent(toDate)}`;
+  const response = await fetcher(`${base(entityId)}/payroll-summary?${query}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the pay summary');
+  return response.json();
+}
+
+/**
+ * The summary as CSV: one row per employee, each item a column, then for each tax table the taxable pay it was
+ * applied to and for each hourly item the hours, then the four totals; a total row last.
+ */
+export function payrollSummaryCsv(
+  summary: PayrollSummary,
+  labels: { number: string; name: string; runs: string; gross: string; deductions: string; contributions: string; net: string; total: string; base: (item: string) => string; hours: (item: string) => string },
+  arabic = false,
+): string {
+  const itemName = (i: PayrollSummary['items'][number]) => (arabic && i.nameAr) || i.name;
+  const extra = summary.items.flatMap((i): Array<{ key: string; field: 'base' | 'hours'; label: string }> =>
+    i.calculation === 'BRACKETS' ? [{ key: i.key, field: 'base' as const, label: labels.base(itemName(i)) }]
+      : i.calculation === 'HOURLY' ? [{ key: i.key, field: 'hours' as const, label: labels.hours(itemName(i)) }] : []);
+  const figures = (f: SummaryFigures) => [
+    ...summary.items.map((i) => f.items[i.key]?.amount ?? ''),
+    ...extra.map((x) => f.items[x.key]?.[x.field] ?? ''),
+    f.grossPay, f.employeeDeductions, f.employerContributions, f.netPay,
+  ];
+  const text = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+  return toCsv([
+    [`${summary.fromDate} – ${summary.toDate}`, summary.currency],
+    [labels.number, labels.name, labels.runs, ...summary.items.map(itemName), ...extra.map((x) => x.label), labels.gross, labels.deductions, labels.contributions, labels.net],
+    ...summary.employees.map((e) => [text(e.employeeNumber), text((arabic && e.nameAr) || `${e.firstName} ${e.lastName}`), e.runs, ...figures(e)]),
+    ['', labels.total, summary.runs.length, ...figures(summary.totals)],
+  ]);
+}
+
 /** Saving takes off a loaded value's source: the company now owns it. */
 export async function savePayrollSettings(token: string | null, entityId: string, minimumMonthlyWage: string | null, fetcher: Fetch = fetch): Promise<PayrollSettings> {
   const response = await fetcher(`${base(entityId)}/payroll-settings`, { method: 'PUT', headers: headers(token, true), body: JSON.stringify({ minimumMonthlyWage }) });

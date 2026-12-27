@@ -9,6 +9,7 @@ import { AssetPlacementPanel } from '../../components/AssetPlacement';
 import { AssetCountsPanel } from '../../components/AssetCounts';
 import { LeavePanel } from '../../components/LeavePanel';
 import { MinimumWagePanel } from '../../components/MinimumWagePanel';
+import { PayrollSummaryPanel } from '../../components/PayrollSummaryPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { BudgetsSection } from '../../components/BudgetWork';
 import { EmployeesPanel, PayrollAccountsPanel, PayrollLedgerPanel, RunsPanel } from '../../components/PayrollWork';
@@ -526,6 +527,7 @@ export default function PhaseFourPage() {
             <PayItemsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayItems')} />
             <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               canRemit={can(access, 'remitPayroll')} version={payrollVersion} />
+            <PayrollSummaryPanel token={token} entityId={entityId} version={payrollVersion} />
             <PayrollAccountsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               current={payrollAccounts} canManage={can(access, 'managePayrollAccounts')} />
             <MinimumWagePanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayrollAccounts')} />
