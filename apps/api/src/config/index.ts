@@ -94,8 +94,9 @@ const EnvSchema = z.object({
   // PDFs (services/pdf.ts) are printed by a headless Chromium or Edge. Unset: the usual
   // install places are tried (Edge or Chrome on Windows, /usr/bin/chromium in the image).
   PDF_BROWSER_PATH: z.string().optional(),
-  // true starts the browser without its sandbox: only for a container that cannot give it
-  // one. The pages it prints have scripts off and no network either way.
+  // true starts the browser without its sandbox: only for a host that cannot run the
+  // container with docker/seccomp-chromium.json. The pages it prints have scripts off
+  // and no network either way.
   PDF_BROWSER_NO_SANDBOX: z.enum(['true', 'false']).optional(),
 });
 

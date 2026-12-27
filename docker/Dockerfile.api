@@ -2,6 +2,10 @@
 #   docker build -f docker/Dockerfile.api -t impact-erp/api .
 # Runtime configuration (DATABASE_URL, DATABASE_APP_URL, REDIS_URL, JWT_SECRET,
 # ENCRYPTION_KEK, ...) comes from the environment; see .env.example.
+# Run it with the seccomp profile next to this file, so the browser that prints PDFs
+# keeps its sandbox (see below):
+#   docker run --security-opt seccomp=docker/seccomp-chromium.json ... impact-erp/api
+#   (compose: security_opt: ["seccomp=./seccomp-chromium.json"])
 
 # Build stage: install the whole workspace, build the shared packages and the API.
 FROM node:22-slim AS builder
@@ -54,11 +58,16 @@ ENV NODE_ENV=production
 #
 # Chromium prints the PDFs (services/pdf.ts: invoices), with the Noto fonts for Latin
 # and Arabic text (fonts-noto-core has Noto Sans and Noto Naskh Arabic). It runs in its
-# sandbox, which needs user namespaces: Docker's default seccomp profile refuses them,
-# so run this container with a seccomp profile that allows them (clone/unshare), or PDFs
-# fail with 503 pdf_unavailable. PDF_BROWSER_NO_SANDBOX=true is the fallback for hosts
-# that cannot; the pages printed have scripts off and no network either way.
-# (Checked 2026-12-27: prints Arabic correctly with the sandbox when namespaces are allowed.)
+# sandbox (decided 2026-12-27), which needs user namespaces: Docker's default seccomp
+# profile allows clone/unshare/setns for them only with CAP_SYS_ADMIN, so the browser
+# would not start and PDFs would fail with 503 pdf_unavailable. seccomp-chromium.json is
+# Docker's default (moby/profiles seccomp/v0.3.0 default.json) with one rule added that
+# allows those three calls without the capability; the container gets no extra
+# capabilities. To rebase it on a newer default, take that file and append the same rule
+# (its comment says what it is for). PDF_BROWSER_NO_SANDBOX=true remains only for a host
+# that cannot use the profile.
+# (Checked 2026-12-27 as the api user: the default profile refuses the sandbox; with
+# seccomp-chromium.json the sandboxed browser prints the Arabic invoice correctly.)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium chromium-sandbox fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
