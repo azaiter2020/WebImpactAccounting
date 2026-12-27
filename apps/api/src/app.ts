@@ -58,6 +58,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     requestIdHeader: false,
     // Off unless TRUST_PROXY names the proxies in front (utils/rate-limit-key.ts).
     trustProxy: trustProxySetting(env.TRUST_PROXY),
+    // A plugin has this long to start (Fastify's default is 10 s). The queue plugin starts
+    // pg-boss and creates its queues; with a busy database, as when many test files start at
+    // once, that took longer than 10 s and the app failed to start.
+    pluginTimeout: 30_000,
     ajv: {
       customOptions: {
         strict: false,
