@@ -15,7 +15,8 @@ import { formatAmount } from '../../../lib/amounts';
 import { listCurrencies, type Currency } from '../../../lib/currencies';
 import { listAccounts, type Account } from '../../../lib/fx-revaluation';
 import type { MessageKey } from '../../../lib/i18n';
-import { describeStatus, journalFormProblem, newJournalForm, type JournalForm } from '../../../lib/journals';
+import { describeStatus, journalFormProblem, newJournalForm, type ControlParties, type JournalForm } from '../../../lib/journals';
+import { loadControlParties } from '../../../lib/ar-ap';
 import { localToday } from '../../../lib/periods';
 import {
   FREQUENCIES, createRecurring, describeSchedule, getRecurring, listRecurring, newScheduleForm, recurringActions, recurringStep,
@@ -40,6 +41,7 @@ export default function RecurringJournalsPage() {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [currencies, setCurrencies] = useState<Currency[] | null>(null);
   const [dimensions, setDimensions] = useState<TagLists | null>(null);
+  const [parties, setParties] = useState<ControlParties | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
   const [resumeFrom, setResumeFrom] = useState('');
   const [error, setError] = useState('');
@@ -70,6 +72,7 @@ export default function RecurringJournalsPage() {
       if (!accounts) setAccounts(await listAccounts(token, entityId));
       if (!currencies) setCurrencies(await listCurrencies(token));
       if (!dimensions) setDimensions(await loadTagLists(token, entityId, access));
+      if (!parties) setParties(await loadControlParties(token, entityId, access));
       if (currency) return currency;
       const entity = (await listEntities(token)).find((e) => e.id === entityId);
       if (!entity) throw new Error('Unable to find the entity’s currency');
@@ -115,7 +118,7 @@ export default function RecurringJournalsPage() {
   }
 
   const problem = editor && currency
-    ? scheduleProblem(editor.schedule, editor.form.accountingDate, editor.kind === 'new', locale) ?? journalFormProblem(editor.form, currency, locale)
+    ? scheduleProblem(editor.schedule, editor.form.accountingDate, editor.kind === 'new', locale) ?? journalFormProblem(editor.form, currency, locale, parties)
     : null;
 
   async function save() {
@@ -201,7 +204,7 @@ export default function RecurringJournalsPage() {
           <section className="panel no-print">
             <h2>{editor.kind === 'new' ? t('rj.newTitle') : t('rj.editTitle', { code: editor.t.code })}</h2>
             <p className="muted">{t('rj.formIntro')}</p>
-            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions}
+            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} parties={parties}
               token={token} busy={busy} locale={locale} t={t}
               dateLabel={editor.kind === 'new' ? t('rj.firstDate') : t('rj.nextDate')}
               saveLabel={t('rj.save')}

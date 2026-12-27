@@ -6,8 +6,8 @@ import { amountString, formatAmount } from '../lib/amounts';
 import { postableAccounts, type Account } from '../lib/fx-revaluation';
 import type { Locale, Translate } from '../lib/i18n';
 import {
-  LINE_DIMENSIONS, emptyLine, formTotals, journalFormProblem, lineAmounts, suggestRate,
-  type JournalForm, type LineForm, type SuggestedRate,
+  LINE_DIMENSIONS, controlKind, emptyLine, formTotals, journalFormProblem, lineAmounts, suggestRate,
+  type ControlParties, type JournalForm, type LineForm, type SuggestedRate,
 } from '../lib/journals';
 import type { Currency } from '../lib/currencies';
 import { activeChoices, itemLabel, type TagLists } from '../lib/structure';
@@ -21,7 +21,7 @@ type Dimensions = TagLists;
 /** An account's name in the language: the Arabic one in Arabic when the chart has it. */
 export const accountName = (a: Pick<Account, 'nameEn' | 'nameAr'>, locale: Locale) => (locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn);
 
-export function JournalEditor({ form, accounts, currency, currencies, dimensions, token, busy, locale, t, onChange, onSave, onCancel, dateLabel, saveLabel, extraFields }: {
+export function JournalEditor({ form, accounts, currency, currencies, dimensions, parties, token, busy, locale, t, onChange, onSave, onCancel, dateLabel, saveLabel, extraFields }: {
   form: JournalForm;
   accounts: Account[];
   /** The entity's own (functional) currency. */
@@ -29,6 +29,11 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
   currencies: Currency[];
   /** The branches and dimensions lines can be tagged with. */
   dimensions: Dimensions;
+  /**
+   * The customers and suppliers, for lines on their control accounts (which must name one).
+   * Null when they could not be read: the API still refuses such a line, and says why.
+   */
+  parties?: ControlParties | null;
   token: string;
   busy: boolean;
   locale: Locale;
@@ -46,7 +51,7 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
   const [submitted, setSubmitted] = useState(false);
   const [suggested, setSuggested] = useState<SuggestedRate | null | undefined>(undefined);
   const [rateError, setRateError] = useState('');
-  const problem = journalFormProblem(form, currency, locale);
+  const problem = journalFormProblem(form, currency, locale, parties);
   const totals = formTotals(form, currency);
   const foreign = form.currency !== currency;
   const setLine = (key: string, change: Partial<LineForm>) =>
@@ -136,11 +141,15 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
             <tbody>
               {form.lines.map((line, index) => {
                 const a = lineAmounts(line, form, currency);
+                const kind = controlKind(line.accountId, parties);
+                // The party pickers the line's account asks for: a customer, a supplier, or either.
+                const partyKinds = (kind === 'party' ? ['customer', 'supplier'] : kind ? [kind] : []) as Array<'customer' | 'supplier'>;
+                const extraRow = tagKinds.length > 0 || partyKinds.length > 0;
                 return (
                   <Fragment key={line.key}>
-                  <tr className={tagKinds.length > 0 ? 'has-tags' : undefined}>
+                  <tr className={extraRow ? 'has-tags' : undefined}>
                     <td>
-                      <select aria-label={`${t('jr.account')} ${index + 1}`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value })}>
+                      <select aria-label={`${t('jr.account')} ${index + 1}`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value, customerId: '', supplierId: '' })}>
                         <option value="">{t('jr.chooseAccount')}</option>
                         {postableAccounts(accounts, form.accountingDate, line.accountId).map((acc) => <option key={acc.id} value={acc.id}>{acc.code} {accountName(acc, locale)}</option>)}
                       </select>
@@ -176,9 +185,24 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
                         onClick={() => onChange({ ...form, lines: form.lines.filter((l) => l.key !== line.key) })}>{t('jr.remove')}</button>
                     </td>
                   </tr>
-                  {tagKinds.length > 0 && (
+                  {extraRow && (
                     <tr className="line-dims">
                       <td colSpan={columns}>
+                        {parties && partyKinds.map((pk) => {
+                          const field = pk === 'customer' ? 'customerId' : 'supplierId';
+                          const list = (pk === 'customer' ? parties.customers : parties.suppliers)
+                            .filter((p) => p.account_id === line.accountId && (p.is_active || p.id === line[field]));
+                          return (
+                            <label key={pk}>
+                              <span>{t(`jr.${pk}`)}</span>
+                              <select aria-label={`${t(`jr.${pk}`)} ${index + 1}`} value={line[field]}
+                                onChange={(e) => setLine(line.key, { [field]: e.target.value })}>
+                                <option value="">—</option>
+                                {list.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}{p.is_active ? '' : ` (${t('jr.inactiveParty')})`}</option>)}
+                              </select>
+                            </label>
+                          );
+                        })}
                         {tagKinds.map(({ kind, field }) => (
                           <label key={field}>
                             <span>{t(`jr.dim.${kind}`)}</span>

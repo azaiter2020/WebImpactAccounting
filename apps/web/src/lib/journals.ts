@@ -78,6 +78,9 @@ export type JournalLine = {
   costCenterId?: string | null;
   profitCenterId?: string | null;
   projectId?: string | null;
+  /** The customer or supplier whose balance the line moves, if any. */
+  customerId?: string | null;
+  supplierId?: string | null;
 };
 
 export type Journal = {
@@ -337,7 +340,26 @@ export function describeSource(source: string, locale: Locale = 'en'): string {
  * `base` puts a line in the entity's own currency instead (rate 1), e.g. for a
  * rounding difference or a cost booked in the entity's currency.
  */
-export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean; dimensions: LineDimensions };
+export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean; dimensions: LineDimensions;
+  /** The customer (supplier) the line names, or '': asked for on a receivables (payables) control account. */
+  customerId: string; supplierId: string };
+
+/** The customers' and suppliers' control accounts: the accounts each posts to (Party.account_id). */
+export type ControlParties = {
+  customers: Array<{ id: string; code: string; name: string; account_id: string | null; is_active: boolean }>;
+  suppliers: Array<{ id: string; code: string; name: string; account_id: string | null; is_active: boolean }>;
+};
+
+/**
+ * Which party a line on the account must name: a customer, a supplier, either ('party', an account
+ * both post to), or null when it is no control account. The API refuses the line without it.
+ */
+export function controlKind(accountId: string, parties: ControlParties | null | undefined): 'customer' | 'supplier' | 'party' | null {
+  if (!accountId || !parties) return null;
+  const receivable = parties.customers.some((p) => p.account_id === accountId);
+  const payable = parties.suppliers.some((p) => p.account_id === accountId);
+  return receivable && payable ? 'party' : receivable ? 'customer' : payable ? 'supplier' : null;
+}
 
 /** The dimensions a line can be tagged with, in the order the form shows them, and the structure list each comes from. */
 export const LINE_DIMENSIONS = [
@@ -403,13 +425,15 @@ export type JournalRequest = {
     costCenterId?: string;
     profitCenterId?: string;
     projectId?: string;
+    customerId?: string;
+    supplierId?: string;
   }>;
 };
 
 let lineKey = 0;
 export function emptyLine(base = false): LineForm {
   lineKey += 1;
-  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base, dimensions: noDimensions() };
+  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base, dimensions: noDimensions(), customerId: '', supplierId: '' };
 }
 
 /** The usual day an accrual reverses: the first day of the month after `date` (YYYY-MM-DD). */
@@ -464,6 +488,8 @@ export function journalForm(journal: Journal): JournalForm {
         credit: credit ? numberText(credit) : '',
         description: l.description ?? '',
         dimensions: lineDimensions(l),
+        customerId: l.customerId ?? '',
+        supplierId: l.supplierId ?? '',
       };
     }),
   };
@@ -511,7 +537,7 @@ export function formTotals(form: JournalForm, functionalCurrency: string): FormT
 const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
 
 /** What stops the form being saved (the API checks the same and more), or null. */
-export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en'): string | null {
+export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en', parties?: ControlParties | null): string | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, { base: functionalCurrency, currency: form.currency, ...vars });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return T('jf.date');
   if (form.reverseOn && !/^\d{4}-\d{2}-\d{2}$/.test(form.reverseOn)) return T('jf.reverseOn');
@@ -533,6 +559,10 @@ export function journalFormProblem(form: JournalForm, functionalCurrency: string
     const a = lineAmounts(line, form, functionalCurrency);
     if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) return T('jf.lineTiny', { n });
     if (line.description.trim().length > 500) return T('jf.lineDescriptionLong', { n });
+    const kind = controlKind(line.accountId, parties);
+    const named = (kind === 'customer' && line.customerId) || (kind === 'supplier' && line.supplierId)
+      || (kind === 'party' && (line.customerId || line.supplierId));
+    if (kind && !named) return T(`jf.line_${kind}`, { n });
   }
   const totals = formTotals(form, functionalCurrency);
   if (totals.difference !== BigInt(0)) {
@@ -571,6 +601,8 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
         exchangeRate: a.foreign && foreignJournal ? rateString(rate) : '1',
         description: line.description.trim() || description,
         ...Object.fromEntries(LINE_DIMENSIONS.filter(({ field }) => line.dimensions[field]).map(({ field }) => [field, line.dimensions[field]])),
+        ...(line.customerId ? { customerId: line.customerId } : {}),
+        ...(line.supplierId ? { supplierId: line.supplierId } : {}),
       };
     }),
   };

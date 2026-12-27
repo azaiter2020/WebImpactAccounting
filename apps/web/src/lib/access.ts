@@ -210,6 +210,8 @@ export const ACTION_PERMISSIONS = {
   deleteRate: 'masterdata.exchangerate.update',
   fxPolicy: 'accounting.fx.policy',
   fxRevalue: 'accounting.fx.revalue',
+  readCustomers: 'ar.customer.read',
+  readSuppliers: 'ap.supplier.read',
   createCustomer: 'ar.customer.create',
   createSupplier: 'ap.supplier.create',
   editCustomer: 'ar.customer.update',

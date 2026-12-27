@@ -27,6 +27,8 @@ import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
 import { loadTagLists, type TagLists } from '../../lib/structure';
+import { loadControlParties } from '../../lib/ar-ap';
+import type { ControlParties } from '../../lib/journals';
 
 type Dimensions = TagLists;
 
@@ -67,6 +69,7 @@ export default function JournalsPage() {
   const [currency, setCurrency] = useState<string | null>(null);
   const [currencies, setCurrencies] = useState<Currency[] | null>(null);
   const [dimensions, setDimensions] = useState<Dimensions | null>(null);
+  const [parties, setParties] = useState<ControlParties | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -168,6 +171,7 @@ export default function JournalsPage() {
       if (!accounts) setAccounts(await listAccounts(token, entityId));
       if (!currencies) setCurrencies(await listCurrencies(token));
       if (!dimensions) setDimensions(await loadTagLists(token, entityId, access));
+      if (!parties) setParties(await loadControlParties(token, entityId, access));
       if (currency) return currency;
       const entity = (await listEntities(token)).find((e) => e.id === entityId);
       if (!entity) throw new Error('Unable to find the entity’s currency');
@@ -194,7 +198,7 @@ export default function JournalsPage() {
   }
 
   async function save() {
-    if (!editor || !currency || journalFormProblem(editor.form, currency, locale)) return;
+    if (!editor || !currency || journalFormProblem(editor.form, currency, locale, parties)) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -280,7 +284,7 @@ export default function JournalsPage() {
         {editor && accounts && currency && currencies && dimensions && (
           <section className="panel">
             <h2>{editor.kind === 'new' ? t('jr.new') : t('jr.edit', { number: editor.journal.journalNumber })}</h2>
-            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} token={token} busy={busy}
+            <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} parties={parties} token={token} busy={busy}
               locale={locale} t={t}
               onChange={(form) => setEditor({ ...editor, form })}
               onSave={() => void save()} onCancel={() => setEditor(null)}

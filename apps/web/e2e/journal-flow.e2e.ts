@@ -135,6 +135,9 @@ function fakeApi() {
       if (path === `${entity}/branches`) return { body: { branches: [] } };
       if (/^\/api\/v1\/entities\/[^/]+\/(departments|cost_centers|profit_centers)$/.test(path)) return { body: { items: [] } };
       if (path === `${entity}/project-costs`) return { body: { projects: [] } };
+      // No customers or suppliers, so no control accounts asking lines for one.
+      if (path === `${entity}/customers`) return { body: { customers: [] } };
+      if (path === `${entity}/suppliers`) return { body: { suppliers: [] } };
       if (path === `${entity}/journals`) {
         const status = query.get('status');
         return { body: { journals: journals.filter((j) => !status || j.status === status).map(summary).reverse(), nextCursor: null } };

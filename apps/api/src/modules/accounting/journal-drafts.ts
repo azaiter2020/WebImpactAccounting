@@ -143,6 +143,8 @@ export async function checkJournalDraft(
     ['taxCode', line.taxCodeId],
   ]));
   if (foreign) return foreign;
+  const party = await controlAccountPartyProblem(pg, entityId, lines);
+  if (party) return party;
   const taxDate = await taxCodeDateProblem(pg, entityId, lines.map((line) => line.taxCodeId), accountingDate);
   if (taxDate) return taxDate;
 
@@ -158,6 +160,39 @@ export async function checkJournalDraft(
   if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) return refusal('period_not_open', `Period is ${period.state}, cannot post`, { state: period.state });
 
   return { amounts, periodId: period.id };
+}
+
+/**
+ * A line on a receivables or payables control account must name whose balance it moves, or the
+ * customers' (suppliers') ledger stops agreeing with the account (decision 2026-12-27). A control
+ * account is one a customer (supplier) of this company is set to post to; on one used by both,
+ * either a customer or a supplier will do.
+ */
+async function controlAccountPartyProblem(
+  pg: Client,
+  entityId: string,
+  lines: JournalDraft['lines'],
+): Promise<Refusal | null> {
+  const accountIds = [...new Set(lines.map((line) => line.accountId))];
+  const { rows } = await pg.query(
+    `SELECT a.id, a.code,
+            EXISTS (SELECT 1 FROM customer c WHERE c.legal_entity_id = $1 AND c.account_id = a.id) AS receivable,
+            EXISTS (SELECT 1 FROM supplier s WHERE s.legal_entity_id = $1 AND s.account_id = a.id) AS payable
+     FROM account a WHERE a.id = ANY($2::uuid[])`,
+    [entityId, accountIds]
+  );
+  const control = new Map(rows.map((r) => [r.id as string, r as { code: string; receivable: boolean; payable: boolean }]));
+  for (const [index, line] of lines.entries()) {
+    const account = control.get(line.accountId);
+    if (!account || (!account.receivable && !account.payable)) continue;
+    const named = (account.receivable && line.customerId) || (account.payable && line.supplierId);
+    if (named) continue;
+    const kind = account.receivable && account.payable ? 'party' : account.receivable ? 'customer' : 'supplier';
+    return refusal(`line_${kind}_required`,
+      `Journal line ${index + 1}: account ${account.code} is a ${account.receivable && account.payable ? 'customer and supplier' : kind} control account; name the ${kind === 'party' ? 'customer or supplier' : kind}`,
+      { line: index + 1, account: account.code });
+  }
+  return null;
 }
 
 export async function insertJournalLines(

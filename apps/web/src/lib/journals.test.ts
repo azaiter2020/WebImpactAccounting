@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
-  VersionConflictError, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, firstOfNextMonth, formTotals, getJournal, journalAction,
+  VersionConflictError, controlKind, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, firstOfNextMonth, formTotals, getJournal, journalAction,
   journalActions, journalForm, journalFormProblem, journalRequest, journalsHref, filterFromAddress, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
@@ -199,6 +199,32 @@ describe('the journal form', () => {
     expect(journalRequest(form(rows, { reverseOn: '' }), 'USD')).not.toHaveProperty('reverseOn');
     expect(journalForm(journal({ reverseOn: '2027-01-01' })).reverseOn).toBe('2027-01-01');
     expect(journalForm(journal()).reverseOn).toBe('');
+  });
+
+  it('asks lines on a customer or supplier control account for the party, and sends it', () => {
+    const party = (id: string, account: string) => ({ id, code: id, name: id, account_id: account, is_active: true });
+    const parties = { customers: [party('c1', 'ar'), party('c2', 'both')], suppliers: [party('s1', 'ap'), party('s2', 'both')] };
+    expect(['ar', 'ap', 'both', 'cash', ''].map((a) => controlKind(a, parties))).toEqual(['customer', 'supplier', 'party', null, null]);
+    expect(controlKind('ar', null)).toBeNull();
+
+    const f = form([['cash', '10', ''], ['ar', '', '10']]);
+    expect(journalFormProblem(f, 'USD', 'en', parties)).toBe('Line 2: customers post to this account. Choose the customer.');
+    // Without the lists (not readable), the API is left to say so.
+    expect(journalFormProblem(f, 'USD')).toBeNull();
+    const withSupplier = { ...f, lines: [f.lines[0]!, { ...f.lines[1]!, supplierId: 's1' }] };
+    expect(journalFormProblem(withSupplier, 'USD', 'en', parties)).toMatch(/Choose the customer/);
+    const named = { ...f, lines: [f.lines[0]!, { ...f.lines[1]!, customerId: 'c1' }] };
+    expect(journalFormProblem(named, 'USD', 'en', parties)).toBeNull();
+    expect(journalRequest(named, 'USD').lines[1]).toMatchObject({ accountId: 'ar', customerId: 'c1' });
+    expect(journalRequest(named, 'USD').lines[0]).not.toHaveProperty('customerId');
+
+    expect(journalFormProblem(form([['cash', '10', ''], ['ap', '', '10']]), 'USD', 'ar', parties)).toBe('السطر 2: يُرحَّل الموردون إلى هذا الحساب. اختر المورد.');
+    const both = form([['cash', '10', ''], ['both', '', '10']]);
+    expect(journalFormProblem(both, 'USD', 'en', parties)).toMatch(/Choose the customer or supplier/);
+    expect(journalFormProblem({ ...both, lines: [both.lines[0]!, { ...both.lines[1]!, supplierId: 's2' }] }, 'USD', 'en', parties)).toBeNull();
+
+    const line = journal().lines[0]!;
+    expect(journalForm(journal({ lines: [{ ...line, customerId: 'c1' }] })).lines[0]).toMatchObject({ customerId: 'c1', supplierId: '' });
   });
 
   it('accepts a balanced journal, to the ten-thousandth', () => {

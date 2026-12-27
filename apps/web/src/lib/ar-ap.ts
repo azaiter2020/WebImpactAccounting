@@ -10,6 +10,7 @@
  */
 
 import { ApiError, apiErrorOf } from './api-error';
+import { can, type Access } from './access';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { priceForItem } from './price-lists';
@@ -225,6 +226,17 @@ export async function listParties(token: string, entityId: string, kind: Kind, f
   const path = KIND_TEXT[kind].partyPath;
   const body = await getJson<Record<string, Party[]>>(`${base(entityId)}/${path}`, token, `Unable to load the ${path}`, fetcher);
   return body[path] ?? [];
+}
+
+/**
+ * The customers and suppliers a manual journal line on their control account must name (journals.ts
+ * controlKind). A list the user may not read, or that fails, comes back empty: the API still refuses
+ * such a line, and says why.
+ */
+export async function loadControlParties(token: string, entityId: string, access: Access | null, fetcher: Fetch = fetch): Promise<{ customers: Party[]; suppliers: Party[] }> {
+  const read = (kind: Kind, allowed: boolean) => (allowed ? listParties(token, entityId, kind, fetcher).catch(() => []) : Promise.resolve([]));
+  const [customers, suppliers] = await Promise.all([read('ar', can(access, 'readCustomers')), read('ap', can(access, 'readSuppliers'))]);
+  return { customers, suppliers };
 }
 
 /** What is missing from a new cash account, or null. The API checks the rest (asset account, its currency, code once). */
