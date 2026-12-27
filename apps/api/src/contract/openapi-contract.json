@@ -5178,7 +5178,31 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "folded",
+    "lines",
+    "lines[].accountId",
+    "lines[].amount",
+    "lines[].costCenterId",
+    "lines[].departmentId",
+    "lines[].periodId",
+    "skipped"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/budget-vs-actual": {
@@ -5189,7 +5213,66 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "asOfDate",
+    "budget",
+    "budget.fiscalYearName",
+    "budget.id",
+    "budget.name",
+    "budget.status",
+    "budget.version",
+    "expenses",
+    "expenses.actual",
+    "expenses.budget",
+    "expenses.budgetToDate",
+    "expenses.variance",
+    "lines",
+    "lines[].accountCode",
+    "lines[].accountId",
+    "lines[].accountName",
+    "lines[].accountNameAr",
+    "lines[].accountType",
+    "lines[].actual",
+    "lines[].budget",
+    "lines[].budgetToDate",
+    "lines[].costCenterCode",
+    "lines[].costCenterId",
+    "lines[].costCenterName",
+    "lines[].costCenterNameAr",
+    "lines[].departmentCode",
+    "lines[].departmentId",
+    "lines[].departmentName",
+    "lines[].departmentNameAr",
+    "lines[].favourable",
+    "lines[].variance",
+    "periods",
+    "periodsStarted",
+    "result",
+    "result.actual",
+    "result.budget",
+    "result.budgetToDate",
+    "result.variance",
+    "revenue",
+    "revenue.actual",
+    "revenue.budget",
+    "revenue.budgetToDate",
+    "revenue.variance"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/budget-vs-actual/by-period": {
@@ -5199,7 +5282,65 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "budget",
+    "budget.fiscalYearName",
+    "budget.id",
+    "budget.name",
+    "budget.status",
+    "budget.version",
+    "expenses",
+    "expenses[].actual",
+    "expenses[].budget",
+    "expenses[].variance",
+    "lines",
+    "lines[].accountCode",
+    "lines[].accountId",
+    "lines[].accountName",
+    "lines[].accountNameAr",
+    "lines[].accountType",
+    "lines[].costCenterCode",
+    "lines[].costCenterId",
+    "lines[].costCenterName",
+    "lines[].costCenterNameAr",
+    "lines[].departmentCode",
+    "lines[].departmentId",
+    "lines[].departmentName",
+    "lines[].departmentNameAr",
+    "lines[].periods",
+    "lines[].periods[].actual",
+    "lines[].periods[].budget",
+    "lines[].periods[].variance",
+    "periods",
+    "periods[].endDate",
+    "periods[].id",
+    "periods[].name",
+    "periods[].periodNumber",
+    "periods[].startDate",
+    "result",
+    "result[].actual",
+    "result[].budget",
+    "result[].variance",
+    "revenue",
+    "revenue[].actual",
+    "revenue[].budget",
+    "revenue[].variance"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/budgets": {
@@ -5208,7 +5349,27 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "budgets",
+    "budgets[].approvedAt",
+    "budgets[].approvedBy",
+    "budgets[].createdAt",
+    "budgets[].createdBy",
+    "budgets[].endDate",
+    "budgets[].expenses",
+    "budgets[].fiscalYear",
+    "budgets[].fiscalYearId",
+    "budgets[].fiscalYearName",
+    "budgets[].id",
+    "budgets[].lastEditedAt",
+    "budgets[].lastEditedBy",
+    "budgets[].lineCount",
+    "budgets[].name",
+    "budgets[].revenue",
+    "budgets[].startDate",
+    "budgets[].status",
+    "budgets[].version"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/budgets": {
@@ -5227,7 +5388,60 @@
    "version?"
   ],
   "responses": {
-   "200": []
+   "201": [
+    "approvedAt",
+    "approvedBy",
+    "createdAt",
+    "createdBy",
+    "endDate",
+    "expenses",
+    "fiscalYear",
+    "fiscalYearId",
+    "fiscalYearName",
+    "id",
+    "lastEditedAt",
+    "lastEditedBy",
+    "lineCount",
+    "lines",
+    "lines[].accountCode",
+    "lines[].accountId",
+    "lines[].accountName",
+    "lines[].accountNameAr",
+    "lines[].accountType",
+    "lines[].amount",
+    "lines[].costCenterCode",
+    "lines[].costCenterId",
+    "lines[].costCenterName",
+    "lines[].costCenterNameAr",
+    "lines[].departmentCode",
+    "lines[].departmentId",
+    "lines[].departmentName",
+    "lines[].departmentNameAr",
+    "lines[].id",
+    "lines[].periodId",
+    "lines[].periodName",
+    "lines[].periodNumber",
+    "name",
+    "revenue",
+    "startDate",
+    "status",
+    "version"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/budgets/{budgetId}": {
@@ -5237,7 +5451,60 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "approvedAt",
+    "approvedBy",
+    "createdAt",
+    "createdBy",
+    "endDate",
+    "expenses",
+    "fiscalYear",
+    "fiscalYearId",
+    "fiscalYearName",
+    "id",
+    "lastEditedAt",
+    "lastEditedBy",
+    "lineCount",
+    "lines",
+    "lines[].accountCode",
+    "lines[].accountId",
+    "lines[].accountName",
+    "lines[].accountNameAr",
+    "lines[].accountType",
+    "lines[].amount",
+    "lines[].costCenterCode",
+    "lines[].costCenterId",
+    "lines[].costCenterName",
+    "lines[].costCenterNameAr",
+    "lines[].departmentCode",
+    "lines[].departmentId",
+    "lines[].departmentName",
+    "lines[].departmentNameAr",
+    "lines[].id",
+    "lines[].periodId",
+    "lines[].periodName",
+    "lines[].periodNumber",
+    "name",
+    "revenue",
+    "startDate",
+    "status",
+    "version"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "POST /api/v1/entities/{entityId}/budgets/{budgetId}/approve": {
@@ -5247,7 +5514,60 @@
   ],
   "body": null,
   "responses": {
-   "200": []
+   "200": [
+    "approvedAt",
+    "approvedBy",
+    "createdAt",
+    "createdBy",
+    "endDate",
+    "expenses",
+    "fiscalYear",
+    "fiscalYearId",
+    "fiscalYearName",
+    "id",
+    "lastEditedAt",
+    "lastEditedBy",
+    "lineCount",
+    "lines",
+    "lines[].accountCode",
+    "lines[].accountId",
+    "lines[].accountName",
+    "lines[].accountNameAr",
+    "lines[].accountType",
+    "lines[].amount",
+    "lines[].costCenterCode",
+    "lines[].costCenterId",
+    "lines[].costCenterName",
+    "lines[].costCenterNameAr",
+    "lines[].departmentCode",
+    "lines[].departmentId",
+    "lines[].departmentName",
+    "lines[].departmentNameAr",
+    "lines[].id",
+    "lines[].periodId",
+    "lines[].periodName",
+    "lines[].periodNumber",
+    "name",
+    "revenue",
+    "startDate",
+    "status",
+    "version"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "PUT /api/v1/entities/{entityId}/budgets/{budgetId}/lines": {
@@ -5264,7 +5584,60 @@
    "lines[].periodId?"
   ],
   "responses": {
-   "200": []
+   "200": [
+    "approvedAt",
+    "approvedBy",
+    "createdAt",
+    "createdBy",
+    "endDate",
+    "expenses",
+    "fiscalYear",
+    "fiscalYearId",
+    "fiscalYearName",
+    "id",
+    "lastEditedAt",
+    "lastEditedBy",
+    "lineCount",
+    "lines",
+    "lines[].accountCode",
+    "lines[].accountId",
+    "lines[].accountName",
+    "lines[].accountNameAr",
+    "lines[].accountType",
+    "lines[].amount",
+    "lines[].costCenterCode",
+    "lines[].costCenterId",
+    "lines[].costCenterName",
+    "lines[].costCenterNameAr",
+    "lines[].departmentCode",
+    "lines[].departmentId",
+    "lines[].departmentName",
+    "lines[].departmentNameAr",
+    "lines[].id",
+    "lines[].periodId",
+    "lines[].periodName",
+    "lines[].periodNumber",
+    "name",
+    "revenue",
+    "startDate",
+    "status",
+    "version"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
   }
  },
  "GET /api/v1/entities/{entityId}/cash-accounts": {

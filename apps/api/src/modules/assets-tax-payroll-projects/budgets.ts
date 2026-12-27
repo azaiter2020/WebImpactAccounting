@@ -6,6 +6,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { BudgetByPeriodOut, BudgetListOut, BudgetOut, BudgetProposalOut, BudgetRefused, BudgetVsActualOut } from './budget-schemas.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
 /**
@@ -425,7 +426,8 @@ export async function budgetRoutes(fastify: FastifyInstance) {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof Refusal) return reply.code(error.status).send(error.body);
+      // Refusals answer 400, 403, 404, 409 or 422, all declared below.
+      if (error instanceof Refusal) return reply.code(error.status as 400).send(error.body);
       if ((error as { code?: string }).code === '23505') return reply.code(409).send(refusal('budget_name_used', 'A budget with that name and version already exists for the year'));
       throw error;
     }
@@ -433,7 +435,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: EntityParams }>(
     '/entities/:entityId/budgets',
-    { preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    { schema: { response: { 200: BudgetListOut } }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request) => {
       const rows = (await pg.query(`${HEADER} WHERE b.legal_entity_id = $1 ORDER BY b.fiscal_year DESC, b.name, b.version`, [request.params.entityId])).rows;
       return { budgets: rows.map(header) };
@@ -442,7 +444,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: BudgetParams }>(
     '/entities/:entityId/budgets/:budgetId',
-    { preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    { schema: { response: { 200: BudgetOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request, reply) => {
       const budget = await loadBudget(pg, request.params.entityId, request.params.budgetId);
       return budget ?? reply.code(404).send(refusal('budget_not_found', 'Budget not found'));
@@ -451,7 +453,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: EntityParams }>(
     '/entities/:entityId/budgets',
-    { schema: { body: BudgetSchema }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    { schema: { body: BudgetSchema, response: { 201: BudgetOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request, reply) => {
       const body = (request.body as z.output<typeof BudgetSchema>);
       const { entityId } = request.params;
@@ -478,7 +480,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
   const linesBody = z.object({ lines: LinesSchema });
   fastify.put<{ Params: BudgetParams }>(
     '/entities/:entityId/budgets/:budgetId/lines',
-    { schema: { body: linesBody }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    { schema: { body: linesBody, response: { 200: BudgetOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request, reply) => {
       const { lines } = (request.body as z.output<typeof linesBody>);
       const { entityId, budgetId } = request.params;
@@ -503,7 +505,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Params: BudgetParams }>(
     '/entities/:entityId/budgets/:budgetId/approve',
-    { preHandler: [requireEntityContext, requirePermission('budget.approve')] },
+    { schema: { response: { 200: BudgetOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.approve')] },
     async (request, reply) => {
       const { entityId, budgetId } = request.params;
       const { userId } = userOf(request);
@@ -531,7 +533,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
   // Lines to start a budget from: another budget's, or a fiscal year's posted actuals; nothing is saved.
   fastify.get<{ Params: EntityParams }>(
     '/entities/:entityId/budget-proposal',
-    { schema: { querystring: ProposalQuery }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
+    { schema: { querystring: ProposalQuery, response: { 200: BudgetProposalOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.manage')] },
     async (request, reply) => {
       // Checked against ProposalQuery on the way in; read as it came out.
       const query = request.query as z.output<typeof ProposalQuery>;
@@ -571,7 +573,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
   const byPeriodQuery = z.object({ budgetId: z.string().uuid() });
   fastify.get<{ Params: EntityParams }>(
     '/entities/:entityId/budget-vs-actual/by-period',
-    { schema: { querystring: byPeriodQuery }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    { schema: { querystring: byPeriodQuery, response: { 200: BudgetByPeriodOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request, reply) => {
       const query = parseRequest(byPeriodQuery, request.query ?? {}, 'query');
       return refusing(reply, async () => {
@@ -584,7 +586,7 @@ export async function budgetRoutes(fastify: FastifyInstance) {
   const budgetVsActualQuery = z.object({ budgetId: z.string().uuid(), asOfDate: dateSchema.optional() });
   fastify.get<{ Params: EntityParams; Querystring: { budgetId?: string; asOfDate?: string } }>(
     '/entities/:entityId/budget-vs-actual',
-    { schema: { querystring: budgetVsActualQuery }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
+    { schema: { querystring: budgetVsActualQuery, response: { 200: BudgetVsActualOut, ...BudgetRefused } }, preHandler: [requireEntityContext, requirePermission('budget.read')] },
     async (request, reply) => {
       const query = parseRequest(budgetVsActualQuery, request.query ?? {}, 'query');
       return refusing(reply, async () => {
