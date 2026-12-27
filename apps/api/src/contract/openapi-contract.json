@@ -20010,6 +20010,28 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/suppliers/{partyId}/statement/pdf": {
+  "parameters": [
+   "path:entityId",
+   "path:partyId",
+   "query:currency?",
+   "query:from?",
+   "query:language?",
+   "query:to?"
+  ],
+  "body": null,
+  "responses": {
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "503": [
+    "error"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/suppliers/{supplierId}/last-prices": {
   "parameters": [
    "path:entityId",

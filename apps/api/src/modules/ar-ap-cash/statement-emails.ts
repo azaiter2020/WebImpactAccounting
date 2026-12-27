@@ -56,18 +56,24 @@ export async function statementEmailRoutes(app: FastifyInstance) {
   const base = '/entities/:entityId/customers/:partyId/statement/emails';
   const user = (request: FastifyRequest) => request.tenantContext as { tenantId: string; userId: string };
 
-  /** The customer's statement for the period and currency (as GET .../statement shows it), as a PDF. */
-  fastify.get('/entities/:entityId/customers/:partyId/statement/pdf', {
-    schema: { params: Params, querystring: PdfQuery, response: { 400: RefusalSchema, 404: RefusalSchema, 503: RefusalSchema }, tags, security },
-    preHandler: [requireEntityContext, requirePermission(READ_PERMISSION)],
-  }, async (request, reply) => {
-    const { entityId, partyId } = request.params;
-    const { language, ...bounds } = request.query;
-    const result = await makePdf(request, () => statementPdf(fastify.pg, entityId, partyId, bounds, language));
-    if ('refused' in result) return reply.code(503).send(result.refused);
-    if ('refused' in result.made) return reply.code(result.made.refused.status as 400).send(result.made.refused.body);
-    return sendPdf(reply, result.made.made);
-  });
+  /** A customer's (supplier's) statement for the period and currency (as GET .../statement shows it), as a PDF. */
+  const pdfSides = [
+    { side: 'customer' as const, path: 'customers', read: READ_PERMISSION, tags },
+    { side: 'supplier' as const, path: 'suppliers', read: 'ap.invoice.read', tags: ['Accounts Payable'] },
+  ];
+  for (const s of pdfSides) {
+    fastify.get(`/entities/:entityId/${s.path}/:partyId/statement/pdf`, {
+      schema: { params: Params, querystring: PdfQuery, response: { 400: RefusalSchema, 404: RefusalSchema, 503: RefusalSchema }, tags: s.tags, security },
+      preHandler: [requireEntityContext, requirePermission(s.read)],
+    }, async (request, reply) => {
+      const { entityId, partyId } = request.params;
+      const { language, ...bounds } = request.query;
+      const result = await makePdf(request, () => statementPdf(fastify.pg, s.side, entityId, partyId, bounds, language));
+      if ('refused' in result) return reply.code(503).send(result.refused);
+      if ('refused' in result.made) return reply.code(result.made.refused.status as 400).send(result.made.refused.body);
+      return sendPdf(reply, result.made.made);
+    });
+  }
 
   /** The statements emailed to a customer, newest first (the last 20). */
   fastify.get(base, {

@@ -134,12 +134,13 @@ export async function emailStatement(
   return response.json();
 }
 
-/** A customer's statement for the period and currency shown, as the PDF the API prints: the same file its email carries. */
+/** A customer's (ar) or supplier's (ap) statement for the period and currency shown, as the PDF the API prints: for a customer, the file its email carries. */
 export async function downloadStatementPdf(
-  token: string, entityId: string, customerId: string, statement: Pick<PartyStatement, 'from' | 'to' | 'currency'>, language: 'en' | 'ar', fetcher: Fetch = fetch,
+  token: string, entityId: string, partyId: string, statement: Pick<PartyStatement, 'from' | 'to' | 'currency'>, language: 'en' | 'ar', fetcher: Fetch = fetch,
+  side: 'ar' | 'ap' = 'ar',
 ): Promise<globalThis.Blob> {
   const query = new globalThis.URLSearchParams({ from: statement.from, to: statement.to, currency: statement.currency, language });
-  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/customers/${encodeURIComponent(customerId)}/statement/pdf?${query}`, {
+  const response = await fetcher(`/api/v1/entities/${encodeURIComponent(entityId)}/${side === 'ar' ? 'customers' : 'suppliers'}/${encodeURIComponent(partyId)}/statement/pdf?${query}`, {
     headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
   });
   if (!response.ok) throw await readApiError(response, 'Unable to make the statement PDF');

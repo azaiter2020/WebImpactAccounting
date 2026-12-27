@@ -40,4 +40,15 @@ describe('a statement of account as a PDF', () => {
     expect(page).toContain('<dt>الرصيد المستحق</dt>');
     expect(page).not.toContain('مدفوع غير مخصص');
   });
+
+  it('names the supplier side in its own words', () => {
+    const page = statementPdfHtml({ ...statement, entries: [{ ...statement.entries[1]!, type: 'PAYMENT' }] } as Statement, seller, 'en', 'supplier');
+    expect(page).toContain('<div class="label">Supplier</div>');
+    expect(page).toContain('<dt>Supplier code</dt>');
+    expect(page).toContain('<td>Payment RC-1</td>');
+    expect(page).toContain('<dt>Paid in advance</dt>');
+    const ar = statementPdfHtml(statement, seller, 'ar', 'supplier');
+    expect(ar).toContain('<td>سند صرف RC-1</td>');
+    expect(ar).toContain('<dt>مدفوع مقدمًا</dt>');
+  });
 });

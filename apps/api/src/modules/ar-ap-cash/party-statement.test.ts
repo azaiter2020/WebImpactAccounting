@@ -204,6 +204,13 @@ describe.skipIf(!integrationEnabled)('customer and supplier statements and agein
     const res = await statement(`suppliers/${supplierId}`, 'from=2026-12-01&to=2026-12-31&currency=USD');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ closingBalance: '40.0000', ageing: { days1to30: '40.0000', total: '40.0000' } });
+    // And as a PDF, refused as the statement is.
+    const pdf = await app.inject({ method: 'GET', url: `/api/v1/entities/${T.entityId}/suppliers/${supplierId}/statement/pdf?from=2026-12-01&to=2026-12-31&currency=USD&language=ar`, headers: { authorization: `Bearer ${approver}` } });
+    expect(pdf.statusCode, pdf.body.slice(0, 200)).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    const backwards = await app.inject({ method: 'GET', url: `/api/v1/entities/${T.entityId}/suppliers/${supplierId}/statement/pdf?from=2026-12-31&to=2026-12-01`, headers: { authorization: `Bearer ${approver}` } });
+    expect(backwards.json()).toMatchObject({ code: 'statement_dates_order' });
   });
 
   it('ages every customer on a date, per currency, matching their statements', async () => {

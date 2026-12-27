@@ -105,13 +105,13 @@ export function StatementScreen({ side }: { side: StatementSide }) {
   const partyName = statement ? (locale === 'ar' && statement.party.nameAr ? statement.party.nameAr : statement.party.name) : '';
   const heading = statement ? `${t('stmt.title')} ${partyName} ${statement.to}` : null;
 
-  // Customer statements: the API's PDF of the statement shown, in the screen's language (the file its email carries).
+  // The API's PDF of the statement shown, in the screen's language (for a customer, the file its email carries).
   async function downloadPdf() {
     if (!statement || !partyId) return;
     setPdfBusy(true);
     setError('');
     try {
-      saveFile(await downloadStatementPdf(token, entityId, partyId, statement, locale), `Statement-${statement.party.code}-${statement.to}.pdf`);
+      saveFile(await downloadStatementPdf(token, entityId, partyId, statement, locale, fetch, side), `Statement-${statement.party.code}-${statement.to}.pdf`);
     } catch (e) {
       setError(errorText(e, t, t('stmt.pdfFailed')));
     } finally {
@@ -147,11 +147,9 @@ export function StatementScreen({ side }: { side: StatementSide }) {
         <button className="button" type="button" disabled={!statement} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>
-        {side === 'ar' && (
-          <button className="button secondary" type="button" disabled={!statement || !partyId || pdfBusy} onClick={() => void downloadPdf()}>
-            <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
-          </button>
-        )}
+        <button className="button secondary" type="button" disabled={!statement || !partyId || pdfBusy} onClick={() => void downloadPdf()}>
+          <FileDown size={16} aria-hidden="true" /> {pdfBusy ? t('print.pdfMaking') : t('print.pdf')}
+        </button>
       </div>
 
       {statement && maySend && (() => {

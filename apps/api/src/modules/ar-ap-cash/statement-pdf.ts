@@ -1,14 +1,15 @@
 /**
- * A customer's statement of account as a PDF, in English or Arabic: the same sheet as the web's
- * printable statement (apps/web components/StatementScreen.tsx) with the same words (web i18n
- * stmt.*): keep the two in step. For downloading and for the statement email.
+ * A customer's or supplier's statement of account as a PDF, in English or Arabic: the same sheet
+ * as the web's printable statement (apps/web components/StatementScreen.tsx) with the same words
+ * (web i18n stmt.*, stmt.ap.*): keep the two in step. For downloading, and for the customer
+ * statement email.
  */
 import type { Buffer } from 'node:buffer';
 import { Money } from '@impact-erp/domain';
 import { html, type SafeHtml } from '../../services/html-template.js';
 import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from './reminder-email.js';
-import { AGE_BUCKETS, readStatement, type AgeBucket, type StatementBounds } from './party-statement.js';
+import { AGE_BUCKETS, readStatement, type AgeBucket, type Side, type StatementBounds } from './party-statement.js';
 import { bdi, filled, labelled, pdfFileName, pdfPage, sellerBlock, taxIdLabel, type PdfLanguage, type PdfSeller } from './document-pdf.js';
 
 const WORDS = {
@@ -32,6 +33,12 @@ const WORDS = {
     ageing: (d: SafeHtml) => html`المستحق حسب العمر في ${d}`, unapplied: 'مدفوع غير مخصص',
     age: { current: 'غير مستحق بعد', days1to30: 'متأخر 1–30 يومًا', days31to60: 'متأخر 31–60 يومًا', days61to90: 'متأخر 61–90 يومًا', over90: 'متأخر أكثر من 90 يومًا' },
   },
+} as const;
+
+/** On a supplier's statement: the words that differ from a customer's. */
+const SUPPLIER_WORDS = {
+  en: { customer: 'Supplier', code: 'Supplier code', settlement: (n: string) => `Payment ${n}`, inCredit: 'Paid in advance' },
+  ar: { customer: 'المورد', code: 'رمز المورد', settlement: (n: string) => `سند صرف ${n}`, inCredit: 'مدفوع مقدمًا' },
 } as const;
 
 type Read = Awaited<ReturnType<typeof readStatement>>;
@@ -63,8 +70,9 @@ tr { break-inside: avoid; }
 `;
 
 /** The statement as an HTML document, ready to print. */
-export function statementPdfHtml(st: Statement, seller: PdfSeller, language: PdfLanguage): string {
-  const w = WORDS[language];
+export function statementPdfHtml(st: Statement, seller: PdfSeller, language: PdfLanguage, side: Side = 'customer'): string {
+  const sw = SUPPLIER_WORDS[language];
+  const w = side === 'customer' ? WORDS[language] : { ...WORDS[language], customer: sw.customer, code: sw.code, inCredit: sw.inCredit, RECEIPT: sw.settlement, PAYMENT: sw.settlement };
   const p = st.party;
   const name = language === 'ar' && filled(p.nameAr) ? p.nameAr : p.name;
   const details = [labelled(taxIdLabel(language), p.taxId), labelled('', p.email), labelled('', p.phone)].filter((d) => d !== null);
@@ -138,13 +146,13 @@ async function loadSeller(pg: Queryable, entityId: string): Promise<PdfSeller> {
 export const statementFileName = (st: Statement) => pdfFileName(`Statement-${st.party.code}-${st.to}`);
 
 /** The statement as a PDF for a statement already read (the email has it). */
-export async function statementPdfFor(pg: Queryable, entityId: string, st: Statement, language: PdfLanguage): Promise<{ filename: string; pdf: Buffer }> {
-  return { filename: statementFileName(st), pdf: await htmlToPdf(statementPdfHtml(st, await loadSeller(pg, entityId), language)) };
+export async function statementPdfFor(pg: Queryable, entityId: string, st: Statement, language: PdfLanguage, side: Side = 'customer'): Promise<{ filename: string; pdf: Buffer }> {
+  return { filename: statementFileName(st), pdf: await htmlToPdf(statementPdfHtml(st, await loadSeller(pg, entityId), language, side)) };
 }
 
-/** A customer's statement as a PDF for the bounds, or why it cannot be read (as GET …/statement refuses). */
-export async function statementPdf(pg: Queryable, entityId: string, customerId: string, bounds: StatementBounds, language: PdfLanguage) {
-  const result = await readStatement(pg, 'customer', entityId, customerId, bounds);
+/** A customer's (supplier's) statement as a PDF for the bounds, or why it cannot be read (as GET …/statement refuses). */
+export async function statementPdf(pg: Queryable, side: Side, entityId: string, partyId: string, bounds: StatementBounds, language: PdfLanguage) {
+  const result = await readStatement(pg, side, entityId, partyId, bounds);
   if ('refused' in result) return result;
-  return { made: await statementPdfFor(pg, entityId, result.statement, language) };
+  return { made: await statementPdfFor(pg, entityId, result.statement, language, side) };
 }

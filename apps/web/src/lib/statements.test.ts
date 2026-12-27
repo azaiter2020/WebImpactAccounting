@@ -76,5 +76,8 @@ describe('emailing a statement', () => {
     expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e%201/customers/c%2F1/statement/pdf?from=2026-12-01&to=2026-12-31&currency=USD&language=ar');
     const refused = vi.fn(async () => new Response(JSON.stringify({ error: 'no browser', code: 'pdf_unavailable' }), { status: 503 }));
     await expect(downloadStatementPdf('tok', 'e', 'c', { from: '2026-12-01', to: '2026-12-31', currency: 'USD' }, 'en', refused as unknown as typeof fetch)).rejects.toMatchObject({ code: 'pdf_unavailable' });
+    const supplier = vi.fn(async () => new Response('%PDF-1.4', { status: 200 }));
+    await downloadStatementPdf('tok', 'e', 's/1', { from: '2026-12-01', to: '2026-12-31', currency: 'USD' }, 'en', supplier as unknown as typeof fetch, 'ap');
+    expect((supplier.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/entities/e/suppliers/s%2F1/statement/pdf?from=2026-12-01&to=2026-12-31&currency=USD&language=en');
   });
 });
