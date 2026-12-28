@@ -105,6 +105,18 @@ export function swaggerEnabled(setting: 'true' | 'false' | undefined, nodeEnv: '
   return setting === undefined ? nodeEnv !== 'production' : setting === 'true';
 }
 
+/** The values in .env.example. That file is public: with these keys anyone can sign tokens. */
+const EXAMPLE_SECRETS = [
+  'your-super-secret-jwt-key-change-in-production-minimum-32-chars',
+  'your-encryption-key-change-in-production-minimum-32-chars',
+];
+
+/** The secrets still at a value from .env.example, which production must not start with. */
+export function exampleSecrets(env: { NODE_ENV: string; JWT_SECRET: string; JWT_SECRET_PREVIOUS?: string | undefined; ENCRYPTION_KEK: string }) {
+  if (env.NODE_ENV !== 'production') return [];
+  return (['JWT_SECRET', 'JWT_SECRET_PREVIOUS', 'ENCRYPTION_KEK'] as const).filter((name) => EXAMPLE_SECRETS.includes(env[name] ?? ''));
+}
+
 export type Env = Omit<z.infer<typeof EnvSchema>, 'SWAGGER_ENABLED'> & { SWAGGER_ENABLED: boolean };
 
 let cachedEnv: Env | null = null;
@@ -113,6 +125,9 @@ export function getEnv(): Env {
   if (cachedEnv) return cachedEnv;
 
   const result = EnvSchema.superRefine((env, ctx) => {
+    for (const name of exampleSecrets(env)) {
+      ctx.addIssue({ code: 'custom', path: [name], message: 'Still the public example value from .env.example: set a secret of your own' });
+    }
     if (env.ATTACHMENT_STORAGE !== 's3') return;
     for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
       if (!env[name]) ctx.addIssue({ code: 'custom', path: [name], message: 'Required when ATTACHMENT_STORAGE is s3' });
