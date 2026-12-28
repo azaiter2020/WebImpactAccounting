@@ -14,7 +14,7 @@ import {
   PAYROLL_ACCOUNTS, payrollJournalLines, payrollLineAmounts, payrollTotals, reconcilePayroll, type PayrollAccounts,
 } from './payroll.js';
 import { personNameSql } from '../../utils/person-name.js';
-import { calculatePay, type PayDetail } from './payroll-calc.js';
+import { calculatePay, type EmployeeElement, type PayDetail } from './payroll-calc.js';
 import { EMPLOYEE_COLUMNS, employeeItems, payrollSetupRoutes } from './payroll-setup-routes.js';
 import { belowMinimumWage, lineBasicPay, payrollSettingsRoutes } from './payroll-settings.js';
 import { payrollSummaryRoutes } from './payroll-summary.js';
@@ -278,9 +278,8 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     return null;
   }
 
-  /** One employee's calculated line, with the run's typed amounts kept. */
-  async function calculatedLine(entityId: string, employee: { id: string; employee_number: string; salary: string }, overrides: Record<string, string>, hours: Record<string, string> = {}) {
-    const items = (await employeeItems(pg, entityId, [employee.id])).get(employee.id) ?? [];
+  /** One employee's line calculated from their pay items (employeeItems), with the run's typed amounts kept. */
+  function calculatedLine(items: EmployeeElement[], employee: { employee_number: string; salary: string }, overrides: Record<string, string>, hours: Record<string, string> = {}) {
     const known = new Set(items.map((i) => i.id));
     const hourly = new Set(items.filter((i) => i.calculation === 'HOURLY').map((i) => i.id));
     const kept = Object.fromEntries(Object.entries(overrides).filter(([id]) => known.has(id)));
@@ -293,13 +292,18 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     };
   }
 
-  async function writeLine(runId: string, employeeId: string, a: { gross: string; deductions: string; contributions: string; net: string }, details: LineDetails) {
+  type RunLine = { employeeId: string; amounts: { gross: string; deductions: string; contributions: string; net: string }; details: LineDetails };
+
+  /** Saves lines, one per employee, in one statement. */
+  async function writeLines(runId: string, lines: RunLine[]) {
+    const all = (value: (l: RunLine) => string) => lines.map(value);
     await pg.query(
       `INSERT INTO payroll_line (run_id, employee_id, gross_pay, employee_deductions, employer_contributions, net_pay, details)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       SELECT $1, t.* FROM unnest($2::uuid[], $3::numeric[], $4::numeric[], $5::numeric[], $6::numeric[], $7::jsonb[]) t
        ON CONFLICT (run_id, employee_id) DO UPDATE SET gross_pay = EXCLUDED.gross_pay, employee_deductions = EXCLUDED.employee_deductions,
          employer_contributions = EXCLUDED.employer_contributions, net_pay = EXCLUDED.net_pay, details = EXCLUDED.details`,
-      [runId, employeeId, a.gross, a.deductions, a.contributions, a.net, JSON.stringify(details)]
+      [runId, all((l) => l.employeeId), all((l) => l.amounts.gross), all((l) => l.amounts.deductions), all((l) => l.amounts.contributions),
+        all((l) => l.amounts.net), all((l) => JSON.stringify(l.details))]
     );
   }
 
@@ -339,7 +343,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     if (body.periodId && body.periodId !== period.id) throw new Refusal(400, refusal('period_not_covering', `periodId is not the period covering ${body.payrollDate}`, { day: body.payrollDate }));
 
     // The lines: typed in, or worked out.
-    const lines: Array<{ employeeId: string; amounts: { gross: string; deductions: string; contributions: string; net: string }; details: LineDetails }> = [];
+    const lines: RunLine[] = [];
     if (body.lines) {
       const employeeIds = body.lines.map((l) => l.employeeId);
       if (new Set(employeeIds).size !== employeeIds.length) throw new Refusal(400, refusal('payroll_employee_twice', 'An employee is on the run more than once'));
@@ -357,14 +361,14 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       const asked = body.employeeIds ? [...new Set(body.employeeIds)] : undefined;
       const employees = await employeesOn(entityId, asked);
       if (asked && employees.length !== asked.length) throw new Refusal(400, refusal('payroll_employee_other', 'An employee on the run is not an employee of this company'));
+      const items = await employeeItems(pg, entityId, employees.map((e) => e.id));
       for (const employee of employees) {
         const problem = employedProblem(employee, body.payrollDate);
         if (problem) {
           if (asked) throw new Refusal(400, problem);
           continue;
         }
-        const line = await calculatedLine(entityId, employee, {});
-        lines.push({ employeeId: employee.id, ...line });
+        lines.push({ employeeId: employee.id, ...calculatedLine(items.get(employee.id) ?? [], employee, {}) });
       }
       if (lines.length === 0) throw new Refusal(400, refusal('payroll_run_no_employees', `No employee is on the payroll on ${body.payrollDate}`, { day: body.payrollDate }));
     }
@@ -384,7 +388,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
        VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7) RETURNING id`,
       [tenantId, entityId, period.id, number, body.payrollDate, body.idempotencyKey, userId]
     )).rows[0] as { id: string };
-    for (const line of lines) await writeLine(run.id, line.employeeId, line.amounts, line.details);
+    await writeLines(run.id, lines);
     await retotal(run.id);
     return readRun(entityId, run.id);
   }
@@ -606,18 +610,18 @@ export async function payrollRoutes(fastify: FastifyInstance) {
             if (h.hours === null) delete hours[h.elementId];
             else hours[h.elementId] = Money.toString(Money.round(h.hours, 2));
           }
-          const line = await calculatedLine(entityId, employee, overrides, hours);
+          const line = calculatedLine((await employeeItems(pg, entityId, [employeeId])).get(employeeId) ?? [], employee, overrides, hours);
           const unknown = Object.keys(overrides).filter((id) => !(id in line.details.overrides));
           if (unknown.length) throw new Refusal(400, refusal('payroll_element_not_on_employee', `A pay item typed is not one employee ${employee.employee_number} is paid with`, { employee: employee.employee_number }));
           if (Object.keys(hours).some((id) => !(id in (line.details.hours ?? {})))) {
             throw new Refusal(400, refusal('payroll_element_not_hourly', `Hours were typed for a pay item employee ${employee.employee_number} is not paid by the hour with`, { employee: employee.employee_number }));
           }
-          await writeLine(runId, employeeId, line.amounts, line.details);
+          await writeLines(runId, [{ employeeId, ...line }]);
         } else {
           if (current && !current.details?.manual) throw new Refusal(409, refusal('payroll_line_calculated', `Employee ${employee.employee_number}'s line is worked out from pay items: type amounts for the items`, { employee: employee.employee_number }));
           const result = payrollLineAmounts({ employeeId, ...body });
           if ('problem' in result) throw new Refusal(400, refusal(result.code, `Employee ${employee.employee_number}: ${result.problem}`, { employee: employee.employee_number }));
-          await writeLine(runId, employeeId, result, { manual: true });
+          await writeLines(runId, [{ employeeId, amounts: result, details: { manual: true } }]);
         }
         await retotal(runId);
       });
@@ -649,12 +653,11 @@ export async function payrollRoutes(fastify: FastifyInstance) {
         await lockRun(entityId, runId, ['DRAFT']);
         const lines = (await pg.query('SELECT employee_id, details FROM payroll_line WHERE run_id = $1', [runId])).rows;
         const employees = new Map((await employeesOn(entityId, lines.map((l) => l.employee_id))).map((e) => [e.id, e]));
-        for (const l of lines) {
-          if (l.details?.manual) continue;
-          const employee = employees.get(l.employee_id)!;
-          const line = await calculatedLine(entityId, employee, l.details?.overrides ?? {}, l.details?.hours ?? {});
-          await writeLine(runId, l.employee_id, line.amounts, line.details);
-        }
+        const items = await employeeItems(pg, entityId, [...employees.keys()]);
+        await writeLines(runId, lines.filter((l) => !l.details?.manual).map((l) => ({
+          employeeId: l.employee_id,
+          ...calculatedLine(items.get(l.employee_id) ?? [], employees.get(l.employee_id)!, l.details?.overrides ?? {}, l.details?.hours ?? {}),
+        })));
         await retotal(runId);
       });
     }
