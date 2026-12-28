@@ -100,7 +100,8 @@ const TaxCodeParamsSchema = z.object({
 
 const TaxCodeQuerySchema = z.object({
   type: z.enum(['VAT', 'WHT', 'INCOME', 'CUSTOM']).optional(),
-  isActive: z.boolean().optional(),
+  // In an address every value is text.
+  isActive: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   effectiveAt: dateSchema.optional(),
   limit: z.coerce.number().min(1).max(100).default(50),
   cursor: z.string().uuid().optional(),

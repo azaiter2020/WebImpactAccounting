@@ -126,6 +126,16 @@ describe.skipIf(!integrationEnabled)('tax codes', () => {
     expect(list.body.taxCodes.map((t: { rate: number }) => t.rate)).toEqual([12]);
   });
 
+  it('lists the active or the retired tax codes, as asked', async () => {
+    const codes = async (isActive: string) => {
+      const res = await call(app, 'GET', `/entities/${A.entityId}/tax-codes?isActive=${isActive}`, { token: clerkA });
+      return [res.status, (res.body.taxCodes ?? []).length > 0];
+    };
+    expect(await codes('true')).toEqual([200, true]);
+    expect(await codes('false')).toEqual([200, false]);
+    expect((await codes('maybe'))[0]).toBe(400);
+  });
+
   it('pages through the list in code order, each version once', async () => {
     for (const code of ['A1', 'B1', 'C1']) expect((await create({ code, rate: 1 })).status).toBe(201);
     const seen: string[] = [];
