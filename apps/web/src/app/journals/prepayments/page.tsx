@@ -9,6 +9,7 @@ import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
+import { useRecordInAddress } from '../../../components/useRecordInAddress';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { ApiError, errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
@@ -52,11 +53,9 @@ export default function PrepaymentsPage() {
     reload().catch((e: unknown) => setError(errorText(e, t, t('amz.loadFailed'))));
   }, [entityId, access, reload, t]);
 
-  useEffect(() => {
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (!entityId || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  useRecordInAddress(Boolean(token && entityId), (id) => {
     getSchedule(token, entityId, id).then(setSelected, () => { /* Then the list shows. */ });
-  }, [entityId, token]);
+  });
 
   const problemText = (p: ScheduleProblem) => errorText(new ApiError(p.error, p.code, p.details ?? {}), t, p.error);
   const statusLabel = (s: ScheduleStatus) => t(`amz.status.${s}` as MessageKey);

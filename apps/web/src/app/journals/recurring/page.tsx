@@ -8,6 +8,7 @@ import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
+import { useRecordInAddress } from '../../../components/useRecordInAddress';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { ApiError, errorText } from '../../../lib/api-error';
 import { can, canOpen } from '../../../lib/access';
@@ -59,11 +60,9 @@ export default function RecurringJournalsPage() {
   }, [entityId, access, reload, t]);
 
   // A template named in the address (from a notification) opens on load.
-  useEffect(() => {
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (!entityId || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  useRecordInAddress(Boolean(token && entityId), (id) => {
     getRecurring(token, entityId, id).then((found) => { setSelected(found); setResumeFrom(found.nextDate ?? ''); }, () => { /* Then the list shows. */ });
-  }, [entityId, token]);
+  });
 
   const errorOf = (e: RecurringError) => errorText(new ApiError(e.error, e.code, e.details ?? {}), t, e.error);
 

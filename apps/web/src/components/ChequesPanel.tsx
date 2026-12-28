@@ -50,8 +50,6 @@ export function ChequesPanel() {
   const load = useCallback(async (which: ChequeKind, start: string, end: string) => {
     if (!entityId) return;
     setError('');
-    setChosen([]);
-    setDeposit(null);
     try {
       setRegister(await getCheques(token, entityId, which, start, end));
     } catch (e) {
@@ -60,6 +58,9 @@ export function ChequesPanel() {
     }
   }, [token, entityId, t]);
 
+  const clearDeposit = () => { setChosen([]); setDeposit(null); };
+  // Another side or company starts over; a renewed access token only reads the list again, keeping a deposit being made.
+  useEffect(clearDeposit, [side, entityId]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (side) void load(side, from, to); }, [side, sidesKey, load]);
 
@@ -74,7 +75,7 @@ export function ChequesPanel() {
 
   function show(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (side && from && to && from <= to) void load(side, from, to);
+    if (side && from && to && from <= to) { clearDeposit(); void load(side, from, to); }
   }
 
   const received = side === 'received';
@@ -97,6 +98,7 @@ export function ChequesPanel() {
       const done = await depositCheques(token ?? '', entityId, picked.map((c) => c.documentId), deposit, depositKey);
       setDepositKey(newKey());
       setDepositTried(false);
+      clearDeposit();
       await load(side, from, to);
       setNotice(t('chq.depositDone', { count: String(done.count), amount: formatAmount(done.amount), currency: done.currency }));
     } catch (e) {

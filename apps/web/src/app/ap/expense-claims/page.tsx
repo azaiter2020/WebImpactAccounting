@@ -10,6 +10,7 @@ import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
+import { useRecordInAddress } from '../../../components/useRecordInAddress';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { useSeries } from '../../../components/useSeries';
 import { errorText } from '../../../lib/api-error';
@@ -71,11 +72,9 @@ export default function ExpenseClaimsPage() {
     reload().catch((e: unknown) => setError(errorText(e, t, t('ec.loadFailed'))));
   }, [entityId, access, reload, t]);
 
-  useEffect(() => {
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (!entityId || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  useRecordInAddress(Boolean(token && entityId), (id) => {
     getClaim(token, entityId, id).then(setSelected, () => { /* Then the list shows. */ });
-  }, [entityId, token]);
+  });
 
   const statusLabel = (s: ClaimStatus) => t(`ec.status.${s}` as MessageKey);
 

@@ -10,6 +10,7 @@ import { RecordHistory } from './RecordHistory';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
+import { useRecordInAddress } from './useRecordInAddress';
 import { Sidebar } from './Sidebar';
 import { can } from '../lib/access';
 import { useSeries } from './useSeries';
@@ -68,11 +69,13 @@ export function RequisitionsScreen() {
     listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
     listCurrencies(token).then(keep(setCurrencies), () => {});
     listRequisitions(token, entityId).then(keep(setList), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheRequisitions'))); });
-    // A requisition named in the address (from the approvals inbox) opens on load.
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (id && /^[0-9a-f-]{36}$/i.test(id)) getRequisition(token, entityId, id).then(keep(setSelected), () => { /* Then the list shows. */ });
     return () => { current = false; };
   }, [token, entityId, tr]);
+
+  // A requisition named in the address (from the approvals inbox) opens on load.
+  useRecordInAddress(Boolean(token && entityId), (id) => {
+    getRequisition(token, entityId, id).then(setSelected, () => { /* Then the list shows. */ });
+  });
 
   async function open(id: string) {
     setError('');

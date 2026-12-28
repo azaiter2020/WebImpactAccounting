@@ -9,6 +9,7 @@ import { PageHeader } from './PageHeader';
 import { RateField } from './RateField';
 import { Sidebar } from './Sidebar';
 import { useSession } from './SessionProvider';
+import { useRecordInAddress } from './useRecordInAddress';
 import { SessionNotice } from './SessionNotice';
 import { errorText } from '../lib/api-error';
 import { can, canOpen } from '../lib/access';
@@ -67,11 +68,9 @@ export function PaymentRunsScreen() {
   }, [entityId, access, token, reload, t]);
 
   // A run named in the address (from a payment or a link) opens on load.
-  useEffect(() => {
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (!entityId || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  useRecordInAddress(Boolean(token && entityId), (id) => {
     getPaymentRun(token, entityId, id).then(setSelected, () => { /* Then the list shows. */ });
-  }, [entityId, token]);
+  });
 
   async function open(id: string) {
     setError('');

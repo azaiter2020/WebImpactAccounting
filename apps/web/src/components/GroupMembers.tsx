@@ -37,6 +37,10 @@ export function GroupMembers({ token, group, entities, canManage, onClose }: {
     setAdding(null);
     setEditing(null);
     setMessage(null);
+  }, [group.id]);
+
+  // Read again with a renewed access token, keeping a member being entered.
+  useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, group.id]);

@@ -8,6 +8,7 @@ import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 import { useSession } from './SessionProvider';
+import { useRecordInAddress } from './useRecordInAddress';
 import { SessionNotice } from './SessionNotice';
 import { ApiError, errorText } from '../lib/api-error';
 import { can, canOpen } from '../lib/access';
@@ -88,11 +89,9 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
   }, [entityId, access, reload, t]);
 
   // A template named in the address (from a notification or an invoice) opens on load.
-  useEffect(() => {
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (!entityId || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  useRecordInAddress(Boolean(token && entityId), (id) => {
     getRecurringInvoice(token, entityId, kind, id).then((found) => { setSelected(found); setResumeFrom(found.nextDate ?? ''); }, () => { /* Then the list shows. */ });
-  }, [entityId, token, kind]);
+  });
 
   const errorOf = (e: RecurringError) => errorText(new ApiError(e.error, e.code, e.details ?? {}), t, e.error);
 

@@ -132,7 +132,9 @@ export default function BankReconciliationPage() {
   }, [token, entityId, accountId]);
 
   // A new account starts with no list, so a statement is never begun from another account's balance.
-  useEffect(() => { shownAccount.current = accountId; setStatements(null); setSelected(null); setForm(null); void loadStatements(); }, [loadStatements, accountId]);
+  // Only a new account: the access token is renewed while a statement is being typed in, which must not lose it.
+  useEffect(() => { shownAccount.current = accountId; setStatements(null); setSelected(null); setForm(null); }, [entityId, accountId]);
+  useEffect(() => { void loadStatements(); }, [loadStatements]);
 
   // The lines earlier statements already hold over the days being entered, to flag repeats.
   const [known, setKnown] = useState<KnownLine[]>([]);

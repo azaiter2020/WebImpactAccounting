@@ -8,6 +8,7 @@ import { OrderBookPanel } from './OrderBookPanel';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
 import { useSeries } from './useSeries';
+import { useRecordInAddress } from './useRecordInAddress';
 import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
 import { useLocale } from './LocaleProvider';
@@ -72,11 +73,13 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
     listCurrencies(token).then(keep(setCurrencies), () => {});
     listOrders(token, entityId, kind).then(keep(setOrders), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOrders'))); });
-    // An order named in the address (from its printout or a requisition) opens on load.
-    const id = new URL(globalThis.location.href).searchParams.get('id');
-    if (id && /^[0-9a-f-]{36}$/i.test(id)) getOrder(token, entityId, kind, id).then(keep(setSelected), () => { /* Then the list shows. */ });
     return () => { current = false; };
   }, [token, entityId, kind, tr]);
+
+  // An order named in the address (from its printout or a requisition) opens on load.
+  useRecordInAddress(Boolean(token && entityId), (id) => {
+    getOrder(token, entityId, kind, id).then(setSelected, () => { /* Then the list shows. */ });
+  });
 
   async function open(id: string) {
     setDateEdit(null);

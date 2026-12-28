@@ -2,7 +2,7 @@
 
 import { CircleDollarSign, Download, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { amountString, formatAmount, isZeroAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
@@ -74,8 +74,11 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
     return () => { current = false; };
   }, [token, entityId, selected, view, t]);
 
+  // Once: a renewed access token must not bring it back over what is open by then.
+  const opened = useRef<string | null>(null);
   useEffect(() => {
-    if (!openId) return;
+    if (!openId || !token || opened.current === openId) return;
+    opened.current = openId;
     getBudget(token, entityId, openId).then(setSelected, () => { /* Then the list shows. */ });
   }, [token, entityId, openId]);
 
