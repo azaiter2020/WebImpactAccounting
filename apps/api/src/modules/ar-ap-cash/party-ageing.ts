@@ -11,6 +11,7 @@ import {
   type AgeBand, type AgeBasis, type Ageing,
 } from './party-statement.js';
 import { AgeingInvoicesOut, AgeingOut, PartyRefused } from './party-schemas.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * Receivables (customers) or payables (suppliers) by age on a date: one row per
@@ -81,7 +82,7 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 type Settings = { asOf: string; basis: AgeBasis; bands: AgeBand[] };
 
 function settings(query: z.infer<typeof Query>): Settings | null {
-  const asOf = query.asOf ?? new Date().toISOString().slice(0, 10);
+  const asOf = query.asOf ?? businessToday();
   if (Number.isNaN(Date.parse(asOf))) return null;
   return { asOf, basis: query.basis, bands: ageBands(query.bands ?? DEFAULT_AGE_EDGES, query.basis) };
 }

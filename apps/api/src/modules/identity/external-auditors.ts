@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { engagementEndDate, engagementEndProblem, engagementExpiresAt } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { refusal, RefusalSchema, type Refusal as RefusalBody } from '../../utils/refusal.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * External auditor assignments. The external_auditor system role (migration
@@ -112,7 +113,7 @@ export async function externalAuditorRoutes(app: FastifyInstance) {
     const { endDate } = request.body;
 
     if (userId === actorId) return reply.code(403).send(refusal('auditor_self', 'You cannot make yourself the external auditor'));
-    const problem = engagementEndProblem(endDate, new Date().toISOString().slice(0, 10));
+    const problem = engagementEndProblem(endDate, businessToday());
     if (problem) return reply.code(400).send(endDateRefusal(problem));
 
     const outcome = await fastify.pg.transaction(async (client: PoolClient) => {

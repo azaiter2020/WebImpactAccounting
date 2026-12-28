@@ -12,6 +12,7 @@ import { html } from '../../services/html-template.js';
 import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from '../ar-ap-cash/reminder-email.js';
 import { bdi, filled, labelled, pdfFileName, pdfPage, sellerBlock, taxIdLabel, type PdfLanguage, type PdfSeller } from '../ar-ap-cash/document-pdf.js';
+import { BUSINESS_TODAY_SQL } from '../../utils/business-day.js';
 
 /** purchase: a purchase order to a supplier; sales: an order confirmation to a customer; quotation: an offer to a customer. */
 export type TradeKind = 'purchase' | 'sales' | 'quotation';
@@ -98,7 +99,7 @@ export async function loadTradePdfData(pg: Queryable, kind: TradeKind, entityId:
   const row = (await pg.query(
     `SELECT d.${t.number} AS number, d.${t.date}::text AS date, d.currency, d.status,
             d.subtotal::text AS subtotal, d.tax_amount::text AS tax_amount, d.total_amount::text AS total_amount,
-            ${quotation ? `d.valid_until::text AS valid_until, d.note, (d.status IN ('DRAFT', 'SENT') AND d.valid_until < CURRENT_DATE) AS expired`
+            ${quotation ? `d.valid_until::text AS valid_until, d.note, (d.status IN ('DRAFT', 'SENT') AND d.valid_until < ${BUSINESS_TODAY_SQL}) AS expired`
               : 'NULL AS valid_until, NULL AS note, false AS expired'},
             COALESCE(NULLIF(e.legal_name, ''), e.name) AS seller_name, e.tax_id AS seller_tax_id, e.registration_number,
             p.name, p.name_ar, p.tax_id, p.email, p.phone

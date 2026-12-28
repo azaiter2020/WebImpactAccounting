@@ -50,6 +50,7 @@ import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut, SettlementSavedOut 
 import { CashAccountRowOut, CashRefused } from './cash-schemas.js';
 import { ArApReconciliationOut } from './ledger-schemas.js';
 import { refusal } from '../../utils/refusal.js';
+import { businessToday } from '../../utils/business-day.js';
 
 const dateSchema = isoDate;
 const amountSchema = decimal('positive');
@@ -583,7 +584,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     { schema: { querystring: arApReconciliationQuery, response: { 200: ArApReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
     async (request) => {
       const { asOfDate } = parseRequest(arApReconciliationQuery, request.query ?? {});
-      return reconcileReceivablesAndPayables(fastify.pg, paramsOf(request).entityId, asOfDate ?? new Date().toISOString().slice(0, 10));
+      return reconcileReceivablesAndPayables(fastify.pg, paramsOf(request).entityId, asOfDate ?? businessToday());
     }
   );
 }

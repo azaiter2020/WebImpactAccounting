@@ -8,6 +8,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { GrniReconciliationOut, ReturnableReceiptsOut, ReturnsToCreditOut, UnmatchedReceiptsOut } from './ledger-schemas.js';
 import { Refusal, type PostingLine } from './document-posting.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * Supplier invoices matched to goods receipts (migration 20261214180000).
@@ -439,7 +440,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
     { schema: { querystring: grniReconciliationQuery, response: { 200: GrniReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
       const query = parseRequest(grniReconciliationQuery, request.query ?? {}, 'query');
-      return reconcileGrni(pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
+      return reconcileGrni(pg, request.params.entityId, query.asOfDate ?? businessToday());
     }
   );
 }

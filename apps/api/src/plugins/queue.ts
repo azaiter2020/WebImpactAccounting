@@ -15,6 +15,7 @@ import { runDueRecurringJournals } from '../modules/accounting/recurring-journal
 import { runDueAutoReversals } from '../modules/accounting/auto-reversal.js';
 import { runDueAmortization } from '../modules/accounting/amortization.js';
 import { runDueRecurringInvoices } from '../modules/ar-ap-cash/recurring-invoices.js';
+import { businessToday } from '../utils/business-day.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -69,7 +70,7 @@ async function queuePlugin(fastify: FastifyInstance) {
 
   // Nightly: depreciates every period that has ended and has no run yet.
   boss.work('depreciation_run', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runScheduledDepreciation(fastify, { today });
     fastify.log.info({ today, runs: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled depreciation done');
   }));
@@ -77,7 +78,7 @@ async function queuePlugin(fastify: FastifyInstance) {
   // Nightly: drafts the FX revaluation of each entity's oldest ended, still open period
   // (entities with a recorded policy only); the journal then goes through approval.
   boss.work('fx_revaluation', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runScheduledFxRevaluation(fastify, { today, actorId: SYSTEM_ACTOR_ID });
     fastify.log.info({ today, drafted: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled FX revaluation done');
   }));
@@ -90,7 +91,7 @@ async function queuePlugin(fastify: FastifyInstance) {
       fastify.log.debug('No exchange-rate feed provider is set up: nothing to load');
       return;
     }
-    const rateDate = data?.rateDate ?? new Date().toISOString().slice(0, 10);
+    const rateDate = data?.rateDate ?? businessToday();
     const run = await runRateFeed(fastify.pg.system, provider, { rateDate, requestedBy: null });
     const log = run.status === 'SUCCEEDED' ? fastify.log.info.bind(fastify.log) : fastify.log.error.bind(fastify.log);
     log({ provider: run.provider, rateDate, status: run.status, created: run.rates_created, error: run.error }, 'Exchange-rate feed done');
@@ -98,7 +99,7 @@ async function queuePlugin(fastify: FastifyInstance) {
 
   // Weekdays: reminds whoever can close periods about ended periods still open.
   boss.work('period_close_reminder', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runPeriodCloseReminders(fastify, { today });
     fastify.log.info({ today, reminded: results.filter((r) => r.outcome === 'reminded').length, results }, 'Period close reminders done');
     if (results.some((r) => r.emailed)) await boss.send('email_delivery', {});
@@ -125,28 +126,28 @@ async function queuePlugin(fastify: FastifyInstance) {
 
   // Each morning: makes the draft journals recurring journals are due to make (recurring-journals.ts).
   boss.work('recurring_journals', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runDueRecurringJournals(fastify, { today });
     if (results.length > 0) fastify.log.info({ today, results }, 'Recurring journals done');
   }));
 
   // Each morning: posts the reversals of accruals whose reversal day has come (auto-reversal.ts).
   boss.work('journal_auto_reversals', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runDueAutoReversals(fastify, { today });
     if (results.length > 0) fastify.log.info({ today, results }, 'Automatic journal reversals done');
   }));
 
   // Each morning: posts the months of prepayment and deferred income schedules that have come (amortization.ts).
   boss.work('amortization', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runDueAmortization(fastify, { today });
     if (results.length > 0) fastify.log.info({ today, results }, 'Amortization done');
   }));
 
   // Each morning: makes the draft customer invoices recurring invoices are due to make (recurring-invoices.ts).
   boss.work('recurring_invoices', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runDueRecurringInvoices(fastify, { today });
     if (results.length > 0) fastify.log.info({ today, results }, 'Recurring invoices done');
   }));

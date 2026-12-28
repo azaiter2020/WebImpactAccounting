@@ -27,6 +27,7 @@ import { projectTimeRoutes } from './project-time.js';
 import { projectProfitRoutes } from './project-profit.js';
 import { AssetCreatedOut, AssetDetailOut, AssetListOut, AssetReconciliationOut, AssetRefused, DepreciationRunListOut, DepreciationRunOut, CategoryListOut, CategoryOut, UsageListOut, UsageOut } from './asset-schemas.js';
 import { taxRoutes } from './tax.js';
+import { BUSINESS_TODAY_SQL, businessToday } from '../../utils/business-day.js';
 
 const dateSchema = isoDate;
 
@@ -292,7 +293,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
     { schema: { querystring: assetReconciliationQuery, response: { 200: AssetReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('assets.asset.read')] },
     async (request) => {
       const query = parseRequest(assetReconciliationQuery, request.query ?? {}, 'query');
-      return reconcileAssets(fastify.pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
+      return reconcileAssets(fastify.pg, request.params.entityId, query.asOfDate ?? businessToday());
     }
   );
 
@@ -305,7 +306,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
                 f.accumulated_depreciation, f.accumulated_impairment, f.residual_value, f.current_book_value, f.status,
                 f.disposal_date::text AS disposal_date, f.disposal_proceeds, f.disposal_gain_loss,
                 (SELECT row_to_json(x) FROM (SELECT ${PLACEMENT_COLUMNS} FROM fixed_asset_placement p ${PLACEMENT_JOINS}
-                  WHERE p.asset_id = f.id AND p.effective_date <= CURRENT_DATE ORDER BY p.effective_date DESC LIMIT 1) x) AS placement
+                  WHERE p.asset_id = f.id AND p.effective_date <= ${BUSINESS_TODAY_SQL} ORDER BY p.effective_date DESC LIMIT 1) x) AS placement
          FROM fixed_asset f WHERE f.legal_entity_id = $1 ORDER BY f.asset_number`,
         [request.params.entityId]
       );

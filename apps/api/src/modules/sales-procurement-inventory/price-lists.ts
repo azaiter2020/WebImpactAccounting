@@ -8,6 +8,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { OrderRefused, PriceListCustomerOut, PriceListDetailOut, PriceListOut, PriceListsOut, PriceLookupOut, PricesSavedOut } from './order-schemas.js';
 import { referenceProblem } from './orders.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * Sales price lists: each item's price in one currency, from a date on. The
@@ -113,7 +114,7 @@ export async function priceListRoutes(fastify: FastifyInstance) {
     const { date } = parseRequest(DateQuery, request.query ?? {}, 'query');
     const list = await listOf(entityId, listId);
     if (!list) return reply.code(404).send(notFound);
-    const day = date ?? new Date().toISOString().slice(0, 10);
+    const day = date ?? businessToday();
     const prices = (await fastify.pg.query(
       `SELECT p.id, p.item_id, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar, u.code AS uom, p.valid_from::text AS valid_from, p.unit_price::text AS unit_price,
               p.valid_from = (SELECT max(q.valid_from) FROM price_list_price q WHERE q.price_list_id = p.price_list_id AND q.item_id = p.item_id AND q.valid_from <= $2::date)

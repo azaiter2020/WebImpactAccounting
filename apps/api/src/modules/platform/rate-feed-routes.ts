@@ -8,6 +8,7 @@ import { orEmptyBody, isoDate } from '../../utils/request-validation.js';
 import {
   FEED_RATE_TYPES, FEED_RUN_COLUMNS, NEVER_FROM_FEED, configuredRateProvider, registeredRateProviders, runRateFeed,
 } from './rate-feed.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /** When the scheduled feed runs (plugins/queue.ts): weekdays, 18:00 UTC, for that day's rates. */
 export const RATE_FEED_SCHEDULE = '0 18 * * 1-5';
@@ -73,7 +74,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
         : refusal('rate_feed_not_set_up', 'No exchange-rate source is set up: the feed has nothing to ask (EXCHANGE_RATE_FEED_PROVIDER)'));
     }
     const run = await runRateFeed(fastify.pg.system, configured, {
-      rateDate: body.rateDate ?? new Date().toISOString().slice(0, 10), requestedBy: request.user.userId,
+      rateDate: body.rateDate ?? businessToday(), requestedBy: request.user.userId,
     });
     reply.code(201).send(run);
   });

@@ -22,6 +22,7 @@ import { foreignRecordProblem } from '../../services/company-records.js';
 import { SYSTEM_ACTOR_ID } from '../assets-tax-payroll-projects/depreciation.js';
 import type { Pg } from './journal-drafts.js';
 import { isoDate } from '../../utils/request-validation.js';
+import { businessToday } from '../../utils/business-day.js';
 
 type Client = Pick<Pg, 'query'>;
 
@@ -405,7 +406,7 @@ export async function amortizationRoutes(app: FastifyInstance) {
       [id, request.body.expectedVersion, userId]
     );
     if (saved.rows.length === 0) return reply.code(409).send(changed);
-    await postDueMonths(pg(), id, new Date().toISOString().slice(0, 10)).catch((err: unknown) => {
+    await postDueMonths(pg(), id, businessToday()).catch((err: unknown) => {
       request.log.error({ err, scheduleId: id }, 'Posting the months due on approval failed; the nightly job tries again');
     });
     return detail(await readOne(entityId, id));

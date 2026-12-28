@@ -9,6 +9,7 @@ import { isoDate } from '../../utils/request-validation.js';
 import {
   FREQUENCIES, firstOccurrence, makeNextJournal, normalise, upcoming, withdrawPaused, type RecurringRow,
 } from './recurring-journals.js';
+import { businessToday } from '../../utils/business-day.js';
 
 const READ = 'accounting.journal.read';
 const MANAGE = 'accounting.recurring.manage';
@@ -270,7 +271,7 @@ export async function recurringJournalRoutes(app: FastifyInstance) {
       return reply.code(400).send(refusal('recurring_no_dates', `No date on the schedule falls between ${next} and ${t.end_date}`, { from: next, to: t.end_date }));
     }
     // A date already due is made at the next run: its period must be open now.
-    const problem = await templateProblem(pg(), entityId, t.template, next, next <= new Date().toISOString().slice(0, 10));
+    const problem = await templateProblem(pg(), entityId, t.template, next, next <= businessToday());
     if (problem) return reply.code(400).send(problem);
     const changed = await pg().query(
       `UPDATE recurring_journal SET status = 'ACTIVE', next_date = $4, last_error = NULL, owner_id = $5, updated_at = now(), version = version + 1

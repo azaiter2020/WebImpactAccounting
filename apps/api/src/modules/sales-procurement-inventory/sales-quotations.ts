@@ -14,6 +14,7 @@ import { AcceptedOut, EmailStateOut, OrderRefused, QuotationDetailOut, Quotation
 import { quotationEmail } from './quotation-email.js';
 import { attachment, makePdf } from '../ar-ap-cash/pdf-reply.js';
 import { tradePdf } from './order-pdf.js';
+import { BUSINESS_TODAY_SQL } from '../../utils/business-day.js';
 
 /**
  * Sales quotations: an offer to a customer of items at prices, valid until a
@@ -59,7 +60,7 @@ const SELECT = `SELECT q.id, q.quotation_number, q.quotation_date::text AS quota
                        q.subtotal::text AS subtotal, q.tax_amount::text AS tax_amount, q.total_amount::text AS total_amount, q.note, q.status,
                        q.customer_id AS party_id, c.name AS party_name, c.code AS party_code, q.sales_order_id, so.order_number AS sales_order_number,
                        q.sent_at, q.decided_at, q.created_at,
-                       (q.status IN ('DRAFT', 'SENT') AND q.valid_until < CURRENT_DATE) AS expired
+                       (q.status IN ('DRAFT', 'SENT') AND q.valid_until < ${BUSINESS_TODAY_SQL}) AS expired
                   FROM sales_quotation q
                   JOIN customer c ON c.id = q.customer_id
                   LEFT JOIN sales_order so ON so.id = q.sales_order_id`;

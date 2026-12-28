@@ -16,6 +16,7 @@ import {
   BomListOut, BomOut, ManufacturingAccountsOut, ProductionOrderListOut, ProductionOrderOut, ProductionRefused, WipOut,
 } from './production-schemas.js';
 import { finishedCost, requiredQuantity, returnedValue } from './production.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * Manufacturing (migration 20261220170000): bills of materials, production
@@ -638,7 +639,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { schema: { querystring: wipQuery, response: { 200: WipOut } }, preHandler: read }, async (request: EntityRequest) => {
     const { entityId } = request.params;
     const query = parseRequest(wipQuery, request.query ?? {}, 'query');
-    const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);
+    const asOf = query.asOfDate ?? businessToday();
     return reconcileWip(pg, entityId, asOf);
   });
 }

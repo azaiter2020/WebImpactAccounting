@@ -21,6 +21,7 @@ import { payrollSummaryRoutes } from './payroll-summary.js';
 import {
   AccountsOut, EmployeeListOut, EmployeeOut, PayslipOut, ReconciliationOut, RemittanceOut, RemittancesOut, RunDetailOut, RunListOut, RunOut, remittanceRow, runRow,
 } from './payroll-schemas.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -956,7 +957,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     { schema: { querystring: payrollReconciliationQuery, response: { 200: ReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.read')] },
     async (request: EntityRequest) => {
       const query = parseRequest(payrollReconciliationQuery, request.query ?? {}, 'query');
-      return reconcilePayroll(pg, request.params.entityId, query.asOfDate ?? new Date().toISOString().slice(0, 10));
+      return reconcilePayroll(pg, request.params.entityId, query.asOfDate ?? businessToday());
     }
   );
 }

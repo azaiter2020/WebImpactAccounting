@@ -13,6 +13,7 @@ import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
 import { InventoryRefused, ItemAccountsOut, MovementListOut, MovementOut, MovementSavedOut } from './inventory-schemas.js';
 import { InventoryAccountsOut, InventoryReconciliationOut, InventoryStockOut } from './inventory-schemas.js';
 import { personNameSql } from '../../utils/person-name.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * Stock movements at moving weighted average cost, the accounts they post to,
@@ -564,7 +565,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
     { schema: { querystring: inventoryReconciliationQuery, response: { 200: InventoryReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
     async (request: EntityRequest) => {
       const query = parseRequest(inventoryReconciliationQuery, request.query ?? {}, 'query');
-      const asOf = query.asOfDate ?? new Date().toISOString().slice(0, 10);
+      const asOf = query.asOfDate ?? businessToday();
       return reconcileInventory(fastify.pg, request.params.entityId, asOf);
     }
   );

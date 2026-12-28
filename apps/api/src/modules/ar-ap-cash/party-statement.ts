@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { PartyRefused, StatementOut } from './party-schemas.js';
 import { appliedBySql } from './applications.js';
+import { businessToday } from '../../utils/business-day.js';
 
 /**
  * A customer's or supplier's statement for a date range, in one currency:
@@ -130,7 +131,7 @@ const refused = (status: number, body: ReturnType<typeof refusal>) => ({ refused
 /** A customer's or supplier's statement for the bounds (default: this month to today, in the party's currency), or why not. */
 export async function readStatement(pg: Query, side: Side, entityId: string, partyId: string, bounds: StatementBounds) {
   const s = SHAPE[side];
-  const to = bounds.to ?? new Date().toISOString().slice(0, 10);
+  const to = bounds.to ?? businessToday();
   const from = bounds.from ?? monthStart(to);
   if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return refused(400, refusal('date_invalid', 'Give real dates'));
   if (from > to) return refused(400, refusal('statement_dates_order', 'The statement must start on or before its last day', { from, to }));

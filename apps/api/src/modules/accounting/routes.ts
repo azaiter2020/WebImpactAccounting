@@ -34,6 +34,7 @@ import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { CreateJournalSchema, JournalDraftSchema, checkJournalDraft as checkDraft, createManualJournal, insertJournalLines, type JournalDraft } from './journal-drafts.js';
 import { isoDate } from '../../utils/request-validation.js';
 import { netPayAccountsSql, seesPay } from '../assets-tax-payroll-projects/pay-privacy.js';
+import { businessToday } from '../../utils/business-day.js';
 
 
 const dateSchema = isoDate;
@@ -1307,8 +1308,8 @@ export async function accountingRoutes(app: FastifyInstance) {
 
     const posted = postedResult.rows[0];
     // An accrual whose reversal day has already come is reversed now; otherwise the nightly job does it.
-    if (journal.reverse_on && String(journal.reverse_on) <= new Date().toISOString().slice(0, 10)) {
-      await autoReverse(fastify.pg as never, id, new Date().toISOString().slice(0, 10)).catch((err: unknown) => {
+    if (journal.reverse_on && String(journal.reverse_on) <= businessToday()) {
+      await autoReverse(fastify.pg as never, id, businessToday()).catch((err: unknown) => {
         request.log.error({ err, journalId: id }, 'Automatic reversal on posting failed; the nightly job tries again');
       });
     }

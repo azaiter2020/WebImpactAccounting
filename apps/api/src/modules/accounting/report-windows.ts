@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { refusal, type Refusal } from '../../utils/refusal.js';
+import { businessToday } from '../../utils/business-day.js';
 // The dates a report covers, from its query options.
 
 /**
@@ -13,7 +14,7 @@ export async function resolveReportWindow(
   periodId: string | undefined,
   accountingDate: string | undefined
 ): Promise<{ fromDate: string; toDate: string; yearStart: string } | Refusal> {
-  const asOf = accountingDate ?? new Date().toISOString().slice(0, 10);
+  const asOf = accountingDate ?? businessToday();
   const periodResult = periodId
     ? await fastify.pg.query(
       `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date, fc.start_date::text AS year_start FROM period p
@@ -71,7 +72,7 @@ export async function resolveAsOf(
   periodId: string | undefined,
   accountingDate: string | undefined
 ): Promise<{ asOf: string } | Refusal> {
-  if (accountingDate || !periodId) return { asOf: accountingDate ?? new Date().toISOString().slice(0, 10) };
+  if (accountingDate || !periodId) return { asOf: accountingDate ?? businessToday() };
   const period = await fastify.pg.query(
     `SELECT p.end_date::text AS end_date FROM period p
      JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
