@@ -38,7 +38,7 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
   };
   const path = (rest = '') => `/entities/${T.entityId}/recurring-invoices${rest}`;
   const template = (over: object = {}) => ({
-    currency: 'USD', arAccountId: accounts['1100'],
+    currency: 'USD', arAccountId: accounts['1100'], taxAccountId: accounts['2100'],
     lines: [{ description: 'Support', quantity: 2, unitPrice: 150, taxAmount: 33, accountId: accounts['4000'] }],
     ...over,
   });

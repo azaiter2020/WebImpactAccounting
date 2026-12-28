@@ -166,7 +166,7 @@ describe.skipIf(!integrationEnabled)('cash forecast', () => {
     };
     const rent = await template('ar', {
       frequency: 'MONTHLY', dayOfMonth: 5, dueDays: 10,
-      template: { currency: 'EUR', arAccountId: acc.receivable, lines: [{ quantity: 2, unitPrice: 100, taxAmount: 11, accountId: acc.revenue }] },
+      template: { currency: 'EUR', arAccountId: acc.receivable, taxAccountId: acc.payable, lines: [{ quantity: 2, unitPrice: 100, taxAmount: 11, accountId: acc.revenue }] },
     });
     await template('ap', {
       frequency: 'QUARTERLY', dayOfMonth: 15, dueDays: 0,

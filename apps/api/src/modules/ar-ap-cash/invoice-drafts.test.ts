@@ -70,7 +70,7 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     const res = await call(app, 'PUT', path(`ar-invoices/${id}`), {
       token: alice,
       body: arBody({
-        customerId: otherCustomerId, invoiceNumber: 'INV-EDITED', currency: 'eur', exchangeRate: 1.1,
+        customerId: otherCustomerId, invoiceNumber: 'INV-EDITED', currency: 'eur', exchangeRate: 1.1, taxAccountId: accounts['2100'],
         lines: [
           { description: 'Design', quantity: 2, unitPrice: 150, taxAmount: 33, accountId: accounts['4100'] },
           { unitPrice: 0.5, accountId: accounts['4000'] },
@@ -92,6 +92,19 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
       [1, 'Design', '333.0000', accounts['4100']],
       [2, null, '0.5000', accounts['4000']],
     ]);
+  });
+
+  it('takes tax only with the account it goes to, on saving and on posting', async () => {
+    const taxed = { lines: [{ unitPrice: 100, taxAmount: 11, accountId: accounts['4000'] }] };
+    const refused = await call(app, 'POST', path('ar-invoices'), { token: alice, body: { ...arBody(taxed), idempotencyKey: randomUUID() } });
+    expect([refused.status, refused.body.code]).toEqual([400, 'invoice_tax_account_missing']);
+    const id = await createAr({ ...taxed, taxAccountId: accounts['2100'] });
+    const edited = await call(app, 'PUT', path(`ar-invoices/${id}`), { token: alice, body: arBody(taxed) });
+    expect([edited.status, edited.body.code]).toEqual([400, 'invoice_tax_account_missing']);
+    // A draft from before this was asked for.
+    await data.owner.query('UPDATE ar_invoice SET tax_account_id = NULL WHERE id = $1', [id]);
+    const posted = await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: bob, body: {} });
+    expect([posted.status, posted.body.code]).toEqual([400, 'invoice_tax_account_missing']);
   });
 
   it('refuses edits that create would refuse', async () => {

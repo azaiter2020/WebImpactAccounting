@@ -101,6 +101,10 @@ export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: Mo
   return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
 }
 
+/** Tax without an account to post it to; it would otherwise count as income or expense. */
+export const taxAccountMissing = (taxAmount: MoneyInput, taxAccountId: string | null | undefined) =>
+  Money.isPositive(taxAmount) && !taxAccountId ? refusal('invoice_tax_account_missing', 'Choose the tax account for the tax amounts') : null;
+
 /**
  * Throws Refusal when the draft can't be saved: a currency the company does not use, a customer or
  * supplier missing (404) or inactive, an account or tax code not the company's or a tax code not
@@ -150,6 +154,8 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   const lines = body.lines;
   const discount = discountProblem(kind, lines);
   if (discount) throw new Refusal(400, discount as unknown as Record<string, unknown>);
+  const taxAccount = taxAccountMissing(invoiceTotals(lines).taxAmount, body.taxAccountId);
+  if (taxAccount) throw new Refusal(400, taxAccount as unknown as Record<string, unknown>);
   const linked = kind === 'ar'
     ? (lines.some((l) => l.goodsReceiptId) ? refusal('goods_receipt_supplier_only', 'Only a supplier invoice line can name a goods receipt') : null)
     : lines.some((l) => l.salesOrderLineId)

@@ -41,7 +41,7 @@ import { recordSettlement, settlementCashAccount, settlementParty } from './sett
 import { goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
 import {
   ApInvoiceSchema, ArInvoiceSchema, EditApInvoiceSchema, EditArInvoiceSchema, RateFields, checkInvoiceDraft, createInvoiceDraft, duplicateReferenceRefusal, insertInvoiceLines,
-  invoiceTotals, receiptIds, type InvoiceDraft,
+  invoiceTotals, receiptIds, taxAccountMissing, type InvoiceDraft,
 } from './invoice-drafts.js';
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { foreignRecordProblem } from '../../services/company-records.js';
@@ -381,6 +381,10 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
       return reply.code(403).send(refusal('sod_edited_invoice', 'Segregation of duties: you cannot approve an invoice you edited'));
     }
 
+    // A draft saved before this was asked for on saving.
+    const taxAccount = taxAccountMissing(invoice.tax_amount, invoice.tax_account_id);
+    if (taxAccount) return reply.code(400).send(taxAccount);
+
     return refusing(reply, async () => {
       // The rate stated on the invoice, or given now by the approver; both must agree.
       const stated = invoice.rate_text !== null;
@@ -404,8 +408,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
       const amounts: Array<{ accountId: string; txn: string; projectId?: string }> = (lines as Array<{ account_id: string; line_total: string; tax_amount: string; project_id: string | null }>).map((l) => ({
         accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)), ...(l.project_id ? { projectId: l.project_id } : {}),
       }));
-      if (Money.isPositive(invoice.tax_amount) && (invoice.tax_account_id || lines.length > 0)) {
-        amounts.push({ accountId: invoice.tax_account_id || lines[0].account_id, txn: Money.toString(invoice.tax_amount) });
+      if (Money.isPositive(invoice.tax_amount)) {
+        amounts.push({ accountId: invoice.tax_account_id, txn: Money.toString(invoice.tax_amount) });
       }
       const valued = invoiceFunctional(amounts, docRate);
       const party = kind === 'ar' ? { customerId: invoice.customer_id } : { supplierId: invoice.supplier_id };
