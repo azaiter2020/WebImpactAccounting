@@ -209,6 +209,8 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
   });
 
   it('shows what each employee owes and is owed, from the ledger, with a statement', async () => {
+    // A journal and its reversal cancel out for Karim, here and in his clearance below.
+    await data.reversedPair(T, '2026-12-20', [[acc.advances!, 70, 0, karim], [acc.bank!, 0, 70]]);
     // Rana's advances are all used or handed back and her claims paid; Karim's claim is approved and unpaid.
     const now = (await call(app, 'GET', path('employee-balances'), { token: alice })).body;
     expect(now.employees).toEqual([expect.objectContaining({ name: 'Karim Haddad', owes: '0.0000', owed: '10.0000', net: '-10.0000' })]);

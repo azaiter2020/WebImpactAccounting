@@ -44,7 +44,7 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
        JOIN journal_header j ON j.id = l.journal_id
        JOIN account a ON a.id = l.account_id
        JOIN payroll_employee e ON e.id = l.employee_id
-       WHERE j.legal_entity_id = $1 AND j.status = 'POSTED' AND ($2::date IS NULL OR j.accounting_date <= $2::date)
+       WHERE j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND ($2::date IS NULL OR j.accounting_date <= $2::date)
        GROUP BY e.id
        HAVING SUM(l.debit_func - l.credit_func) <> 0
            OR COALESCE(SUM(l.debit_func - l.credit_func) FILTER (WHERE a.account_type = 'ASSET'), 0) <> 0
@@ -68,7 +68,8 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
       'SELECT id, employee_number, first_name, last_name, name_ar FROM payroll_employee WHERE id = $1 AND legal_entity_id = $2', [employeeId, entityId]
     )).rows[0];
     if (!employee) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
-    const posted = `j.legal_entity_id = $1 AND j.status = 'POSTED' AND l.employee_id = $2`;
+    // Reversed journals too: the reversal counts, so what it reverses must.
+    const posted = `j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND l.employee_id = $2`;
     const forward = (await fastify.pg.query(
       `SELECT COALESCE(SUM(l.debit_func - l.credit_func), 0)::numeric(19,4)::text AS b FROM journal_line l JOIN journal_header j ON j.id = l.journal_id
        WHERE ${posted} AND $3::date IS NOT NULL AND j.accounting_date < $3::date`, [entityId, employeeId, from ?? null]

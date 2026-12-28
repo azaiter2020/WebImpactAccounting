@@ -125,6 +125,9 @@ describe.skipIf(!integrationEnabled)('cash forecast', () => {
     });
     expect(run.status, JSON.stringify(run.body)).toBe(201);
 
+    // A journal and its reversal cancel out: both count, though the first is no longer POSTED.
+    await data.reversedPair(T, '2026-12-16', [[acc.bank!, 500, 0], [acc.revenue!, 0, 500]]);
+
     const res = await call(app, 'GET', path('reports/cash-forecast?asOf=2026-12-20&weeks=4'), { token: admin });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const f = res.body;

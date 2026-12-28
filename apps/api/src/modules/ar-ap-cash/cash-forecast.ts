@@ -155,7 +155,7 @@ export async function cashForecastRoutes(app: FastifyInstance) {
     const accounts = (await fastify.pg.query(
       `SELECT array_agg(c.code ORDER BY c.code) AS codes, array_agg(c.name ORDER BY c.code) AS names,
               (SELECT COALESCE(SUM(COALESCE(l.debit_txn, l.debit_func) - COALESCE(l.credit_txn, l.credit_func)), 0) FROM journal_line l JOIN journal_header h ON h.id = l.journal_id
-               WHERE l.account_id = c.gl_account_id AND trim(l.currency) = $2 AND h.status = 'POSTED' AND h.accounting_date <= $3
+               WHERE l.account_id = c.gl_account_id AND trim(l.currency) = $2 AND h.posted_at IS NOT NULL AND h.accounting_date <= $3
                  AND h.legal_entity_id = $1)::text AS balance
        FROM cash_account c
        WHERE c.legal_entity_id = $1 AND trim(c.currency) = $2 AND c.is_active

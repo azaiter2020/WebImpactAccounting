@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import pg from 'pg';
 import argon2 from 'argon2';
@@ -259,6 +260,31 @@ export class TestData {
     } finally {
       client.release();
     }
+  }
+
+  /** A posted journal (account, debit, credit, employee) and the posted reversal that made it REVERSED: together they change nothing. */
+  async reversedPair(tenant: TestTenant, date: string, lines: Array<[accountId: string, debit: number, credit: number, employeeId?: string]>): Promise<void> {
+    const post = async (entries: typeof lines, reverses: string | null) => {
+      const number = `RV-${randomUUID().slice(0, 8)}`;
+      const id = (await this.owner.query(
+        `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+           transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, posted_at, reverses_journal_id)
+         VALUES ($1, $2, $3, 'MANUAL', $4, $4, $5, 'USD', 1, 'USD', $3, $6, 'POSTED', NOW(), $7) RETURNING id`,
+        [tenant.tenantId, tenant.entityId, number, date, tenant.periodId, randomUUID(), reverses]
+      )).rows[0].id as string;
+      await this.transaction(async (db) => {
+        for (const [n, [accountId, debit, credit, employeeId]] of entries.entries()) {
+          await db.query(
+            `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, employee_id)
+             VALUES ($1, $2, $3, $4, $5, $4, $5, 'USD', 1, $6)`, [id, n + 1, accountId, debit, credit, employeeId ?? null]
+          );
+        }
+      });
+      return id;
+    };
+    const original = await post(lines, null);
+    await post(lines.map(([a, debit, credit, e]) => [a, credit, debit, e]), original);
+    await this.owner.query(`UPDATE journal_header SET status = 'REVERSED' WHERE id = $1`, [original]);
   }
 
   /** audit_event is append-only; only the owner with app.audit_purge = 'on' may delete. */
