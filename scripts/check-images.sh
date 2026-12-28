@@ -40,7 +40,7 @@ answers() {
 
 docker network create "$RUN" >/dev/null
 docker run -d --name "$RUN-db" --network "$RUN" --network-alias db -p 127.0.0.1::5432 \
-  -e POSTGRES_DB=impact_erp -e POSTGRES_USER=owner -e POSTGRES_PASSWORD="$DB_PASSWORD" postgres:16 >/dev/null
+  -e POSTGRES_DB=impact_erp -e POSTGRES_USER=owner -e POSTGRES_PASSWORD="$DB_PASSWORD" postgres:17 >/dev/null
 docker run -d --name "$RUN-redis" --network "$RUN" --network-alias redis redis:7-alpine >/dev/null
 # Over TCP: the image's first, temporary server listens on its socket only.
 until_ok 'database' docker exec "$RUN-db" pg_isready -h 127.0.0.1 -U owner -d impact_erp

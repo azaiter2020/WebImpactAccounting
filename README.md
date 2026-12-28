@@ -13,7 +13,7 @@ A complete, international-ready enterprise resource planning platform with Leban
 
 - **Frontend**: Next.js 16 (App Router) + React 19 + TypeScript
 - **Backend**: Node.js 22 + TypeScript (Fastify)
-- **Database**: PostgreSQL (16 in development and CI, 17 in the full Docker stack) with Row-Level Security
+- **Database**: PostgreSQL 17 with Row-Level Security
 - **Cache/Queue**: Redis 7 + pg-boss
 - **File Storage**: S3-compatible (cloud) / filesystem (on-prem)
 - **Deployment**: Docker Compose (dev), ECS Fargate/K8s (cloud), Docker Compose/K3s (on-prem)
@@ -82,6 +82,23 @@ npm run typecheck
 # Build
 npm run build
 ```
+
+### Moving to PostgreSQL 17
+
+A development database made with PostgreSQL 16 is exported from the old version and loaded into the new one.
+The old files stay in their own Docker volume (`<project>_pgdata`) until you remove it. Stop the API first. In Git Bash:
+
+```bash
+# While the container still runs version 16
+docker exec impact-erp-db pg_dumpall -U impact > impact-erp-16.sql
+
+# Start version 17 with an empty volume, and load the export. Two messages are expected:
+# "role impact already exists" and "database impact_erp already exists"
+docker compose up -d db
+docker exec -i impact-erp-db psql -q -U impact -d postgres < impact-erp-16.sql
+```
+
+The export holds the whole database, passwords' hashes included: keep it out of git and delete it when done.
 
 ### Docker Development
 
