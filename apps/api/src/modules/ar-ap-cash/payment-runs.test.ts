@@ -196,6 +196,24 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     expect((await createRun([{ invoiceId: id, amount: 30 }])).status).toBe(201);
   });
 
+  it('puts an invoice in one run when two people propose it at the same moment', async () => {
+    const id = await invoice('S2', '2026-12-08', 12);
+    // Someone holds the invoice until both requests wait for it, so that they truly meet.
+    const holder = await data.owner.connect();
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM ap_invoice WHERE id = $1 FOR UPDATE', [id]);
+    const requests = Promise.all([createRun([{ invoiceId: id, amount: 12 }]), createRun([{ invoiceId: id, amount: 12 }])]);
+    const waiting = async () => Number((await data.owner.query(
+      "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%ap_invoice%'")).rows[0].n);
+    for (let i = 0; i < 100 && (await waiting()) < 2; i++) await new Promise((done) => setTimeout(done, 50));
+    expect(await waiting()).toBe(2);
+    await holder.query('COMMIT');
+    holder.release();
+    const both = await requests;
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(both.find((r) => r.status === 409)!.body.code).toBe('invoice_in_payment_run');
+  });
+
   it('refuses a release by whoever last changed the run, in the API and the database', async () => {
     const id = await invoice('S3', '2026-12-09', 25);
     const run = (await createRun([{ invoiceId: id, amount: 25 }])).body;

@@ -239,6 +239,8 @@ async function checkLines(pg: Pg, entityId: string, runId: string | null, curren
     throw new Refusal(400, refusal('invoice_allocated_twice', 'An invoice is allocated more than once'));
   }
   const ids = lines.map((l) => l.invoiceId);
+  // Locked first, in a statement of its own: the next one then sees the run another person just put them in.
+  await pg.query('SELECT id FROM ap_invoice WHERE id = ANY($1::uuid[]) AND legal_entity_id = $2 ORDER BY id FOR UPDATE', [ids, entityId]);
   const found = await pg.query(
     `SELECT i.id, i.invoice_number, i.status, i.currency, i.supplier_id, (i.total_amount - i.paid_amount)::text AS open,
             s.name AS supplier_name, s.is_active, s.account_id, s.payment_hold, s.payment_hold_reason,
@@ -246,7 +248,7 @@ async function checkLines(pg: Pg, entityId: string, runId: string | null, curren
              WHERE l.invoice_id = i.id AND r.status = 'DRAFT' AND r.id IS DISTINCT FROM $3 LIMIT 1) AS other_run
      FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id
      WHERE i.id = ANY($1::uuid[]) AND i.legal_entity_id = $2
-     ORDER BY i.id FOR UPDATE OF i`,
+     ORDER BY i.id`,
     [ids, entityId, runId]
   );
   const byId = new Map((found.rows as CheckRow[]).map((r) => [r.id, r]));
