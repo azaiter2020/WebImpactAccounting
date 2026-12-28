@@ -187,34 +187,39 @@ export default function InventoryPage() {
     setMessage(null);
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    const response = await fetch(`/api/v1/entities/${entityId}/items`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({
-        code: form.get('code'),
-        name: form.get('name'),
-        barcode: form.get('barcode') || undefined,
-        itemType: form.get('itemType'),
-        valuationMethod: form.get('valuationMethod'),
-        ...(form.get('itemType') === 'STOCK' && form.get('productionRole') ? { productionRole: form.get('productionRole') } : {}),
-        baseUomCode: form.get('baseUomCode'),
-        ...(form.get('categoryId') ? { categoryId: form.get('categoryId') } : {}),
-        standardCost: String(form.get('standardCost') || '0').trim() || '0',
-        ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
-        ...(newItemAccounts.cogsAccountId ? { cogsAccountId: newItemAccounts.cogsAccountId } : {}),
-        ...(newItemAccounts.salesAccountId ? { salesAccountId: newItemAccounts.salesAccountId } : {}),
-      }),
-    });
-    if (!response.ok) {
-      setMessage({ text: errorText(await readApiError(response, 'Unable to add the item'), t, t('stk.createFailed')), ok: false });
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/v1/entities/${entityId}/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({
+          code: form.get('code'),
+          name: form.get('name'),
+          barcode: form.get('barcode') || undefined,
+          itemType: form.get('itemType'),
+          valuationMethod: form.get('valuationMethod'),
+          ...(form.get('itemType') === 'STOCK' && form.get('productionRole') ? { productionRole: form.get('productionRole') } : {}),
+          baseUomCode: form.get('baseUomCode'),
+          ...(form.get('categoryId') ? { categoryId: form.get('categoryId') } : {}),
+          standardCost: String(form.get('standardCost') || '0').trim() || '0',
+          ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
+          ...(newItemAccounts.cogsAccountId ? { cogsAccountId: newItemAccounts.cogsAccountId } : {}),
+          ...(newItemAccounts.salesAccountId ? { salesAccountId: newItemAccounts.salesAccountId } : {}),
+        }),
+      });
+      if (!response.ok) throw await readApiError(response, 'Unable to add the item');
+      const made = await response.json() as { code: string };
+      formElement.reset();
+      setNewItemAccounts(NO_ITEM_ACCOUNTS);
+      setAdding(false);
+      setItemsAdded((n) => n + 1);
+      setMessage({ text: t('stk.created', { code: made.code }), ok: true });
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('stk.createFailed')), ok: false });
       return;
+    } finally {
+      setBusy(false);
     }
-    const made = await response.json() as { code: string };
-    formElement.reset();
-    setNewItemAccounts(NO_ITEM_ACCOUNTS);
-    setAdding(false);
-    setItemsAdded((n) => n + 1);
-    setMessage({ text: t('stk.created', { code: made.code }), ok: true });
     await loadInventory();
   }
 
@@ -306,7 +311,7 @@ export default function InventoryPage() {
               <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
               <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" />
               <div className="actions">
-                <button className="button" type="submit" disabled={!entityId}>{t('stk.create')}</button>
+                <button className="button" type="submit" disabled={!entityId || busy}>{t('stk.create')}</button>
                 <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
               </div>
             </form>

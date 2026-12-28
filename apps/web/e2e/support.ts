@@ -16,7 +16,7 @@ import { callProblems } from './contract';
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, 'fixtures', `${name}.json`), 'utf8'));
 
 const BASE_URL = process.env['E2E_BASE_URL'] ?? 'http://localhost:3000';
-const ENTITY_ID = '00000000-0000-4000-8000-0000000000e1';
+export const ENTITY_ID = '00000000-0000-4000-8000-0000000000e1';
 const NOW = new Date('2026-12-11T09:00:00+02:00');
 
 const me = fixture('me');
@@ -24,8 +24,8 @@ const journals = fixture('journals');
 
 /** An unsigned token: the screens only read roles and permissions from it, and every call is answered here. */
 const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const tokenWith = (permissions: string[]) =>
-  [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.roles, permissions, exp: 4102444800 }), 'e2e'].join('.');
+const tokenWith = (permissions: string[], exp = 4102444800) =>
+  [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.roles, permissions, exp }), 'e2e'].join('.');
 
 const session = {
   accessToken: tokenWith(me.permissions),
@@ -36,6 +36,8 @@ const session = {
 };
 
 type Answer = { status?: number; body: unknown };
+/** One call a screen made; `answers` gets it before the fixtures do. */
+export type Call = { method: string; path: string; body: unknown; token: string };
 
 /** The payroll run, its employees and the pay summary of the payroll fixtures. */
 const PAYROLL_RUN_ID = '00000000-0000-4000-8000-0000000000a1';
@@ -73,12 +75,19 @@ function answer(method: string, path: string, query: { get(name: string): string
 
 /**
  * permissions: more than the fixture user's own, for screens that need them (the menu stays as it is in the pictures otherwise);
- * without: fixture permissions taken away, to see a screen as someone who lacks them.
+ * without: fixture permissions taken away, to see a screen as someone who lacks them;
+ * answers: this test's own answers, 'lost' for a call whose reply never arrives; null leaves it to the fixtures;
+ * renews: the access token is close to its end, and is renewed a few seconds after the page opens.
  */
-export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean; permissions?: string[]; without?: string[] } = {}) {
+export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean; permissions?: string[]; without?: string[];
+  answers?: (call: Call) => Answer | 'lost' | null | Promise<Answer | 'lost' | null>; renews?: boolean } = {}) {
   const permissions = [...new Set([...me.permissions, ...(options.permissions ?? [])])].filter((p) => !(options.without ?? []).includes(p));
   const meBody = { ...me, permissions };
-  const signedIn = options.permissions || options.without ? { ...session, accessToken: tokenWith(permissions) } : session;
+  const signedIn = {
+    ...session,
+    ...(options.permissions || options.without ? { accessToken: tokenWith(permissions) } : {}),
+    ...(options.renews ? { accessToken: tokenWith(permissions, NOW.getTime() / 1000 + 8), refreshable: true } : {}),
+  };
   const unanswered: string[] = [];
   const notPublished: string[] = [];
   /** What the Content Security Policy (next.config.js) blocked: a screen that needs it widened. */
@@ -92,14 +101,17 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
     globalThis.sessionStorage.setItem('impact-erp.session', session);
     globalThis.localStorage.setItem('impact.sidebarCollapsed', collapsed ? '1' : '0');
   }, { session: JSON.stringify(signedIn), collapsed: options.collapsed ?? false });
-  await page.route('**/api/v1/**', (route) => {
+  await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     let body: unknown;
     try {
       body = request.postDataJSON();
     } catch { /* no JSON body */ }
-    const found = answer(request.method(), url.pathname, url.searchParams, meBody);
+    const own = await options.answers?.({ method: request.method(), path: url.pathname, body, token: request.headers()['authorization']?.replace('Bearer ', '') ?? '' });
+    if (own === 'lost') return route.abort('connectionreset');
+    const renewed: Answer | null = options.renews && url.pathname === '/api/v1/refresh' ? { body: { accessToken: tokenWith(permissions, NOW.getTime() / 1000 + 3600) } } : null;
+    const found = own ?? renewed ?? answer(request.method(), url.pathname, url.searchParams, meBody);
     notPublished.push(...callProblems({ method: request.method(), url, body, status: found ? found.status ?? 200 : undefined, answer: found?.body }));
     if (!found) {
       unanswered.push(`${request.method()} ${url.pathname}${url.search}`);

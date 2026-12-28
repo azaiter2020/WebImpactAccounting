@@ -201,8 +201,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
       setFormKey(newKey());
       await reload();
     } catch (e) {
-      // A refusal is final for this attempt (nothing was written): the next try is a new request.
-      setFormKey(newKey());
+      // The key stays: if it was recorded but the reply was lost, trying again finds it instead of recording a second one.
       setMissingAccounts(e instanceof MissingRealizedAccountsError);
       setError(errorText(e, tr, tr(`fail.${kind}.recordSettlement`)));
     } finally {
@@ -210,7 +209,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
     }
   }
 
-  const startNew = () => { setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setBankLineId(null); setGuessed(null); setBankText(''); setAllocGuess(null); setSubmitted(false); };
+  const startNew = () => { setFormKey(newKey()); setForm(newSettlementForm(localToday(new Date()))); setFromLine(null); setBackToBank(null); setBankLineId(null); setGuessed(null); setBankText(''); setAllocGuess(null); setSubmitted(false); };
 
   return (
     <div className="shell">

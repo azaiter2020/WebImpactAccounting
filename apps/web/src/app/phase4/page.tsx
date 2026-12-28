@@ -2,7 +2,7 @@
 
 import { Building, CircleDollarSign, Download, Package, Plus, Printer, Receipt, Users } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { AssetPlacementPanel } from '../../components/AssetPlacement';
@@ -52,6 +52,8 @@ const text = (value: unknown) => (value === null || value === undefined ? '' : S
 const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).toLowerCase().replace(/_/g, ' ');
 
 /** Fixed assets, the tax summary, payroll, projects and budgets of the entity. */
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `p4-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
 export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
@@ -72,6 +74,9 @@ export default function PhaseFourPage() {
   const [costProject, setCostProject] = useState('');
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // One key per asset being registered: trying again after a lost reply finds it instead of registering a second one.
+  const assetKey = useRef<string | null>(null);
   const [disposing, setDisposing] = useState<string | null>(null);
   // A write-off started from an asset count is dated that count's day.
   const [disposeDate, setDisposeDate] = useState<string | undefined>(undefined);
@@ -159,19 +164,25 @@ export default function PhaseFourPage() {
     event.preventDefault();
     const formElement = event.currentTarget;
     setMessage(null);
-    const response = await fetch(`/api/v1/entities/${entityId}/${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      setMessage({ text: errorText(await readApiError(response, failed), t, failed), ok: false });
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/v1/entities/${entityId}/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw await readApiError(response, failed);
+      const made = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      assetKey.current = null;
+      formElement.reset();
+      setAdding(false);
+      setMessage({ text: done(made), ok: true });
+    } catch (e) {
+      setMessage({ text: errorText(e, t, failed), ok: false });
       return;
+    } finally {
+      setSaving(false);
     }
-    const made = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    formElement.reset();
-    setAdding(false);
-    setMessage({ text: done(made), ok: true });
     await Promise.all([loadData(), loadAssetRec()]);
   }
 
@@ -187,7 +198,7 @@ export default function PhaseFourPage() {
       acquisitionCost: typedAmount(String(form.get('acquisitionCost') ?? '')),
       residualValue: typedAmount(String(form.get('residualValue') ?? '')),
       ...(form.get('creditAccountId') ? { creditAccountId: String(form.get('creditAccountId')) } : {}),
-      idempotencyKey: `ui-${Date.now()}`,
+      idempotencyKey: (assetKey.current ??= newKey()),
     }, (made) => t('p4.assetRegistered', { number: String(made['asset_number'] ?? '') }), t('p4.assetFailed'));
   }
 
@@ -228,7 +239,7 @@ export default function PhaseFourPage() {
   const assetSeries = useSeries(token, entityId, 'FIXED_ASSET', mayAddAsset, assets.length);
   const projectSeries = useSeries(token, entityId, 'PROJECT', mayManageProjects, projects.length);
   const addButton = (label: string) => !adding && (
-    <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
+    <button className="button" type="button" disabled={!entityId} onClick={() => { assetKey.current = null; setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
   );
 
   return (
@@ -284,7 +295,7 @@ export default function PhaseFourPage() {
                   </div>
                   <p className="muted full-line">{t('p4.creditHelp')}</p>
                   <div className="actions">
-                    <button className="button" type="submit" disabled={!entityId}>{t('p4.registerAsset')}</button>
+                    <button className="button" type="submit" disabled={!entityId || saving}>{t('p4.registerAsset')}</button>
                     <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
                   </div>
                 </form>
@@ -560,7 +571,7 @@ export default function PhaseFourPage() {
                   <div className="field"><label htmlFor="endDate">{t('p4.endDate')}</label><input id="endDate" name="endDate" type="date" /></div>
                   <div className="field"><label htmlFor="budgetAmount">{t('p4.budget')}</label><input id="budgetAmount" name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" /></div>
                   <div className="actions">
-                    <button className="button" type="submit" disabled={!entityId}>{t('p4.createProject')}</button>
+                    <button className="button" type="submit" disabled={!entityId || saving}>{t('p4.createProject')}</button>
                     <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
                   </div>
                 </form>
@@ -590,7 +601,7 @@ export default function PhaseFourPage() {
                   <div className="field"><label htmlFor="costType">{t('p4.costType')}</label><select id="costType" name="costType">{COST_TYPES.map((c) => <option key={c} value={c}>{t(`p4.ct.${c}`)}</option>)}</select></div>
                   <div className="field"><label htmlFor="amount">{t('p4.amount')}</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>
                   <div className="field full"><label htmlFor="documentReference">{t('p4.docRef')}</label><input id="documentReference" name="documentReference" /></div>
-                  <div className="actions"><button className="button" type="submit" disabled={!entityId}>{t('p4.recordCostButton')}</button></div>
+                  <div className="actions"><button className="button" type="submit" disabled={!entityId || saving}>{t('p4.recordCostButton')}</button></div>
                 </form>
               </section>
             )}

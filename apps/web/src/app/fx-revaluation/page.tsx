@@ -102,8 +102,7 @@ export default function FxRevaluationPage() {
         setRuns(await listRuns(token, entityId));
       }
     } catch (e) {
-      // A refusal is final for this attempt: the next click is a new request.
-      setRunKey(newKey());
+      // The key stays: if the run was made but the reply was lost, trying again finds it.
       if (e instanceof MissingRatesError) setMissingRates(e.missingRates);
       setError(errorText(e, t, t('fx.runFailed')));
     } finally {

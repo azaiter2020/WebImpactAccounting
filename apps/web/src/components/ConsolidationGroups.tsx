@@ -56,22 +56,27 @@ export function ConsolidationGroups() {
     setMessage(null);
     const element = event.currentTarget;
     const form = new FormData(element);
-    const response = await fetch('/api/v1/consolidation/groups', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({
-        parentEntityId: form.get('parentEntityId'),
-        name: form.get('name'),
-        functionalCurrency: form.get('functionalCurrency'),
-        consolidationMethod: form.get('consolidationMethod'),
-      }),
-    });
-    if (!response.ok) {
-      setMessage({ text: errorText(await readApiError(response, t('grp.createFailed')), t, t('grp.createFailed')), ok: false });
+    setBusy(true);
+    try {
+      const response = await fetch('/api/v1/consolidation/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({
+          parentEntityId: form.get('parentEntityId'),
+          name: form.get('name'),
+          functionalCurrency: form.get('functionalCurrency'),
+          consolidationMethod: form.get('consolidationMethod'),
+        }),
+      });
+      if (!response.ok) throw await readApiError(response, t('grp.createFailed'));
+      element.reset();
+      setMessage({ text: t('grp.created', { name: String(form.get('name')) }), ok: true });
+    } catch (e) {
+      setMessage({ text: errorText(e, t, t('grp.createFailed')), ok: false });
       return;
+    } finally {
+      setBusy(false);
     }
-    element.reset();
-    setMessage({ text: t('grp.created', { name: String(form.get('name')) }), ok: true });
     await load();
   }
 
@@ -146,7 +151,7 @@ export function ConsolidationGroups() {
                 {METHODS.map((value) => <option key={value} value={value}>{methodLabel(value, locale)}</option>)}
               </select>
             </div>
-            <div className="actions"><button className="button" type="submit">{t('grp.create')}</button></div>
+            <div className="actions"><button className="button" type="submit" disabled={busy}>{t('grp.create')}</button></div>
           </form>
         </section>
       )}
