@@ -2,9 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signOutOnServer, tokenExpiry, type Session,
+  loadSession, refreshDelay, refreshFailure, refreshRetryDelay, refreshSession, saveSession, sessionFromEnv, signOutOnServer, tokenExpiry, type Session,
 } from '../lib/session';
-import { sessionEndedUrl, watchSessionEnded } from '../lib/session-ended';
+import { sessionEndedUrl, watchSessionEnded, type EndedReason } from '../lib/session-ended';
 import { ACCESS_REFRESH_MS, accessFromToken, loadAccess, sameAccess, type Access } from '../lib/access';
 
 type SessionContext = {
@@ -41,24 +41,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, []);
 
-  // The API ended the session (removed, suspended, password reset): forget it and go to sign-in.
-  useEffect(() => watchSessionEnded(globalThis, (reason) => {
+  /** Forgets the session in this tab and goes to sign-in, which says why. */
+  const endHere = useCallback((reason: EndedReason) => {
     saveSession(store(), null);
     setSessionState(null);
     const { pathname, search } = globalThis.location;
     globalThis.location.assign(sessionEndedUrl(reason, `${pathname}${search}`));
-  }), []);
+  }, []);
 
-  // Refresh the access token a minute before it expires; a failed refresh ends the session.
+  // The API ended the session (removed, suspended, password reset).
+  useEffect(() => watchSessionEnded(globalThis, endHere), [endHere]);
+
+  // Refresh the access token a minute before it expires. Only the API refusing it ends the session:
+  // a dropped connection, a restart or a rate limit is tried again, so work on the screen is kept.
   useEffect(() => {
     if (!session?.refreshable) return;
     const expiresAt = tokenExpiry(session.accessToken);
     if (expiresAt === null) return;
-    const timer = globalThis.setTimeout(() => {
-      refreshSession(session).then(setSession, () => setSession(null));
-    }, refreshDelay(expiresAt, Date.now()));
-    return () => globalThis.clearTimeout(timer);
-  }, [session, setSession]);
+    let current = true;
+    let failures = 0;
+    const refresh = () => {
+      refreshSession(session).then((next) => { if (current) setSession(next); }, (e: unknown) => {
+        if (!current) return;
+        const failure = refreshFailure(e);
+        if (failure === 'other') endHere('other-session');
+        else if (failure === 'ended') setSession(null);
+        else timer = globalThis.setTimeout(refresh, refreshRetryDelay(++failures));
+      });
+    };
+    let timer = globalThis.setTimeout(refresh, refreshDelay(expiresAt, Date.now()));
+    return () => { current = false; globalThis.clearTimeout(timer); };
+  }, [session, setSession, endHere]);
 
   // Keep the menu in step with the roles held now: read /me on load, after each token
   // refresh, when the tab is shown again, and every minute while it is open.

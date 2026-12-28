@@ -4,13 +4,14 @@
  * watches every API response for that and sends the user to sign in again.
  */
 
-export type EndedReason = 'access' | 'inactive' | 'password-reset' | 'ended';
+export type EndedReason = 'access' | 'inactive' | 'password-reset' | 'other-session' | 'ended';
 
 /** What the sign-in page says. Fixed texts: the reason comes from the URL, which anyone can write. */
 export const ENDED_MESSAGES: Record<EndedReason, string> = {
   access: 'You were signed out: you no longer have access to this company.',
   inactive: 'You were signed out: your account is not active. Ask your administrator.',
   'password-reset': 'You were signed out because your password was reset. Sign in with the temporary password you were given.',
+  'other-session': 'You were signed out of this tab: another tab signed in as a different user or company. Sign in again to carry on here.',
   ended: 'Your session has ended. Sign in again.',
 };
 

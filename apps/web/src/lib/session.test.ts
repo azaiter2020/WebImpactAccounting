@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   RACE_RETRY_MS, SignInError, afterOperatorSignIn, afterSignIn, isPlatformOperator, changePassword, changePasswordAndSignIn, listCompanies, listEntities, switchCompany, withCompanyName, newPasswordProblem, loadSession, refreshDelay, refreshSession, saveSession, sessionFromEnv, signIn, signOutOnServer,
-  tokenExpiry, userInitials, userName, type Session,
+  OtherSessionError, refreshFailure, refreshRetryDelay, tokenExpiry, userInitials, userName, type Session,
 } from './session';
 
 const reply = (status: number, body?: unknown) =>
@@ -62,10 +62,30 @@ describe('signing in', () => {
     expect(pause).toHaveBeenCalledWith(RACE_RETRY_MS);
     expect(fetcher).toHaveBeenCalledTimes(2);
 
-    // Only once: a second race ends the session like any refused refresh.
+    // Only once: after a second race the caller tries again later.
     const twice = vi.fn().mockImplementation(async () => reply(409, { error: 'Your session was just refreshed: try again', retry: true }));
     await expect(refreshSession(session, twice, pause)).rejects.toThrow('try again');
     expect(twice).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not become another user or company when another tab signed in differently', async () => {
+    const mine = { ...session, accessToken: jwt({ sub: 'u', tenant_id: 't' }) };
+    const answering = (claims: object) => vi.fn().mockImplementation(async () => reply(200, { accessToken: jwt(claims) }));
+    await expect(refreshSession(mine, answering({ sub: 'someone', tenant_id: 't' }))).rejects.toBeInstanceOf(OtherSessionError);
+    await expect(refreshSession(mine, answering({ sub: 'u', tenant_id: 'other' }))).rejects.toBeInstanceOf(OtherSessionError);
+    expect((await refreshSession(mine, answering({ sub: 'u', tenant_id: 't', exp: 5 }))).accessToken).toBe(jwt({ sub: 'u', tenant_id: 't', exp: 5 }));
+  });
+
+  it('ends the session only when the API says it is over, and tries again after anything else', async () => {
+    const failing = async (fetcher: ReturnType<typeof vi.fn>) =>
+      refreshFailure(await refreshSession(session, fetcher as never, async () => undefined).catch((e: unknown) => e));
+    expect(await failing(vi.fn().mockImplementation(async () => reply(401, { error: 'Invalid refresh token' })))).toBe('ended');
+    for (const status of [409, 429, 500, 502, 503]) {
+      expect(await failing(vi.fn().mockImplementation(async () => reply(status, { error: 'x' }))), String(status)).toBe('retry');
+    }
+    expect(await failing(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))).toBe('retry');
+    expect(refreshFailure(new OtherSessionError())).toBe('other');
+    expect([1, 2, 3, 4, 5, 9].map(refreshRetryDelay)).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000]);
   });
 
   it('signs out on the server, unless the token came from the environment', async () => {

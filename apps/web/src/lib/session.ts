@@ -77,7 +77,9 @@ async function message(response: Response, fallback: string): Promise<{ text: st
 /** The ApiError in a failed response (its code shown in the user's language). */
 async function refusedBy(response: Response, fallback: string): Promise<ApiError> {
   const { text, body } = await message(response, fallback);
-  return apiErrorOf(body, text);
+  const error = apiErrorOf(body, text);
+  error.status = response.status;
+  return error;
 }
 
 export async function signIn(
@@ -100,10 +102,27 @@ export async function signIn(
   return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null };
 }
 
-/** A new access token for the session, from the refresh cookie (which the API then replaces). */
 /** How long to wait before refreshing again after another tab's refresh won the race. */
 export const RACE_RETRY_MS = 1_000;
 
+/** The browser's refresh cookie now belongs to another user or company: another tab signed in differently. */
+export class OtherSessionError extends Error {
+  constructor() {
+    super('This browser is now signed in as another user or company');
+    this.name = 'OtherSessionError';
+  }
+}
+
+/** What a failed refresh means: signed in differently, ended by the API, or a passing problem to try again after. */
+export function refreshFailure(error: unknown): 'other' | 'ended' | 'retry' {
+  if (error instanceof OtherSessionError) return 'other';
+  return error instanceof ApiError && error.status === 401 ? 'ended' : 'retry';
+}
+
+/** How long to wait before trying a failed refresh again: 5 seconds, then twice as long each time, up to a minute. */
+export const refreshRetryDelay = (failures: number): number => Math.min(60_000, 5_000 * 2 ** Math.max(0, failures - 1));
+
+/** A new access token for the session, from the refresh cookie (which the API then replaces). */
 export async function refreshSession(
   session: Session, fetcher: Fetch = fetch, pause: (ms: number) => Promise<void> = (ms) => new Promise((done) => globalThis.setTimeout(done, ms))
 ): Promise<Session> {
@@ -117,6 +136,8 @@ export async function refreshSession(
   }
   if (!response.ok) throw await refusedBy(response, 'Your session has ended');
   const body = await response.json();
+  // The tabs of a browser share the cookie, so the new token may be someone else's: never carry on as them.
+  if (!sameHolder(session.accessToken, body.accessToken)) throw new OtherSessionError();
   return { ...session, accessToken: body.accessToken };
 }
 
@@ -207,17 +228,28 @@ export async function listEntities(token: string, fetcher: Fetch = fetch): Promi
   return entities.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** When a JWT expires (ms since the epoch), or null if it does not say. */
-export function tokenExpiry(token: string): number | null {
+/** What a JWT says, or null if it can't be read. */
+function tokenClaims(token: string): Record<string, unknown> | null {
   try {
     const payload = token.split('.')[1];
     if (!payload) return null;
     const padded = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
-    const exp = JSON.parse(globalThis.atob(padded)).exp;
-    return typeof exp === 'number' ? exp * 1000 : null;
+    return JSON.parse(globalThis.atob(padded));
   } catch {
     return null;
   }
+}
+
+/** Whether two access tokens are for the same user in the same company (true when either can't be read). */
+function sameHolder(a: string, b: string): boolean {
+  const [one, two] = [tokenClaims(a), tokenClaims(b)];
+  return !one || !two || (one['sub'] === two['sub'] && one['tenant_id'] === two['tenant_id']);
+}
+
+/** When a JWT expires (ms since the epoch), or null if it does not say. */
+export function tokenExpiry(token: string): number | null {
+  const exp = tokenClaims(token)?.['exp'];
+  return typeof exp === 'number' ? exp * 1000 : null;
 }
 
 /** How long to wait before refreshing: a minute before expiry, or halfway for a token with two minutes or less left. */

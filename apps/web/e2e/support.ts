@@ -24,8 +24,8 @@ const journals = fixture('journals');
 
 /** An unsigned token: the screens only read roles and permissions from it, and every call is answered here. */
 const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const tokenWith = (permissions: string[], exp = 4102444800) =>
-  [base64url({ alg: 'none' }), base64url({ sub: me.id, roles: me.roles, permissions, exp }), 'e2e'].join('.');
+export const tokenWith = (permissions: string[], exp = 4102444800, sub: string = me.id) =>
+  [base64url({ alg: 'none' }), base64url({ sub, roles: me.roles, permissions, exp }), 'e2e'].join('.');
 
 const session = {
   accessToken: tokenWith(me.permissions),
@@ -98,7 +98,11 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
   await page.clock.setFixedTime(NOW);
   await page.context().addCookies([{ name: 'impact.locale', value: options.locale ?? 'en', url: BASE_URL }]);
   await page.addInitScript(({ session, collapsed }) => {
-    globalThis.sessionStorage.setItem('impact-erp.session', session);
+    // Once per tab: a later page of it keeps what the app made of the session (signed out, say).
+    if (!globalThis.sessionStorage.getItem('e2e.signedIn')) {
+      globalThis.sessionStorage.setItem('e2e.signedIn', '1');
+      globalThis.sessionStorage.setItem('impact-erp.session', session);
+    }
     globalThis.localStorage.setItem('impact.sidebarCollapsed', collapsed ? '1' : '0');
   }, { session: JSON.stringify(signedIn), collapsed: options.collapsed ?? false });
   await page.route('**/api/v1/**', async (route) => {

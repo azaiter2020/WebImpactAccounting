@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ENTITY_ID, openApp, type Call } from './support';
+import { ENTITY_ID, openApp, tokenWith, type Call } from './support';
 
 /**
  * What a person has typed or opened is not lost or sent twice: a reply that never
@@ -94,6 +94,42 @@ test('a bank statement being typed in survives the renewal of the access token',
   // The list is read again with the new token: the renewal has reached the screen.
   await expect.poll(() => new Set(statementTokens).size, { timeout: 15_000 }).toBe(2);
   await expect(page.locator('#st-ref')).toHaveValue('ST-2026-12');
+});
+
+test('a renewal of the access token that fails in passing is tried again, keeping what was typed', async ({ page }) => {
+  test.slow();
+  let renewals = 0;
+  const statementTokens = new Set<string>();
+  await openApp(page, '/cash/bank', {
+    permissions: ['accounting.reconcile'], renews: true,
+    answers: (call) => {
+      if (call.path === '/api/v1/refresh') return ++renewals === 1 ? 'lost' : null;
+      if (call.path === `${api}/cash-accounts`) return { body: cashAccounts };
+      if (!/\/(bank-)?statements$/.test(call.path)) return null;
+      statementTokens.add(call.token);
+      return { body: { statements: [] } };
+    },
+  });
+  await page.getByRole('button', { name: 'Enter a statement' }).click();
+  await page.locator('#st-ref').fill('ST-2026-12');
+  await expect.poll(() => statementTokens.size, { timeout: 25_000 }).toBe(2);
+  expect(renewals).toBe(2);
+  await expect(page.locator('#st-ref')).toHaveValue('ST-2026-12');
+});
+
+test('a tab stops when another tab signed in as someone else, instead of carrying on as them', async ({ page }) => {
+  const someoneElse = tokenWith([], 4102444800, '00000000-0000-4000-8000-0000000000ff');
+  const used = new Set<string>();
+  await openApp(page, '/journals', {
+    renews: true,
+    answers: (call) => {
+      used.add(call.token);
+      return call.path === '/api/v1/refresh' ? { body: { accessToken: someoneElse } } : null;
+    },
+  });
+  await expect(page).toHaveURL(/\/sign-in\?ended=other-session&next=%2Fjournals/, { timeout: 15_000 });
+  await expect(page.getByText('another tab signed in as a different user or company')).toBeVisible();
+  expect(used.has(someoneElse)).toBe(false);
 });
 
 for (const [name, path, record] of [
