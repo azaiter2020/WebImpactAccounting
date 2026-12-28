@@ -1429,7 +1429,7 @@ export async function accountingRoutes(app: FastifyInstance) {
     const result = await fastify.pg.query(
       `INSERT INTO posting_rule (legal_entity_id, event_type, version, effective_from, effective_to, conditions, account_resolution, dimension_resolution, tax_resolution, fx_rate_selection, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, NOW(), NOW())
-       RETURNING id, event_type, version`,
+       RETURNING id, event_type AS "eventType", version`,
       [entityId, eventType, version, effectiveFrom, effectiveTo || null, JSON.stringify(conditions || []), JSON.stringify(accountResolution), JSON.stringify(dimensionResolution || []), JSON.stringify(taxResolution || []), JSON.stringify(fxRateSelection || {})]
     );
 
@@ -1459,7 +1459,8 @@ export async function accountingRoutes(app: FastifyInstance) {
     const { entityId } = request.params;
 
     const result = await fastify.pg.query(
-      'SELECT id, event_type, version, effective_from, effective_to, is_active FROM posting_rule WHERE legal_entity_id = $1 ORDER BY event_type, version',
+      `SELECT id, event_type AS "eventType", version, effective_from::text AS "effectiveFrom", effective_to::text AS "effectiveTo", is_active AS "isActive"
+       FROM posting_rule WHERE legal_entity_id = $1 ORDER BY event_type, version`,
       [entityId]
     );
 

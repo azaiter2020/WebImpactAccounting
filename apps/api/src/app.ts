@@ -28,7 +28,7 @@ import { emailOutboxRoutes } from './modules/notifications/email-outbox.js';
 import { attachmentRoutes } from './modules/attachments/routes.js';
 import { authenticateToken, noteRoute } from './middleware/auth.js';
 import { requireTenantContext } from './middleware/tenant-context.js';
-import { databaseRefusal, valueTooLargeRefusal } from './utils/database-refusal.js';
+import { databaseRefusal, conflictRefusal, valueTooLargeRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError, invalidUuidRefusal, validationIssue } from './utils/request-validation.js';
 import { rateLimitKey, trustProxySetting } from './utils/rate-limit-key.js';
@@ -264,6 +264,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (tooLarge) {
       request.log.warn({ err: error }, 'Value refused by the database as too large');
       reply.code(400).send(tooLarge);
+      return;
+    }
+    const conflict = conflictRefusal(error);
+    if (conflict) {
+      request.log.warn({ err: error }, 'Request refused by a database constraint');
+      reply.code(conflict.status).send(conflict.body);
       return;
     }
     const sqlState = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;

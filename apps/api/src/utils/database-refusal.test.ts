@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { databaseRefusal, valueTooLargeRefusal } from './database-refusal.js';
+import { conflictRefusal, databaseRefusal, valueTooLargeRefusal } from './database-refusal.js';
+
+describe('conflictRefusal', () => {
+  it('tells a duplicate, a record in use and one that does not exist apart', () => {
+    const of = (code: string, message: string) => { const r = conflictRefusal({ code, message }); return r && [r.status, r.body.code]; };
+    expect(of('23505', 'duplicate key value violates unique constraint "account_code_key"')).toEqual([409, 'already_exists']);
+    expect(of('23503', 'update or delete on table "role" violates foreign key constraint "x" on table "role_assignment"')).toEqual([409, 'still_in_use']);
+    expect(of('23503', 'insert or update on table "account" violates foreign key constraint "x"')).toEqual([400, 'named_record_missing']);
+    expect(of('23502', 'null value in column "x"')).toBeUndefined();
+    expect(conflictRefusal(new Error('other'))).toBeUndefined();
+  });
+});
 
 describe('database refusals', () => {
   it.each([

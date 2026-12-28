@@ -92,6 +92,21 @@ export function databaseRefusal(sqlState: string, message: string): Refusal {
 }
 
 /**
+ * Postgres refusing a record because another has the same code, number or name (23505), or one
+ * that names, or is named by, another record (23503). Most routes check first and say which;
+ * this answers for the rest, and for two requests at the same moment.
+ */
+export function conflictRefusal(error: unknown): { status: 400 | 409; body: Refusal } | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (code === '23505') return { status: 409, body: refusal('already_exists', 'There is already a record with this code, number or name') };
+  if (code !== '23503') return undefined;
+  return String(message).startsWith('update or delete')
+    ? { status: 409, body: refusal('still_in_use', 'Other records use this one, so it cannot be removed or changed') }
+    : { status: 400, body: refusal('named_record_missing', 'A record named in the request does not exist') };
+}
+
+/**
  * Postgres refusing a value its column cannot hold: text longer than a varchar (22001) or a
  * number out of a numeric's or an integer's range (22003). Such a value came from the request
  * (a field whose schema has no matching bound, or a total of very large amounts), so it is a
