@@ -20,6 +20,7 @@
     "@fastify/swagger-ui": "^6.1.5",
     "@impact-erp/db": "file:../../packages/db",
     "@impact-erp/domain": "file:../../packages/domain",
+    "@opentelemetry/api": "^1.10.0",
     "@simplewebauthn/server": "^14.1.0",
     "argon2": "^0.41.1",
     "cron-parser": "^5.10.7",
