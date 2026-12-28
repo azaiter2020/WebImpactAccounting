@@ -48,6 +48,9 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.app
+      args:
+        # The API's address as this container sees it; read when the image is built, not when it starts.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
     container_name: impact-erp-app
     environment:
       DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:5432/impact_erp

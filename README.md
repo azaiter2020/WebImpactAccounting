@@ -79,6 +79,13 @@ docker compose logs -f app
 docker compose logs -f worker
 ```
 
+The web image fixes the API's address when it is **built**: `/api` calls are forwarded to
+`NEXT_PUBLIC_API_URL` (default `http://localhost:3001`). Setting it on the running container has no effect.
+
+```bash
+docker build -f docker/Dockerfile.app --build-arg NEXT_PUBLIC_API_URL=http://api:3001 -t impact-erp/app .
+```
+
 ## Project Structure
 
 ```
