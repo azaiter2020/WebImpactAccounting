@@ -6,6 +6,7 @@ import { Printer } from 'lucide-react';
 import { fxRunPrintHref } from '../../lib/fx-run-print';
 import { FormEvent, useEffect, useState } from 'react';
 import { LoadProblem } from '../../components/LoadProblem';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -120,7 +121,7 @@ export default function FxRevaluationPage() {
       <Sidebar active="fx-revaluation" />
       <main className="main">
         <PageHeader screen="fx-revaluation" title="FX revaluation"
-          actions={<a className="button secondary" href="/periods">{t('fx.periods')}</a>} />
+          actions={<AppLink className="button secondary" href="/periods">{t('fx.periods')}</AppLink>} />
 
         <LoadProblem loads={loads} />
         <SessionNotice />
@@ -201,7 +202,7 @@ export default function FxRevaluationPage() {
                         <td>{formatAmount(run.totalLoss)}</td>
                         <td>
                           {run.journalId
-                            ? <a href={`/journals?id=${encodeURIComponent(run.journalId)}`}>{describeJournalStatus(run.journalStatus, locale)}</a>
+                            ? <AppLink href={`/journals?id=${encodeURIComponent(run.journalId)}`}>{describeJournalStatus(run.journalStatus, locale)}</AppLink>
                             : describeJournalStatus(run.journalStatus, locale)}
                         </td>
                         <td>

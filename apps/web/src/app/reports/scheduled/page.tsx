@@ -3,6 +3,7 @@
 import { CalendarClock, Pause, Pencil, Play, Plus, Printer, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LoadProblem } from '../../../components/LoadProblem';
+import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -302,7 +303,7 @@ export default function ScheduledReportsPage() {
         {schedules && schedules.length > 0 && (
           <section className="panel">
             <h2><CalendarClock size={18} aria-hidden="true" /> {t('sched.runsTitle')}</h2>
-            <p className="muted">{t('sched.runsExplain')} <a href="/reports/custom">{t('sched.runsLink')}</a></p>
+            <p className="muted">{t('sched.runsExplain')} <AppLink href="/reports/custom">{t('sched.runsLink')}</AppLink></p>
             {runs.filter((r) => r.scheduleId).length === 0 ? <p className="empty">{t('sched.noRuns')}</p> : (
               <div className="table-wrap">
                 <table>

@@ -10,6 +10,7 @@ import {
 } from '../lib/employee-balances';
 import { describeSource } from '../lib/journals';
 import { today } from '../lib/reconciliation';
+import { AppLink } from './AppLink';
 import { useLocale } from './LocaleProvider';
 
 /**
@@ -135,7 +136,7 @@ export function EmployeeBalancesPanel({ token, entityId, refresh }: { token: str
                 {statement.lines.map((l, i) => (
                   <tr key={`${l.journalId}-${i}`}>
                     <td className="nowrap">{l.date}</td>
-                    <td className="nowrap"><a href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</a></td>
+                    <td className="nowrap"><AppLink href={`/journals?id=${encodeURIComponent(l.journalId)}`}>{l.journalNumber}</AppLink></td>
                     <td>{l.description ?? describeSource(l.source, locale)}{l.description && <div className="muted">{describeSource(l.source, locale)}</div>}</td>
                     <td>{l.account.code} {accountName(l.account)}</td>
                     <td className="number">{Number(l.debit) ? formatAmount(l.debit) : ''}</td>

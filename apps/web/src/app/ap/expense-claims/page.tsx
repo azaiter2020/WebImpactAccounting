@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
+import { AppLink } from '../../../components/AppLink';
+import { ListLimit } from '../../../components/ListLimit';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -275,16 +277,16 @@ export default function ExpenseClaimsPage() {
               {selected.submittedBy && <div><dt>{t('ec.submittedBy')}</dt><dd>{selected.submittedBy.name} ({selected.submittedAt?.slice(0, 10)})</dd></div>}
               {selected.approvedBy && (
                 <div><dt>{t('ec.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})
-                  {selected.journalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{selected.journalNumber}</a></>}</dd></div>
+                  {selected.journalId && <> · <AppLink href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{selected.journalNumber}</AppLink></>}</dd></div>
               )}
               {selected.paidDate && !selected.payment && <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.settledOn', { date: selected.paidDate })}</dd></div>}
               {(selected.advances ?? []).length > 0 && (
                 <div><dt>{t('ec.advancesUsed')}</dt><dd>{selected.advances!.map((a) => `${a.number} ${formatAmount(a.amount)}`).join(' · ')}
-                  {selected.settlementJournalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.settlementJournalId)}`}>{t('ec.journal')}</a></>}</dd></div>
+                  {selected.settlementJournalId && <> · <AppLink href={`/journals?id=${encodeURIComponent(selected.settlementJournalId)}`}>{t('ec.journal')}</AppLink></>}</dd></div>
               )}
               {selected.payment && (
                 <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.paidValue', { number: selected.payment.number, date: selected.payment.date, account: selected.payment.cashAccount })}
-                  {selected.payment.journalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</a></>}</dd></div>
+                  {selected.payment.journalId && <> · <AppLink href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</AppLink></>}</dd></div>
               )}
               {selected.cancelledBy && <div><dt>{t('ec.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)})</dd></div>}
             </dl>
@@ -433,6 +435,7 @@ export default function ExpenseClaimsPage() {
               </table>
             </div>
           )}
+          {list && <ListLimit count={list.length} max={500} />}
         </section>
       </main>
     </div>

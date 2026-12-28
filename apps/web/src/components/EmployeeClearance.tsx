@@ -8,6 +8,7 @@ import { errorText } from '../lib/api-error';
 import { dayCount } from '../lib/employee-leave';
 import { clearancePrintHref } from '../lib/clearance-print';
 import { loadClearance, type EmployeeClearance } from '../lib/payroll';
+import { AppLink } from './AppLink';
 import { useLocale } from './LocaleProvider';
 
 /**
@@ -47,15 +48,15 @@ export function EmployeeClearancePanel({ token, entityId, employeeId, version }:
           <li key={a.id}>{t('clr.asset', { number: a.number, name: a.name, date: a.since })}</li>
         ))}
         {data.advances.map((a) => (
-          <li key={a.id}><a href={`/ap/employee-advances?id=${encodeURIComponent(a.id)}`}>{a.number}</a> {t('clr.advance', { status: status(a.status), open: formatAmount(a.open) })}</li>
+          <li key={a.id}><AppLink href={`/ap/employee-advances?id=${encodeURIComponent(a.id)}`}>{a.number}</AppLink> {t('clr.advance', { status: status(a.status), open: formatAmount(a.open) })}</li>
         ))}
         {data.claims.map((c) => (
-          <li key={c.id}><a href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</a> {t('clr.claim', { status: status(c.status), amount: formatAmount(c.amount) })}</li>
+          <li key={c.id}><AppLink href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</AppLink> {t('clr.claim', { status: status(c.status), amount: formatAmount(c.amount) })}</li>
         ))}
         {!isZeroAmount(data.balance.owes) && <li>{t('clr.owes', { amount: formatAmount(data.balance.owes) })}</li>}
         {!isZeroAmount(data.balance.owed) && <li>{t('clr.owed', { amount: formatAmount(data.balance.owed) })}</li>}
         {data.waitingLeave.map((l) => (
-          <li key={l.id}><a href={`/phase4?section=payroll&leave=${encodeURIComponent(l.id)}`}>{t('clr.leaveWaiting', { type: t(`leave.type.${l.leaveType}` as 'leave.type.ANNUAL'), from: l.startDate, to: l.endDate, days: dayCount(l.days) })}</a></li>
+          <li key={l.id}><AppLink href={`/phase4?section=payroll&leave=${encodeURIComponent(l.id)}`}>{t('clr.leaveWaiting', { type: t(`leave.type.${l.leaveType}` as 'leave.type.ANNUAL'), from: l.startDate, to: l.endDate, days: dayCount(l.days) })}</AppLink></li>
         ))}
         {data.leave && leftOver > 0 && <li>{t('clr.leaveLeft', { left: dayCount(leftOver), year: String(data.leave.year), taken: dayCount(data.leave.taken), entitlement: dayCount(data.leave.entitlement) })}</li>}
         {data.leave && leftOver < 0 && <li>{t('clr.leaveOver', { over: dayCount(-leftOver), year: String(data.leave.year), entitlement: dayCount(data.leave.entitlement) })}</li>}

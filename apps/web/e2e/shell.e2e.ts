@@ -71,3 +71,22 @@ test('a removal asks first, and the safe answer has the focus', async ({ page })
   await page.getByRole('button', { name: 'Take off', exact: true }).click();
   await expect.poll(() => removed.length).toBe(1);
 });
+
+test('a menu link opens its screen without loading the app again', async ({ page }) => {
+  await openApp(page, '/journals');
+  await page.evaluate(() => { (globalThis as unknown as { kept: boolean }).kept = true; });
+  await page.locator('aside.sidebar a[href="/accounts"]').click();
+  await expect(page).toHaveURL(/\/accounts$/);
+  await expect(page).toHaveTitle('Chart of accounts · Impact ERP');
+  await expect(page.locator('main table')).toBeVisible();
+  expect(await page.evaluate(() => (globalThis as unknown as { kept?: boolean }).kept)).toBe(true);
+  // Back to where they came from, and by the search.
+  await page.goBack();
+  await expect(page).toHaveTitle(/^Journals? .*Impact ERP$/);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('dialog').getByRole('combobox').fill('Chart of accounts');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/accounts$/);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(await page.evaluate(() => (globalThis as unknown as { kept?: boolean }).kept)).toBe(true);
+});

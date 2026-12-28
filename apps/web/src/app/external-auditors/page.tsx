@@ -3,6 +3,7 @@
 import { Printer } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -107,7 +108,7 @@ export default function ExternalAuditorsPage() {
             <button type="button" className="button secondary" disabled={!engagements || engagements.length === 0} onClick={() => globalThis.print()}>
               <Printer size={16} aria-hidden="true" /> {t('report.print')}
             </button>
-            <a className="button secondary" href="/periods">{t('ea.periods')}</a>
+            <AppLink className="button secondary" href="/periods">{t('ea.periods')}</AppLink>
           </>} />
 
         <SessionNotice needsEntity={false} />

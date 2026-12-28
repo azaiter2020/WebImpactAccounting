@@ -6,6 +6,7 @@ import { FormEvent, useCallback, useEffect, useState, type ReactNode } from 'rea
 import { withFileCount } from '../../lib/attachments';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { useShownRecord } from '../../components/useShownRecord';
 import { PageHeader } from '../../components/PageHeader';
@@ -482,8 +483,8 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
           </ul>
         </dd>
         {journal.recurringJournal && (
-          <><dt>{t('jr.fromRecurring')}</dt><dd><a href={`/journals/recurring?id=${encodeURIComponent(journal.recurringJournal.id)}`}>
-            {t('jr.fromRecurringValue', { code: journal.recurringJournal.code, date: journal.recurringJournal.occurrence })}</a></dd></>
+          <><dt>{t('jr.fromRecurring')}</dt><dd><AppLink href={`/journals/recurring?id=${encodeURIComponent(journal.recurringJournal.id)}`}>
+            {t('jr.fromRecurringValue', { code: journal.recurringJournal.code, date: journal.recurringJournal.occurrence })}</AppLink></dd></>
         )}
         {journal.journalImport && (
           <><dt>{t('jimp.from')}</dt><dd>{t('jimp.fromValue', { file: journal.journalImport.fileName, reference: journal.journalImport.reference })}</dd></>

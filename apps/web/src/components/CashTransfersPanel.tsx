@@ -5,6 +5,7 @@ import { ArrowRightLeft, Paperclip } from 'lucide-react';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { LoadProblem } from './LoadProblem';
+import { ListLimit } from './ListLimit';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { RateField } from './RateField';
@@ -174,6 +175,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
           </table>
         </div>
       )}
+      {transfers && <ListLimit count={transfers.length} max={20} />}
       {filesTransfer && entityId && (
         <div className="record-files">
           <p className="muted">{t('xfer.files', { number: filesTransfer.number })}</p>

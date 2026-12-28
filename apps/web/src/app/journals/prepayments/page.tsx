@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
+import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -233,7 +234,7 @@ export default function PrepaymentsPage() {
                       <td>{m.instalment}</td>
                       <td className="nowrap">{m.date}</td>
                       <td className="number">{formatAmount(m.amount)}</td>
-                      <td>{m.journal ? <a href={`/journals?id=${encodeURIComponent(m.journal.id)}`}>{m.journal.number}</a> : '—'}</td>
+                      <td>{m.journal ? <AppLink href={`/journals?id=${encodeURIComponent(m.journal.id)}`}>{m.journal.number}</AppLink> : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

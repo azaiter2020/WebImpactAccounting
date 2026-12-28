@@ -1,8 +1,10 @@
 'use client';
 
 import { CornerDownLeft, Search } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type KeyboardEvent } from 'react';
 import { searchScreens, type NavSection } from '../lib/navigation';
+import { samePage } from './AppLink';
 import { useLocale } from './LocaleProvider';
 
 /**
@@ -15,6 +17,8 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const { locale, t } = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
   const matches = useMemo(() => searchScreens(sections, query, locale), [sections, query, locale]);
 
   function open() {
@@ -37,7 +41,10 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
 
   function go(index: number) {
     const match = matches[index];
-    if (match) globalThis.location.assign(match.link.href);
+    if (!match) return;
+    if (samePage(match.link.href, pathname)) { globalThis.location.assign(match.link.href); return; }
+    dialogRef.current?.close();
+    router.push(match.link.href);
   }
 
   function onInputKey(event: KeyboardEvent) {

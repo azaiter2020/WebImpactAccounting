@@ -4,6 +4,7 @@ import { Plus, Printer, Repeat } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { JournalEditor } from '../../../components/JournalEditor';
+import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -269,7 +270,7 @@ export default function RecurringJournalsPage() {
                       <tr key={o.id}>
                         <td className="nowrap">{o.date}</td>
                         <td>{o.journal
-                          ? <a href={`/journals?id=${encodeURIComponent(o.journal.id)}`}>{o.journal.number}</a>
+                          ? <AppLink href={`/journals?id=${encodeURIComponent(o.journal.id)}`}>{o.journal.number}</AppLink>
                           : '—'}</td>
                         <td>{o.journal
                           ? describeStatus(o.journal.status, locale)

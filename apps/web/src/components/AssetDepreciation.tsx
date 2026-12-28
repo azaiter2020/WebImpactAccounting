@@ -9,6 +9,7 @@ import { listPeriods, periodLabel, type Period } from '../lib/periods';
 import { today } from '../lib/reconciliation';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
+import { AppLink } from './AppLink';
 import { useLocale } from './LocaleProvider';
 import { useLoads } from '../lib/use-loads';
 
@@ -103,7 +104,7 @@ export function DepreciationRunsPanel({ token, entityId, canRun, notify, onRun }
                   <td className="date-range">{r.runDate.slice(0, 10)}</td>
                   <td className="number">{r.assetCount}</td>
                   <td className="number">{formatAmount(r.totalDepreciation ?? '0')}</td>
-                  <td>{r.journalId ? <a href={`/journals?id=${encodeURIComponent(r.journalId)}`}>{r.journalNumber ?? t('dep.journal')}</a> : <span className="muted">{t('dep.noJournal')}</span>}</td>
+                  <td>{r.journalId ? <AppLink href={`/journals?id=${encodeURIComponent(r.journalId)}`}>{r.journalNumber ?? t('dep.journal')}</AppLink> : <span className="muted">{t('dep.noJournal')}</span>}</td>
                   <td>{r.createdByName ?? <span className="muted">{t('dep.byJob')}</span>}</td>
                 </tr>
               ))}

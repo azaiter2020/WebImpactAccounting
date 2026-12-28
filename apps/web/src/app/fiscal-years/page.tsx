@@ -3,6 +3,7 @@
 import { Printer } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -209,7 +210,7 @@ export default function FiscalYearsPage() {
             <button type="button" className="button secondary" disabled={!years || years.length === 0} onClick={() => globalThis.print()}>
               <Printer size={16} aria-hidden="true" /> {t('report.print')}
             </button>
-            <a className="button secondary" href="/periods">{t('fy.periods')}</a>
+            <AppLink className="button secondary" href="/periods">{t('fy.periods')}</AppLink>
           </>} />
 
         <SessionNotice />
@@ -288,7 +289,7 @@ export default function FiscalYearsPage() {
                         <td className="date-range">{t('per.range', { start: year.startDate, end: year.endDate })}</td>
                         <td>{year.periodCount === 0 ? t('fy.noPeriods') : t('fy.periodsCell', { n: year.periodCount, states: describeStates(year.periodStates, locale) })}</td>
                         <td className="row-actions no-print">
-                          <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</a>
+                          <AppLink className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</AppLink>
                           {allowed.manage && (
                             <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void openAddPeriod(year)}>{t('fy.addPeriod')}</button>
                           )}
@@ -396,7 +397,7 @@ function LockYearConfirmation({ year, blocker, busy, onLock, onCancel }: {
     return (
       <div className="inline-form">
         <span>{blocker}</span>
-        <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</a>
+        <AppLink className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</AppLink>
         <button className="button secondary" type="button" onClick={onCancel}>{t('fy.close')}</button>
       </div>
     );
@@ -431,7 +432,7 @@ function YearEndCloseForm({ year, detail, accounts, busy, onClose, onCancel }: {
     return (
       <div className="inline-form">
         <span>{blocker ?? t('fy.noEquity')}</span>
-        {blocker && <a className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</a>}
+        {blocker && <AppLink className="button secondary" href={`/periods#fiscal-year-${year.year}`}>{t('fy.periods')}</AppLink>}
         <button className="button secondary" type="button" onClick={onCancel}>{t('fy.close')}</button>
       </div>
     );

@@ -7,6 +7,7 @@ import {
   withActiveOpen, type NavLink, type NavSection, type SidebarKey,
 } from '../lib/navigation';
 import { CommandMenu } from './CommandMenu';
+import { AppLink } from './AppLink';
 import { useLocale } from './LocaleProvider';
 import { NotificationsLink } from './NotificationsLink';
 import { useSession } from './SessionProvider';
@@ -156,11 +157,11 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
     const current = active === link.key;
     const label = screenLabel(link.key, link.label, locale);
     return (
-      <a key={link.key} href={link.href} className={current ? 'active' : undefined} aria-current={current ? 'page' : undefined}
+      <AppLink key={link.key} href={link.href} className={current ? 'active' : undefined} aria-current={current ? 'page' : undefined}
         title={tip ? label : undefined}>
         <Icon size={18} aria-hidden="true" />
         <span className="nav-label">{label}</span>
-      </a>
+      </AppLink>
     );
   };
 
@@ -208,10 +209,10 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
       <a className="skip-link no-print" href="#main" onClick={skipToContent}>{t('menu.skip')}</a>
       <aside className={sidebarClass} aria-label={t('menu.main')} ref={drawerRef} inert={drawer && !drawerOpen} onKeyDown={onDrawerKey}>
         <div className="sidebar-top">
-          <a className="brand" href="/" title="Impact ERP">
+          <AppLink className="brand" href="/" title="Impact ERP">
             <span className="brand-mark" aria-hidden="true">I</span>
             <span className="brand-text">Impact ERP<small>{t('brand.tagline')}</small></span>
-          </a>
+          </AppLink>
           <button type="button" className="drawer-close" aria-label={t('menu.close')} onClick={closeDrawer}>
             <X size={18} aria-hidden="true" />
           </button>

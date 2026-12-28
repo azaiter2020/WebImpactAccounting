@@ -4,6 +4,7 @@ import { errorText } from '../../lib/api-error';
 import { Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { USER_ACCESS_HREF } from '../../lib/user-access-print';
@@ -186,7 +187,7 @@ export default function UsersPage() {
       <main className="main">
         <PageHeader screen="users" title="Users"
           actions={<>
-            <a className="button secondary" href="/external-auditors">{t('usr.externalAuditors')}</a>
+            <AppLink className="button secondary" href="/external-auditors">{t('usr.externalAuditors')}</AppLink>
             <Link className="button secondary" href={USER_ACCESS_HREF}><Printer size={16} aria-hidden="true" /> {t('uaprint.link')}</Link>
             {allowed.create && (
               <button className="button" type="button" disabled={!token} onClick={() => { setAdding((a) => !a); setError(''); setNotice(''); }}
@@ -459,7 +460,7 @@ function EditUser({ user, roles, assignable, canAssign, me, busy, onSave, onCanc
       {elsewhere.length > 0 && (
         <p className="field full muted">
           {elsewhere.map((name) => `${roleLabel({ name, description: null }, locale)}: ${managedElsewhere(name, locale)}`).join(' ')}
-          {elsewhere.includes('external_auditor') && <> <a href="/external-auditors">{t('usr.manageThere')}</a></>}
+          {elsewhere.includes('external_auditor') && <> <AppLink href="/external-auditors">{t('usr.manageThere')}</AppLink></>}
         </p>
       )}
       {warning && <p className="field full warning-text">{warning}</p>}

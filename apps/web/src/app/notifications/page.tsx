@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { errorText } from '../../lib/api-error';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -15,7 +16,7 @@ import {
 function LinkTo({ notification }: { notification: Notification }) {
   const { t } = useLocale();
   const link = notificationLink(notification);
-  return link ? <a className="notification-link" href={link.href}>{t(link.key)}</a> : null;
+  return link ? <AppLink className="notification-link" href={link.href}>{t(link.key)}</AppLink> : null;
 }
 
 export default function NotificationsPage() {

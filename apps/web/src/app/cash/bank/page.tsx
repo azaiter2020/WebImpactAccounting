@@ -6,6 +6,7 @@ import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState,
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { ConfirmButton } from '../../../components/ConfirmButton';
 import { LoadProblem } from '../../../components/LoadProblem';
+import { ListLimit } from '../../../components/ListLimit';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -457,6 +458,7 @@ export default function BankReconciliationPage() {
                 </table>
               </div>
             )}
+            {statements && <ListLimit count={statements.length} max={100} />}
           </section>
         )}
 

@@ -4,6 +4,7 @@ import { Download, ListChecks, Mail, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { ListLimit } from './ListLimit';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
@@ -581,6 +582,7 @@ export function PaymentRunsScreen() {
               </table>
             </div>
           )}
+          {list && <ListLimit count={list.length} max={200} />}
         </section>
       </main>
     </div>

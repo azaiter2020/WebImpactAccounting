@@ -3,6 +3,7 @@
 import { errorText } from '../../../lib/api-error';
 import { useEffect, useState } from 'react';
 import { RateFeedPanel } from '../../../components/RateFeedPanel';
+import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
@@ -119,7 +120,7 @@ export default function SharedRatesPage() {
       <Sidebar active="platform-rates" />
       <main className="main">
         <PageHeader screen="platform-rates" title="Shared exchange rates"
-          actions={<a className="button secondary" href="/exchange-rates">{t('sr.companyRates')}</a>} />
+          actions={<AppLink className="button secondary" href="/exchange-rates">{t('sr.companyRates')}</AppLink>} />
 
         <SessionNotice needsEntity={false} />
         {access && !allowed && <p className="error">{t('plat.operatorsOnly')}</p>}

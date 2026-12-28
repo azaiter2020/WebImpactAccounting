@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { EmployeeBalancesPanel } from '../../../components/EmployeeBalancesPanel';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
+import { AppLink } from '../../../components/AppLink';
+import { ListLimit } from '../../../components/ListLimit';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -304,17 +306,17 @@ export default function EmployeeAdvancesPage() {
               {selected.approvedBy && <div><dt>{t('ec.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})</dd></div>}
               {selected.payment && (
                 <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.paidValue', { number: selected.payment.number, date: selected.payment.date, account: selected.payment.cashAccount })}
-                  {selected.payment.journalId && <> · <a href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</a></>}</dd></div>
+                  {selected.payment.journalId && <> · <AppLink href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</AppLink></>}</dd></div>
               )}
               {selected.claims.length > 0 && (
                 <div><dt>{t('adv.usedBy')}</dt><dd>{selected.claims.map((c, i) => (
-                  <span key={c.id}>{i > 0 ? ' · ' : ''}<a href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</a> {formatAmount(c.amount)}</span>
+                  <span key={c.id}>{i > 0 ? ' · ' : ''}<AppLink href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</AppLink> {formatAmount(c.amount)}</span>
                 ))}</dd></div>
               )}
               {selected.returns.length > 0 && (
                 <div><dt>{t('adv.returnedBy')}</dt><dd>{selected.returns.map((x, i) => (
                   <span key={x.id}>{i > 0 ? ' · ' : ''}{x.payrollRunId ? t('adv.returnPayroll', { number: x.number, date: x.date, amount: formatAmount(x.amount) }) : t('adv.returnValue', { number: x.number, date: x.date, amount: formatAmount(x.amount), account: x.cashAccount ?? '' })}
-                    {x.journalId && <> (<a href={`/journals?id=${encodeURIComponent(x.journalId)}`}>{t('ec.journal')}</a>)</>}</span>
+                    {x.journalId && <> (<AppLink href={`/journals?id=${encodeURIComponent(x.journalId)}`}>{t('ec.journal')}</AppLink>)</>}</span>
                 ))}</dd></div>
               )}
               {selected.cancelledBy && <div><dt>{t('ec.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)})</dd></div>}
@@ -417,6 +419,7 @@ export default function EmployeeAdvancesPage() {
               </table>
             </div>
           )}
+          {list && <ListLimit count={list.length} max={500} />}
         </section>
         {entityId && <EmployeeBalancesPanel token={token} entityId={entityId} refresh={changes} />}
       </main>

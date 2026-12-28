@@ -4,6 +4,7 @@ import { errorText } from '../../lib/api-error';
 import { CalendarCheck, CalendarClock, CalendarRange, FileClock, Printer } from 'lucide-react';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { ChecklistPanel } from '../../components/ChecklistPanel';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { StatTile } from '../../components/StatTile';
@@ -182,7 +183,7 @@ export default function PeriodsPage() {
             <button type="button" className="button secondary" disabled={all.length === 0} onClick={() => globalThis.print()}>
               <Printer size={16} aria-hidden="true" /> {t('report.print')}
             </button>
-            <a className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> {t('per.fiscalYears')}</a>
+            <AppLink className="button secondary" href="/fiscal-years"><CalendarRange size={16} aria-hidden="true" /> {t('per.fiscalYears')}</AppLink>
           </>} />
         {all.length > 0 && <p className="print-only muted">{t('per.printAsOf', { date: today })}</p>}
         <section className="kpi-row kpi-3" aria-label={t('per.figures')}>
@@ -198,7 +199,7 @@ export default function PeriodsPage() {
         {error && <p className="error" role="alert">{error}</p>}
         {message && <p className="success" role="status">{message}</p>}
         {entityId && periods && periods.length === 0 && (
-          <section className="panel"><p className="empty">{t('per.none')} <a href="/fiscal-years">{t('per.createFy')}</a> {t('per.toAdd')}</p></section>
+          <section className="panel"><p className="empty">{t('per.none')} <AppLink href="/fiscal-years">{t('per.createFy')}</AppLink> {t('per.toAdd')}</p></section>
         )}
 
         {groupByYear(all).map(({ year, periods: yearPeriods }) => (

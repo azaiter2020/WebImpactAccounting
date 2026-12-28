@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { roleName } from '../lib/i18n';
 import type { SessionUser } from '../lib/session';
 import { userInitials, userName } from '../lib/session';
+import { AppLink } from './AppLink';
 import { useLocale } from './LocaleProvider';
 
 /** The header's account button: who is signed in, the account actions, and the interface language. */
@@ -49,8 +50,8 @@ export function UserMenu({ user, onSignOut }: { user: SessionUser; onSignOut: ()
             <div className="menu-roles">{user.roles.map((r) => <span key={r} className="tag">{roleName(locale, r)}</span>)}</div>
           )}
           <a role="menuitem" href="/sign-in"><Building2 size={16} aria-hidden="true" /> {t('user.switch')}</a>
-          <a role="menuitem" href="/account/password"><KeyRound size={16} aria-hidden="true" /> {t('user.password')}</a>
-          <a role="menuitem" href="/account/security"><Fingerprint size={16} aria-hidden="true" /> {t('user.security')}</a>
+          <AppLink role="menuitem" href="/account/password"><KeyRound size={16} aria-hidden="true" /> {t('user.password')}</AppLink>
+          <AppLink role="menuitem" href="/account/security"><Fingerprint size={16} aria-hidden="true" /> {t('user.security')}</AppLink>
           <button role="menuitem" type="button" lang={locale === 'en' ? 'ar' : 'en'} title={t('language.switch')}
             onClick={() => { setLocale(locale === 'en' ? 'ar' : 'en'); setOpen(false); }}>
             <Languages size={16} aria-hidden="true" /> {t('language.other')}

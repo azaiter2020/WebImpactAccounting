@@ -32,6 +32,7 @@ const en = {
   'fault.notFoundText': 'There is no page at this address. It may have been typed wrongly, or the page may have moved.',
   'fault.errorTitle': 'Something went wrong',
   'fault.errorText': 'This page could not be shown. Nothing you saved was lost. Try again, and if it keeps happening, tell your administrator.',
+  'list.newest': 'The newest {count} are shown. Older ones, if any, are not listed here.',
   'fault.partial': 'Part of this screen could not be loaded, so some lists may look empty.',
   'fault.tryAgain': 'Try again',
   'fault.toHome': 'Go to the overview',

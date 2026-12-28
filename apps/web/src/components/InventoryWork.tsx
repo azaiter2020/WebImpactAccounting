@@ -15,6 +15,7 @@ import { movementPrintHref } from '../lib/movement-print';
 import { slowStockPrintHref } from '../lib/slow-stock-print';
 import { valuationPrintHref } from '../lib/valuation-print';
 import { today } from '../lib/reconciliation';
+import { ListLimit } from './ListLimit';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { CategorySelect } from './ItemCategoriesPanel';
@@ -347,6 +348,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
           </table>
         </div>
       )}
+      {movements && <ListLimit count={movements.length} max={50} />}
     </section>
   );
 }

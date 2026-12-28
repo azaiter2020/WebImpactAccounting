@@ -4,6 +4,7 @@ import { BarChart3, Webhook } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
 import { ConsolidationGroups } from '../../components/ConsolidationGroups';
 import { EmptyState } from '../../components/EmptyState';
+import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -82,7 +83,7 @@ export default function PhaseFivePage() {
         {section === 'webhooks' && (
           <section className="panel">
             <EmptyState icon={Webhook} title={t('p5.webhooksTitle')}>
-              {t('p5.webhooksBody')} <a href="/settings/webhooks">{t('p5.webhooksLink')}</a>
+              {t('p5.webhooksBody')} <AppLink href="/settings/webhooks">{t('p5.webhooksLink')}</AppLink>
             </EmptyState>
           </section>
         )}
